@@ -45,7 +45,9 @@ function aDoc(fila: Record<string, unknown>, campos: Record<string, string>) {
   return doc;
 }
 
-export function crearAdaptador(sb: SupabaseClient, empresaId: string, canEdit: boolean) {
+export type Estado = { n: string; todo?: string; ayuda?: string };
+
+export function crearAdaptador(sb: SupabaseClient, empresaId: string, canEdit: boolean, estados: Estado[] = [], esAdmin = false) {
   const canales: RealtimeChannel[] = [];
 
   function collection(nombre: keyof typeof TABLAS) {
@@ -96,5 +98,11 @@ export function crearAdaptador(sb: SupabaseClient, empresaId: string, canEdit: b
     };
   }
 
-  return { canEdit, collection, cerrar: () => canales.forEach((c) => sb.removeChannel(c)) };
+  // Guarda la lista de estados del proceso. renombres: { "nombre viejo": "nombre nuevo" } para mover las piezas.
+  async function guardarEstados(nuevos: Estado[], renombres: Record<string, string>) {
+    const { error } = await sb.rpc("mkt_guardar_estados", { eid: empresaId, nuevos, renombres });
+    if (error) throw Object.assign(new Error(error.message), { code: error.code });
+  }
+
+  return { canEdit, esAdmin, estados, guardarEstados, collection, cerrar: () => canales.forEach((c) => sb.removeChannel(c)) };
 }

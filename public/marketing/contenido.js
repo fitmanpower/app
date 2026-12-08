@@ -1,10 +1,18 @@
 {
-const ESTADOS=['Idea','Guión','Grabado','Subido a Drive','Editado','Programado','Publicado','Reutilizar','Descartado'];
-const PIPE=['Idea','Guión','Grabado','Subido a Drive','Editado','Programado','Publicado'];
-const NEXT={'Idea':'Guión','Guión':'Grabado','Grabado':'Subido a Drive','Subido a Drive':'Editado','Editado':'Programado','Reutilizar':'Programado','Programado':'Publicado'};
-const SHORT={'Subido a Drive':'Drive','Programado':'Progr.','Publicado':'Publi.'};
-const TODO={'Idea':'escribir el guion','Guión':'grabar','Grabado':'subir a Drive','Subido a Drive':'editar','Editado':'programar','Reutilizar':'programar','Programado':'publicar'};
-const COLHELP={'Idea':'Falta el guion','Guión':'Falta grabar','Grabado':'Falta subir a Drive','Subido a Drive':'Falta editar','Editado':'Falta programar (y reutilizados)','Programado':'Listos para salir','Publicado':'Últimos 14 días'};
+/* Estados del proceso: vienen de la empresa (configurables en Datos). Publicado siempre es el último. */
+const DEF_ESTADOS=[{n:'Idea',todo:'escribir el guion',ayuda:'Falta el guion'},{n:'Guión',todo:'grabar',ayuda:'Falta grabar'},{n:'Grabado',todo:'subir a Drive',ayuda:'Falta subir a Drive'},{n:'Subido a Drive',todo:'editar',ayuda:'Falta editar'},{n:'Editado',todo:'revisar',ayuda:'Falta revisar (y reutilizados)'},{n:'Revisado',todo:'programar',ayuda:'Falta programar'},{n:'Programado',todo:'publicar',ayuda:'Listos para salir'},{n:'Publicado',todo:'',ayuda:'Últimos 14 días'}];
+let EST=[],PIPE=[],ESTADOS=[],NEXT={},TODO={},COLHELP={},LISTO=5,GRAB=2,REUT=4;
+const SHORT={'Subido a Drive':'Drive','Programado':'Programado'};
+function applyEstados(list){
+  EST=(Array.isArray(list)&&list.length>1?list:DEF_ESTADOS).filter(e=>e&&e.n);
+  PIPE=EST.map(e=>e.n);ESTADOS=[...PIPE,'Reutilizar','Descartado'];
+  NEXT={};TODO={};COLHELP={};
+  EST.forEach((e,i)=>{if(i<EST.length-1){NEXT[e.n]=PIPE[i+1];TODO[e.n]=e.todo||('pasar a '+PIPE[i+1].toLowerCase())}COLHELP[e.n]=e.ayuda||''});
+  const ix=(n,d)=>{const i=PIPE.indexOf(n);return i>=0?i:d};
+  LISTO=ix('Programado',PIPE.length-2);GRAB=ix('Grabado',Math.min(2,LISTO));REUT=Math.max(0,LISTO-1);
+  NEXT['Reutilizar']=PIPE[LISTO];TODO['Reutilizar']=TODO[PIPE[LISTO-1]]||'programar';
+}
+applyEstados(DEF_ESTADOS);
 const FORMATOS=['Reel','Carrusel','Historias','Infografía','Directo'];
 const PERSONAS=['Carlos','Marina','Clienta','Patri','Mariví'];
 const IDEAS=['Relación con la comida','Comer más','Fuerza','Mentalidad','Casos de éxito'];
@@ -33,12 +41,12 @@ const fmt=v=>v==null?'—':Math.round(v).toLocaleString('es-ES');
 const pct=v=>v==null?'—':(v*100).toLocaleString('es-ES',{maximumFractionDigits:v<.1?2:0})+' %';
 const dec=(v,d=1)=>v==null?'—':v.toLocaleString('es-ES',{maximumFractionDigits:d});
 const https=u=>typeof u==='string'&&/^https:\/\//i.test(u.trim())?u.trim():'';
-const ecls=e=>'e-'+String(e||'Idea').split(' ')[0];
+const ecls=e=>'e-'+String(e||PIPE[0]).split(' ')[0];
 const quienOf=p=>Array.isArray(p.quien)?p.quien.filter(x=>typeof x==='string'):(typeof p.quien==='string'&&p.quien?[p.quien]:[]);
 const ii=t=>IDEAS.indexOf(t);
 const icol=t=>{const i=ii(t);return i<0?'var(--gr)':`var(--i${i})`};
 const ideaTag=t=>t?`<span class="it" style="--ic:${icol(t)}"><i></i>${esc(t)}</span>`:'<span class="it none"><i></i>Sin idea</span>';
-const stepOf=e=>e==='Reutilizar'?4:Math.max(0,PIPE.indexOf(e||'Idea'));
+const stepOf=e=>e==='Reutilizar'?REUT:Math.max(0,PIPE.indexOf(e||PIPE[0]));
 
 let items=new Map(),col=null,ready=false,readOnly=false,lms=new Map(),lmCol=null;
 let cur=new Date();cur.setDate(1);
@@ -103,7 +111,7 @@ function stepLine(s){
 const vPill=v=>`<span class="vd ${v[0]}">${v[2]?v[2]+' ':''}${esc(v[1])}</span>`;
 const vdHTML=v=>`<span class="vd ${v[0]}"><span class="dot ${v[0]}"></span>${esc(v[1])}</span>`;
 function ideaRows(list,base){return IDEAS.map(k=>{const ps=list.filter(p=>p.tema===k),s=agg(ps);return{k,ps,s,v:vIdea(s,base)}})}
-const blobUrl=v=>{if(typeof v!=='string')return'';v=v.trim();if(/^\/_blob\/[\w.~:@+-]+$/.test(v))return v;if(/^[\w-]{8,}$/.test(v))return'/_blob/'+v;return''};
+const blobUrl=v=>{if(typeof v!=='string')return'';v=v.trim();if(/^https:\/\/[a-z0-9]+\.supabase\.co\/storage\/v1\/object\/public\/[\w.\/-]+$/i.test(v))return v;if(/^\/_blob\/[\w.~:@+-]+$/.test(v))return v;if(/^[\w-]{8,}$/.test(v))return'/_blob/'+v;return''};
 function cover(p){const c=blobUrl(p.portada);return c?`<img src="${esc(c)}" alt="" loading="lazy">`:`<div class="ph"><strong>${esc(p.cta||p.formato||'REEL')}</strong><span>${esc(T(p))}</span></div>`}
 const luz=(v,a)=>v==null||!a?'':v/a>=1.2?'verde':v/a>=.8?'ambar':'rojo';
 const visible=()=>[...items.values()];
@@ -146,25 +154,66 @@ function refreshLMViews(){
   if($('#dlg').open&&!(typing&&$('#fLM').contains(a)))renderFormLM();
 }
 
+/* ---------- pasos del proceso (configurables) ---------- */
+let estDraft=null;
+function renderEstadosCfg(){
+  const box=$('#estCfg');if(!box)return;const db=window.fmpData||{};
+  if(!estDraft)estDraft=EST.map(e=>({n:e.n,todo:e.todo||'',ayuda:e.ayuda||'',orig:e.n}));
+  const cnt=n=>[...items.values()].filter(p=>(p.estado||PIPE[0])===n).length;
+  if(!db.esAdmin){box.innerHTML=`<div class="flow">${PIPE.map(e=>`<span>${esc(e)}</span>`).join('')}</div><p class="meta">Solo un administrador puede cambiar los pasos.</p>`;return}
+  const last=estDraft.length-1;
+  box.innerHTML=`<div class="ecfg">${estDraft.map((e,i)=>{const fixed=i===last;return`<div class="erow" data-i="${i}">
+    <span class="enum">${i+1}</span>
+    <input data-ef="n" value="${esc(e.n)}" ${fixed?'readonly title="Publicado siempre es el último paso: lo usa la conexión con Instagram"':''} aria-label="Nombre del paso ${i+1}" placeholder="Nombre del paso">
+    <input data-ef="todo" value="${esc(e.todo)}" placeholder="${fixed?'—':'Qué toca hacer después'}" ${fixed?'readonly':''} aria-label="Qué toca hacer">
+    <span class="eact">${fixed?'<span class="meta">fijo</span>':`<button type="button" class="ib" data-emove="-1" ${i===0?'disabled':''} title="Subir">↑</button><button type="button" class="ib" data-emove="1" ${i>=last-1?'disabled':''} title="Bajar">↓</button><button type="button" class="ib" data-edel title="Quitar${e.orig&&cnt(e.orig)?` (tiene ${cnt(e.orig)} piezas)`:''}">✕</button>`}</span>
+  </div>`}).join('')}</div>
+  <div class="bar"><button class="btn" type="button" data-eadd>+ Añadir paso</button><button class="btn primary" type="button" data-esave>Guardar pasos</button><button class="btn ghost" type="button" data-ereset>Descartar cambios</button><span class="meta" id="estMsg"></span></div>`;
+}
+function readEstDraft(){document.querySelectorAll('#estCfg .erow').forEach(r=>{const e=estDraft[+r.dataset.i];r.querySelectorAll('[data-ef]').forEach(inp=>e[inp.dataset.ef]=inp.value.trim())})}
+document.addEventListener('click',async ev=>{
+  const t=ev.target;if(!t.closest||!t.closest('#estCfg'))return;
+  const row=t.closest('.erow'),i=row?+row.dataset.i:-1,msg=m=>{const x=$('#estMsg');if(x)x.textContent=m};
+  if(t.closest('[data-emove]')){readEstDraft();const d=+t.closest('[data-emove]').dataset.emove,j=i+d;[estDraft[i],estDraft[j]]=[estDraft[j],estDraft[i]];renderEstadosCfg();return}
+  if(t.closest('[data-edel]')){readEstDraft();const e=estDraft[i],n=e.orig?[...items.values()].filter(p=>(p.estado||PIPE[0])===e.orig).length:0;
+    if(n){msg(`«${e.orig}» tiene ${n} piezas: muévelas a otro paso antes de quitarlo.`);return}estDraft.splice(i,1);renderEstadosCfg();return}
+  if(t.closest('[data-eadd]')){readEstDraft();estDraft.splice(estDraft.length-1,0,{n:'',todo:'',ayuda:'',orig:null});renderEstadosCfg();const ins=document.querySelectorAll('#estCfg .erow input[data-ef="n"]');ins[ins.length-2]?.focus();return}
+  if(t.closest('[data-ereset]')){estDraft=null;renderEstadosCfg();return}
+  if(t.closest('[data-esave]')){readEstDraft();
+    const names=estDraft.map(e=>e.n);
+    if(names.some(n=>!n))return msg('Hay un paso sin nombre.');
+    if(new Set(names.map(n=>n.toLowerCase())).size!==names.length)return msg('Hay dos pasos con el mismo nombre.');
+    if(names.some(n=>['reutilizar','descartado'].includes(n.toLowerCase())))return msg('«Reutilizar» y «Descartado» ya existen aparte.');
+    const ren={};estDraft.forEach(e=>{if(e.orig&&e.orig!==e.n)ren[e.orig]=e.n});
+    const list=estDraft.map((e,k)=>({n:e.n,todo:k<estDraft.length-1?(e.todo||''):'',ayuda:e.ayuda||''}));
+    const b=t.closest('[data-esave]');b.disabled=true;msg('Guardando…');
+    try{await window.fmpData.guardarEstados(list,ren);msg('Guardado. Recargando…');setTimeout(()=>location.reload(),600)}
+    catch(err){b.disabled=false;msg('No se pudo guardar: '+(err.message||err.code))}}
+});
+
 /* ---------- tarjeta de pieza ---------- */
+function stepperOf(p){
+  const st=stepOf(p.estado),cur=p.estado==='Reutilizar'?PIPE[REUT]:(p.estado||PIPE[0]);
+  return`<div class="stp" role="group" aria-label="Estado">${PIPE.map((e,i)=>`<button type="button" class="${i<st?'on':''}${e===cur?' cur':''}" ${e===cur||readOnly?'disabled':''} data-setest="${esc(e)}" data-sid="${esc(p.id)}" title="${e===cur?'Ahora: ':'Marcar como '}${esc(e)}"><span>${esc(SHORT[e]||e)}</span></button>`).join('')}</div>`;
+}
+
 function card(p,o={}){
-  const st=stepOf(p.estado),nx=NEXT[p.estado||'Idea'],n=p.fecha?diffDays(p.fecha,TODAY):null,pub=p.estado==='Publicado';
+  const st=stepOf(p.estado),nx=NEXT[p.estado||PIPE[0]],n=p.fecha?diffDays(p.fecha,TODAY):null,pub=p.estado==='Publicado';
   let fl='';
-  if(!pub&&n!=null){if(n<0)fl='<span class="fl bad">⏰ Se pasó la fecha</span>';else if(st<5&&n<=2)fl=`<span class="fl bad">⚠ Sale ${n?relDay(p.fecha):'hoy'}</span>`;else if(st<2&&n<=7)fl='<span class="fl warn">Toca grabar ya</span>'}
-  if(st>=5&&!pub)fl='<span class="fl good">✓ Listo</span>';
+  if(!pub&&n!=null){if(n<0)fl='<span class="fl bad">⏰ Se pasó la fecha</span>';else if(st<LISTO&&n<=2)fl=`<span class="fl bad">⚠ Sale ${n?relDay(p.fecha):'hoy'}</span>`;else if(st<GRAB&&n<=7)fl='<span class="fl warn">Toca grabar ya</span>'}
+  if(st>=LISTO&&!pub)fl='<span class="fl good">✓ Listo</span>';
   const segs=PIPE.map((e,i)=>`<i class="${i<=st?'on':''}"></i>`).join('');
-  const cur=p.estado==='Reutilizar'?'Editado':(p.estado||'Idea');
-  const stepper=`<div class="stp" role="group" aria-label="Estado">${PIPE.map((e,i)=>`<button type="button" class="${i<st?'on':''}${e===cur?' cur':''}" ${e===cur||readOnly?'disabled':''} data-setest="${esc(e)}" data-sid="${esc(p.id)}" title="Marcar como ${esc(e)}">${esc(SHORT[e]||e)}</button>`).join('')}</div>`;
+  const stepper=stepperOf(p);
   const body=`<div class="pch">${ideaTag(p.tema)}${o.date&&p.fecha?`<span class="dd">${esc(dshort(p.fecha))}</span>`:''}</div>
     <button class="pt" type="button" data-id="${esc(p.id)}">${esc(T(p))}</button>
     ${stepper}
-    <div class="ps">${p.formato&&p.formato!=='Reel'?`<span>${esc(p.formato)}</span>`:''}${nx?`<span class="pn">Siguiente: <b>${esc(TODO[p.estado||'Idea'])}</b></span>`:''}${fl}</div>
+    <div class="ps">${p.formato&&p.formato!=='Reel'?`<span>${esc(p.formato)}</span>`:''}${nx?`<span class="pn">Siguiente: <b>${esc(TODO[p.estado||PIPE[0]])}</b></span>`:''}${fl}</div>
     ${lmBadge(p)}`;
   if(o.big)return`<article class="pc big ${pub?'done':''}" style="--ic:${icol(p.tema)}"><button class="cv" type="button" data-ver="${esc(p.id)}" style="border:0;padding:0;cursor:pointer" aria-label="Ver">${cover(p)}</button><div class="bd">${body}</div></article>`;
   return`<article class="pc ${pub?'done':''}" data-card="${esc(p.id)}" draggable="true" style="--ic:${icol(p.tema)}">${body}</article>`;
 }
 async function setEstado(id,e){
-  const p=items.get(id);if(!p||!e)return;const prev=p.estado||'Idea';
+  const p=items.get(id);if(!p||!e)return;const prev=p.estado||PIPE[0];
   try{await save(id,{...p,estado:e});toast(`«${T(p).slice(0,38)}»: ${e}`,()=>{const q=items.get(id);if(q)save(id,{...q,estado:prev}).catch(()=>{})})}
   catch(err){toast('No se pudo guardar: '+(err.message||err.code))}
 }
@@ -180,34 +229,52 @@ function renderHoy(){
   $('#hoyT').textContent='Hoy, '+dl;
   const all=visible().filter(p=>p.estado!=='Descartado');
   const today=all.filter(p=>p.fecha===TODAY);
-  const two=upcoming(14).filter(p=>p.fecha>TODAY);
-  const todo=two.filter(p=>stepOf(p.estado)<5).sort((a,b)=>a.fecha.localeCompare(b.fecha));
-  const readyN=two.length-todo.length;
+  const WEEKS=3,horizon=upcoming(WEEKS*7).filter(p=>p.fecha>TODAY);
+  const pend=horizon.filter(p=>stepOf(p.estado)<LISTO).sort((a,b)=>a.fecha.localeCompare(b.fecha));
+  const todayPend=today.filter(p=>p.estado!=='Publicado'&&stepOf(p.estado)<LISTO);
   const late=all.filter(p=>p.fecha&&p.fecha<TODAY&&p.fecha>=addDays(TODAY,-45)&&p.estado!=='Publicado').sort((a,b)=>b.fecha.localeCompare(a.fecha));
-  // avisos de lead magnet en lo próximo
-  const keys=new Map();for(const p of [...today,...two]){const k=ctaKey(p.cta);if(!k)continue;const l=lmOf(p.cta);if(l.estado==='Por preparar'||!l.estado){if(!keys.has(k))keys.set(k,{l,first:p.fecha})}}
+  const keys=new Map();for(const p of [...today,...horizon]){const k=ctaKey(p.cta);if(!k)continue;const l=lmOf(p.cta);if(l.estado==='Por preparar'||!l.estado){if(!keys.has(k))keys.set(k,{l,first:p.fecha})}}
   const prep=[...keys].filter(([,v])=>v.l.estado==='Por preparar'),ask=[...keys].filter(([,v])=>!v.l.estado);
-  // pulso
-  const urg=todo.filter(p=>diffDays(p.fecha,TODAY)<=2).length;
-  $('#pulse').innerHTML=[
-    today.length?`<span class="pill">📅 Hoy sale${today.length>1?'n':''} ${today.length}</span>`:'<span class="pill">📅 Hoy no sale nada</span>',
-    `<span class="pill ${readyN===two.length&&two.length?'good':''}">✓ ${readyN} de ${two.length} listas para las próximas 2 semanas</span>`,
-    urg?`<span class="pill bad">⚠ ${urg} urgente${urg>1?'s':''}</span>`:'',
-    prep.length?`<span class="pill bad">${prep.length} lead magnet${prep.length>1?'s':''} por preparar</span>`:'',
-    late.length?`<span class="pill warn">⏰ ${late.length} con la fecha pasada</span>`:''].join('');
-  $('#today').innerHTML=today.length?`<div class="cards" style="grid-template-columns:minmax(0,1fr)">${today.map(p=>card(p,{big:1})).join('')}</div>`:
-    `<div class="empty">Hoy no hay nada planificado. <button class="btn" type="button" data-new="${TODAY}">+ Planificar algo para hoy</button></div>`;
-  $('#lmAlert').innerHTML=(prep.length?`<div class="alert bad"><b>⚠ Prepara estos lead magnets:</b> ${prep.map(([k,v])=>`<button class="lm warn" type="button" data-lm="${esc(k)}">${esc(k)} · sale el ${esc(dshort(v.first))}</button>`).join(' ')}</div>`:'')+
-    (ask.length?`<div class="alert"><b>¿Existen estos lead magnets?</b> ${ask.map(([k])=>`<button class="lm ask" type="button" data-lm="${esc(k)}">${esc(k)}</button>`).join(' ')} <span class="meta">Márcalo una vez y queda guardado.</span></div>`:'');
-  $('#todo').innerHTML=todo.map(p=>card(p,{date:1})).join('')||'<div class="empty">✓ Todo lo de las próximas 2 semanas está programado.</div>';
-  // atrasadas
+  const urg=pend.filter(p=>diffDays(p.fecha,TODAY)<=2);
+  // estado general
+  const probs=[];
+  if(todayPend.length)probs.push(`${todayPend.length} de hoy sin terminar`);
+  if(urg.length)probs.push(`${urg.length} sale${urg.length>1?'n':''} en 2 días y no está${urg.length>1?'n':''} list${urg.length>1?'as':'a'}`);
+  if(prep.length)probs.push(`${prep.length} lead magnet${prep.length>1?'s':''} por preparar`);
+  const sub=[today.length?`Hoy sale${today.length>1?'n':''} ${today.length}.`:'Hoy no sale nada.',pend.length?`${pend.length} pieza${pend.length>1?'s':''} por preparar en las próximas ${WEEKS} semanas.`:`Todo lo de las próximas ${WEEKS} semanas está listo.`].join(' ');
+  $('#pulse').innerHTML=probs.length
+    ?`<div class="status warn"><b>⚠ ${esc(probs.join(' · '))}</b><span>${esc(sub)}</span></div>`
+    :`<div class="status ok"><b>✓ Estás al día</b><span>${esc(sub)}</span></div>`;
+  // hoy
+  $('#today').innerHTML=today.length?`<h2>Hoy se publica</h2><div class="hl">${today.map(p=>hrow(p,true)).join('')}</div>`:'';
+  // lead magnets
+  $('#lmAlert').innerHTML=(prep.length?`<div class="alert bad"><b>Prepara estos lead magnets:</b> ${prep.map(([k,v])=>`<button class="lm warn" type="button" data-lm="${esc(k)}">${esc(k)} · ${esc(dshort(v.first))}</button>`).join(' ')}</div>`:'')+
+    (ask.length?`<div class="alert"><b>¿Existen estos lead magnets?</b> ${ask.map(([k])=>`<button class="lm ask" type="button" data-lm="${esc(k)}">${esc(k)}</button>`).join(' ')}</div>`:'');
+  // próximas semanas, agrupado por semana
+  const mon=x=>{const t=new Date(x+'T12:00:00');t.setDate(t.getDate()-((t.getDay()+6)%7));return t.toISOString().slice(0,10)};
+  const thisMon=mon(TODAY),groups=new Map();
+  for(const p of pend){const k=mon(p.fecha);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(p)}
+  const readyIn=k=>horizon.filter(p=>mon(p.fecha)===k&&stepOf(p.estado)>=LISTO).length;
+  const wkName=k=>{const n=Math.round(diffDays(k,thisMon)/7);return n===0?'Esta semana':n===1?'La semana que viene':'Dentro de '+n+' semanas'};
+  $('#todo').innerHTML=pend.length?[...groups].map(([k,ps])=>{const r=readyIn(k);return`<div class="wk"><h3>${wkName(k)} <span class="meta">· ${esc(dshort(k))}${r?` · ✓ ${r} lista${r>1?'s':''}`:''}</span></h3><div class="hl">${ps.map(p=>hrow(p)).join('')}</div></div>`}).join('')
+    :`<div class="empty">✓ No hay nada pendiente en las próximas ${WEEKS} semanas.</div>`;
+  // atrasadas: plegado
   const seen=late.filter(p=>num(p.visitas)||/instagram\.com/i.test(p.linkVideo||''));
   const show=renderHoy.allLate?late:late.slice(0,8);
-  $('#late').innerHTML=late.length?`<details class="box" ${late.length<=8?'open':''}><summary>⏰ Se pasó la fecha sin marcarse como publicadas (${late.length})</summary>
+  $('#late').innerHTML=late.length?`<details class="box"><summary>Con la fecha pasada y sin marcar como publicadas (${late.length})</summary>
     ${seen.length?`<div class="alert" style="margin-top:10px"><span>${seen.length} ya tienen visitas o enlace de Instagram: seguramente se publicaron.</span><button class="btn primary" type="button" data-bulkpub>Marcar esas ${seen.length} como publicadas</button></div>`:''}
-    <div class="late">${show.map(p=>`<div class="lr">${ideaTag(p.tema)}<span class="dd">${esc(dshort(p.fecha))}</span><span class="t">${esc(T(p))} <span class="meta">· ${esc(p.estado||'Idea')}${num(p.visitas)?' · '+fmt(p.visitas)+' visitas':''}</span></span><span class="acts"><button class="btn" type="button" data-setest="Publicado" data-sid="${esc(p.id)}">✓ Publicado</button><button class="btn" type="button" data-id="${esc(p.id)}">Cambiar fecha</button><button class="btn ghost" type="button" data-setest="Descartado" data-sid="${esc(p.id)}">Descartar</button></span></div>`).join('')}</div>
+    <div class="late">${show.map(p=>`<div class="lr">${ideaTag(p.tema)}<span class="dd">${esc(dshort(p.fecha))}</span><span class="t">${esc(T(p))} <span class="meta">· ${esc(p.estado||PIPE[0])}${num(p.visitas)?' · '+fmt(p.visitas)+' visitas':''}</span></span><span class="acts"><button class="btn" type="button" data-setest="Publicado" data-sid="${esc(p.id)}">✓ Publicado</button><button class="btn" type="button" data-id="${esc(p.id)}">Cambiar fecha</button><button class="btn ghost" type="button" data-setest="Descartado" data-sid="${esc(p.id)}">Descartar</button></span></div>`).join('')}</div>
     ${late.length>8?`<button class="btn more" type="button" data-allate>${renderHoy.allLate?'Ver menos':'Ver las '+late.length}</button>`:''}</details>`:'';
   renderDecisions();
+}
+function hrow(p,isToday){
+  const n=diffDays(p.fecha,TODAY),st=stepOf(p.estado),nx=NEXT[p.estado||PIPE[0]],pub=p.estado==='Publicado';
+  const fl=pub?'<span class="fl good">✓ Publicado</span>':st>=LISTO?'<span class="fl good">✓ Listo</span>':(!isToday&&n<=2)?`<span class="fl bad">Sale ${esc(relDay(p.fecha))}</span>`:(st<GRAB&&n<=7)?'<span class="fl warn">Toca grabar</span>':'';
+  return`<div class="hr" style="--ic:${icol(p.tema)}">
+    <div class="hh"><span class="dd">${isToday?'Hoy':esc(dshort(p.fecha))}</span><button class="pt" type="button" data-id="${esc(p.id)}">${esc(T(p))}</button>${fl}</div>
+    ${stepperOf(p)}
+    ${nx&&!pub&&st<LISTO?`<div class="hn">Siguiente: <b>${esc(TODO[p.estado||PIPE[0]])}</b>${p.cta?` <span class="meta">· CTA ${esc(p.cta)}</span>`:''}</div>`:''}
+  </div>`;
 }
 function renderDecisions(){
   const list=lastDays(365),base=agg(list),rows=ideaRows(list,base),up=upcoming(28),cnt=k=>up.filter(p=>p.tema===k).length;
@@ -220,6 +287,7 @@ function renderDecisions(){
   const worst=ranked.filter(r=>r.v[0]==='rojo'&&r!==best).pop();
   if(worst)out.push(`<div class="dc rojo"><h3>Menos «${esc(worst.k)}»</h3><p>Es la que peor convierte: ${esc(stepLine(worst.s))}. Tienes ${cnt(worst.k)} planificadas en 4 semanas: cambia alguna por «${esc(best?best.k:'la idea verde')}» o prueba otro CTA.</p><div class="acts"><button class="btn" type="button" data-seeidea="${esc(worst.k)}">Ver cuáles</button></div></div>`);
   else{const g=rows.find(r=>r.v[0]==='gris'&&cnt(r.k)>0);if(g)out.push(`<div class="dc"><h3>Mide «${esc(g.k)}»</h3><p>Sus reels no tienen respuestas, llamadas ni ventas apuntadas, así que no sabemos si vende. Tienes ${cnt(g.k)} planificadas: apunta esos datos (o que lo haga grokbot).</p><div class="acts"><button class="btn" type="button" data-seeidea="${esc(g.k)}">Ver cuáles</button></div></div>`)}
+  if(!$('#decs'))return;
   $('#decs').innerHTML=out.join('')||'<div class="empty">Cuando apuntes llamadas y ventas en los reels publicados, aquí aparecerá qué hacer.</div>';
   const mx=Math.max(1,...IDEAS.map(cnt)),none=up.filter(p=>ii(p.tema)<0).length;
   $('#mix').innerHTML=rows.map(r=>`<div class="mr" style="--ic:${icol(r.k)}">${ideaTag(r.k)}<span class="bw" title="${cnt(r.k)} piezas"><i style="width:${(cnt(r.k)/mx*100).toFixed(1)}%"></i></span><span class="n">${cnt(r.k)}</span>${vPill(r.v)}</div>`).join('')+(none?`<p class="meta">Y ${none} sin idea asignada.</p>`:'');
@@ -255,14 +323,14 @@ function renderMonth(list){
     const d=new Date(start);d.setDate(start.getDate()+i);if(i===35&&d.getMonth()!==m)break;
     const k=ymd(d),ps=(by[k]||[]).sort((a,b)=>T(a).localeCompare(T(b)));
     h+=`<div class="day ${d.getMonth()!==m?'out':''} ${k===TODAY?'today':''} ${ps.length?'':'none'}" data-d="${k}"><div class="dh"><span class="dn"><span class="wkd">${esc(d.toLocaleDateString('es-ES',{weekday:'long'}))} </span>${d.getDate()}</span><button class="add" type="button" data-new="${k}" aria-label="Nueva pieza el ${d.getDate()}">+</button></div>`+
-      ps.map(p=>{const st=stepOf(p.estado),l=lmOf(p.cta),warn=l&&l.estado==='Por preparar',late=k<TODAY&&p.estado!=='Publicado',urg=!late&&st<5&&diffDays(k,TODAY)<=2&&k>=TODAY;
-        return`<button class="chip ${st>=5?'done':''}" type="button" draggable="true" data-id="${esc(p.id)}" style="--ic:${icol(p.tema)}" title="${esc((p.tema||'Sin idea')+' · '+(p.estado||'Idea'))}"><span class="t">${esc(T(p))}</span><span class="k">${st>=5?'✓ ':''}${esc(p.estado||'Idea')}${late||urg?' <span class="w">⚠</span>':''}${warn?' · <span class="w">LM</span>':''}</span></button>`}).join('')+`</div>`;
+      ps.map(p=>{const st=stepOf(p.estado),l=lmOf(p.cta),warn=l&&l.estado==='Por preparar',late=k<TODAY&&p.estado!=='Publicado',urg=!late&&st<LISTO&&diffDays(k,TODAY)<=2&&k>=TODAY;
+        return`<button class="chip ${st>=LISTO?'done':''}" type="button" draggable="true" data-id="${esc(p.id)}" style="--ic:${icol(p.tema)}" title="${esc((p.tema||'Sin idea')+' · '+(p.estado||PIPE[0]))}"><span class="t">${esc(T(p))}</span><span class="k">${st>=LISTO?'✓ ':''}${esc(p.estado||PIPE[0])}${late||urg?' <span class="w">⚠</span>':''}${warn?' · <span class="w">LM</span>':''}</span></button>`}).join('')+`</div>`;
   }
   $('#pBody').innerHTML=h+'</div><p class="meta" style="margin-top:8px">El borde de color es la idea; ⚠ = va tarde o urge; LM = lead magnet por preparar. Arrastra una pieza a otro día para moverla.</p>';
 }
 function renderBoard(list){
   const r=+$('#pRange').value,to=r?addDays(TODAY,r):'9999-12-31',from=addDays(TODAY,-14);
-  const colOf=p=>p.estado==='Reutilizar'?'Editado':(PIPE.includes(p.estado)?p.estado:'Idea');
+  const colOf=p=>p.estado==='Reutilizar'?PIPE[REUT]:(PIPE.includes(p.estado)?p.estado:PIPE[0]);
   const old=addDays(TODAY,-30),inR=p=>p.estado==='Publicado'?(p.fecha>=from&&p.fecha<=TODAY):(!p.fecha||(p.fecha<=to&&p.fecha>=old));
   const sel=list.filter(inR);
   $('#pBody').innerHTML='<div class="board">'+PIPE.map(e=>{const ps=sel.filter(p=>colOf(p)===e).sort((a,b)=>String(a.fecha).localeCompare(String(b.fecha)));
@@ -481,7 +549,7 @@ function liveCalc(){
   document.querySelectorAll('.lk a[data-for]').forEach(a=>{const u=https(F()[a.dataset.for].value);a.hidden=!u;if(u)a.href=u});
 }
 function openEditor(id,date,preset){
-  const p=id?items.get(id):{fecha:date||TODAY,estado:'Idea',formato:'Reel',...(preset||{})};if(!p)return;
+  const p=id?items.get(id):{fecha:date||TODAY,estado:PIPE[0],formato:'Reel',...(preset||{})};if(!p)return;
   editId=id||null;const f=F();
   for(const k of FIELDS)f[k].value=(k==='titulo'?p.titulo||p.angulo||'':p[k])??'';
   if(!IDEAS.includes(p.tema))document.querySelectorAll('#ich input').forEach(i=>i.checked=false);
@@ -545,7 +613,7 @@ document.addEventListener('click',async e=>{
   if(c('#verClose')){$('#ver').close();return}
   if(el=c('[data-edit]')){$('#ver').close();openEditor(el.dataset.edit);return}
   if(el=c('[data-variant]')){if($('#ver').open)$('#ver').close();variantOf(el.dataset.variant);return}
-  if(el=c('[data-next]')){const p=items.get(el.dataset.next);if(p){el.disabled=true;await setEstado(p.id,NEXT[p.estado||'Idea'])}return}
+  if(el=c('[data-next]')){const p=items.get(el.dataset.next);if(p){el.disabled=true;await setEstado(p.id,NEXT[p.estado||PIPE[0]])}return}
   if(el=c('[data-setest]')){el.disabled=true;await setEstado(el.dataset.sid,el.dataset.setest);return}
   if(el=c('[data-bulkpub]')){el.disabled=true;const late=visible().filter(p=>p.fecha&&p.fecha<TODAY&&p.fecha>=addDays(TODAY,-45)&&!['Publicado','Descartado'].includes(p.estado)&&(num(p.visitas)||/instagram\.com/i.test(p.linkVideo||'')));let i=0;
     try{for(const p of late){el.textContent=`Guardando ${++i} de ${late.length}…`;await save(p.id,{...p,estado:'Publicado'});await wait(120)}toast(`${late.length} piezas marcadas como publicadas`)}catch(err){toast('Se paró: '+(err.message||err.code));el.disabled=false}return}
@@ -617,7 +685,7 @@ async function offerImport(){
   // Datos en Supabase: la página Next.js deja el adaptador en window.fmpData
   const db=window.fmpData;
   if(!db){note('No se pueden cargar los datos. Vuelve a iniciar sesión.');readOnly=true;return}
-  col=db.collection('piezas');lmCol=db.collection('leadmagnets');readOnly=!db.canEdit;
+  col=db.collection('piezas');lmCol=db.collection('leadmagnets');readOnly=!db.canEdit;applyEstados(db.estados);fillOptions();renderSchema();renderEstadosCfg();
   if(readOnly)note('Solo puedes ver: pide a Carlos permiso de edición para guardar cambios.');
   $('#mediaNote').textContent='Pronto: subir portada y vídeo del reel. De momento, usa el enlace de Drive o de Instagram.';$('#upPortada').disabled=$('#upVideo').disabled=true;
   const timer=setTimeout(()=>{if(!ready)note('Los datos aún no llegan. Si sigue así, revisa la conexión.')},10000);
