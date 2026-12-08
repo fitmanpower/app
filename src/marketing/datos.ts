@@ -1,0 +1,100 @@
+import type { SupabaseClient, RealtimeChannel } from "@supabase/supabase-js";
+
+/*
+ * Adaptador entre el script del calendario (que habla con "colecciones" de documentos)
+ * y las tablas de Supabase mkt_piezas y mkt_lead_magnets.
+ */
+
+type Doc = Record<string, unknown>;
+type Snap = { docs: { id: string; data: () => Doc }[]; metadata: { fromCache: boolean } };
+
+const TABLAS = { piezas: "mkt_piezas", leadmagnets: "mkt_lead_magnets" } as const;
+
+// nombre en el script → columna en la base de datos
+const CAMPOS_PIEZA: Record<string, string> = {
+  fecha: "fecha", titulo: "titulo", tema: "tema", formato: "formato", quien: "quien", cta: "cta",
+  guion: "guion", estado: "estado", linkMateriales: "link_materiales", linkTestimonio: "link_testimonio",
+  linkVideo: "link_video", notion: "notion", portada: "portada", video: "video", visitas: "visitas",
+  visualizaciones: "visualizaciones", inicios: "inicios", retenidas: "retenidas",
+  respuestasCTA: "respuestas_cta", seguidores: "seguidores", conversaciones: "conversaciones",
+  llamadas: "llamadas", ventas: "ventas", fuente: "fuente", actualizado: "actualizado",
+};
+const CAMPOS_LM: Record<string, string> = { cta: "cta", estado: "estado", nombre: "nombre", link: "link", actualizado: "actualizado" };
+
+const NUMERICOS = new Set(["visitas", "visualizaciones", "inicios", "retenidas", "respuestas_cta", "seguidores", "conversaciones", "llamadas", "ventas"]);
+
+function aFila(doc: Doc, campos: Record<string, string>) {
+  const fila: Record<string, unknown> = {};
+  for (const [k, col] of Object.entries(campos)) {
+    if (!(k in doc)) { if (campos === CAMPOS_PIEZA && k !== "actualizado") fila[col] = col === "quien" ? [] : null; continue; }
+    let v = doc[k];
+    if (v === "" && (col === "fecha" || NUMERICOS.has(col))) v = null;
+    fila[col] = v ?? (col === "quien" ? [] : null);
+  }
+  if (campos === CAMPOS_PIEZA && !fila.estado) fila.estado = "Idea";
+  return fila;
+}
+
+function aDoc(fila: Record<string, unknown>, campos: Record<string, string>) {
+  const doc: Doc = {};
+  for (const [k, col] of Object.entries(campos)) {
+    const v = fila[col];
+    if (v === null || v === undefined) continue;
+    doc[k] = NUMERICOS.has(col) ? Number(v) : v;
+  }
+  return doc;
+}
+
+export function crearAdaptador(sb: SupabaseClient, empresaId: string, canEdit: boolean) {
+  const canales: RealtimeChannel[] = [];
+
+  function collection(nombre: keyof typeof TABLAS) {
+    const tabla = TABLAS[nombre];
+    const campos = nombre === "piezas" ? CAMPOS_PIEZA : CAMPOS_LM;
+
+    async function leerTodo(): Promise<Snap> {
+      const filas: Record<string, unknown>[] = [];
+      for (let desde = 0; ; desde += 1000) {
+        const { data, error } = await sb.from(tabla).select("*").eq("empresa_id", empresaId).range(desde, desde + 999);
+        if (error) throw error;
+        filas.push(...(data ?? []));
+        if (!data || data.length < 1000) break;
+      }
+      return {
+        docs: filas.map((f) => ({ id: String(f.id), data: () => aDoc(f, campos) })),
+        metadata: { fromCache: false },
+      };
+    }
+
+    return {
+      doc(id: string) {
+        return {
+          async set(d: Doc) {
+            const { error } = await sb.from(tabla).upsert({ empresa_id: empresaId, id, ...aFila(d, campos) });
+            if (error) throw Object.assign(new Error(error.message), { code: error.code });
+          },
+          async delete() {
+            const { error } = await sb.from(tabla).delete().eq("empresa_id", empresaId).eq("id", id);
+            if (error) throw Object.assign(new Error(error.message), { code: error.code });
+          },
+        };
+      },
+      onSnapshot(cb: (s: Snap) => void, onErr?: (e: unknown) => void) {
+        let pendiente: ReturnType<typeof setTimeout> | null = null;
+        const refrescar = () => leerTodo().then(cb, (e) => onErr?.(e));
+        refrescar();
+        const canal = sb
+          .channel(`${tabla}-${empresaId}`)
+          .on("postgres_changes", { event: "*", schema: "public", table: tabla, filter: `empresa_id=eq.${empresaId}` }, () => {
+            if (pendiente) clearTimeout(pendiente);
+            pendiente = setTimeout(refrescar, 300);
+          })
+          .subscribe();
+        canales.push(canal);
+        return () => sb.removeChannel(canal);
+      },
+    };
+  }
+
+  return { canEdit, collection, cerrar: () => canales.forEach((c) => sb.removeChannel(c)) };
+}

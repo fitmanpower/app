@@ -1,0 +1,42 @@
+# App FitManpower
+
+App interna para gestionar el negocio de FitManpower. Primer módulo: **Marketing → Calendario de contenidos** (profile funnel de Instagram).
+
+- Next.js (App Router) + Supabase (base de datos, inicio de sesión y tiempo real).
+- Datos en el proyecto de Supabase **CRM coach**, en tablas propias con prefijo `mkt_` (no toca las tablas existentes). Todas con seguridad por filas: cada persona solo ve los datos de su empresa.
+
+## Pantallas
+
+| Ruta | Qué es |
+| --- | --- |
+| `/login` | Entrar o crear cuenta (email y contraseña) |
+| `/marketing/contenido` | Calendario de contenidos: Hoy, Planificar, Resultados y Datos |
+| `/salir` | Cerrar sesión |
+
+## Acceso
+
+Solo entran los emails invitados en la tabla `mkt_invitaciones`. Al iniciar sesión, la app une a la persona a su empresa con el rol de la invitación (`admin`, `editor` o `lector`). Para invitar a alguien:
+
+```sql
+insert into mkt_invitaciones (email, empresa_id, rol)
+select 'persona@fitmanpower.com', id, 'editor' from mkt_empresas where nombre = 'FitManpower';
+```
+
+## Arrancar en local
+
+```bash
+cp .env.example .env.local
+npm install
+npm run dev
+```
+
+## Publicar (Vercel)
+
+1. En [vercel.com/new](https://vercel.com/new) importa el repositorio `fitmanpower/app`.
+2. Añade las dos variables de `.env.example` en *Environment Variables*.
+3. Despliega. Después, en *Settings → Domains*, añade el subdominio (por ejemplo `app.fitmanpower.com`).
+4. En Supabase → *Authentication → URL Configuration*, añade esa dirección en *Redirect URLs*.
+
+## Base de datos
+
+Las migraciones están en `supabase/migrations/`.

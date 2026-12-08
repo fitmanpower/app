@@ -1,0 +1,630 @@
+{
+const ESTADOS=['Idea','Guión','Grabado','Subido a Drive','Editado','Programado','Publicado','Reutilizar','Descartado'];
+const PIPE=['Idea','Guión','Grabado','Subido a Drive','Editado','Programado','Publicado'];
+const NEXT={'Idea':'Guión','Guión':'Grabado','Grabado':'Subido a Drive','Subido a Drive':'Editado','Editado':'Programado','Reutilizar':'Programado','Programado':'Publicado'};
+const TODO={'Idea':'escribir el guion','Guión':'grabar','Grabado':'subir a Drive','Subido a Drive':'editar','Editado':'programar','Reutilizar':'programar','Programado':'publicar'};
+const COLHELP={'Idea':'Falta el guion','Guión':'Falta grabar','Grabado':'Falta subir a Drive','Subido a Drive':'Falta editar','Editado':'Falta programar (y reutilizados)','Programado':'Listos para salir','Publicado':'Últimos 14 días'};
+const FORMATOS=['Reel','Carrusel','Historias','Infografía','Directo'];
+const PERSONAS=['Carlos','Marina','Clienta','Patri','Mariví'];
+const IDEAS=['Relación con la comida','Comer más','Fuerza','Mentalidad','Casos de éxito'];
+const IDEA_ALIAS={'puedes comer mas de lo que crees':'Comer más','no necesitas dieta, necesitas mejor relacion con la comida':'Relación con la comida','sin fuerza no hay cambio, y menos en menopausia':'Fuerza','en menopausia tienes que hacer fuerza':'Fuerza','tu momento es ahora: priorizate':'Mentalidad','es posible: casos reales':'Casos de éxito','testimonios':'Casos de éxito','cambio fisico':'Casos de éxito'};
+const ideaOf=t=>{if(typeof t!=='string')return t;const k=t.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');return IDEA_ALIAS[k]||t.trim()};
+const T=p=>p.titulo||p.angulo||p.tema||'Sin título';
+const NUM=['visitas','visualizaciones','inicios','retenidas','respuestasCTA','seguidores','conversaciones','llamadas','ventas'];
+const LAB={visitas:'Visitas',visualizaciones:'Visualizaciones',inicios:'Inician la reproducción',retenidas:'Ven más del X % del vídeo',respuestasCTA:'Respuestas CTA',seguidores:'Nuevos seguidores',conversaciones:'Conversaciones generadas',llamadas:'Llamadas agendadas',ventas:'Ventas'};
+const TXT=['fecha','titulo','tema','formato','cta','guion','estado','linkMateriales','linkTestimonio','linkVideo','notion','fuente','actualizado'];
+const LMEST=['Listo','Por preparar','No hace falta'];
+const SCHEMA=[['id','texto','Nombre del documento; si falta se crea uno'],['fecha','AAAA-MM-DD','2026-12-05'],['titulo','texto','Título del reel: de qué va'],['tema','texto','Idea ganadora, el mensaje del vídeo: '+IDEAS.join(' / ')+'. Los vídeos que enseñan un cambio físico son «Casos de éxito»'],['formato','texto',FORMATOS.join(', ')],['quien','lista','["Carlos","Marina"]'],['cta','texto','Palabra clave: CAMBIO'],['guion','texto','Guion completo'],['estado','texto',ESTADOS.join(', ')],['linkMateriales','url https','Carpeta de brutos'],['linkTestimonio','url https','Materiales del testimonio'],['linkVideo','url https','Reel publicado'],['portada','/_blob/…','Imagen subida como asset de esta página'],['video','/_blob/…','Vídeo mp4 subido como asset de esta página'],...NUM.map(k=>[k,'número',LAB[k]]),['fuente','texto','"grokbot" si lo escribe el bot'],['actualizado','fecha ISO','Momento de la escritura']];
+
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=x=>String(x).padStart(2,'0');
+const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const pd=s=>{const[a,b,c]=String(s).split('-').map(Number);return new Date(a,(b||1)-1,c||1)};
+const TODAY=ymd(new Date());
+const addDays=(s,n)=>{const d=pd(s);d.setDate(d.getDate()+n);return ymd(d)};
+const diffDays=(a,b)=>Math.round((pd(a)-pd(b))/864e5);
+const WD=['dom','lun','mar','mié','jue','vie','sáb'],MO=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+const dshort=s=>{if(!s)return'';const d=pd(s);return`${WD[d.getDay()]} ${d.getDate()} ${MO[d.getMonth()]}`};
+const relDay=s=>{const n=diffDays(s,TODAY);return n===0?'hoy':n===1?'mañana':n===-1?'ayer':n<0?`hace ${-n} días`:`en ${n} días`};
+const num=v=>typeof v==='number'&&isFinite(v)?v:null;
+const fmt=v=>v==null?'—':Math.round(v).toLocaleString('es-ES');
+const pct=v=>v==null?'—':(v*100).toLocaleString('es-ES',{maximumFractionDigits:v<.1?2:0})+' %';
+const dec=(v,d=1)=>v==null?'—':v.toLocaleString('es-ES',{maximumFractionDigits:d});
+const https=u=>typeof u==='string'&&/^https:\/\//i.test(u.trim())?u.trim():'';
+const ecls=e=>'e-'+String(e||'Idea').split(' ')[0];
+const quienOf=p=>Array.isArray(p.quien)?p.quien.filter(x=>typeof x==='string'):(typeof p.quien==='string'&&p.quien?[p.quien]:[]);
+const ii=t=>IDEAS.indexOf(t);
+const icol=t=>{const i=ii(t);return i<0?'var(--gr)':`var(--i${i})`};
+const ideaTag=t=>t?`<span class="it" style="--ic:${icol(t)}"><i></i>${esc(t)}</span>`:'<span class="it none"><i></i>Sin idea</span>';
+const stepOf=e=>e==='Reutilizar'?4:Math.max(0,PIPE.indexOf(e||'Idea'));
+
+let items=new Map(),col=null,ready=false,readOnly=false,lms=new Map(),lmCol=null;
+let cur=new Date();cur.setDate(1);
+let wk=TODAY,pMode=localStorage.getItem('fmpPlan')||'semana',ifil=new Set();
+let sortK='fecha',sortD=-1,editId=null,pending=null;
+
+function note(t){const n=$('#note');n.hidden=!t;n.textContent=t||''}
+function toast(msg,undo){const t=$('#toast');t.innerHTML=`<span>${esc(msg)}</span>`+(undo?'<button class="btn" type="button" id="undo">Deshacer</button>':'');t.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>t.hidden=true,6000);if(undo)$('#undo').onclick=()=>{t.hidden=true;undo()}}
+
+/* ---------- métricas y semáforo ---------- */
+/* Escalera para decidir qué impulsar con anuncios, todo por visualización:
+   1 ventas ÷ visualizaciones → 2 llamadas ÷ visualizaciones → 3 respuestas al CTA ÷ visualizaciones → 4 gancho (impacto y visualizaciones).
+   fv = visualizaciones de las piezas que tienen apuntado algún dato del embudo (las demás no cuentan en el denominador). */
+const FUN=['respuestasCTA','conversaciones','llamadas','ventas'];
+function agg(list){
+  const s={n:list.length};let ri=0,rk=0,rr=0,rc=0,fv=0,fvV=0,fvL=0,fvR=0;
+  for(const k of NUM){s[k]=0;s['h_'+k]=false}
+  for(const p of list){
+    for(const k of NUM){const v=num(p[k]);if(v!=null){s[k]+=v;s['h_'+k]=true}}
+    const vz=num(p.visualizaciones);
+    if(num(p.inicios)&&num(p.retenidas)!=null){ri+=p.inicios;rk+=p.retenidas}
+    if(vz&&FUN.some(k=>num(p[k])!=null)){fv+=vz;fvV+=num(p.ventas)||0;fvL+=num(p.llamadas)||0;fvR+=num(p.respuestasCTA)||0}
+    if(num(p.respuestasCTA)&&num(p.conversaciones)!=null){rr+=p.respuestasCTA;rc+=p.conversaciones}
+  }
+  Object.assign(s,{fv,fvV,fvL,fvR});
+  s.impacto=ri?rk/ri:null;s.resp=rr?rc/rr:null;
+  s.v10k=fv?fvV/fv*1e4:null;s.l10k=fv?fvL/fv*1e4:null;s.r10k=fv?fvR/fv*1e4:null;s.conv=fv?fvR/fv:null;
+  s.funnel=fv>0;
+  return s;
+}
+// orden de la escalera: ventas/visualiz. → llamadas/visualiz. → respuestas/visualiz. → impacto → visualizaciones
+const ladder=(a,b)=>(b.v10k??-1)-(a.v10k??-1)||(b.l10k??-1)-(a.l10k??-1)||(b.r10k??-1)-(a.r10k??-1)||(b.impacto??-1)-(a.impacto??-1)||(b.visualizaciones||0)-(a.visualizaciones||0);
+function verdict(s,base){
+  if(!s.fv)return['gris',s.h_visualizaciones?'Faltan datos del CTA':'Sin datos'];
+  if(s.fvV>0)return['verde','Impulsar: vende'];
+  if(s.fvL>0)return s.l10k>=(base.l10k||0)?['verde','Impulsar: agenda']:['ambar','Probar: agenda poco'];
+  if(s.fvR>0&&s.r10k>=(base.r10k||0))return['ambar','Probar: comentan'];
+  return['rojo','No impulsar'];
+}
+function vIdea(s,base){
+  if(!s.fv)return['gris','Faltan datos','○'];
+  if(s.fvV>0&&s.v10k>=(base.v10k||0))return['verde','Vende: haz más','▲'];
+  const rl=base.l10k?s.l10k/base.l10k:null;
+  if(rl!=null&&rl>=1.15)return['verde','Agenda: haz más','▲'];
+  if(rl!=null&&rl>=.75)return['ambar','Mantén','■'];
+  if(base.r10k&&s.r10k/base.r10k>=1.15)return['ambar','Comentan, no agendan','■'];
+  return['rojo','Haz menos','▼'];
+}
+// "1 cada 12.116" visualizaciones; coste estimado si se impulsa con un CPM dado
+const oneIn=(n,d)=>!d?'—':n?'1 cada '+fmt(d/n):'Ninguna';
+let CPM=Number(localStorage.getItem('fmpCPM'))||0;
+const eur=v=>v.toLocaleString('es-ES',{maximumFractionDigits:v<10?1:0})+' €';
+const costOf=(n,d)=>CPM&&n&&d?eur(d/n*CPM/1000):'';
+// qué peldaño de la escalera explica el resultado
+function stepLine(s){
+  if(!s.fv)return'sin datos del embudo';
+  if(s.fvV)return`${fmt(s.fvV)} ${s.fvV===1?'venta':'ventas'}: 1 cada ${fmt(s.fv/s.fvV)} visualizaciones`;
+  if(s.fvL)return`${fmt(s.fvL)} ${s.fvL===1?'llamada':'llamadas'}: 1 cada ${fmt(s.fv/s.fvL)} visualizaciones`;
+  if(s.fvR)return`${fmt(s.fvR)} respuestas al CTA: 1 cada ${fmt(s.fv/s.fvR)} visualizaciones`;
+  return`ninguna respuesta en ${fmt(s.fv)} visualizaciones`;
+}
+const vPill=v=>`<span class="vd ${v[0]}">${v[2]?v[2]+' ':''}${esc(v[1])}</span>`;
+const vdHTML=v=>`<span class="vd ${v[0]}"><span class="dot ${v[0]}"></span>${esc(v[1])}</span>`;
+function ideaRows(list,base){return IDEAS.map(k=>{const ps=list.filter(p=>p.tema===k),s=agg(ps);return{k,ps,s,v:vIdea(s,base)}})}
+const blobUrl=v=>{if(typeof v!=='string')return'';v=v.trim();if(/^\/_blob\/[\w.~:@+-]+$/.test(v))return v;if(/^[\w-]{8,}$/.test(v))return'/_blob/'+v;return''};
+function cover(p){const c=blobUrl(p.portada);return c?`<img src="${esc(c)}" alt="" loading="lazy">`:`<div class="ph"><strong>${esc(p.cta||p.formato||'REEL')}</strong><span>${esc(T(p))}</span></div>`}
+const luz=(v,a)=>v==null||!a?'':v/a>=1.2?'verde':v/a>=.8?'ambar':'rojo';
+const visible=()=>[...items.values()];
+const published=list=>list.filter(p=>p.fecha&&p.fecha<=TODAY&&p.estado!=='Descartado');
+const lastDays=d=>{const from=d?addDays(TODAY,-d):'';return published(visible()).filter(p=>!from||p.fecha>=from)};
+const upcoming=d=>{const to=addDays(TODAY,d);return visible().filter(p=>p.fecha&&p.fecha>=TODAY&&p.fecha<=to&&p.estado!=='Descartado'&&p.estado!=='Publicado')};
+function nextFreeDay(){for(let i=1;i<90;i++){const k=addDays(TODAY,i);if(!visible().some(p=>p.fecha===k&&p.estado!=='Descartado'))return k}return addDays(TODAY,1)}
+
+/* ---------- lead magnets ---------- */
+const ctaKey=c=>String(c||'').trim().toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/\s+/g,' ');
+const lmId=k=>k.replace(/[^A-Z0-9_-]+/g,'_').replace(/^_+|_+$/g,'').slice(0,60)||'SIN';
+const lmOf=cta=>{const k=ctaKey(cta);return k?(lms.get(lmId(k))||{cta:k,estado:''}):null};
+function lmBadge(p){
+  const l=lmOf(p.cta);if(!l)return'';const k=esc(ctaKey(p.cta));
+  if(l.estado==='Listo')return`<button class="lm ok" type="button" data-lm="${k}" title="${esc(l.nombre||'Lead magnet listo')}">✓ ${k} · lead magnet listo</button>`;
+  if(l.estado==='Por preparar')return`<button class="lm warn" type="button" data-lm="${k}">⚠ Preparar lead magnet ${k}</button>`;
+  if(l.estado==='No hace falta')return`<button class="lm no" type="button" data-lm="${k}">${k} · sin lead magnet</button>`;
+  return`<button class="lm ask" type="button" data-lm="${k}">¿Existe el lead magnet ${k}?</button>`;
+}
+const lmUses=k=>visible().filter(p=>p.estado!=='Descartado'&&ctaKey(p.cta)===k).sort((a,b)=>String(a.fecha).localeCompare(String(b.fecha)));
+function lmRow(k,withUses){
+  const l=lms.get(lmId(k))||{},e=l.estado||'',cls=e==='Listo'?'ok':e==='Por preparar'?'warn':e?'no':'ask';
+  const uses=withUses?lmUses(k):null,nx=uses&&uses.find(p=>p.fecha>=TODAY);
+  return`<div class="lmr ${cls}" data-lmkey="${esc(k)}"><div class="lmh"><b class="kw">${esc(k)}</b>${uses?`<span class="meta">${uses.length} ${uses.length===1?'pieza':'piezas'}${nx?` · la próxima sale el ${esc(dshort(nx.fecha))}`:''}</span>`:''}</div>
+  <div class="seg3">${LMEST.map(x=>`<button type="button" data-lmset="${esc(x)}" aria-pressed="${e===x}">${x==='Listo'?'✓ Ya existe':x==='Por preparar'?'Hay que prepararlo':'No hace falta'}</button>`).join('')}</div>
+  <div class="lmf"><input type="text" data-lmf="nombre" placeholder="Qué recibe: guía, clase, test…" aria-label="Qué recibe" value="${esc(l.nombre||'')}"><span class="lk"><input type="url" data-lmf="link" placeholder="https://… enlace al lead magnet" aria-label="Enlace al lead magnet" value="${esc(l.link||'')}">${https(l.link)?`<a href="${esc(https(l.link))}" target="_blank" rel="noopener">Abrir</a>`:''}</span></div></div>`;
+}
+async function saveLM(k,patch){
+  if(!lmCol||readOnly)throw new Error('Solo puedes ver');
+  const id=lmId(k),prev=lms.get(id)||{};
+  const d={cta:k,estado:'',nombre:'',link:'',...prev,...patch,actualizado:new Date().toISOString()};delete d.id;
+  for(const f of ['estado','nombre','link'])d[f]=typeof d[f]==='string'?d[f].trim():'';
+  if(!LMEST.includes(d.estado))d.estado='';d.link=https(d.link);
+  await lmCol.doc(id).set(d);
+}
+function openLM(k){$('#lmTit').textContent='Lead magnet de «'+k+'»';$('#lmBody').innerHTML=lmRow(k,true);$('#lmMsg').textContent='';const d=$('#lmDlg');if(!d.open)d.showModal()}
+function refreshLMViews(){
+  const a=document.activeElement,typing=a&&a.tagName==='INPUT';
+  const d=$('#lmDlg');if(d.open&&!(typing&&d.contains(a))){const k=$('#lmBody [data-lmkey]');if(k)$('#lmBody').innerHTML=lmRow(k.dataset.lmkey,true)}
+  if($('#dlg').open&&!(typing&&$('#fLM').contains(a)))renderFormLM();
+}
+
+/* ---------- tarjeta de pieza ---------- */
+function card(p,o={}){
+  const st=stepOf(p.estado),nx=NEXT[p.estado||'Idea'],n=p.fecha?diffDays(p.fecha,TODAY):null,pub=p.estado==='Publicado';
+  let fl='';
+  if(!pub&&n!=null){if(n<0)fl='<span class="fl bad">⏰ Se pasó la fecha</span>';else if(st<5&&n<=2)fl=`<span class="fl bad">⚠ Sale ${n?relDay(p.fecha):'hoy'}</span>`;else if(st<2&&n<=7)fl='<span class="fl warn">Toca grabar ya</span>'}
+  if(st>=5&&!pub)fl='<span class="fl good">✓ Listo</span>';
+  const segs=PIPE.map((e,i)=>`<i class="${i<=st?'on':''}"></i>`).join('');
+  const body=`<div class="pch">${ideaTag(p.tema)}${o.date&&p.fecha?`<span class="dd">${esc(dshort(p.fecha))}</span>`:''}</div>
+    <button class="pt" type="button" data-id="${esc(p.id)}">${esc(T(p))}</button>
+    <div class="ps"><span class="steps" title="Paso ${st+1} de ${PIPE.length}">${segs}</span><span>${esc(p.estado||'Idea')}${p.formato&&p.formato!=='Reel'?' · '+esc(p.formato):''}</span>${fl}</div>
+    ${nx?`<div class="pn"><span>Siguiente: <b>${esc(TODO[p.estado||'Idea'])}</b></span><button class="nx" type="button" data-next="${esc(p.id)}" title="Marcar como ${esc(nx)}">✓ Hecho</button></div>`:''}
+    ${lmBadge(p)}`;
+  if(o.big)return`<article class="pc big ${pub?'done':''}" style="--ic:${icol(p.tema)}"><button class="cv" type="button" data-ver="${esc(p.id)}" style="border:0;padding:0;cursor:pointer" aria-label="Ver">${cover(p)}</button><div class="bd">${body}</div></article>`;
+  return`<article class="pc ${pub?'done':''}" data-card="${esc(p.id)}" draggable="true" style="--ic:${icol(p.tema)}">${body}</article>`;
+}
+async function setEstado(id,e){
+  const p=items.get(id);if(!p||!e)return;const prev=p.estado||'Idea';
+  try{await save(id,{...p,estado:e});toast(`«${T(p).slice(0,38)}»: ${e}`,()=>{const q=items.get(id);if(q)save(id,{...q,estado:prev}).catch(()=>{})})}
+  catch(err){toast('No se pudo guardar: '+(err.message||err.code))}
+}
+async function moveTo(id,fecha){
+  const p=items.get(id);if(!p||p.fecha===fecha)return;const prev=p.fecha;
+  try{await save(id,{...p,fecha});toast(`Movido al ${dshort(fecha)}`,()=>{const q=items.get(id);if(q)save(id,{...q,fecha:prev}).catch(()=>{})})}
+  catch(err){toast('No se pudo mover: '+(err.message||err.code))}
+}
+
+/* ---------- HOY ---------- */
+function renderHoy(){
+  const d=new Date(),dl=d.toLocaleDateString('es-ES',{weekday:'long',day:'numeric',month:'long'});
+  $('#hoyT').textContent='Hoy, '+dl;
+  const all=visible().filter(p=>p.estado!=='Descartado');
+  const today=all.filter(p=>p.fecha===TODAY);
+  const two=upcoming(14).filter(p=>p.fecha>TODAY);
+  const todo=two.filter(p=>stepOf(p.estado)<5).sort((a,b)=>a.fecha.localeCompare(b.fecha));
+  const readyN=two.length-todo.length;
+  const late=all.filter(p=>p.fecha&&p.fecha<TODAY&&p.fecha>=addDays(TODAY,-45)&&p.estado!=='Publicado').sort((a,b)=>b.fecha.localeCompare(a.fecha));
+  // avisos de lead magnet en lo próximo
+  const keys=new Map();for(const p of [...today,...two]){const k=ctaKey(p.cta);if(!k)continue;const l=lmOf(p.cta);if(l.estado==='Por preparar'||!l.estado){if(!keys.has(k))keys.set(k,{l,first:p.fecha})}}
+  const prep=[...keys].filter(([,v])=>v.l.estado==='Por preparar'),ask=[...keys].filter(([,v])=>!v.l.estado);
+  // pulso
+  const urg=todo.filter(p=>diffDays(p.fecha,TODAY)<=2).length;
+  $('#pulse').innerHTML=[
+    today.length?`<span class="pill">📅 Hoy sale${today.length>1?'n':''} ${today.length}</span>`:'<span class="pill">📅 Hoy no sale nada</span>',
+    `<span class="pill ${readyN===two.length&&two.length?'good':''}">✓ ${readyN} de ${two.length} listas para las próximas 2 semanas</span>`,
+    urg?`<span class="pill bad">⚠ ${urg} urgente${urg>1?'s':''}</span>`:'',
+    prep.length?`<span class="pill bad">${prep.length} lead magnet${prep.length>1?'s':''} por preparar</span>`:'',
+    late.length?`<span class="pill warn">⏰ ${late.length} con la fecha pasada</span>`:''].join('');
+  $('#today').innerHTML=today.length?`<div class="cards" style="grid-template-columns:minmax(0,1fr)">${today.map(p=>card(p,{big:1})).join('')}</div>`:
+    `<div class="empty">Hoy no hay nada planificado. <button class="btn" type="button" data-new="${TODAY}">+ Planificar algo para hoy</button></div>`;
+  $('#lmAlert').innerHTML=(prep.length?`<div class="alert bad"><b>⚠ Prepara estos lead magnets:</b> ${prep.map(([k,v])=>`<button class="lm warn" type="button" data-lm="${esc(k)}">${esc(k)} · sale el ${esc(dshort(v.first))}</button>`).join(' ')}</div>`:'')+
+    (ask.length?`<div class="alert"><b>¿Existen estos lead magnets?</b> ${ask.map(([k])=>`<button class="lm ask" type="button" data-lm="${esc(k)}">${esc(k)}</button>`).join(' ')} <span class="meta">Márcalo una vez y queda guardado.</span></div>`:'');
+  $('#todo').innerHTML=todo.map(p=>card(p,{date:1})).join('')||'<div class="empty">✓ Todo lo de las próximas 2 semanas está programado.</div>';
+  // atrasadas
+  const seen=late.filter(p=>num(p.visitas)||/instagram\.com/i.test(p.linkVideo||''));
+  const show=renderHoy.allLate?late:late.slice(0,8);
+  $('#late').innerHTML=late.length?`<details class="box" ${late.length<=8?'open':''}><summary>⏰ Se pasó la fecha sin marcarse como publicadas (${late.length})</summary>
+    ${seen.length?`<div class="alert" style="margin-top:10px"><span>${seen.length} ya tienen visitas o enlace de Instagram: seguramente se publicaron.</span><button class="btn primary" type="button" data-bulkpub>Marcar esas ${seen.length} como publicadas</button></div>`:''}
+    <div class="late">${show.map(p=>`<div class="lr">${ideaTag(p.tema)}<span class="dd">${esc(dshort(p.fecha))}</span><span class="t">${esc(T(p))} <span class="meta">· ${esc(p.estado||'Idea')}${num(p.visitas)?' · '+fmt(p.visitas)+' visitas':''}</span></span><span class="acts"><button class="btn" type="button" data-setest="Publicado" data-sid="${esc(p.id)}">✓ Publicado</button><button class="btn" type="button" data-id="${esc(p.id)}">Cambiar fecha</button><button class="btn ghost" type="button" data-setest="Descartado" data-sid="${esc(p.id)}">Descartar</button></span></div>`).join('')}</div>
+    ${late.length>8?`<button class="btn more" type="button" data-allate>${renderHoy.allLate?'Ver menos':'Ver las '+late.length}</button>`:''}</details>`:'';
+  renderDecisions();
+}
+function renderDecisions(){
+  const list=lastDays(365),base=agg(list),rows=ideaRows(list,base),up=upcoming(28),cnt=k=>up.filter(p=>p.tema===k).length;
+  const out=[];
+  const topR=list.map(p=>({p,s:agg([p])})).filter(x=>x.s.fv&&(x.s.fvV||x.s.fvL||x.s.fvR)).sort((a,b)=>ladder(a.s,b.s))[0];
+  if(topR){const{p,s}=topR,c=costOf(s.fvV||s.fvL||s.fvR,s.fv);
+    out.push(`<div class="dc verde"><h3>Impulsa con anuncios «${esc(T(p))}»</h3><p>Es el reel que mejor convierte por visualización: ${esc(stepLine(s))}${c?` (≈ ${c} cada una con tu CPM)`:''}. Ponlo en retargeting y haz una variante con otro gancho y el mismo CTA (${esc(p.cta||'—')}).</p><div class="acts"><button class="btn" type="button" data-ver="${esc(p.id)}">Ver el reel</button><button class="btn primary" type="button" data-variant="${esc(p.id)}">Hacer variante</button></div></div>`)}
+  const ranked=rows.filter(r=>r.s.fv).sort((a,b)=>ladder(a.s,b.s)),best=ranked[0]&&(ranked[0].s.fvV||ranked[0].s.fvL||ranked[0].s.fvR)?ranked[0]:null;
+  if(best)out.push(`<div class="dc verde"><h3>Haz más «${esc(best.k)}»</h3><p>Es la idea que mejor convierte: ${esc(stepLine(best.s))} (media de la cuenta: ${best.s.fvV?oneIn(base.fvV,base.fv):best.s.fvL?oneIn(base.fvL,base.fv):oneIn(base.fvR,base.fv)}). En las próximas 4 semanas tiene ${cnt(best.k)} de ${up.length} piezas.</p><div class="acts"><button class="btn primary" type="button" data-plan="${esc(best.k)}">+ Planificar una</button></div></div>`);
+  const worst=ranked.filter(r=>r.v[0]==='rojo'&&r!==best).pop();
+  if(worst)out.push(`<div class="dc rojo"><h3>Menos «${esc(worst.k)}»</h3><p>Es la que peor convierte: ${esc(stepLine(worst.s))}. Tienes ${cnt(worst.k)} planificadas en 4 semanas: cambia alguna por «${esc(best?best.k:'la idea verde')}» o prueba otro CTA.</p><div class="acts"><button class="btn" type="button" data-seeidea="${esc(worst.k)}">Ver cuáles</button></div></div>`);
+  else{const g=rows.find(r=>r.v[0]==='gris'&&cnt(r.k)>0);if(g)out.push(`<div class="dc"><h3>Mide «${esc(g.k)}»</h3><p>Sus reels no tienen respuestas, llamadas ni ventas apuntadas, así que no sabemos si vende. Tienes ${cnt(g.k)} planificadas: apunta esos datos (o que lo haga grokbot).</p><div class="acts"><button class="btn" type="button" data-seeidea="${esc(g.k)}">Ver cuáles</button></div></div>`)}
+  $('#decs').innerHTML=out.join('')||'<div class="empty">Cuando apuntes llamadas y ventas en los reels publicados, aquí aparecerá qué hacer.</div>';
+  const mx=Math.max(1,...IDEAS.map(cnt)),none=up.filter(p=>ii(p.tema)<0).length;
+  $('#mix').innerHTML=rows.map(r=>`<div class="mr" style="--ic:${icol(r.k)}">${ideaTag(r.k)}<span class="bw" title="${cnt(r.k)} piezas"><i style="width:${(cnt(r.k)/mx*100).toFixed(1)}%"></i></span><span class="n">${cnt(r.k)}</span>${vPill(r.v)}</div>`).join('')+(none?`<p class="meta">Y ${none} sin idea asignada.</p>`:'');
+}
+
+/* ---------- PLANIFICAR ---------- */
+const weekStart=s=>{const d=pd(s);d.setDate(d.getDate()-((d.getDay()+6)%7));return ymd(d)};
+function planList(){const q=$('#fQuien').value;return visible().filter(p=>p.estado!=='Descartado'&&(!q||quienOf(p).includes(q))&&(!ifil.size||ifil.has(p.tema)))}
+function renderPlan(){
+  document.querySelectorAll('#pMode button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===pMode));
+  $('#ifil').innerHTML=`<button type="button" data-if="" aria-pressed="${!ifil.size}">Todas las ideas</button>`+IDEAS.map(k=>`<button type="button" data-if="${esc(k)}" aria-pressed="${ifil.has(k)}" style="--ic:${icol(k)}"><i></i>${esc(k)}</button>`).join('');
+  const lm=pMode==='lm',board=pMode==='tablero';
+  $('#ifil').hidden=lm;$('#prev').hidden=$('#next').hidden=$('#pTitle').hidden=$('#hoyBtn').hidden=lm||board;$('#pRange').hidden=!board;$('#fQuien').hidden=lm;
+  if(lm){if(document.activeElement&&document.activeElement.closest&&document.activeElement.closest('#pBody input'))return;renderLMs();return}
+  const list=planList();
+  if(pMode==='semana')renderWeek(list);else if(pMode==='mes')renderMonth(list);else renderBoard(list);
+}
+function renderWeek(list){
+  const s=weekStart(wk),e=addDays(s,6),a=pd(s),b=pd(e);
+  $('#pTitle').textContent=`${a.getDate()}${a.getMonth()!==b.getMonth()?' '+MO[a.getMonth()]:''} – ${b.getDate()} ${MO[b.getMonth()]} ${b.getFullYear()}`;
+  let h='<div class="week">';
+  for(let i=0;i<7;i++){const k=addDays(s,i),ps=list.filter(p=>p.fecha===k).sort((x,y)=>T(x).localeCompare(T(y))),d=pd(k);
+    h+=`<section class="wd ${k===TODAY?'today':''}" data-day="${k}"><header><span>${d.toLocaleDateString('es-ES',{weekday:'long'})} ${d.getDate()}</span>${k===TODAY?'<span class="tg">Hoy</span>':''}</header>${ps.map(p=>card(p)).join('')}<button class="addd" type="button" data-new="${k}">+ Añadir</button></section>`}
+  $('#pBody').innerHTML=h+'</div>';
+}
+function renderMonth(list){
+  const y=cur.getFullYear(),m=cur.getMonth();
+  const ml=cur.toLocaleDateString('es-ES',{month:'long',year:'numeric'});$('#pTitle').textContent=ml.charAt(0).toUpperCase()+ml.slice(1);
+  const first=new Date(y,m,1),start=new Date(y,m,1-((first.getDay()+6)%7)),by={};
+  for(const p of list)(by[p.fecha]??=[]).push(p);
+  let h='<div class="dow"><div>Lun</div><div>Mar</div><div>Mié</div><div>Jue</div><div>Vie</div><div>Sáb</div><div>Dom</div></div><div class="cal">';
+  for(let i=0;i<42;i++){
+    const d=new Date(start);d.setDate(start.getDate()+i);if(i===35&&d.getMonth()!==m)break;
+    const k=ymd(d),ps=(by[k]||[]).sort((a,b)=>T(a).localeCompare(T(b)));
+    h+=`<div class="day ${d.getMonth()!==m?'out':''} ${k===TODAY?'today':''} ${ps.length?'':'none'}" data-d="${k}"><div class="dh"><span class="dn"><span class="wkd">${esc(d.toLocaleDateString('es-ES',{weekday:'long'}))} </span>${d.getDate()}</span><button class="add" type="button" data-new="${k}" aria-label="Nueva pieza el ${d.getDate()}">+</button></div>`+
+      ps.map(p=>{const st=stepOf(p.estado),l=lmOf(p.cta),warn=l&&l.estado==='Por preparar',late=k<TODAY&&p.estado!=='Publicado',urg=!late&&st<5&&diffDays(k,TODAY)<=2&&k>=TODAY;
+        return`<button class="chip ${st>=5?'done':''}" type="button" draggable="true" data-id="${esc(p.id)}" style="--ic:${icol(p.tema)}" title="${esc((p.tema||'Sin idea')+' · '+(p.estado||'Idea'))}"><span class="t">${esc(T(p))}</span><span class="k">${st>=5?'✓ ':''}${esc(p.estado||'Idea')}${late||urg?' <span class="w">⚠</span>':''}${warn?' · <span class="w">LM</span>':''}</span></button>`}).join('')+`</div>`;
+  }
+  $('#pBody').innerHTML=h+'</div><p class="meta" style="margin-top:8px">El borde de color es la idea; ⚠ = va tarde o urge; LM = lead magnet por preparar. Arrastra una pieza a otro día para moverla.</p>';
+}
+function renderBoard(list){
+  const r=+$('#pRange').value,to=r?addDays(TODAY,r):'9999-12-31',from=addDays(TODAY,-14);
+  const colOf=p=>p.estado==='Reutilizar'?'Editado':(PIPE.includes(p.estado)?p.estado:'Idea');
+  const old=addDays(TODAY,-30),inR=p=>p.estado==='Publicado'?(p.fecha>=from&&p.fecha<=TODAY):(!p.fecha||(p.fecha<=to&&p.fecha>=old));
+  const sel=list.filter(inR);
+  $('#pBody').innerHTML='<div class="board">'+PIPE.map(e=>{const ps=sel.filter(p=>colOf(p)===e).sort((a,b)=>String(a.fecha).localeCompare(String(b.fecha)));
+    return`<section class="col" data-col="${esc(e)}"><header><b><span>${esc(e)}</span><span>${ps.length}</span></b><span>${esc(COLHELP[e])}</span></header>${ps.map(p=>card(p,{date:1})).join('')||'<span class="meta" style="padding:4px">Nada aquí</span>'}</section>`}).join('')+'</div><p class="meta" style="margin-top:8px">Arrastra una tarjeta a otra columna para cambiar su estado, o pulsa ✓ Hecho.</p>';
+}
+function renderLMs(){
+  const keys=new Map();
+  for(const p of visible()){if(p.estado==='Descartado')continue;const k=ctaKey(p.cta);if(!k)continue;const e=keys.get(k)||{k,n:0,next:null};e.n++;if(p.fecha>=TODAY&&(!e.next||p.fecha<e.next))e.next=p.fecha;keys.set(k,e)}
+  for(const l of lms.values()){const k=ctaKey(l.cta);if(k&&!keys.has(k))keys.set(k,{k,n:0,next:null})}
+  const arr=[...keys.values()].sort((a,b)=>(a.next?0:1)-(b.next?0:1)||String(a.next).localeCompare(String(b.next))||b.n-a.n);
+  const st=k=>(lms.get(lmId(k))||{}).estado||'';
+  const c={prep:arr.filter(x=>st(x.k)==='Por preparar').length,ask:arr.filter(x=>!st(x.k)).length,ok:arr.filter(x=>st(x.k)==='Listo').length};
+  $('#pBody').innerHTML=`<p class="sub">Cada palabra clave (CTA) entrega algo: una guía, una clase, un test… Marca si ya existe o si hay que prepararlo. Así cada pieza del calendario avisa si su lead magnet no está.</p>
+  <div class="lmsum"><span class="pill bad">⚠ ${c.prep} por preparar</span><span class="pill">${c.ask} sin marcar</span><span class="pill good">✓ ${c.ok} listos</span></div>
+  <div class="lml">${arr.map(x=>lmRow(x.k,true)).join('')||'<div class="empty">Aún no hay piezas con CTA.</div>'}</div>`;
+}
+
+/* ---------- RESULTADOS ---------- */
+let showAllR=false,mapPts=[],panelBase=null;
+const fdate=s=>s?pd(s).toLocaleDateString('es-ES',{day:'numeric',month:'short',year:'2-digit'}):'';
+const NAMES={tema:'idea ganadora',cta:'CTA',formato:'formato',quien:'persona'};
+function groupKeys(p,g){if(g==='quien')return quienOf(p);const v=g==='cta'?ctaKey(p.cta):String(p[g]||'');return[v.trim()]}
+function renderRes(){
+  const days=+$('#per').value,list=lastDays(days),base=panelBase=agg(list),rows=ideaRows(list,base);
+  if(document.activeElement!==$('#cpm'))$('#cpm').value=CPM||'';
+  const top=list.map(p=>({p,s:agg([p])})).filter(x=>x.s.fv).sort((a,b)=>ladder(a.s,b.s));
+  const lead=top[0];
+  if(lead){const{p,s}=lead;$('#lead').innerHTML=`Impulsa <em>«${esc(T(p))}»</em>`;
+    $('#leadSub').textContent=`Es el reel que mejor convierte por visualización: ${stepLine(s)}${costOf(s.fvV||s.fvL||s.fvR,s.fv)?` (unos ${costOf(s.fvV||s.fvL||s.fvR,s.fv)} cada ${s.fvV?'venta':s.fvL?'llamada':'respuesta'} con tu CPM)`:''}. Idea: ${p.tema||'sin idea'} · CTA ${p.cta||'—'}.`}
+  else{$('#lead').textContent='Qué reel impulsar con anuncios';$('#leadSub').textContent='Cuando los reels tengan visualizaciones y respuestas, llamadas o ventas apuntadas, aquí aparecerá el que más vende por visualización.'}
+  const kc=(n,lbl)=>{const c=costOf(n,base.fv);return c?`unos ${c} cada ${lbl}`:`${fmt(n)} en total`};
+  $('#kpis').innerHTML=[
+    ['Ventas',oneIn(base.fvV,base.fv),kc(base.fvV,'venta'),1],
+    ['Llamadas',oneIn(base.fvL,base.fv),kc(base.fvL,'llamada'),1],
+    ['Respuestas al CTA',oneIn(base.fvR,base.fv),kc(base.fvR,'respuesta')],
+    ['% impacto (gancho)',pct(base.impacto),base.impacto==null?'faltan inicios y retenidas':'media de la cuenta'],
+    ['Visualizaciones',fmt(base.visualizaciones),`${fmt(list.filter(p=>p.estado==='Publicado'||num(p.visualizaciones)).length)} piezas`]
+  ].map(k=>`<div class="kpi ${k[3]?'money':''}"><b>${k[1]}</b><span>${k[0]}${k[1].startsWith('1 cada')?' (visualiz.)':''}</span><small>${esc(k[2])}</small></div>`).join('');
+  const mcell=(lbl,n,d,rate,brate,main)=>{const c=costOf(n,d);
+    return`<div class="mc ${n>0?luz(rate,brate):''} ${main?'main':''}"><span>${lbl}</span><b>${oneIn(n,d)}</b><small>${c?'≈ '+c+' cada una':(n?fmt(n)+' en ':'en ')+fmt(d)+' visualiz.'}</small></div>`};
+  const shown=showAllR?top:top.slice(0,10);
+  $('#cand').innerHTML=shown.map(({p,s},i)=>{const v=verdict(s,base),st=s.fvV?'v':s.fvL?'l':'r',few=(s.fvV||s.fvL||s.fvR)===1;
+    return`<div class="cr ${v[0]}"><span class="no">${i+1}</span><button class="th" type="button" data-ver="${esc(p.id)}" aria-label="Ver ${esc(T(p))}">${cover(p)}</button>
+    <div class="ci"><button class="pt" type="button" data-ver="${esc(p.id)}">${esc(T(p))}</button><div class="meta">${ideaTag(p.tema)}<span>${esc(fdate(p.fecha))} · ${esc(p.cta||'sin CTA')} · ${fmt(num(p.visualizaciones))} visualiz.${s.impacto!=null?' · impacto '+pct(s.impacto):''}</span></div>${vdHTML(v)}${few&&v[0]!=='rojo'?'<span class="meta">Solo 1 dato: confírmalo con un presupuesto pequeño</span>':''}</div>
+    <div class="mcs">${mcell('Ventas',s.fvV,s.fv,s.v10k,base.v10k,st==='v')}${mcell('Llamadas',s.fvL,s.fv,s.l10k,base.l10k,st==='l')}${mcell('Respuestas CTA',s.fvR,s.fv,s.r10k,base.r10k,st==='r')}</div></div>`}).join('')||'<div class="empty">Todavía ningún reel tiene visualizaciones con respuestas al CTA, llamadas o ventas apuntadas.</div>';
+  $('#rMore').hidden=top.length<=10;$('#rMore').textContent=showAllR?'Ver menos':`Ver los ${top.length} reels con datos`;
+  // ideas con la misma escalera
+  const icell=(n,d,rate,brate)=>`<td class="n m ${n>0?luz(rate,brate):''}"><b>${oneIn(n,d)}</b><small>${d?fmt(n)+' en total':''}</small></td>`;
+  $('#itbl').innerHTML=`<thead><tr><th>Idea ganadora</th><th>Veredicto</th><th class="n">Ventas</th><th class="n">Llamadas</th><th class="n">Respuestas CTA</th><th class="n">% impacto</th><th class="n">Visualiz.</th><th class="n">Piezas</th></tr></thead><tbody>`+
+    [...rows].sort((a,b)=>ladder(a.s,b.s)).map(r=>`<tr><td>${ideaTag(r.k)}</td><td>${vPill(r.v)}</td>${icell(r.s.fvV,r.s.fv,r.s.v10k,base.v10k)}${icell(r.s.fvL,r.s.fv,r.s.l10k,base.l10k)}${icell(r.s.fvR,r.s.fv,r.s.r10k,base.r10k)}<td class="n ${luz(r.s.impacto,base.impacto)}">${pct(r.s.impacto)}</td><td class="n">${fmt(r.s.h_visualizaciones?r.s.visualizaciones:null)}</td><td class="n">${r.s.n}</td></tr>`).join('')+'</tbody>';
+  // embudo
+  const steps=[['Visualizaciones',base.h_visualizaciones?base.visualizaciones:null],['Responden al CTA',base.h_respuestasCTA?base.respuestasCTA:null],['Siguen la conversación',base.h_conversaciones?base.conversaciones:null],['Agendan llamada',base.h_llamadas?base.llamadas:null],['Compran',base.h_ventas?base.ventas:null]];
+  const lmx=Math.log10((steps[0][1]||10)+1);
+  $('#funnel').innerHTML=steps.map((s,i)=>{const w=s[1]==null?0:Math.max(14,Math.log10(s[1]+1)/lmx*100),prev=i?steps[i-1][1]:null,r=s[1]!=null&&prev?s[1]/prev:null;
+    return`<div class="fr ${i===steps.length-1?'last':''}"><span class="lb">${s[0]}</span><span class="bw"><span class="b" style="width:${w.toFixed(1)}%">${fmt(s[1])}</span></span><span class="rt">${i?`<b>${pct(r)}</b>del paso anterior`:''}</span></div>`}).join('');
+  mapPts=list.map(p=>({p,s:agg([p])})).filter(({p,s})=>s.fv&&num(p.visualizaciones)).map(({p,s})=>({p,x:p.visualizaciones,y:s.conv,v:verdict(s,base),w:(num(p.llamadas)||0)+2*(num(p.ventas)||0)}));
+  drawMap();
+  // tabla agrupada
+  const g=$('#grp').value,groups=new Map();
+  for(const p of list){let ks=groupKeys(p,g).filter(Boolean);if(!ks.length)ks=['(sin '+NAMES[g]+')'];for(const k of ks){if(!groups.has(k))groups.set(k,[]);groups.get(k).push(p)}}
+  const gr=[...groups].map(([k,ps])=>{const s=agg(ps);return{k,s,v:verdict(s,base)}}).sort((a,b)=>ladder(a.s,b.s));
+  const gc=(n,d,rate,brate)=>`<td class="n ${n>0?luz(rate,brate):''}">${d?oneIn(n,d)+` <span class="meta">(${fmt(n)})</span>`:'—'}</td>`;
+  $('#gtbl').innerHTML=`<thead><tr><th>${esc(NAMES[g].charAt(0).toUpperCase()+NAMES[g].slice(1))}</th><th class="n">Piezas</th><th class="n">Visualiz.</th><th class="n">Ventas</th><th class="n">Llamadas</th><th class="n">Resp. CTA</th><th class="n">% impacto</th><th class="n">Seguidores</th><th class="n">Conversac.</th><th>Veredicto</th></tr></thead><tbody>`+
+    gr.map(r=>`<tr data-g="${esc(r.k)}"><td class="tema">${esc(r.k)}</td><td class="n">${r.s.n}</td><td class="n">${fmt(r.s.h_visualizaciones?r.s.visualizaciones:null)}</td>${gc(r.s.fvV,r.s.fv,r.s.v10k,base.v10k)}${gc(r.s.fvL,r.s.fv,r.s.l10k,base.l10k)}${gc(r.s.fvR,r.s.fv,r.s.r10k,base.r10k)}<td class="n ${luz(r.s.impacto,base.impacto)}">${pct(r.s.impacto)}</td><td class="n">${fmt(r.s.h_seguidores?r.s.seguidores:null)}</td><td class="n">${fmt(r.s.h_conversaciones?r.s.conversaciones:null)}</td><td>${vdHTML(r.v)}</td></tr>`).join('')+'</tbody>';
+}
+const COL={verde:'var(--g)',ambar:'var(--a)',rojo:'var(--r)',gris:'var(--gr)'};
+function drawMap(){
+  const box=$('#mapa'),s=box.querySelector('svg'),W=box.clientWidth,H=box.clientHeight;if(!W||!H)return;
+  if(!mapPts.length){s.innerHTML=`<text x="${W/2}" y="${H/2}" text-anchor="middle">Faltan reels con visualizaciones y respuestas al CTA</text>`;return}
+  const sm=W<520,L=sm?36:50,R=12,TP=14,B=36;
+  const xs=mapPts.map(d=>Math.log10(d.x)),x0=Math.floor(Math.min(...xs)*2)/2,x1=Math.ceil(Math.max(...xs)*2)/2||x0+1;
+  const ys=mapPts.map(d=>d.y).sort((a,b)=>a-b),y1=Math.max(ys[Math.floor(ys.length*.97)]||ys[ys.length-1],0.001)*1.08;
+  const X=v=>L+(Math.log10(v)-x0)/(x1-x0||1)*(W-L-R),Y=v=>TP+(1-Math.min(v,y1)/y1)*(H-TP-B);
+  const medX=[...mapPts.map(d=>d.x)].sort((a,b)=>a-b)[Math.floor(mapPts.length/2)],avgY=panelBase&&panelBase.conv!=null?panelBase.conv:ys[Math.floor(ys.length/2)];
+  let h='';
+  for(let e=Math.ceil(x0);e<=x1;e+=.5){const v=10**e;h+=`<line x1="${X(v)}" x2="${X(v)}" y1="${TP}" y2="${H-B}" stroke="var(--line)"/><text x="${X(v)}" y="${H-B+16}" text-anchor="middle">${v>=1e6?dec(v/1e6)+' M':v>=1e3?Math.round(v/1e3)+' mil':Math.round(v)}</text>`}
+  for(let i=0;i<=4;i++){const v=y1*i/4;h+=`<line x1="${L}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/>`+(sm&&i%2?'':`<text x="${L-6}" y="${Y(v)+4}" text-anchor="end">${dec(v*100)}%</text>`)}
+  h+=`<line x1="${X(medX)}" x2="${X(medX)}" y1="${TP}" y2="${H-B}" stroke="var(--ink)" stroke-dasharray="4 4" opacity=".5"/><line x1="${L}" x2="${W-R}" y1="${Y(avgY)}" y2="${Y(avgY)}" stroke="var(--ink)" stroke-dasharray="4 4" opacity=".5"/>`;
+  if(!sm)h+=`<text class="q" x="${W-R-6}" y="${TP+16}" text-anchor="end">Viral y vende: escalar</text><text class="q" x="${L+8}" y="${TP+16}">Nicho que vende: anuncios</text><text class="q" x="${W-R-6}" y="${H-B-8}" text-anchor="end">Viral sin conversión</text><text class="q" x="${L+8}" y="${H-B-8}">Descartar</text>`;
+  h+=`<text x="${W-R}" y="${H-4}" text-anchor="end">visualizaciones →</text>`;
+  h+=[...mapPts].sort((a,b)=>a.w-b.w).map(d=>{const r=Math.min(4+Math.sqrt(d.w)*4.5,24);return`<circle cx="${X(d.x).toFixed(1)}" cy="${Y(d.y).toFixed(1)}" r="${r.toFixed(1)}" fill="${COL[d.v[0]]}" fill-opacity="${d.v[0]==='gris'?.35:.85}" data-ver="${esc(d.p.id)}"/>`}).join('');
+  s.innerHTML=h;
+}
+new ResizeObserver(drawMap).observe($('#mapa'));
+function showTip(e){
+  const c=e.target.closest('circle[data-ver]'),t=$('#tip');if(!c){t.hidden=true;return}
+  const p=items.get(c.dataset.ver);if(!p)return;const s=agg([p]);
+  t.innerHTML=`<b>${esc(T(p))}</b><br>${esc(fdate(p.fecha))} · ${esc(p.cta||'')}<br>${fmt(num(p.visualizaciones))} visualiz. · respuestas al CTA ${oneIn(s.fvR,s.fv)}<br>${fmt(num(p.llamadas))} llamadas · ${fmt(num(p.ventas))} ventas`;
+  t.hidden=false;const bx=$('#mapa').getBoundingClientRect(),cx=e.clientX-bx.left,cy=e.clientY-bx.top;
+  t.style.left=Math.min(cx+12,bx.width-260)+'px';t.style.top=Math.max(cy-80,0)+'px';
+}
+function openPreview(id){
+  const p=items.get(id);if(!p)return;const s=agg([p]),base=panelBase||agg(published(visible())),v=verdict(s,base);
+  const vid=blobUrl(p.video),img=blobUrl(p.portada),ig=https(p.linkVideo);
+  const media=vid?`<video src="${esc(vid)}" controls playsinline preload="metadata" ${img?`poster="${esc(img)}"`:''}></video>`:cover(p);
+  const row=(l,val,cls)=>`<tr><td>${l}</td><td class="n ${cls||''}">${val}</td></tr>`;
+  $('#verBody').innerHTML=`<div class="pv"><div><div class="media">${media}</div>${vid?'':`<p class="meta">${ig?'Sin vídeo subido: súbelo en la ficha para verlo aquí.':'Sin vídeo ni enlace todavía.'}</p>`}</div>
+  <div>${ideaTag(p.tema)} ${vdHTML(v)}<h3>${esc(T(p))}</h3><p class="meta">${esc(fdate(p.fecha))} · ${esc(p.cta||'sin CTA')} · ${esc(p.estado||'')}</p>
+  <p class="meta" style="margin:6px 0 0"><b>${esc(stepLine(s))}</b></p>
+  <table>${row('Ventas',fmt(num(p.ventas)))}${row('· una cada',s.fv?oneIn(s.fvV,s.fv)+' visualiz.':'—',s.fvV>0?luz(s.v10k,base.v10k):'')}${row('Llamadas',fmt(num(p.llamadas)))}${row('· una cada',s.fv?oneIn(s.fvL,s.fv)+' visualiz.':'—',s.fvL>0?luz(s.l10k,base.l10k):'')}${row('Respuestas al CTA',fmt(num(p.respuestasCTA)))}${row('· una cada',s.fv?oneIn(s.fvR,s.fv)+' visualiz.':'—',s.fvR>0?luz(s.r10k,base.r10k):'')}${row('Conversaciones',fmt(num(p.conversaciones)))}${row('% impacto (gancho)',pct(s.impacto),luz(s.impacto,base.impacto))}${row('Visualizaciones',fmt(num(p.visualizaciones)))}${row('Visitas',fmt(num(p.visitas)))}${row('Nuevos seguidores',fmt(num(p.seguidores)))}</table>
+  ${p.guion?`<h4 style="margin:14px 0 6px">Guion</h4><div class="gn">${esc(p.guion)}</div>`:''}
+  <div class="acts">${ig?`<a class="btn" href="${esc(ig)}" target="_blank" rel="noopener">Abrir en Instagram</a>`:''}<button class="btn" type="button" data-variant="${esc(p.id)}">Hacer variante</button><button class="btn" type="button" data-edit="${esc(p.id)}">Editar ficha</button><button class="btn primary" type="button" id="verClose">Cerrar</button></div></div></div>`;
+  const d=$('#ver');if(!d.open)d.showModal();
+}
+
+/* ---------- DATOS: tabla ---------- */
+const COLS=[['fecha','Fecha'],['titulo','Reel'],['tema','Idea ganadora'],['cta','CTA'],['estado','Estado'],['visitas','Visitas',1],['visualizaciones','Visualiz.',1],['impacto','% impacto',1],['respuestasCTA','Resp. CTA',1],['r10k','Resp.: 1 cada… visualiz.',1],['seguidores','Seguidores',1],['conversaciones','Conversac.',1],['llamadas','Llamadas',1],['l10k','Llam.: 1 cada… visualiz.',1],['ventas','Ventas',1],['v10k','Venta: 1 cada… visualiz.',1],['v','Semáforo']];
+function rowCalc(p){const s=agg([p]);return{...p,titulo:T(p),impacto:s.impacto,v10k:s.v10k,l10k:s.l10k,r10k:s.r10k,_s:s}}
+function renderTable(){
+  const q=$('#q').value.trim().toLowerCase(),fe=$('#fEstado').value,fd=$('#fDatos').checked,base=agg(published(visible()));
+  let rows=visible().map(rowCalc).filter(p=>(!fe||p.estado===fe)&&(!fd||p._s.h_visitas||p._s.funnel)&&(!q||[p.tema,p.cta,p.titulo].join(' ').toLowerCase().includes(q)));
+  rows.forEach(p=>p._v=verdict(p._s,base));
+  const rank={verde:3,ambar:2,rojo:1,gris:0},tc=(n,d,r,b)=>`<td class="n ${n>0?luz(r,b):''}">${d?oneIn(n,d).replace('1 cada ',''):''}</td>`;
+  rows.sort((a,b)=>{const x=sortK==='v'?rank[a._v[0]]:a[sortK],y=sortK==='v'?rank[b._v[0]]:b[sortK];if(x==null&&y==null)return 0;if(x==null)return 1;if(y==null)return-1;return(typeof x==='number'?x-y:String(x).localeCompare(String(y)))*sortD});
+  const head='<thead><tr>'+COLS.map(c=>`<th class="s ${c[2]?'n':''}" data-k="${c[0]}" aria-sort="${sortK===c[0]?(sortD>0?'ascending':'descending'):'none'}">${c[1]}${sortK===c[0]?(sortD>0?' ↑':' ↓'):''}</th>`).join('')+'</tr></thead>';
+  const body=rows.map(p=>`<tr data-id="${esc(p.id)}"><td class="n">${esc(p.fecha?pd(p.fecha).toLocaleDateString('es-ES',{day:'numeric',month:'short',year:'2-digit'}):'')}</td><td class="tema">${esc(p.titulo)}</td><td>${p.tema?ideaTag(p.tema):''}</td><td>${esc(p.cta||'')}</td><td><span class="tag ${ecls(p.estado)}"><i class="sw"></i>${esc(p.estado||'')}</span></td>`+
+    ['visitas','visualizaciones'].map(k=>`<td class="n">${fmt(num(p[k]))}</td>`).join('')+
+    `<td class="n ${luz(p.impacto,base.impacto)}">${pct(p.impacto)}</td><td class="n">${fmt(num(p.respuestasCTA))}</td>${tc(p._s.fvR,p._s.fv,p.r10k,base.r10k)}`+
+    ['seguidores','conversaciones'].map(k=>`<td class="n">${fmt(num(p[k]))}</td>`).join('')+
+    `<td class="n">${fmt(num(p.llamadas))}</td>${tc(p._s.fvL,p._s.fv,p.l10k,base.l10k)}<td class="n">${fmt(num(p.ventas))}</td>${tc(p._s.fvV,p._s.fv,p.v10k,base.v10k)}<td>${vdHTML(p._v)}</td></tr>`).join('');
+  $('#tbl').innerHTML=head+'<tbody>'+(body||`<tr><td colspan="${COLS.length}" class="empty">Ninguna pieza con estos filtros.</td></tr>`)+'</tbody>';
+}
+
+/* ---------- grokbot ---------- */
+function renderSchema(){$('#schema').innerHTML='<thead><tr><th>Campo</th><th>Tipo</th><th>Ejemplo / uso</th></tr></thead><tbody>'+SCHEMA.map(r=>`<tr><td><code>${esc(r[0])}</code></td><td>${esc(r[1])}</td><td>${esc(r[2])}</td></tr>`).join('')+'</tbody>'}
+const PROMPT=()=>`Actualiza las métricas de Instagram de FitManPower. Devuélveme SOLO un JSON: una lista de objetos, uno por pieza publicada que haya cambiado hoy.
+Para identificar la pieza usa "linkVideo" (URL del reel) o, si no la tienes, "fecha" (AAAA-MM-DD) + "cta" (palabra clave en mayúsculas).
+Incluye solo los campos que conozcas, como números enteros:
+visitas, visualizaciones, inicios (personas que inician la reproducción), retenidas (personas que ven más del X % del vídeo), respuestasCTA (gente que comentó o escribió la palabra clave), seguidores (nuevos seguidores), conversaciones (gente que responde al primer mensaje), llamadas (llamadas agendadas), ventas.
+También puedes enviar: titulo (de qué va el reel), tema (idea ganadora, el mensaje del vídeo; usa una de estas: ${IDEAS.join(' / ')}; si el vídeo enseña un cambio físico es «Casos de éxito»), estado (${ESTADOS.join(', ')}), linkMateriales, linkTestimonio.
+Ejemplo: [{"linkVideo":"https://www.instagram.com/reel/XXXX/","visitas":4200,"visualizaciones":5100,"respuestasCTA":38,"conversaciones":12,"llamadas":2,"ventas":1}]`;
+function clean(o){
+  const d={};
+  for(const k of TXT){if(typeof o[k]==='string'){const v=o[k].trim();if(v)d[k]=k.startsWith('link')||k==='notion'?https(v):v}}
+  if(!d.titulo&&typeof o.angulo==='string'&&o.angulo.trim())d.titulo=o.angulo.trim();
+  for(const k of Object.keys(d))if(d[k]==='')delete d[k];
+  for(const k of ['portada','video']){const b=blobUrl(o[k]);if(b)d[k]=b}
+  const q=quienOf(o);if(q.length)d.quien=q;
+  for(const k of NUM){const v=typeof o[k]==='string'&&o[k].trim()!==''?Number(o[k].replace(',','.')):o[k];if(num(v)!=null)d[k]=v}
+  if(d.cta)d.cta=d.cta.toUpperCase();
+  if(d.tema)d.tema=ideaOf(d.tema);
+  return d;
+}
+function matchPiece(u){
+  if(u.id&&items.has(String(u.id)))return items.get(String(u.id));
+  const lv=https(u.linkVideo||'');if(lv){const norm=x=>x.replace(/[?#].*$/,'').replace(/\/$/,'');for(const p of items.values())if(p.linkVideo&&norm(p.linkVideo)===norm(lv))return p}
+  if(u.fecha&&u.cta){const c=String(u.cta).toUpperCase();for(const p of items.values())if(p.fecha===u.fecha&&String(p.cta||'').toUpperCase()===c)return p}
+  return null;
+}
+function review(){
+  const r=$('#pres');pending=null;$('#aplicar').disabled=true;
+  let arr;try{arr=JSON.parse($('#paste').value)}catch(e){r.innerHTML='<span class="err">No es un JSON válido.</span> '+esc(e.message);return}
+  let lmIn=[];
+  if(arr&&!Array.isArray(arr)&&Array.isArray(arr.piezas)){lmIn=Array.isArray(arr.leadmagnets)?arr.leadmagnets:[];arr=arr.piezas}
+  if(!Array.isArray(arr))arr=[arr];
+  const ops=[];let upd=0,nw=0,bad=0;
+  for(const u of arr){if(!u||typeof u!=='object'){bad++;continue}
+    const p=matchPiece(u),d=clean(u);
+    if(p){ops.push([p.id,{...p,...d}]);upd++}
+    else if(d.fecha&&(d.tema||d.cta)){ops.push([u.id?String(u.id).replace(/[^\w.~:@+-]/g,'').slice(0,80)||nid():nid(),{estado:'Publicado',...d}]);nw++}
+    else bad++}
+  pending=ops;pending.lms=lmIn.filter(l=>l&&l.cta);$('#aplicar').disabled=!(ops.length||pending.lms.length)||readOnly;
+  r.innerHTML=`${upd} piezas se actualizan, ${nw} se crean nuevas${pending.lms.length?`, ${pending.lms.length} lead magnets`:''}${bad?`, <span class="err">${bad} sin identificar</span> (necesitan id, linkVideo o fecha + cta)`:''}.`;
+}
+async function applyPending(){
+  if(!pending)return;const btn=$('#aplicar');btn.disabled=true;let i=0;
+  for(const[id,d]of pending){btn.textContent=`Guardando ${++i}/${pending.length}`;await save(id,{...d,fuente:'grokbot'})}
+  const L=pending.lms||[];for(const l of L){btn.textContent=`Lead magnets ${L.indexOf(l)+1}/${L.length}`;await saveLM(ctaKey(l.cta),{estado:l.estado||'',nombre:l.nombre||'',link:l.link||''})}
+  btn.textContent='Aplicar cambios';$('#pres').innerHTML=`<span class="ok">Hecho: ${pending.length} piezas${L.length?` y ${L.length} lead magnets`:''} guardados.</span>`;pending=null;$('#paste').value='';
+}
+async function copyText(t,el){try{await navigator.clipboard.writeText(t);el.innerHTML='<span class="ok">Copiado.</span>'}catch{el.textContent='No se pudo copiar automáticamente: selecciona el texto en el cuadro de la izquierda.';$('#paste').value=t}}
+
+/* ---------- guardar ---------- */
+const nid=()=>'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+async function save(id,data){
+  if(!col||readOnly)throw new Error('Sin conexión a los datos');
+  const d={...clean(data),actualizado:new Date().toISOString()};
+  if(data.fuente)d.fuente=data.fuente;
+  for(let t=0;t<4;t++){
+    try{await col.doc(id).set(d);return}
+    catch(e){const c=e&&e.code;
+      if(c==='invalid_argument'){readOnly=true;note('Solo puedes ver: pide a Carlos acceso de Colaborador o Editor para guardar cambios.');throw e}
+      if(c==='quota_exceeded'){note('La base de datos está llena: borra piezas antiguas para crear nuevas.');throw e}
+      if(c==='resource_exhausted'||c==='unavailable'){await wait(1500*(t+1)+Math.random()*400);continue}
+      throw e}
+  }
+  throw new Error('No se pudo guardar, inténtalo de nuevo');
+}
+
+/* ---------- ficha ---------- */
+const F=()=>$('#form').elements;
+const FIELDS=['fecha','titulo','tema','estado','cta','formato','guion','linkMateriales','linkTestimonio','linkVideo','portada','video'];
+function fillOptions(){
+  $('#selEstado').innerHTML=ESTADOS.map(e=>`<option>${esc(e)}</option>`).join('');
+  $('#selFormato').innerHTML='<option value="">—</option>'+FORMATOS.map(e=>`<option>${esc(e)}</option>`).join('');
+  $('#fEstado').innerHTML='<option value="">Todos los estados</option>'+ESTADOS.map(e=>`<option>${esc(e)}</option>`).join('');
+  $('#ppl').innerHTML=PERSONAS.map(p=>`<label class="ck"><input type="checkbox" name="quien" value="${esc(p)}"> ${esc(p)}</label>`).join('');
+  $('#ich').innerHTML=IDEAS.map(k=>`<label style="--ic:${icol(k)}"><input type="radio" name="tema" value="${esc(k)}"><i></i>${esc(k)}</label>`).join('');
+  $('#nums').innerHTML=NUM.map(k=>`<label class="f">${esc(LAB[k])}<input type="number" min="0" step="1" inputmode="numeric" name="${k}"></label>`).join('');
+}
+function lists(){const ctas=new Set();for(const p of items.values())if(p.cta)ctas.add(String(p.cta).toUpperCase());$('#ctaList').innerHTML=[...ctas].sort().map(c=>`<option value="${esc(c)}">`).join('')}
+function readForm(){
+  const f=F(),o={};
+  for(const k of FIELDS)o[k]=f[k].value;
+  o.quien=[...document.querySelectorAll('#ppl input:checked')].map(i=>i.value);
+  for(const k of NUM){const v=f[k].value;if(v!=='')o[k]=Number(v)}
+  return o;
+}
+function renderFormLM(){const k=ctaKey($('#fCta').value);$('#fLMw').hidden=!k;$('#fLM').innerHTML=k?lmRow(k,false):''}
+function liveCalc(){
+  const o=readForm(),s=agg([o]),base=agg(published(visible())),v=verdict(s,base);
+  const w=(n,b)=>s.fv?`<b>${oneIn(n,s.fv)}</b> <span class="meta">(media ${oneIn(b,base.fv)})</span>`:'<b>—</b>';
+  $('#calc').innerHTML=`<span>Venta ${w(s.fvV,base.fvV)}</span><span>Llamada ${w(s.fvL,base.fvL)}</span><span>Respuesta al CTA ${w(s.fvR,base.fvR)}</span><span title="Ven más del X % del vídeo ÷ inician la reproducción">% impacto <b>${pct(s.impacto)}</b></span>`;
+  const vd=$('#fVd');vd.className='vd '+v[0];vd.textContent=v[1];
+  document.querySelectorAll('.lk a[data-for]').forEach(a=>{const u=https(F()[a.dataset.for].value);a.hidden=!u;if(u)a.href=u});
+}
+function openEditor(id,date,preset){
+  const p=id?items.get(id):{fecha:date||TODAY,estado:'Idea',formato:'Reel',...(preset||{})};if(!p)return;
+  editId=id||null;const f=F();
+  for(const k of FIELDS)f[k].value=(k==='titulo'?p.titulo||p.angulo||'':p[k])??'';
+  if(!IDEAS.includes(p.tema))document.querySelectorAll('#ich input').forEach(i=>i.checked=false);
+  showMedia();$('#upPortada').value='';$('#upVideo').value='';
+  const q=quienOf(p);document.querySelectorAll('#ppl input').forEach(i=>i.checked=q.includes(i.value));
+  for(const k of NUM)f[k].value=num(p[k])??'';
+  const at=p.actualizado?new Date(p.actualizado):null;
+  $('#fMeta').innerHTML=(at&&!isNaN(at)?`Última actualización: ${esc(at.toLocaleString('es-ES',{dateStyle:'medium',timeStyle:'short'}))}${p.fuente?' · '+esc(p.fuente):''}`:'')+(https(p.notion)?` · <a href="${esc(https(p.notion))}" target="_blank" rel="noopener">Ver en Notion</a>`:'')+(p.tema&&!IDEAS.includes(p.tema)?` · Idea guardada: «${esc(p.tema)}» (elige una de las 5)`:'');
+  $('#borrar').hidden=$('#duplicar').hidden=!editId;$('#borrar').textContent='Eliminar';$('#fMsg').textContent=preset&&preset._msg?preset._msg:'';
+  $('#guardar').disabled=readOnly||!col;
+  renderFormLM();liveCalc();const d=$('#dlg');if(!d.open)d.showModal();$('#fTitulo').focus();
+}
+function variantOf(id){const p=items.get(id);if(!p)return;const{titulo,tema,cta,formato,quien,guion}=p;
+  openEditor(null,nextFreeDay(),{titulo:(titulo||T(p))+' (variante)',tema,cta,formato,quien,guion,_msg:'Variante: cambia el gancho y guarda.'})}
+
+/* ---------- vistas ---------- */
+const VIEWS=['hoy','planificar','resultados','datos'],OLD={calendario:'planificar',tabla:'datos',grokbot:'datos',panel:'resultados'};
+const curView=()=>{const h=location.hash.slice(1);return VIEWS.includes(h)?h:OLD[h]||'hoy'};
+function render(){
+  const v=curView();
+  VIEWS.forEach(x=>{$('#v-'+x).hidden=x!==v});
+  document.querySelectorAll('.tabs a').forEach(a=>{if(a.getAttribute('href')==='#'+v)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
+  if(v==='hoy')renderHoy();else if(v==='planificar')renderPlan();else if(v==='resultados')renderRes();else renderTable();
+}
+
+/* ---------- eventos ---------- */
+fillOptions();renderSchema();render();
+addEventListener('hashchange',render);
+$('#prev').onclick=()=>{if(pMode==='semana')wk=addDays(wk,-7);else cur.setMonth(cur.getMonth()-1);renderPlan()};
+$('#next').onclick=()=>{if(pMode==='semana')wk=addDays(wk,7);else cur.setMonth(cur.getMonth()+1);renderPlan()};
+$('#hoyBtn').onclick=()=>{wk=TODAY;cur=new Date();cur.setDate(1);renderPlan()};
+$('#fQuien').onchange=$('#pRange').onchange=renderPlan;
+$('#q').oninput=$('#fEstado').onchange=$('#fDatos').onchange=renderTable;
+$('#per').onchange=$('#grp').onchange=renderRes;
+$('#rMore').onclick=()=>{showAllR=!showAllR;renderRes()};
+$('#cpm').oninput=e=>{const v=Number(String(e.target.value).replace(',','.'));CPM=v>0?v:0;try{localStorage.setItem('fmpCPM',CPM||'')}catch{}
+  renderRes()};
+$('#mapa').addEventListener('mousemove',showTip);$('#mapa').addEventListener('mouseleave',()=>{$('#tip').hidden=true});
+$('#mas').addEventListener('toggle',drawMap);
+$('#ver').addEventListener('close',()=>{const v=$('#verBody video');if(v)v.pause()});
+let assets=null;
+function showMedia(){
+  const f=F(),pi=$('#pvPortada'),u=blobUrl(f.portada.value),v=blobUrl(f.video.value);
+  pi.hidden=!u;if(u)pi.src=u;else pi.removeAttribute('src');
+  $('#pvVideo').textContent=v?'Vídeo subido ✓':'';
+}
+async function upload(input,field){
+  const file=input.files&&input.files[0];if(!file)return;
+  if(!assets){$('#fMsg').textContent='Solo los editores pueden subir archivos.';return}
+  if(file.size>20*1024*1024){$('#fMsg').textContent='El archivo pasa de 20 MB.';input.value='';return}
+  $('#fMsg').textContent='Subiendo…';
+  try{const r=await assets.upload(file);F()[field].value=r.url||('/_blob/'+r.id);showMedia();$('#fMsg').textContent='Subido. Pulsa Guardar.'}
+  catch(err){$('#fMsg').textContent='No se pudo subir: '+(err&&(err.message||err.code))}
+}
+$('#upPortada').onchange=e=>upload(e.target,'portada');
+$('#upVideo').onchange=e=>upload(e.target,'video');
+$('#nuevo').onclick=()=>openEditor(null,curView()==='planificar'&&pMode==='semana'&&wk!==TODAY?weekStart(wk):TODAY);
+$('#lmX').onclick=$('#lmOk').onclick=()=>$('#lmDlg').close();
+document.addEventListener('click',async e=>{
+  const t=e.target,c=s=>t.closest(s);let el;
+  if(c('#verClose')){$('#ver').close();return}
+  if(el=c('[data-edit]')){$('#ver').close();openEditor(el.dataset.edit);return}
+  if(el=c('[data-variant]')){if($('#ver').open)$('#ver').close();variantOf(el.dataset.variant);return}
+  if(el=c('[data-next]')){const p=items.get(el.dataset.next);if(p){el.disabled=true;await setEstado(p.id,NEXT[p.estado||'Idea'])}return}
+  if(el=c('[data-setest]')){el.disabled=true;await setEstado(el.dataset.sid,el.dataset.setest);return}
+  if(el=c('[data-bulkpub]')){el.disabled=true;const late=visible().filter(p=>p.fecha&&p.fecha<TODAY&&p.fecha>=addDays(TODAY,-45)&&!['Publicado','Descartado'].includes(p.estado)&&(num(p.visitas)||/instagram\.com/i.test(p.linkVideo||'')));let i=0;
+    try{for(const p of late){el.textContent=`Guardando ${++i} de ${late.length}…`;await save(p.id,{...p,estado:'Publicado'});await wait(120)}toast(`${late.length} piezas marcadas como publicadas`)}catch(err){toast('Se paró: '+(err.message||err.code));el.disabled=false}return}
+  if(c('[data-allate]')){renderHoy.allLate=!renderHoy.allLate;renderHoy();return}
+  if(el=c('[data-lmset]')){const k=el.closest('[data-lmkey]').dataset.lmkey;try{await saveLM(k,{estado:el.dataset.lmset});if($('#lmDlg').open)$('#lmMsg').textContent='Guardado.'}catch(err){toast('No se pudo guardar: '+(err.message||err.code))}return}
+  if(el=c('[data-lm]')){openLM(el.dataset.lm);return}
+  if(el=c('[data-plan]')){openEditor(null,nextFreeDay(),{tema:el.dataset.plan});return}
+  if(el=c('[data-seeidea]')){ifil=new Set([el.dataset.seeidea]);pMode='tablero';$('#pRange').value='28';location.hash='planificar';render();return}
+  if(el=c('[data-m]')){pMode=el.dataset.m;try{localStorage.setItem('fmpPlan',pMode)}catch{}renderPlan();return}
+  if(el=c('[data-if]')){const k=el.dataset.if;if(!k)ifil.clear();else if(ifil.has(k))ifil.delete(k);else ifil.add(k);renderPlan();return}
+  if(el=c('[data-ver]')){openPreview(el.dataset.ver);return}
+  if(el=c('[data-new]')){openEditor(null,el.dataset.new);return}
+  if((el=c('[data-id]'))&&!el.closest('dialog')){openEditor(el.dataset.id);return}
+  if((el=c('tr[data-g]'))&&['tema','cta'].includes($('#grp').value)){location.hash='datos';$('#q').value=el.dataset.g.startsWith('(sin')?'':el.dataset.g;renderTable();return}
+  if(el=c('#tbl th[data-k]')){const k=el.dataset.k;if(sortK===k)sortD*=-1;else{sortK=k;sortD=['fecha','titulo','tema','cta','estado'].includes(k)?1:-1}renderTable()}
+});
+document.addEventListener('change',async e=>{
+  const el=e.target.closest('[data-lmf]');if(!el)return;const k=el.closest('[data-lmkey]').dataset.lmkey;
+  try{await saveLM(k,{[el.dataset.lmf]:el.value});if($('#lmDlg').open)$('#lmMsg').textContent='Guardado.';else toast('Lead magnet guardado')}catch(err){toast('No se pudo guardar: '+(err.message||err.code))}
+});
+// arrastrar: a otro día (semana y mes) o a otra columna (por estado)
+const drops='[data-day],[data-d],[data-col]';
+document.addEventListener('dragstart',e=>{const el=e.target.closest&&e.target.closest('[data-card],.chip[data-id]');if(!el)return;e.dataTransfer.setData('text/plain',el.dataset.card||el.dataset.id);e.dataTransfer.effectAllowed='move';el.classList.add('dragging')});
+document.addEventListener('dragend',e=>{document.querySelectorAll('.dragging,.drop').forEach(x=>x.classList.remove('dragging','drop'))});
+document.addEventListener('dragover',e=>{const d=e.target.closest&&e.target.closest(drops);if(!d)return;e.preventDefault();if(!d.classList.contains('drop')){document.querySelectorAll('.drop').forEach(x=>x.classList.remove('drop'));d.classList.add('drop')}});
+document.addEventListener('drop',async e=>{const d=e.target.closest&&e.target.closest(drops);if(!d)return;e.preventDefault();d.classList.remove('drop');const id=e.dataTransfer.getData('text/plain');if(!items.has(id))return;
+  if(d.dataset.col){if(items.get(id).estado!==d.dataset.col)await setEstado(id,d.dataset.col)}else await moveTo(id,d.dataset.day||d.dataset.d)});
+$('#form').addEventListener('input',e=>{liveCalc();if(e.target.id==='fCta')renderFormLM()});
+$('#cerrar').onclick=()=>$('#dlg').close();
+$('#form').addEventListener('submit',async e=>{
+  e.preventDefault();const o=readForm();
+  if(!(o.titulo.trim()||o.tema)||!o.fecha){$('#fMsg').textContent='Falta el título o la fecha.';return}
+  const id=editId||nid(),prev=editId?items.get(editId):{};
+  if(!o.tema&&prev&&prev.tema)o.tema=prev.tema;
+  const btn=$('#guardar');btn.disabled=true;$('#fMsg').textContent='Guardando…';
+  try{await save(id,{...prev,...o,fuente:'web'});$('#dlg').close()}catch(err){$('#fMsg').textContent='No se guardó: '+(err.message||err.code)}
+  btn.disabled=false;
+});
+$('#borrar').onclick=async()=>{const b=$('#borrar');if(b.textContent==='Eliminar'){b.textContent='¿Seguro? Pulsa otra vez';return}
+  try{await col.doc(editId).delete();$('#dlg').close()}catch(err){$('#fMsg').textContent='No se borró: '+(err.message||err.code)}};
+$('#duplicar').onclick=()=>{const id=editId;$('#dlg').close();variantOf(id)};
+$('#revisar').onclick=review;$('#paste').oninput=()=>{$('#aplicar').disabled=true;pending=null};
+$('#aplicar').onclick=()=>applyPending().catch(err=>{$('#pres').innerHTML='<span class="err">Error al guardar:</span> '+esc(err.message||err.code);$('#aplicar').textContent='Aplicar cambios'});
+$('#cpPrompt').onclick=()=>copyText(PROMPT(),$('#cpres'));
+$('#cpJson').onclick=()=>copyText(JSON.stringify({piezas:visible().map(p=>({...p})),leadmagnets:[...lms.values()]},null,1),$('#cpres'));
+async function seedMissing(){const res=await fetch('/marketing/seed.json',{cache:'no-cache'});if(!res.ok)throw new Error('no se encontró el archivo de Notion');const arr=await res.json();return arr.filter(p=>p&&p.id&&!items.has(p.id))}
+async function importSeed(b,r){
+  b.disabled=true;
+  try{
+    const miss=await seedMissing();
+    if(!miss.length){r.innerHTML='<span class="ok">Todas las piezas de Notion ya están aquí.</span>';b.disabled=false;return 0}
+    let i=0;for(const p of miss){r.textContent=`Importando ${++i} de ${miss.length}…`;await save(p.id,{...p,fuente:'notion'});await wait(120)}
+    r.innerHTML=`<span class="ok">Importadas ${miss.length} piezas.</span>`;b.disabled=false;return miss.length;
+  }catch(err){r.innerHTML='<span class="err">Se paró la importación:</span> '+esc(err.message||err.code)+'. Puedes volver a pulsar para seguir.';b.disabled=false;return -1}
+}
+$('#imp').onclick=()=>importSeed($('#imp'),$('#impres'));
+$('#impGo').onclick=async()=>{const n=await importSeed($('#impGo'),$('#impMsg'));if(n>=0){$('#impGo').hidden=$('#impNo').hidden=true;$('#impTxt').textContent='';setTimeout(()=>$('#impBar').hidden=true,4000)}};
+$('#impNo').onclick=()=>{$('#impBar').hidden=true;try{localStorage.setItem('fmpImpHide',String(Date.now()))}catch{}};
+let impChecked=false;
+async function offerImport(){
+  if(impChecked||readOnly||!col)return;impChecked=true;
+  try{const h=Number(localStorage.getItem('fmpImpHide')||0);if(Date.now()-h<7*864e5)return}catch{}
+  try{const miss=await seedMissing();if(!miss.length)return;
+    $('#impTxt').textContent=`Hay ${miss.length} piezas de Notion que aún no están aquí.`;$('#impBar').hidden=false}catch{}
+}
+
+/* ---------- datos ---------- */
+(async()=>{
+  // Datos en Supabase: la página Next.js deja el adaptador en window.fmpData
+  const db=window.fmpData;
+  if(!db){note('No se pueden cargar los datos. Vuelve a iniciar sesión.');readOnly=true;return}
+  col=db.collection('piezas');lmCol=db.collection('leadmagnets');readOnly=!db.canEdit;
+  if(readOnly)note('Solo puedes ver: pide a Carlos permiso de edición para guardar cambios.');
+  $('#mediaNote').textContent='Pronto: subir portada y vídeo del reel. De momento, usa el enlace de Drive o de Instagram.';$('#upPortada').disabled=$('#upVideo').disabled=true;
+  const timer=setTimeout(()=>{if(!ready)note('Los datos aún no llegan. Si sigue así, revisa la conexión.')},10000);
+  col.onSnapshot(snap=>{
+    const m=new Map();for(const d of snap.docs){const v=d.data();if(v)m.set(d.id,{...v,tema:ideaOf(v.tema),id:d.id})}
+    items=m;
+    if(!snap.metadata.fromCache){ready=true;clearTimeout(timer);if(!readOnly)note('');offerImport()}
+    lists();render();
+    if($('#dlg').open&&editId&&!items.has(editId))$('#dlg').close();
+  },err=>{clearTimeout(timer);note('Se perdió la conexión con los datos ('+String(err&&(err.code||err.message))+'). Recarga la página.')});
+  lmCol.onSnapshot(snap=>{const m=new Map();for(const d of snap.docs){const v=d.data();if(v)m.set(d.id,{...v,id:d.id})}lms=m;render();refreshLMViews()},()=>{});
+})();
+}
