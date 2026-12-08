@@ -1,0 +1,254 @@
+// Lee las conversaciones de Instagram (DM) y las convierte en leads con su origen en el perfil.
+// Portado de las reglas del resumen diario de setting (rules.py / setting_daily.py).
+// Modos: ?modo=hora (cada hora: conversaciones con actividad desde la última vez)
+//        ?modo=historico (carga inicial por tandas; la lanza el cron mientras quede pendiente)
+//        ?modo=iniciar&dias=N (programa la carga histórica de N días)
+// Solo guarda recuentos y fechas por conversación, nunca el texto de los mensajes.
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const G = "https://graph.facebook.com/v23.0";
+const TOKEN = Deno.env.get("META_IG_TOKEN")!;
+const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+const PRESUPUESTO_MS = 110_000;
+
+type Msg = { t: number; me: boolean; text: string; story: string | null };
+
+// ---------------- reglas (rules.py) ----------------
+const LM_KEYS: [string, string[]][] = [
+  ["megaguia", ["megagu", "mega guía", "mega guia"]],
+  ["entrenamiento", ["entrenamiento", "guía para saber cómo hacer ejercicio", "enfocar el ejercicio", "guia entrenamiento"]],
+  ["descubre", ["8 errores", "descubre", "comes sano"]],
+  ["laura", ["laura", "menú y todo el proceso", "menu y todo el proceso", "primeros 9 kilos"]],
+  ["firmeza", ["firmeza"]], ["libertad", ["libertad"]],
+  ["antiansiedad", ["antiansiedad", "anti ansiedad"]], ["antifracaso", ["antifracaso", "anti fracaso"]],
+  ["calculadora", ["calculadora"]], ["chip", ["cambio de chip", "chip"]], ["planazo", ["planazo"]],
+  ["rebote", ["rebote"]], ["reseteo", ["reseteo"]], ["saciedad", ["saciedad"]], ["trampa", ["trampa"]],
+  ["metabolismo", ["metabolismo"]],
+];
+const INB_KW = ["cambio", "quiero", "yo", "transformación", "transformacion"];
+const DIA = 86_400_000;
+
+function bienv(t: string) {
+  const tl = (t || "").toLowerCase();
+  return (tl.includes("muy buenas") && (tl.includes("siempre que tengo ratito") || tl.includes("bienvenida al perfil") || tl.includes("gracias por seguirme") || tl.includes("me gusta hablar con mis seguidores")))
+    || tl.includes("darte la bienvenida") || tl.includes("gracias por seg") || tl.includes("me suena")
+    || (tl.includes("espero que hayas tenido un buen día") && tl.includes("seguidores"));
+}
+function isProp(t: string) {
+  const tl = (t || "").toLowerCase();
+  return /(agendar|videollamada|llamada\b).{0,80}(te parece|te va|te viene|reserv|hueco|agenda)/.test(tl)
+    || /(te parece bien si agendamos|agendamos una|reserv(a|ar) tu hueco|pasarte.*(agenda|calendario)|te paso.*(agenda|enlace|calendario))/.test(tl)
+    || /agendamos|agendar una|te parece bien si agenda|que agendemos|pasarte mi agenda|reservar tu hueco|videollamada/.test(tl);
+}
+const LINK_RE = /calendario[-_]fitman|\/calendario|leadconnectorhq\.com\/widget|msgsndr\.com|\/widget\/booking|api\.leadconnectorhq/i;
+const BOOKED_LEAD = /(he reservado|ya agend|ya reserv|acabo de reserv|cita (queda|quedó|confirmad))/i;
+const BOOKED_US = /reserva confirmada|cita agendada/i;
+const JOB = /(colaborar con|colaboraci[oó]n|mi curr[ií]cul|\bcv\b|ofrezco mis servicios|busc[aá]is (setter|closer|editor|community)|oferta de (empleo|trabajo)|ampliar (el|tu) equipo)/i;
+const JOB_US = /gracias por la propuesta|contentos con c[oó]mo estamos trabajando/i;
+const BOTON_RE = /pulsado el (bot[oó]n|ℹ)/i;
+const isBoton = (t: string) => BOTON_RE.test(t || "") && ((t || "").includes("ℹ") || /info|programa/i.test(t || ""));
+const lmDe = (t: string) => { const tl = (t || "").toLowerCase(); for (const [n, ks] of LM_KEYS) if (ks.some((k) => tl.includes(k))) return n; return null; };
+
+function classifyIg(m: Msg[]): [string, string] {
+  const tl_ = m.filter((x) => !x.me).map((x) => x.text), tn = m.filter((x) => x.me).map((x) => x.text);
+  const allL = tl_.join(" ").toLowerCase();
+  if (tl_.some((t) => /^\W*(11|clase\s*1)\W*$/.test(t.trim().toLowerCase())) || /\breto\b|curso\s+gratuito|grupo de whatsapp/.test(allL)) return ["RETO", "lead reto/11/clase"];
+  if (tn.slice(0, 12).some((t) => /con el reto|en el reto|al reto|el reto empieza|webinar-organico/.test(t.toLowerCase())) && !tn.slice(0, 1).some(bienv)) return ["RETO", "nuestro msg reto"];
+  if (tn.length && tn.slice(0, 2).some((t) => /\breto\b|clase 1|curso gratuito|webinar/.test(t.toLowerCase())) && !bienv(tn[0])
+    && ["reto", "clase", "webinar"].some((k) => tn[0].toLowerCase().includes(k))) return ["RETO", "primer msg reto"];
+  const btn = m.filter((x) => x.me && isBoton(x.text));
+  if (btn.length && m[m.length - 1].t - btn[btn.length - 1].t <= 7 * DIA + DIA - 1) return ["BOTON", "botón ℹ️"];
+  const f = m[0], ft = f.text, ftl = ft.toLowerCase();
+  if (f.story || m.slice(0, 3).some((x) => x.story)) {
+    const lm = lmDe(ft) || lmDe(tn.join(" ").toLowerCase().slice(0, 200));
+    if (lm) return [`LM:${lm}`, "story+lm"];
+    if (f.me && (ftl.includes("pulsado el botón") || ftl.includes("botón"))) return ["LM:story", "boton"];
+    if (!f.me && f.story) return ["LM:story", "respuesta story"];
+  }
+  if (f.me) {
+    if (bienv(ft)) return ["BIENV", "bienvenida"];
+    const lm = lmDe(ft);
+    if (lm) return [`LM:${lm}`, "lm abrimos"];
+    if (ftl.includes("pulsado el botón")) return ["LM:story", "boton"];
+    if (ftl.includes("comentado") || ftl.includes("comentario")) {
+      for (const kw of INB_KW) if (ftl.includes(kw)) return [`INB:${kw}`, "comentario kw"];
+      return ["BIENV", "?comentario sin kw"];
+    }
+    if (ftl.includes("acabo de conocerte")) return ["INB:dm", "acabo de conocerte"];
+    return ["BIENV", "?abrimos genérico"];
+  }
+  if (ftl.includes("acabo de conocerte")) return ["INB:dm", "acabo de conocerte"];
+  const stripped = ftl.replace(/[^a-záéíóúñ]/g, "");
+  for (const kw of INB_KW) if (stripped === kw || ftl.trim() === kw || (ftl.length < 30 && ftl.includes(kw))) return [`INB:${kw}`, "kw"];
+  const lm = lmDe(ft);
+  if (lm) return [`LM:${lm}`, "lm lead"];
+  return ["INB:dm", "?dm sin kw"];
+}
+
+// ---------------- Graph ----------------
+async function g(url: string) {
+  for (let i = 0; i < 4; i++) {
+    const r = await fetch(url);
+    const j = await r.json().catch(() => ({}));
+    if (!j.error) return j;
+    if ([4, 17, 32, 613].includes(j.error.code) || r.status >= 500) { await new Promise((s) => setTimeout(s, 2000 * (i + 1))); continue; }
+    throw new Error(`${j.error.code}: ${j.error.message}`);
+  }
+  throw new Error("Meta no responde (límite de llamadas)");
+}
+
+async function tokenPagina(igId: string) {
+  const j = await g(`${G}/me/accounts?fields=id,access_token,instagram_business_account&limit=100&access_token=${TOKEN}`);
+  const p = (j.data ?? []).find((x: any) => x.instagram_business_account?.id === igId) ?? (j.data ?? [])[0];
+  if (!p) throw new Error("sin página de Facebook vinculada");
+  return p.access_token as string;
+}
+
+async function mensajes(convId: string, pt: string, yoId: string, yo: string) {
+  let url: string | null = `${G}/${convId}/messages?fields=created_time,from,message,story,reply_to&limit=100&access_token=${pt}`;
+  const out: Msg[] = [];
+  for (let n = 0; url && n < 4; n++) {
+    const d = await g(url);
+    for (const x of d.data ?? []) {
+      const s = x.story?.reply_to ?? x.story?.mention ?? x.reply_to?.story ?? null;
+      out.push({ t: Date.parse(x.created_time), me: x.from?.id === yoId || x.from?.username === yo, text: x.message || "", story: s ? String(s.id ?? s.link ?? "story") : null });
+    }
+    url = d.paging?.next ?? null;
+  }
+  return out.sort((a, b) => a.t - b.t);
+}
+
+// ---------------- conversación → lead ----------------
+function fuenteDe(sistema: string, motivo: string, storyFuente: string | null) {
+  if (sistema === "BOTON") return "boton";
+  if (sistema === "BIENV") return "bienvenida";
+  if (sistema === "INB:dm") return motivo === "acabo de conocerte" ? "dm" : "otros";
+  if (storyFuente) return storyFuente;
+  if (sistema === "LM:story") return "stories";
+  if (sistema.startsWith("INB:") || sistema.startsWith("LM:")) return "reels";
+  return "otros";
+}
+
+async function analizar(empresa: string, conv: any, m: Msg[], excl: Excl, stories: Map<string, number>, igUser: string) {
+  if (!m.length) return null;
+  let [cat, motivo] = classifyIg(m);
+  // Regla 7 días: un inbound que responde a una bienvenida nuestra de hace ≤ 7 días cuenta como Bienvenida.
+  if (cat.startsWith("INB")) {
+    const b = m.find((x) => x.me && bienv(x.text));
+    if (b) {
+      const ref = m.find((y) => !y.me && y.t > b.t);
+      if (!ref || ref.t - b.t < 8 * DIA) { cat = "BIENV"; motivo = "regla 7 días"; }
+    }
+  }
+  const otro = (conv.participants?.data ?? []).find((p: any) => p.id !== igUser && p.username !== excl.yo);
+  const usuario = otro?.username ?? null;
+  const leadFirst = m.find((x) => !x.me);
+  let excluido: string | null = null;
+  if (cat === "RETO") excluido = "webinar/reto";
+  else if ((usuario && excl.ig.has(usuario.toLowerCase())) || excl.conv.has(conv.id)) excluido = "clienta";
+  else if ((leadFirst && JOB.test(leadFirst.text)) || m.some((x) => x.me && JOB_US.test(x.text))) excluido = "candidato/proveedor";
+  // Stories: si la story respondida se publicó hace más de 24 h, venía de destacadas.
+  const sr = m.find((x) => !x.me && x.story);
+  let storyFuente: string | null = null;
+  if (sr && sr.story) {
+    const pub = stories.get(sr.story);
+    storyFuente = pub == null ? "stories" : (sr.t - pub > DIA ? "destacadas" : "stories");
+  }
+  const [sistema, subtipo] = cat === "INB:dm" ? ["DM", ""] : cat.includes(":") ? [cat.split(":")[0], cat.split(":")[1]] : [cat, ""];
+  const fm = m.findIndex((x) => x.me);
+  const resp = fm >= 0 ? m.slice(fm + 1).find((x) => !x.me) : undefined;
+  const ours = m.filter((x) => x.me);
+  const iso = (t?: number) => (t ? new Date(t).toISOString() : null);
+  return {
+    empresa_id: empresa, canal: "IG", conv_id: conv.id, usuario, usuario_id: otro?.id ?? null,
+    fuente: fuenteDe(cat, motivo, storyFuente), sistema, subtipo: subtipo.toUpperCase(), motivo, excluido,
+    escribio_primero: !m[0].me, story_id: sr?.story ?? null,
+    primer_at: iso(m[0].t), respuesta_at: iso(resp?.t),
+    propuesta_at: iso(ours.find((x) => isProp(x.text))?.t), enlace_at: iso(ours.find((x) => LINK_RE.test(x.text))?.t),
+    agenda_aviso_at: iso(m.find((x) => (!x.me && BOOKED_LEAD.test(x.text)) || (x.me && BOOKED_US.test(x.text)))?.t),
+    ultimo_at: iso(m[m.length - 1].t), actualizado: new Date().toISOString(),
+  };
+}
+
+type Excl = { ig: Set<string>; conv: Set<string>; yo: string };
+
+async function procesar(c: any, modo: string, t0: number) {
+  const { data: est } = await db.from("mkt_conv_estado").select("*").eq("ig_user_id", c.ig_user_id).maybeSingle();
+  if (modo === "historico" && !est?.hist_desde) return { cuenta: c.username, nada: true };
+  const pt = await tokenPagina(c.ig_user_id);
+  const { data: ex } = await db.from("mkt_excluidos").select("tipo,valor").eq("empresa_id", c.empresa_id);
+  const excl: Excl = { yo: c.username, ig: new Set((ex ?? []).filter((x) => x.tipo === "ig").map((x) => x.valor.toLowerCase())), conv: new Set((ex ?? []).filter((x) => x.tipo === "conv_id").map((x) => x.valor)) };
+  const { data: st } = await db.from("mkt_ig_media").select("ig_media_id,publicado").eq("tipo", "STORY").eq("ig_user_id", c.ig_user_id);
+  const stories = new Map<string, number>((st ?? []).map((s) => [s.ig_media_id, Date.parse(s.publicado)]));
+
+  // Hasta dónde mirar: cada hora, desde la última sync menos 1 h; en histórico, hasta hist_desde.
+  const limite = modo === "historico" ? Date.parse(est.hist_desde) : (est?.ultima_sync ? Date.parse(est.ultima_sync) - 3600_000 : Date.now() - 2 * DIA);
+  const inicio = Date.now();
+  let after: string | null = modo === "historico" ? est?.hist_after ?? null : null;
+  let viejas = 0, hechas = 0, fin = false, minDia = Infinity;
+  const filas: any[] = [];
+  while (!fin) {
+    if (Date.now() - t0 > PRESUPUESTO_MS) break;
+    const u = new URL(`${G}/me/conversations`);
+    u.searchParams.set("platform", "instagram"); u.searchParams.set("fields", "id,updated_time,participants"); u.searchParams.set("limit", "50");
+    u.searchParams.set("access_token", pt); if (after) u.searchParams.set("after", after);
+    const d = await g(u.toString());
+    const nuevas = [];
+    for (const cv of d.data ?? []) {
+      if (Date.parse(cv.updated_time) < limite) { viejas++; continue; }
+      viejas = 0; nuevas.push(cv);
+    }
+    for (let i = 0; i < nuevas.length; i += 16) {
+      const lote = nuevas.slice(i, i + 16);
+      const res = await Promise.all(lote.map(async (cv) => {
+        try { return await analizar(c.empresa_id, cv, await mensajes(cv.id, pt, c.ig_user_id, c.username), excl, stories, c.ig_user_id); } catch (_) { return null; }
+      }));
+      for (const r of res) if (r) { filas.push(r); minDia = Math.min(minDia, Date.parse(r.primer_at!)); }
+      hechas += lote.length;
+    }
+    after = d.paging?.cursors?.after ?? null;
+    if (!d.paging?.next || viejas >= 150) fin = true;
+    if (filas.length >= 200 || fin) { await guardar(filas); filas.length = 0; }
+  }
+  await guardar(filas);
+  const desde = new Date(Math.min(minDia, modo === "historico" ? Date.now() : limite) - DIA).toISOString().slice(0, 10);
+  if (hechas) { const { error } = await db.rpc("mkt_embudo_recalcular", { eid: c.empresa_id, desde }); if (error) throw new Error(error.message); }
+  const upd: any = { ig_user_id: c.ig_user_id, ultimo_error: null, actualizado: new Date().toISOString() };
+  if (modo === "historico") { upd.hist_after = fin ? null : after; if (fin) upd.hist_desde = null; }
+  else {
+    upd.ultima_sync = new Date(inicio).toISOString();
+    // Si no ha dado tiempo, lo que falta lo termina la carga por tandas.
+    if (!fin && !est?.hist_desde) { upd.hist_desde = new Date(limite).toISOString(); upd.hist_after = after; }
+  }
+  await db.from("mkt_conv_estado").upsert(upd);
+  return { cuenta: c.username, conversaciones: hechas, terminado: fin };
+}
+
+async function guardar(filas: any[]) {
+  if (!filas.length) return;
+  const { error } = await db.from("mkt_leads").upsert(filas, { onConflict: "empresa_id,canal,conv_id" });
+  if (error) throw new Error(error.message);
+}
+
+Deno.serve(async (req) => {
+  const t0 = Date.now();
+  const { data: cfg } = await db.from("mkt_config").select("valor").eq("clave", "sync_key").maybeSingle();
+  if (!cfg?.valor || req.headers.get("x-sync-key") !== cfg.valor) return new Response("no autorizado", { status: 401 });
+  const q = new URL(req.url).searchParams;
+  const modo = q.get("modo") === "historico" ? "historico" : q.get("modo") === "iniciar" ? "iniciar" : "hora";
+  const { data: cuentas } = await db.from("mkt_ig_cuentas").select("ig_user_id,username,empresa_id").eq("activa", true);
+  const res = [];
+  for (const c of cuentas ?? []) {
+    try {
+      if (modo === "iniciar") {
+        const dias = Math.min(Math.max(Number(q.get("dias")) || 90, 1), 400);
+        await db.from("mkt_conv_estado").upsert({ ig_user_id: c.ig_user_id, hist_desde: new Date(Date.now() - dias * DIA).toISOString(), hist_after: null });
+        res.push({ cuenta: c.username, historico_dias: dias });
+      } else res.push(await procesar(c, modo, t0));
+    } catch (e) {
+      await db.from("mkt_conv_estado").upsert({ ig_user_id: c.ig_user_id, ultimo_error: String(e).slice(0, 500) });
+      res.push({ cuenta: c.username, error: String(e) });
+    }
+  }
+  return Response.json({ modo, res });
+});

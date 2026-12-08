@@ -74,6 +74,38 @@ async function ponerPortada(empresa: string, piezaId: string | null, row: any) {
   if (p && !p.portada) await db.from("mkt_piezas").update({ portada: url }).eq("empresa_id", empresa).eq("id", piezaId);
 }
 
+// Métricas diarias de la cuenta: visitas al perfil, clics en enlaces (por tipo de botón), alcance y visualizaciones.
+async function cuentaDia(c: any, dias: number) {
+  const out: Record<string, unknown>[] = [];
+  let ms = ["profile_views", "reach", "views"];
+  for (let i = 0; i < dias; i++) {
+    const d0 = new Date(); d0.setUTCHours(0, 0, 0, 0); d0.setUTCDate(d0.getUTCDate() - i);
+    const since = Math.floor(d0.getTime() / 1000), until = since + 86400;
+    const row: Record<string, unknown> = { ig_user_id: c.ig_user_id, empresa_id: c.empresa_id, fecha: d0.toISOString().slice(0, 10), actualizado: new Date().toISOString() };
+    for (let t = 0; t < 3 && ms.length; t++) {
+      try {
+        const j = await g(`/${c.ig_user_id}/insights`, { metric: ms.join(","), metric_type: "total_value", period: "day", since: String(since), until: String(until) });
+        for (const x of j.data ?? []) {
+          const v = x.total_value?.value ?? null;
+          if (x.name === "profile_views") row.visitas_perfil = v; else if (x.name === "reach") row.alcance = v; else if (x.name === "views") row.visualizaciones = v;
+        }
+        break;
+      } catch (e) { const bad = ms.find((m) => String(e).includes(m)); if (bad) ms = ms.filter((m) => m !== bad); else break; }
+    }
+    try {
+      const j = await g(`/${c.ig_user_id}/insights`, { metric: "profile_links_taps", metric_type: "total_value", period: "day", breakdown: "contact_button_type", since: String(since), until: String(until) });
+      const tv = j.data?.[0]?.total_value;
+      row.clics_enlaces = tv?.value ?? null;
+      const det: Record<string, number> = {};
+      for (const b of tv?.breakdowns?.[0]?.results ?? []) det[b.dimension_values?.[0] ?? "?"] = b.value;
+      row.clics_detalle = det;
+    } catch (_) { /* métrica no disponible */ }
+    out.push(row);
+  }
+  if (out.length) await db.from("mkt_ig_cuenta_dia").upsert(out);
+  return { dias: out.length, metricas: ms };
+}
+
 const diaMadrid = (iso: string) => new Date(iso).toLocaleDateString("sv-SE", { timeZone: "Europe/Madrid" });
 
 async function enlazarPieza(empresa: string, m: any, row: any, crear = true) {
@@ -197,8 +229,9 @@ async function syncCuenta(c: any, modo: string) {
     await ponerPortada(c.empresa_id, pid, row);
     n++;
   }
+  const cd = await cuentaDia(c, modo === "historico" ? 90 : modo === "completo" ? 7 : 2);
   await db.from("mkt_ig_cuentas").update({ ultima_sync: new Date().toISOString(), ultimo_error: null }).eq("ig_user_id", c.ig_user_id);
-  return { cuenta: info.username, publicaciones: n };
+  return { cuenta: info.username, publicaciones: n, cuenta_dia: cd };
 }
 
 Deno.serve(async (req) => {
