@@ -12,7 +12,7 @@ const TABLAS = { piezas: "mkt_piezas", leadmagnets: "mkt_lead_magnets" } as cons
 
 // nombre en el script → columna en la base de datos
 const CAMPOS_PIEZA: Record<string, string> = {
-  fecha: "fecha", titulo: "titulo", tema: "tema", formato: "formato", quien: "quien", cta: "cta",
+  fecha: "fecha", titulo: "titulo", tema: "tema", formato: "formato", quien: "quien", cta: "cta", lugar: "lugar",
   guion: "guion", estado: "estado", linkMateriales: "link_materiales", linkTestimonio: "link_testimonio",
   linkVideo: "link_video", notion: "notion", portada: "portada", video: "video", visitas: "visitas",
   visualizaciones: "visualizaciones", inicios: "inicios", retenidas: "retenidas",

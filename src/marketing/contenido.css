@@ -359,3 +359,16 @@ legend{font-weight:800;font-size:15px;margin-bottom:8px;color:var(--ink)}
 .hh .pt{flex:1 1 220px;text-align:left}
 .hn{font-size:13px;color:var(--mut)}.hn b{color:var(--ink)}
 .wk{margin:14px 0}.wk h3{font-size:15px;margin:0 0 8px}
+
+/* Planificar: tarjetas tipo calendario de Notion */
+.chip{border:1px solid var(--line);border-left:1px solid var(--line);border-radius:6px;padding:5px 7px;gap:4px;box-shadow:0 1px 2px rgb(0 0 0/.04)}
+.chip:hover{border-color:var(--ink);border-left-color:var(--ink);background:var(--soft)}
+.chip .t{font-weight:700;font-size:13px}
+.chip .k{gap:3px}
+.cg{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:600;line-height:1;padding:3px 5px;border-radius:4px;background:var(--soft);color:var(--ink);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.cg.cta{background:light-dark(#fff3cc,#3d3410);color:light-dark(#6b5200,#f9d66b);letter-spacing:.02em}
+.cg.es i{width:7px;height:7px;border-radius:50%;background:#9a9a9a;flex:none}
+.cg.es.mid i{background:#e0a100}.cg.es.ok i{background:#2f7ae5}.cg.es.pub i{background:#2e9e5b}.cg.es.desc{opacity:.6}
+.cg.fm{color:var(--mut)}
+.wd .chip .t{font-size:14px}
+.chip .t .w{color:var(--r)}

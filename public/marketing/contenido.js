@@ -21,9 +21,9 @@ const ideaOf=t=>{if(typeof t!=='string')return t;const k=t.trim().toLowerCase().
 const T=p=>p.titulo||p.angulo||p.tema||'Sin título';
 const NUM=['visitas','visualizaciones','inicios','retenidas','respuestasCTA','seguidores','conversaciones','llamadas','ventas'];
 const LAB={visitas:'Visitas',visualizaciones:'Visualizaciones',inicios:'Inician la reproducción',retenidas:'Ven más del X % del vídeo',respuestasCTA:'Respuestas CTA',seguidores:'Nuevos seguidores',conversaciones:'Conversaciones generadas',llamadas:'Llamadas agendadas',ventas:'Ventas'};
-const TXT=['fecha','titulo','tema','formato','cta','guion','estado','linkMateriales','linkTestimonio','linkVideo','notion','fuente','actualizado'];
+const TXT=['fecha','titulo','tema','formato','cta','lugar','guion','estado','linkMateriales','linkTestimonio','linkVideo','notion','fuente','actualizado'];
 const LMEST=['Listo','Por preparar','No hace falta'];
-const SCHEMA=[['id','texto','Nombre del documento; si falta se crea uno'],['fecha','AAAA-MM-DD','2026-12-05'],['titulo','texto','Título del reel: de qué va'],['tema','texto','Idea ganadora, el mensaje del vídeo: '+IDEAS.join(' / ')+'. Los vídeos que enseñan un cambio físico son «Casos de éxito»'],['formato','texto',FORMATOS.join(', ')],['quien','lista','["Carlos","Marina"]'],['cta','texto','Palabra clave: CAMBIO'],['guion','texto','Guion completo'],['estado','texto',ESTADOS.join(', ')],['linkMateriales','url https','Carpeta de brutos'],['linkTestimonio','url https','Materiales del testimonio'],['linkVideo','url https','Reel publicado'],['portada','/_blob/…','Imagen subida como asset de esta página'],['video','/_blob/…','Vídeo mp4 subido como asset de esta página'],...NUM.map(k=>[k,'número',LAB[k]]),['fuente','texto','"grokbot" si lo escribe el bot'],['actualizado','fecha ISO','Momento de la escritura']];
+const SCHEMA=[['id','texto','Nombre del documento; si falta se crea uno'],['fecha','AAAA-MM-DD','2026-12-05'],['titulo','texto','Título del reel: de qué va'],['tema','texto','Idea ganadora, el mensaje del vídeo: '+IDEAS.join(' / ')+'. Los vídeos que enseñan un cambio físico son «Casos de éxito»'],['formato','texto',FORMATOS.join(', ')],['quien','lista','["Carlos","Marina"]'],['cta','texto','Palabra clave: CAMBIO'],['lugar','texto','Dónde se graba: Casa, Cocina, Gimnasio…'],['guion','texto','Guion completo'],['estado','texto',ESTADOS.join(', ')],['linkMateriales','url https','Carpeta de brutos'],['linkTestimonio','url https','Materiales del testimonio'],['linkVideo','url https','Reel publicado'],['portada','/_blob/…','Imagen subida como asset de esta página'],['video','/_blob/…','Vídeo mp4 subido como asset de esta página'],...NUM.map(k=>[k,'número',LAB[k]]),['fuente','texto','"grokbot" si lo escribe el bot'],['actualizado','fecha ISO','Momento de la escritura']];
 
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -50,7 +50,7 @@ const stepOf=e=>e==='Reutilizar'?REUT:Math.max(0,PIPE.indexOf(e||PIPE[0]));
 
 let items=new Map(),col=null,ready=false,readOnly=false,lms=new Map(),lmCol=null;
 let cur=new Date();cur.setDate(1);
-let wk=TODAY,pMode=localStorage.getItem('fmpPlan')||'semana',ifil=new Set();
+let wk=TODAY,pMode=localStorage.getItem('fmpPlan2')||'mes',ifil=new Set();
 let sortK='fecha',sortD=-1,editId=null,pending=null;
 
 function note(t){const n=$('#note');n.hidden=!t;n.textContent=t||''}
@@ -300,7 +300,7 @@ function renderPlan(){
   document.querySelectorAll('#pMode button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===pMode));
   $('#ifil').innerHTML=`<button type="button" data-if="" aria-pressed="${!ifil.size}">Todas las ideas</button>`+IDEAS.map(k=>`<button type="button" data-if="${esc(k)}" aria-pressed="${ifil.has(k)}" style="--ic:${icol(k)}"><i></i>${esc(k)}</button>`).join('');
   const lm=pMode==='lm',board=pMode==='tablero';
-  $('#ifil').hidden=lm;$('#prev').hidden=$('#next').hidden=$('#pTitle').hidden=$('#hoyBtn').hidden=lm||board;$('#pRange').hidden=!board;$('#fQuien').hidden=lm;
+  $('#ifil').hidden=lm||!board;$('#prev').hidden=$('#next').hidden=$('#pTitle').hidden=$('#hoyBtn').hidden=lm||board;$('#pRange').hidden=!board;$('#fQuien').hidden=lm;
   if(lm){if(document.activeElement&&document.activeElement.closest&&document.activeElement.closest('#pBody input'))return;renderLMs();return}
   const list=planList();
   if(pMode==='semana')renderWeek(list);else if(pMode==='mes')renderMonth(list);else renderBoard(list);
@@ -310,8 +310,15 @@ function renderWeek(list){
   $('#pTitle').textContent=`${a.getDate()}${a.getMonth()!==b.getMonth()?' '+MO[a.getMonth()]:''} – ${b.getDate()} ${MO[b.getMonth()]} ${b.getFullYear()}`;
   let h='<div class="week">';
   for(let i=0;i<7;i++){const k=addDays(s,i),ps=list.filter(p=>p.fecha===k).sort((x,y)=>T(x).localeCompare(T(y))),d=pd(k);
-    h+=`<section class="wd ${k===TODAY?'today':''}" data-day="${k}"><header><span>${d.toLocaleDateString('es-ES',{weekday:'long'})} ${d.getDate()}</span>${k===TODAY?'<span class="tg">Hoy</span>':''}</header>${ps.map(p=>card(p)).join('')}<button class="addd" type="button" data-new="${k}">+ Añadir</button></section>`}
+    h+=`<section class="wd ${k===TODAY?'today':''}" data-day="${k}"><header><span>${d.toLocaleDateString('es-ES',{weekday:'long'})} ${d.getDate()}</span>${k===TODAY?'<span class="tg">Hoy</span>':''}</header>${ps.map(p=>calChip(p,k)).join('')}<button class="addd" type="button" data-new="${k}">+ Añadir</button></section>`}
   $('#pBody').innerHTML=h+'</div>';
+}
+const estW=e=>{e=e||PIPE[0];return SHORT[e]||e.split(/\s+/)[0]};
+function calChip(p,k){
+  const e=p.estado||PIPE[0],st=stepOf(e),l=lmOf(p.cta),warn=l&&l.estado==='Por preparar',late=k<TODAY&&e!=='Publicado',urg=!late&&st<LISTO&&diffDays(k,TODAY)<=2&&k>=TODAY;
+  const cls=e==='Publicado'?'pub':e==='Descartado'?'desc':st>=LISTO?'ok':st>=GRAB?'mid':'ini';
+  const fm=p.formato?`<span class="cg fm">${esc(p.formato==='Carrusel'?'▦ Carrusel':p.formato==='Reel'?'▶ Reel':p.formato)}</span>`:'';
+  return`<button class="chip" type="button" draggable="true" data-id="${esc(p.id)}" title="${esc(T(p)+' · '+e)}"><span class="t">${late||urg?'<span class="w">⚠</span> ':''}${esc(T(p))}</span><span class="k">${fm}<span class="cg es ${cls}"><i></i>${esc(estW(e))}</span>${p.cta?`<span class="cg cta">${esc(String(p.cta).toUpperCase())}${warn?' · LM':''}</span>`:''}${p.lugar?`<span class="cg lg">📍 ${esc(p.lugar)}</span>`:''}</span></button>`;
 }
 function renderMonth(list){
   const y=cur.getFullYear(),m=cur.getMonth();
@@ -323,10 +330,9 @@ function renderMonth(list){
     const d=new Date(start);d.setDate(start.getDate()+i);if(i===35&&d.getMonth()!==m)break;
     const k=ymd(d),ps=(by[k]||[]).sort((a,b)=>T(a).localeCompare(T(b)));
     h+=`<div class="day ${d.getMonth()!==m?'out':''} ${k===TODAY?'today':''} ${ps.length?'':'none'}" data-d="${k}"><div class="dh"><span class="dn"><span class="wkd">${esc(d.toLocaleDateString('es-ES',{weekday:'long'}))} </span>${d.getDate()}</span><button class="add" type="button" data-new="${k}" aria-label="Nueva pieza el ${d.getDate()}">+</button></div>`+
-      ps.map(p=>{const st=stepOf(p.estado),l=lmOf(p.cta),warn=l&&l.estado==='Por preparar',late=k<TODAY&&p.estado!=='Publicado',urg=!late&&st<LISTO&&diffDays(k,TODAY)<=2&&k>=TODAY;
-        return`<button class="chip ${st>=LISTO?'done':''}" type="button" draggable="true" data-id="${esc(p.id)}" style="--ic:${icol(p.tema)}" title="${esc((p.tema||'Sin idea')+' · '+(p.estado||PIPE[0]))}"><span class="t">${esc(T(p))}</span><span class="k">${st>=LISTO?'✓ ':''}${esc(p.estado||PIPE[0])}${late||urg?' <span class="w">⚠</span>':''}${warn?' · <span class="w">LM</span>':''}</span></button>`}).join('')+`</div>`;
+      ps.map(p=>calChip(p,k)).join('')+`</div>`;
   }
-  $('#pBody').innerHTML=h+'</div><p class="meta" style="margin-top:8px">El borde de color es la idea; ⚠ = va tarde o urge; LM = lead magnet por preparar. Arrastra una pieza a otro día para moverla.</p>';
+  $('#pBody').innerHTML=h+'</div><p class="meta" style="margin-top:8px">⚠ = va tarde o urge; LM = lead magnet por preparar. Arrastra una pieza a otro día para moverla.</p>';
 }
 function renderBoard(list){
   const r=+$('#pRange').value,to=r?addDays(TODAY,r):'9999-12-31',from=addDays(TODAY,-14);
@@ -523,7 +529,7 @@ async function save(id,data){
 
 /* ---------- ficha ---------- */
 const F=()=>$('#form').elements;
-const FIELDS=['fecha','titulo','tema','estado','cta','formato','guion','linkMateriales','linkTestimonio','linkVideo','portada','video'];
+const FIELDS=['fecha','titulo','tema','estado','cta','formato','lugar','guion','linkMateriales','linkTestimonio','linkVideo','portada','video'];
 function fillOptions(){
   $('#selEstado').innerHTML=ESTADOS.map(e=>`<option>${esc(e)}</option>`).join('');
   $('#selFormato').innerHTML='<option value="">—</option>'+FORMATOS.map(e=>`<option>${esc(e)}</option>`).join('');
@@ -532,7 +538,7 @@ function fillOptions(){
   $('#ich').innerHTML=IDEAS.map(k=>`<label style="--ic:${icol(k)}"><input type="radio" name="tema" value="${esc(k)}"><i></i>${esc(k)}</label>`).join('');
   $('#nums').innerHTML=NUM.map(k=>`<label class="f">${esc(LAB[k])}<input type="number" min="0" step="1" inputmode="numeric" name="${k}"></label>`).join('');
 }
-function lists(){const ctas=new Set();for(const p of items.values())if(p.cta)ctas.add(String(p.cta).toUpperCase());$('#ctaList').innerHTML=[...ctas].sort().map(c=>`<option value="${esc(c)}">`).join('')}
+function lists(){const ctas=new Set(),lug=new Set(['Casa','Cocina','Gimnasio','Calle/Exterior']);for(const p of items.values()){if(p.cta)ctas.add(String(p.cta).toUpperCase());if(p.lugar)lug.add(String(p.lugar).trim())}$('#ctaList').innerHTML=[...ctas].sort().map(c=>`<option value="${esc(c)}">`).join('');$('#lugarList').innerHTML=[...lug].sort().map(c=>`<option value="${esc(c)}">`).join('')}
 function readForm(){
   const f=F(),o={};
   for(const k of FIELDS)o[k]=f[k].value;
@@ -622,7 +628,7 @@ document.addEventListener('click',async e=>{
   if(el=c('[data-lm]')){openLM(el.dataset.lm);return}
   if(el=c('[data-plan]')){openEditor(null,nextFreeDay(),{tema:el.dataset.plan});return}
   if(el=c('[data-seeidea]')){ifil=new Set([el.dataset.seeidea]);pMode='tablero';$('#pRange').value='28';location.hash='planificar';render();return}
-  if(el=c('[data-m]')){pMode=el.dataset.m;try{localStorage.setItem('fmpPlan',pMode)}catch{}renderPlan();return}
+  if(el=c('[data-m]')){pMode=el.dataset.m;try{localStorage.setItem('fmpPlan2',pMode)}catch{}renderPlan();return}
   if(el=c('[data-if]')){const k=el.dataset.if;if(!k)ifil.clear();else if(ifil.has(k))ifil.delete(k);else ifil.add(k);renderPlan();return}
   if(el=c('[data-ver]')){openPreview(el.dataset.ver);return}
   if(el=c('[data-new]')){openEditor(null,el.dataset.new);return}
