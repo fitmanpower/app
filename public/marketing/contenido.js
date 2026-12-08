@@ -15,15 +15,21 @@ function applyEstados(list){
 applyEstados(DEF_ESTADOS);
 const FORMATOS=['Reel','Carrusel','Historias','Infografía','Directo'];
 const PERSONAS=['Carlos','Marina','Clienta','Patri','Mariví'];
-const IDEAS=['Relación con la comida','Comer más','Fuerza','Mentalidad','Casos de éxito'];
+const DEF_IDEAS=['Relación con la comida','Comer más','Fuerza','Mentalidad','Casos de éxito'];
+const DEF_ESTILOS=['A cámara','POV','Lista','Voz en off','Entrevista','Reacción','Tutorial'];
+let IDEAS=[...DEF_IDEAS],ESTILOS=[...DEF_ESTILOS],CTAS=[],LISTAS={};
+function applyListas(l){LISTAS=l&&typeof l==='object'&&!Array.isArray(l)?l:{};const ok=a=>Array.isArray(a)&&a.length?a.map(x=>String(x).trim()).filter(Boolean):null;
+  IDEAS=ok(LISTAS.ideas)||[...DEF_IDEAS];ESTILOS=ok(LISTAS.estilos)||[...DEF_ESTILOS];CTAS=(ok(LISTAS.ctas)||[]).map(x=>x.toUpperCase())}
+function ctasAll(){const c=new Map();for(const p of items.values()){const k=String(p.cta||'').trim().toUpperCase();if(k)c.set(k,(c.get(k)||0)+1)}
+  const base=CTAS.length?CTAS:[...c.keys()].sort((a,b)=>c.get(b)-c.get(a)||a.localeCompare(b));return base}
 const IDEA_ALIAS={'puedes comer mas de lo que crees':'Comer más','no necesitas dieta, necesitas mejor relacion con la comida':'Relación con la comida','sin fuerza no hay cambio, y menos en menopausia':'Fuerza','en menopausia tienes que hacer fuerza':'Fuerza','tu momento es ahora: priorizate':'Mentalidad','es posible: casos reales':'Casos de éxito','testimonios':'Casos de éxito','cambio fisico':'Casos de éxito'};
 const ideaOf=t=>{if(typeof t!=='string')return t;const k=t.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');return IDEA_ALIAS[k]||t.trim()};
 const T=p=>p.titulo||p.angulo||p.tema||'Sin título';
 const NUM=['visitas','visualizaciones','inicios','retenidas','respuestasCTA','seguidores','conversaciones','llamadas','ventas'];
 const LAB={visitas:'Visitas',visualizaciones:'Visualizaciones',inicios:'Inician la reproducción',retenidas:'Ven más del X % del vídeo',respuestasCTA:'Respuestas CTA',seguidores:'Nuevos seguidores',conversaciones:'Conversaciones generadas',llamadas:'Llamadas agendadas',ventas:'Ventas'};
-const TXT=['fecha','titulo','tema','formato','cta','lugar','guion','estado','linkMateriales','linkTestimonio','linkVideo','notion','fuente','actualizado'];
+const TXT=['fecha','titulo','tema','formato','cta','lugar','estilo','guion','estado','linkMateriales','linkTestimonio','linkVideo','notion','fuente','actualizado'];
 const LMEST=['Listo','Por preparar','No hace falta'];
-const SCHEMA=[['id','texto','Nombre del documento; si falta se crea uno'],['fecha','AAAA-MM-DD','2026-12-05'],['titulo','texto','Título del reel: de qué va'],['tema','texto','Idea ganadora, el mensaje del vídeo: '+IDEAS.join(' / ')+'. Los vídeos que enseñan un cambio físico son «Casos de éxito»'],['formato','texto',FORMATOS.join(', ')],['quien','lista','["Carlos","Marina"]'],['cta','texto','Palabra clave: CAMBIO'],['lugar','texto','Dónde se graba: Casa, Cocina, Gimnasio…'],['guion','texto','Guion completo'],['estado','texto',ESTADOS.join(', ')],['linkMateriales','url https','Carpeta de brutos'],['linkTestimonio','url https','Materiales del testimonio'],['linkVideo','url https','Reel publicado'],['portada','/_blob/…','Imagen subida como asset de esta página'],['video','/_blob/…','Vídeo mp4 subido como asset de esta página'],...NUM.map(k=>[k,'número',LAB[k]]),['fuente','texto','"grokbot" si lo escribe el bot'],['actualizado','fecha ISO','Momento de la escritura']];
+const SCHEMA=[['id','texto','Nombre del documento; si falta se crea uno'],['fecha','AAAA-MM-DD','2026-12-05'],['titulo','texto','Título del reel: de qué va'],['tema','texto','Idea ganadora, el mensaje del vídeo: '+IDEAS.join(' / ')+'. Los vídeos que enseñan un cambio físico son «Casos de éxito»'],['formato','texto',FORMATOS.join(', ')],['quien','lista','["Carlos","Marina"]'],['cta','texto','Palabra clave: CAMBIO'],['lugar','texto','Dónde se graba: Casa, Cocina, Gimnasio…'],['estilo','texto','Cómo está hecho el vídeo: POV, A cámara, Lista…'],['guion','texto','Guion completo'],['estado','texto',ESTADOS.join(', ')],['linkMateriales','url https','Carpeta de brutos'],['linkTestimonio','url https','Materiales del testimonio'],['linkVideo','url https','Reel publicado'],['portada','/_blob/…','Imagen subida como asset de esta página'],['video','/_blob/…','Vídeo mp4 subido como asset de esta página'],...NUM.map(k=>[k,'número',LAB[k]]),['fuente','texto','"grokbot" si lo escribe el bot'],['actualizado','fecha ISO','Momento de la escritura']];
 
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -44,7 +50,7 @@ const https=u=>typeof u==='string'&&/^https:\/\//i.test(u.trim())?u.trim():'';
 const ecls=e=>'e-'+String(e||PIPE[0]).split(' ')[0];
 const quienOf=p=>Array.isArray(p.quien)?p.quien.filter(x=>typeof x==='string'):(typeof p.quien==='string'&&p.quien?[p.quien]:[]);
 const ii=t=>IDEAS.indexOf(t);
-const icol=t=>{const i=ii(t);return i<0?'var(--gr)':`var(--i${i})`};
+const icol=t=>{const i=ii(t);return i<0?'var(--gr)':`var(--i${i%10})`};
 const ideaTag=t=>t?`<span class="it" style="--ic:${icol(t)}"><i></i>${esc(t)}</span>`:'<span class="it none"><i></i>Sin idea</span>';
 const stepOf=e=>e==='Reutilizar'?REUT:Math.max(0,PIPE.indexOf(e||PIPE[0]));
 
@@ -156,6 +162,26 @@ function refreshLMViews(){
 
 /* ---------- pasos del proceso (configurables) ---------- */
 let estDraft=null;
+/* ---------- listas editables (ideas, estilos, CTA) ---------- */
+const LCFG=[['ideas','Ideas ganadoras','El mensaje del vídeo. Si renombras una, sus piezas cambian solas.'],['estilos','Estilos de vídeo','Cómo está hecho: POV, a cámara, lista…'],['ctas','CTA','Palabras clave que pides en el vídeo.']];
+let lDraft=null;
+function renderListasCfg(){const box=$('#lstCfg');if(!box)return;
+  if(!lDraft)lDraft={ideas:IDEAS.map(v=>({v,o:v})),estilos:ESTILOS.map(v=>({v,o:v})),ctas:ctasAll().map(v=>({v,o:v}))};
+  const ro=readOnly;
+  box.innerHTML='<div class="lcols">'+LCFG.map(([k,t,h])=>`<div class="lcol"><h3>${t}</h3><p class="meta">${h}</p>${lDraft[k].map((x,i)=>`<div class="lrow">${k==='ideas'?`<i style="background:var(--i${i%10})"></i>`:''}<input data-lk="${k}" data-li="${i}" value="${esc(x.v)}" ${ro?'disabled':''}>${ro?'':`<button type="button" class="x" data-ldel="${k}" data-li="${i}" aria-label="Quitar">✕</button>`}</div>`).join('')}${ro?'':`<button type="button" class="addslot" data-ladd="${k}">+ Añadir</button>`}</div>`).join('')+'</div>'+
+  (ro?'':'<div class="bar" style="margin-top:10px"><button class="btn primary" type="button" id="lSave">Guardar listas</button><span class="meta" id="lMsg" aria-live="polite"></span></div>');
+}
+$('#lstCfg')&&$('#lstCfg').addEventListener('input',e=>{const t=e.target;if(t.dataset.lk)lDraft[t.dataset.lk][+t.dataset.li].v=t.value});
+$('#lstCfg')&&$('#lstCfg').addEventListener('click',async e=>{const t=e.target.closest('button');if(!t)return;
+  if(t.dataset.ladd){lDraft[t.dataset.ladd].push({v:'',o:''});renderListasCfg();const ins=$('#lstCfg').querySelectorAll(`input[data-lk="${t.dataset.ladd}"]`);ins[ins.length-1].focus();return}
+  if(t.dataset.ldel){lDraft[t.dataset.ldel].splice(+t.dataset.li,1);renderListasCfg();return}
+  if(t.id==='lSave'){const out={},ren={ideas:{},estilos:{},ctas:{}};
+    for(const[k]of LCFG){const seen=new Set();out[k]=[];for(const x of lDraft[k]){let v=x.v.trim();if(k==='ctas')v=v.toUpperCase();if(!v||seen.has(v))continue;seen.add(v);out[k].push(v);if(x.o&&x.o!==v)ren[k][x.o]=v}}
+    if(!out.ideas.length){$('#lMsg').textContent='Deja al menos una idea.';return}
+    t.disabled=true;$('#lMsg').textContent='Guardando…';
+    try{await window.fmpData.guardarListas({...LISTAS,...out},ren);LISTAS={...LISTAS,...out};applyListas(LISTAS);lDraft=null;fillOptions();renderListasCfg();render();$('#lMsg')&&($('#lMsg').textContent='Guardado.')}
+    catch(err){$('#lMsg').textContent='No se pudo guardar: '+(err.message||err);t.disabled=false}}
+});
 function renderEstadosCfg(){
   const box=$('#estCfg');if(!box)return;const db=window.fmpData||{};
   if(!estDraft)estDraft=EST.map(e=>({n:e.n,todo:e.todo||'',ayuda:e.ayuda||'',orig:e.n}));
@@ -296,7 +322,7 @@ function renderDecisions(){
 /* ---------- PLANIFICAR ---------- */
 const weekStart=s=>{const d=pd(s);d.setDate(d.getDate()-((d.getDay()+6)%7));return ymd(d)};
 let flt={};try{flt=JSON.parse(localStorage.getItem('fmpFlt')||'{}')||{}}catch{flt={}}
-const FLT=[['estado','Estado'],['formato','Formato'],['tema','Idea'],['cta','CTA'],['quien','Quién'],['lugar','Lugar']];
+const FLT=[['estado','Estado'],['formato','Formato'],['estilo','Estilo'],['tema','Idea'],['cta','CTA'],['quien','Quién'],['lugar','Lugar']];
 const fval=(p,k)=>k==='quien'?quienOf(p):k==='cta'?[ctaKey(p.cta)]:k==='estado'?[p.estado||PIPE[0]]:[String(p[k]||'').trim()];
 function passF(p){for(const[k]of FLT){const v=flt[k];if(v&&!fval(p,k).includes(v))return false}return true}
 function planList(){return visible().filter(p=>p.estado!=='Descartado'&&passF(p)&&(!ifil.size||ifil.has(p.tema)))}
@@ -309,45 +335,72 @@ function renderFilters(){
 $('#fBar').addEventListener('change',e=>{const k=e.target.dataset&&e.target.dataset.flt;if(!k)return;if(e.target.value)flt[k]=e.target.value;else delete flt[k];try{localStorage.setItem('fmpFlt',JSON.stringify(flt))}catch{}renderPlan()});
 $('#fBar').addEventListener('click',e=>{if(e.target.id==='fClear'){flt={};try{localStorage.removeItem('fmpFlt')}catch{}renderPlan()}});
 
-/* ---------- plantilla semanal ---------- */
-let PLAN=[],planDirty=false;const DOW=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
+/* ---------- plantilla semanal (texto libre) ---------- */
+// PLAN = {filas:['Publicación 1',...], celdas:{'fila-dia':'texto libre'}}; dia 0 = lunes.
+let PLAN={filas:[],celdas:{}},planT=null;const DOW=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
 const dowOf=k=>(pd(k).getDay()+6)%7;
+function normPlan(x){
+  if(x&&!Array.isArray(x)&&Array.isArray(x.filas))return{filas:x.filas.map(String).slice(0,30),celdas:Object.fromEntries(Object.entries(x.celdas||{}).filter(([k,v])=>/^\d+-[0-6]$/.test(k)&&typeof v==='string'))};
+  const out={filas:[],celdas:{}},n=[0,0,0,0,0,0,0];
+  for(const o of Array.isArray(x)?x:[]){if(!(o&&o.d>=0&&o.d<7))continue;const f=n[o.d]++;while(out.filas.length<=f)out.filas.push('Publicación '+(out.filas.length+1));
+    out.celdas[f+'-'+o.d]=[o.formato,o.tema,o.cta?String(o.cta).toUpperCase():''].filter(Boolean).join(' · ')}
+  return out;
+}
+const FMT_RX=[[/\breels?\b|v[ií]deo/i,'Reel'],[/carrusel/i,'Carrusel'],[/historia|stor(y|ies)/i,'Historias'],[/infograf/i,'Infografía'],[/directo|live/i,'Directo']];
+function leerHueco(t){
+  const fm=(FMT_RX.find(([r])=>r.test(t))||[])[1]||'',k=' '+ctaKey(t).replace(/[^A-Z0-9Ñ ]/g,' ')+' ';
+  const known=[...new Set([...items.values()].map(p=>ctaKey(p.cta)).filter(Boolean))].sort((x,y)=>y.length-x.length);
+  const cta=known.find(c=>k.includes(' '+c+' '))||((t.match(/\b[A-ZÁÉÍÓÚÑ]{3,}\b/)||[])[0]||'');
+  const tema=IDEAS.find(i=>t.toLowerCase().includes(i.toLowerCase()))||'';
+  return{formato:fm,cta,tema};
+}
+const slotsDe=d=>PLAN.filas.map((_,f)=>({f,d,txt:(PLAN.celdas[f+'-'+d]||'').trim()})).filter(x=>x.txt);
 // Reparte las piezas del día entre los huecos de la plantilla: devuelve los huecos sin cubrir.
 function huecosLibres(k,ps){
-  const slots=PLAN.map((x,i)=>({...x,i})).filter(x=>x.d===dowOf(k));if(!slots.length)return[];
+  const slots=slotsDe(dowOf(k)).map(x=>({...x,...leerHueco(x.txt)}));if(!slots.length)return[];
   const libres=[...ps],faltan=[];
   const score=(p,x)=>(x.formato&&p.formato!==x.formato?-9:0)+(x.cta&&ctaKey(p.cta)===ctaKey(x.cta)?2:0)+(x.tema&&p.tema===x.tema?1:0);
   for(const x of slots){let bi=-1,bs=-1;libres.forEach((p,j)=>{const sc=score(p,x);if(sc>bs){bs=sc;bi=j}});if(bi>=0&&bs>=0)libres.splice(bi,1);else faltan.push(x)}
   return faltan;
 }
-const slotTxt=x=>[x.formato,x.tema,x.cta?String(x.cta).toUpperCase():''].filter(Boolean).join(' · ')||'Hueco libre';
-const ghosts=(k,ps)=>k<TODAY?'':huecosLibres(k,ps).map(x=>`<button class="gslot" type="button" data-slot="${x.i}" data-sday="${k}" title="Hueco de la plantilla: crear pieza">+ ${esc(slotTxt(x))}</button>`).join('');
-function planCover(days){let tot=0,fal=0;const all=visible().filter(p=>p.estado!=='Descartado');for(const k of days){if(k<TODAY)continue;const ps=all.filter(p=>p.fecha===k);tot+=PLAN.filter(x=>x.d===dowOf(k)).length;fal+=huecosLibres(k,ps).length}return{tot,fal}}
+const ghosts=(k,ps)=>k<TODAY?'':huecosLibres(k,ps).map(x=>`<button class="gslot" type="button" data-slot="${x.f}-${x.d}" data-sday="${k}" title="Hueco de la plantilla: crear pieza">+ ${esc(x.txt)}</button>`).join('');
+function planCover(days){let tot=0,fal=0;const all=visible().filter(p=>p.estado!=='Descartado');for(const k of days){if(k<TODAY)continue;const ps=all.filter(p=>p.fecha===k);tot+=slotsDe(dowOf(k)).length;fal+=huecosLibres(k,ps).length}return{tot,fal}}
+function planResumen(days,lbl){
+  if(!PLAN.filas.length||!Object.values(PLAN.celdas).some(v=>v.trim()))return'<span class="meta">Escribe qué publicas cada día y el calendario te marcará los huecos libres.</span>';
+  const cv=planCover(days);return cv.tot?(cv.fal?`<span class="pill bad">${cv.fal} de ${cv.tot} huecos sin pieza ${lbl}</span>`:`<span class="pill good">✓ Plantilla cubierta ${lbl}</span>`):'';
+}
 function renderPlanT(days,lbl){
   const box=$('#planT');if(!box)return;
-  const cv=planCover(days),ro=readOnly;
-  const sel=(i,k,arr,ph)=>`<select data-pl="${i}" data-pk="${k}" ${ro?'disabled':''}><option value="">${ph}</option>${arr.map(v=>`<option ${PLAN[i][k]===v?'selected':''}>${esc(v)}</option>`).join('')}</select>`;
-  const cols=DOW.map((d,di)=>`<div class="pcol"><b>${d.slice(0,3)}</b>${PLAN.map((x,i)=>x.d!==di?'':`<div class="slot">${sel(i,'formato',FORMATOS,'Formato')}${sel(i,'tema',IDEAS,'Idea')}<input data-pl="${i}" data-pk="cta" list="ctaList" placeholder="CTA" value="${esc(x.cta||'')}" ${ro?'disabled':''}>${ro?'':`<button type="button" class="x" data-pldel="${i}" aria-label="Quitar">✕</button>`}</div>`).join('')}${ro?'':`<button type="button" class="addslot" data-pladd="${di}">+ hueco</button>`}</div>`).join('');
-  const resumen=PLAN.length?(cv.tot?(cv.fal?`<span class="pill bad">${cv.fal} de ${cv.tot} huecos sin pieza ${lbl}</span>`:`<span class="pill good">✓ Plantilla cubierta ${lbl}</span>`):''):'<span class="meta">Define qué publicas cada día y el calendario te marcará los huecos libres.</span>';
-  box.innerHTML=`<details ${localStorage.getItem('fmpPlanT')==='0'?'':'open'} id="planD"><summary><b>Plantilla semanal</b> ${resumen}</summary>
-  <div class="pgrid">${cols}</div>
-  <div class="bar" style="margin-top:8px">${ro?'':`<button class="btn" type="button" id="plSug">Sugerir según las últimas 8 semanas</button>`}<span class="sp"></span><span class="meta" id="plMsg" aria-live="polite"></span>${ro?'':`<button class="btn primary" type="button" id="plSave" ${planDirty?'':'disabled'}>Guardar plantilla</button>`}</div></details>`;
+  if(box.contains(document.activeElement)&&/TEXTAREA|INPUT/.test(document.activeElement.tagName)){const s=box.querySelector('summary .st');if(s)s.innerHTML=planResumen(days,lbl);return}
+  const ro=readOnly;
+  const head=`<tr><th></th>${DOW.map(d=>`<th>${d}</th>`).join('')}</tr>`;
+  const rows=PLAN.filas.map((n,f)=>`<tr><th><input class="rn" data-fila="${f}" value="${esc(n)}" placeholder="Fila" ${ro?'disabled':''}>${ro?'':`<button type="button" class="x" data-fdel="${f}" aria-label="Quitar fila">✕</button>`}</th>${DOW.map((_,d)=>`<td><textarea data-cel="${f}-${d}" rows="2" placeholder="—" ${ro?'disabled':''}>${esc(PLAN.celdas[f+'-'+d]||'')}</textarea></td>`).join('')}</tr>`).join('');
+  box.innerHTML=`<details ${localStorage.getItem('fmpPlanT')==='0'?'':'open'} id="planD"><summary><b>Plantilla semanal</b> <span class="st">${planResumen(days,lbl)}</span></summary>
+  <div class="scroll"><table class="ptab">${head}${rows}</table></div>
+  <div class="bar" style="margin-top:8px">${ro?'':`<button class="btn" type="button" id="plAdd">+ Fila</button><button class="btn ghost" type="button" id="plSug">Sugerir según las últimas 8 semanas</button>`}<span class="sp"></span><span class="meta" id="plMsg" aria-live="polite">${ro?'':'Escribe lo que quieras. Si pones el formato (reel, carrusel…) o la palabra CTA, se rellenan solos al crear la pieza.'}</span></div></details>`;
 }
 function sugerirPlan(){
-  const from=addDays(TODAY,-56),ps=visible().filter(p=>p.fecha>=from&&p.fecha<TODAY&&p.estado!=='Descartado'),out=[];
-  for(let d=0;d<7;d++){const dia=ps.filter(p=>dowOf(p.fecha)===d),n=Math.round(dia.length/8);if(!n)continue;
-    const top=(f)=>{const c={};for(const p of dia){const v=f(p);if(v)c[v]=(c[v]||0)+1}return Object.entries(c).sort((a,b)=>b[1]-a[1]).map(x=>x[0])};
+  const from=addDays(TODAY,-56),ps=visible().filter(p=>p.fecha>=from&&p.fecha<TODAY&&p.estado!=='Descartado'),out={filas:[],celdas:{}};
+  for(let d=0;d<7;d++){const dia=ps.filter(p=>dowOf(p.fecha)===d),n=Math.min(3,Math.round(dia.length/8));if(!n)continue;
+    const top=f=>{const c={};for(const p of dia){const v=f(p);if(v)c[v]=(c[v]||0)+1}return Object.entries(c).sort((a,b)=>b[1]-a[1]).map(x=>x[0])};
     const fm=top(p=>p.formato),ct=top(p=>ctaKey(p.cta)),tm=top(p=>IDEAS.includes(p.tema)?p.tema:'');
-    for(let i=0;i<Math.min(n,3);i++)out.push({d,formato:fm[i]||fm[0]||'Reel',tema:tm[i]||'',cta:ct[i]||''})}
+    for(let i=0;i<n;i++){while(out.filas.length<=i)out.filas.push('Publicación '+(out.filas.length+1));out.celdas[i+'-'+d]=[fm[i]||fm[0]||'Reel',tm[i]||'',ct[i]||''].filter(Boolean).join(' · ')}}
   return out;
 }
-$('#planT').addEventListener('change',e=>{const t=e.target,i=t.dataset&&t.dataset.pl;if(i==null)return;PLAN[+i][t.dataset.pk]=t.dataset.pk==='cta'?String(t.value).trim().toUpperCase():t.value;planDirty=true;renderPlan()});
+function guardarPlanLuego(){if(readOnly)return;clearTimeout(planT);const m=$('#plMsg');if(m)m.textContent='Guardando…';
+  planT=setTimeout(async()=>{try{await window.fmpData.guardarPlan(PLAN);const m=$('#plMsg');if(m)m.textContent='Guardado.'}catch(err){const m=$('#plMsg');if(m)m.textContent='No se pudo guardar: '+(err.message||err)}},700)}
+const confirmPlan=()=>{const m=$('#plMsg');if(m&&m.dataset.ask!=='1'){m.dataset.ask='1';m.textContent='Esto sustituye la plantilla actual. Pulsa otra vez para confirmar.';return false}if(m)m.dataset.ask='';return true};
+$('#planT').addEventListener('input',e=>{const t=e.target;
+  if(t.dataset.cel!=null){const v=t.value;if(v.trim())PLAN.celdas[t.dataset.cel]=v;else delete PLAN.celdas[t.dataset.cel];t.style.height='auto';t.style.height=t.scrollHeight+'px'}
+  else if(t.dataset.fila!=null)PLAN.filas[+t.dataset.fila]=t.value;else return;
+  guardarPlanLuego();});
+$('#planT').addEventListener('focusout',e=>{if(e.target.dataset&&e.target.dataset.cel!=null)setTimeout(()=>{if(!$('#planT').contains(document.activeElement))renderPlan()},0)});
 $('#planT').addEventListener('toggle',e=>{if(e.target.id==='planD')try{localStorage.setItem('fmpPlanT',e.target.open?'1':'0')}catch{}},true);
-$('#planT').addEventListener('click',async e=>{const t=e.target.closest('button');if(!t)return;
-  if(t.dataset.pladd!=null){PLAN.push({d:+t.dataset.pladd,formato:'Reel',tema:'',cta:''});planDirty=true;renderPlan();return}
-  if(t.dataset.pldel!=null){PLAN.splice(+t.dataset.pldel,1);planDirty=true;renderPlan();return}
-  if(t.id==='plSug'){const sg=sugerirPlan();if(!sg.length){$('#plMsg').textContent='No hay suficientes publicaciones recientes.';return}PLAN=sg;planDirty=true;renderPlan();$('#plMsg').textContent='Sugerencia lista: revísala y guarda.';return}
-  if(t.id==='plSave'){t.disabled=true;$('#plMsg').textContent='Guardando…';try{await window.fmpData.guardarPlan(PLAN);planDirty=false;$('#plMsg').textContent='Guardada.';t.disabled=true}catch(err){$('#plMsg').textContent='No se pudo guardar: '+(err.message||err);t.disabled=false}}
+$('#planT').addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;
+  if(t.id==='plAdd'){PLAN.filas.push('Publicación '+(PLAN.filas.length+1));guardarPlanLuego();renderPlan();return}
+  if(t.dataset.fdel!=null){const f=+t.dataset.fdel,c={};for(const[k,v]of Object.entries(PLAN.celdas)){const[r,d]=k.split('-').map(Number);if(r<f)c[k]=v;else if(r>f)c[(r-1)+'-'+d]=v}PLAN.filas.splice(f,1);PLAN.celdas=c;guardarPlanLuego();renderPlan();return}
+  if(t.id==='plSug'){const sg=sugerirPlan();if(!sg.filas.length){$('#plMsg').textContent='No hay suficientes publicaciones recientes.';return}
+    if(Object.values(PLAN.celdas).some(v=>v.trim())&&!confirmPlan())return;PLAN=sg;guardarPlanLuego();renderPlan();return}
 });
 function renderPlan(){
   document.querySelectorAll('#pMode button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===pMode));
@@ -371,7 +424,7 @@ const estW=e=>{e=e||PIPE[0];return SHORT[e]||e.split(/\s+/)[0]};
 function calChip(p,k){
   const e=p.estado||PIPE[0],st=stepOf(e),l=lmOf(p.cta),warn=l&&l.estado==='Por preparar',late=k<TODAY&&e!=='Publicado',urg=!late&&st<LISTO&&diffDays(k,TODAY)<=2&&k>=TODAY;
   const cls=e==='Publicado'?'pub':e==='Descartado'?'desc':st>=LISTO?'ok':st>=GRAB?'mid':'ini';
-  const fm=p.formato?`<span class="cg fm">${esc(p.formato==='Carrusel'?'▦ Carrusel':p.formato==='Reel'?'▶ Reel':p.formato)}</span>`:'';
+  const fm=p.formato||p.estilo?`<span class="cg fm">${esc([p.formato==='Carrusel'?'▦ Carrusel':p.formato==='Reel'?'▶ Reel':p.formato,p.estilo].filter(Boolean).join(' · '))}</span>`:'';
   return`<button class="chip" type="button" draggable="true" data-id="${esc(p.id)}" title="${esc(T(p)+' · '+e)}"><span class="t">${late||urg?'<span class="w">⚠</span> ':''}${esc(T(p))}</span><span class="k">${fm}<span class="cg es ${cls}"><i></i>${esc(estW(e))}</span>${p.cta?`<span class="cg cta">${esc(String(p.cta).toUpperCase())}${warn?' · LM':''}</span>`:''}${p.lugar?`<span class="cg lg">📍 ${esc(p.lugar)}</span>`:''}</span></button>`;
 }
 function renderMonth(list){
@@ -583,19 +636,34 @@ async function save(id,data){
 
 /* ---------- ficha ---------- */
 const F=()=>$('#form').elements;
-const FIELDS=['fecha','titulo','tema','estado','cta','formato','lugar','guion','linkMateriales','linkTestimonio','linkVideo','portada','video'];
+const FIELDS=['fecha','titulo','tema','estado','cta','formato','estilo','lugar','guion','linkMateriales','linkTestimonio','linkVideo','portada','video'];
 function fillOptions(){
   $('#selEstado').innerHTML=ESTADOS.map(e=>`<option>${esc(e)}</option>`).join('');
   $('#selFormato').innerHTML='<option value="">—</option>'+FORMATOS.map(e=>`<option>${esc(e)}</option>`).join('');
   $('#fEstado').innerHTML='<option value="">Todos los estados</option>'+ESTADOS.map(e=>`<option>${esc(e)}</option>`).join('');
   $('#ppl').innerHTML=PERSONAS.map(p=>`<label class="ck"><input type="checkbox" name="quien" value="${esc(p)}"> ${esc(p)}</label>`).join('');
+  fillSel('ctas');fillSel('estilos');
   $('#ich').innerHTML=IDEAS.map(k=>`<label style="--ic:${icol(k)}"><input type="radio" name="tema" value="${esc(k)}"><i></i>${esc(k)}</label>`).join('');
   $('#nums').innerHTML=NUM.map(k=>`<label class="f">${esc(LAB[k])}<input type="number" min="0" step="1" inputmode="numeric" name="${k}"></label>`).join('');
 }
 function lists(){const ctas=new Set(),lug=new Set(['Casa','Cocina','Gimnasio','Calle/Exterior']);for(const p of items.values()){if(p.cta)ctas.add(String(p.cta).toUpperCase());if(p.lugar)lug.add(String(p.lugar).trim())}$('#ctaList').innerHTML=[...ctas].sort().map(c=>`<option value="${esc(c)}">`).join('');$('#lugarList').innerHTML=[...lug].sort().map(c=>`<option value="${esc(c)}">`).join('')}
+const SELS={ctas:'#fCta',estilos:'#fEstilo'};
+function fillSel(kind,extra){const sel=$(SELS[kind]);if(!sel)return;const cur=extra!=null?extra:sel.value;let arr=kind==='ctas'?ctasAll():ESTILOS;
+  if(cur&&cur!=='__new__'&&!arr.includes(cur))arr=[...arr,cur];
+  sel.innerHTML='<option value="">—</option>'+arr.map(v=>`<option>${esc(v)}</option>`).join('')+(readOnly?'':`<option value="__new__">+ ${kind==='ctas'?'Nuevo CTA':'Nuevo estilo'}…</option>`);sel.value=cur&&cur!=='__new__'?cur:''}
+async function addToList(kind,v){v=String(v||'').trim();if(kind==='ctas')v=v.toUpperCase();if(!v)return'';
+  const cur=kind==='ctas'?ctasAll():ESTILOS;if(!cur.includes(v)){const nl={...LISTAS,[kind]:[...cur,v]};
+    if(kind==='estilos')ESTILOS=nl.estilos;else CTAS=nl.ctas;LISTAS=nl;try{await window.fmpData.guardarListas(nl,{})}catch(e){toast&&toast('No se pudo guardar la lista: '+(e.message||e))}}
+  return v}
+document.addEventListener('change',e=>{const t=e.target;if(!(t.matches&&t.matches('#fCta,#fEstilo')))return;const nw=t.parentElement.querySelector('.nw');
+  if(t.value==='__new__'){nw.hidden=false;nw.value='';nw.focus()}else nw.hidden=true});
+async function commitNew(nw){const kind=nw.dataset.nw,sel=$(SELS[kind]);const v=await addToList(kind,nw.value);nw.hidden=true;fillSel(kind,v);sel.value=v;sel.dispatchEvent(new Event('input',{bubbles:true}))}
+document.addEventListener('keydown',e=>{const t=e.target;if(!(t.classList&&t.classList.contains('nw')))return;
+  if(e.key==='Enter'){e.preventDefault();commitNew(t)}else if(e.key==='Escape'){e.preventDefault();t.hidden=true;const sel=$(SELS[t.dataset.nw]);sel.value=''}});
+document.addEventListener('focusout',e=>{const t=e.target;if(t.classList&&t.classList.contains('nw')&&!t.hidden){if(t.value.trim())commitNew(t);else{t.hidden=true;$(SELS[t.dataset.nw]).value=''}}});
 function readForm(){
   const f=F(),o={};
-  for(const k of FIELDS)o[k]=f[k].value;
+  for(const k of FIELDS)o[k]=f[k].value==='__new__'?'':f[k].value;
   o.quien=[...document.querySelectorAll('#ppl input:checked')].map(i=>i.value);
   for(const k of NUM){const v=f[k].value;if(v!=='')o[k]=Number(v)}
   return o;
@@ -611,7 +679,8 @@ function liveCalc(){
 function openEditor(id,date,preset){
   const p=id?items.get(id):{fecha:date||TODAY,estado:PIPE[0],formato:'Reel',...(preset||{})};if(!p)return;
   editId=id||null;const f=F();
-  for(const k of FIELDS)f[k].value=(k==='titulo'?p.titulo||p.angulo||'':p[k])??'';
+  fillSel('ctas',p.cta?String(p.cta).trim().toUpperCase():'');fillSel('estilos',p.estilo||'');document.querySelectorAll('#dlg .nw').forEach(n=>n.hidden=true);
+  for(const k of FIELDS)f[k].value=(k==='titulo'?p.titulo||p.angulo||'':k==='cta'&&p.cta?String(p.cta).trim().toUpperCase():p[k])??'';
   if(!IDEAS.includes(p.tema))document.querySelectorAll('#ich input').forEach(i=>i.checked=false);
   showMedia();$('#upPortada').value='';$('#upVideo').value='';
   const q=quienOf(p);document.querySelectorAll('#ppl input').forEach(i=>i.checked=q.includes(i.value));
@@ -685,7 +754,7 @@ document.addEventListener('click',async e=>{
   if(el=c('[data-m]')){pMode=el.dataset.m;try{localStorage.setItem('fmpPlan2',pMode)}catch{}renderPlan();return}
   if(el=c('[data-if]')){const k=el.dataset.if;if(!k)ifil.clear();else if(ifil.has(k))ifil.delete(k);else ifil.add(k);renderPlan();return}
   if(el=c('[data-ver]')){openPreview(el.dataset.ver);return}
-  if(el=c('[data-slot]')){const x=PLAN[+el.dataset.slot]||{};openEditor(null,el.dataset.sday,{formato:x.formato||'Reel',tema:x.tema||'',cta:x.cta||''});return}
+  if(el=c('[data-slot]')){const h=leerHueco(PLAN.celdas[el.dataset.slot]||'');openEditor(null,el.dataset.sday,{formato:h.formato||'Reel',tema:h.tema,cta:h.cta});return}
   if(el=c('[data-new]')){openEditor(null,el.dataset.new);return}
   if((el=c('[data-id]'))&&!el.closest('dialog')){openEditor(el.dataset.id);return}
   if((el=c('tr[data-g]'))&&['tema','cta'].includes($('#grp').value)){location.hash='datos';$('#q').value=el.dataset.g.startsWith('(sin')?'':el.dataset.g;renderTable();return}
@@ -746,7 +815,7 @@ async function offerImport(){
   // Datos en Supabase: la página Next.js deja el adaptador en window.fmpData
   const db=window.fmpData;
   if(!db){note('No se pueden cargar los datos. Vuelve a iniciar sesión.');readOnly=true;return}
-  col=db.collection('piezas');lmCol=db.collection('leadmagnets');readOnly=!db.canEdit;applyEstados(db.estados);PLAN=Array.isArray(db.plan)?db.plan.filter(x=>x&&x.d>=0&&x.d<7).map(x=>({d:+x.d,formato:String(x.formato||''),tema:String(x.tema||''),cta:String(x.cta||'')})):[];fillOptions();renderSchema();renderEstadosCfg();
+  col=db.collection('piezas');lmCol=db.collection('leadmagnets');readOnly=!db.canEdit;applyEstados(db.estados);applyListas(db.listas);PLAN=normPlan(db.plan);fillOptions();renderSchema();renderEstadosCfg();renderListasCfg();
   if(readOnly)note('Solo puedes ver: pide a Carlos permiso de edición para guardar cambios.');
   $('#mediaNote').textContent='Pronto: subir portada y vídeo del reel. De momento, usa el enlace de Drive o de Instagram.';$('#upPortada').disabled=$('#upVideo').disabled=true;
   const timer=setTimeout(()=>{if(!ready)note('Los datos aún no llegan. Si sigue así, revisa la conexión.')},10000);

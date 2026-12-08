@@ -12,7 +12,7 @@ const TABLAS = { piezas: "mkt_piezas", leadmagnets: "mkt_lead_magnets" } as cons
 
 // nombre en el script → columna en la base de datos
 const CAMPOS_PIEZA: Record<string, string> = {
-  fecha: "fecha", titulo: "titulo", tema: "tema", formato: "formato", quien: "quien", cta: "cta", lugar: "lugar",
+  fecha: "fecha", titulo: "titulo", tema: "tema", formato: "formato", quien: "quien", cta: "cta", lugar: "lugar", estilo: "estilo",
   guion: "guion", estado: "estado", linkMateriales: "link_materiales", linkTestimonio: "link_testimonio",
   linkVideo: "link_video", notion: "notion", portada: "portada", video: "video", visitas: "visitas",
   visualizaciones: "visualizaciones", inicios: "inicios", retenidas: "retenidas",
@@ -47,7 +47,7 @@ function aDoc(fila: Record<string, unknown>, campos: Record<string, string>) {
 
 export type Estado = { n: string; todo?: string; ayuda?: string };
 
-export function crearAdaptador(sb: SupabaseClient, empresaId: string, canEdit: boolean, estados: Estado[] = [], esAdmin = false, plan: unknown[] = []) {
+export function crearAdaptador(sb: SupabaseClient, empresaId: string, canEdit: boolean, estados: Estado[] = [], esAdmin = false, plan: unknown = [], listas: unknown = {}) {
   const canales: RealtimeChannel[] = [];
 
   function collection(nombre: keyof typeof TABLAS) {
@@ -105,10 +105,16 @@ export function crearAdaptador(sb: SupabaseClient, empresaId: string, canEdit: b
   }
 
   // Guarda la plantilla semanal (huecos por día: formato, idea y CTA).
-  async function guardarPlan(nuevo: unknown[]) {
+  async function guardarPlan(nuevo: unknown) {
     const { error } = await sb.rpc("mkt_guardar_plan", { eid: empresaId, plan: nuevo });
     if (error) throw Object.assign(new Error(error.message), { code: error.code });
   }
 
-  return { canEdit, esAdmin, estados, plan, guardarEstados, guardarPlan, collection, cerrar: () => canales.forEach((c) => sb.removeChannel(c)) };
+  // Guarda las listas editables (ideas, estilos, CTA). renombres: { ideas: {viejo: nuevo}, ... } para mover las piezas.
+  async function guardarListas(nuevas: unknown, renombres: unknown) {
+    const { error } = await sb.rpc("mkt_guardar_listas", { eid: empresaId, nuevas, renombres });
+    if (error) throw Object.assign(new Error(error.message), { code: error.code });
+  }
+
+  return { canEdit, esAdmin, estados, plan, listas, guardarEstados, guardarPlan, guardarListas, collection, cerrar: () => canales.forEach((c) => sb.removeChannel(c)) };
 }

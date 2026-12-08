@@ -9,7 +9,7 @@
 --line:light-dark(#e3e3e3,#2a2a2a);--soft:light-dark(#f5f5f2,#181818);--y:#f9b900;--yk:#111;
 --g:light-dark(#1d8a4b,#3ccf7c);--gb:light-dark(#dcf3e5,#12331f);--a:light-dark(#a86400,#ffb347);--ab:light-dark(#fdebcf,#3a2a0e);
 --r:light-dark(#c0322b,#ff6b62);--rb:light-dark(#fadcd9,#3d1614);--gr:light-dark(#8a8a8a,#777);
---i0:light-dark(#257de0,#338ced);--i1:light-dark(#f47230,#e76624);--i2:light-dark(#00b894,#00a888);--i3:light-dark(#6a4ce2,#9887ef);--i4:light-dark(#ee7fac,#e24d8b)}
+--i0:light-dark(#257de0,#338ced);--i1:light-dark(#f47230,#e76624);--i2:light-dark(#00b894,#00a888);--i3:light-dark(#6a4ce2,#9887ef);--i4:light-dark(#ee7fac,#e24d8b);--i5:light-dark(#d4a017,#e0b43a);--i6:light-dark(#0e9fb5,#2bb7cc);--i7:light-dark(#8a5a44,#b07d66);--i8:light-dark(#5e8c31,#7fb04f);--i9:light-dark(#c2410c,#e2682f)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
@@ -392,3 +392,25 @@ legend{font-weight:800;font-size:15px;margin-bottom:8px;color:var(--ink)}
 .gslot{width:100%;text-align:left;border:1px dashed light-dark(#c9c9c9,#555);background:none;border-radius:6px;padding:4px 6px;font-size:12px;font-weight:600;color:var(--mut);cursor:pointer}
 .gslot:hover{border-color:var(--y);color:var(--ink);background:light-dark(#fffaeb,#2b2610)}
 @media(max-width:820px){.pgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.ptab{width:100%;border-collapse:collapse;margin-top:10px;table-layout:fixed;min-width:760px}
+.ptab th{font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;text-align:left;padding:4px;font-weight:700}
+.ptab tr>th:first-child{width:130px;position:relative}
+.ptab td{padding:3px;vertical-align:top}
+.ptab textarea{width:100%;min-height:44px;resize:vertical;font:inherit;font-size:13px;line-height:1.35;padding:5px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
+.ptab textarea:focus,.ptab .rn:focus{border-color:var(--ink);outline:2px solid var(--y)}
+.ptab .rn{width:100%;font-weight:700;font-size:13px;border:1px solid transparent;background:none;padding:5px 18px 5px 4px;border-radius:6px;min-height:0;text-transform:none;color:var(--ink)}
+.ptab .rn:hover{border-color:var(--line)}
+.ptab .x{position:absolute;right:2px;top:9px;width:16px;height:16px;border-radius:50%;border:1px solid var(--line);background:var(--bg);font-size:9px;line-height:1;cursor:pointer;padding:0}
+.gslot{white-space:normal}
+
+.selnew{display:flex;flex-direction:column;gap:4px}
+.lcols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.lcol h3{margin:0 0 2px;font-size:15px}
+.lcol{display:flex;flex-direction:column;gap:5px}
+.lrow{display:flex;align-items:center;gap:6px}
+.lrow i{width:10px;height:10px;border-radius:50%;flex:none}
+.lrow input{flex:1;min-height:32px;font-size:14px}
+.lrow .x{border:1px solid var(--line);background:var(--bg);border-radius:50%;width:22px;height:22px;font-size:10px;cursor:pointer;padding:0;flex:none}
+@media(max-width:820px){.lcols{grid-template-columns:minmax(0,1fr)}}
+.lcol{max-height:520px;overflow:auto;padding-right:4px}
