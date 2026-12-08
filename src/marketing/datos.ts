@@ -116,5 +116,20 @@ export function crearAdaptador(sb: SupabaseClient, empresaId: string, canEdit: b
     if (error) throw Object.assign(new Error(error.message), { code: error.code });
   }
 
-  return { canEdit, esAdmin, estados, plan, listas, guardarEstados, guardarPlan, guardarListas, collection, cerrar: () => canales.forEach((c) => sb.removeChannel(c)) };
+  // Perfil de Instagram (cuenta principal) y sus publicaciones, para la vista Perfil.
+  async function perfil() {
+    const { data: cuentas, error } = await sb.from("mkt_ig_cuentas")
+      .select("ig_user_id,username,nombre,bio,web,foto_url,seguidores,siguiendo,publicaciones,ultima_sync")
+      .eq("empresa_id", empresaId).eq("activa", true).order("seguidores", { ascending: false }).limit(1);
+    if (error) throw new Error(error.message);
+    const cuenta = cuentas?.[0];
+    if (!cuenta) return { cuenta: null, media: [] };
+    const { data: media, error: e2 } = await sb.from("mkt_ig_media")
+      .select("ig_media_id,tipo,media_type,permalink,caption,portada,thumbnail_url,publicado,visualizaciones,alcance,me_gusta,comentarios,guardados,compartidos,seguidores,pieza_id")
+      .eq("ig_user_id", cuenta.ig_user_id).neq("tipo", "STORY").order("publicado", { ascending: false }).limit(90);
+    if (e2) throw new Error(e2.message);
+    return { cuenta, media: media ?? [] };
+  }
+
+  return { canEdit, esAdmin, estados, plan, listas, guardarEstados, guardarPlan, guardarListas, perfil, collection, cerrar: () => canales.forEach((c) => sb.removeChannel(c)) };
 }

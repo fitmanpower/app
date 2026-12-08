@@ -164,29 +164,30 @@ function refreshLMViews(){
 let estDraft=null;
 /* ---------- listas editables (ideas, estilos, CTA) ---------- */
 const LCFG=[['ideas','Ideas ganadoras','El mensaje del vídeo. Si renombras una, sus piezas cambian solas.'],['estilos','Estilos de vídeo','Cómo está hecho: POV, a cámara, lista…'],['ctas','CTA','Palabras clave que pides en el vídeo.']];
-let lDraft=null;
+let lDraft=null,lDirty=false;
 function renderListasCfg(){const box=$('#lstCfg');if(!box)return;
   if(!lDraft)lDraft={ideas:IDEAS.map(v=>({v,o:v})),estilos:ESTILOS.map(v=>({v,o:v})),ctas:ctasAll().map(v=>({v,o:v}))};
   const ro=readOnly;
   box.innerHTML='<div class="lcols">'+LCFG.map(([k,t,h])=>`<div class="lcol"><h3>${t}</h3><p class="meta">${h}</p>${lDraft[k].map((x,i)=>`<div class="lrow">${k==='ideas'?`<i style="background:var(--i${i%10})"></i>`:''}<input data-lk="${k}" data-li="${i}" value="${esc(x.v)}" ${ro?'disabled':''}>${ro?'':`<button type="button" class="x" data-ldel="${k}" data-li="${i}" aria-label="Quitar">✕</button>`}</div>`).join('')}${ro?'':`<button type="button" class="addslot" data-ladd="${k}">+ Añadir</button>`}</div>`).join('')+'</div>'+
   (ro?'':'<div class="bar" style="margin-top:10px"><button class="btn primary" type="button" id="lSave">Guardar listas</button><span class="meta" id="lMsg" aria-live="polite"></span></div>');
 }
-$('#lstCfg')&&$('#lstCfg').addEventListener('input',e=>{const t=e.target;if(t.dataset.lk)lDraft[t.dataset.lk][+t.dataset.li].v=t.value});
+$('#lstCfg')&&$('#lstCfg').addEventListener('input',e=>{const t=e.target;if(t.dataset.lk){lDraft[t.dataset.lk][+t.dataset.li].v=t.value;lDirty=true}});
 $('#lstCfg')&&$('#lstCfg').addEventListener('click',async e=>{const t=e.target.closest('button');if(!t)return;
+  lDirty=true;
   if(t.dataset.ladd){lDraft[t.dataset.ladd].push({v:'',o:''});renderListasCfg();const ins=$('#lstCfg').querySelectorAll(`input[data-lk="${t.dataset.ladd}"]`);ins[ins.length-1].focus();return}
   if(t.dataset.ldel){lDraft[t.dataset.ldel].splice(+t.dataset.li,1);renderListasCfg();return}
   if(t.id==='lSave'){const out={},ren={ideas:{},estilos:{},ctas:{}};
     for(const[k]of LCFG){const seen=new Set();out[k]=[];for(const x of lDraft[k]){let v=x.v.trim();if(k==='ctas')v=v.toUpperCase();if(!v||seen.has(v))continue;seen.add(v);out[k].push(v);if(x.o&&x.o!==v)ren[k][x.o]=v}}
     if(!out.ideas.length){$('#lMsg').textContent='Deja al menos una idea.';return}
     t.disabled=true;$('#lMsg').textContent='Guardando…';
-    try{await window.fmpData.guardarListas({...LISTAS,...out},ren);LISTAS={...LISTAS,...out};applyListas(LISTAS);lDraft=null;fillOptions();renderListasCfg();render();$('#lMsg')&&($('#lMsg').textContent='Guardado.')}
+    try{await window.fmpData.guardarListas({...LISTAS,...out},ren);LISTAS={...LISTAS,...out};applyListas(LISTAS);lDraft=null;lDirty=false;fillOptions();renderListasCfg();render();$('#lMsg')&&($('#lMsg').textContent='Guardado.')}
     catch(err){$('#lMsg').textContent='No se pudo guardar: '+(err.message||err);t.disabled=false}}
 });
 function renderEstadosCfg(){
   const box=$('#estCfg');if(!box)return;const db=window.fmpData||{};
   if(!estDraft)estDraft=EST.map(e=>({n:e.n,todo:e.todo||'',ayuda:e.ayuda||'',orig:e.n}));
   const cnt=n=>[...items.values()].filter(p=>(p.estado||PIPE[0])===n).length;
-  if(!db.esAdmin){box.innerHTML=`<div class="flow">${PIPE.map(e=>`<span>${esc(e)}</span>`).join('')}</div><p class="meta">Solo un administrador puede cambiar los pasos.</p>`;return}
+  if(!db.esAdmin){box.innerHTML=`<div class="flow">${PIPE.map(e=>`<span>${esc(e)}</span>`).join(' → ')}</div><p class="meta">Solo un administrador puede cambiar los pasos.</p>`;return}
   const last=estDraft.length-1;
   box.innerHTML=`<div class="ecfg">${estDraft.map((e,i)=>{const fixed=i===last;return`<div class="erow" data-i="${i}">
     <span class="enum">${i+1}</span>
@@ -403,6 +404,7 @@ $('#planT').addEventListener('click',e=>{const t=e.target.closest('button');if(!
     if(Object.values(PLAN.celdas).some(v=>v.trim())&&!confirmPlan())return;PLAN=sg;guardarPlanLuego();renderPlan();return}
 });
 function renderPlan(){
+  if(!lDirty&&!($('#props')&&$('#props').contains(document.activeElement))){lDraft=null;renderListasCfg()}
   document.querySelectorAll('#pMode button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===pMode));
   $('#ifil').innerHTML=`<button type="button" data-if="" aria-pressed="${!ifil.size}">Todas las ideas</button>`+IDEAS.map(k=>`<button type="button" data-if="${esc(k)}" aria-pressed="${ifil.has(k)}" style="--ic:${icol(k)}"><i></i>${esc(k)}</button>`).join('');
   const lm=pMode==='lm',board=pMode==='tablero';
@@ -694,14 +696,63 @@ function openEditor(id,date,preset){
 function variantOf(id){const p=items.get(id);if(!p)return;const{titulo,tema,cta,formato,quien,guion}=p;
   openEditor(null,nextFreeDay(),{titulo:(titulo||T(p))+' (variante)',tema,cta,formato,quien,guion,_msg:'Variante: cambia el gancho y guarda.'})}
 
+/* ---------- PERFIL (réplica del perfil de Instagram) ---------- */
+let perfilData=null,perfilTab='grid',perfilCargando=false;
+const igNum=n=>{n=Number(n);if(!isFinite(n))return'—';if(n>=1e6)return(n/1e6).toFixed(n>=1e7?0:1).replace('.',',')+' M';if(n>=1e4)return Math.round(n/1e3)+' mil';return n.toLocaleString('es-ES')};
+const okImg=u=>typeof u==='string'&&/^https:\/\/[^\s"'<>]+$/i.test(u.trim())?u.trim():'';
+const mk=(n,t)=>`<span class="mk" title="${esc(t)}">${n}</span>`;
+const ZONAS=[['1','Foto y nombre de usuario'],['2','Publicaciones, seguidores y seguidos'],['3','Nombre y biografía'],['4','Enlace de la bio'],['5','Botones del perfil'],['6','Historias destacadas'],['7','Pestañas: publicaciones, reels, etiquetadas'],['8','Cada publicación de la cuadrícula']];
+async function cargarPerfil(){if(perfilCargando)return;perfilCargando=true;
+  try{perfilData=window.fmpData&&window.fmpData.perfil?await window.fmpData.perfil():{cuenta:null}}catch(e){perfilData={error:String(e.message||e)}}
+  perfilCargando=false;if(curView()==='perfil')renderPerfil()}
+function renderPerfil(){
+  const box=$('#igBox');if(!box)return;
+  if(!perfilData){box.innerHTML='<div class="empty">Cargando el perfil…</div>';cargarPerfil();return}
+  if(perfilData.error||!perfilData.cuenta){box.innerHTML=`<div class="empty">${esc(perfilData.error?'No se pudo cargar el perfil: '+perfilData.error:'Todavía no hay ninguna cuenta de Instagram conectada.')}</div>`;return}
+  const c=perfilData.cuenta,media=(perfilData.media||[]).filter(m=>m.tipo!=='STORY');
+  const shown=perfilTab==='reels'?media.filter(m=>m.tipo==='REELS'):perfilTab==='tag'?[]:media;
+  const foto=okImg(c.foto_url),web=String(c.web||'').replace(/^https?:\/\//,'').replace(/\/$/,'');
+  const bio=esc(c.bio||'').replace(/\n/g,'<br>');
+  const tile=m=>{const piece=m.pieza_id?items.get(m.pieza_id):null,img=okImg(m.portada)||okImg(piece&&piece.portada)||'';
+    const ico=m.tipo==='REELS'?'<svg viewBox="0 0 24 24" aria-label="Reel"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>':m.media_type==='CAROUSEL_ALBUM'?'<svg viewBox="0 0 24 24" aria-label="Carrusel"><rect x="7" y="3" width="14" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 7v12a2 2 0 0 0 2 2h12" fill="none" stroke="currentColor" stroke-width="2"/></svg>':'';
+    const attrs=piece?`data-ver="${esc(piece.id)}"`:(okImg(m.permalink)?`data-ig="${esc(m.permalink)}"`:'');
+    return`<button type="button" class="igt" ${attrs} title="${esc((m.caption||'').split('\n')[0].slice(0,120))}">${img?`<img src="${esc(img)}" alt="" loading="lazy">`:'<span class="igph"></span>'}<span class="igic">${ico}</span>${m.visualizaciones!=null?`<span class="igv"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/></svg>${igNum(m.visualizaciones)}</span>`:''}</button>`};
+  const icon={grid:'<svg viewBox="0 0 24 24"><path d="M3 3h18v18H3zM9 3v18M15 3v18M3 9h18M3 15h18" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
+    reels:'<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 8h18M8 3l3 5M14 3l3 5M10 11v6l5-3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
+    tag:'<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="10" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6.5 20c1.2-3 3.2-4.5 5.5-4.5s4.3 1.5 5.5 4.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>'};
+  box.innerHTML=`<div class="igwrap"><div class="ig">
+    <div class="igtop"><b>${esc(c.username||'')}</b><svg viewBox="0 0 24 24" class="chev"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4"/></svg><span class="sp"></span>${mk(1,ZONAS[0][1])}</div>
+    <div class="ighd">
+      <div class="igav"><span class="ring">${foto?`<img src="${esc(foto)}" alt="">`:'<span class="igph round"></span>'}</span></div>
+      <div class="igst">
+        <div><b>${igNum(c.publicaciones)}</b><span>publicaciones</span></div>
+        <div><b>${igNum(c.seguidores)}</b><span>seguidores</span></div>
+        <div><b>${igNum(c.siguiendo)}</b><span>seguidos</span></div>
+      </div>${mk(2,ZONAS[1][1])}
+    </div>
+    <div class="igbio"><b>${esc(c.nombre||'')}</b>${mk(3,ZONAS[2][1])}<div>${bio}</div>${web?`<a class="igl" href="${esc(okImg(c.web)||'#')}" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" fill="none" stroke="currentColor" stroke-width="2"/></svg>${esc(web)}</a>${mk(4,ZONAS[3][1])}`:''}</div>
+    <div class="igbt"><span>Editar perfil</span><span>Compartir perfil</span>${mk(5,ZONAS[4][1])}</div>
+    <div class="ighl">${['Destacada','Destacada','Destacada','Destacada'].map((n,i)=>`<div><span class="hlc"></span><small>${n} ${i+1}</small></div>`).join('')}${mk(6,ZONAS[5][1])}</div>
+    <div class="igtabs">${['grid','reels','tag'].map(k=>`<button type="button" data-igtab="${k}" aria-pressed="${perfilTab===k}" aria-label="${k==='grid'?'Publicaciones':k==='reels'?'Reels':'Etiquetadas'}">${icon[k]}</button>`).join('')}${mk(7,ZONAS[6][1])}</div>
+    <div class="iggrid">${shown.length?shown.map(tile).join(''):`<div class="empty" style="grid-column:1/-1">${perfilTab==='tag'?'Instagram no da las publicaciones en las que te etiquetan.':'Sin publicaciones.'}</div>`}${shown.length?mk(8,ZONAS[7][1]):''}</div>
+  </div>
+  <aside class="igleg"><h2>Dónde irá cada métrica</h2><p class="sub">Así se ve hoy tu perfil, con datos reales de Instagram. Cada número amarillo es una zona: dime qué métrica quieres en cada una.</p>
+    <ol>${ZONAS.map(([n,t])=>`<li>${mk(n,t)}<span>${esc(t)}</span></li>`).join('')}</ol>
+    <p class="meta">Las historias destacadas no las da la API de Instagram: de momento son huecos de ejemplo. Última sincronización: ${c.ultima_sync?esc(new Date(c.ultima_sync).toLocaleString('es-ES',{dateStyle:'medium',timeStyle:'short'})):'—'}.</p>
+  </aside></div>`;
+}
+$('#igBox')&&$('#igBox').addEventListener('click',e=>{const t=e.target.closest('[data-igtab],[data-ig]');if(!t)return;
+  if(t.dataset.igtab){perfilTab=t.dataset.igtab;renderPerfil();return}
+  if(t.dataset.ig)window.open(t.dataset.ig,'_blank','noopener')});
+
 /* ---------- vistas ---------- */
-const VIEWS=['hoy','planificar','resultados','datos'],OLD={calendario:'planificar',tabla:'datos',grokbot:'datos',panel:'resultados'};
+const VIEWS=['hoy','planificar','perfil','resultados','datos'],OLD={calendario:'planificar',tabla:'datos',grokbot:'datos',panel:'resultados'};
 const curView=()=>{const h=location.hash.slice(1);return VIEWS.includes(h)?h:OLD[h]||'hoy'};
 function render(){
   const v=curView();
   VIEWS.forEach(x=>{$('#v-'+x).hidden=x!==v});
   document.querySelectorAll('.tabs a').forEach(a=>{if(a.getAttribute('href')==='#'+v)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
-  if(v==='hoy')renderHoy();else if(v==='planificar')renderPlan();else if(v==='resultados')renderRes();else renderTable();
+  if(v==='hoy')renderHoy();else if(v==='planificar')renderPlan();else if(v==='perfil')renderPerfil();else if(v==='resultados')renderRes();else renderTable();
 }
 
 /* ---------- eventos ---------- */

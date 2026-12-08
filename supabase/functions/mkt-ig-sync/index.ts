@@ -48,20 +48,30 @@ const ctaDe = (cap?: string | null) => (cap || "").match(/(?:comenta|escribe|pon
 const norm = (x?: string | null) => (x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toUpperCase();
 const BUCKET = "mkt-portadas";
 
-// Copia la portada de Instagram a Storage (las URL de Instagram caducan) y la pone en la ficha si no tiene.
-async function ponerPortada(empresa: string, piezaId: string, row: any) {
-  if (!row.thumbnail_url || row.tipo === "STORY") return;
-  const { data: p } = await db.from("mkt_piezas").select("portada").eq("empresa_id", empresa).eq("id", piezaId).maybeSingle();
-  if (!p || p.portada) return;
+// Sube una imagen a Storage y devuelve su URL pública.
+async function subir(path: string, url: string): Promise<string | null> {
   try {
-    const r = await fetch(row.thumbnail_url);
-    if (!r.ok) return;
-    const path = `${empresa}/${row.ig_media_id}.jpg`;
+    const r = await fetch(url);
+    if (!r.ok) return null;
     const up = await db.storage.from(BUCKET).upload(path, await r.arrayBuffer(), { contentType: r.headers.get("content-type") || "image/jpeg", upsert: true });
-    if (up.error) return;
-    const url = db.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
-    await db.from("mkt_piezas").update({ portada: url }).eq("empresa_id", empresa).eq("id", piezaId);
-  } catch (_) { /* sin portada, se reintenta en la próxima sincronización */ }
+    if (up.error) return null;
+    return db.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
+  } catch (_) { return null; }
+}
+
+// Copia la portada de Instagram a Storage (las URL de Instagram caducan): en la publicación y, si no tiene, en su ficha.
+async function ponerPortada(empresa: string, piezaId: string | null, row: any) {
+  if (!row.thumbnail_url || row.tipo === "STORY") return;
+  const { data: med } = await db.from("mkt_ig_media").select("portada").eq("ig_media_id", row.ig_media_id).maybeSingle();
+  let url: string | null = med?.portada ?? null;
+  if (!url) {
+    url = await subir(`${empresa}/${row.ig_media_id}.jpg`, row.thumbnail_url);
+    if (!url) return;
+    await db.from("mkt_ig_media").update({ portada: url }).eq("ig_media_id", row.ig_media_id);
+  }
+  if (!piezaId) return;
+  const { data: p } = await db.from("mkt_piezas").select("portada").eq("empresa_id", empresa).eq("id", piezaId).maybeSingle();
+  if (p && !p.portada) await db.from("mkt_piezas").update({ portada: url }).eq("empresa_id", empresa).eq("id", piezaId);
 }
 
 const diaMadrid = (iso: string) => new Date(iso).toLocaleDateString("sv-SE", { timeZone: "Europe/Madrid" });
@@ -120,9 +130,17 @@ async function enlazarPieza(empresa: string, m: any, row: any, crear = true) {
 
 async function syncCuenta(c: any, modo: string) {
   const desde = Date.now() - (modo === "historico" ? 400 : modo === "completo" ? 60 : 2) * 864e5;
-  const info = await g(`/${c.ig_user_id}`, { fields: "username,followers_count,media_count" });
-  await db.from("mkt_ig_cuentas").update({ username: info.username, seguidores: info.followers_count, publicaciones: info.media_count })
-    .eq("ig_user_id", c.ig_user_id);
+  const info = await g(`/${c.ig_user_id}`, { fields: "username,name,biography,website,profile_picture_url,followers_count,follows_count,media_count" });
+  const perfil: Record<string, unknown> = {
+    username: info.username, seguidores: info.followers_count, publicaciones: info.media_count,
+    nombre: info.name ?? null, bio: info.biography ?? null, web: info.website ?? null, siguiendo: info.follows_count ?? null,
+  };
+  // Foto de perfil: se copia a Storage (la URL de Instagram caduca); se refresca en la sincronización completa.
+  if (info.profile_picture_url && (modo !== "nuevos" || !c.foto_url)) {
+    const f = await subir(`perfil/${c.ig_user_id}.jpg`, info.profile_picture_url);
+    if (f) perfil.foto_url = f;
+  }
+  await db.from("mkt_ig_cuentas").update(perfil).eq("ig_user_id", c.ig_user_id);
   await db.from("mkt_ig_seguidores_dia").upsert({
     ig_user_id: c.ig_user_id, empresa_id: c.empresa_id, fecha: diaMadrid(new Date().toISOString()), seguidores: info.followers_count,
   });
@@ -155,7 +173,7 @@ async function syncCuenta(c: any, modo: string) {
     if (hist && existentes.has(m.id)) {
       // Ya conocida: solo completar la portada de su ficha.
       const { data: ex } = await db.from("mkt_ig_media").select("pieza_id,ig_media_id,tipo").eq("ig_media_id", m.id).maybeSingle();
-      if (ex?.pieza_id) await ponerPortada(c.empresa_id, ex.pieza_id, { ...ex, thumbnail_url: m.thumbnail_url ?? (m.media_type === "IMAGE" ? m.media_url : null) });
+      await ponerPortada(c.empresa_id, ex?.pieza_id ?? null, { ...ex, ig_media_id: m.id, thumbnail_url: m.thumbnail_url ?? (m.media_type === "IMAGE" ? m.media_url : null) });
       continue;
     }
     const ins = hist ? {} as Record<string, number> : await insights(m.id, tipo === "REELS" ? M_REEL : tipo === "STORY" ? M_STORY : M_FEED);
@@ -176,7 +194,7 @@ async function syncCuenta(c: any, modo: string) {
     await db.from("mkt_ig_media").upsert(row);
     const pid = await enlazarPieza(c.empresa_id, m, row, !hist);
     if (pid && pid !== row.pieza_id) await db.from("mkt_ig_media").update({ pieza_id: pid }).eq("ig_media_id", m.id);
-    if (pid) await ponerPortada(c.empresa_id, pid, row);
+    await ponerPortada(c.empresa_id, pid, row);
     n++;
   }
   await db.from("mkt_ig_cuentas").update({ ultima_sync: new Date().toISOString(), ultimo_error: null }).eq("ig_user_id", c.ig_user_id);
