@@ -2,6 +2,7 @@
 const ESTADOS=['Idea','Guión','Grabado','Subido a Drive','Editado','Programado','Publicado','Reutilizar','Descartado'];
 const PIPE=['Idea','Guión','Grabado','Subido a Drive','Editado','Programado','Publicado'];
 const NEXT={'Idea':'Guión','Guión':'Grabado','Grabado':'Subido a Drive','Subido a Drive':'Editado','Editado':'Programado','Reutilizar':'Programado','Programado':'Publicado'};
+const SHORT={'Subido a Drive':'Drive','Programado':'Progr.','Publicado':'Publi.'};
 const TODO={'Idea':'escribir el guion','Guión':'grabar','Grabado':'subir a Drive','Subido a Drive':'editar','Editado':'programar','Reutilizar':'programar','Programado':'publicar'};
 const COLHELP={'Idea':'Falta el guion','Guión':'Falta grabar','Grabado':'Falta subir a Drive','Subido a Drive':'Falta editar','Editado':'Falta programar (y reutilizados)','Programado':'Listos para salir','Publicado':'Últimos 14 días'};
 const FORMATOS=['Reel','Carrusel','Historias','Infografía','Directo'];
@@ -152,10 +153,12 @@ function card(p,o={}){
   if(!pub&&n!=null){if(n<0)fl='<span class="fl bad">⏰ Se pasó la fecha</span>';else if(st<5&&n<=2)fl=`<span class="fl bad">⚠ Sale ${n?relDay(p.fecha):'hoy'}</span>`;else if(st<2&&n<=7)fl='<span class="fl warn">Toca grabar ya</span>'}
   if(st>=5&&!pub)fl='<span class="fl good">✓ Listo</span>';
   const segs=PIPE.map((e,i)=>`<i class="${i<=st?'on':''}"></i>`).join('');
+  const cur=p.estado==='Reutilizar'?'Editado':(p.estado||'Idea');
+  const stepper=`<div class="stp" role="group" aria-label="Estado">${PIPE.map((e,i)=>`<button type="button" class="${i<st?'on':''}${e===cur?' cur':''}" ${e===cur||readOnly?'disabled':''} data-setest="${esc(e)}" data-sid="${esc(p.id)}" title="Marcar como ${esc(e)}">${esc(SHORT[e]||e)}</button>`).join('')}</div>`;
   const body=`<div class="pch">${ideaTag(p.tema)}${o.date&&p.fecha?`<span class="dd">${esc(dshort(p.fecha))}</span>`:''}</div>
     <button class="pt" type="button" data-id="${esc(p.id)}">${esc(T(p))}</button>
-    <div class="ps"><span class="steps" title="Paso ${st+1} de ${PIPE.length}">${segs}</span><span>${esc(p.estado||'Idea')}${p.formato&&p.formato!=='Reel'?' · '+esc(p.formato):''}</span>${fl}</div>
-    ${nx?`<div class="pn"><span>Siguiente: <b>${esc(TODO[p.estado||'Idea'])}</b></span><button class="nx" type="button" data-next="${esc(p.id)}" title="Marcar como ${esc(nx)}">✓ Hecho</button></div>`:''}
+    ${stepper}
+    <div class="ps">${p.formato&&p.formato!=='Reel'?`<span>${esc(p.formato)}</span>`:''}${nx?`<span class="pn">Siguiente: <b>${esc(TODO[p.estado||'Idea'])}</b></span>`:''}${fl}</div>
     ${lmBadge(p)}`;
   if(o.big)return`<article class="pc big ${pub?'done':''}" style="--ic:${icol(p.tema)}"><button class="cv" type="button" data-ver="${esc(p.id)}" style="border:0;padding:0;cursor:pointer" aria-label="Ver">${cover(p)}</button><div class="bd">${body}</div></article>`;
   return`<article class="pc ${pub?'done':''}" data-card="${esc(p.id)}" draggable="true" style="--ic:${icol(p.tema)}">${body}</article>`;
@@ -263,7 +266,7 @@ function renderBoard(list){
   const old=addDays(TODAY,-30),inR=p=>p.estado==='Publicado'?(p.fecha>=from&&p.fecha<=TODAY):(!p.fecha||(p.fecha<=to&&p.fecha>=old));
   const sel=list.filter(inR);
   $('#pBody').innerHTML='<div class="board">'+PIPE.map(e=>{const ps=sel.filter(p=>colOf(p)===e).sort((a,b)=>String(a.fecha).localeCompare(String(b.fecha)));
-    return`<section class="col" data-col="${esc(e)}"><header><b><span>${esc(e)}</span><span>${ps.length}</span></b><span>${esc(COLHELP[e])}</span></header>${ps.map(p=>card(p,{date:1})).join('')||'<span class="meta" style="padding:4px">Nada aquí</span>'}</section>`}).join('')+'</div><p class="meta" style="margin-top:8px">Arrastra una tarjeta a otra columna para cambiar su estado, o pulsa ✓ Hecho.</p>';
+    return`<section class="col" data-col="${esc(e)}"><header><b><span>${esc(e)}</span><span>${ps.length}</span></b><span>${esc(COLHELP[e])}</span></header>${ps.map(p=>card(p,{date:1})).join('')||'<span class="meta" style="padding:4px">Nada aquí</span>'}</section>`}).join('')+'</div><p class="meta" style="margin-top:8px">Arrastra una tarjeta a otra columna para cambiar su estado, o pulsa el paso en la tarjeta.</p>';
 }
 function renderLMs(){
   const keys=new Map();

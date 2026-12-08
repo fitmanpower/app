@@ -329,3 +329,13 @@ legend{font-weight:800;font-size:15px;margin-bottom:8px;color:var(--ink)}
  .lml{grid-template-columns:minmax(0,1fr)}
  .cr{grid-template-columns:44px minmax(0,1fr);gap:8px 10px}.cr .no{display:none}.cr .mcs{grid-column:1/-1}.mc b{font-size:14px;white-space:normal}
 }
+
+/* Selector de estado de un clic */
+.stp{display:flex;gap:3px;margin:2px 0}
+.stp button{flex:1 1 0;min-width:0;border:1px solid var(--line);background:var(--bg);color:var(--mut);border-radius:6px;padding:5px 2px;font-family:inherit;font-weight:600;font-size:12px;line-height:1.1;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stp button.on{background:var(--line);color:var(--ink);border-color:var(--line)}
+.stp button.cur{background:var(--ink);color:var(--bg);border-color:var(--ink);cursor:default;opacity:1}
+.stp button:not(:disabled):hover{background:var(--y);border-color:var(--y);color:var(--yk)}
+.pc.done .stp button.cur{background:var(--g);border-color:var(--g)}
+.stp button:disabled:not(.cur){cursor:default}
+@media (max-width:520px){.stp{flex-wrap:wrap}.stp button{flex:1 0 22%}}
