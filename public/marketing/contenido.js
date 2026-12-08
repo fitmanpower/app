@@ -295,24 +295,78 @@ function renderDecisions(){
 
 /* ---------- PLANIFICAR ---------- */
 const weekStart=s=>{const d=pd(s);d.setDate(d.getDate()-((d.getDay()+6)%7));return ymd(d)};
-function planList(){const q=$('#fQuien').value;return visible().filter(p=>p.estado!=='Descartado'&&(!q||quienOf(p).includes(q))&&(!ifil.size||ifil.has(p.tema)))}
+let flt={};try{flt=JSON.parse(localStorage.getItem('fmpFlt')||'{}')||{}}catch{flt={}}
+const FLT=[['estado','Estado'],['formato','Formato'],['tema','Idea'],['cta','CTA'],['quien','Quién'],['lugar','Lugar']];
+const fval=(p,k)=>k==='quien'?quienOf(p):k==='cta'?[ctaKey(p.cta)]:k==='estado'?[p.estado||PIPE[0]]:[String(p[k]||'').trim()];
+function passF(p){for(const[k]of FLT){const v=flt[k];if(v&&!fval(p,k).includes(v))return false}return true}
+function planList(){return visible().filter(p=>p.estado!=='Descartado'&&passF(p)&&(!ifil.size||ifil.has(p.tema)))}
+function renderFilters(){
+  const all=visible().filter(p=>p.estado!=='Descartado'),opts=k=>{const c=new Map();for(const p of all)for(const v of fval(p,k))if(v)c.set(v,(c.get(v)||0)+1);
+    let a=[...c.keys()];if(k==='estado')a=ESTADOS.filter(e=>c.has(e));else if(k==='tema')a=IDEAS.filter(e=>c.has(e)).concat(a.filter(x=>!IDEAS.includes(x)).sort());else a.sort((x,y)=>(c.get(y)-c.get(x))||x.localeCompare(y));return a};
+  const n=Object.values(flt).filter(Boolean).length;
+  $('#fBar').innerHTML=FLT.map(([k,l])=>`<label class="fsel ${flt[k]?'on':''}"><span>${l}</span><select data-flt="${k}" aria-label="Filtrar por ${l}"><option value="">Todos</option>${opts(k).map(v=>`<option ${flt[k]===v?'selected':''}>${esc(v)}</option>`).join('')}</select></label>`).join('')+(n?`<button class="btn ghost" type="button" id="fClear">Quitar filtros (${n})</button>`:'');
+}
+$('#fBar').addEventListener('change',e=>{const k=e.target.dataset&&e.target.dataset.flt;if(!k)return;if(e.target.value)flt[k]=e.target.value;else delete flt[k];try{localStorage.setItem('fmpFlt',JSON.stringify(flt))}catch{}renderPlan()});
+$('#fBar').addEventListener('click',e=>{if(e.target.id==='fClear'){flt={};try{localStorage.removeItem('fmpFlt')}catch{}renderPlan()}});
+
+/* ---------- plantilla semanal ---------- */
+let PLAN=[],planDirty=false;const DOW=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
+const dowOf=k=>(pd(k).getDay()+6)%7;
+// Reparte las piezas del día entre los huecos de la plantilla: devuelve los huecos sin cubrir.
+function huecosLibres(k,ps){
+  const slots=PLAN.map((x,i)=>({...x,i})).filter(x=>x.d===dowOf(k));if(!slots.length)return[];
+  const libres=[...ps],faltan=[];
+  const score=(p,x)=>(x.formato&&p.formato!==x.formato?-9:0)+(x.cta&&ctaKey(p.cta)===ctaKey(x.cta)?2:0)+(x.tema&&p.tema===x.tema?1:0);
+  for(const x of slots){let bi=-1,bs=-1;libres.forEach((p,j)=>{const sc=score(p,x);if(sc>bs){bs=sc;bi=j}});if(bi>=0&&bs>=0)libres.splice(bi,1);else faltan.push(x)}
+  return faltan;
+}
+const slotTxt=x=>[x.formato,x.tema,x.cta?String(x.cta).toUpperCase():''].filter(Boolean).join(' · ')||'Hueco libre';
+const ghosts=(k,ps)=>k<TODAY?'':huecosLibres(k,ps).map(x=>`<button class="gslot" type="button" data-slot="${x.i}" data-sday="${k}" title="Hueco de la plantilla: crear pieza">+ ${esc(slotTxt(x))}</button>`).join('');
+function planCover(days){let tot=0,fal=0;const all=visible().filter(p=>p.estado!=='Descartado');for(const k of days){if(k<TODAY)continue;const ps=all.filter(p=>p.fecha===k);tot+=PLAN.filter(x=>x.d===dowOf(k)).length;fal+=huecosLibres(k,ps).length}return{tot,fal}}
+function renderPlanT(days,lbl){
+  const box=$('#planT');if(!box)return;
+  const cv=planCover(days),ro=readOnly;
+  const sel=(i,k,arr,ph)=>`<select data-pl="${i}" data-pk="${k}" ${ro?'disabled':''}><option value="">${ph}</option>${arr.map(v=>`<option ${PLAN[i][k]===v?'selected':''}>${esc(v)}</option>`).join('')}</select>`;
+  const cols=DOW.map((d,di)=>`<div class="pcol"><b>${d.slice(0,3)}</b>${PLAN.map((x,i)=>x.d!==di?'':`<div class="slot">${sel(i,'formato',FORMATOS,'Formato')}${sel(i,'tema',IDEAS,'Idea')}<input data-pl="${i}" data-pk="cta" list="ctaList" placeholder="CTA" value="${esc(x.cta||'')}" ${ro?'disabled':''}>${ro?'':`<button type="button" class="x" data-pldel="${i}" aria-label="Quitar">✕</button>`}</div>`).join('')}${ro?'':`<button type="button" class="addslot" data-pladd="${di}">+ hueco</button>`}</div>`).join('');
+  const resumen=PLAN.length?(cv.tot?(cv.fal?`<span class="pill bad">${cv.fal} de ${cv.tot} huecos sin pieza ${lbl}</span>`:`<span class="pill good">✓ Plantilla cubierta ${lbl}</span>`):''):'<span class="meta">Define qué publicas cada día y el calendario te marcará los huecos libres.</span>';
+  box.innerHTML=`<details ${localStorage.getItem('fmpPlanT')==='0'?'':'open'} id="planD"><summary><b>Plantilla semanal</b> ${resumen}</summary>
+  <div class="pgrid">${cols}</div>
+  <div class="bar" style="margin-top:8px">${ro?'':`<button class="btn" type="button" id="plSug">Sugerir según las últimas 8 semanas</button>`}<span class="sp"></span><span class="meta" id="plMsg" aria-live="polite"></span>${ro?'':`<button class="btn primary" type="button" id="plSave" ${planDirty?'':'disabled'}>Guardar plantilla</button>`}</div></details>`;
+}
+function sugerirPlan(){
+  const from=addDays(TODAY,-56),ps=visible().filter(p=>p.fecha>=from&&p.fecha<TODAY&&p.estado!=='Descartado'),out=[];
+  for(let d=0;d<7;d++){const dia=ps.filter(p=>dowOf(p.fecha)===d),n=Math.round(dia.length/8);if(!n)continue;
+    const top=(f)=>{const c={};for(const p of dia){const v=f(p);if(v)c[v]=(c[v]||0)+1}return Object.entries(c).sort((a,b)=>b[1]-a[1]).map(x=>x[0])};
+    const fm=top(p=>p.formato),ct=top(p=>ctaKey(p.cta)),tm=top(p=>IDEAS.includes(p.tema)?p.tema:'');
+    for(let i=0;i<Math.min(n,3);i++)out.push({d,formato:fm[i]||fm[0]||'Reel',tema:tm[i]||'',cta:ct[i]||''})}
+  return out;
+}
+$('#planT').addEventListener('change',e=>{const t=e.target,i=t.dataset&&t.dataset.pl;if(i==null)return;PLAN[+i][t.dataset.pk]=t.dataset.pk==='cta'?String(t.value).trim().toUpperCase():t.value;planDirty=true;renderPlan()});
+$('#planT').addEventListener('toggle',e=>{if(e.target.id==='planD')try{localStorage.setItem('fmpPlanT',e.target.open?'1':'0')}catch{}},true);
+$('#planT').addEventListener('click',async e=>{const t=e.target.closest('button');if(!t)return;
+  if(t.dataset.pladd!=null){PLAN.push({d:+t.dataset.pladd,formato:'Reel',tema:'',cta:''});planDirty=true;renderPlan();return}
+  if(t.dataset.pldel!=null){PLAN.splice(+t.dataset.pldel,1);planDirty=true;renderPlan();return}
+  if(t.id==='plSug'){const sg=sugerirPlan();if(!sg.length){$('#plMsg').textContent='No hay suficientes publicaciones recientes.';return}PLAN=sg;planDirty=true;renderPlan();$('#plMsg').textContent='Sugerencia lista: revísala y guarda.';return}
+  if(t.id==='plSave'){t.disabled=true;$('#plMsg').textContent='Guardando…';try{await window.fmpData.guardarPlan(PLAN);planDirty=false;$('#plMsg').textContent='Guardada.';t.disabled=true}catch(err){$('#plMsg').textContent='No se pudo guardar: '+(err.message||err);t.disabled=false}}
+});
 function renderPlan(){
   document.querySelectorAll('#pMode button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===pMode));
   $('#ifil').innerHTML=`<button type="button" data-if="" aria-pressed="${!ifil.size}">Todas las ideas</button>`+IDEAS.map(k=>`<button type="button" data-if="${esc(k)}" aria-pressed="${ifil.has(k)}" style="--ic:${icol(k)}"><i></i>${esc(k)}</button>`).join('');
   const lm=pMode==='lm',board=pMode==='tablero';
-  $('#ifil').hidden=lm||!board;$('#prev').hidden=$('#next').hidden=$('#pTitle').hidden=$('#hoyBtn').hidden=lm||board;$('#pRange').hidden=!board;$('#fQuien').hidden=lm;
+  $('#ifil').hidden=true;$('#fBar').hidden=lm;$('#planT').hidden=lm||board;if(!lm)renderFilters();$('#prev').hidden=$('#next').hidden=$('#pTitle').hidden=$('#hoyBtn').hidden=lm||board;$('#pRange').hidden=!board;
   if(lm){if(document.activeElement&&document.activeElement.closest&&document.activeElement.closest('#pBody input'))return;renderLMs();return}
   const list=planList();
   if(pMode==='semana')renderWeek(list);else if(pMode==='mes')renderMonth(list);else renderBoard(list);
 }
 function renderWeek(list){
-  const s=weekStart(wk),e=addDays(s,6),a=pd(s),b=pd(e);
+  const s=weekStart(wk),e=addDays(s,6),a=pd(s),b=pd(e);renderPlanT([0,1,2,3,4,5,6].map(i=>addDays(s,i)),'esta semana');
   $('#pTitle').textContent=`${a.getDate()}${a.getMonth()!==b.getMonth()?' '+MO[a.getMonth()]:''} – ${b.getDate()} ${MO[b.getMonth()]} ${b.getFullYear()}`;
   let h='<div class="week">';
   for(let i=0;i<7;i++){const k=addDays(s,i),ps=list.filter(p=>p.fecha===k).sort((x,y)=>T(x).localeCompare(T(y))),d=pd(k);
-    h+=`<section class="wd ${k===TODAY?'today':''}" data-day="${k}"><header><span>${d.toLocaleDateString('es-ES',{weekday:'long'})} ${d.getDate()}</span>${k===TODAY?'<span class="tg">Hoy</span>':''}</header>${ps.map(p=>calChip(p,k)).join('')}<button class="addd" type="button" data-new="${k}">+ Añadir</button></section>`}
+    h+=`<section class="wd ${k===TODAY?'today':''}" data-day="${k}"><header><span>${d.toLocaleDateString('es-ES',{weekday:'long'})} ${d.getDate()}</span>${k===TODAY?'<span class="tg">Hoy</span>':''}</header>${ps.map(p=>calChip(p,k)).join('')}${ghosts(k,allDay(k))}<button class="addd" type="button" data-new="${k}">+ Añadir</button></section>`}
   $('#pBody').innerHTML=h+'</div>';
 }
+const allDay=k=>visible().filter(p=>p.fecha===k&&p.estado!=='Descartado');
 const estW=e=>{e=e||PIPE[0];return SHORT[e]||e.split(/\s+/)[0]};
 function calChip(p,k){
   const e=p.estado||PIPE[0],st=stepOf(e),l=lmOf(p.cta),warn=l&&l.estado==='Por preparar',late=k<TODAY&&e!=='Publicado',urg=!late&&st<LISTO&&diffDays(k,TODAY)<=2&&k>=TODAY;
@@ -323,14 +377,14 @@ function calChip(p,k){
 function renderMonth(list){
   const y=cur.getFullYear(),m=cur.getMonth();
   const ml=cur.toLocaleDateString('es-ES',{month:'long',year:'numeric'});$('#pTitle').textContent=ml.charAt(0).toUpperCase()+ml.slice(1);
-  const first=new Date(y,m,1),start=new Date(y,m,1-((first.getDay()+6)%7)),by={};
+  const first=new Date(y,m,1),start=new Date(y,m,1-((first.getDay()+6)%7)),by={};{const ds=[],nd=new Date(y,m+1,0).getDate();for(let i=1;i<=nd;i++)ds.push(ymd(new Date(y,m,i)));renderPlanT(ds,'este mes')}
   for(const p of list)(by[p.fecha]??=[]).push(p);
   let h='<div class="dow"><div>Lun</div><div>Mar</div><div>Mié</div><div>Jue</div><div>Vie</div><div>Sáb</div><div>Dom</div></div><div class="cal">';
   for(let i=0;i<42;i++){
     const d=new Date(start);d.setDate(start.getDate()+i);if(i===35&&d.getMonth()!==m)break;
     const k=ymd(d),ps=(by[k]||[]).sort((a,b)=>T(a).localeCompare(T(b)));
     h+=`<div class="day ${d.getMonth()!==m?'out':''} ${k===TODAY?'today':''} ${ps.length?'':'none'}" data-d="${k}"><div class="dh"><span class="dn"><span class="wkd">${esc(d.toLocaleDateString('es-ES',{weekday:'long'}))} </span>${d.getDate()}</span><button class="add" type="button" data-new="${k}" aria-label="Nueva pieza el ${d.getDate()}">+</button></div>`+
-      ps.map(p=>calChip(p,k)).join('')+`</div>`;
+      ps.map(p=>calChip(p,k)).join('')+ghosts(k,allDay(k))+`</div>`;
   }
   $('#pBody').innerHTML=h+'</div><p class="meta" style="margin-top:8px">⚠ = va tarde o urge; LM = lead magnet por preparar. Arrastra una pieza a otro día para moverla.</p>';
 }
@@ -587,7 +641,7 @@ addEventListener('hashchange',render);
 $('#prev').onclick=()=>{if(pMode==='semana')wk=addDays(wk,-7);else cur.setMonth(cur.getMonth()-1);renderPlan()};
 $('#next').onclick=()=>{if(pMode==='semana')wk=addDays(wk,7);else cur.setMonth(cur.getMonth()+1);renderPlan()};
 $('#hoyBtn').onclick=()=>{wk=TODAY;cur=new Date();cur.setDate(1);renderPlan()};
-$('#fQuien').onchange=$('#pRange').onchange=renderPlan;
+$('#pRange').onchange=renderPlan;
 $('#q').oninput=$('#fEstado').onchange=$('#fDatos').onchange=renderTable;
 $('#per').onchange=$('#grp').onchange=renderRes;
 $('#rMore').onclick=()=>{showAllR=!showAllR;renderRes()};
@@ -631,6 +685,7 @@ document.addEventListener('click',async e=>{
   if(el=c('[data-m]')){pMode=el.dataset.m;try{localStorage.setItem('fmpPlan2',pMode)}catch{}renderPlan();return}
   if(el=c('[data-if]')){const k=el.dataset.if;if(!k)ifil.clear();else if(ifil.has(k))ifil.delete(k);else ifil.add(k);renderPlan();return}
   if(el=c('[data-ver]')){openPreview(el.dataset.ver);return}
+  if(el=c('[data-slot]')){const x=PLAN[+el.dataset.slot]||{};openEditor(null,el.dataset.sday,{formato:x.formato||'Reel',tema:x.tema||'',cta:x.cta||''});return}
   if(el=c('[data-new]')){openEditor(null,el.dataset.new);return}
   if((el=c('[data-id]'))&&!el.closest('dialog')){openEditor(el.dataset.id);return}
   if((el=c('tr[data-g]'))&&['tema','cta'].includes($('#grp').value)){location.hash='datos';$('#q').value=el.dataset.g.startsWith('(sin')?'':el.dataset.g;renderTable();return}
@@ -691,7 +746,7 @@ async function offerImport(){
   // Datos en Supabase: la página Next.js deja el adaptador en window.fmpData
   const db=window.fmpData;
   if(!db){note('No se pueden cargar los datos. Vuelve a iniciar sesión.');readOnly=true;return}
-  col=db.collection('piezas');lmCol=db.collection('leadmagnets');readOnly=!db.canEdit;applyEstados(db.estados);fillOptions();renderSchema();renderEstadosCfg();
+  col=db.collection('piezas');lmCol=db.collection('leadmagnets');readOnly=!db.canEdit;applyEstados(db.estados);PLAN=Array.isArray(db.plan)?db.plan.filter(x=>x&&x.d>=0&&x.d<7).map(x=>({d:+x.d,formato:String(x.formato||''),tema:String(x.tema||''),cta:String(x.cta||'')})):[];fillOptions();renderSchema();renderEstadosCfg();
   if(readOnly)note('Solo puedes ver: pide a Carlos permiso de edición para guardar cambios.');
   $('#mediaNote').textContent='Pronto: subir portada y vídeo del reel. De momento, usa el enlace de Drive o de Instagram.';$('#upPortada').disabled=$('#upVideo').disabled=true;
   const timer=setTimeout(()=>{if(!ready)note('Los datos aún no llegan. Si sigue así, revisa la conexión.')},10000);

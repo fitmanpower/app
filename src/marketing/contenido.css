@@ -372,3 +372,23 @@ legend{font-weight:800;font-size:15px;margin-bottom:8px;color:var(--ink)}
 .cg.fm{color:var(--mut)}
 .wd .chip .t{font-size:14px}
 .chip .t .w{color:var(--r)}
+
+/* Planificar: filtros y plantilla semanal */
+.fbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 12px}
+.fsel{display:inline-flex;align-items:center;gap:0;border:1px solid var(--line);border-radius:999px;padding:0 4px 0 10px;font-size:13px;font-weight:700;color:var(--mut);background:var(--bg)}
+.fsel select{border:0;background:none;font-weight:700;font-size:13px;min-height:32px;padding:0 4px;color:var(--ink);max-width:170px}
+.fsel.on{border-color:var(--ink);background:var(--y);color:var(--yk)}.fsel.on select{color:var(--yk)}
+.plant{margin:0 0 14px}
+.plant details{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--soft)}
+.plant summary{cursor:pointer;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:15px}
+.pgrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-top:10px}
+.pcol{display:flex;flex-direction:column;gap:5px}
+.pcol>b{font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
+.slot{display:flex;flex-direction:column;gap:3px;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:5px;position:relative}
+.slot select,.slot input{font-size:12px;min-height:26px;padding:2px 4px;border-radius:4px;width:100%}
+.slot .x{position:absolute;top:-7px;right:-7px;width:18px;height:18px;border-radius:50%;border:1px solid var(--line);background:var(--bg);font-size:10px;line-height:1;cursor:pointer;padding:0}
+.addslot{border:1px dashed var(--line);background:none;border-radius:6px;font-size:12px;font-weight:700;color:var(--mut);padding:5px;cursor:pointer}
+.addslot:hover{border-color:var(--ink);color:var(--ink)}
+.gslot{width:100%;text-align:left;border:1px dashed light-dark(#c9c9c9,#555);background:none;border-radius:6px;padding:4px 6px;font-size:12px;font-weight:600;color:var(--mut);cursor:pointer}
+.gslot:hover{border-color:var(--y);color:var(--ink);background:light-dark(#fffaeb,#2b2610)}
+@media(max-width:820px){.pgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}

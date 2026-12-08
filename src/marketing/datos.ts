@@ -47,7 +47,7 @@ function aDoc(fila: Record<string, unknown>, campos: Record<string, string>) {
 
 export type Estado = { n: string; todo?: string; ayuda?: string };
 
-export function crearAdaptador(sb: SupabaseClient, empresaId: string, canEdit: boolean, estados: Estado[] = [], esAdmin = false) {
+export function crearAdaptador(sb: SupabaseClient, empresaId: string, canEdit: boolean, estados: Estado[] = [], esAdmin = false, plan: unknown[] = []) {
   const canales: RealtimeChannel[] = [];
 
   function collection(nombre: keyof typeof TABLAS) {
@@ -104,5 +104,11 @@ export function crearAdaptador(sb: SupabaseClient, empresaId: string, canEdit: b
     if (error) throw Object.assign(new Error(error.message), { code: error.code });
   }
 
-  return { canEdit, esAdmin, estados, guardarEstados, collection, cerrar: () => canales.forEach((c) => sb.removeChannel(c)) };
+  // Guarda la plantilla semanal (huecos por día: formato, idea y CTA).
+  async function guardarPlan(nuevo: unknown[]) {
+    const { error } = await sb.rpc("mkt_guardar_plan", { eid: empresaId, plan: nuevo });
+    if (error) throw Object.assign(new Error(error.message), { code: error.code });
+  }
+
+  return { canEdit, esAdmin, estados, plan, guardarEstados, guardarPlan, collection, cerrar: () => canales.forEach((c) => sb.removeChannel(c)) };
 }

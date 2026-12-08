@@ -34,10 +34,11 @@ export default function Contenido() {
         .eq("empresa_id", empresaId)
         .eq("user_id", ses.session.user.id)
         .maybeSingle();
-      const { data: emp } = await sb.from("mkt_empresas").select("estados").eq("id", empresaId).maybeSingle();
+      const { data: emp } = await sb.from("mkt_empresas").select("estados,plan_semana").eq("id", empresaId).maybeSingle();
       window.fmpData = crearAdaptador(
         sb, empresaId, yo?.rol === "admin" || yo?.rol === "editor",
         Array.isArray(emp?.estados) ? emp.estados : [], yo?.rol === "admin",
+        Array.isArray(emp?.plan_semana) ? emp.plan_semana : [],
       );
       setEstado("listo");
     })();
