@@ -696,52 +696,128 @@ function openEditor(id,date,preset){
 function variantOf(id){const p=items.get(id);if(!p)return;const{titulo,tema,cta,formato,quien,guion}=p;
   openEditor(null,nextFreeDay(),{titulo:(titulo||T(p))+' (variante)',tema,cta,formato,quien,guion,_msg:'Variante: cambia el gancho y guarda.'})}
 
-/* ---------- PERFIL (réplica del perfil de Instagram) ---------- */
-let perfilData=null,perfilTab='grid',perfilCargando=false;
+/* ---------- PERFIL (réplica del perfil de Instagram con el embudo de cada zona) ---------- */
+let perfilData=null,perfilTab='grid',perfilCargando=false,perfilZona='global',pinMode=false;
+let perfilPer=Number(localStorage.getItem('fmpPerfilPer'))||30;
 const igNum=n=>{n=Number(n);if(!isFinite(n))return'—';if(n>=1e6)return(n/1e6).toFixed(n>=1e7?0:1).replace('.',',')+' M';if(n>=1e4)return Math.round(n/1e3)+' mil';return n.toLocaleString('es-ES')};
 const okImg=u=>typeof u==='string'&&/^https:\/\/[^\s"'<>]+$/i.test(u.trim())?u.trim():'';
-const mk=(n,t)=>`<span class="mk" title="${esc(t)}">${n}</span>`;
-const ZONAS=[['1','Foto y nombre de usuario'],['2','Publicaciones, seguidores y seguidos'],['3','Nombre y biografía'],['4','Enlace de la bio'],['5','Botones del perfil'],['6','Historias destacadas'],['7','Pestañas: publicaciones, reels, etiquetadas'],['8','Cada publicación de la cuadrícula']];
+const nrm=x=>String(x||'').normalize('NFD').replace(/[̀-ͯ]/g,'').trim().toUpperCase();
+const ctaCap=c=>(String(c||'').match(/(?:[Cc]omenta|[Ee]scribe|[Pp]on)[^A-ZÁÉÍÓÚÑ]{0,40}[«"“']?([A-ZÁÉÍÓÚÑ]{3,})/)||[])[1]||'';
+// Zonas del perfil: qué fuentes de lead cuentan en cada una.
+const PZ={
+  global:{t:'Entran desde el perfil',d:'Personas que nos escriben nada más ver el perfil: enlace, mensaje con plantilla, botón ℹ️, destacadas y reels anclados.',f:['enlace','dm','boton','destacadas','anclados']},
+  enlace:{t:'Enlace de la bio',d:'Escriben por WhatsApp desde la web del enlace («He visto tu web»).',f:['enlace']},
+  dm:{t:'Mensaje con plantilla',d:'Pulsan «Mensaje» y envían una de las preguntas predeterminadas («Acabo de conocerte…»).',f:['dm']},
+  boton:{t:'Botón ℹ️ INFO',d:'Pulsan el botón ℹ️ de una story o del perfil y les escribimos.',f:['boton']},
+  destacadas:{t:'Historias destacadas',d:'Responden a una story que ya tenía más de 24 h (por tanto, desde destacadas).',f:['destacadas']},
+  anclados:{t:'Reels anclados',d:'Comentan o escriben la palabra clave de un reel anclado.',f:['anclados']}
+};
+const P_ORD=['global','enlace','dm','boton','destacadas','anclados'];
 async function cargarPerfil(){if(perfilCargando)return;perfilCargando=true;
-  try{perfilData=window.fmpData&&window.fmpData.perfil?await window.fmpData.perfil():{cuenta:null}}catch(e){perfilData={error:String(e.message||e)}}
+  try{perfilData=window.fmpData&&window.fmpData.perfil?await window.fmpData.perfil():{cuenta:null};prepPerfil()}catch(e){perfilData={error:String(e.message||e)}}
   perfilCargando=false;if(curView()==='perfil')renderPerfil()}
+// Asigna cada lead de reel a la publicación más reciente con su palabra clave, y marca los de reels anclados.
+function prepPerfil(){const D=perfilData;if(!D||!D.cuenta)return;
+  D.cfg=D.cfg&&typeof D.cfg==='object'?D.cfg:{};const pins=new Set(Array.isArray(D.cfg.anclados)?D.cfg.anclados:[]);
+  const media=(D.media||[]).map(m=>{const p=m.pieza_id?items.get(m.pieza_id):null;return Object.assign(m,{_cta:nrm((p&&p.cta)||ctaCap(m.caption)),_t:Date.parse(m.publicado)||0})}).sort((a,b)=>b._t-a._t);
+  D.porMedia=new Map();
+  for(const l of D.leads||[]){l._f=l.fuente;
+    if(l.fuente!=='reels'||!l.subtipo)continue;
+    const s=nrm(l.subtipo),t=Date.parse(l.primer_at);
+    const ok=x=>x._cta&&x._t<=t&&(x._cta===s||x._cta.includes(s)||s.includes(x._cta));
+    const m=media.find(x=>pins.has(x.ig_media_id)&&ok(x))||media.find(ok);
+    if(!m)continue;l._m=m.ig_media_id;if(pins.has(m.ig_media_id))l._f='anclados';
+    if(!D.porMedia.has(m.ig_media_id))D.porMedia.set(m.ig_media_id,[]);D.porMedia.get(m.ig_media_id).push(l)}
+}
+const EVK=[['contactos','primer_at'],['conversaciones','respuesta_at'],['propuestas','propuesta_at'],['enlaces','enlace_at'],['agendas',null],['ventas','venta_at']];
+function aggL(ls,a,b){const o={contactos:0,conversaciones:0,propuestas:0,enlaces:0,agendas:0,ventas:0,importe:0};
+  const inn=v=>{if(!v)return false;const t=Date.parse(v);return t>=a&&t<b};
+  for(const l of ls){for(const[k,f]of EVK){const v=f?l[f]:(l.agenda_at||l.agenda_aviso_at);if(inn(v)){o[k]++;if(k==='ventas')o.importe+=Number(l.importe)||0}}}
+  return o}
+function visitas(a,b){let n=0,hay=false;for(const d of perfilData.dias||[]){const t=Date.parse(d.fecha+'T12:00:00');if(t>=a&&t<b&&d.visitas_perfil!=null){n+=d.visitas_perfil;hay=true}}return hay?n:null}
+// Semáforo: este periodo frente al anterior de la misma duración.
+function sem(cur,prev){if(prev==null||cur==null||(!prev&&!cur))return'gris';if(cur>=prev)return'verde';if(cur>=prev*.8)return'ambar';return'rojo'}
+const pctP=(a,b)=>{if(!b)return'—';const v=a*100/b;return(v>0&&v<10?v.toFixed(1).replace('.',','):Math.round(v))+' %'};
+function rango(){const fin=new Date();fin.setHours(24,0,0,0);const b=+fin,a=b-perfilPer*864e5;return{a,b,pa:a-perfilPer*864e5,pb:a}}
+const leadsZ=z=>(perfilData.leads||[]).filter(l=>PZ[z].f.includes(l._f));
+function zonaRes(z){const r=rango(),ls=leadsZ(z);return{cur:aggL(ls,r.a,r.b),prev:aggL(ls,r.pa,r.pb)}}
+const zc=(z,extra='')=>{const{cur,prev}=zonaRes(z);return`<button type="button" class="zc ${sem(cur.contactos,prev.contactos)} ${perfilZona===z?'on':''} ${extra}" data-z="${z}" title="${esc(PZ[z].t)}: ${cur.contactos} contactos en ${perfilPer} días">${igNum(cur.contactos)}</button>`};
+function filaMet(cur,prev,vis,pvis){
+  const c=[['Visitas al perfil',vis,pvis,''],['Escriben',cur.contactos,prev.contactos,vis!=null?pctP(cur.contactos,vis)+' de las visitas':''],
+    ['Conversaciones',cur.conversaciones,prev.conversaciones,pctP(cur.conversaciones,cur.contactos)+' de los que escriben'],
+    ['Agendas',cur.agendas,prev.agendas,pctP(cur.agendas,cur.conversaciones)+' de las conversaciones'],
+    ['Ventas',cur.ventas,prev.ventas,cur.importe?cur.importe.toLocaleString('es-ES',{style:'currency',currency:'EUR',maximumFractionDigits:0}):pctP(cur.ventas,cur.agendas)+' de las agendas']];
+  return`<div class="pmet">${c.filter(x=>x[0]!=='Visitas al perfil'||vis!==undefined).map(([t,v,p,s])=>{const k=sem(v,p);
+    const dif=v!=null&&p?Math.round((v-p)*100/p):null;
+    return`<div class="pm ${k}"><span>${esc(t)}</span><b>${v==null?'—':igNum(v)}</b><small>${esc(s)}</small>${dif!=null?`<small class="vs">${dif>=0?'▲':'▼'} ${Math.abs(dif)} % vs ${perfilPer} días anteriores</small>`:`<small class="vs">Sin datos del periodo anterior</small>`}</div>`}).join('')}</div>`}
+function detalleZona(z){const r=rango(),{cur,prev}=zonaRes(z);
+  let h=`<h3>${esc(PZ[z].t)}</h3><p class="sub">${esc(PZ[z].d)}</p>`+filaMet(cur,prev,z==='global'?visitas(r.a,r.b):undefined,z==='global'?visitas(r.pa,r.pb):undefined);
+  if(z==='enlace'&&!(perfilData.leads||[]).some(l=>l.fuente==='enlace'))h+='<p class="meta">Falta conectar WhatsApp para contar esta zona. Instagram tampoco da los clics del enlace.</p>';
+  if(z==='global'){h+=`<table class="ptz"><thead><tr><th>Zona</th><th>Escriben</th><th>Conversan</th><th>Agendan</th><th>Ventas</th></tr></thead><tbody>${P_ORD.slice(1).map(k=>{const x=zonaRes(k).cur;return`<tr data-z="${k}"><td>${zc(k,'sm')} ${esc(PZ[k].t)}</td><td>${x.contactos}</td><td>${x.conversaciones} <small>${pctP(x.conversaciones,x.contactos)}</small></td><td>${x.agendas} <small>${pctP(x.agendas,x.conversaciones)}</small></td><td>${x.ventas}</td></tr>`}).join('')}</tbody></table>`}
+  if(z==='destacadas'){const g=new Map();for(const l of leadsZ(z)){const t=Date.parse(l.primer_at);if(t<r.a||t>=r.b)continue;const k=l.story_id||'?';g.set(k,(g.get(k)||[]).concat(l))}
+    const st=new Map((perfilData.stories||[]).map(s=>[s.ig_media_id,s]));
+    h+=g.size?`<table class="ptz"><thead><tr><th>Story</th><th>Escriben</th><th>Conversan</th><th>Agendan</th></tr></thead><tbody>${[...g].sort((a,b)=>b[1].length-a[1].length).map(([k,ls])=>{const s=st.get(k),x=aggL(ls,0,9e15);
+      return`<tr><td>${s?`Story del ${esc(new Date(s.publicado).toLocaleDateString('es-ES',{day:'numeric',month:'short'}))}`:'Story sin identificar'}</td><td>${x.contactos}</td><td>${x.conversaciones}</td><td>${x.agendas}</td></tr>`}).join('')}</tbody></table>`:'<p class="meta">Ninguna respuesta a destacadas en este periodo. Las stories se guardan desde el 7 de diciembre: las respuestas a stories más antiguas no se pueden distinguir.</p>'}
+  if(z==='anclados'){const pins=Array.isArray(perfilData.cfg.anclados)?perfilData.cfg.anclados:[];const med=new Map((perfilData.media||[]).map(m=>[m.ig_media_id,m]));
+    h+=pins.length?`<div class="pins">${pins.map(id=>{const m=med.get(id);if(!m)return'';const x=aggL(perfilData.porMedia.get(id)||[],r.a,r.b),px=aggL(perfilData.porMedia.get(id)||[],r.pa,r.pb);
+      return`<div class="pin">${okImg(m.portada)?`<img src="${esc(okImg(m.portada))}" alt="">`:'<span class="igph pimg"></span>'}<div><b>${esc(m._cta||'Sin palabra clave')}</b><span class="zc ${sem(x.contactos,px.contactos)} sm">${x.contactos}</span><small>${x.conversaciones} conversaciones · ${x.agendas} agendas · ${x.ventas} ventas</small></div></div>`}).join('')}</div>`:'<p class="meta">Todavía no has marcado qué reels están anclados.</p>';
+    if(window.fmpData&&window.fmpData.canEdit)h+=`<button type="button" class="btn ${pinMode?'primary':''}" id="pinBtn">${pinMode?'Listo':'Elegir reels anclados'}</button>${pinMode?'<p class="meta">Pulsa en la cuadrícula los reels que tienes anclados (hasta 3).</p>':''}`}
+  return h}
 function renderPerfil(){
   const box=$('#igBox');if(!box)return;
   if(!perfilData){box.innerHTML='<div class="empty">Cargando el perfil…</div>';cargarPerfil();return}
   if(perfilData.error||!perfilData.cuenta){box.innerHTML=`<div class="empty">${esc(perfilData.error?'No se pudo cargar el perfil: '+perfilData.error:'Todavía no hay ninguna cuenta de Instagram conectada.')}</div>`;return}
-  const c=perfilData.cuenta,media=(perfilData.media||[]).filter(m=>m.tipo!=='STORY');
+  const c=perfilData.cuenta,pins=Array.isArray(perfilData.cfg.anclados)?perfilData.cfg.anclados:[];
+  let media=(perfilData.media||[]).filter(m=>m.tipo!=='STORY');
+  media=[...pins.map(id=>media.find(m=>m.ig_media_id===id)).filter(Boolean),...media.filter(m=>!pins.includes(m.ig_media_id))];
   const shown=perfilTab==='reels'?media.filter(m=>m.tipo==='REELS'):perfilTab==='tag'?[]:media;
+  // Color de cada pieza: contactos que trajo frente a la mediana de las piezas con palabra clave.
+  const cnt=m=>(perfilData.porMedia.get(m.ig_media_id)||[]).length;
+  const vals=media.filter(m=>m._cta).map(cnt).sort((a,b)=>a-b),med=vals.length?vals[Math.floor(vals.length/2)]:0;
+  const colP=m=>{if(!m._cta)return'';const n=cnt(m);return n>=med&&n>0?'verde':n>=med*.6&&n>0?'ambar':'rojo'};
   const foto=okImg(c.foto_url),web=String(c.web||'').replace(/^https?:\/\//,'').replace(/\/$/,'');
   const bio=esc(c.bio||'').replace(/\n/g,'<br>');
-  const tile=m=>{const piece=m.pieza_id?items.get(m.pieza_id):null,img=okImg(m.portada)||okImg(piece&&piece.portada)||'';
-    const ico=m.tipo==='REELS'?'<svg viewBox="0 0 24 24" aria-label="Reel"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>':m.media_type==='CAROUSEL_ALBUM'?'<svg viewBox="0 0 24 24" aria-label="Carrusel"><rect x="7" y="3" width="14" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 7v12a2 2 0 0 0 2 2h12" fill="none" stroke="currentColor" stroke-width="2"/></svg>':'';
-    const attrs=piece?`data-ver="${esc(piece.id)}"`:(okImg(m.permalink)?`data-ig="${esc(m.permalink)}"`:'');
-    return`<button type="button" class="igt" ${attrs} title="${esc((m.caption||'').split('\n')[0].slice(0,120))}">${img?`<img src="${esc(img)}" alt="" loading="lazy">`:'<span class="igph"></span>'}<span class="igic">${ico}</span>${m.visualizaciones!=null?`<span class="igv"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/></svg>${igNum(m.visualizaciones)}</span>`:''}</button>`};
+  const tile=m=>{const piece=m.pieza_id?items.get(m.pieza_id):null,img=okImg(m.portada)||okImg(piece&&piece.portada)||'',pin=pins.includes(m.ig_media_id),col=colP(m);
+    const ico=pin?'<svg viewBox="0 0 24 24" aria-label="Anclado"><path d="M15 3l6 6-3 1-4 4 1 5-2 2-4-4-5 5-1-1 5-5-4-4 2-2 5 1 4-4z" fill="currentColor"/></svg>':m.tipo==='REELS'?'<svg viewBox="0 0 24 24" aria-label="Reel"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>':m.media_type==='CAROUSEL_ALBUM'?'<svg viewBox="0 0 24 24" aria-label="Carrusel"><rect x="7" y="3" width="14" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 7v12a2 2 0 0 0 2 2h12" fill="none" stroke="currentColor" stroke-width="2"/></svg>':'';
+    const attrs=pinMode?`data-pin="${esc(m.ig_media_id)}"`:piece?`data-ver="${esc(piece.id)}"`:(okImg(m.permalink)?`data-ig="${esc(m.permalink)}"`:'');
+    return`<button type="button" class="igt ${pin?'pinned':''} ${pinMode?'pick':''}" ${attrs} title="${esc((m._cta?m._cta+' · '+cnt(m)+' contactos · ':'')+(m.caption||'').split('\n')[0].slice(0,100))}">${img?`<img src="${esc(img)}" alt="" loading="lazy">`:'<span class="igph"></span>'}<span class="igic">${ico}</span>${col?`<span class="zc sm ${col}">${cnt(m)}</span>`:''}${m.visualizaciones!=null?`<span class="igv"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/></svg>${igNum(m.visualizaciones)}</span>`:''}</button>`};
   const icon={grid:'<svg viewBox="0 0 24 24"><path d="M3 3h18v18H3zM9 3v18M15 3v18M3 9h18M3 15h18" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
     reels:'<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 8h18M8 3l3 5M14 3l3 5M10 11v6l5-3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
     tag:'<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="10" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6.5 20c1.2-3 3.2-4.5 5.5-4.5s4.3 1.5 5.5 4.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>'};
+  const r=rango(),vis=visitas(r.a,r.b),pvis=visitas(r.pa,r.pb);
   box.innerHTML=`<div class="igwrap"><div class="ig">
-    <div class="igtop"><b>${esc(c.username||'')}</b><svg viewBox="0 0 24 24" class="chev"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4"/></svg><span class="sp"></span>${mk(1,ZONAS[0][1])}</div>
+    <div class="igtop"><b>${esc(c.username||'')}</b><svg viewBox="0 0 24 24" class="chev"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4"/></svg><span class="sp"></span>${zc('global')}</div>
     <div class="ighd">
       <div class="igav"><span class="ring">${foto?`<img src="${esc(foto)}" alt="">`:'<span class="igph round"></span>'}</span></div>
       <div class="igst">
         <div><b>${igNum(c.publicaciones)}</b><span>publicaciones</span></div>
         <div><b>${igNum(c.seguidores)}</b><span>seguidores</span></div>
         <div><b>${igNum(c.siguiendo)}</b><span>seguidos</span></div>
-      </div>${mk(2,ZONAS[1][1])}
+      </div>
     </div>
-    <div class="igbio"><b>${esc(c.nombre||'')}</b>${mk(3,ZONAS[2][1])}<div>${bio}</div>${web?`<a class="igl" href="${esc(okImg(c.web)||'#')}" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" fill="none" stroke="currentColor" stroke-width="2"/></svg>${esc(web)}</a>${mk(4,ZONAS[3][1])}`:''}</div>
-    <div class="igbt"><span>Editar perfil</span><span>Compartir perfil</span>${mk(5,ZONAS[4][1])}</div>
-    <div class="ighl">${['Destacada','Destacada','Destacada','Destacada'].map((n,i)=>`<div><span class="hlc"></span><small>${n} ${i+1}</small></div>`).join('')}${mk(6,ZONAS[5][1])}</div>
-    <div class="igtabs">${['grid','reels','tag'].map(k=>`<button type="button" data-igtab="${k}" aria-pressed="${perfilTab===k}" aria-label="${k==='grid'?'Publicaciones':k==='reels'?'Reels':'Etiquetadas'}">${icon[k]}</button>`).join('')}${mk(7,ZONAS[6][1])}</div>
-    <div class="iggrid">${shown.length?shown.map(tile).join(''):`<div class="empty" style="grid-column:1/-1">${perfilTab==='tag'?'Instagram no da las publicaciones en las que te etiquetan.':'Sin publicaciones.'}</div>`}${shown.length?mk(8,ZONAS[7][1]):''}</div>
+    <div class="igbio"><b>${esc(c.nombre||'')}</b><div>${bio}</div>${web?`<span class="igl"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" fill="none" stroke="currentColor" stroke-width="2"/></svg>${esc(web)}${zc('enlace')}</span>`:''}
+      <div class="igvis">${igNum(vis)} visitas al perfil en ${perfilPer} días</div></div>
+    <div class="igbt"><span>Seguir</span><span class="zw">Mensaje ${zc('dm')}</span><span class="zw">ℹ️ INFO ${zc('boton')}</span></div>
+    <div class="ighl">${zc('destacadas')}${['Destacada','Destacada','Destacada','Destacada'].map((n,i)=>`<div><span class="hlc"></span><small>${n} ${i+1}</small></div>`).join('')}</div>
+    <div class="igtabs">${['grid','reels','tag'].map(k=>`<button type="button" data-igtab="${k}" aria-pressed="${perfilTab===k}" aria-label="${k==='grid'?'Publicaciones':k==='reels'?'Reels':'Etiquetadas'}">${icon[k]}</button>`).join('')}<span class="zw" title="Reels anclados">📌${zc('anclados')}</span></div>
+    <div class="iggrid">${shown.length?shown.map(tile).join(''):`<div class="empty" style="grid-column:1/-1">${perfilTab==='tag'?'Instagram no da las publicaciones en las que te etiquetan.':'Sin publicaciones.'}</div>`}</div>
   </div>
-  <aside class="igleg"><h2>Dónde irá cada métrica</h2><p class="sub">Así se ve hoy tu perfil, con datos reales de Instagram. Cada número amarillo es una zona: dime qué métrica quieres en cada una.</p>
-    <ol>${ZONAS.map(([n,t])=>`<li>${mk(n,t)}<span>${esc(t)}</span></li>`).join('')}</ol>
-    <p class="meta">Las historias destacadas no las da la API de Instagram: de momento son huecos de ejemplo. Última sincronización: ${c.ultima_sync?esc(new Date(c.ultima_sync).toLocaleString('es-ES',{dateStyle:'medium',timeStyle:'short'})):'—'}.</p>
+  <aside class="igleg">
+    <div class="pper">${[7,30,90].map(d=>`<button type="button" class="chip" data-per="${d}" aria-pressed="${perfilPer===d}">${d} días</button>`).join('')}</div>
+    ${detalleZona(perfilZona)}
+    ${perfilZona!=='global'?'<button type="button" class="btn ghost" data-z="global">← Ver todo el perfil</button>':''}
+    <p class="meta">Cada número es cuánta gente escribe desde esa zona. Verde: igual o mejor que los ${perfilPer} días anteriores; ámbar: hasta un 20 % peor; rojo: más de un 20 % peor; gris: sin datos para comparar. En cada publicación, el color compara sus contactos con la mediana de tus reels. Conversaciones actualizadas cada hora; última sincronización de Instagram: ${c.ultima_sync?esc(new Date(c.ultima_sync).toLocaleString('es-ES',{dateStyle:'medium',timeStyle:'short'})):'—'}.</p>
   </aside></div>`;
 }
-$('#igBox')&&$('#igBox').addEventListener('click',e=>{const t=e.target.closest('[data-igtab],[data-ig]');if(!t)return;
+async function togglePin(id){const cfg=Object.assign({},perfilData.cfg),a=Array.isArray(cfg.anclados)?[...cfg.anclados]:[];
+  const i=a.indexOf(id);if(i>=0)a.splice(i,1);else{if(a.length>=3)a.shift();a.push(id)}
+  cfg.anclados=a;perfilData.cfg=cfg;prepPerfil();renderPerfil();
+  try{await window.fmpData.guardarPerfilCfg(cfg)}catch(e){toast('No se pudieron guardar los anclados: '+(e.message||e))}}
+$('#igBox')&&$('#igBox').addEventListener('click',e=>{const t=e.target.closest('[data-igtab],[data-ig],[data-z],[data-per],[data-pin],#pinBtn');if(!t)return;
+  if(t.id==='pinBtn'){pinMode=!pinMode;renderPerfil();return}
+  if(t.dataset.pin){togglePin(t.dataset.pin);return}
+  if(t.dataset.per){perfilPer=Number(t.dataset.per);try{localStorage.setItem('fmpPerfilPer',perfilPer)}catch{}renderPerfil();return}
+  if(t.dataset.z){perfilZona=t.dataset.z;if(perfilZona!=='anclados')pinMode=false;renderPerfil();const a=$('.igleg');if(a&&innerWidth<900)a.scrollIntoView({behavior:'smooth'});return}
   if(t.dataset.igtab){perfilTab=t.dataset.igtab;renderPerfil();return}
   if(t.dataset.ig)window.open(t.dataset.ig,'_blank','noopener')});
 

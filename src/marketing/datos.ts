@@ -128,8 +128,30 @@ export function crearAdaptador(sb: SupabaseClient, empresaId: string, canEdit: b
       .select("ig_media_id,tipo,media_type,permalink,caption,portada,thumbnail_url,publicado,visualizaciones,alcance,me_gusta,comentarios,guardados,compartidos,seguidores,pieza_id")
       .eq("ig_user_id", cuenta.ig_user_id).neq("tipo", "STORY").order("publicado", { ascending: false }).limit(90);
     if (e2) throw new Error(e2.message);
-    return { cuenta, media: media ?? [] };
+    // Embudo del perfil: leads que no son bienvenidas (últimos 200 días) y visitas diarias al perfil.
+    const desde = new Date(Date.now() - 200 * 864e5).toISOString();
+    const leads: unknown[] = [];
+    for (let i = 0; i < 20; i++) {
+      const { data, error: e3 } = await sb.from("mkt_leads")
+        .select("fuente,sistema,subtipo,story_id,primer_at,respuesta_at,propuesta_at,enlace_at,agenda_at,agenda_aviso_at,venta_at,importe")
+        .eq("empresa_id", empresaId).is("excluido", null).neq("fuente", "bienvenida").gte("primer_at", desde)
+        .order("primer_at").range(i * 1000, i * 1000 + 999);
+      if (e3) throw new Error(e3.message);
+      leads.push(...(data ?? []));
+      if ((data ?? []).length < 1000) break;
+    }
+    const { data: dias } = await sb.from("mkt_ig_cuenta_dia").select("fecha,visitas_perfil")
+      .eq("ig_user_id", cuenta.ig_user_id).gte("fecha", desde.slice(0, 10)).order("fecha");
+    const { data: stories } = await sb.from("mkt_ig_media").select("ig_media_id,publicado,permalink")
+      .eq("ig_user_id", cuenta.ig_user_id).eq("tipo", "STORY").order("publicado", { ascending: false }).limit(300);
+    const { data: emp } = await sb.from("mkt_empresas").select("perfil_cfg").eq("id", empresaId).maybeSingle();
+    return { cuenta, media: media ?? [], leads, dias: dias ?? [], stories: stories ?? [], cfg: emp?.perfil_cfg ?? {} };
   }
 
-  return { canEdit, esAdmin, estados, plan, listas, guardarEstados, guardarPlan, guardarListas, perfil, collection, cerrar: () => canales.forEach((c) => sb.removeChannel(c)) };
+  async function guardarPerfilCfg(cfg: unknown) {
+    const { error } = await sb.rpc("mkt_guardar_perfil_cfg", { eid: empresaId, cfg });
+    if (error) throw Object.assign(new Error(error.message), { code: error.code });
+  }
+
+  return { canEdit, esAdmin, estados, plan, listas, guardarEstados, guardarPlan, guardarListas, perfil, guardarPerfilCfg, collection, cerrar: () => canales.forEach((c) => sb.removeChannel(c)) };
 }
