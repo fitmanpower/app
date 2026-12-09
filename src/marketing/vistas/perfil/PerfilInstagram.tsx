@@ -61,7 +61,7 @@ export function PerfilInstagram({ D, M, r, zona, onZona, eligiendo, onPin, soloR
       </div>
       <div className="igbt">
         <span>Seguir</span>
-        <span className="zw">Mensaje {zc("dm", M.dm.c.contactos, M.dm.p.contactos, "DM info: escriben sin palabra clave pidiendo info del programa")}</span>
+        <span className="zw">Mensaje {zc("dm", M.dm.c.contactos, M.dm.p.contactos, "DM info: escriben sin palabra clave pidiendo info del programa")}<Bola pct cur={ratio(M.dm.c.contactos, M.visitas.c)} prev={ratio(M.dm.p.contactos, M.visitas.p)} titulo="% de visitas al perfil que escriben por DM info" activa={zona === "dm"} onClick={() => onZona("dm")} /></span>
       </div>
       <div className="ighl">
         {zc("destacadas", M.destacadas.c.contactos, M.destacadas.p.contactos, "Historias destacadas")}

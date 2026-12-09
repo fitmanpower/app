@@ -132,8 +132,14 @@ export function Otras({ M, r, zona }: Base) {
   return (
     <section className={`pb${zona === "dm" ? " sel" : ""}`} id="pz-otras">
       <h3>DM info</h3>
+      <p className="meta">Escriben sin palabra clave pidiendo info del programa.</p>
       <div className="pmet">
-        <Metrica dias={n} titulo="Escriben sin palabra clave pidiendo info" cur={M.dm.c.contactos} prev={M.dm.p.contactos} sub={`${M.dm.c.agendas} agendas · ${M.dm.c.ventas} ventas`} />
+        <Metrica dias={n} titulo="Conversaciones DM info" cur={M.dm.c.contactos} prev={M.dm.p.contactos} />
+        <Metrica dias={n} pct titulo="Visita → DM info" cur={ratio(M.dm.c.contactos, M.visitas.c)} prev={ratio(M.dm.p.contactos, M.visitas.p)} sub="De las visitas al perfil, cuántas escriben" />
+        <Metrica dias={n} pct titulo="Responden" cur={ratio(M.dm.c.conversaciones, M.dm.c.contactos)} prev={ratio(M.dm.p.conversaciones, M.dm.p.contactos)} sub={`${M.dm.c.conversaciones} contestan a la 1ª pregunta`} />
+        <Metrica dias={n} pct titulo="Propuesta de llamada" cur={ratio(M.dm.c.propuestas, M.dm.c.contactos)} prev={ratio(M.dm.p.propuestas, M.dm.p.contactos)} sub={`${M.dm.c.propuestas} propuestas`} />
+        <Metrica dias={n} pct titulo="Agendas" cur={ratio(M.dm.c.agendas, M.dm.c.contactos)} prev={ratio(M.dm.p.agendas, M.dm.p.contactos)} sub={`${M.dm.c.agendas} agendas · reales cuando se conecte el CRM`} />
+        <Metrica dias={n} titulo="Ventas" cur={M.dm.c.ventas} prev={M.dm.p.ventas} sub={M.dm.c.importe ? euros(M.dm.c.importe) : "Llegarán con el CRM"} />
       </div>
     </section>
   );
