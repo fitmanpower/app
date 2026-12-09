@@ -698,12 +698,13 @@ function variantOf(id){const p=items.get(id);if(!p)return;const{titulo,tema,cta,
 
 /* ---------- PERFIL (réplica del perfil de Instagram con el embudo de cada zona) ---------- */
 let perfilData=null,perfilTab='grid',perfilCargando=false,perfilZona='',pinMode=false;
-let perfilPer=Number(localStorage.getItem('fmpPerfilPer'))||30;
+let perfilPer=(v=>v===null||isNaN(Number(v))?30:Number(v))(localStorage.getItem('fmpPerfilPer'));
+let perfilDesde=localStorage.getItem('fmpPerfilDesde')||'',perfilHasta=localStorage.getItem('fmpPerfilHasta')||'';
 const igNum=n=>{n=Number(n);if(!isFinite(n))return'—';if(n>=1e6)return(n/1e6).toFixed(n>=1e7?0:1).replace('.',',')+' M';if(n>=1e4)return Math.round(n/1e3)+' mil';return Math.round(n).toLocaleString('es-ES')};
 const okImg=u=>typeof u==='string'&&/^https:\/\/[^\s"'<>]+$/i.test(u.trim())?u.trim():'';
 const nrm=x=>String(x||'').normalize('NFD').replace(/[̀-ͯ]/g,'').trim().toUpperCase();
 const ctaCap=c=>(String(c||'').match(/(?:[Cc]omenta|[Ee]scribe|[Pp]on)[^A-ZÁÉÍÓÚÑ]{0,40}[«"“']?([A-ZÁÉÍÓÚÑ]{3,})/)||[])[1]||'';
-const PERFIL_F=['enlace','dm','boton','destacadas','anclados'];
+const PERFIL_F=['enlace','dm','destacadas','anclados'];
 async function cargarPerfil(){if(perfilCargando)return;perfilCargando=true;
   try{perfilData=window.fmpData&&window.fmpData.perfil?await window.fmpData.perfil():{cuenta:null};prepPerfil()}catch(e){perfilData={error:String(e.message||e)}}
   perfilCargando=false;if(curView()==='perfil')renderPerfil()}
@@ -740,13 +741,18 @@ const sumN=arr=>{const v=arr.filter(x=>x!=null);return v.length?v.reduce((a,b)=>
 function sem(cur,prev){if(prev==null||cur==null||(!prev&&!cur))return'gris';if(cur>=prev)return'verde';if(cur>=prev*.8)return'ambar';return'rojo'}
 const ratio=(a,b)=>a!=null&&b?a/b:null;
 const fPct=v=>{if(v==null)return'—';v*=100;return(v>0&&v<10?v.toFixed(1).replace('.',','):Math.round(v))+' %'};
-function rango(){const fin=new Date();fin.setHours(24,0,0,0);const b=+fin,a=b-perfilPer*864e5;return{a,b,pa:a-perfilPer*864e5,pb:a}}
+function rango(){
+  if(perfilPer===0&&perfilDesde&&perfilHasta){const a=+new Date(perfilDesde+'T00:00:00'),b=+new Date(perfilHasta+'T00:00:00')+864e5;if(b>a)return{a,b,pa:a-(b-a),pb:a}}
+  const fin=new Date();fin.setHours(24,0,0,0);const n=perfilPer||30,b=+fin,a=b-n*864e5;return{a,b,pa:a-n*864e5,pb:a}}
+const perTxt=()=>{const r=rango(),d=Math.round((r.b-r.a)/864e5);return perfilPer?`${d} días antes`:`los ${d} días anteriores`};
 const leadsF=fs=>(perfilData.leads||[]).filter(l=>fs.includes(l._f));
 // Tarjeta de métrica: valor, flecha y color frente al periodo anterior. pct=true muestra porcentaje.
 function met(t,cur,prev,{pct=false,sub='',nd=''}={}){
   if(nd)return`<div class="pm gris"><span>${esc(t)}</span><b>—</b><small>${esc(nd)}</small></div>`;
   const k=sem(cur,prev),dif=cur!=null&&prev?Math.round((cur-prev)*100/prev):null;
-  return`<div class="pm ${k}${pct?' pc':''}"><span>${esc(t)}</span><b>${cur==null?'—':pct?fPct(cur):igNum(cur)}${dif!=null?`<i class="ar">${dif>=0?'▲':'▼'}</i>`:''}</b>${sub?`<small>${esc(sub)}</small>`:''}<small class="vs">${dif!=null?`${dif>=0?'+':''}${dif} % vs ${perfilPer} días antes`:cur==null?'Sin datos':'Sin datos del periodo anterior'}</small></div>`}
+  return`<div class="pm ${k}${pct?' pc':''}"><span>${esc(t)}</span><b>${cur==null?'—':pct?fPct(cur):igNum(cur)}${dif!=null?`<i class="ar">${dif>=0?'▲':'▼'}</i>`:''}</b>${sub?`<small>${esc(sub)}</small>`:''}<small class="vs">${dif!=null?`${dif>=0?'+':''}${dif} % vs ${perTxt()}`:cur==null?'Sin datos':'Sin datos del periodo anterior'}</small></div>`}
+const bola=(ic,cur,prev,pct,t)=>{const k=sem(cur,prev),up=cur!=null&&prev?cur>=prev:null;
+  return`<button type="button" class="zc zb ${k}" data-z="global" title="${esc(t)}: ${cur==null?'sin datos':pct?fPct(cur):igNum(cur)}"><small>${ic}</small>${cur==null?'—':pct?fPct(cur):igNum(cur)}${up==null?'':up?' ▲':' ▼'}</button>`};
 const zc=(z,n,k,t)=>`<button type="button" class="zc ${k} ${perfilZona===z?'on':''}" data-z="${z}" title="${esc(t)}">${n==null?'—':n}</button>`;
 // Métricas de cada bloque para el periodo actual y el anterior.
 function bloques(){const r=rango(),P=(f)=>({c:f(r.a,r.b),p:f(r.pa,r.pb)});
@@ -759,7 +765,7 @@ function bloques(){const r=rango(),P=(f)=>({c:f(r.a,r.b),p:f(r.pa,r.pb)});
   return{r,pins,tot,vis,seg,wa,cb,cw,de,an,vAn,dm:L(['dm']),bo:L(['boton'])}}
 function htmlResumen(B){return`<section class="pb" id="pz-global"><h3>Resumen del perfil</h3><div class="pmet">
   ${met('Visitas al perfil',B.vis.c,B.vis.p)}${met('Seguidores nuevos',B.seg.c,B.seg.p)}
-  ${met('Conversaciones iniciadas',B.tot.c.contactos,B.tot.p.contactos,{sub:'Enlace, mensaje, ℹ️, destacadas y anclados'})}
+  ${met('Conversaciones iniciadas',B.tot.c.contactos,B.tot.p.contactos,{sub:'DM info, WhatsApp landing, destacadas y reels anclados'})}
   ${met('Visita → conversación',ratio(B.tot.c.contactos,B.vis.c),ratio(B.tot.p.contactos,B.vis.p),{pct:true})}
   ${met('Seguidor nuevo → conversación',ratio(B.tot.c.contactos,B.seg.c),ratio(B.tot.p.contactos,B.seg.p),{pct:true,sub:'Conversaciones por cada seguidor nuevo'})}
   </div></section>`}
@@ -821,9 +827,8 @@ function renderPerfil(){
       ${S?`<span class="tps">${pill('👁',S.c.v,S.p.v)}${pill('💬',S.c.com,S.p.com,true)}${pill('➕',S.c.seg,S.p.seg,true)}</span>`:''}</button>`};
   const icon={grid:'<svg viewBox="0 0 24 24"><path d="M3 3h18v18H3zM9 3v18M15 3v18M3 9h18M3 15h18" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
     reels:'<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 8h18M8 3l3 5M14 3l3 5M10 11v6l5-3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>'};
-  const kT=sem(B.tot.c.contactos,B.tot.p.contactos);
   box.innerHTML=`<div class="igwrap"><div class="ig">
-    <div class="igtop"><b>${esc(c.username||'')}</b><svg viewBox="0 0 24 24" class="chev"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4"/></svg><span class="sp"></span>${zc('global',B.tot.c.contactos,kT,'Conversaciones iniciadas desde el perfil')}</div>
+    <div class="igtop"><b>${esc(c.username||'')}</b><svg viewBox="0 0 24 24" class="chev"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4"/></svg><span class="sp"></span><span class="zgrp" data-z="global">${bola('👁',B.vis.c,B.vis.p,false,'Visitas al perfil')}${bola('➕',B.seg.c,B.seg.p,false,'Seguidores nuevos')}${bola('👁→💬',ratio(B.tot.c.contactos,B.vis.c),ratio(B.tot.p.contactos,B.vis.p),true,'Visita → conversación')}${bola('➕→💬',ratio(B.tot.c.contactos,B.seg.c),ratio(B.tot.p.contactos,B.seg.p),true,'Seguidor nuevo → conversación')}</span></div>
     <div class="ighd">
       <div class="igav"><span class="ring">${foto?`<img src="${esc(foto)}" alt="">`:'<span class="igph round"></span>'}</span></div>
       <div class="igst">
@@ -840,22 +845,26 @@ function renderPerfil(){
     ${!pinMode&&shown.length?'<p class="meta igpl">Solo se muestran los reels anclados. 👁 views nuevas · 💬 % de views que comentan · ➕ % de views que siguen.</p>':''}
   </div>
   <aside class="igleg">
-    <div class="pper">${[7,30,90].map(d=>`<button type="button" data-per="${d}" aria-pressed="${perfilPer===d}">${d} días</button>`).join('')}</div>
+    <div class="pper">${[7,30,90].map(d=>`<button type="button" data-per="${d}" aria-pressed="${perfilPer===d}">${d} días</button>`).join('')}<button type="button" data-per="0" aria-pressed="${perfilPer===0}">Personalizado</button></div>
+    ${perfilPer===0?`<form class="pcus" id="perCus"><label>Desde <input type="date" name="d" value="${esc(perfilDesde)}" required></label><label>Hasta <input type="date" name="h" value="${esc(perfilHasta)}" required></label><button class="btn" type="submit">Aplicar</button></form>`:''}
     ${htmlResumen(B)}${htmlEnlace(B)}${htmlDestacadas(B)}${htmlAnclados(B)}${htmlOtras(B)}
-    <p class="meta">Verde: igual o mejor que los ${perfilPer} días anteriores; ámbar: hasta un 20 % peor; rojo: más de un 20 % peor; gris: sin datos para comparar. Conversaciones actualizadas cada hora; última sincronización de Instagram: ${c.ultima_sync?esc(new Date(c.ultima_sync).toLocaleString('es-ES',{dateStyle:'medium',timeStyle:'short'})):'—'}.</p>
+    <p class="meta">Verde: igual o mejor que el periodo anterior de la misma duración; ámbar: hasta un 20 % peor; rojo: más de un 20 % peor; gris: sin datos para comparar. Conversaciones actualizadas cada hora; última sincronización de Instagram: ${c.ultima_sync?esc(new Date(c.ultima_sync).toLocaleString('es-ES',{dateStyle:'medium',timeStyle:'short'})):'—'}.</p>
   </aside></div>`;
 }
 async function togglePin(id){const cfg=Object.assign({},perfilData.cfg),a=Array.isArray(cfg.anclados)?[...cfg.anclados]:[];
   const i=a.indexOf(id);if(i>=0)a.splice(i,1);else{if(a.length>=3)a.shift();a.push(id)}
   cfg.anclados=a;perfilData.cfg=cfg;prepPerfil();renderPerfil();
   try{await window.fmpData.guardarPerfilCfg(cfg)}catch(e){toast('No se pudieron guardar los anclados: '+(e.message||e))}}
-$('#igBox')&&$('#igBox').addEventListener('submit',async e=>{if(e.target.id!=='waForm')return;e.preventDefault();
+$('#igBox')&&$('#igBox').addEventListener('submit',async e=>{if(e.target.id==='perCus'){e.preventDefault();const f=new FormData(e.target),d=String(f.get('d')),h=String(f.get('h'));
+    if(!d||!h||h<d){toast('Elige un «desde» anterior o igual al «hasta».');return}
+    perfilDesde=d;perfilHasta=h;try{localStorage.setItem('fmpPerfilDesde',d);localStorage.setItem('fmpPerfilHasta',h)}catch{}renderPerfil();return}
+  if(e.target.id!=='waForm')return;e.preventDefault();
   const d=String(new FormData(e.target).get('d')||'').trim();if(!/^https:\/\//.test(d)){toast('El enlace debe empezar por https://');return}
   try{await window.fmpData.guardarEnlace('whatsapp','Botón de WhatsApp de la web',d);toast('Guardado. Pon '+location.origin+'/l/whatsapp en el botón de la web.');perfilData=null;renderPerfil()}catch(err){toast('No se pudo guardar: '+(err.message||err))}});
 $('#igBox')&&$('#igBox').addEventListener('click',e=>{const t=e.target.closest('[data-igtab],[data-ig],[data-z],[data-per],[data-pin],#pinBtn');if(!t)return;
   if(t.id==='pinBtn'){pinMode=!pinMode;perfilZona='anclados';renderPerfil();return}
   if(t.dataset.pin){togglePin(t.dataset.pin);return}
-  if(t.dataset.per){perfilPer=Number(t.dataset.per);try{localStorage.setItem('fmpPerfilPer',perfilPer)}catch{}renderPerfil();return}
+  if(t.dataset.per){perfilPer=Number(t.dataset.per);if(perfilPer===0&&!perfilDesde){const h=new Date(),d=new Date(Date.now()-29*864e5);perfilHasta=h.toLocaleDateString('sv-SE');perfilDesde=d.toLocaleDateString('sv-SE')}try{localStorage.setItem('fmpPerfilPer',perfilPer)}catch{}renderPerfil();return}
   if(t.dataset.z){perfilZona=t.dataset.z;renderPerfil();const id={global:'global',enlace:'enlace',destacadas:'destacadas',anclados:'anclados',dm:'otras',boton:'otras'}[perfilZona];const s=document.getElementById('pz-'+id);if(s)s.scrollIntoView({behavior:'smooth',block:'start'});return}
   if(t.dataset.igtab){perfilTab=t.dataset.igtab;renderPerfil();return}
   if(t.dataset.ig)window.open(t.dataset.ig,'_blank','noopener')});
