@@ -35,7 +35,7 @@ export function VistaPerfil() {
   const cambiarPeriodo = (p: Periodo) => { setPeriodo(p); try { localStorage.setItem(CLAVE, JSON.stringify(p)); } catch {} };
   const irA = (z: Zona) => {
     setZona(z);
-    const id = z === "dm" || z === "boton" ? "otras" : z;
+    const id = z === "dm" ? "otras" : z;
     document.getElementById("pz-" + id)?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
   async function alternarPin(id: string) {

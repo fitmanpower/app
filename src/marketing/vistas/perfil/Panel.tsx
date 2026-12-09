@@ -130,11 +130,10 @@ export function Anclados({ D, M, r, zona, editor, eligiendo, onElegir }: Base & 
 export function Otras({ M, r, zona }: Base) {
   const n = r.dias;
   return (
-    <section className={`pb${zona === "dm" || zona === "boton" ? " sel" : ""}`} id="pz-otras">
-      <h3>Otras entradas desde el perfil</h3>
+    <section className={`pb${zona === "dm" ? " sel" : ""}`} id="pz-otras">
+      <h3>DM info</h3>
       <div className="pmet">
-        <Metrica dias={n} titulo="Mensaje con plantilla (DM info)" cur={M.dm.c.contactos} prev={M.dm.p.contactos} sub={`${M.dm.c.agendas} agendas · ${M.dm.c.ventas} ventas`} />
-        <Metrica dias={n} titulo="Botón ℹ️ INFO" cur={M.boton.c.contactos} prev={M.boton.p.contactos} sub={`${M.boton.c.agendas} agendas · ${M.boton.c.ventas} ventas · no cuenta en el resumen`} />
+        <Metrica dias={n} titulo="Escriben sin palabra clave pidiendo info" cur={M.dm.c.contactos} prev={M.dm.p.contactos} sub={`${M.dm.c.agendas} agendas · ${M.dm.c.ventas} ventas`} />
       </div>
     </section>
   );

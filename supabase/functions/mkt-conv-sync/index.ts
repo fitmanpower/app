@@ -46,6 +46,7 @@ const BOOKED_US = /reserva confirmada|cita agendada/i;
 const JOB = /(colaborar con|colaboraci[oó]n|mi curr[ií]cul|\bcv\b|ofrezco mis servicios|busc[aá]is (setter|closer|editor|community)|oferta de (empleo|trabajo)|ampliar (el|tu) equipo)/i;
 const JOB_US = /gracias por la propuesta|contentos con c[oó]mo estamos trabajando/i;
 const BOTON_RE = /pulsado el (bot[oó]n|ℹ)/i;
+const PIDE_INFO = /\binfo\b|informaci[oó]n|inf[oó]rm[ae]|programa|asesor|precio|cu[aá]nto cuesta|c[oó]mo funciona|trabajar contigo|me interesa|quiero empezar|ayuda|ay[uú]dame/;
 const isBoton = (t: string) => BOTON_RE.test(t || "") && ((t || "").includes("ℹ") || /info|programa/i.test(t || ""));
 const lmDe = (t: string) => { const tl = (t || "").toLowerCase(); for (const [n, ks] of LM_KEYS) if (ks.some((k) => tl.includes(k))) return n; return null; };
 
@@ -82,6 +83,8 @@ function classifyIg(m: Msg[]): [string, string] {
   for (const kw of INB_KW) if (stripped === kw || ftl.trim() === kw || (ftl.length < 30 && ftl.includes(kw))) return [`INB:${kw}`, "kw"];
   const lm = lmDe(ft);
   if (lm) return [`LM:${lm}`, "lm lead"];
+  // DM info: escriben sin palabra clave pidiendo info del programa (primeros mensajes de la persona).
+  if (PIDE_INFO.test(tl_.slice(0, 3).join(" ").toLowerCase())) return ["INB:dm", "pide info"];
   return ["INB:dm", "?dm sin kw"];
 }
 
@@ -122,7 +125,7 @@ async function mensajes(convId: string, pt: string, yoId: string, yo: string) {
 function fuenteDe(sistema: string, motivo: string, storyFuente: string | null) {
   if (sistema === "BOTON") return "boton";
   if (sistema === "BIENV") return "bienvenida";
-  if (sistema === "INB:dm") return motivo === "acabo de conocerte" ? "dm" : "otros";
+  if (sistema === "INB:dm") return motivo === "acabo de conocerte" || motivo === "pide info" ? "dm" : "otros";
   if (storyFuente) return storyFuente;
   if (sistema === "LM:story") return "stories";
   if (sistema.startsWith("INB:") || sistema.startsWith("LM:")) return "reels";

@@ -61,8 +61,7 @@ export function PerfilInstagram({ D, M, r, zona, onZona, eligiendo, onPin, soloR
       </div>
       <div className="igbt">
         <span>Seguir</span>
-        <span className="zw">Mensaje {zc("dm", M.dm.c.contactos, M.dm.p.contactos, "Mensaje con plantilla")}</span>
-        <span className="zw">ℹ️ INFO {zc("boton", M.boton.c.contactos, M.boton.p.contactos, "Botón ℹ️ INFO")}</span>
+        <span className="zw">Mensaje {zc("dm", M.dm.c.contactos, M.dm.p.contactos, "DM info: escriben sin palabra clave pidiendo info del programa")}</span>
       </div>
       <div className="ighl">
         {zc("destacadas", M.destacadas.c.contactos, M.destacadas.p.contactos, "Historias destacadas")}
