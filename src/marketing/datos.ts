@@ -140,12 +140,34 @@ export function crearAdaptador(sb: SupabaseClient, empresaId: string, canEdit: b
       leads.push(...(data ?? []));
       if ((data ?? []).length < 1000) break;
     }
-    const { data: dias } = await sb.from("mkt_ig_cuenta_dia").select("fecha,visitas_perfil")
+    const { data: dias } = await sb.from("mkt_ig_cuenta_dia").select("fecha,visitas_perfil,seguidores_nuevos,dejan_seguir")
       .eq("ig_user_id", cuenta.ig_user_id).gte("fecha", desde.slice(0, 10)).order("fecha");
     const { data: stories } = await sb.from("mkt_ig_media").select("ig_media_id,publicado,permalink")
       .eq("ig_user_id", cuenta.ig_user_id).eq("tipo", "STORY").order("publicado", { ascending: false }).limit(300);
     const { data: emp } = await sb.from("mkt_empresas").select("perfil_cfg").eq("id", empresaId).maybeSingle();
-    return { cuenta, media: media ?? [], leads, dias: dias ?? [], stories: stories ?? [], cfg: emp?.perfil_cfg ?? {} };
+    const cfg = (emp?.perfil_cfg ?? {}) as { anclados?: string[] };
+    const pins = (cfg.anclados ?? []).filter((x) => /^\d+$/.test(x));
+    const { data: mediaDia } = pins.length ? await sb.from("mkt_ig_media_dia").select("ig_media_id,fecha,visualizaciones,comentarios,seguidores")
+      .in("ig_media_id", pins).gte("fecha", desde.slice(0, 10)).order("fecha") : { data: [] };
+    // Medios anclados que no estén entre los 90 últimos.
+    const faltan = pins.filter((id) => !(media ?? []).some((m: { ig_media_id: string }) => m.ig_media_id === id));
+    const { data: extra } = faltan.length ? await sb.from("mkt_ig_media")
+      .select("ig_media_id,tipo,media_type,permalink,caption,portada,thumbnail_url,publicado,visualizaciones,alcance,me_gusta,comentarios,guardados,compartidos,seguidores,pieza_id")
+      .in("ig_media_id", faltan) : { data: [] };
+    const { data: enlaces } = await sb.from("mkt_enlaces").select("slug,nombre,destino").eq("empresa_id", empresaId);
+    const clics: unknown[] = [];
+    for (let i = 0; i < 20; i++) {
+      const { data } = await sb.from("mkt_clics").select("slug,at").eq("empresa_id", empresaId).gte("at", desde).order("at").range(i * 1000, i * 1000 + 999);
+      clics.push(...(data ?? []));
+      if ((data ?? []).length < 1000) break;
+    }
+    return { cuenta, media: [...(media ?? []), ...(extra ?? [])], leads, dias: dias ?? [], stories: stories ?? [], cfg, mediaDia: mediaDia ?? [], enlaces: enlaces ?? [], clics };
+  }
+
+  // Crea o cambia un enlace con contador de clics (team.fitmanpower.com/l/<slug>).
+  async function guardarEnlace(slug: string, nombre: string, destino: string) {
+    const { error } = await sb.from("mkt_enlaces").upsert({ slug, nombre, destino, empresa_id: empresaId });
+    if (error) throw Object.assign(new Error(error.message), { code: error.code });
   }
 
   async function guardarPerfilCfg(cfg: unknown) {
@@ -153,5 +175,5 @@ export function crearAdaptador(sb: SupabaseClient, empresaId: string, canEdit: b
     if (error) throw Object.assign(new Error(error.message), { code: error.code });
   }
 
-  return { canEdit, esAdmin, estados, plan, listas, guardarEstados, guardarPlan, guardarListas, perfil, guardarPerfilCfg, collection, cerrar: () => canales.forEach((c) => sb.removeChannel(c)) };
+  return { canEdit, esAdmin, estados, plan, listas, guardarEstados, guardarPlan, guardarListas, perfil, guardarPerfilCfg, guardarEnlace, collection, cerrar: () => canales.forEach((c) => sb.removeChannel(c)) };
 }

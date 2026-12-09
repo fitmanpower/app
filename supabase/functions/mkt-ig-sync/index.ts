@@ -9,7 +9,7 @@ const G = "https://graph.facebook.com/v23.0";
 const TOKEN = Deno.env.get("META_IG_TOKEN")!;
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
-const M_REEL = ["reach", "views", "likes", "comments", "saved", "shares", "total_interactions", "ig_reels_avg_watch_time", "reels_skip_rate"];
+const M_REEL = ["reach", "views", "likes", "comments", "saved", "shares", "total_interactions", "ig_reels_avg_watch_time", "reels_skip_rate", "follows"];
 const M_FEED = ["reach", "views", "likes", "comments", "saved", "shares", "total_interactions", "follows", "profile_visits"];
 const M_STORY = ["reach", "views", "replies", "shares", "follows", "profile_visits", "total_interactions"];
 
@@ -100,12 +100,27 @@ async function cuentaDia(c: any, dias: number) {
       for (const b of tv?.breakdowns?.[0]?.results ?? []) det[b.dimension_values?.[0] ?? "?"] = b.value;
       row.clics_detalle = det;
     } catch (_) { /* métrica no disponible */ }
+    // Seguidores nuevos y que dejan de seguir.
+    try {
+      const j = await g(`/${c.ig_user_id}/insights`, { metric: "follows_and_unfollows", metric_type: "total_value", period: "day", breakdown: "follow_type", since: String(since), until: String(until) });
+      for (const b of j.data?.[0]?.total_value?.breakdowns?.[0]?.results ?? []) {
+        const k = b.dimension_values?.[0];
+        if (k === "FOLLOWER") row.seguidores_nuevos = b.value; else if (k === "NON_FOLLOWER") row.dejan_seguir = b.value;
+      }
+      if (row.seguidores_nuevos == null && j.data?.[0]) row.seguidores_nuevos = 0;
+    } catch (_) {
+      try {
+        const j = await g(`/${c.ig_user_id}/insights`, { metric: "follower_count", period: "day", since: String(since), until: String(until) });
+        const v = j.data?.[0]?.values?.[0]?.value; if (v != null) row.seguidores_nuevos = v;
+      } catch (_) { /* no disponible */ }
+    }
     out.push(row);
   }
   if (out.length) await db.from("mkt_ig_cuenta_dia").upsert(out);
   return { dias: out.length, metricas: ms };
 }
 
+const hist0 = (modo: string) => modo === "historico";
 const diaMadrid = (iso: string) => new Date(iso).toLocaleDateString("sv-SE", { timeZone: "Europe/Madrid" });
 
 async function enlazarPieza(empresa: string, m: any, row: any, crear = true) {
@@ -190,6 +205,15 @@ async function syncCuenta(c: any, modo: string) {
     const r = await fetch(page.paging.next); page = await r.json();
     if (page.error) break;
   }
+  // Reels anclados (elegidos en la vista Perfil): se refrescan aunque sean antiguos.
+  if (!hist0(modo)) {
+    const { data: emp } = await db.from("mkt_empresas").select("perfil_cfg").eq("id", c.empresa_id).maybeSingle();
+    const ids = new Set(lista.map((m) => m.id));
+    for (const id of (emp?.perfil_cfg?.anclados ?? []) as string[]) {
+      if (ids.has(id) || !/^\d+$/.test(id)) continue;
+      try { lista.push(await g(`/${id}`, { fields })); } catch (_) { /* borrado */ }
+    }
+  }
   try {
     const st = await g(`/${c.ig_user_id}/stories`, { fields });
     for (const m of st.data ?? []) lista.push({ ...m, media_product_type: "STORY" });
@@ -224,6 +248,9 @@ async function syncCuenta(c: any, modo: string) {
     const { data: prev } = await db.from("mkt_ig_media").select("pieza_id").eq("ig_media_id", m.id).maybeSingle();
     row.pieza_id = prev?.pieza_id ?? null;
     await db.from("mkt_ig_media").upsert(row);
+    if (row.visualizaciones != null || row.alcance != null) {
+      await db.from("mkt_ig_media_dia").upsert({ ig_media_id: m.id, empresa_id: c.empresa_id, fecha: diaMadrid(new Date().toISOString()), visualizaciones: row.visualizaciones, alcance: row.alcance, comentarios: row.comentarios, seguidores: row.seguidores });
+    }
     const pid = await enlazarPieza(c.empresa_id, m, row, !hist);
     if (pid && pid !== row.pieza_id) await db.from("mkt_ig_media").update({ pieza_id: pid }).eq("ig_media_id", m.id);
     await ponerPortada(c.empresa_id, pid, row);
