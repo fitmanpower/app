@@ -1,13 +1,31 @@
 "use client";
-// Estado compartido del módulo: sesión del equipo, piezas (en tiempo real) y avisos.
+// Estado compartido del módulo: sesión del equipo, piezas y lead magnets (en tiempo real),
+// acciones de guardado con «Deshacer» y los diálogos (ficha, vista del reel, lead magnet).
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { cargarSesion, puedeEditar, type Sesion } from "./datos/sesion";
-import { leerPiezas, suscribirPiezas } from "./datos/piezas";
-import type { Pieza } from "./tipos";
+import { borrarPieza, guardarPieza, leerPiezas, suscribirPiezas } from "./datos/piezas";
+import { guardarLM, leerLMs, suscribirLMs } from "./datos/leadmagnets";
+import { claveCta, fCorta, idLM, listas, proceso, titulo, type ListasOk, type Proceso } from "./logica/contenido";
+import type { LeadMagnet, Pieza } from "./tipos";
+
+export type Preset = Partial<Pieza> & { _msg?: string };
+export type Dialogo =
+  | { tipo: "ficha"; id: string | null; fecha?: string; preset?: Preset }
+  | { tipo: "ver"; id: string }
+  | { tipo: "lm"; clave: string }
+  | null;
 
 type Ctx = {
-  sesion: Sesion; editor: boolean; piezas: Map<string, Pieza>; piezasListas: boolean;
-  aviso: (t: string) => void; actualizarSesion: (cambios: Partial<Sesion>) => void;
+  sesion: Sesion; editor: boolean; admin: boolean; P: Proceso; L: ListasOk;
+  piezas: Map<string, Pieza>; lista: Pieza[]; piezasListas: boolean; lms: Map<string, LeadMagnet>;
+  aviso: (t: string, deshacer?: () => void) => void;
+  actualizarSesion: (cambios: Partial<Sesion>) => void;
+  guardar: (p: Partial<Pieza> & { id: string }) => Promise<void>;
+  borrar: (id: string) => Promise<void>;
+  cambiarEstado: (id: string, e: string) => Promise<void>;
+  mover: (id: string, fecha: string) => Promise<void>;
+  guardarLeadMagnet: (clave: string, cambios: Partial<LeadMagnet>) => Promise<void>;
+  dialogo: Dialogo; abrir: (d: Dialogo) => void;
 };
 const C = createContext<Ctx | null>(null);
 
@@ -17,11 +35,16 @@ export function useMarketing() {
   return c;
 }
 
+export const nuevoId = () => "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const msgError = (e: unknown) => (e as Error)?.message || String(e);
+
 export function MarketingProvider({ children }: { children: React.ReactNode }) {
   const [estado, setEstado] = useState<"cargando" | "sin-acceso" | "error" | Sesion>("cargando");
   const [piezas, setPiezas] = useState<Map<string, Pieza>>(new Map());
   const [piezasListas, setPiezasListas] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
+  const [lms, setLms] = useState<Map<string, LeadMagnet>>(new Map());
+  const [msg, setMsg] = useState<{ t: string; deshacer?: () => void } | null>(null);
+  const [dialogo, abrir] = useState<Dialogo>(null);
   const t = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -40,20 +63,77 @@ export function MarketingProvider({ children }: { children: React.ReactNode }) {
     if (!empresaId) return;
     let vivo = true;
     const leer = () => leerPiezas(empresaId).then((ps) => { if (vivo) { setPiezas(new Map(ps.map((p) => [p.id, p]))); setPiezasListas(true); } }, () => {});
-    leer();
-    const quitar = suscribirPiezas(empresaId, leer);
-    return () => { vivo = false; quitar(); };
+    const leerL = () => leerLMs(empresaId).then((ls) => { if (vivo) setLms(new Map(ls.map((l) => [l.id, l]))); }, () => {});
+    leer(); leerL();
+    const q1 = suscribirPiezas(empresaId, leer), q2 = suscribirLMs(empresaId, leerL);
+    return () => { vivo = false; q1(); q2(); };
   }, [empresaId]);
 
-  const aviso = useCallback((s: string) => {
-    setMsg(s);
+  const aviso = useCallback((s: string, deshacer?: () => void) => {
+    setMsg({ t: s, deshacer });
     if (t.current) clearTimeout(t.current);
     t.current = setTimeout(() => setMsg(null), 6000);
   }, []);
   const actualizarSesion = useCallback((c: Partial<Sesion>) => setEstado((e) => (typeof e === "object" ? { ...e, ...c } : e)), []);
 
-  const valor = useMemo(() => (typeof estado === "object"
-    ? { sesion: estado, editor: puedeEditar(estado), piezas, piezasListas, aviso, actualizarSesion } : null), [estado, piezas, piezasListas, aviso, actualizarSesion]);
+  const piezasRef = useRef(piezas);
+  useEffect(() => { piezasRef.current = piezas; }, [piezas]);
+
+  const guardar = useCallback(async (p: Partial<Pieza> & { id: string }) => {
+    if (!empresaId) throw new Error("Sin conexión a los datos");
+    const antes = piezasRef.current.get(p.id);
+    const nueva = { ...(antes ?? {}), ...p } as Pieza;
+    setPiezas((m) => new Map(m).set(p.id, nueva));
+    try { await guardarPieza(empresaId, nueva); }
+    catch (e) { setPiezas((m) => { const n = new Map(m); if (antes) n.set(p.id, antes); else n.delete(p.id); return n; }); throw e; }
+  }, [empresaId]);
+
+  const borrar = useCallback(async (id: string) => {
+    if (!empresaId) return;
+    await borrarPieza(empresaId, id);
+    setPiezas((m) => { const n = new Map(m); n.delete(id); return n; });
+  }, [empresaId]);
+
+  const P = useMemo(() => proceso(typeof estado === "object" ? estado.estados : null), [estado]);
+
+  const cambiarEstado = useCallback(async (id: string, e: string) => {
+    const p = piezasRef.current.get(id);
+    if (!p || !e) return;
+    const prev = p.estado || P.pipe[0];
+    try {
+      await guardar({ id, estado: e, fuente: "web" });
+      aviso(`«${titulo(p).slice(0, 38)}»: ${e}`, () => { guardar({ id, estado: prev }).catch(() => {}); });
+    } catch (err) { aviso("No se pudo guardar: " + msgError(err)); }
+  }, [guardar, aviso, P]);
+
+  const mover = useCallback(async (id: string, fecha: string) => {
+    const p = piezasRef.current.get(id);
+    if (!p || p.fecha === fecha) return;
+    const prev = p.fecha;
+    try {
+      await guardar({ id, fecha, fuente: "web" });
+      aviso(`Movido al ${fCorta(fecha)}`, () => { guardar({ id, fecha: prev }).catch(() => {}); });
+    } catch (err) { aviso("No se pudo mover: " + msgError(err)); }
+  }, [guardar, aviso]);
+
+  const lmsRef = useRef(lms);
+  useEffect(() => { lmsRef.current = lms; }, [lms]);
+  const guardarLeadMagnet = useCallback(async (clave: string, cambios: Partial<LeadMagnet>) => {
+    if (!empresaId) return;
+    const k = claveCta(clave), id = idLM(k), actual = lmsRef.current.get(id) ?? null;
+    await guardarLM(empresaId, actual, k, cambios);
+    setLms((m) => new Map(m).set(id, { id, cta: k, estado: "", nombre: "", link: "", ...(actual ?? {}), ...cambios } as LeadMagnet));
+  }, [empresaId]);
+
+  const lista = useMemo(() => [...piezas.values()], [piezas]);
+  const L = useMemo(() => listas(typeof estado === "object" ? estado.listas : null), [estado]);
+
+  const valor = useMemo<Ctx | null>(() => (typeof estado === "object"
+    ? {
+      sesion: estado, editor: puedeEditar(estado), admin: estado.rol === "admin", P, L, piezas, lista, piezasListas, lms,
+      aviso, actualizarSesion, guardar, borrar, cambiarEstado, mover, guardarLeadMagnet, dialogo, abrir,
+    } : null),
+  [estado, P, L, piezas, lista, piezasListas, lms, aviso, actualizarSesion, guardar, borrar, cambiarEstado, mover, guardarLeadMagnet, dialogo]);
 
   if (estado === "cargando") return <div className="center">Cargando…</div>;
   if (estado === "error") return <div className="center"><p>No se pudo conectar. Recarga la página.</p></div>;
@@ -62,7 +142,12 @@ export function MarketingProvider({ children }: { children: React.ReactNode }) {
   return (
     <C.Provider value={valor!}>
       {children}
-      {msg && <div className="toast" role="status"><span>{msg}</span></div>}
+      {msg && (
+        <div className="toast" role="status">
+          <span>{msg.t}</span>
+          {msg.deshacer && <button className="btn" type="button" onClick={() => { msg.deshacer!(); setMsg(null); }}>Deshacer</button>}
+        </div>
+      )}
     </C.Provider>
   );
 }

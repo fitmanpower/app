@@ -7,7 +7,7 @@ export default function Home() {
   const router = useRouter();
   useEffect(() => {
     supabase().auth.getSession().then(({ data }) => {
-      router.replace(data.session ? "/marketing/contenido" : "/login");
+      router.replace(data.session ? "/marketing/hoy" : "/login");
     });
   }, [router]);
   return <div className="center">Cargando…</div>;

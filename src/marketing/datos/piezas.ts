@@ -2,6 +2,7 @@
 import { supabase } from "@/lib/supabase";
 import type { Pieza } from "../tipos";
 import { fallo } from "./sesion";
+import { ideaDe } from "../logica/contenido";
 
 const NUM = ["visitas", "visualizaciones", "inicios", "retenidas", "respuestas_cta", "seguidores", "conversaciones", "llamadas", "ventas"] as const;
 
@@ -10,6 +11,7 @@ function normalizar(f: Record<string, unknown>): Pieza {
   p.id = String(f.id);
   p.quien = Array.isArray(f.quien) ? (f.quien as string[]) : [];
   p.estado = (f.estado as string) || "Idea";
+  p.tema = ideaDe((f.tema as string) ?? null);
   for (const k of NUM) p[k] = f[k] == null ? null : Number(f[k]);
   return p;
 }

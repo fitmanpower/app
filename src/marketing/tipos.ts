@@ -67,3 +67,5 @@ export type DatosPerfil = {
   cuenta: CuentaIG | null; media: MediaIG[]; leads: Lead[]; dias: CuentaDia[]; stories: Story[];
   cfg: PerfilCfg; mediaDia: MediaDia[]; enlaces: Enlace[]; clics: Clic[];
 };
+
+export type LeadMagnet = { id: string; cta: string; estado: "" | "Listo" | "Por preparar" | "No hace falta"; nombre: string; link: string };
