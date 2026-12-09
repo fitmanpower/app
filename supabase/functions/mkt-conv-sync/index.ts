@@ -154,12 +154,18 @@ async function analizar(empresa: string, conv: any, m: Msg[], excl: Excl, storie
   const sr = m.find((x) => !x.me && x.story);
   let storyFuente: string | null = null;
   if (sr && sr.story) {
-    let pub = stories.get(sr.story);
-    // Story que no tenemos guardada: preguntar a Instagram cuándo se publicó.
+    let pub = stories.get(sr.story), anuncio = false;
+    // Story que no tenemos guardada: preguntar a Instagram. Los anuncios sí se pueden leer (tipo AD);
+    // las stories orgánicas caducadas no. Como guardamos todas las stories desde que empezó la sync,
+    // una story desconocida e ilegible respondida >24 h después de empezar es anterior: viene de una destacada.
     if (pub == null && /^\d+$/.test(sr.story) && pt) {
-      try { const j = await g(`${G}/${sr.story}?fields=timestamp&access_token=${pt}`); if (j.timestamp) { pub = Date.parse(j.timestamp); stories.set(sr.story, pub); } } catch (_) { /* sin acceso */ }
+      try {
+        const j = await g(`${G}/${sr.story}?fields=timestamp,media_product_type&access_token=${pt}`);
+        if (j.media_product_type === "AD") anuncio = true;
+        else if (j.timestamp) { pub = Date.parse(j.timestamp); stories.set(sr.story, pub); }
+      } catch (_) { if (stories.size && sr.t - Math.min(...stories.values()) > DIA) pub = 0; }
     }
-    storyFuente = pub == null ? "stories" : (sr.t - pub > DIA ? "destacadas" : "stories");
+    storyFuente = anuncio || pub == null ? "stories" : (sr.t - pub > DIA ? "destacadas" : "stories");
   }
   const [sistema, subtipo] = cat === "INB:dm" ? ["DM", ""] : cat.includes(":") ? [cat.split(":")[0], cat.split(":")[1]] : [cat, ""];
   const fm = m.findIndex((x) => x.me);
