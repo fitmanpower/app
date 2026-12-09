@@ -52,6 +52,7 @@ export type MediaIG = {
 };
 
 export type Lead = {
+  usuario: string | null; usuario_id: string | null;
   fuente: string; sistema: string; subtipo: string; story_id: string | null; primer_at: string;
   respuesta_at: string | null; propuesta_at: string | null; enlace_at: string | null;
   agenda_at: string | null; agenda_aviso_at: string | null; venta_at: string | null; importe: number | null;
@@ -62,10 +63,11 @@ export type MediaDia = { ig_media_id: string; fecha: string; visualizaciones: nu
 export type Story = { ig_media_id: string; publicado: string; permalink: string | null };
 export type Enlace = { slug: string; nombre: string; destino: string };
 export type Clic = { slug: string; at: string };
+export type Comentario = { ig_media_id: string; usuario_id: string | null; usuario: string | null; at: string };
 
 export type DatosPerfil = {
   cuenta: CuentaIG | null; media: MediaIG[]; leads: Lead[]; dias: CuentaDia[]; stories: Story[];
-  cfg: PerfilCfg; mediaDia: MediaDia[]; enlaces: Enlace[]; clics: Clic[];
+  cfg: PerfilCfg; mediaDia: MediaDia[]; enlaces: Enlace[]; clics: Clic[]; comentarios: Comentario[];
 };
 
 export type LeadMagnet = { id: string; cta: string; estado: "" | "Listo" | "Por preparar" | "No hace falta"; nombre: string; link: string };

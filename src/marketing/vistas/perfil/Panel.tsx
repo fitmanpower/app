@@ -118,6 +118,7 @@ export function Anclados({ D, M, r, zona, editor, eligiendo, onElegir }: Base & 
       {editor && <>
         <button type="button" className={`btn${eligiendo ? " primary" : ""}`} onClick={onElegir}>{eligiendo ? "Listo" : "Elegir reels anclados"}</button>
         {eligiendo && <p className="meta">Pulsa en la cuadrícula los reels que tienes anclados (hasta 3).</p>}
+        <p className="meta">Solo cuenta quien comentó en el propio reel anclado. Si usó la misma palabra en otro reel, va a ese reel. Al marcar un anclado, sus comentarios se leen en unos 15 minutos.</p>
       </>}
       <p className="meta">Las views nuevas se calculan con una foto diaria de cada reel desde el 9 de diciembre: hasta tener dos fotos del periodo pueden salir vacías.</p>
     </section>

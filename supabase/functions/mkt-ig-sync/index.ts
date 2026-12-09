@@ -175,6 +175,33 @@ async function enlazarPieza(empresa: string, m: any, row: any, crear = true) {
   return id;
 }
 
+
+// Comentarios de los reels anclados: quién comentó y cuándo (sin el texto; solo la palabra si es corta).
+// Sirve para contar como «anclado» solo a quien comentó en ese reel, no a quien usó la misma palabra en otro.
+async function comentariosAnclados(c: any, pins: string[]) {
+  let n = 0;
+  for (const id of pins) {
+    if (!/^\d+$/.test(id)) continue;
+    const { data: ya } = await db.from("mkt_ig_comentarios").select("comment_id").eq("ig_media_id", id).order("at", { ascending: false }).limit(200);
+    const vistos = new Set((ya ?? []).map((x) => x.comment_id)), incremental = vistos.size > 0;
+    let page: any = await g(`/${id}/comments`, { fields: "id,timestamp,username,from,text", limit: "100" });
+    for (let i = 0; i < 60 && page; i++) {
+      const d = page.data ?? [];
+      const filas = d.filter((x: any) => !vistos.has(x.id)).map((x: any) => {
+        const t = norm(x.text).replace(/[^A-Z0-9Ñ ]/g, " ").trim();
+        return { comment_id: x.id, ig_media_id: id, empresa_id: c.empresa_id, usuario_id: x.from?.id ?? null, usuario: x.username ?? x.from?.username ?? null,
+          palabra: t && t.length <= 30 ? t : null, at: x.timestamp };
+      });
+      if (filas.length) { await db.from("mkt_ig_comentarios").upsert(filas); n += filas.length; }
+      if (incremental && filas.length < d.length) break; // ya teníamos los siguientes
+      if (!page.paging?.next) break;
+      const r = await fetch(page.paging.next); page = await r.json();
+      if (page.error) break;
+    }
+  }
+  return n;
+}
+
 async function syncCuenta(c: any, modo: string) {
   const desde = Date.now() - (modo === "historico" ? 400 : modo === "completo" ? 60 : 2) * 864e5;
   const info = await g(`/${c.ig_user_id}`, { fields: "username,name,biography,website,profile_picture_url,followers_count,follows_count,media_count" });
@@ -206,8 +233,10 @@ async function syncCuenta(c: any, modo: string) {
     if (page.error) break;
   }
   // Reels anclados (elegidos en la vista Perfil): se refrescan aunque sean antiguos.
+  let pins: string[] = [];
   if (!hist0(modo)) {
     const { data: emp } = await db.from("mkt_empresas").select("perfil_cfg").eq("id", c.empresa_id).maybeSingle();
+    pins = (emp?.perfil_cfg?.anclados ?? []) as string[];
     const ids = new Set(lista.map((m) => m.id));
     for (const id of (emp?.perfil_cfg?.anclados ?? []) as string[]) {
       if (ids.has(id) || !/^\d+$/.test(id)) continue;
@@ -257,8 +286,10 @@ async function syncCuenta(c: any, modo: string) {
     n++;
   }
   const cd = await cuentaDia(c, modo === "historico" ? 90 : modo === "completo" ? 7 : 2);
+  let comentarios: number | string = 0;
+  try { comentarios = await comentariosAnclados(c, pins); } catch (e) { comentarios = String(e).slice(0, 200); }
   await db.from("mkt_ig_cuentas").update({ ultima_sync: new Date().toISOString(), ultimo_error: null }).eq("ig_user_id", c.ig_user_id);
-  return { cuenta: info.username, publicaciones: n, cuenta_dia: cd };
+  return { cuenta: info.username, publicaciones: n, cuenta_dia: cd, comentarios_anclados: comentarios };
 }
 
 Deno.serve(async (req) => {

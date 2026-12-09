@@ -64,13 +64,26 @@ export function preparar(d: DatosPerfil, piezas: Map<string, Pieza>) {
     const p = m.pieza_id ? piezas.get(m.pieza_id) : undefined;
     return { ...m, cta: nrm(p?.cta || ctaDeTexto(m.caption)), t: Date.parse(m.publicado) || 0 };
   }).sort((x, y) => y.t - x.t);
+  // Quién comentó en cada reel anclado (por id de Instagram y, si falta, por @usuario).
+  const comento = new Map<string, { media: string; t: number }[]>();
+  for (const c of d.comentarios) {
+    const t = Date.parse(c.at);
+    for (const k of [c.usuario_id, c.usuario && "@" + c.usuario.toLowerCase()]) if (k) comento.set(k, [...(comento.get(k) ?? []), { media: c.ig_media_id, t }]);
+  }
   const porMedia = new Map<string, LeadP[]>();
   const leads: LeadP[] = d.leads.map((l) => {
     const lp: LeadP = { ...l, origen: l.fuente, mediaId: null };
     if (l.fuente !== "reels" || !l.subtipo) return lp;
     const s = nrm(l.subtipo), t = Date.parse(l.primer_at);
-    const ok = (x: MediaP) => !!x.cta && x.t <= t && (x.cta === s || x.cta.includes(s) || s.includes(x.cta));
-    const m = media.find((x) => pinSet.has(x.ig_media_id) && ok(x)) ?? media.find(ok);
+    // Anclado solo si esa persona comentó EN el reel anclado (entre 3 días antes y 1 hora después de escribirnos).
+    const cs = [...(l.usuario_id ? comento.get(l.usuario_id) ?? [] : []), ...(l.usuario ? comento.get("@" + l.usuario.toLowerCase()) ?? [] : [])]
+      .filter((c) => c.t <= t + 36e5 && c.t >= t - 3 * DIA).sort((a, b) => Math.abs(t - a.t) - Math.abs(t - b.t));
+    let m: MediaP | undefined = cs.length ? media.find((x) => x.ig_media_id === cs[0].media) : undefined;
+    // Si no comentó en un anclado: el reel no anclado más reciente con esa palabra clave.
+    if (!m) {
+      const ok = (x: MediaP) => !pinSet.has(x.ig_media_id) && !!x.cta && x.t <= t && (x.cta === s || x.cta.includes(s) || s.includes(x.cta));
+      m = media.find(ok);
+    }
     if (!m) return lp;
     lp.mediaId = m.ig_media_id;
     if (pinSet.has(m.ig_media_id)) lp.origen = "anclados";
