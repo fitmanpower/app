@@ -43,3 +43,18 @@ export function FilaKpi({ t, cur, prev, pc, pp, onClick }: { t: string; cur: num
     </button>
   );
 }
+
+/** Paso de un embudo pequeño: nombre, número y (si hay paso anterior) % que pasa, cada uno con su color. */
+export function Paso({ t, cur, prev, pc, pp }: { t: string; cur: number | null; prev: number | null; pc?: number | null; pp?: number | null }) {
+  const v = (c: number | null, p: number | null, pct?: boolean) => {
+    const k = semaforo(c, p), txt = c == null ? "—" : pct ? fPct(c) : igNum(c);
+    return <span className={`kv ${k}`}>{txt}{c != null && p ? (c >= p ? " ▲" : " ▼") : ""}</span>;
+  };
+  return (
+    <span className="kp">
+      <span className="kt">{t}</span>
+      {v(cur, prev)}
+      {pc !== undefined && <span className="kpc">{v(pc ?? null, pp ?? null, true)}<small>pasan</small></span>}
+    </span>
+  );
+}

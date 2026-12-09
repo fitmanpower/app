@@ -530,3 +530,12 @@ legend{font-weight:800;font-size:15px;margin-bottom:8px;color:var(--ink)}
 .kf .kt:first-child{color:var(--ink);font-weight:700}
 .kv{display:inline-flex;align-items:center;justify-content:center;min-width:64px;height:26px;padding:0 9px;border-radius:13px;font:800 13px/1 Montserrat,sans-serif;color:#fff;background:var(--gr)}
 .kv.verde{background:var(--g)}.kv.ambar{background:var(--a)}.kv.rojo{background:var(--r)}
+/* Perfil: embudo del enlace de la bio (clics → WhatsApp → conversaciones) */
+.kpasos{display:flex;align-items:stretch;gap:6px;width:100%;margin:8px 0 2px;padding:8px;border:1px solid var(--line);border-radius:12px;background:var(--bg);cursor:pointer;font:600 12px/1.2 Montserrat,sans-serif;color:var(--ink);text-align:left}
+.kpasos.on{outline:3px solid var(--y);outline-offset:1px}
+.kp{flex:1;display:flex;flex-direction:column;gap:4px;min-width:0}
+.kp .kt{font-weight:700;font-size:11px}
+.kp .kv{align-self:flex-start;min-width:0;height:24px;font-size:12px;white-space:nowrap}
+.kpc{display:flex;align-items:center;gap:4px;white-space:nowrap}.kpc .kv{height:20px;font-size:11px;padding:0 7px;white-space:nowrap}
+.kpc small{font-size:10px;color:var(--mut,#666);font-weight:600}
+.kfl{align-self:center;font-weight:800;color:var(--mut,#999)}

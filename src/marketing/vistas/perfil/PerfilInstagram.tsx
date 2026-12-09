@@ -1,6 +1,6 @@
 "use client";
 // Réplica del perfil de Instagram con un número de color en cada zona.
-import { Bola, FilaKpi } from "../../componentes/Metrica";
+import { Bola, FilaKpi, Paso } from "../../componentes/Metrica";
 import { fPct, igNum, urlSegura } from "../../logica/formato";
 import { ratio, semaforo, statsReel, type Metricas, type PerfilP, type Rango } from "../../logica/perfil";
 
@@ -48,8 +48,16 @@ export function PerfilInstagram({ D, M, r, zona, onZona, eligiendo, onPin, soloR
       <div className="igbio">
         <b>{c.nombre}</b>
         <div style={{ whiteSpace: "pre-line" }}>{c.bio}</div>
-        {web && <span className="igl">{ENLACE}{web}{zc("enlace", bio, bioP, "Clics en el enlace de la bio")}
-          <Bola pct cur={ratio(M.whatsapp.c.contactos, M.clicsBio.c)} prev={ratio(M.whatsapp.p.contactos, M.clicsBio.p)} titulo="Clic → conversación de WhatsApp" activa={zona === "enlace"} onClick={() => onZona("enlace")} /></span>}
+        {web && <span className="igl">{ENLACE}{web}</span>}
+        {web && (
+          <button type="button" className={`kpasos${zona === "enlace" ? " on" : ""}`} onClick={() => onZona("enlace")}>
+            <Paso t="Clics en el enlace" cur={M.clicsBio.c} prev={M.clicsBio.p} />
+            <span className="kfl">→</span>
+            <Paso t="Clics en WhatsApp" cur={M.clicsWa.c} prev={M.clicsWa.p} pc={ratio(M.clicsWa.c, M.clicsBio.c)} pp={ratio(M.clicsWa.p, M.clicsBio.p)} />
+            <span className="kfl">→</span>
+            <Paso t="Conversaciones" cur={M.whatsapp.c.contactos} prev={M.whatsapp.p.contactos} pc={ratio(M.whatsapp.c.contactos, M.clicsWa.c)} pp={ratio(M.whatsapp.p.contactos, M.clicsWa.p)} />
+          </button>
+        )}
       </div>
       <div className="igbt">
         <span>Seguir</span>
