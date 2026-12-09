@@ -530,4 +530,3 @@ legend{font-weight:800;font-size:15px;margin-bottom:8px;color:var(--ink)}
 .kf .kt:first-child{color:var(--ink);font-weight:700}
 .kv{display:inline-flex;align-items:center;justify-content:center;min-width:64px;height:26px;padding:0 9px;border-radius:13px;font:800 13px/1 Montserrat,sans-serif;color:#fff;background:var(--gr)}
 .kv.verde{background:var(--g)}.kv.ambar{background:var(--a)}.kv.rojo{background:var(--r)}
-.pmet.dos{grid-template-columns:1fr 1fr}

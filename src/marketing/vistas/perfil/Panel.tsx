@@ -14,13 +14,13 @@ export function Resumen({ M, r }: Base) {
   return (
     <section className="pb" id="pz-global">
       <h3>Resumen del perfil</h3>
-      <div className="pmet dos">
-        <Metrica dias={n} titulo="Seguidores nuevos" cur={M.seguidores.c} prev={M.seguidores.p} />
-        <Metrica dias={n} pct titulo="Seguidor nuevo → conversación" cur={ratio(M.total.c.contactos, M.seguidores.c)} prev={ratio(M.total.p.contactos, M.seguidores.p)} sub="Conversaciones por cada seguidor nuevo" />
+      <div className="pmet">
         <Metrica dias={n} titulo="Visitas al perfil" cur={M.visitas.c} prev={M.visitas.p} />
-        <Metrica dias={n} pct titulo="Visita → conversación" cur={ratio(M.total.c.contactos, M.visitas.c)} prev={ratio(M.total.p.contactos, M.visitas.p)} sub="Conversaciones por cada visita" />
+        <Metrica dias={n} titulo="Seguidores nuevos" cur={M.seguidores.c} prev={M.seguidores.p} />
+        <Metrica dias={n} titulo="Conversaciones iniciadas" cur={M.total.c.contactos} prev={M.total.p.contactos} sub="DM info, WhatsApp landing, destacadas y reels anclados" />
+        <Metrica dias={n} pct titulo="Visita → conversación" cur={ratio(M.total.c.contactos, M.visitas.c)} prev={ratio(M.total.p.contactos, M.visitas.p)} />
+        <Metrica dias={n} pct titulo="Seguidor nuevo → conversación" cur={ratio(M.total.c.contactos, M.seguidores.c)} prev={ratio(M.total.p.contactos, M.seguidores.p)} sub="Conversaciones por cada seguidor nuevo" />
       </div>
-      <p className="meta">Conversaciones iniciadas: <b>{M.total.c.contactos}</b> (DM info, WhatsApp landing, destacadas y reels anclados; se cuenta el primer mensaje de cada persona).</p>
     </section>
   );
 }
