@@ -1,0 +1,138 @@
+"use client";
+// Panel de la derecha: resumen del perfil y el embudo de cada zona (global y uno por uno).
+import { useState } from "react";
+import { Metrica } from "../../componentes/Metrica";
+import { diaCorto, euros, fPct, urlSegura } from "../../logica/formato";
+import { porStory, ratio, statsReel, type Metricas, type PerfilP, type Rango } from "../../logica/perfil";
+import type { Zona } from "./PerfilInstagram";
+
+type Base = { D: PerfilP; M: Metricas; r: Rango; zona: Zona | null };
+const de = (a: number | null, b: number | null, t: string) => `${fPct(ratio(a, b))} ${t}`;
+
+export function Resumen({ M, r }: Base) {
+  const n = r.dias;
+  return (
+    <section className="pb" id="pz-global">
+      <h3>Resumen del perfil</h3>
+      <div className="pmet">
+        <Metrica dias={n} titulo="Visitas al perfil" cur={M.visitas.c} prev={M.visitas.p} />
+        <Metrica dias={n} titulo="Seguidores nuevos" cur={M.seguidores.c} prev={M.seguidores.p} />
+        <Metrica dias={n} titulo="Conversaciones iniciadas" cur={M.total.c.contactos} prev={M.total.p.contactos} sub="DM info, WhatsApp landing, destacadas y reels anclados" />
+        <Metrica dias={n} pct titulo="Visita → conversación" cur={ratio(M.total.c.contactos, M.visitas.c)} prev={ratio(M.total.p.contactos, M.visitas.p)} />
+        <Metrica dias={n} pct titulo="Seguidor nuevo → conversación" cur={ratio(M.total.c.contactos, M.seguidores.c)} prev={ratio(M.total.p.contactos, M.seguidores.p)} sub="Conversaciones por cada seguidor nuevo" />
+      </div>
+    </section>
+  );
+}
+
+export function Enlace({ D, M, r, zona, editor, onGuardarWa }: Base & { editor: boolean; onGuardarWa: (url: string) => Promise<void> }) {
+  const n = r.dias, bio = D.enlaces.find((e) => e.slug === "bio"), wa = D.enlaces.find((e) => e.slug === "whatsapp");
+  const [url, setUrl] = useState(wa?.destino ?? "");
+  const base = typeof window !== "undefined" ? window.location.origin + "/l/" : "/l/";
+  return (
+    <section className={`pb${zona === "enlace" ? " sel" : ""}`} id="pz-enlace">
+      <h3>Enlace de la bio</h3>
+      <div className="pmet">
+        <Metrica dias={n} titulo="Clics totales" cur={M.clicsBio.c} prev={M.clicsBio.p} noDisponible={bio ? "" : "Falta poner el enlace con contador"} />
+        <Metrica dias={n} titulo="Clics en el botón de WhatsApp" cur={M.clicsWa.c} prev={M.clicsWa.p} noDisponible={wa ? "" : "Falta el enlace del botón"} sub={de(M.clicsWa.c, M.clicsBio.c, "de los clics")} />
+        <Metrica dias={n} titulo="Conversaciones WhatsApp" cur={M.whatsapp.c.contactos} prev={M.whatsapp.p.contactos} sub={M.clicsWa.c ? de(M.whatsapp.c.contactos, M.clicsWa.c, "de los clics de WhatsApp") : "«He visto tu web»"} />
+        <Metrica dias={n} titulo="Agendas" cur={M.whatsapp.c.agendas} prev={M.whatsapp.p.agendas} sub={de(M.whatsapp.c.agendas, M.whatsapp.c.contactos, "de las conversaciones")} />
+        <Metrica dias={n} titulo="Ventas" cur={M.whatsapp.c.ventas} prev={M.whatsapp.p.ventas} sub={M.whatsapp.c.importe ? euros(M.whatsapp.c.importe) : de(M.whatsapp.c.ventas, M.whatsapp.c.agendas, "de las agendas")} />
+      </div>
+      <div className="lnk">
+        <p className="meta">Para contar clics, pon estos enlaces en lugar de los actuales. Llevan a la misma página y cuentan cada clic, sin guardar datos de la persona.</p>
+        <div><b>Bio de Instagram</b> <code>{base}bio</code> → {bio?.destino ?? "sin configurar"}</div>
+        <div><b>Botón de WhatsApp de la web</b> <code>{base}whatsapp</code> → {wa?.destino ?? "sin configurar"}</div>
+        {editor && (
+          <form className="waf" onSubmit={(e) => { e.preventDefault(); onGuardarWa(url.trim()); }}>
+            <input type="url" required placeholder="Enlace actual del botón (https://wa.me/…)" value={url} onChange={(e) => setUrl(e.target.value)} />
+            <button className="btn" type="submit">Guardar</button>
+          </form>
+        )}
+      </div>
+    </section>
+  );
+}
+
+export function Destacadas({ D, M, r, zona }: Base) {
+  const n = r.dias, filas = porStory(D, r);
+  return (
+    <section className={`pb${zona === "destacadas" ? " sel" : ""}`} id="pz-destacadas">
+      <h3>Historias destacadas</h3>
+      <div className="pmet">
+        <Metrica dias={n} titulo="Visualizaciones nuevas" cur={null} prev={null} noDisponible="Instagram no da las vistas de las destacadas" />
+        <Metrica dias={n} titulo="Conversaciones iniciadas" cur={M.destacadas.c.contactos} prev={M.destacadas.p.contactos} />
+        <Metrica dias={n} titulo="Agendas" cur={M.destacadas.c.agendas} prev={M.destacadas.p.agendas} sub={de(M.destacadas.c.agendas, M.destacadas.c.contactos, "de las conversaciones")} />
+        <Metrica dias={n} titulo="Ventas" cur={M.destacadas.c.ventas} prev={M.destacadas.p.ventas} sub={de(M.destacadas.c.ventas, M.destacadas.c.agendas, "de las agendas")} />
+      </div>
+      {filas.length ? (
+        <table className="ptz">
+          <thead><tr><th>Story</th><th>Conversaciones</th><th>Agendas</th><th>Ventas</th></tr></thead>
+          <tbody>{filas.map((f) => (
+            <tr key={f.id}>
+              <td>{f.story ? `Story del ${diaCorto(f.story.publicado)}` : "Story anterior al 7 dic"}</td>
+              <td>{f.embudo.contactos}</td><td>{f.embudo.agendas} <small>{fPct(ratio(f.embudo.agendas, f.embudo.contactos))}</small></td><td>{f.embudo.ventas}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      ) : <p className="meta">Ninguna respuesta a destacadas en este periodo.</p>}
+      <p className="meta">Instagram no dice a qué destacada pertenece cada story, así que se cuenta story a story.</p>
+    </section>
+  );
+}
+
+export function Anclados({ D, M, r, zona, editor, eligiendo, onElegir }: Base & { editor: boolean; eligiendo: boolean; onElegir: () => void }) {
+  const n = r.dias, med = new Map(D.media.map((m) => [m.ig_media_id, m]));
+  return (
+    <section className={`pb${zona === "anclados" ? " sel" : ""}`} id="pz-anclados">
+      <h3>Reels anclados</h3>
+      <div className="pmet">
+        <Metrica dias={n} titulo="Visualizaciones nuevas" cur={M.viewsAnclados.c} prev={M.viewsAnclados.p} />
+        <Metrica dias={n} titulo="Conversaciones iniciadas" cur={M.anclados.c.contactos} prev={M.anclados.p.contactos} sub={M.viewsAnclados.c ? de(M.anclados.c.contactos, M.viewsAnclados.c, "de las visualizaciones") : ""} />
+        <Metrica dias={n} titulo="Agendas" cur={M.anclados.c.agendas} prev={M.anclados.p.agendas} sub={de(M.anclados.c.agendas, M.anclados.c.contactos, "de las conversaciones")} />
+        <Metrica dias={n} titulo="Ventas" cur={M.anclados.c.ventas} prev={M.anclados.p.ventas} sub={de(M.anclados.c.ventas, M.anclados.c.agendas, "de las agendas")} />
+      </div>
+      {D.pins.length ? (
+        <div className="pins">{D.pins.map((id) => {
+          const m = med.get(id);
+          if (!m) return null;
+          const { c, p } = statsReel(D, r, id), img = urlSegura(m.portada);
+          return (
+            <div className="pin" key={id}>
+              {img ? <img src={img} alt="" /> : <span className="igph pimg" />}
+              <div>
+                <b>{m.cta || "Sin palabra clave"}</b>
+                <div className="pmet sm">
+                  <Metrica dias={n} titulo="Views nuevas" cur={c.views} prev={p.views} />
+                  <Metrica dias={n} pct titulo="View → comentario" cur={c.comentario} prev={p.comentario} />
+                  <Metrica dias={n} pct titulo="View → seguidor" cur={c.seguidor} prev={p.seguidor} noDisponible={c.seguidor == null && m.tipo === "REELS" ? "Instagram no da los seguidores de un reel" : ""} />
+                  <Metrica dias={n} titulo="Conversaciones" cur={c.embudo.contactos} prev={p.embudo.contactos} />
+                  <Metrica dias={n} titulo="Agendas" cur={c.embudo.agendas} prev={p.embudo.agendas} />
+                  <Metrica dias={n} titulo="Ventas" cur={c.embudo.ventas} prev={p.embudo.ventas} />
+                </div>
+              </div>
+            </div>
+          );
+        })}</div>
+      ) : <p className="meta">Todavía no has marcado qué reels están anclados.</p>}
+      {editor && <>
+        <button type="button" className={`btn${eligiendo ? " primary" : ""}`} onClick={onElegir}>{eligiendo ? "Listo" : "Elegir reels anclados"}</button>
+        {eligiendo && <p className="meta">Pulsa en la cuadrícula los reels que tienes anclados (hasta 3).</p>}
+      </>}
+      <p className="meta">Las views nuevas se calculan con una foto diaria de cada reel desde el 9 de diciembre: hasta tener dos fotos del periodo pueden salir vacías.</p>
+    </section>
+  );
+}
+
+export function Otras({ M, r, zona }: Base) {
+  const n = r.dias;
+  return (
+    <section className={`pb${zona === "dm" || zona === "boton" ? " sel" : ""}`} id="pz-otras">
+      <h3>Otras entradas desde el perfil</h3>
+      <div className="pmet">
+        <Metrica dias={n} titulo="Mensaje con plantilla (DM info)" cur={M.dm.c.contactos} prev={M.dm.p.contactos} sub={`${M.dm.c.agendas} agendas · ${M.dm.c.ventas} ventas`} />
+        <Metrica dias={n} titulo="Botón ℹ️ INFO" cur={M.boton.c.contactos} prev={M.boton.p.contactos} sub={`${M.boton.c.agendas} agendas · ${M.boton.c.ventas} ventas · no cuenta en el resumen`} />
+      </div>
+    </section>
+  );
+}
