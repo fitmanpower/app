@@ -523,3 +523,11 @@ legend{font-weight:800;font-size:15px;margin-bottom:8px;color:var(--ink)}
 .pcus{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin:-4px 0 12px;font-size:13px}
 .pcus label{display:flex;flex-direction:column;gap:2px;font-weight:600}
 .pcus input{border:1px solid var(--line);border-radius:8px;padding:5px 8px;font:inherit;background:var(--bg);color:var(--ink)}
+/* Perfil: filas de seguidores y visitas con su % a conversación */
+.kfil{display:grid;gap:6px;margin:4px 16px 10px}
+.kf{display:grid;grid-template-columns:1fr auto auto auto;align-items:center;gap:8px;width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:12px;background:var(--bg);font:600 13px/1.2 Montserrat,sans-serif;color:var(--ink);cursor:pointer;text-align:left}
+.kf .kt{color:var(--mut,#666);font-weight:600}
+.kf .kt:first-child{color:var(--ink);font-weight:700}
+.kv{display:inline-flex;align-items:center;justify-content:center;min-width:64px;height:26px;padding:0 9px;border-radius:13px;font:800 13px/1 Montserrat,sans-serif;color:#fff;background:var(--gr)}
+.kv.verde{background:var(--g)}.kv.ambar{background:var(--a)}.kv.rojo{background:var(--r)}
+.pmet.dos{grid-template-columns:1fr 1fr}

@@ -29,3 +29,17 @@ export function Bola({ cur, prev, pct, icono, titulo, activa, onClick, flecha }:
     </button>
   );
 }
+
+/** Fila del perfil: un número (seguidores o visitas) y su % a conversación, cada uno con su color y flecha. */
+export function FilaKpi({ t, cur, prev, pc, pp, onClick }: { t: string; cur: number | null; prev: number | null; pc: number | null; pp: number | null; onClick?: () => void }) {
+  const v = (c: number | null, p: number | null, pct?: boolean) => {
+    const k = semaforo(c, p), txt = c == null ? "—" : pct ? fPct(c) : igNum(c);
+    return <span className={`kv ${k}`}>{txt}{c != null && p ? (c >= p ? " ▲" : " ▼") : ""}</span>;
+  };
+  return (
+    <button type="button" className="kf" onClick={onClick} title={`${t} y % que inicia conversación`}>
+      <span className="kt">{t}</span>{v(cur, prev)}
+      <span className="kt">→ conversación</span>{v(pc, pp, true)}
+    </button>
+  );
+}

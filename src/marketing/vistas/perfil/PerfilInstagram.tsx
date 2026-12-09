@@ -1,6 +1,6 @@
 "use client";
 // Réplica del perfil de Instagram con un número de color en cada zona.
-import { Bola } from "../../componentes/Metrica";
+import { Bola, FilaKpi } from "../../componentes/Metrica";
 import { fPct, igNum, urlSegura } from "../../logica/formato";
 import { ratio, semaforo, statsReel, type Metricas, type PerfilP, type Rango } from "../../logica/perfil";
 
@@ -30,13 +30,10 @@ export function PerfilInstagram({ D, M, r, zona, onZona, eligiendo, onPin, soloR
       <div className="igtop">
         <b>{c.username}</b>
         <svg viewBox="0 0 24 24" className="chev"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2.4" /></svg>
-        <span className="sp" />
-        <span className="zgrp">
-          <Bola icono="👁" cur={M.visitas.c} prev={M.visitas.p} titulo="Visitas al perfil" flecha onClick={() => onZona("global")} />
-          <Bola icono="➕" cur={M.seguidores.c} prev={M.seguidores.p} titulo="Seguidores nuevos" flecha onClick={() => onZona("global")} />
-          <Bola icono="👁→💬" pct cur={ratio(M.total.c.contactos, M.visitas.c)} prev={ratio(M.total.p.contactos, M.visitas.p)} titulo="Visita → conversación" flecha onClick={() => onZona("global")} />
-          <Bola icono="➕→💬" pct cur={ratio(M.total.c.contactos, M.seguidores.c)} prev={ratio(M.total.p.contactos, M.seguidores.p)} titulo="Seguidor nuevo → conversación" flecha onClick={() => onZona("global")} />
-        </span>
+      </div>
+      <div className="kfil">
+        <FilaKpi t="Seguidores nuevos" cur={M.seguidores.c} prev={M.seguidores.p} pc={ratio(M.total.c.contactos, M.seguidores.c)} pp={ratio(M.total.p.contactos, M.seguidores.p)} onClick={() => onZona("global")} />
+        <FilaKpi t="Visitas al perfil" cur={M.visitas.c} prev={M.visitas.p} pc={ratio(M.total.c.contactos, M.visitas.c)} pp={ratio(M.total.p.contactos, M.visitas.p)} onClick={() => onZona("global")} />
       </div>
       <div className="ighd">
         <div className="igav"><span className="ring">{foto ? <img src={foto} alt="" /> : <span className="igph round" />}</span></div>
