@@ -21,7 +21,9 @@ export function PerfilInstagram({ D, M, r, zona, onZona, eligiendo, onPin, soloR
   const todas = D.media.filter((m) => m.tipo !== "STORY");
   const visibles = eligiendo ? todas.filter((m) => !soloReels || m.tipo === "REELS")
     : D.pins.map((id) => todas.find((m) => m.ig_media_id === id)).filter((m): m is (typeof todas)[number] => !!m);
-  const web = String(c.web ?? "").replace(/^https?:\/\//, "").replace(/\/$/, "");
+  // Instagram no siempre devuelve la web de la bio: si falta, se muestra el enlace con contador.
+  const web = String(c.web ?? "").replace(/^https?:\/\//, "").replace(/\/$/, "")
+    || (D.enlaces.some((e) => e.slug === "bio") ? (typeof window !== "undefined" ? window.location.host : "team.fitmanpower.com") + "/l/bio" : "");
   const foto = urlSegura(c.foto_url);
   const bio = M.clicsBio.c ?? M.whatsapp.c.contactos, bioP = M.clicsBio.p ?? M.whatsapp.p.contactos;
   const zc = (z: Zona, cur: number | null, prev: number | null, t: string) => <Bola cur={cur} prev={prev} titulo={t} activa={zona === z} onClick={() => onZona(z)} />;
