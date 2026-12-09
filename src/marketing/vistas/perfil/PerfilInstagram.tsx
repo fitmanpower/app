@@ -51,11 +51,11 @@ export function PerfilInstagram({ D, M, r, zona, onZona, eligiendo, onPin, soloR
         {web && <span className="igl">{ENLACE}{web}</span>}
         {web && (
           <button type="button" className={`kpasos${zona === "enlace" ? " on" : ""}`} onClick={() => onZona("enlace")}>
-            <Paso t="Clics en el enlace" cur={M.clicsBio.c} prev={M.clicsBio.p} />
+            <Paso t="Clics" cur={M.clicsBio.c} prev={M.clicsBio.p} />
             <span className="kfl">→</span>
-            <Paso t="Clics en WhatsApp" cur={M.clicsWa.c} prev={M.clicsWa.p} pc={ratio(M.clicsWa.c, M.clicsBio.c)} pp={ratio(M.clicsWa.p, M.clicsBio.p)} />
+            <Paso t="WhatsApp" cur={M.clicsWa.c} prev={M.clicsWa.p} pc={ratio(M.clicsWa.c, M.clicsBio.c)} pp={ratio(M.clicsWa.p, M.clicsBio.p)} />
             <span className="kfl">→</span>
-            <Paso t="Conversaciones" cur={M.whatsapp.c.contactos} prev={M.whatsapp.p.contactos} pc={ratio(M.whatsapp.c.contactos, M.clicsWa.c)} pp={ratio(M.whatsapp.p.contactos, M.clicsWa.p)} />
+            <Paso t="Conv." cur={M.whatsapp.c.contactos} prev={M.whatsapp.p.contactos} pc={ratio(M.whatsapp.c.contactos, M.clicsWa.c)} pp={ratio(M.whatsapp.p.contactos, M.clicsWa.p)} />
           </button>
         )}
       </div>

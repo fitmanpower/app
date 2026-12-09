@@ -51,10 +51,10 @@ export function Paso({ t, cur, prev, pc, pp }: { t: string; cur: number | null; 
     return <span className={`kv ${k}`}>{txt}{c != null && p ? (c >= p ? " ▲" : " ▼") : ""}</span>;
   };
   return (
-    <span className="kp">
+    <span className="kp" title={pc !== undefined ? `${t}: número y % que llega desde el paso anterior` : t}>
       <span className="kt">{t}</span>
       {v(cur, prev)}
-      {pc !== undefined && <span className="kpc">{v(pc ?? null, pp ?? null, true)}<small>pasan</small></span>}
+      {pc !== undefined && v(pc ?? null, pp ?? null, true)}
     </span>
   );
 }
