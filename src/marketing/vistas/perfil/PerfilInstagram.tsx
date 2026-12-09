@@ -46,7 +46,8 @@ export function PerfilInstagram({ D, M, r, zona, onZona, eligiendo, onPin, soloR
       <div className="igbio">
         <b>{c.nombre}</b>
         <div style={{ whiteSpace: "pre-line" }}>{c.bio}</div>
-        {web && <span className="igl">{ENLACE}{web}{zc("enlace", bio, bioP, "Enlace de la bio")}</span>}
+        {web && <span className="igl">{ENLACE}{web}{zc("enlace", bio, bioP, "Clics en el enlace de la bio")}
+          <Bola pct cur={ratio(M.whatsapp.c.contactos, M.clicsBio.c)} prev={ratio(M.whatsapp.p.contactos, M.clicsBio.p)} titulo="Clic → conversación de WhatsApp" activa={zona === "enlace"} onClick={() => onZona("enlace")} /></span>}
       </div>
       <div className="igbt">
         <span>Seguir</span>

@@ -33,9 +33,11 @@ export function Enlace({ D, M, r, zona, editor, onGuardarWa }: Base & { editor: 
     <section className={`pb${zona === "enlace" ? " sel" : ""}`} id="pz-enlace">
       <h3>Enlace de la bio</h3>
       <div className="pmet">
-        <Metrica dias={n} titulo="Clics totales" cur={M.clicsBio.c} prev={M.clicsBio.p} noDisponible={bio ? "" : "Falta poner el enlace con contador"} />
-        <Metrica dias={n} titulo="Clics en el botón de WhatsApp" cur={M.clicsWa.c} prev={M.clicsWa.p} noDisponible={wa ? "" : "Falta el enlace del botón"} sub={de(M.clicsWa.c, M.clicsBio.c, "de los clics")} />
-        <Metrica dias={n} titulo="Conversaciones WhatsApp" cur={M.whatsapp.c.contactos} prev={M.whatsapp.p.contactos} sub={M.clicsWa.c ? de(M.whatsapp.c.contactos, M.clicsWa.c, "de los clics de WhatsApp") : "«He visto tu web»"} />
+        <Metrica dias={n} titulo="Clics en el enlace" cur={M.clicsBio.c} prev={M.clicsBio.p} noDisponible={bio ? "" : "Falta poner el enlace con contador"} />
+        <Metrica dias={n} pct titulo="Enlace → botón WhatsApp" cur={ratio(M.clicsWa.c, M.clicsBio.c)} prev={ratio(M.clicsWa.p, M.clicsBio.p)} noDisponible={bio && wa ? "" : "Faltan los dos enlaces con contador"} sub="De los que entran, cuántos pulsan WhatsApp" />
+        <Metrica dias={n} titulo="Clics en WhatsApp" cur={M.clicsWa.c} prev={M.clicsWa.p} noDisponible={wa ? "" : "Falta el enlace del botón"} />
+        <Metrica dias={n} pct titulo="Botón → conversación" cur={ratio(M.whatsapp.c.contactos, M.clicsWa.c)} prev={ratio(M.whatsapp.p.contactos, M.clicsWa.p)} noDisponible={wa ? "" : "Falta el enlace del botón"} sub="De los que pulsan, cuántos escriben" />
+        <Metrica dias={n} titulo="Conversaciones WhatsApp" cur={M.whatsapp.c.contactos} prev={M.whatsapp.p.contactos} sub="«He visto tu web»" />
         <Metrica dias={n} titulo="Agendas" cur={M.whatsapp.c.agendas} prev={M.whatsapp.p.agendas} sub={de(M.whatsapp.c.agendas, M.whatsapp.c.contactos, "de las conversaciones")} />
         <Metrica dias={n} titulo="Ventas" cur={M.whatsapp.c.ventas} prev={M.whatsapp.p.ventas} sub={M.whatsapp.c.importe ? euros(M.whatsapp.c.importe) : de(M.whatsapp.c.ventas, M.whatsapp.c.agendas, "de las agendas")} />
       </div>
