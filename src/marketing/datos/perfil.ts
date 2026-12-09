@@ -35,7 +35,7 @@ export async function cargarPerfil(empresaId: string): Promise<DatosPerfil> {
       .select("usuario,usuario_id,fuente,sistema,subtipo,story_id,primer_at,respuesta_at,propuesta_at,enlace_at,agenda_at,agenda_aviso_at,venta_at,importe")
       .eq("empresa_id", empresaId).is("excluido", null).neq("fuente", "bienvenida").gte("primer_at", desde).order("primer_at").range(a, b)),
     sb.from("mkt_ig_cuenta_dia").select("fecha,visitas_perfil,seguidores_nuevos,dejan_seguir").eq("ig_user_id", cuenta.ig_user_id).gte("fecha", desdeDia).order("fecha"),
-    sb.from("mkt_ig_media").select("ig_media_id,publicado,permalink").eq("ig_user_id", cuenta.ig_user_id).eq("tipo", "STORY").order("publicado", { ascending: false }).limit(500),
+    sb.from("mkt_ig_media").select("ig_media_id,publicado,permalink,portada").eq("ig_user_id", cuenta.ig_user_id).eq("tipo", "STORY").order("publicado", { ascending: false }).limit(500),
     sb.from("mkt_empresas").select("perfil_cfg").eq("id", empresaId).maybeSingle(),
     sb.from("mkt_enlaces").select("slug,nombre,destino").eq("empresa_id", empresaId),
     todo<Clic>((a, b) => sb.from("mkt_clics").select("slug,at").eq("empresa_id", empresaId).gte("at", desde).order("at").range(a, b)),

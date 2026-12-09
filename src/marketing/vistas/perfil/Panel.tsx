@@ -2,6 +2,7 @@
 // Panel de la derecha: resumen del perfil y el embudo de cada zona (global y uno por uno).
 import { useState } from "react";
 import { Metrica } from "../../componentes/Metrica";
+import { urlMedia } from "../../componentes/Piezas";
 import { diaCorto, euros, fPct, urlSegura } from "../../logica/formato";
 import { porStory, ratio, statsReel, type Metricas, type PerfilP, type Rango } from "../../logica/perfil";
 import type { Zona } from "./PerfilInstagram";
@@ -61,24 +62,30 @@ export function Destacadas({ D, M, r, zona }: Base) {
   return (
     <section className={`pb${zona === "destacadas" ? " sel" : ""}`} id="pz-destacadas">
       <h3>Historias destacadas</h3>
+      <p className="meta">Personas que responden a una story publicada hace más de 24 h (solo pueden haberla visto en una destacada). Instagram no da las vistas de las destacadas.</p>
       <div className="pmet">
-        <Metrica dias={n} titulo="Visualizaciones nuevas" cur={null} prev={null} noDisponible="Instagram no da las vistas de las destacadas" />
-        <Metrica dias={n} titulo="Conversaciones iniciadas" cur={M.destacadas.c.contactos} prev={M.destacadas.p.contactos} />
-        <Metrica dias={n} titulo="Agendas" cur={M.destacadas.c.agendas} prev={M.destacadas.p.agendas} sub={de(M.destacadas.c.agendas, M.destacadas.c.contactos, "de las conversaciones")} />
-        <Metrica dias={n} titulo="Ventas" cur={M.destacadas.c.ventas} prev={M.destacadas.p.ventas} sub={de(M.destacadas.c.ventas, M.destacadas.c.agendas, "de las agendas")} />
+        <Metrica dias={n} titulo="Conversaciones desde destacadas" cur={M.destacadas.c.contactos} prev={M.destacadas.p.contactos} />
+        <Metrica dias={n} pct titulo="Visita → destacadas" cur={ratio(M.destacadas.c.contactos, M.visitas.c)} prev={ratio(M.destacadas.p.contactos, M.visitas.p)} sub="De las visitas al perfil, cuántas escriben desde una destacada" />
+        <Metrica dias={n} pct titulo="Responden" cur={ratio(M.destacadas.c.conversaciones, M.destacadas.c.contactos)} prev={ratio(M.destacadas.p.conversaciones, M.destacadas.p.contactos)} sub={`${M.destacadas.c.conversaciones} contestan a la 1ª pregunta`} />
+        <Metrica dias={n} pct titulo="Propuesta de llamada" cur={ratio(M.destacadas.c.propuestas, M.destacadas.c.contactos)} prev={ratio(M.destacadas.p.propuestas, M.destacadas.p.contactos)} sub={`${M.destacadas.c.propuestas} propuestas`} />
+        <Metrica dias={n} pct titulo="Agendas" cur={ratio(M.destacadas.c.agendas, M.destacadas.c.contactos)} prev={ratio(M.destacadas.p.agendas, M.destacadas.p.contactos)} sub={`${M.destacadas.c.agendas} agendas · reales cuando se conecte el CRM`} />
+        <Metrica dias={n} titulo="Ventas" cur={M.destacadas.c.ventas} prev={M.destacadas.p.ventas} sub={M.destacadas.c.importe ? euros(M.destacadas.c.importe) : "Llegarán con el CRM"} />
       </div>
+      <h4 className="psub">Qué story genera más conversaciones</h4>
       {filas.length ? (
-        <table className="ptz">
-          <thead><tr><th>Story</th><th>Conversaciones</th><th>Agendas</th><th>Ventas</th></tr></thead>
-          <tbody>{filas.map((f) => (
-            <tr key={f.id}>
-              <td>{f.story ? `Story del ${diaCorto(f.story.publicado)}` : "Story anterior al 7 dic"}</td>
-              <td>{f.embudo.contactos}</td><td>{f.embudo.agendas} <small>{fPct(ratio(f.embudo.agendas, f.embudo.contactos))}</small></td><td>{f.embudo.ventas}</td>
-            </tr>
-          ))}</tbody>
-        </table>
+        <div className="sts">{filas.map((f) => {
+          const u = urlMedia(f.story?.portada), link = urlSegura(f.story?.permalink ?? "");
+          const img = u ? <img src={u} alt="" loading="lazy" /> : <span className="stv">sin imagen</span>;
+          return (
+            <div key={f.id} className="st">
+              {link ? <a href={link} target="_blank" rel="noreferrer">{img}</a> : img}
+              <b>{f.embudo.contactos}</b>
+              <small>{f.story ? diaCorto(f.story.publicado) : "anterior al 7 dic"}{f.embudo.agendas ? ` · ${f.embudo.agendas} ag.` : ""}</small>
+            </div>
+          );
+        })}</div>
       ) : <p className="meta">Ninguna respuesta a destacadas en este periodo.</p>}
-      <p className="meta">Instagram no dice a qué destacada pertenece cada story, así que se cuenta story a story.</p>
+      <p className="meta">Instagram no dice en qué destacada está cada story, así que se cuenta story a story. Las imágenes se guardan desde el 9 de diciembre.</p>
     </section>
   );
 }

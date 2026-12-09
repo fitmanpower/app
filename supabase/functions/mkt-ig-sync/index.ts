@@ -61,7 +61,7 @@ async function subir(path: string, url: string): Promise<string | null> {
 
 // Copia la portada de Instagram a Storage (las URL de Instagram caducan): en la publicación y, si no tiene, en su ficha.
 async function ponerPortada(empresa: string, piezaId: string | null, row: any) {
-  if (!row.thumbnail_url || row.tipo === "STORY") return;
+  if (!row.thumbnail_url) return;
   const { data: med } = await db.from("mkt_ig_media").select("portada").eq("ig_media_id", row.ig_media_id).maybeSingle();
   let url: string | null = med?.portada ?? null;
   if (!url) {
@@ -284,6 +284,12 @@ async function syncCuenta(c: any, modo: string) {
     if (pid && pid !== row.pieza_id) await db.from("mkt_ig_media").update({ pieza_id: pid }).eq("ig_media_id", m.id);
     await ponerPortada(c.empresa_id, pid, row);
     n++;
+  }
+  // Portadas de stories que se quedaron sin copiar (última semana; la URL de Instagram caduca).
+  if (!hist) {
+    const { data: sp } = await db.from("mkt_ig_media").select("ig_media_id,tipo,thumbnail_url").eq("ig_user_id", c.ig_user_id).eq("tipo", "STORY")
+      .is("portada", null).not("thumbnail_url", "is", null).gte("publicado", new Date(Date.now() - 7 * 864e5).toISOString()).limit(20);
+    for (const s of sp ?? []) await ponerPortada(c.empresa_id, null, s);
   }
   const cd = await cuentaDia(c, modo === "historico" ? 90 : modo === "completo" ? 7 : 2);
   let comentarios: number | string = 0;

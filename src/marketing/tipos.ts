@@ -60,7 +60,7 @@ export type Lead = {
 
 export type CuentaDia = { fecha: string; visitas_perfil: number | null; seguidores_nuevos: number | null; dejan_seguir: number | null };
 export type MediaDia = { ig_media_id: string; fecha: string; visualizaciones: number | null; comentarios: number | null; seguidores: number | null };
-export type Story = { ig_media_id: string; publicado: string; permalink: string | null };
+export type Story = { ig_media_id: string; publicado: string; permalink: string | null; portada?: string | null };
 export type Enlace = { slug: string; nombre: string; destino: string };
 export type Clic = { slug: string; at: string };
 export type Comentario = { ig_media_id: string; usuario_id: string | null; usuario: string | null; at: string };

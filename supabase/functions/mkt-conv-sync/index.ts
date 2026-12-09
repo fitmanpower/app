@@ -132,7 +132,7 @@ function fuenteDe(sistema: string, motivo: string, storyFuente: string | null) {
   return "otros";
 }
 
-async function analizar(empresa: string, conv: any, m: Msg[], excl: Excl, stories: Map<string, number>, igUser: string) {
+async function analizar(empresa: string, conv: any, m: Msg[], excl: Excl, stories: Map<string, number>, igUser: string, pt?: string) {
   if (!m.length) return null;
   let [cat, motivo] = classifyIg(m);
   // Regla 7 días: un inbound que responde a una bienvenida nuestra de hace ≤ 7 días cuenta como Bienvenida.
@@ -154,7 +154,11 @@ async function analizar(empresa: string, conv: any, m: Msg[], excl: Excl, storie
   const sr = m.find((x) => !x.me && x.story);
   let storyFuente: string | null = null;
   if (sr && sr.story) {
-    const pub = stories.get(sr.story);
+    let pub = stories.get(sr.story);
+    // Story que no tenemos guardada: preguntar a Instagram cuándo se publicó.
+    if (pub == null && /^\d+$/.test(sr.story) && pt) {
+      try { const j = await g(`${G}/${sr.story}?fields=timestamp&access_token=${pt}`); if (j.timestamp) { pub = Date.parse(j.timestamp); stories.set(sr.story, pub); } } catch (_) { /* sin acceso */ }
+    }
     storyFuente = pub == null ? "stories" : (sr.t - pub > DIA ? "destacadas" : "stories");
   }
   const [sistema, subtipo] = cat === "INB:dm" ? ["DM", ""] : cat.includes(":") ? [cat.split(":")[0], cat.split(":")[1]] : [cat, ""];
@@ -204,7 +208,7 @@ async function procesar(c: any, modo: string, t0: number) {
     for (let i = 0; i < nuevas.length; i += 16) {
       const lote = nuevas.slice(i, i + 16);
       const res = await Promise.all(lote.map(async (cv) => {
-        try { return await analizar(c.empresa_id, cv, await mensajes(cv.id, pt, c.ig_user_id, c.username), excl, stories, c.ig_user_id); } catch (_) { return null; }
+        try { return await analizar(c.empresa_id, cv, await mensajes(cv.id, pt, c.ig_user_id, c.username), excl, stories, c.ig_user_id, pt); } catch (_) { return null; }
       }));
       for (const r of res) if (r) { filas.push(r); minDia = Math.min(minDia, Date.parse(r.primer_at!)); }
       hechas += lote.length;
