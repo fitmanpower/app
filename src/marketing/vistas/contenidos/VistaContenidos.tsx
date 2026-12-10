@@ -40,9 +40,9 @@ const COLS: Record<Decision, Col[]> = {
   conversion: [
     ALCANCE,
     { k: "com", t: "Piden", sub: "comentan la palabra · % del alcance", color: true, val: (x) => div(x.n.conv, x.alcance), txt: (x) => fPct(div(x.n.conv, x.alcance)), peq: (x) => `${x.n.conv} personas` },
-    { k: "conv", t: "Conversaciones", sub: "responden · % de los que piden", color: true, val: (x) => div(x.n.resp, x.n.conv), txt: (x) => String(x.n.resp), peq: (x) => fPct(div(x.n.resp, x.n.conv)) },
-    { k: "agenda", t: "Agendas", sub: "% de conversaciones", color: true, val: (x) => div(x.n.agenda, x.n.resp), txt: (x) => String(x.n.agenda), peq: (x) => fPct(div(x.n.agenda, x.n.resp)) },
-    { k: "venta", t: "Ventas", sub: "% de agendas", color: true, val: (x) => div(x.n.venta, x.n.agenda), txt: (x) => String(x.n.venta), peq: (x) => (x.n.venta ? `${fPct(div(x.n.venta, x.n.agenda))} · ${euros(x.importe)}` : fPct(div(x.n.venta, x.n.agenda))) },
+    { k: "conv", t: "Conversaciones", sub: "responden · % de los que piden", color: true, val: (x) => div(x.n.resp, x.n.conv), txt: (x) => fPct(div(x.n.resp, x.n.conv)), peq: (x) => `${x.n.resp} responden` },
+    { k: "agenda", t: "Agendas", sub: "% de conversaciones", color: true, val: (x) => div(x.n.agenda, x.n.resp), txt: (x) => fPct(div(x.n.agenda, x.n.resp)), peq: (x) => `${x.n.agenda} agendas` },
+    { k: "venta", t: "Ventas", sub: "% de agendas", color: true, val: (x) => div(x.n.venta, x.n.agenda), txt: (x) => fPct(div(x.n.venta, x.n.agenda)), peq: (x) => (x.n.venta ? `${x.n.venta} ventas · ${euros(x.importe)}` : "0 ventas") },
   ],
   atencion: [
     ALCANCE,
