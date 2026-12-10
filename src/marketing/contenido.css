@@ -509,7 +509,7 @@ legend{font-weight:800;font-size:15px;margin-bottom:8px;color:var(--ink)}
 .cpubs{display:flex;gap:4px;align-items:center}
 .cpubs img,.cpubs .igph{width:26px;height:36px;object-fit:cover;border-radius:4px;display:block;background:var(--soft)}
 .cpubs a,.cpubs span{line-height:0;border:2px solid transparent;border-radius:6px}
-.cpubs .comentario{border-color:#f9b900}
+.cpubs .actual{border-color:#f9b900}
 .cpubs small{font-size:11px;color:var(--mut);line-height:1}
 .cper2 td{white-space:nowrap;font-size:13px}
 .cper2 td small{display:block;font-size:11px;color:var(--mut)}

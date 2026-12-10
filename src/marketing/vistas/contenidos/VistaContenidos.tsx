@@ -249,8 +249,16 @@ function Personas({ D, fs, cs }: { D: DatosContenidos; fs: Fila[]; cs: Contacto[
   const [orden, setOrden] = useState<{ k: Paso; d: 1 | -1 }>({ k: "conv", d: -1 });
   const media = useMemo(() => new Map(D.media.map((m) => [m.ig_media_id, m])), [D]);
   const fila = useMemo(() => new Map(fs.map((f) => [f.m.ig_media_id, f])), [fs]);
+  const [solo, setSolo] = useState<"" | "agenda" | "venta">("");
+  // Recorrido: todos los reels que comentó la persona (en cualquier fecha) hasta esta petición.
+  const recorrido = useMemo(() => {
+    const m = new Map<string, { id: string; at: number }[]>();
+    for (const p of D.peticiones) if (p.ig_media_id) m.set(p.conv_id, [...(m.get(p.conv_id) ?? []), { id: p.ig_media_id, at: Date.parse(p.at) }]);
+    for (const v of m.values()) v.sort((x, y) => x.at - y.at);
+    return m;
+  }, [D]);
   const t = q.trim().toLowerCase().replace(/^@/, "");
-  const filas = cs.filter((c) => !t || (c.usuario ?? "").toLowerCase().includes(t));
+  const filas = cs.filter((c) => (!t || (c.usuario ?? "").toLowerCase().includes(t)) && (!solo || fechaPaso(c, solo) != null));
   const ord = [...filas].sort((x, y) => {
     const fx = fechaPaso(x, orden.k), fy = fechaPaso(y, orden.k);
     if (fx == null && fy == null) return 0;
@@ -266,21 +274,35 @@ function Personas({ D, fs, cs }: { D: DatosContenidos; fs: Fila[]; cs: Contacto[
   const n = (p: Paso) => filas.filter((x) => fechaPaso(x, p) != null).length;
   const ORIGEN: Record<string, string> = { reels: "Comentó en reel", "dm-palabra": "Palabra por DM", dm: "DM info", destacadas: "Destacada", stories: "Story", boton: "Botón", otros: "Otros" };
   const pub = (c: Contacto) => {
-    if (!c.ig_media_id) return <small>—</small>;
-    const m = media.get(c.ig_media_id), img = urlSegura(m?.portada ?? null), link = urlSegura(m?.permalink ?? null), f = fila.get(c.ig_media_id);
-    const tit = f ? nombreReel(f) : (m?.caption ?? "").split("\n")[0].slice(0, 80);
-    const pic = img ? <img src={img} alt="" loading="lazy" /> : <span className="igph" />; // eslint-disable-line @next/next/no-img-element
-    return <span className="cpubs">{link ? <a href={link} target="_blank" rel="noreferrer" title={tit}>{pic}</a> : pic}<small title={tit}>{m ? diaCorto(m.publicado) : ""}</small></span>;
+    const hasta = Date.parse(c.at) + 60_000;
+    const rs = (recorrido.get(c.conv_id) ?? []).filter((x) => x.at <= hasta);
+    if (!rs.length) return <small>—</small>;
+    const ver = rs.slice(-6);
+    return (
+      <span className="cpubs">
+        {rs.length > 6 && <small>+{rs.length - 6}</small>}
+        {ver.map((x, i) => {
+          const m = media.get(x.id), img = urlSegura(m?.portada ?? null), link = urlSegura(m?.permalink ?? null), f = fila.get(x.id);
+          const tit = `${f ? nombreReel(f) : (m?.caption ?? "").split("\n")[0].slice(0, 80)}\nComentó el ${diaCorto(new Date(x.at).toISOString())}`;
+          const pic = img ? <img src={img} alt="" loading="lazy" /> : <span className="igph" />; // eslint-disable-line @next/next/no-img-element
+          const cls = x.id === c.ig_media_id && i === ver.length - 1 ? "actual" : "";
+          return link ? <a key={x.id + x.at} href={link} target="_blank" rel="noreferrer" title={tit} className={cls}>{pic}</a> : <span key={x.id + x.at} title={tit} className={cls}>{pic}</span>;
+        })}
+      </span>
+    );
   };
   return (
     <>
       <div className="cbar">
         <input type="search" placeholder="Buscar @usuario" aria-label="Buscar persona" value={q} onChange={(e) => setQ(e.target.value)} />
+        <select aria-label="Filtrar" value={solo} onChange={(e) => setSolo(e.target.value as "" | "agenda" | "venta")}>
+          <option value="">Todas</option><option value="agenda">Solo las que agendan</option><option value="venta">Solo las que compran</option>
+        </select>
         <span className="meta">{filas.length} peticiones · {n("resp")} responden · {n("prop")} propuesta · {n("agenda")} agendan · {n("venta")} compran</span>
       </div>
       <div className="ctw">
         <table className="ctab cper2">
-          <thead><tr><th>Persona</th><th>Origen</th><th>Publicación</th>{PASOS.map(th)}</tr></thead>
+          <thead><tr><th>Persona</th><th>Origen</th><th>Reels que ha comentado</th>{PASOS.map(th)}</tr></thead>
           <tbody>{ord.slice(0, max).map((c) => (
             <tr key={c.k}>
               <td className="cn">{c.usuario ? <a href={`https://www.instagram.com/${encodeURIComponent(c.usuario)}/`} target="_blank" rel="noreferrer"><b>@{c.usuario}</b></a> : "—"}</td>
@@ -292,7 +314,7 @@ function Personas({ D, fs, cs }: { D: DatosContenidos; fs: Fila[]; cs: Contacto[
         </table>
       </div>
       {ord.length > max && <button type="button" className="btn" onClick={() => setMax(max + 200)}>Ver más ({ord.length - max} restantes)</button>}
-      <p className="meta">Una fila por petición: si una persona comentó en dos reels, sale dos veces, cada una con lo que pasó después. «Pide» es la fecha del comentario o del primer mensaje. Pulsa la portada para ver el reel.</p>
+      <p className="meta">Una fila por petición: si una persona comentó en dos reels, sale dos veces, cada una con lo que pasó después. «Pide» es la fecha del comentario o del primer mensaje. «Reels que ha comentado»: todo el contenido que consumió hasta esa petición, del más antiguo al más reciente; el de borde amarillo es el de esta petición, al que van su llamada y su agenda. Pulsa una portada para ver el reel.</p>
     </>
   );
 }
