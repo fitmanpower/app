@@ -12,6 +12,7 @@ const inicioDia = (d: Date) => { const x = new Date(d); x.setHours(0, 0, 0, 0); 
 const lunesDe = (d: Date) => { const x = inicioDia(d); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
 const sumar = (d: Date, n: number) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
 const horaTxt = (d: string | Date) => new Date(d).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
+const claro = (hex: string) => { const n = parseInt(hex.replace("#", "").slice(0, 6), 16); return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000 > 160; };
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 function rango(modo: Modo, ref: Date): [Date, Date] {
@@ -67,10 +68,10 @@ export function VistaSemana() {
 
   const evento = (c: Cita, estilo: React.CSSProperties, compacto = false) => (
     <button type="button" key={c.id} className={"gc-ev" + (c.cualifica === false ? " no" : "") + (compacto ? " mini" : "")}
-      style={{ ...estilo, background: color(c.agenda_id) }} onClick={(e) => { e.stopPropagation(); setSel(c); }}
+      style={{ ...estilo, background: color(c.agenda_id), color: claro(color(c.agenda_id)) ? "#1d1d1d" : "#fff" }} onClick={(e) => { e.stopPropagation(); setSel(c); }}
       title={`${c.nombre ?? "Sin nombre"} · ${horaTxt(c.inicio)}`}>
       {compacto ? <><i style={{ background: color(c.agenda_id) }} />{horaTxt(c.inicio)} <b>{c.nombre ?? "Sin nombre"}</b></>
-        : <><b>{c.cualifica === false ? "⚠ " : ""}{c.nombre ?? "Sin nombre"}</b><span>{horaTxt(c.inicio)} – {horaTxt(c.fin)}</span></>}
+        : <><b>{c.cualifica === false ? "⚠ " : ""}{c.nombre ?? "Sin nombre"}</b><span>, {horaTxt(c.inicio)} – {horaTxt(c.fin)}</span></>}
     </button>
   );
 
