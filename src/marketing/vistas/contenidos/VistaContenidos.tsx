@@ -3,8 +3,8 @@
 // Todo sale solo de Instagram (alcance, views, comentarios) y de las conversaciones (quién escribe por cada reel).
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useMarketing } from "../../Contexto";
-import { cargarContenidos, type DatosContenidos, type Toque } from "../../datos/contenidos";
-import { agrupar, color, fechaPaso, filas as calcFilas, NOMBRE_PASO, PASOS, por1000, resumen, setting, type Fila, type Grupo, type Paso } from "../../logica/contenidos";
+import { cargarContenidos, type DatosContenidos } from "../../datos/contenidos";
+import { agrupar, color, contactos, fechaPaso, filas as calcFilas, NOMBRE_PASO, PASOS, por1000, resumen, setting, type Contacto, type Fila, type Grupo, type Paso } from "../../logica/contenidos";
 import { rango, type Periodo } from "../../logica/perfil";
 import { SelectorPeriodo, guardarPeriodo, periodoGuardado } from "../../componentes/SelectorPeriodo";
 import { diaCorto, euros, fPct, igNum, urlSegura } from "../../logica/formato";
@@ -39,8 +39,8 @@ const ALCANCE: Col = { k: "alcance", t: "Alcance", sub: "cuentas alcanzadas", va
 const COLS: Record<Decision, Col[]> = {
   conversion: [
     ALCANCE,
-    { k: "com", t: "Inician conversación", sub: "comentan o escriben la palabra · % del alcance", color: true, val: (x) => div(x.n.conv, x.alcance), txt: (x) => fPct(div(x.n.conv, x.alcance)), peq: (x) => `${x.porComentario} comentan · ${x.porDm} por DM` },
-    { k: "conv", t: "Conversaciones", sub: "responden · % de los que inician", color: true, val: (x) => div(x.n.resp, x.n.conv), txt: (x) => String(x.n.resp), peq: (x) => fPct(div(x.n.resp, x.n.conv)) },
+    { k: "com", t: "Piden", sub: "comentan la palabra · % del alcance", color: true, val: (x) => div(x.n.conv, x.alcance), txt: (x) => fPct(div(x.n.conv, x.alcance)), peq: (x) => `${x.n.conv} personas` },
+    { k: "conv", t: "Conversaciones", sub: "responden · % de los que piden", color: true, val: (x) => div(x.n.resp, x.n.conv), txt: (x) => String(x.n.resp), peq: (x) => fPct(div(x.n.resp, x.n.conv)) },
     { k: "agenda", t: "Agendas", sub: "% de conversaciones", color: true, val: (x) => div(x.n.agenda, x.n.resp), txt: (x) => String(x.n.agenda), peq: (x) => fPct(div(x.n.agenda, x.n.resp)) },
     { k: "venta", t: "Ventas", sub: "% de agendas", color: true, val: (x) => div(x.n.venta, x.n.agenda), txt: (x) => String(x.n.venta), peq: (x) => (x.n.venta ? `${fPct(div(x.n.venta, x.n.agenda))} · ${euros(x.importe)}` : fPct(div(x.n.venta, x.n.agenda))) },
   ],
@@ -84,7 +84,10 @@ export function VistaContenidos() {
     return (va - vb) * orden.d || (b.alcance ?? 0) - (a.alcance ?? 0);
   });
   const grupos = useMemo(() => (por === "personas" ? [] : agrupar(fs, clave(por))), [fs, por]);
-  const set = useMemo(() => (D ? setting(D.leads.filter((l) => l.fuente !== "bienvenida"), r.a, r.b) : []), [D, r]);
+  const cs = useMemo(() => (D ? contactos(D, r.a, r.b) : []), [D, r]);
+  const set = useMemo(() => setting(cs), [cs]);
+  // Peticiones por DM (escriben la palabra sin comentar): cuentan para su CTA, no para un reel.
+  const dmPorCta = useMemo(() => { const m = new Map<string, number>(); for (const c of cs) if (c.via === "dm" && c.cta) m.set(c.cta, (m.get(c.cta) ?? 0) + 1); return m; }, [cs]);
   const med = useMemo(() => new Map(fs.map((f) => [f.m.ig_media_id, f])), [fs]);
 
   if (error) return <section className="view"><div className="empty">No se pudieron cargar los contenidos: {error}</div></section>;
@@ -111,7 +114,7 @@ export function VistaContenidos() {
       </span>
     );
   };
-  const nombre = (g: Grupo) => (por === "reel" ? reel(med.get(g.k)!) : <><b>{abierto === g.k ? "▾ " : "▸ "}{g.k}</b><small>{g.filas.length} publicaciones</small></>);
+  const nombre = (g: Grupo) => (por === "reel" ? reel(med.get(g.k)!) : <><b>{abierto === g.k ? "▾ " : "▸ "}{g.k}</b><small>{g.filas.length} publicaciones{por === "cta" && dmPorCta.get(g.k) ? ` · +${dmPorCta.get(g.k)} piden por DM sin comentar` : ""}</small></>);
 
   return (
     <section className="view">
@@ -126,7 +129,7 @@ export function VistaContenidos() {
       <div className="cper"><span className="meta">{por === "personas" ? "Escribieron en" : "Publicados en"}</span><SelectorPeriodo valor={periodo} onCambio={cambiarPeriodo} onError={aviso} opciones={[30, 90, 180, 365]} /></div>
       {por !== "personas" && <p className="meta">{DECISIONES.find((d) => d[0] === dec)![2]} Colores frente a la media de la cuenta: verde igual o mejor, ámbar a partir de la mitad, rojo por debajo. Pulsa un encabezado para ordenar.</p>}
 
-      {por === "personas" ? <Personas D={D} fs={fs} a={r.a} b={r.b} /> : <>
+      {por === "personas" ? <Personas D={D} fs={fs} cs={cs} /> : <>
       <div className="ctw">
         <table className="ctab">
           <thead>
@@ -171,7 +174,7 @@ export function VistaContenidos() {
       </div>
       </>}
       {sinClasificar > 0 && por !== "personas" && <p className="meta">{sinClasificar} de {fs.length} publicaciones no tienen idea asignada y salen como «{SIN}». Puedes elegirla en el desplegable de cada publicación; cuando conectemos la IA lo hará sola viendo el vídeo.</p>}
-      <p className="meta">Alcance y views son los de Instagram. «Por DM» = escribió la palabra por privado sin comentar: se asigna al último reel que pedía esa palabra (60 días como máximo). Atribución: la respuesta, la agenda y la venta van al último reel por el que escribió antes de ese paso. Las agendas salen por ahora del aviso de reserva en el chat; las ventas, cuando se conecte el CRM.</p>
+      <p className="meta">Alcance y views son los de Instagram. Cada reel cuenta solo a quien comentó su palabra después de publicarse. Sus pasos se miden en la conversación después de comentar y antes de su siguiente petición, así la agenda queda en el último reel antes de agendar. Quien escribe la palabra por DM sin comentar cuenta para su CTA, no para un reel. Las agendas salen por ahora del aviso de reserva en el chat; las ventas, cuando se conecte el CRM.</p>
 
       {por !== "personas" && <><h2 className="csub">¿Viral o vende?</h2><ViralVende fs={fs} /></>}
 
@@ -184,30 +187,24 @@ export function VistaContenidos() {
           </div>
         ))}
       </div>
-      <p className="meta">Todas las conversaciones que empezaron en el periodo (menos las que abrimos nosotros con la bienvenida). «Tardan» es la mediana de tiempo desde el paso anterior.</p>
+      <p className="meta">Todas las peticiones del periodo (comentarios y DM con palabra) y las conversaciones que empezaron por DM info, destacadas o el botón. «Tardan» es la mediana de tiempo desde el paso anterior.</p>
     </section>
   );
 }
 
 function Leads({ f }: { f: Fila }) {
-  if (!f.leads.length) return <p className="meta">Nadie ha escrito todavía por este reel.</p>;
+  if (!f.leads.length) return <p className="meta">Nadie ha comentado todavía la palabra de este reel.</p>;
   const fecha = (v: string | null) => (v ? diaCorto(v) : "");
   return (
     <table className="clt">
-      <thead><tr><th>Persona</th>{PASOS.map((p) => <th key={p}>{NOMBRE_PASO[p]}</th>)}<th>Reels</th></tr></thead>
-      <tbody>{f.leads.sort((a, b) => Date.parse(b.l.primer_at) - Date.parse(a.l.primer_at)).map(({ l, pasos, toques }) => (
-        <tr key={l.conv_id}>
-          <td>{l.usuario ? <a href={`https://www.instagram.com/${encodeURIComponent(l.usuario)}/`} target="_blank" rel="noreferrer">@{l.usuario}</a> : "—"}</td>
-          <td>{fecha(l.primer_at)}</td>
-          <td>{fecha(l.respuesta_at)}</td>
-          <td>{fecha(l.propuesta_at)}</td>
-          <td>{fecha(l.enlace_at)}</td>
-          <td className={pasos.includes("agenda") ? "" : "otro"}>{fecha(l.agenda_at ?? l.agenda_aviso_at)}</td>
-          <td className={pasos.includes("venta") ? "" : "otro"}>{fecha(l.venta_at)}</td>
-          <td>{toques > 1 ? `${toques} reels` : "solo este"}</td>
+      <thead><tr><th>Persona</th>{PASOS.map((p) => <th key={p}>{NOMBRE_PASO[p]}</th>)}</tr></thead>
+      <tbody>{[...f.leads].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).map((c) => (
+        <tr key={c.k}>
+          <td>{c.usuario ? <a href={`https://www.instagram.com/${encodeURIComponent(c.usuario)}/`} target="_blank" rel="noreferrer">@{c.usuario}</a> : "—"}</td>
+          {PASOS.map((p) => { const v = fechaPaso(c, p); return <td key={p}>{v ? fecha(new Date(v).toISOString()) : ""}</td>; })}
         </tr>
       ))}</tbody>
-      <caption>En gris, pasos que se atribuyen a otro reel (escribió después por otro).</caption>
+      <caption>«Pide» = cuándo comentó la palabra. El resto de pasos, en su conversación después de comentar (si luego pidió por otro reel, lo siguiente cuenta para ese otro).</caption>
     </table>
   );
 }
@@ -245,65 +242,57 @@ function ViralVende({ fs }: { fs: Fila[] }) {
   );
 }
 
-/** Personas: cada una que comentó o escribió en el periodo, con la fecha de cada paso y las publicaciones por las que llegó. */
-function Personas({ D, fs, a, b }: { D: DatosContenidos; fs: Fila[]; a: number; b: number }) {
+/** Personas: cada petición del periodo (comentario o DM con palabra) y cada conversación que empezó por otro origen, con sus pasos. */
+function Personas({ D, fs, cs }: { D: DatosContenidos; fs: Fila[]; cs: Contacto[] }) {
   const [q, setQ] = useState("");
   const [max, setMax] = useState(100);
-  const [orden, setOrden] = useState<{ k: string; d: 1 | -1 }>({ k: "conv", d: -1 });
+  const [orden, setOrden] = useState<{ k: Paso; d: 1 | -1 }>({ k: "conv", d: -1 });
   const media = useMemo(() => new Map(D.media.map((m) => [m.ig_media_id, m])), [D]);
-  const piezaDe = useMemo(() => new Map(fs.map((f) => [f.m.ig_media_id, f])), [fs]);
-  const filas = useMemo(() => {
-    const toques = new Map<string, Toque[]>();
-    for (const t of D.toques) toques.set(t.conv_id, [...(toques.get(t.conv_id) ?? []), t]);
-    const t = q.trim().toLowerCase().replace(/^@/, "");
-    return D.leads.filter((l) => l.fuente !== "bienvenida" && (() => { const x = Date.parse(l.primer_at); return x >= a && x < b; })() && (!t || (l.usuario ?? "").toLowerCase().includes(t)))
-      .map((l) => ({ l, ts: [...new Map((toques.get(l.conv_id) ?? []).sort((x, y) => Date.parse(x.at) - Date.parse(y.at)).map((x) => [x.ig_media_id, x])).values()] }));
-  }, [D, a, b, q]);
-  const PASO_K: Record<string, Paso> = { conv: "conv", resp: "resp", prop: "prop", enlace: "enlace", agenda: "agenda", venta: "venta" };
+  const fila = useMemo(() => new Map(fs.map((f) => [f.m.ig_media_id, f])), [fs]);
+  const t = q.trim().toLowerCase().replace(/^@/, "");
+  const filas = cs.filter((c) => !t || (c.usuario ?? "").toLowerCase().includes(t));
   const ord = [...filas].sort((x, y) => {
-    if (orden.k === "reels") return (x.ts.length - y.ts.length) * orden.d;
-    if (orden.k === "importe") return ((Number(x.l.importe) || 0) - (Number(y.l.importe) || 0)) * orden.d;
-    const fx = fechaPaso(x.l, PASO_K[orden.k]), fy = fechaPaso(y.l, PASO_K[orden.k]);
+    const fx = fechaPaso(x, orden.k), fy = fechaPaso(y, orden.k);
     if (fx == null && fy == null) return 0;
     if (fx == null) return 1;
     if (fy == null) return -1;
     return (fx - fy) * orden.d;
   });
-  const th = (k: string, t: string) => (
+  const th = (k: Paso) => (
     <th key={k} className="s" aria-sort={orden.k === k ? (orden.d === 1 ? "ascending" : "descending") : "none"} onClick={() => setOrden(orden.k === k ? { k, d: orden.d === 1 ? -1 : 1 } : { k, d: -1 })}>
-      {t}{orden.k === k ? (orden.d === 1 ? " ↑" : " ↓") : ""}
+      {NOMBRE_PASO[k]}{orden.k === k ? (orden.d === 1 ? " ↑" : " ↓") : ""}
     </th>
   );
-  const fecha = (v: string | null) => (v ? diaCorto(v) : "");
-  const n = (p: Paso) => filas.filter((x) => fechaPaso(x.l, p) != null).length;
-  const ORIGEN: Record<string, string> = { reels: "Reel", anclados: "Reel anclado", dm: "DM info", destacadas: "Destacada", stories: "Story", boton: "Botón", otros: "Otros" };
+  const n = (p: Paso) => filas.filter((x) => fechaPaso(x, p) != null).length;
+  const ORIGEN: Record<string, string> = { reels: "Comentó en reel", "dm-palabra": "Palabra por DM", dm: "DM info", destacadas: "Destacada", stories: "Story", boton: "Botón", otros: "Otros" };
+  const pub = (c: Contacto) => {
+    if (!c.ig_media_id) return <small>—</small>;
+    const m = media.get(c.ig_media_id), img = urlSegura(m?.portada ?? null), link = urlSegura(m?.permalink ?? null), f = fila.get(c.ig_media_id);
+    const tit = f ? nombreReel(f) : (m?.caption ?? "").split("\n")[0].slice(0, 80);
+    const pic = img ? <img src={img} alt="" loading="lazy" /> : <span className="igph" />; // eslint-disable-line @next/next/no-img-element
+    return <span className="cpubs">{link ? <a href={link} target="_blank" rel="noreferrer" title={tit}>{pic}</a> : pic}<small title={tit}>{m ? diaCorto(m.publicado) : ""}</small></span>;
+  };
   return (
     <>
       <div className="cbar">
         <input type="search" placeholder="Buscar @usuario" aria-label="Buscar persona" value={q} onChange={(e) => setQ(e.target.value)} />
-        <span className="meta">{filas.length} personas · {n("resp")} responden · {n("agenda")} agendan · {n("venta")} compran</span>
+        <span className="meta">{filas.length} peticiones · {n("resp")} responden · {n("prop")} propuesta · {n("agenda")} agendan · {n("venta")} compran</span>
       </div>
       <div className="ctw">
         <table className="ctab cper2">
-          <thead><tr><th>Persona</th><th>Origen</th>{th("reels", "Publicaciones")}{th("conv", "Escribe")}{th("resp", "Responde")}{th("prop", "Propuesta")}{th("enlace", "Enlace")}{th("agenda", "Agenda")}{th("venta", "Compra")}{th("importe", "Importe")}</tr></thead>
-          <tbody>{ord.slice(0, max).map(({ l, ts }) => (
-            <tr key={l.conv_id}>
-              <td className="cn">{l.usuario ? <a href={`https://www.instagram.com/${encodeURIComponent(l.usuario)}/`} target="_blank" rel="noreferrer"><b>@{l.usuario}</b></a> : "—"}</td>
-              <td>{ORIGEN[l.fuente] ?? l.fuente}{l.subtipo ? <small>{l.subtipo}</small> : null}</td>
-              <td><span className="cpubs">{ts.slice(-4).map((t, i) => {
-                const m = media.get(t.ig_media_id), img = urlSegura(m?.portada ?? null), link = urlSegura(m?.permalink ?? null), f = piezaDe.get(t.ig_media_id);
-                const tit = `${f ? nombreReel(f) : (m?.caption ?? "").slice(0, 60)}\n${t.via === "comentario" ? "Comentó" : "Escribió por DM"} el ${diaCorto(t.at)}${i === Math.min(ts.length, 4) - 1 ? " (el último antes de agendar cuenta para la agenda)" : ""}`;
-                const pic = img ? <img src={img} alt="" loading="lazy" /> : <span className="igph" />; // eslint-disable-line @next/next/no-img-element
-                return link ? <a key={t.ig_media_id} href={link} target="_blank" rel="noreferrer" title={tit} className={t.via}>{pic}</a> : <span key={t.ig_media_id} title={tit} className={t.via}>{pic}</span>;
-              })}{ts.length > 4 && <small>+{ts.length - 4}</small>}{!ts.length && <small>—</small>}</span></td>
-              <td>{fecha(l.primer_at)}</td><td>{fecha(l.respuesta_at)}</td><td>{fecha(l.propuesta_at)}</td><td>{fecha(l.enlace_at)}</td>
-              <td>{fecha(l.agenda_at ?? l.agenda_aviso_at)}</td><td>{fecha(l.venta_at)}</td><td className="n">{l.importe ? euros(Number(l.importe)) : ""}</td>
+          <thead><tr><th>Persona</th><th>Origen</th><th>Publicación</th>{PASOS.map(th)}</tr></thead>
+          <tbody>{ord.slice(0, max).map((c) => (
+            <tr key={c.k}>
+              <td className="cn">{c.usuario ? <a href={`https://www.instagram.com/${encodeURIComponent(c.usuario)}/`} target="_blank" rel="noreferrer"><b>@{c.usuario}</b></a> : "—"}</td>
+              <td>{ORIGEN[c.origen] ?? c.origen}{c.cta ? <small>{c.cta}</small> : null}</td>
+              <td>{pub(c)}</td>
+              {PASOS.map((p) => { const v = fechaPaso(c, p); return <td key={p}>{v ? diaCorto(new Date(v).toISOString()) : ""}</td>; })}
             </tr>
           ))}</tbody>
         </table>
       </div>
       {ord.length > max && <button type="button" className="btn" onClick={() => setMax(max + 200)}>Ver más ({ord.length - max} restantes)</button>}
-      <p className="meta">Personas que empezaron a escribir en el periodo (sin las conversaciones que abrimos nosotros con la bienvenida). Publicaciones: las portadas por las que comentó (borde amarillo) o escribió la palabra por DM; pulsa para ver el reel.</p>
+      <p className="meta">Una fila por petición: si una persona comentó en dos reels, sale dos veces, cada una con lo que pasó después. «Pide» es la fecha del comentario o del primer mensaje. Pulsa la portada para ver el reel.</p>
     </>
   );
 }

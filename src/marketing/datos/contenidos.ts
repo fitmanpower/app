@@ -1,4 +1,5 @@
-// Datos de la vista Contenidos: publicaciones con sus métricas, toques (quién escribe por cada publicación) y leads.
+// Datos de la vista Contenidos: publicaciones con sus métricas, peticiones (quién comenta la palabra de cada reel,
+// con los pasos medidos en su conversación DESPUÉS de comentar) y leads del resto de orígenes.
 import { supabase } from "@/lib/supabase";
 import { fallo } from "./sesion";
 
@@ -7,12 +8,16 @@ export type MediaC = {
   publicado: string; alcance: number | null; visualizaciones: number | null; comentarios: number | null; compartidos: number | null;
   guardados: number | null; pieza_id: string | null; cta: string | null;
 };
-export type Toque = { conv_id: string; ig_media_id: string; at: string; via: "comentario" | "dm" };
+/** Petición: una persona comenta la palabra de un reel (o la escribe por DM sin comentar: ig_media_id null). */
+export type Peticion = {
+  conv_id: string; ig_media_id: string | null; cta: string | null; via: "comentario" | "dm"; at: string; usuario: string | null;
+  abrimos_at: string | null; respuesta_at: string | null; propuesta_at: string | null; enlace_at: string | null; agenda_at: string | null; importe: number | null;
+};
 export type LeadC = {
   conv_id: string; usuario: string | null; fuente: string; subtipo: string | null; primer_at: string; respuesta_at: string | null;
   propuesta_at: string | null; enlace_at: string | null; agenda_at: string | null; agenda_aviso_at: string | null; venta_at: string | null; importe: number | null;
 };
-export type DatosContenidos = { media: MediaC[]; toques: Toque[]; leads: LeadC[] };
+export type DatosContenidos = { media: MediaC[]; peticiones: Peticion[]; leads: LeadC[] };
 
 async function todo<T>(q: (a: number, b: number) => PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>) {
   const out: T[] = [];
@@ -27,14 +32,15 @@ async function todo<T>(q: (a: number, b: number) => PromiseLike<{ data: unknown[
 
 export async function cargarContenidos(empresaId: string): Promise<DatosContenidos> {
   const sb = supabase(); // todo el histórico: el periodo se filtra en la vista
-  const [media, toques, leads] = await Promise.all([
+  const [media, peticiones, leads] = await Promise.all([
     todo<MediaC>((a, b) => sb.from("mkt_ig_media")
       .select("ig_media_id,tipo,media_type,permalink,caption,portada,publicado,alcance,visualizaciones,comentarios,compartidos,guardados,pieza_id,cta")
       .eq("empresa_id", empresaId).neq("tipo", "STORY").order("publicado", { ascending: false }).range(a, b)),
-    todo<Toque>((a, b) => sb.from("mkt_toques").select("conv_id,ig_media_id,at,via").eq("empresa_id", empresaId).order("at").range(a, b)),
+    todo<Peticion>((a, b) => sb.from("mkt_peticiones").select("conv_id,ig_media_id,cta,via,at,usuario,abrimos_at,respuesta_at,propuesta_at,enlace_at,agenda_at,importe")
+      .eq("empresa_id", empresaId).order("at").order("conv_id").range(a, b)),
     todo<LeadC>((a, b) => sb.from("mkt_leads")
       .select("conv_id,usuario,fuente,subtipo,primer_at,respuesta_at,propuesta_at,enlace_at,agenda_at,agenda_aviso_at,venta_at,importe")
       .eq("empresa_id", empresaId).is("excluido", null).order("primer_at").range(a, b)),
   ]);
-  return { media, toques, leads };
+  return { media, peticiones, leads };
 }

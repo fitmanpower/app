@@ -3,7 +3,7 @@
 // Modos: ?modo=hora (cada hora: conversaciones con actividad desde la última vez)
 //        ?modo=historico (carga inicial por tandas; la lanza el cron mientras quede pendiente)
 //        ?modo=iniciar&dias=N (programa la carga histórica de N días)
-// Solo guarda recuentos y fechas por conversación, nunca el texto de los mensajes.
+// Solo guarda fechas y marcas por mensaje (mkt_conv_msgs: quién, cuándo y qué paso), nunca el texto.
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const G = "https://graph.facebook.com/v23.0";
@@ -110,7 +110,7 @@ async function tokenPagina(igId: string) {
 async function mensajes(convId: string, pt: string, yoId: string, yo: string) {
   let url: string | null = `${G}/${convId}/messages?fields=created_time,from,message,story,reply_to&limit=100&access_token=${pt}`;
   const out: Msg[] = [];
-  for (let n = 0; url && n < 4; n++) {
+  for (let n = 0; url && n < 40; n++) { // conversación entera (hasta 4.000 mensajes)
     const d = await g(url);
     for (const x of d.data ?? []) {
       const s = x.story?.reply_to ?? x.story?.mention ?? x.reply_to?.story ?? null;
@@ -130,6 +130,28 @@ function fuenteDe(sistema: string, motivo: string, storyFuente: string | null) {
   if (sistema === "LM:story") return "stories";
   if (sistema.startsWith("INB:") || sistema.startsWith("LM:")) return "reels";
   return "otros";
+}
+
+const sinTilde = (t: string) => (t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
+/** Palabra clave que escribe la persona por DM: mensaje corto que contiene una palabra conocida (CTA de un reel, regalo o inbound). */
+function kwDe(t: string, ctas: Set<string>) {
+  const x = sinTilde(t).replace(/[^A-Z0-9Ñ ]/g, " ").replace(/\s+/g, " ").trim();
+  if (!x || x.length > 40) return null;
+  if (ctas.has(x)) return x; // el mensaje es solo la palabra
+  // Palabra dentro de un mensaje corto («CALCULADORA porfa»): solo palabras largas y poco comunes.
+  for (const w of x.split(" ")) if (w.length >= 6 && w !== "QUIERO" && ctas.has(w)) return w;
+  return null;
+}
+/** Marcas de cada mensaje (sin texto): pasos del pipeline y palabra clave. */
+function marcasDe(x: Msg, ctas: Set<string>) {
+  const out: string[] = [];
+  if (x.me && isProp(x.text)) out.push("propuesta");
+  if (x.me && LINK_RE.test(x.text)) out.push("enlace");
+  if ((!x.me && BOOKED_LEAD.test(x.text)) || (x.me && BOOKED_US.test(x.text))) out.push("agenda");
+  if (x.me && bienv(x.text)) out.push("bienvenida");
+  if (!x.me && x.story) out.push("story");
+  if (!x.me) { const k = kwDe(x.text, ctas); if (k) out.push("kw:" + k); }
+  return out;
 }
 
 async function analizar(empresa: string, conv: any, m: Msg[], excl: Excl, stories: Map<string, number>, igUser: string, pt?: string) {
@@ -180,17 +202,21 @@ async function analizar(empresa: string, conv: any, m: Msg[], excl: Excl, storie
     propuesta_at: iso(ours.find((x) => isProp(x.text))?.t), enlace_at: iso(ours.find((x) => LINK_RE.test(x.text))?.t),
     agenda_aviso_at: iso(m.find((x) => (!x.me && BOOKED_LEAD.test(x.text)) || (x.me && BOOKED_US.test(x.text)))?.t),
     ultimo_at: iso(m[m.length - 1].t), actualizado: new Date().toISOString(),
+    // Mensajes (sin texto) para medir cada petición por separado; no se guardan los de clientas ni excluidos.
+    _msgs: excluido ? [] : m.map((x) => ({ empresa_id: empresa, conv_id: conv.id, at: new Date(x.t).toISOString(), nos: x.me, marcas: marcasDe(x, excl.ctas) })),
   };
 }
 
-type Excl = { ig: Set<string>; conv: Set<string>; yo: string };
+type Excl = { ig: Set<string>; conv: Set<string>; yo: string; ctas: Set<string> };
 
 async function procesar(c: any, modo: string, t0: number) {
   const { data: est } = await db.from("mkt_conv_estado").select("*").eq("ig_user_id", c.ig_user_id).maybeSingle();
   if (modo === "historico" && !est?.hist_desde) return { cuenta: c.username, nada: true };
   const pt = await tokenPagina(c.ig_user_id);
   const { data: ex } = await db.from("mkt_excluidos").select("tipo,valor").eq("empresa_id", c.empresa_id);
-  const excl: Excl = { yo: c.username, ig: new Set((ex ?? []).filter((x) => x.tipo === "ig").map((x) => x.valor.toLowerCase())), conv: new Set((ex ?? []).filter((x) => x.tipo === "conv_id").map((x) => x.valor)) };
+  const { data: cm } = await db.from("mkt_ig_media").select("cta").eq("ig_user_id", c.ig_user_id).not("cta", "is", null);
+  const ctas = new Set<string>([...(cm ?? []).map((x: any) => sinTilde(x.cta)), ...INB_KW.map(sinTilde), ...LM_KEYS.map(([n]) => sinTilde(n))]);
+  const excl: Excl = { ctas, yo: c.username, ig: new Set((ex ?? []).filter((x) => x.tipo === "ig").map((x) => x.valor.toLowerCase())), conv: new Set((ex ?? []).filter((x) => x.tipo === "conv_id").map((x) => x.valor)) };
   const { data: st } = await db.from("mkt_ig_media").select("ig_media_id,publicado").eq("tipo", "STORY").eq("ig_user_id", c.ig_user_id);
   const stories = new Map<string, number>((st ?? []).map((s) => [s.ig_media_id, Date.parse(s.publicado)]));
 
@@ -239,8 +265,18 @@ async function procesar(c: any, modo: string, t0: number) {
 
 async function guardar(filas: any[]) {
   if (!filas.length) return;
-  const { error } = await db.from("mkt_leads").upsert(filas, { onConflict: "empresa_id,canal,conv_id" });
+  const msgs = new Map<string, any>();
+  for (const f of filas) for (const x of f._msgs ?? []) {
+    const k = `${x.conv_id}|${x.at}|${x.nos}`, y = msgs.get(k);
+    if (y) y.marcas = [...new Set([...y.marcas, ...x.marcas])]; else msgs.set(k, x);
+  }
+  const { error } = await db.from("mkt_leads").upsert(filas.map(({ _msgs, ...f }) => f), { onConflict: "empresa_id,canal,conv_id" });
   if (error) throw new Error(error.message);
+  const ms = [...msgs.values()];
+  for (let i = 0; i < ms.length; i += 1000) {
+    const { error: e2 } = await db.from("mkt_conv_msgs").upsert(ms.slice(i, i + 1000), { onConflict: "conv_id,at,nos" });
+    if (e2) throw new Error(e2.message);
+  }
 }
 
 Deno.serve(async (req) => {
