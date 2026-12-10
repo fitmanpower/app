@@ -28,6 +28,8 @@ async function videoUrl(id: string): Promise<string | null> {
   return j.media_type === "VIDEO" ? j.media_url ?? null : null;
 }
 
+const MAX_S = 300;
+
 async function subirGemini(bytes: ArrayBuffer, mime: string): Promise<{ name: string; uri: string }> {
   const ini = await fetch(`${GM}/upload/v1beta/files`, {
     method: "POST",
@@ -140,7 +142,7 @@ Deno.serve(async (req) => {
   const ids = (q.get("ids") || "").split(",").map((x) => x.trim()).filter(Boolean);
   const modelos = q.get("modelo") ? [q.get("modelo")!] : MODELOS;
 
-  let sel = db.from("mkt_ig_media").select("ig_media_id,empresa_id,pieza_id,caption,permalink").eq("tipo", "REELS");
+  let sel = db.from("mkt_ig_media").select("ig_media_id,empresa_id,pieza_id,caption,permalink,duracion_s").eq("tipo", "REELS");
   sel = ids.length ? sel.in("ig_media_id", ids) : sel.is("ia_at", null).is("ia_error", null).order("publicado", { ascending: false }).limit(n);
   const { data: ms, error } = await sel;
   if (error) return Response.json({ error: error.message }, { status: 500 });
@@ -148,6 +150,14 @@ Deno.serve(async (req) => {
   const t0 = Date.now(), res: any[] = [], agotados = new Set<string>();
   for (const m of ms ?? []) {
     if (Date.now() - t0 > 100_000) break;
+    // Vídeos largos (directos guardados como reel) no caben en la función: se marcan y se saltan.
+    if (Number(m.duracion_s) > MAX_S) {
+      await db.from("mkt_ig_media").update({ ia_error: `vídeo demasiado largo (${Math.round(Number(m.duracion_s) / 60)} min)` }).eq("ig_media_id", m.ig_media_id);
+      res.push({ reel: m.permalink, saltado: "vídeo largo" });
+      continue;
+    }
+    // Marca previa: si la función se cae con este vídeo, no bloquea a los siguientes.
+    await db.from("mkt_ig_media").update({ ia_error: "procesando (si se queda así, el vídeo no cabe)" }).eq("ig_media_id", m.ig_media_id);
     const { data: emp } = await db.from("mkt_empresas").select("listas").eq("id", m.empresa_id).maybeSingle();
     const ok = (a: any) => Array.isArray(a) && a.length ? a : null;
     const ideas = ok(emp?.listas?.ideas) ?? IDEAS_DEF, estilos = ok(emp?.listas?.estilos) ?? ESTILOS_DEF;
@@ -189,6 +199,7 @@ Deno.serve(async (req) => {
       }
       res.push({ reel: m.permalink, idea, gancho, frase: out.frase, resumen: out.resumen, modelo });
     } catch (e) {
+      if (e instanceof Cuota || e instanceof Temporal) await db.from("mkt_ig_media").update({ ia_error: null }).eq("ig_media_id", m.ig_media_id);
       if (e instanceof Cuota) { res.push({ reel: m.permalink, parado: e.message.slice(0, 250) }); break; }
       if (e instanceof Temporal) { res.push({ reel: m.permalink, reintentar: e.message.slice(0, 200) }); continue; }
       await db.from("mkt_ig_media").update({ ia_error: String(e).slice(0, 300) }).eq("ig_media_id", m.ig_media_id);
