@@ -1,0 +1,39 @@
+/* Ventas: agendas, formularios, equipo y citas (dentro del panel). */
+.ven-lista{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px;margin:14px 0}
+.ven-click{text-align:left;font:inherit;background:var(--bg);color:var(--ink);cursor:pointer}
+.ven-click:hover{border-color:var(--ink)}
+.ven-google{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ven-ficha{border-top:1px solid var(--line);padding-top:10px;display:flex;flex-direction:column;gap:8px}
+.ven-dias{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px}
+.ven-dias label{display:flex;flex-direction:column;gap:3px;font-size:13px;font-weight:700;color:var(--mut)}
+input.mal{border-color:var(--r)!important;outline-color:var(--r)}
+.ven-titulo{font:inherit;font-size:clamp(26px,3.4vw,38px);font-weight:800;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--ink);width:100%;padding:4px 0;margin:0 0 12px}
+.ven-titulo:focus{outline:none;border-color:var(--y)}
+.ven-preguntas{display:flex;flex-direction:column;gap:10px}
+.ven-preg{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--bg)}
+.ven-preg-top{display:flex;align-items:center;gap:6px}
+.ven-num{flex:0 0 28px;height:28px;border-radius:7px;background:var(--y);color:var(--yk);font-weight:800;display:flex;align-items:center;justify-content:center;font-size:14px}
+.ven-preg-t{flex:1;font:inherit;font-size:17px;font-weight:700;border:0;border-bottom:1px dashed var(--line);background:transparent;color:var(--ink);padding:6px 2px}
+.ven-preg-t:focus{outline:none;border-bottom-color:var(--ink)}
+.ven-ops{display:flex;flex-direction:column;gap:6px;margin-left:34px}
+.ven-op{display:flex;gap:6px;align-items:center}
+.ven-op input{flex:1}
+.ven-op.no input{border-color:var(--r);background:var(--rb)}
+.ven-regla{border:1px solid var(--line);background:var(--gb);color:var(--g);border-radius:999px;padding:5px 11px;font:inherit;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap}
+.ven-regla.on{background:var(--rb);color:var(--r);border-color:var(--r)}
+.ven-accion{align-items:flex-start!important;padding:6px 0;line-height:1.4}
+.ven-guardar{position:sticky;bottom:0;background:var(--bg);padding:10px 0;border-top:1px solid var(--line);margin-top:14px}
+.ven-slug{display:flex;align-items:center;gap:4px}.ven-slug input{flex:1}
+.ven-full{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:700;color:var(--mut)}
+.ven-full textarea{font:inherit;font-size:14px;font-weight:500}
+.ven-miembro{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:4px 0}
+.ven-dia{margin:16px 0}
+.ven-dia h3{text-transform:capitalize;font-size:16px;margin:0 0 6px;color:var(--mut)}
+.ven-cita{border:1px solid var(--line);border-radius:10px;margin:6px 0;border-left:5px solid var(--g)}
+.ven-cita.no{border-left-color:var(--a)}
+.ven-cita-fila{display:flex;align-items:center;gap:12px;width:100%;background:none;border:0;padding:10px 12px;font:inherit;color:var(--ink);cursor:pointer;text-align:left}
+.ven-hora{font-size:18px;min-width:56px}
+.ven-quien{display:flex;flex-direction:column;flex:1}
+.ven-cita-det{padding:0 14px 12px;border-top:1px solid var(--line)}
+.ven-cita-det dl{display:grid;grid-template-columns:minmax(160px,1fr) 2fr;gap:4px 14px;font-size:14px;margin:10px 0}
+.ven-cita-det dt{color:var(--mut)}.ven-cita-det dd{margin:0;font-weight:600}

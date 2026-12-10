@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "copiar-logica-agenda": "cp src/ventas/logica.ts supabase/functions/mkt-agenda/logica.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

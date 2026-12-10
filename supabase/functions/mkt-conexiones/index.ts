@@ -12,6 +12,7 @@ const G = "https://graph.facebook.com/v23.0";
 const META_APP_ID = "27329286640103038"; // app «GROK BOT» del Business de FitMan Power (se puede cambiar en la app)
 const META_SCOPES = ["ads_read", "business_management", "pages_show_list", "pages_read_engagement", "instagram_basic", "instagram_manage_insights", "instagram_manage_comments", "instagram_manage_messages", "pages_manage_metadata"];
 const GOOGLE_SCOPES = ["https://www.googleapis.com/auth/youtube.readonly", "https://www.googleapis.com/auth/yt-analytics.readonly"];
+const GCAL_SCOPES = ["openid", "email", "https://www.googleapis.com/auth/calendar.events", "https://www.googleapis.com/auth/calendar.freebusy"];
 const VUELTAS = [/^https:\/\/team\.fitmanpower\.com\//, /^https:\/\/fitmanpower-app\.vercel\.app\//, /^http:\/\/localhost:\d+\//];
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type, apikey, x-client-info" };
 
@@ -93,6 +94,12 @@ const PROBAR: Record<string, (eid: string, c: { secreto: string; datos: Record<s
     const lista = (Array.isArray(j) ? j : j?.data ?? []).map((x: any) => ({ id: x.id, name: x.name, archived: !!x.archived, slug: x.slug ?? null }));
     return { detalle: `${lista.length} campañas · los datos de cada edición se leen solos cada hora`, cfg: { campanas: lista, at: new Date().toISOString() } };
   },
+  async slack(_eid, c) {
+    if (!/^https:\/\/hooks\.slack\.com\/services\//.test(c.secreto)) throw new Error("La dirección debe empezar por https://hooks.slack.com/services/");
+    const r = await fetch(c.secreto, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "✅ La app de FitManPower ya puede avisar en este canal (agendas y llamadas)." }) });
+    if (!r.ok) throw new Error(`Slack respondió ${r.status}: ${(await r.text()).slice(0, 120)}`);
+    return { detalle: "Avisos de agendas activos (mensaje de prueba enviado al canal)" };
+  },
   async ghl(_eid, c) {
     if (!c.datos.location_id) throw new Error("Falta el Location ID");
     const j = await getJ(`https://services.leadconnectorhq.com/locations/${encodeURIComponent(c.datos.location_id)}`, {
@@ -123,6 +130,22 @@ Deno.serve(async (req) => {
         const largo = await getJ(`${G}/oauth/access_token?grant_type=fb_exchange_token&client_id=${app.datos.app_id}&client_secret=${encodeURIComponent(app.secreto)}&fb_exchange_token=${encodeURIComponent(corto.access_token)}`);
         const caduca = largo.expires_in ? new Date(Date.now() + largo.expires_in * 1000).toISOString() : null;
         await db.from("mkt_credenciales").upsert({ empresa_id: e.empresa_id, herramienta: "meta", secreto: largo.access_token, datos: { caduca, por: e.user_id }, updated_at: new Date().toISOString() });
+      } else if (String(e.herramienta).startsWith("gcal:")) {
+        // Google Calendar de un closer (agenda de Ventas).
+        const app = await cred(e.empresa_id, "google_app");
+        if (!app) throw new Error("Falta la app de Google");
+        const j = await getJ("https://oauth2.googleapis.com/token", {
+          method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({ client_id: app.datos.client_id, client_secret: app.secreto, code, redirect_uri: CALLBACK, grant_type: "authorization_code" }),
+        });
+        if (!j.refresh_token) throw new Error("Google no devolvió permiso permanente: quita el acceso de la app en tu cuenta de Google y vuelve a conectar");
+        if (!String(j.scope ?? "").includes("calendar.events")) throw new Error("Hay que marcar la casilla de permiso del calendario");
+        let email: string | null = null;
+        try { email = JSON.parse(atob(String(j.id_token).split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).email ?? null; } catch { /* sin email */ }
+        const pid = String(e.herramienta).slice(5);
+        await db.from("mkt_credenciales").upsert({ empresa_id: e.empresa_id, herramienta: e.herramienta, secreto: j.refresh_token, datos: { email }, updated_at: new Date().toISOString() });
+        await db.from("mkt_equipo").update({ google: { conectado: true, email } }).eq("id", pid);
+        return volver("conectado=1");
       } else {
         const app = await cred(e.empresa_id, "google_app");
         if (!app) throw new Error("Falta la app de Google");
@@ -145,6 +168,27 @@ Deno.serve(async (req) => {
 
   let body: any = {};
   try { body = await req.json(); } catch { /* sin cuerpo */ }
+
+  // Conectar el Google Calendar de un closer con su enlace personal (no necesita cuenta en la app).
+  if (accion === "gcal_estado" || accion === "gcal_inicio") {
+    const tk = String(body.token ?? "");
+    if (!/^[0-9a-f-]{36}$/.test(tk)) return json({ error: "Enlace no válido" }, 400);
+    const { data: p } = await db.from("mkt_equipo").select("id,empresa_id,nombre,google").eq("token_google", tk).maybeSingle();
+    if (!p) return json({ error: "Este enlace ya no es válido. Pide uno nuevo." }, 404);
+    if (accion === "gcal_estado") return json({ nombre: p.nombre, conectado: !!p.google?.conectado, email: p.google?.email ?? null, error: p.google?.error ?? null });
+    const vuelta = String(body.vuelta ?? "");
+    if (!VUELTAS.some((r) => r.test(vuelta))) return json({ error: "Dirección de vuelta no permitida" }, 400);
+    const app = await cred(p.empresa_id, "google_app");
+    if (!app) return json({ error: "Falta configurar la app de Google en Conexiones (la misma que YouTube)" }, 400);
+    const st = crypto.randomUUID() + crypto.randomUUID().slice(0, 8);
+    await db.from("mkt_oauth_estados").insert({ estado: st, empresa_id: p.empresa_id, herramienta: "gcal:" + p.id, user_id: null, vuelta });
+    const u = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+    u.searchParams.set("client_id", app.datos.client_id); u.searchParams.set("redirect_uri", CALLBACK);
+    u.searchParams.set("state", st); u.searchParams.set("scope", GCAL_SCOPES.join(" ")); u.searchParams.set("response_type", "code");
+    u.searchParams.set("access_type", "offline"); u.searchParams.set("prompt", "consent"); u.searchParams.set("include_granted_scopes", "false");
+    return json({ url: u.toString() });
+  }
+
   const eid = body.empresa as string;
   if (!eid) return json({ error: "Falta la empresa" }, 400);
 
