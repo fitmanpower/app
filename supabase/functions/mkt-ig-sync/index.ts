@@ -2,6 +2,7 @@
 // Modos: ?modo=historico (una vez: 400 días)
 //        ?modo=nuevos (cada 15 min: publicaciones de las últimas 48 h + stories)
 //        ?modo=completo (cada hora: últimos 60 días)
+//        ?modo=comentarios (cada 10 min: quién comenta en cada publicación)
 // Protegida con la cabecera x-sync-key (clave aleatoria en mkt_config, solo legible con service role).
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -179,16 +180,27 @@ async function enlazarPieza(empresa: string, m: any, row: any, crear = true) {
 }
 
 
-// Comentarios de los reels anclados: quién comentó y cuándo (sin el texto; solo la palabra si es corta).
-// Sirve para contar como «anclado» solo a quien comentó en ese reel, no a quien usó la misma palabra en otro.
-async function comentariosAnclados(c: any, pins: string[]) {
-  let n = 0;
-  for (const id of pins) {
+// Comentarios de las publicaciones: quién comentó y cuándo (sin el texto; solo la palabra si es corta).
+// Sirven para saber por qué reel escribe cada persona (from.id = usuario_id del lead).
+// La primera vez se lee todo; después solo lo nuevo (se para al llegar a comentarios ya guardados).
+async function comentarios(c: any, ids: string[], hasta: number) {
+  let n = 0, pendientes = 0;
+  const { data: est } = ids.length ? await db.from("mkt_ig_media").select("ig_media_id,coment_completo,comentarios").in("ig_media_id", ids) : { data: [] };
+  const info = new Map((est ?? []).map((x: any) => [x.ig_media_id, x]));
+  for (const id of ids) {
     if (!/^\d+$/.test(id)) continue;
-    const { data: ya } = await db.from("mkt_ig_comentarios").select("comment_id").eq("ig_media_id", id).order("at", { ascending: false }).limit(200);
-    const vistos = new Set((ya ?? []).map((x) => x.comment_id)), incremental = vistos.size > 0;
+    const e: any = info.get(id);
+    if (e && e.comentarios === 0) continue;
+    if (Date.now() > hasta) { pendientes++; continue; }
+    const completo = !!e?.coment_completo;
+    let vistos = new Set<string>();
+    if (completo) {
+      const { data: ya } = await db.from("mkt_ig_comentarios").select("comment_id").eq("ig_media_id", id).order("at", { ascending: false }).limit(300);
+      vistos = new Set((ya ?? []).map((x) => x.comment_id));
+    }
     let page: any = await g(`/${id}/comments`, { fields: "id,timestamp,username,from,text", limit: "100" });
-    for (let i = 0; i < 60 && page; i++) {
+    let fin = false;
+    for (let i = 0; i < 100 && page; i++) {
       const d = page.data ?? [];
       const filas = d.filter((x: any) => !vistos.has(x.id)).map((x: any) => {
         const t = norm(x.text).replace(/[^A-Z0-9Ñ ]/g, " ").trim();
@@ -196,16 +208,20 @@ async function comentariosAnclados(c: any, pins: string[]) {
           palabra: t && t.length <= 30 ? t : null, at: x.timestamp };
       });
       if (filas.length) { await db.from("mkt_ig_comentarios").upsert(filas); n += filas.length; }
-      if (incremental && filas.length < d.length) break; // ya teníamos los siguientes
-      if (!page.paging?.next) break;
+      if (completo && filas.length < d.length) { fin = true; break; } // ya teníamos los siguientes
+      if (!page.paging?.next) { fin = true; break; }
+      if (Date.now() > hasta) break;
       const r = await fetch(page.paging.next); page = await r.json();
       if (page.error) break;
     }
+    if (fin && !completo) await db.from("mkt_ig_media").update({ coment_completo: true }).eq("ig_media_id", id);
+    if (!fin) pendientes++;
   }
-  return n;
+  return { nuevos: n, pendientes };
 }
 
 async function syncCuenta(c: any, modo: string) {
+  const t0 = Date.now();
   const desde = Date.now() - (modo === "historico" ? 400 : modo === "completo" ? 60 : 2) * 864e5;
   const info = await g(`/${c.ig_user_id}`, { fields: "username,name,biography,website,profile_picture_url,followers_count,follows_count,media_count" });
   const perfil: Record<string, unknown> = {
@@ -268,7 +284,7 @@ async function syncCuenta(c: any, modo: string) {
     const row: any = {
       ig_media_id: m.id, empresa_id: c.empresa_id, ig_user_id: c.ig_user_id, tipo, media_type: m.media_type,
       shortcode: m.shortcode ?? shortcodeDe(m.permalink), permalink: m.permalink, caption: m.caption ?? null,
-      thumbnail_url: portadaDe(m), publicado: m.timestamp,
+      thumbnail_url: portadaDe(m), publicado: m.timestamp, cta: tipo === "STORY" ? null : norm(ctaDe(m.caption)) || null,
       alcance: ins.reach ?? null, visualizaciones: ins.views ?? null, me_gusta: ins.likes ?? null, comentarios: ins.comments ?? null,
       guardados: ins.saved ?? null, compartidos: ins.shares ?? null, interacciones: ins.total_interactions ?? null,
       seguidores: ins.follows ?? null, visitas_perfil: ins.profile_visits ?? null, respuestas: ins.replies ?? null,
@@ -295,21 +311,38 @@ async function syncCuenta(c: any, modo: string) {
     for (const s of sp ?? []) await ponerPortada(c.empresa_id, null, s);
   }
   const cd = await cuentaDia(c, modo === "historico" ? 90 : modo === "completo" ? 7 : 2);
-  let comentarios: number | string = 0;
-  try { comentarios = await comentariosAnclados(c, pins); } catch (e) { comentarios = String(e).slice(0, 200); }
+  // Comentarios de anclados y publicaciones de las últimas 48 h (el resto, en el modo «comentarios»).
+  let coment: unknown = null;
+  if (modo === "nuevos") {
+    const ids = [...new Set([...pins, ...lista.filter((m) => tipoDe(m) !== "STORY").map((m) => m.id)])];
+    try { coment = await comentarios(c, ids, t0 + 100_000); } catch (e) { coment = String(e).slice(0, 200); }
+  }
   await db.from("mkt_ig_cuentas").update({ ultima_sync: new Date().toISOString(), ultimo_error: null }).eq("ig_user_id", c.ig_user_id);
-  return { cuenta: info.username, publicaciones: n, cuenta_dia: cd, comentarios_anclados: comentarios };
+  return { cuenta: info.username, publicaciones: n, cuenta_dia: cd, comentarios: coment };
+}
+
+// Modo «comentarios» (cron cada 10 min): primero las publicaciones aún sin leer enteras (las más recientes antes),
+// luego lo nuevo de las de los últimos 60 días.
+async function syncComentarios(c: any) {
+  const t0 = Date.now();
+  const desde = new Date(Date.now() - 400 * 864e5).toISOString(), d60 = new Date(Date.now() - 60 * 864e5).toISOString();
+  const { data: pend } = await db.from("mkt_ig_media").select("ig_media_id").eq("ig_user_id", c.ig_user_id).neq("tipo", "STORY")
+    .eq("coment_completo", false).or("comentarios.is.null,comentarios.gt.0").gte("publicado", desde).order("publicado", { ascending: false }).limit(60);
+  const { data: rec } = await db.from("mkt_ig_media").select("ig_media_id").eq("ig_user_id", c.ig_user_id).neq("tipo", "STORY")
+    .eq("coment_completo", true).gte("publicado", d60).order("publicado", { ascending: false }).limit(100);
+  const ids = [...(pend ?? []), ...(rec ?? [])].map((x: any) => x.ig_media_id);
+  return { cuenta: c.username, comentarios: await comentarios(c, ids, t0 + 120_000) };
 }
 
 Deno.serve(async (req) => {
   const { data: cfg } = await db.from("mkt_config").select("valor").eq("clave", "sync_key").maybeSingle();
   if (!cfg?.valor || req.headers.get("x-sync-key") !== cfg.valor) return new Response("no autorizado", { status: 401 });
   const mp = new URL(req.url).searchParams.get("modo");
-  const modo = mp === "completo" || mp === "historico" ? mp : "nuevos";
+  const modo = mp === "completo" || mp === "historico" || mp === "comentarios" ? mp : "nuevos";
   const { data: cuentas } = await db.from("mkt_ig_cuentas").select("*").eq("activa", true);
   const res = [];
   for (const c of cuentas ?? []) {
-    try { res.push(await syncCuenta(c, modo)); }
+    try { res.push(modo === "comentarios" ? await syncComentarios(c) : await syncCuenta(c, modo)); }
     catch (e) {
       await db.from("mkt_ig_cuentas").update({ ultimo_error: String(e).slice(0, 500) }).eq("ig_user_id", c.ig_user_id);
       res.push({ cuenta: c.username, error: String(e) });
