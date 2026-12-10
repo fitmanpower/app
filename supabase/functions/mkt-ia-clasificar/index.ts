@@ -12,9 +12,10 @@ const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SE
 
 const IDEAS_DEF = ["Relación con la comida", "Comer más", "Fuerza", "Mentalidad", "Casos de éxito"];
 const ESTILOS_DEF = ["POV", "A cámara", "Pantalla verde", "Pantalla dividida", "Vlog", "Comparación platos", "Lista", "Voz en off", "Tutorial"];
-const MODELOS = ["gemini-flash-latest", "gemini-2.5-flash"];
+const MODELOS = ["gemini-flash-latest", "gemini-2.5-flash", "gemini-flash-lite-latest"];
 
 class Cuota extends Error {}
+class Temporal extends Error {} // Gemini saturado: se reintenta en la siguiente llamada
 
 async function videoUrl(id: string): Promise<string | null> {
   const u = new URL(`${G}/${id}`);
@@ -122,12 +123,12 @@ Deno.serve(async (req) => {
       if (!v.ok) throw new Error(`descarga vídeo ${v.status}`);
       const mime = v.headers.get("content-type")?.split(";")[0] || "video/mp4";
       file = await subirGemini(await v.arrayBuffer(), mime);
-      let out: any = null, modelo = "";
+      let out: any = null, modelo = "", ultimo: any = null;
       for (const mo of modelos) {
         try { out = await clasificar(file, mime, prompt(ideas, estilos, m.caption || ""), mo); modelo = mo; break; }
-        catch (e: any) { if (e instanceof Cuota || e.code !== 404) throw e; }
+        catch (e: any) { if (e instanceof Cuota || ![404, 500, 503].includes(e.code)) throw e; ultimo = e; }
       }
-      if (!out) throw new Error("ningún modelo disponible");
+      if (!out) throw new Temporal(String(ultimo ?? "ningún modelo disponible"));
       const idea = cerca(String(out.idea || ""), ideas), gancho = cerca(String(out.gancho || ""), estilos);
       await db.from("mkt_ig_media").update({
         ia_idea: idea, ia_gancho: gancho, ia_frase: out.frase ?? null, ia_resumen: out.resumen ?? null,
@@ -143,6 +144,7 @@ Deno.serve(async (req) => {
       res.push({ reel: m.permalink, idea, gancho, frase: out.frase, resumen: out.resumen, modelo });
     } catch (e) {
       if (e instanceof Cuota) { res.push({ reel: m.permalink, parado: "límite de Gemini alcanzado" }); break; }
+      if (e instanceof Temporal) { res.push({ reel: m.permalink, reintentar: e.message.slice(0, 200) }); continue; }
       await db.from("mkt_ig_media").update({ ia_error: String(e).slice(0, 300) }).eq("ig_media_id", m.ig_media_id);
       res.push({ reel: m.permalink, error: String(e).slice(0, 300) });
     } finally {
