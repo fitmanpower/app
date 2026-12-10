@@ -6,12 +6,13 @@ import { usePathname } from "next/navigation";
 const ARRIBA = [
   { href: "/ventas/calendario", t: "Vista de calendario" },
   { href: "/ventas/citas", t: "Lista de citas" },
-  { href: "/ventas/agendas", t: "Configuración de calendario", grupo: ["/ventas/agendas", "/ventas/formularios", "/ventas/equipo"] },
+  { href: "/ventas/agendas", t: "Configuración de calendario", grupo: ["/ventas/agendas", "/ventas/formularios", "/ventas/equipo", "/ventas/conexiones"] },
 ];
 const AJUSTES = [
   { href: "/ventas/agendas", t: "Calendarios" },
   { href: "/ventas/formularios", t: "Formularios" },
   { href: "/ventas/equipo", t: "Disponibilidad" },
+  { href: "/ventas/conexiones", t: "Conexiones" },
 ];
 
 export function Pestanas() {

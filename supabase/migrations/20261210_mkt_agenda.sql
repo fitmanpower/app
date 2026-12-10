@@ -89,3 +89,6 @@ end $$;
 
 -- Conectar el Google Calendar de un closer con un enlace (sin cuenta en la app).
 alter table public.mkt_oauth_estados alter column user_id drop not null;
+
+-- 2026-12-10: fecha de actualización de cada calendario (columna de la lista, como en GHL).
+alter table public.mkt_agendas add column if not exists updated_at timestamptz not null default now();

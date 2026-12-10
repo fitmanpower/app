@@ -48,12 +48,14 @@ export type Cita = {
   meet_url: string | null; created_at: string;
 };
 
+/** Grupos de calendarios (= fuente de captación), con los nombres de GHL. */
 export const FUENTES_AGENDA = [
-  { k: "organico", t: "Orgánico (setters)" },
+  { k: "organico", t: "Orgánico (Setters)" },
   { k: "webinar", t: "Webinar" },
-  { k: "vsl", t: "VSL / anuncios" },
-  { k: "oferta", t: "Oferta especial" },
-  { k: "otra", t: "Otra" },
+  { k: "vsl", t: "VSL" },
+  { k: "oferta", t: "La última bala" },
+  { k: "diabetes", t: "Cómete la Diabetes" },
+  { k: "otra", t: "No agrupado" },
 ];
 export const ESTADOS_CITA: { k: string; t: string; color: string }[] = [
   { k: "agendada", t: "Agendada", color: "#2563eb" },

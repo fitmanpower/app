@@ -1,144 +1,147 @@
 "use client";
-// Equipo de ventas: quién atiende llamadas (closers) o settea, su horario y su Google Calendar.
-// No hace falta que tengan cuenta en la app: para conectar Google se les pasa un enlace.
+// Configuración › Disponibilidad, como en GHL: se elige la persona arriba y se edita su horario laboral
+// semanal (casilla por día con franjas) y los horarios específicos por fecha. Sin cuenta en la app.
 import { useEffect, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { borrarPersona, enlaceGoogle, guardarPersona, leerEquipo } from "../datos";
 import type { Excepcion, Franja, Horario, Persona } from "../logica";
 
-const DIAS: [keyof Horario, string][] = [["1", "Lunes"], ["2", "Martes"], ["3", "Miércoles"], ["4", "Jueves"], ["5", "Viernes"], ["6", "Sábado"], ["0", "Domingo"]];
-const aTexto = (f: Franja[] | undefined) => (f ?? []).map(([a, b]) => `${a}-${b}`).join(", ");
-const HORA = /^([01]?\d|2[0-3]):[0-5]\d$/;
-/** «9:00-14:00, 16:00-20:00» → franjas; null si está mal escrito. */
-function deTexto(t: string): Franja[] | null {
-  if (!t.trim()) return [];
-  const out: Franja[] = [];
-  for (const parte of t.split(/[,;]/)) {
-    const m = parte.trim().split(/\s*-\s*/);
-    if (m.length !== 2 || !HORA.test(m[0]) || !HORA.test(m[1])) return null;
-    const pad = (h: string) => h.padStart(5, "0");
-    if (pad(m[0]) >= pad(m[1])) return null;
-    out.push([pad(m[0]), pad(m[1])]);
-  }
-  return out;
+const DIAS: [keyof Horario, string][] = [["1", "Lun"], ["2", "Mar"], ["3", "Mié"], ["4", "Jue"], ["5", "Vie"], ["6", "Sáb"], ["0", "Dom"]];
+const ZONAS = ["Europe/Madrid", "Atlantic/Canary", "Europe/Lisbon", "Europe/London", "Europe/Bucharest", "Asia/Nicosia", "America/Bogota", "America/Mexico_City", "America/Argentina/Buenos_Aires"];
+const desfase = (z: string) => { try { return new Intl.DateTimeFormat("en-US", { timeZone: z, timeZoneName: "shortOffset" }).formatToParts(new Date()).find((x) => x.type === "timeZoneName")?.value ?? ""; } catch { return ""; } };
+const fechaTxt = (f: string) => new Date(f + "T12:00:00").toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" });
+
+function Franjas({ v, set, editor }: { v: Franja[]; set: (f: Franja[]) => void; editor: boolean }) {
+  return (
+    <div className="gd-franjas">
+      {v.map(([a, b], i) => (
+        <div key={i} className="gd-franja">
+          <input type="time" value={a} disabled={!editor} onChange={(e) => set(v.map((x, j) => (j === i ? [e.target.value, x[1]] : x)))} />
+          <span>–</span>
+          <input type="time" value={b} disabled={!editor} onChange={(e) => set(v.map((x, j) => (j === i ? [x[0], e.target.value] : x)))} />
+          {editor && <button type="button" className="ge-ico" aria-label="Quitar franja" onClick={() => set(v.filter((_, j) => j !== i))}>🗑</button>}
+          {editor && i === v.length - 1 && <button type="button" className="ge-ico" aria-label="Añadir franja" onClick={() => set([...v, [b < "20:00" ? b : "16:00", "20:00"]])}>＋</button>}
+        </div>
+      ))}
+    </div>
+  );
 }
 
 export function VistaEquipo() {
   const { sesion, editor, aviso } = useMarketing();
   const [lista, setLista] = useState<Persona[] | null>(null);
-  const [abierta, setAbierta] = useState<string | null>(null);
-  const [nuevo, setNuevo] = useState("");
-  const leer = () => leerEquipo(sesion.empresaId).then(setLista, (e) => aviso("No se pudo leer el equipo: " + e.message));
+  const [selId, setSelId] = useState<string | null>(() => (typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("p") : null));
+  const [nuevo, setNuevo] = useState<string | null>(null);
+  const leer = () => leerEquipo(sesion.empresaId).then((l) => { setLista(l); return l; }, (e) => { aviso("No se pudo leer el equipo: " + e.message); return [] as Persona[]; });
   useEffect(() => { leer(); }, [sesion.empresaId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const crear = async () => {
-    if (!nuevo.trim()) return;
-    try { await guardarPersona({ empresa_id: sesion.empresaId, nombre: nuevo.trim(), orden: lista?.length ?? 0 }); setNuevo(""); leer(); }
+    if (!nuevo?.trim()) return;
+    try { await guardarPersona({ empresa_id: sesion.empresaId, nombre: nuevo.trim(), roles: ["closer"], orden: lista?.length ?? 0 }); setNuevo(null); const l = await leer(); setSelId(l[l.length - 1]?.id ?? null); }
     catch (e) { aviso("No se pudo crear: " + (e as Error).message); }
   };
 
-  if (!lista) return <div className="empty">Cargando equipo…</div>;
+  if (!lista) return <div className="empty">Cargando disponibilidad…</div>;
+  const p = lista.find((x) => x.id === selId) ?? lista[0];
   return (
-    <>
-      <h2>Disponibilidad del equipo</h2>
-      <p className="sub">Quién atiende las llamadas y su horario. Cada closer conecta su Google Calendar con un enlace: así la agenda no ofrece horas en las que ya está ocupado y cada cita entra en su calendario con Meet.</p>
-      <div className="ven-lista">
-        {lista.map((p) => (
-          <div key={p.id} className="con-card">
-            <h3>
-              <span>{p.nombre} {!p.activo && <span className="pill">Inactivo</span>}</span>
-              <button className="btn ghost" type="button" onClick={() => setAbierta(abierta === p.id ? null : p.id)}>{abierta === p.id ? "Cerrar" : "Editar"}</button>
-            </h3>
-            <span className="meta">{p.roles.join(" · ") || "sin rol"} · {p.zona}</span>
-            <span className="meta">{DIAS.filter(([d]) => p.horario?.[d]?.length).map(([d, t]) => `${t.slice(0, 3)} ${aTexto(p.horario[d])}`).join(" · ") || "Sin horario"}</span>
-            <GoogleEstado p={p} aviso={aviso} />
-            {abierta === p.id && <Ficha p={p} editor={editor} onGuardado={() => { setAbierta(null); leer(); }} onBorrado={leer} aviso={aviso} />}
+    <div className="gd">
+      <div className="gd-top">
+        <div>
+          <h3>Programaciones</h3>
+          <p className="ge-sub-t">Gestiona la disponibilidad de cada persona del equipo; se aplica a todos los calendarios en los que está.</p>
+          <div className="gd-quien">
+            <select value={p?.id ?? ""} onChange={(e) => setSelId(e.target.value)} aria-label="Persona">
+              {lista.map((x) => <option key={x.id} value={x.id}>{x.nombre}{x.activo ? "" : " (inactivo)"}</option>)}
+            </select>
+            {editor && (nuevo === null ? <button type="button" className="ge-mas" onClick={() => setNuevo("")}>+ Añadir persona</button> : (
+              <span className="gd-nuevo"><input autoFocus type="text" placeholder="Nombre" value={nuevo} onChange={(e) => setNuevo(e.target.value)} onKeyDown={(e) => e.key === "Enter" && crear()} />
+                <button type="button" className="gl-nuevo" onClick={crear}>Añadir</button><button type="button" className="btn ghost" onClick={() => setNuevo(null)}>Cancelar</button></span>
+            ))}
           </div>
-        ))}
-      </div>
-      {editor && (
-        <div className="formrow">
-          <label style={{ flex: "0 1 320px" }}>Añadir persona<input type="text" value={nuevo} placeholder="Nombre" onChange={(e) => setNuevo(e.target.value)} onKeyDown={(e) => e.key === "Enter" && crear()} /></label>
-          <button className="btn primary" type="button" onClick={crear}>Añadir</button>
         </div>
-      )}
-    </>
+      </div>
+      {p ? <Ficha key={p.id} p={p} editor={editor} aviso={aviso} onGuardado={leer} onBorrado={async () => { setSelId(null); await leer(); }} /> : <div className="empty">Añade a la primera persona del equipo.</div>}
+    </div>
   );
 }
 
-function GoogleEstado({ p, aviso }: { p: Persona; aviso: (t: string) => void }) {
-  if (p.google?.conectado) return <span className="pill good">✓ Google Calendar: {p.google.email}</span>;
+function Ficha({ p, editor, aviso, onGuardado, onBorrado }: { p: Persona; editor: boolean; aviso: (t: string) => void; onGuardado: () => void; onBorrado: () => void }) {
+  const [f, setF] = useState({ nombre: p.nombre, email: p.email ?? "", zona: p.zona, activo: p.activo, closer: p.roles.includes("closer"), setter: p.roles.includes("setter") });
+  const [horario, setHorario] = useState<Horario>(p.horario ?? {});
+  const [ex, setEx] = useState<Excepcion[]>(p.excepciones ?? []);
+  const [cambios, setCambios] = useState(false);
+  const [seguro, setSeguro] = useState(false);
+  const mod = <T,>(fn: (v: T) => void) => (v: T) => { fn(v); setCambios(true); };
+  const mal = [...Object.values(horario), ...ex.map((e) => e.franjas)].some((fr) => (fr ?? []).some(([a, b]) => !a || !b || a >= b)) || ex.some((e) => !e.fecha);
+
+  const guardar = async () => {
+    const roles = [f.closer && "closer", f.setter && "setter"].filter(Boolean) as string[];
+    const limpio: Horario = {};
+    for (const [d] of DIAS) if (horario[d]?.length) limpio[d] = horario[d];
+    try {
+      await guardarPersona({ id: p.id, empresa_id: p.empresa_id, nombre: f.nombre.trim() || p.nombre, email: f.email.trim() || null, zona: f.zona, activo: f.activo, roles, horario: limpio, excepciones: [...ex].sort((a, b) => a.fecha.localeCompare(b.fecha)) });
+      aviso("Disponibilidad guardada"); setCambios(false); onGuardado();
+    } catch (e) { aviso("No se pudo guardar: " + (e as Error).message); }
+  };
   const copiar = async () => {
     try { await navigator.clipboard.writeText(enlaceGoogle(p)); aviso("Enlace copiado: envíaselo para que conecte su Google Calendar"); }
     catch { window.prompt("Copia este enlace y envíaselo:", enlaceGoogle(p)); }
   };
-  return (
-    <span className="ven-google">
-      <span className="pill warn">Google Calendar sin conectar</span>
-      <button className="btn" type="button" onClick={copiar}>🔗 Copiar enlace para conectar</button>
-    </span>
-  );
-}
-
-function Ficha({ p, editor, onGuardado, onBorrado, aviso }: { p: Persona; editor: boolean; onGuardado: () => void; onBorrado: () => void; aviso: (t: string) => void }) {
-  const [f, setF] = useState({ nombre: p.nombre, email: p.email ?? "", zona: p.zona, activo: p.activo, closer: p.roles.includes("closer"), setter: p.roles.includes("setter") });
-  const [dias, setDias] = useState<Record<string, string>>(Object.fromEntries(DIAS.map(([d]) => [d, aTexto(p.horario?.[d])])));
-  const [ex, setEx] = useState<{ fecha: string; t: string }[]>((p.excepciones ?? []).map((e) => ({ fecha: e.fecha, t: aTexto(e.franjas) })));
-  const [seguro, setSeguro] = useState(false);
-  const malos = DIAS.filter(([d]) => deTexto(dias[d] ?? "") === null).map(([, t]) => t);
-  const exMal = ex.some((e) => !e.fecha || deTexto(e.t) === null);
-
-  const guardar = async () => {
-    const horario: Horario = {};
-    for (const [d] of DIAS) { const fr = deTexto(dias[d] ?? ""); if (fr?.length) horario[d] = fr; }
-    const excepciones: Excepcion[] = ex.filter((e) => e.fecha).map((e) => ({ fecha: e.fecha, franjas: deTexto(e.t) ?? [] })).sort((a, b) => a.fecha.localeCompare(b.fecha));
-    const roles = [f.closer && "closer", f.setter && "setter"].filter(Boolean) as string[];
-    try {
-      await guardarPersona({ id: p.id, empresa_id: p.empresa_id, nombre: f.nombre.trim() || p.nombre, email: f.email.trim() || null, zona: f.zona, activo: f.activo, roles, horario, excepciones });
-      onGuardado();
-    } catch (e) { aviso("No se pudo guardar: " + (e as Error).message); }
-  };
 
   return (
-    <div className="ven-ficha">
-      <div className="formrow">
-        <label>Nombre<input type="text" value={f.nombre} disabled={!editor} onChange={(e) => setF({ ...f, nombre: e.target.value })} /></label>
-        <label>Email<input type="email" value={f.email} disabled={!editor} onChange={(e) => setF({ ...f, email: e.target.value })} /></label>
-        <label>Zona horaria
-          <select value={f.zona} disabled={!editor} onChange={(e) => setF({ ...f, zona: e.target.value })}>
-            {["Europe/Madrid", "Atlantic/Canary", "Europe/Lisbon", "Europe/Bucharest", "Asia/Nicosia", "America/Bogota", "America/Mexico_City", "America/Argentina/Buenos_Aires"].map((z) => <option key={z}>{z}</option>)}
-          </select>
-        </label>
-      </div>
-      <div className="bar">
-        <label className="ck"><input type="checkbox" checked={f.closer} disabled={!editor} onChange={(e) => setF({ ...f, closer: e.target.checked })} /> Closer (atiende llamadas)</label>
-        <label className="ck"><input type="checkbox" checked={f.setter} disabled={!editor} onChange={(e) => setF({ ...f, setter: e.target.checked })} /> Setter</label>
-        <label className="ck"><input type="checkbox" checked={f.activo} disabled={!editor} onChange={(e) => setF({ ...f, activo: e.target.checked })} /> Activo</label>
-      </div>
-      <b>Horario semanal</b>
-      <p className="meta" style={{ margin: 0 }}>Escribe las franjas así: <code>09:00-14:00, 16:00-20:00</code>. Vacío = no trabaja ese día.</p>
-      <div className="ven-dias">
-        {DIAS.map(([d, t]) => (
-          <label key={d}>{t}<input type="text" value={dias[d] ?? ""} disabled={!editor} className={deTexto(dias[d] ?? "") === null ? "mal" : ""} placeholder="Libre" onChange={(e) => setDias({ ...dias, [d]: e.target.value })} /></label>
-        ))}
-      </div>
-      <b>Días especiales</b>
-      <p className="meta" style={{ margin: 0 }}>Vacaciones o días con otro horario. Franjas vacías = ese día no trabaja.</p>
-      {ex.map((e, i) => (
-        <div className="formrow" key={i} style={{ margin: 0 }}>
-          <input type="date" value={e.fecha} disabled={!editor} onChange={(v) => setEx(ex.map((x, j) => (j === i ? { ...x, fecha: v.target.value } : x)))} />
-          <input type="text" value={e.t} disabled={!editor} placeholder="Libre todo el día" className={deTexto(e.t) === null ? "mal" : ""} onChange={(v) => setEx(ex.map((x, j) => (j === i ? { ...x, t: v.target.value } : x)))} />
-          {editor && <button className="btn ghost" type="button" onClick={() => setEx(ex.filter((_, j) => j !== i))}>✕</button>}
+    <div className="gd-card">
+      <div className="gd-card-cab">
+        <label className="ge-campo">Nombre<input type="text" value={f.nombre} disabled={!editor} onChange={(e) => { setF({ ...f, nombre: e.target.value }); setCambios(true); }} /></label>
+        <label className="ge-campo">Email<input type="email" value={f.email} disabled={!editor} onChange={(e) => { setF({ ...f, email: e.target.value }); setCambios(true); }} /></label>
+        <label className="ge-campo">Zona horaria<select value={f.zona} disabled={!editor} onChange={(e) => { setF({ ...f, zona: e.target.value }); setCambios(true); }}>
+          {(ZONAS.includes(f.zona) ? ZONAS : [f.zona, ...ZONAS]).map((z) => <option key={z} value={z}>{desfase(z)} {z}</option>)}</select></label>
+        <div className="gd-acc">
+          {p.google?.conectado ? <span className="pill good">✓ Google: {p.google.email}</span> : <button type="button" className="btn" onClick={copiar}>🔗 Enlace para conectar Google</button>}
+          {editor && <button type="button" className="gl-nuevo" disabled={!cambios || mal} onClick={guardar}>Guardar cambios</button>}
         </div>
-      ))}
-      {editor && <div className="bar"><button className="btn" type="button" onClick={() => setEx([...ex, { fecha: "", t: "" }])}>+ Día especial</button></div>}
+      </div>
+      <div className="gd-roles">
+        <label className="ge-switch"><input type="checkbox" checked={f.closer} disabled={!editor} onChange={(e) => { setF({ ...f, closer: e.target.checked }); setCambios(true); }} /><span />Closer</label>
+        <label className="ge-switch"><input type="checkbox" checked={f.setter} disabled={!editor} onChange={(e) => { setF({ ...f, setter: e.target.checked }); setCambios(true); }} /><span />Setter</label>
+        <label className="ge-switch"><input type="checkbox" checked={f.activo} disabled={!editor} onChange={(e) => { setF({ ...f, activo: e.target.checked }); setCambios(true); }} /><span />Activo</label>
+        {mal && <span className="err">Revisa las horas: la de inicio tiene que ser antes que la de fin.</span>}
+      </div>
+      <div className="gd-cols">
+        <div className="gd-col">
+          <h4>Horario laboral semanal</h4>
+          <p className="ge-sub-t">Configure aquí los días y horas laborables para determinar cuándo se muestra la disponibilidad en los calendarios.</p>
+          {DIAS.map(([d, t]) => {
+            const v = horario[d] ?? [];
+            return (
+              <div key={d} className="gd-dia">
+                <label className="gd-ck"><input type="checkbox" checked={v.length > 0} disabled={!editor} onChange={(e) => mod(setHorario)({ ...horario, [d]: e.target.checked ? [["09:00", "17:00"]] : [] })} />{t}</label>
+                {v.length ? <Franjas v={v} editor={editor} set={(fr) => mod(setHorario)({ ...horario, [d]: fr })} /> : <span className="gd-no">No disponible</span>}
+              </div>
+            );
+          })}
+        </div>
+        <div className="gd-col">
+          <h4>Horarios específicos por fecha</h4>
+          <p className="ge-sub-t">Anule las horas semanales marcando la disponibilidad para fechas específicas.</p>
+          {editor && <button type="button" className="ge-mas gd-btn" onClick={() => mod(setEx)([...ex, { fecha: new Date().toLocaleDateString("sv-SE"), franjas: [["09:00", "17:00"]] }])}>+ Añadir horas específicas para una fecha</button>}
+          {ex.map((e, i) => (
+            <div key={i} className="gd-fecha">
+              <div className="gd-fecha-top">
+                <input type="date" value={e.fecha} disabled={!editor} onChange={(v) => mod(setEx)(ex.map((y, j) => (j === i ? { ...y, fecha: v.target.value } : y)))} />
+                {e.fecha && <span className="meta">{fechaTxt(e.fecha)}</span>}
+                <label className="gd-ck"><input type="checkbox" checked={!e.franjas.length} disabled={!editor} onChange={(v) => mod(setEx)(ex.map((y, j) => (j === i ? { ...y, franjas: v.target.checked ? [] : [["09:00", "17:00"]] } : y)))} />No disponible</label>
+                {editor && <button type="button" className="ge-ico" aria-label="Quitar fecha" onClick={() => mod(setEx)(ex.filter((_, j) => j !== i))}>🗑</button>}
+              </div>
+              {e.franjas.length > 0 && <Franjas v={e.franjas} editor={editor} set={(fr) => mod(setEx)(ex.map((y, j) => (j === i ? { ...y, franjas: fr } : y)))} />}
+            </div>
+          ))}
+          {!ex.length && <p className="meta">Sin fechas especiales.</p>}
+        </div>
+      </div>
       {editor && (
-        <div className="bar">
-          <button className="btn primary" type="button" disabled={malos.length > 0 || exMal} onClick={guardar}>Guardar</button>
-          {(malos.length > 0 || exMal) && <span className="err">Revisa el horario {malos.length ? `(${malos.join(", ")})` : ""}</span>}
-          <span className="sp" />
-          {!seguro ? <button className="btn danger" type="button" onClick={() => setSeguro(true)}>Borrar</button>
-            : <button className="btn danger" type="button" onClick={async () => { try { await borrarPersona(p.id); onBorrado(); } catch (e) { aviso("No se pudo borrar: " + (e as Error).message); } }}>Sí, borrar a {p.nombre}</button>}
+        <div className="ge-borrar">
+          {!seguro ? <button className="btn danger" type="button" onClick={() => setSeguro(true)}>Quitar a {p.nombre}</button>
+            : <button className="btn danger" type="button" onClick={async () => { try { await borrarPersona(p.id); onBorrado(); } catch (e) { aviso("No se pudo borrar: " + (e as Error).message); } }}>Sí, quitar a {p.nombre}</button>}
         </div>
       )}
     </div>

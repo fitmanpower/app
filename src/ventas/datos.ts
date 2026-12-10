@@ -51,7 +51,7 @@ export async function leerAgendas(eid: string): Promise<Agenda[]> {
 export async function guardarAgenda(a: Partial<Agenda> & { empresa_id: string }): Promise<string> {
   const { id, ...resto } = a;
   if (id) {
-    const { error } = await supabase().from("mkt_agendas").update(resto).eq("id", id);
+    const { error } = await supabase().from("mkt_agendas").update({ ...resto, updated_at: new Date().toISOString() }).eq("id", id);
     fallo(error);
     return id;
   }
