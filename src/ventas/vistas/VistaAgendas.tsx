@@ -12,7 +12,7 @@ export const urlReserva = (slug: string) => `${typeof window !== "undefined" ? w
 
 const REC_BASE: Recordatorio[] = [{ canal: "email", antes_min: 1440 }, { canal: "email", antes_min: 360 }, { canal: "email", antes_min: 10 }];
 const durTxt = (m: number) => (m % 60 === 0 ? `${m / 60} hr` : m > 60 ? `${Math.floor(m / 60)} hr ${m % 60} min` : `${m} min`);
-const fechaTxt = (d?: string) => (d ? new Date(d).toLocaleDateString("es-ES", { day: "2-digit", month: "long", year: "numeric" }) : "—");
+const fechaTxt = (d?: string) => (d ? new Date(d).toLocaleDateString("es-ES", { day: "2-digit", month: "short", year: "numeric" }) : "—");
 const grupoDe = (k: string) => FUENTES_AGENDA.find((f) => f.k === k)?.t ?? k;
 
 const IcoLapiz = () => <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4" /></svg>;
