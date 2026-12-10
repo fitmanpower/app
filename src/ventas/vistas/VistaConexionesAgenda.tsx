@@ -1,37 +1,150 @@
 "use client";
-// Configuración › Conexiones (como en GHL): el Google Calendar de cada closer y los avisos a Slack.
+// Calendarios › Configuración › Conexiones.
+//  1) Paso único (admin): la «app de Google» de la empresa (ID de cliente + secreto). No es YouTube.
+//  2) Cada persona entra con SU usuario y conecta SU correo de Google («Conectar mi Google Calendar»).
+//  3) Estado del equipo y Slack.
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { supabase } from "@/lib/supabase";
 import { useMarketing } from "@/marketing/Contexto";
+import { fallo } from "@/marketing/datos/sesion";
 import { enlaceGoogle, leerEquipo } from "../datos";
 import type { Persona } from "../logica";
 
+type Yo = { email: string; persona: { id: string; nombre: string; token: string; google: { conectado?: boolean; email?: string } } | null };
+async function llamar<T>(accion: string, body: Record<string, unknown>): Promise<T> {
+  const { data, error } = await supabase().functions.invoke(`mkt-conexiones?accion=${accion}`, { body });
+  if (error) {
+    let msg = error.message;
+    try { const j = await (error as { context?: Response }).context?.json(); if (j?.error) msg = j.error; } catch { /* sin cuerpo */ }
+    throw new Error(msg);
+  }
+  return data as T;
+}
+const FN = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/mkt-conexiones`;
+
 export function VistaConexionesAgenda() {
-  const { sesion, aviso } = useMarketing();
+  const { sesion, admin, aviso } = useMarketing();
   const [lista, setLista] = useState<Persona[] | null>(null);
-  useEffect(() => { leerEquipo(sesion.empresaId).then(setLista, (e) => aviso("No se pudo leer el equipo: " + e.message)); }, [sesion.empresaId, aviso]);
+  const [app, setApp] = useState<{ configurada: boolean; redirect_uri: string; client_id: string | null } | null>(null);
+  const [yo, setYo] = useState<Yo | null>(null);
+  const [cambiarApp, setCambiarApp] = useState(false);
+  const [yendo, setYendo] = useState(false);
+
+  const cargar = useCallback(() => {
+    const e = sesion.empresaId;
+    leerEquipo(e).then(setLista, (x) => aviso("No se pudo leer el equipo: " + x.message));
+    llamar<typeof app>("google_app_estado", { empresa: e }).then(setApp, (x) => aviso(x.message));
+    llamar<Yo>("gcal_yo", { empresa: e }).then(setYo, () => setYo({ email: "", persona: null }));
+  }, [sesion.empresaId, aviso]);
+  useEffect(() => { cargar(); }, [cargar]);
+
+  // Vuelta de Google.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    if (q.get("conectado")) aviso("✓ Google Calendar conectado");
+    if (q.get("error")) aviso("No se pudo conectar: " + q.get("error"));
+    if (q.get("conectado") || q.get("error")) window.history.replaceState(null, "", window.location.pathname);
+  }, [aviso]);
+
+  const conectarMio = async () => {
+    if (!yo?.persona) return;
+    setYendo(true);
+    const r = await fetch(`${FN}?accion=gcal_inicio`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: yo.persona.token, vuelta: window.location.origin + window.location.pathname }) });
+    const j = await r.json().catch(() => ({}));
+    if (j.url) window.location.assign(j.url); else { aviso(j.error ?? "No se pudo iniciar la conexión"); setYendo(false); }
+  };
   const copiar = async (p: Persona) => {
     try { await navigator.clipboard.writeText(enlaceGoogle(p)); aviso(`Enlace copiado: envíaselo a ${p.nombre}`); }
     catch { window.prompt("Copia este enlace y envíaselo:", enlaceGoogle(p)); }
   };
-  if (!lista) return <div className="empty">Cargando…</div>;
+
+  return (
+    <div className="gcx">
+      {app && (!app.configurada || cambiarApp) && admin && (
+        <AppGoogle redirect={app.redirect_uri} onCerrar={app.configurada ? () => setCambiarApp(false) : undefined}
+          onGuardar={async (v) => {
+            const { error } = await supabase().rpc("mkt_guardar_credencial", { eid: sesion.empresaId, herr: "google_app", secreto: v.secreto, datos: { client_id: v.client_id } });
+            fallo(error); aviso("App de Google guardada"); setCambiarApp(false); cargar();
+          }} />
+      )}
+      {app && !app.configurada && !admin && <div className="gd-card"><p className="meta">Un administrador tiene que conectar primero la app de Google de la empresa.</p></div>}
+
+      {app?.configurada && (
+        <div className="gd-card">
+          <h3>Mi Google Calendar</h3>
+          <p className="ge-sub-t">Conecta el correo de Google donde tienes tus citas. La agenda no ofrecerá horas en las que estés ocupado y cada llamada entrará en tu calendario con Google Meet. Solo se lee si estás ocupado, no el contenido de tus eventos.</p>
+          {!yo ? <p className="meta">Cargando…</p> : yo.persona ? (
+            <div className="gc-con-fila">
+              <span className="ge-ini">{yo.persona.nombre.split(" ").map((w) => w[0]).slice(0, 2).join("")}</span>
+              <span className="gc-con-n"><b>{yo.persona.nombre}</b><small>{yo.email}</small></span>
+              {yo.persona.google?.conectado ? <span className="pill good">✓ Conectado: {yo.persona.google.email}</span> : <span className="pill warn">Sin conectar</span>}
+              <button type="button" className="gl-nuevo" disabled={yendo} onClick={conectarMio}>{yendo ? "Abriendo Google…" : yo.persona.google?.conectado ? "Cambiar de correo" : "Conectar mi Google Calendar"}</button>
+            </div>
+          ) : (
+            <p className="meta">Tu usuario ({yo.email || "sin email"}) no está en el equipo de ventas. {admin ? "Añádete en Disponibilidad con ese mismo email." : "Pide a un administrador que te añada en Disponibilidad con ese email."}</p>
+          )}
+        </div>
+      )}
+
+      {admin && lista && (
+        <div className="gd-card">
+          <h3>Equipo</h3>
+          <p className="ge-sub-t">Cada persona entra con su usuario (el email que pones en Disponibilidad) y conecta su Google desde esta misma pantalla. Si alguien no tiene usuario, puedes enviarle su enlace.</p>
+          <div className="gc-con">
+            {lista.filter((p) => p.activo).map((p) => (
+              <div key={p.id} className="gc-con-fila">
+                <span className="ge-ini">{p.nombre.split(" ").map((w) => w[0]).slice(0, 2).join("")}</span>
+                <span className="gc-con-n"><b>{p.nombre}</b><small>{p.email || "sin email: añádelo en Disponibilidad"}{p.user_id ? " · tiene usuario" : ""}</small></span>
+                {p.google?.conectado ? <span className="pill good">✓ {p.google.email}</span> : <span className="pill warn">Sin conectar</span>}
+                <button type="button" className="btn ghost" onClick={() => copiar(p)}>🔗 Enlace</button>
+              </div>
+            ))}
+          </div>
+          {app?.configurada && <p className="meta" style={{ marginTop: 14 }}>App de Google de la empresa: {app.client_id} · <button type="button" className="ge-mas" onClick={() => setCambiarApp(true)}>cambiar</button></p>}
+        </div>
+      )}
+
+      <div className="gd-card">
+        <h3>Avisos al equipo</h3>
+        <p className="ge-sub-t">Cada reserva (y cada lead que hay que settear) llega a Slack con el formulario completo y el origen.</p>
+        <Link className="btn" href="/configuracion/conexiones?h=slack">Configurar Slack</Link>
+      </div>
+    </div>
+  );
+}
+
+function AppGoogle({ redirect, onGuardar, onCerrar }: { redirect: string; onGuardar: (v: { client_id: string; secreto: string }) => Promise<void>; onCerrar?: () => void }) {
+  const [v, setV] = useState({ client_id: "", secreto: "" });
+  const [enviando, setEnviando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const c = v.client_id.trim(), s = v.secreto.trim();
+  const mal = c && !/\.apps\.googleusercontent\.com$/.test(c) ? "El ID de cliente acaba en «.apps.googleusercontent.com» (no es tu email)."
+    : s && !/^GOCSPX-/.test(s) ? "El secreto del cliente empieza por «GOCSPX-» (no es tu contraseña de Google)." : null;
+  const copiar = (t: string) => { void navigator.clipboard?.writeText(t); };
   return (
     <div className="gd-card">
-      <h3>Calendarios conectados</h3>
-      <p className="ge-sub-t">Cada closer conecta su Google Calendar con un enlace (no necesita cuenta en la app). Así no se ofrecen horas en las que ya está ocupado y cada cita entra en su calendario con Google Meet.</p>
-      <div className="gc-con">
-        {lista.filter((p) => p.activo).map((p) => (
-          <div key={p.id} className="gc-con-fila">
-            <span className="ge-ini">{p.nombre.split(" ").map((w) => w[0]).slice(0, 2).join("")}</span>
-            <span className="gc-con-n"><b>{p.nombre}</b><small>{p.roles.join(" · ") || "sin rol"}</small></span>
-            {p.google?.conectado ? <span className="pill good">✓ Google Calendar · {p.google.email}</span> : <span className="pill warn">Sin conectar</span>}
-            <button type="button" className="btn" onClick={() => copiar(p)}>🔗 {p.google?.conectado ? "Enlace para reconectar" : "Copiar enlace para conectar"}</button>
-          </div>
-        ))}
-      </div>
-      <h3 style={{ marginTop: 26 }}>Avisos al equipo</h3>
-      <p className="ge-sub-t">Cada reserva (y cada lead que hay que settear) llega a Slack.</p>
-      <Link className="btn" href="/configuracion/conexiones?h=slack">Configurar Slack</Link>
+      <h3>Paso único: conectar Google a la app {onCerrar && <button type="button" className="ge-mas" onClick={onCerrar}>Cancelar</button>}</h3>
+      <p className="ge-sub-t">Esto lo hace un administrador una sola vez para toda la empresa. Después, cada persona conecta su propio correo con un clic.</p>
+      <ol className="gcx-pasos">
+        <li>Abre <a href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com" target="_blank" rel="noopener noreferrer">Google Cloud → Google Calendar API ↗</a> y pulsa <b>Habilitar</b> (crea un proyecto si te lo pide).</li>
+        <li>En <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener noreferrer">Pantalla de consentimiento / Google Auth Platform ↗</a>: tipo <b>Externo</b>, pon un nombre (FitManPower) y tu email, y en «Público» pulsa <b>Publicar app</b>. Si se queda «en prueba», Google desconecta a todos cada 7 días.</li>
+        <li>En <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener noreferrer">Credenciales ↗</a> → <b>Crear credenciales → ID de cliente de OAuth → Aplicación web</b>. En «URI de redireccionamiento autorizados» pega:
+          <span className="copiar"><code>{redirect}</code><button type="button" className="btn ghost" onClick={() => copiar(redirect)}>Copiar</button></span></li>
+        <li>Google te enseña el <b>ID de cliente</b> y el <b>Secreto del cliente</b>. Pégalos aquí:</li>
+      </ol>
+      <form autoComplete="off" className="gcx-form" onSubmit={async (e) => {
+        e.preventDefault(); if (mal || !c || !s) return;
+        setEnviando(true); setError(null);
+        try { await onGuardar({ client_id: c, secreto: s }); } catch (x) { setError((x as Error).message); }
+        setEnviando(false);
+      }}>
+        <label className="ge-campo">ID de cliente<input type="text" name="gapp-id" autoComplete="off" data-lpignore="true" data-1p-ignore="true" spellCheck={false} placeholder="123456-abc.apps.googleusercontent.com" value={v.client_id} onChange={(e) => setV({ ...v, client_id: e.target.value })} /></label>
+        <label className="ge-campo">Secreto del cliente<input type="text" name="gapp-sec" className="oculto-txt" autoComplete="off" data-lpignore="true" data-1p-ignore="true" spellCheck={false} placeholder="GOCSPX-…" value={v.secreto} onChange={(e) => setV({ ...v, secreto: e.target.value })} /></label>
+        {mal && <p className="err">{mal}</p>}
+        {error && <p className="err">{error}</p>}
+        <button type="submit" className="gl-nuevo" disabled={enviando || !!mal || !c || !s}>{enviando ? "Guardando…" : "Guardar"}</button>
+      </form>
     </div>
   );
 }

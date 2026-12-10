@@ -92,7 +92,7 @@ function Ficha({ p, editor, aviso, onGuardado, onBorrado }: { p: Persona; editor
     <div className="gd-card">
       <div className="gd-card-cab">
         <label className="ge-campo">Nombre<input type="text" value={f.nombre} disabled={!editor} onChange={(e) => { setF({ ...f, nombre: e.target.value }); setCambios(true); }} /></label>
-        <label className="ge-campo">Email<input type="email" value={f.email} disabled={!editor} onChange={(e) => { setF({ ...f, email: e.target.value }); setCambios(true); }} /></label>
+        <label className="ge-campo">Email (el de su usuario de la app)<input type="email" value={f.email} disabled={!editor} onChange={(e) => { setF({ ...f, email: e.target.value }); setCambios(true); }} /></label>
         <label className="ge-campo">Zona horaria<select value={f.zona} disabled={!editor} onChange={(e) => { setF({ ...f, zona: e.target.value }); setCambios(true); }}>
           {(ZONAS.includes(f.zona) ? ZONAS : [f.zona, ...ZONAS]).map((z) => <option key={z} value={z}>{desfase(z)} {z}</option>)}</select></label>
         <div className="gd-acc">

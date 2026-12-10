@@ -179,7 +179,7 @@ Deno.serve(async (req) => {
     const vuelta = String(body.vuelta ?? "");
     if (!VUELTAS.some((r) => r.test(vuelta))) return json({ error: "Dirección de vuelta no permitida" }, 400);
     const app = await cred(p.empresa_id, "google_app");
-    if (!app) return json({ error: "Falta configurar la app de Google en Conexiones (la misma que YouTube)" }, 400);
+    if (!app) return json({ error: "Falta conectar la app de Google de la empresa (Calendarios › Configuración › Conexiones)" }, 400);
     const st = crypto.randomUUID() + crypto.randomUUID().slice(0, 8);
     await db.from("mkt_oauth_estados").insert({ estado: st, empresa_id: p.empresa_id, herramienta: "gcal:" + p.id, user_id: null, vuelta });
     const u = new URL("https://accounts.google.com/o/oauth2/v2/auth");
@@ -193,6 +193,24 @@ Deno.serve(async (req) => {
   if (!eid) return json({ error: "Falta la empresa" }, 400);
 
   try {
+    // Google Calendar: ¿está configurada la app de Google de la empresa? (paso único, distinto de YouTube)
+    if (accion === "google_app_estado") {
+      await usuario(req, eid, false);
+      const app = await cred(eid, "google_app");
+      return json({ configurada: !!app, redirect_uri: CALLBACK, client_id: app ? String(app.datos.client_id).slice(0, 12) + "…" : null });
+    }
+    // Mi ficha del equipo (para conectar MI Google Calendar con mi usuario). Se enlaza por user_id o por el email.
+    if (accion === "gcal_yo") {
+      const uid = await usuario(req, eid, false);
+      const { data: u } = await db.auth.admin.getUserById(uid);
+      const email = (u?.user?.email ?? "").toLowerCase();
+      let { data: p } = await db.from("mkt_equipo").select("id,nombre,token_google,google,email").eq("empresa_id", eid).eq("user_id", uid).maybeSingle();
+      if (!p && email) {
+        const { data: q } = await db.from("mkt_equipo").select("id,nombre,token_google,google,email").eq("empresa_id", eid).ilike("email", email).is("user_id", null).maybeSingle();
+        if (q) { await db.from("mkt_equipo").update({ user_id: uid }).eq("id", q.id); p = q; }
+      }
+      return json({ email, persona: p ? { id: p.id, nombre: p.nombre, token: p.token_google, google: p.google } : null });
+    }
     if (accion === "oauth") {
       const uid = await usuario(req, eid, true);
       const vuelta = String(body.vuelta ?? "");

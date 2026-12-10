@@ -221,3 +221,8 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
   .ge-2,.gd-cols,.gd-card-cab,.ge-disp{grid-template-columns:1fr}.gd-col{padding:0;border:0!important}
   .ge-miembro{grid-template-columns:32px 1fr}.ge-cab{flex-wrap:wrap}.ge-cab h2{text-align:left}
 }
+.gcx{display:flex;flex-direction:column;gap:14px}
+.gcx-pasos{font-size:13px;line-height:1.6;padding-left:18px;display:flex;flex-direction:column;gap:6px;margin:0 0 14px}
+.gcx-pasos .copiar{display:flex;gap:8px;align-items:center;margin-top:4px;flex-wrap:wrap}
+.gcx-pasos code{background:#f2f4f7;padding:4px 8px;border-radius:4px;font-size:12px;word-break:break-all}
+.gcx-form{max-width:520px}

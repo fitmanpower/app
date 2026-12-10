@@ -92,3 +92,8 @@ alter table public.mkt_oauth_estados alter column user_id drop not null;
 
 -- 2026-12-10: fecha de actualización de cada calendario (columna de la lista, como en GHL).
 alter table public.mkt_agendas add column if not exists updated_at timestamptz not null default now();
+
+-- 2026-12-10: varios enlaces por calendario (cada uno cambia closers, días vista, setter…).
+alter table public.mkt_agendas add column if not exists enlaces jsonb not null default '[]'::jsonb;
+alter table public.mkt_citas add column if not exists enlace text;
+create index if not exists mkt_agendas_enlaces_idx on public.mkt_agendas using gin (enlaces jsonb_path_ops);
