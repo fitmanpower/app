@@ -9,6 +9,8 @@ export type MediaC = {
   guardados: number | null; pieza_id: string | null; cta: string | null; seg_reel: number | null; alcance_no_seg: number | null;
   /** % de quien lo ve que lo salta en los 3 primeros segundos (0-100) y tiempo medio visto (ms). */
   tasa_salto: number | null; tiempo_medio_ms: number | null;
+  /** Duración del vídeo en segundos (0 = sin dato). */
+  duracion_s: number | null;
 };
 /** Petición: una persona comenta la palabra de un reel (o la escribe por DM sin comentar: ig_media_id null). */
 export type Peticion = {
@@ -36,7 +38,7 @@ export async function cargarContenidos(empresaId: string): Promise<DatosContenid
   const sb = supabase(); // todo el histórico: el periodo se filtra en la vista
   const [media, peticiones, leads] = await Promise.all([
     todo<MediaC>((a, b) => sb.from("mkt_ig_media")
-      .select("ig_media_id,tipo,media_type,permalink,caption,portada,publicado,alcance,visualizaciones,comentarios,compartidos,guardados,pieza_id,cta,seg_reel,alcance_no_seg,tasa_salto,tiempo_medio_ms")
+      .select("ig_media_id,tipo,media_type,permalink,caption,portada,publicado,alcance,visualizaciones,comentarios,compartidos,guardados,pieza_id,cta,seg_reel,alcance_no_seg,tasa_salto,tiempo_medio_ms,duracion_s")
       .eq("empresa_id", empresaId).neq("tipo", "STORY").order("publicado", { ascending: false }).range(a, b)),
     todo<Peticion>((a, b) => sb.from("mkt_peticiones").select("conv_id,ig_media_id,cta,via,at,usuario,abrimos_at,respuesta_at,propuesta_at,enlace_at,agenda_at,importe")
       .eq("empresa_id", empresaId).order("at").order("conv_id").range(a, b)),

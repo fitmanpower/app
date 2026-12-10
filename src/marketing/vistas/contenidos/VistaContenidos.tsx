@@ -14,7 +14,7 @@ type Por = "idea" | "reel" | "cta" | "personas";
 const DECISIONES: [Decision, string, string][] = [
   ["conversion", "Conversión", "De cada idea o reel: cuántas personas inician conversación (comentan la palabra o la escriben por DM) sobre el alcance, cuántas responden al primer mensaje, cuántas agendan y cuántas compran."],
   ["seguidores", "Seguidores", "Qué reels atraen más seguidores: nuevos seguidores sobre el alcance a no seguidores (o sobre el alcance, si falta ese dato). Instagram no da estos datos por API en los reels: sube una captura de las estadísticas del reel y la IA lee los números (o escríbelos a mano)."],
-  ["atencion", "Atención", "Alcance = personas distintas a las que les salió el reel (lo que en Notion llamabas visitas). Views = veces que se reprodujo, contando repeticiones. «Se quedan» = de quien le sale, cuántos no lo pasan en los 3 primeros segundos: es el dato de si el gancho retiene."],
+  ["atencion", "Atención", "Alcance = personas distintas a las que les salió el reel (lo que en Notion llamabas visitas). Views = veces que se reprodujo, contando repeticiones. Gancho = de quien le sale, cuántos no lo pasan en los 3 primeros segundos. Impacto = qué parte del vídeo ven de media (tiempo visto ÷ duración; más del 100 % es que lo repiten)."],
 ];
 const POR: [Por, string][] = [["idea", "Idea"], ["reel", "Publicación"], ["cta", "CTA"], ["personas", "Personas"]];
 const SIN = "(sin clasificar)";
@@ -53,8 +53,8 @@ const COLS: Record<Decision, Col[]> = {
     ALCANCE,
     { k: "views", t: "Views", sub: "reproducciones", val: (x) => x.views, txt: (x) => igNum(x.views), peq: (x) => (esGrupo(x) && x.filas.length > 1 ? `reel típico ${igNum(x.medianaViews)}` : "") },
     { k: "impacto", t: "Views por persona", sub: "views ÷ alcance", color: true, val: (x) => x.impacto, txt: (x) => veces(x.impacto) },
-    { k: "quedan", t: "Se quedan", sub: "no lo pasan en 3 s · % de quien le sale", color: true, val: (x) => x.quedan, txt: (x) => fPct(x.quedan), peq: (x) => (x.quedan == null ? "sin dato" : `${fPct(1 - x.quedan)} lo pasan`) },
-    { k: "tiempo", t: "Tiempo visto", sub: "media por reproducción", color: true, val: (x) => x.tiempo, txt: (x) => segs(x.tiempo) },
+    { k: "quedan", t: "Gancho", sub: "se quedan pasados 3 s · % de quien le sale", color: true, val: (x) => x.quedan, txt: (x) => fPct(x.quedan), peq: (x) => (x.quedan == null ? "sin dato" : `${fPct(1 - x.quedan)} lo pasan`) },
+    { k: "retencion", t: "Impacto", sub: "% del vídeo que ven de media (tiempo visto ÷ duración)", color: true, val: (x) => x.retencion, txt: (x) => fPct(x.retencion), peq: (x) => (x.tiempo == null ? "" : `${segs(x.tiempo)} de media`) },
   ],
 };
 const ORDEN_DEF: Record<Decision, string> = { conversion: "conv", seguidores: "pseg", atencion: "quedan" };

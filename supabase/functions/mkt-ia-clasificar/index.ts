@@ -1,6 +1,7 @@
 // Clasifica reels con Gemini viendo el vídeo (imagen + sonido): idea, gancho (formato), frase de gancho y resumen.
 // Guarda la propuesta en mkt_ig_media.ia_*; con aplicar=1 la copia a la ficha (mkt_piezas.tema/estilo) solo si está vacía.
 // Parámetros: ?n=3 (reels por llamada), ?ids=a,b (reels concretos), ?aplicar=1, ?modelo=...
+// ?modo=duracion: solo apunta la duración de los reels que no la tienen (de la cabecera del vídeo; Instagram no la da por API).
 // Protegida con la cabecera x-sync-key. Clave de Gemini en el secreto GEMINI_API_KEY.
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -92,6 +93,37 @@ async function clasificar(file: { uri: string }, mime: string, texto: string, mo
   return JSON.parse(t);
 }
 
+/** Duración en segundos leída de la caja «mvhd» de un MP4; null si no está en estos bytes. */
+function duracionMp4(b: Uint8Array): number | null {
+  for (let i = 4; i < b.length - 32; i++) {
+    if (b[i] !== 0x6d || b[i + 1] !== 0x76 || b[i + 2] !== 0x68 || b[i + 3] !== 0x64) continue; // "mvhd"
+    const dv = new DataView(b.buffer, b.byteOffset), v = b[i + 4];
+    const ts = dv.getUint32(i + (v === 1 ? 24 : 16)), d = v === 1 ? Number(dv.getBigUint64(i + 28)) : dv.getUint32(i + 20);
+    return ts ? Math.round((d / ts) * 10) / 10 : null;
+  }
+  return null;
+}
+
+async function syncDuraciones() {
+  const t0 = Date.now();
+  const { data: ms } = await db.from("mkt_ig_media").select("ig_media_id").eq("tipo", "REELS").is("duracion_s", null).is("ia_error", null)
+    .order("publicado", { ascending: false }).limit(200);
+  let ok = 0, sin = 0;
+  for (const m of ms ?? []) {
+    if (Date.now() - t0 > 100_000) break;
+    try {
+      const url = await videoUrl(m.ig_media_id);
+      if (!url) { sin++; await db.from("mkt_ig_media").update({ duracion_s: 0 }).eq("ig_media_id", m.ig_media_id); continue; } // 0 = sin dato
+      let d = duracionMp4(new Uint8Array(await (await fetch(url, { headers: { Range: "bytes=0-262143" } })).arrayBuffer()));
+      if (d == null) d = duracionMp4(new Uint8Array(await (await fetch(url)).arrayBuffer()));
+      if (d == null) { sin++; await db.from("mkt_ig_media").update({ duracion_s: 0 }).eq("ig_media_id", m.ig_media_id); continue; }
+      await db.from("mkt_ig_media").update({ duracion_s: d }).eq("ig_media_id", m.ig_media_id);
+      ok++;
+    } catch (_) { sin++; }
+  }
+  return { duraciones: ok, sin_dato: sin, pendientes: (ms ?? []).length - ok - sin };
+}
+
 const cerca = (v: string, lista: string[]) => {
   const n = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
   return lista.find((x) => n(x) === n(v)) ?? v.trim();
@@ -102,6 +134,7 @@ Deno.serve(async (req) => {
   if (!cfg?.valor || req.headers.get("x-sync-key") !== cfg.valor) return new Response("no autorizado", { status: 401 });
   if (!KEY) return Response.json({ error: "falta el secreto GEMINI_API_KEY" }, { status: 400 });
   const q = new URL(req.url).searchParams;
+  if (q.get("modo") === "duracion") return Response.json(await syncDuraciones());
   const n = Math.min(Number(q.get("n") || 3), 10), aplicar = q.get("aplicar") === "1";
   const ids = (q.get("ids") || "").split(",").map((x) => x.trim()).filter(Boolean);
   const modelos = q.get("modelo") ? [q.get("modelo")!] : MODELOS;
@@ -124,7 +157,10 @@ Deno.serve(async (req) => {
       const v = await fetch(url);
       if (!v.ok) throw new Error(`descarga vídeo ${v.status}`);
       const mime = v.headers.get("content-type")?.split(";")[0] || "video/mp4";
-      file = await subirGemini(await v.arrayBuffer(), mime);
+      const bytes = await v.arrayBuffer();
+      const dur = duracionMp4(new Uint8Array(bytes));
+      if (dur != null) await db.from("mkt_ig_media").update({ duracion_s: dur }).eq("ig_media_id", m.ig_media_id);
+      file = await subirGemini(bytes, mime);
       let out: any = null, modelo = "", ultimo: any = null;
       for (const mo of modelos) {
         try { out = await clasificar(file, mime, prompt(ideas, estilos, m.caption || ""), mo); modelo = mo; break; }

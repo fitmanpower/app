@@ -46,6 +46,8 @@ export type Fila = {
   seg: number | null; noSeg: number | null;
   /** Se quedan = parte de quien lo ve que no lo salta en los 3 primeros segundos (0-1); tiempo medio visto en segundos. */
   quedan: number | null; tiempo: number | null;
+  /** Retención = tiempo medio visto ÷ duración del vídeo (0-1, puede pasar de 1 si lo repiten). */
+  retencion: number | null;
   leads: Contacto[];
 };
 
@@ -61,6 +63,7 @@ export function filas(D: DatosContenidos, piezas: Map<string, Pieza>, desde: num
       m, p: m.pieza_id ? piezas.get(m.pieza_id) ?? null : null, n: cuenta(ls), importe: ls.reduce((s, c) => s + (Number(c.importe) || 0), 0),
       alcance, views, impacto: alcance && views != null ? views / alcance : null, com: m.comentarios, leads: ls, seg: m.seg_reel, noSeg: m.alcance_no_seg,
       quedan: m.tasa_salto == null ? null : Math.max(0, 1 - Number(m.tasa_salto) / 100), tiempo: m.tiempo_medio_ms == null ? null : Number(m.tiempo_medio_ms) / 1000,
+      retencion: m.tiempo_medio_ms != null && Number(m.duracion_s) > 0 ? Number(m.tiempo_medio_ms) / 1000 / Number(m.duracion_s) : null,
     };
   });
 }
@@ -69,7 +72,7 @@ export type Grupo = { k: string; filas: Fila[]; n: Record<Paso, number>; importe
   /** Solo de las publicaciones con dato de seguidores: seguidores, alcance a no seguidores (o alcance si falta) y cuántas tienen dato. */
   seg: number | null; noSeg: number | null; baseSeg: number; conSeg: number; medianaViews: number | null; impacto: number | null;
   /** Media ponderada por alcance de las publicaciones con dato. */
-  quedan: number | null; tiempo: number | null };
+  quedan: number | null; tiempo: number | null; retencion: number | null };
 
 const mediana = (v: number[]) => { if (!v.length) return null; const s = [...v].sort((a, b) => a - b), i = s.length >> 1; return s.length % 2 ? s[i] : (s[i - 1] + s[i]) / 2; };
 
@@ -86,7 +89,7 @@ export function resumen(k: string, filas: Fila[]): Grupo {
   return {
     k, filas, n, importe: filas.reduce((s, f) => s + f.importe, 0), alcance, views, com: conA.reduce((s, f) => s + (f.com ?? 0), 0),
     medianaViews: mediana(filas.map((f) => f.views).filter((v): v is number => v != null)), impacto: alcance ? vA / alcance : null,
-    quedan: ponderada(filas, (f) => f.quedan), tiempo: ponderada(filas, (f) => f.tiempo),
+    quedan: ponderada(filas, (f) => f.quedan), tiempo: ponderada(filas, (f) => f.tiempo), retencion: ponderada(filas, (f) => f.retencion),
     ...seguidores(filas),
   };
 }
