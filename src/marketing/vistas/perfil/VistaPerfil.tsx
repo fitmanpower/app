@@ -41,7 +41,7 @@ export function VistaPerfil() {
   async function alternarPin(id: string) {
     if (!datos) return;
     const a = [...(datos.cfg.anclados ?? [])], i = a.indexOf(id);
-    if (i >= 0) a.splice(i, 1); else { if (a.length >= 3) a.shift(); a.push(id); }
+    if (i >= 0) a.splice(i, 1); else { if (a.length >= 6) a.shift(); a.push(id); }
     const cfg = { ...datos.cfg, anclados: a };
     setDatos({ ...datos, cfg });
     try { await guardarPerfilCfg(sesion.empresaId, cfg); } catch (e) { aviso("No se pudieron guardar los anclados: " + (e as Error).message); }
