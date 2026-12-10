@@ -7,7 +7,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 const GM = "https://generativelanguage.googleapis.com";
 const KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-const MODELOS = ["gemini-2.5-flash", "gemini-flash-latest", "gemini-flash-lite-latest", "gemini-2.5-flash-lite"];
+const MODELOS = ["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.0-flash"];
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -120,7 +120,7 @@ MÉTRICAS ACTUALES: ${JSON.stringify(metricas)}`;
     if (r.status === 429) { limite = true; continue; } // cada modelo tiene su cupo gratuito: probar el siguiente
     if (![404, 500, 503].includes(r.status)) break;
   }
-  if (!out && limite) return resp({ error: "La IA ha llegado a su límite gratuito; prueba en un rato." }, 429);
+  if (!out && limite) return resp({ error: "La IA ha llegado a su límite gratuito; prueba en un rato.", detalle: ultimo.slice(0, 300) }, 429);
   if (!out) return resp({ error: "La IA no respondió: " + ultimo.slice(0, 200) }, 502);
   return resp({ respuesta: String(out.respuesta ?? ""), cambios: Array.isArray(out.cambios) ? out.cambios.map(String) : [], metricas: Array.isArray(out.metricas) ? out.metricas : null });
 });

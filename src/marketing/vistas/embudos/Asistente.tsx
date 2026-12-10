@@ -24,8 +24,12 @@ function revisar(propuestas: Metrica[], antes: Metrica[]): { ms: Metrica[]; avis
   const previas = new Map(antes.map((m) => [m.k, m]));
   const vistas = new Set<string>();
   const ms: Metrica[] = [];
-  for (const p of propuestas) {
-    if (!p?.n) continue;
+  for (const p0 of propuestas) {
+    if (!p0?.n) continue;
+    // Para una métrica que ya existía, lo que la IA no manda (o manda vacío) se queda como estaba.
+    const prev = previas.get(p0.k);
+    const p = { ...(prev ?? {}), ...Object.fromEntries(Object.entries(p0).filter(([, v]) => v != null && v !== "")) } as Metrica;
+    if (prev && p0.origen === "formula" && !p0.f && prev.f) p.f = prev.f;
     let k = /^[a-z][a-z0-9_]*$/.test(p.k ?? "") ? p.k : claveDe(p.n, [...vistas]);
     while (vistas.has(k)) k += "_2";
     vistas.add(k);
@@ -37,12 +41,11 @@ function revisar(propuestas: Metrica[], antes: Metrica[]): { ms: Metrica[]; avis
     else m.origen = "manual";
     if (p.rel?.length) m.rel = p.rel.filter((r) => r?.k && r?.t).map((r) => ({ k: r.k, t: r.t, ...(r.modo ? { modo: r.modo } : {}) }));
     if (typeof p.obj === "number") m.obj = p.obj;
-    if (p.mejor) m.mejor = p.mejor;
+    if (p.mejor === "alto" || p.mejor === "bajo") m.mejor = p.mejor;
     if (p.ayuda) m.ayuda = p.ayuda;
     if (p.color) m.color = p.color;
     if (p.oculta) m.oculta = true;
     if (p.pide) m.pide = String(p.pide).slice(0, 80);
-    const prev = previas.get(k);
     if (prev?.clase) m.clase = prev.clase; // las clases van ligadas a los vídeos: no se tocan
     ms.push(m);
   }
