@@ -13,7 +13,8 @@ const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SE
 
 const IDEAS_DEF = ["Relación con la comida", "Comer más", "Fuerza", "Mentalidad", "Casos de éxito"];
 const ESTILOS_DEF = ["POV", "A cámara", "Pantalla verde", "Pantalla dividida", "Vlog", "Comparación platos", "Lista", "Voz en off", "Tutorial"];
-const MODELOS = ["gemini-flash-latest", "gemini-2.5-flash", "gemini-flash-lite-latest"];
+// Primero Flash-Lite: más cuota gratuita y en las pruebas clasificó igual de bien.
+const MODELOS = ["gemini-flash-lite-latest", "gemini-flash-latest", "gemini-2.5-flash"];
 
 class Cuota extends Error {}
 class Temporal extends Error {} // Gemini saturado: se reintenta en la siguiente llamada
@@ -86,8 +87,8 @@ async function clasificar(file: { uri: string }, mime: string, texto: string, mo
       },
     }),
   });
-  if (r.status === 429) throw new Cuota("límite de Gemini");
-  const j = await r.json();
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 429) throw new Cuota(`límite de ${modelo}: ${String(j.error?.message ?? "").slice(0, 160)}`);
   if (j.error) throw Object.assign(new Error(`Gemini ${j.error.code}: ${j.error.message}`), { code: j.error.code });
   const t = j.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? "").join("") ?? "";
   return JSON.parse(t);
@@ -144,7 +145,7 @@ Deno.serve(async (req) => {
   const { data: ms, error } = await sel;
   if (error) return Response.json({ error: error.message }, { status: 500 });
 
-  const t0 = Date.now(), res: any[] = [];
+  const t0 = Date.now(), res: any[] = [], agotados = new Set<string>();
   for (const m of ms ?? []) {
     if (Date.now() - t0 > 100_000) break;
     const { data: emp } = await db.from("mkt_empresas").select("listas").eq("id", m.empresa_id).maybeSingle();
@@ -161,11 +162,18 @@ Deno.serve(async (req) => {
       const dur = duracionMp4(new Uint8Array(bytes));
       if (dur != null) await db.from("mkt_ig_media").update({ duracion_s: dur }).eq("ig_media_id", m.ig_media_id);
       file = await subirGemini(bytes, mime);
-      let out: any = null, modelo = "", ultimo: any = null;
+      // Cada modelo tiene su propia cuota gratuita: si uno está agotado o saturado, se prueba el siguiente.
+      let out: any = null, modelo = "", ultimo: any = null, cuotas = 0;
       for (const mo of modelos) {
+        if (agotados.has(mo)) { cuotas++; continue; }
         try { out = await clasificar(file, mime, prompt(ideas, estilos, m.caption || ""), mo); modelo = mo; break; }
-        catch (e: any) { if (e instanceof Cuota || ![404, 500, 503].includes(e.code)) throw e; ultimo = e; }
+        catch (e: any) {
+          if (e instanceof Cuota) { agotados.add(mo); cuotas++; ultimo = e; continue; }
+          if (![404, 500, 503].includes(e.code)) throw e;
+          ultimo = e;
+        }
       }
+      if (!out && cuotas === modelos.length) throw new Cuota(String(ultimo?.message ?? ultimo));
       if (!out) throw new Temporal(String(ultimo ?? "ningún modelo disponible"));
       const idea = cerca(String(out.idea || ""), ideas), gancho = cerca(String(out.gancho || ""), estilos);
       await db.from("mkt_ig_media").update({
@@ -181,7 +189,7 @@ Deno.serve(async (req) => {
       }
       res.push({ reel: m.permalink, idea, gancho, frase: out.frase, resumen: out.resumen, modelo });
     } catch (e) {
-      if (e instanceof Cuota) { res.push({ reel: m.permalink, parado: "límite de Gemini alcanzado" }); break; }
+      if (e instanceof Cuota) { res.push({ reel: m.permalink, parado: e.message.slice(0, 250) }); break; }
       if (e instanceof Temporal) { res.push({ reel: m.permalink, reintentar: e.message.slice(0, 200) }); continue; }
       await db.from("mkt_ig_media").update({ ia_error: String(e).slice(0, 300) }).eq("ig_media_id", m.ig_media_id);
       res.push({ reel: m.permalink, error: String(e).slice(0, 300) });
