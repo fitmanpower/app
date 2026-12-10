@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { useMarketing } from "../../Contexto";
 import { contarEdiciones, crearEmbudo, leerEmbudos } from "../../embudos/datos";
 import { PLANTILLAS, type Embudo } from "../../embudos/logica";
+import { avisarEmbudos } from "../../componentes/Lateral";
 
 const fecha = (d: string) => new Date(d + "T12:00").toLocaleDateString("es-ES", { day: "numeric", month: "short", year: "numeric" });
 
@@ -34,6 +35,7 @@ export function VistaEmbudos() {
         nombre: nombre.trim(), descripcion: "", edicion_nombre: p.edicion, fecha_clave_nombre: p.fecha,
         metricas: p.ms, orden: lista?.length ?? 0,
       });
+      avisarEmbudos();
       router.push(`/marketing/embudos/${id}${p.ms.length ? "" : "?ver=metricas"}`);
     } catch (e) { aviso("No se pudo crear: " + (e as Error).message); setCreando(false); }
   };

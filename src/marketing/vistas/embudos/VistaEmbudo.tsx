@@ -8,6 +8,7 @@ import { actualizarAuto, borrarEdicion, borrarEmbudo, crearEdicion, guardarEdici
 import type { Edicion, Embudo, Metrica } from "../../embudos/logica";
 import { TablaEmbudo } from "./TablaEmbudo";
 import { EditorMetricas } from "./EditorMetricas";
+import { avisarEmbudos } from "../../componentes/Lateral";
 
 type Ver = "resultados" | "metricas" | "ajustes";
 
@@ -81,8 +82,8 @@ export function VistaEmbudo({ id }: { id: string }) {
       {ver === "metricas" && <EditorMetricas inicial={emb.metricas} editor={editor} onGuardar={guardarMetricas} />}
       {ver === "ajustes" && (
         <Ajustes emb={emb} editor={editor}
-          onGuardar={async (c) => { try { await guardarEmbudo(emb.id, c); setEmb({ ...emb, ...c }); aviso("Guardado"); } catch (e) { aviso("No se pudo guardar: " + (e as Error).message); } }}
-          onBorrar={async () => { try { await borrarEmbudo(emb.id); router.push("/marketing/embudos"); } catch (e) { aviso("No se pudo borrar: " + (e as Error).message); } }} />
+          onGuardar={async (c) => { try { await guardarEmbudo(emb.id, c); setEmb({ ...emb, ...c }); avisarEmbudos(); aviso("Guardado"); } catch (e) { aviso("No se pudo guardar: " + (e as Error).message); } }}
+          onBorrar={async () => { try { await borrarEmbudo(emb.id); avisarEmbudos(); router.push("/marketing/embudos"); } catch (e) { aviso("No se pudo borrar: " + (e as Error).message); } }} />
       )}
     </>
   );

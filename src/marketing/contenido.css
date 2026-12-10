@@ -521,12 +521,6 @@ legend{font-weight:800;font-size:15px;margin-bottom:8px;color:var(--ink)}
 .cseg .ccap:hover{border-color:var(--ink)}
 .ctab tr.ksub.off td{opacity:.45}
 
-/* apartados de marketing y pestañas de Instagram */
-.tabs.apartados a[aria-current=page]{background:var(--y);color:var(--yk)}
-.subtabs{display:flex;gap:2px;padding:0 max(3vw,14px);border-bottom:1px solid var(--line);overflow-x:auto}
-.subtabs a{border-radius:0;border-bottom:3px solid transparent;padding:10px 14px;min-height:42px;font-size:14px}
-.subtabs a[aria-current=page]{background:none;color:var(--ink);border-bottom-color:var(--ink)}
-
 /* embudos */
 .emb-lista{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px;margin:14px 0}
 .emb-card{border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:6px;text-decoration:none;color:var(--ink);background:var(--bg)}
@@ -573,3 +567,38 @@ legend{font-weight:800;font-size:15px;margin-bottom:8px;color:var(--ink)}
 .con-card h3{margin:0;font-size:17px;display:flex;justify-content:space-between;gap:8px;align-items:center}
 .con-card ul{margin:0;padding-left:18px;font-size:14px;color:var(--mut)}
 @media (max-width:900px){.met-row{grid-template-columns:28px 1fr 1fr}.met-row .err,.met-row .ext{grid-column:1/-1}}
+
+/* menú lateral */
+.shell{display:grid;grid-template-columns:232px minmax(0,1fr);min-height:100vh}
+.lateral{position:sticky;top:0;height:100vh;overflow-y:auto;border-right:1px solid var(--line);background:var(--soft);display:flex;flex-direction:column;padding:14px 10px;gap:2px}
+.lat-marca{font-weight:800;font-size:17px;display:flex;align-items:center;gap:8px;color:var(--ink);text-decoration:none;padding:6px 10px 14px}
+.lat-marca i{width:14px;height:14px;background:var(--y);display:inline-block;border-radius:3px}
+.lateral nav{display:flex;flex-direction:column;gap:2px;flex:1}
+.lat-sec{font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);padding:14px 10px 4px}
+.lat-i{display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:8px;color:var(--ink);text-decoration:none;font-weight:600;font-size:15px;min-height:38px}
+.lat-i:hover{background:var(--bg)}
+.lat-i[aria-current=page]{background:var(--ink);color:var(--bg)}
+.lat-ico{width:18px;text-align:center;color:var(--mut);flex:none}
+.lat-i[aria-current=page] .lat-ico{color:var(--y)}
+.lat-salir{color:var(--mut)}
+.lat-movil{display:none}
+.area{min-width:0}
+@media (max-width:820px){
+ .shell{grid-template-columns:minmax(0,1fr)}
+ .lat-movil{display:inline-flex;position:fixed;bottom:14px;left:14px;z-index:30;background:var(--ink);color:var(--bg);border-color:var(--ink)}
+ .lateral{position:fixed;inset:0 auto 0 0;width:260px;z-index:29;transform:translateX(-100%);transition:transform .2s;box-shadow:0 0 30px #0004}
+ .lateral.abierto{transform:none}
+}
+
+/* conexiones */
+.con-card .logo{width:40px;height:40px;border-radius:10px;display:grid;place-items:center;flex:none;color:#fff;font-weight:800;font-size:18px}
+.con-card .logo svg{width:22px;height:22px;fill:currentColor}
+.con-cab{display:flex;gap:12px;align-items:center}
+.con-cab b{font-size:17px;display:block}
+.con-cab .sp{flex:1}
+.con-card form{display:flex;flex-direction:column;gap:8px}
+.con-card form input{width:100%}
+.con-card .acciones{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto}
+.btn.marca{color:#fff;border-color:transparent}
+.pasos{margin:0;padding-left:20px;font-size:14px;display:flex;flex-direction:column;gap:6px}
+.pasos code{font-size:12px;background:var(--soft);padding:2px 6px;border-radius:6px;word-break:break-all;user-select:all}

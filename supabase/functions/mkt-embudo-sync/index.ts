@@ -7,13 +7,13 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const G = "https://graph.facebook.com/v23.0";
-const TOKEN = Deno.env.get("META_ADS_TOKEN") ?? Deno.env.get("META_IG_TOKEN")!;
+const TOKEN_SERVIDOR = Deno.env.get("META_ADS_TOKEN") ?? Deno.env.get("META_IG_TOKEN")!;
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
-async function g(path: string, params: Record<string, string> = {}) {
+async function g(path: string, params: Record<string, string> = {}, token = TOKEN_SERVIDOR) {
   const u = new URL(G + path);
   for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
-  u.searchParams.set("access_token", TOKEN);
+  u.searchParams.set("access_token", token);
   const j = await (await fetch(u)).json();
   if (j.error) throw new Error(`${j.error.code}: ${j.error.message}`);
   return j;
@@ -30,7 +30,7 @@ const accion = (acts: { action_type: string; value: string }[] | undefined, ...t
   return null;
 };
 
-async function metaAds(cuenta: string, filtro: string, desde: string, hasta: string) {
+async function metaAds(token: string, cuenta: string, filtro: string, desde: string, hasta: string) {
   const params: Record<string, string> = {
     fields: "spend,impressions,inline_link_clicks,inline_link_click_ctr,actions",
     time_range: JSON.stringify({ since: desde, until: hasta }),
@@ -38,7 +38,7 @@ async function metaAds(cuenta: string, filtro: string, desde: string, hasta: str
   };
   if (filtro.trim()) params.filtering = JSON.stringify([{ field: "campaign.name", operator: "CONTAIN", value: filtro.trim() }]);
   const id = cuenta.startsWith("act_") ? cuenta : "act_" + cuenta;
-  const j = await g(`/${id}/insights`, params);
+  const j = await g(`/${id}/insights`, params, token);
   const d = j.data?.[0];
   if (!d) return { "meta.gasto": 0, "meta.impresiones": 0, "meta.clics": 0 };
   return {
@@ -72,6 +72,15 @@ Deno.serve(async (req) => {
   const { data: eds, error } = await q;
   if (error) return new Response(error.message, { status: 500 });
 
+  // Token de Meta conectado desde la app (Configuración → Conexiones); si no hay, el del servidor.
+  const tokens = new Map<string, string>();
+  const tokenDe = async (eid: string) => {
+    if (!tokens.has(eid)) {
+      const { data } = await db.from("mkt_credenciales").select("secreto").eq("empresa_id", eid).eq("herramienta", "meta").maybeSingle();
+      tokens.set(eid, data?.secreto ?? TOKEN_SERVIDOR);
+    }
+    return tokens.get(eid)!;
+  };
   const out: unknown[] = [];
   const estadoMeta = new Map<string, { ok: boolean; detalle: string }>();
   for (const ed of eds ?? []) {
@@ -88,7 +97,7 @@ Deno.serve(async (req) => {
       continue;
     }
     try {
-      const r = await metaAds(c.meta.cuenta, c.meta.filtro ?? "", desde, hasta);
+      const r = await metaAds(await tokenDe(ed.empresa_id), c.meta.cuenta, c.meta.filtro ?? "", desde, hasta);
       const va: Record<string, number> = { ...(ed.valores_auto ?? {}) };
       for (const m of autos) { const v = r[m.fuente!]; if (v != null && Number.isFinite(v)) va[m.k] = Math.round(v * 10000) / 10000; }
       await db.from("mkt_embudo_ediciones").update({ valores_auto: va, auto_at: new Date().toISOString(), auto_error: null }).eq("id", ed.id);

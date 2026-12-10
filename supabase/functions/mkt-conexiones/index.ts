@@ -1,0 +1,195 @@
+// Conexiones de la app con herramientas externas, todo desde la pantalla Configuración → Conexiones.
+//   POST ?accion=probar&h=<herramienta>   (JWT del usuario) comprueba la credencial guardada y actualiza mkt_conexiones
+//   POST ?accion=oauth&h=meta|youtube     (JWT de admin, body {vuelta}) devuelve la URL de inicio de sesión de Meta/Google
+//   GET  /callback                        vuelta de Meta/Google: guarda el token y redirige a la app
+// Las credenciales viven en mkt_credenciales (solo service role). Despliegue con verify_jwt = false: la función valida el JWT.
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+const YO = Deno.env.get("SUPABASE_URL")! + "/functions/v1/mkt-conexiones";
+const CALLBACK = YO + "/callback"; // dirección de vuelta que se registra en Meta y en Google
+const G = "https://graph.facebook.com/v23.0";
+const META_APP_ID = "27329286640103038"; // app «GROK BOT» del Business de FitMan Power (se puede cambiar en la app)
+const META_SCOPES = ["ads_read", "business_management", "pages_show_list", "pages_read_engagement", "instagram_basic", "instagram_manage_insights", "instagram_manage_comments", "instagram_manage_messages", "pages_manage_metadata"];
+const GOOGLE_SCOPES = ["https://www.googleapis.com/auth/youtube.readonly", "https://www.googleapis.com/auth/yt-analytics.readonly"];
+const VUELTAS = [/^https:\/\/team\.fitmanpower\.com\//, /^https:\/\/fitmanpower-app\.vercel\.app\//, /^http:\/\/localhost:\d+\//];
+const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type, apikey, x-client-info" };
+
+const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...CORS, "content-type": "application/json" } });
+
+async function usuario(req: Request, eid: string, admin: boolean) {
+  const jwt = req.headers.get("authorization")?.replace(/^Bearer /, "");
+  if (!jwt) throw new Error("Sin sesión");
+  const { data, error } = await db.auth.getUser(jwt);
+  if (error || !data.user) throw new Error("Sesión no válida");
+  const { data: m } = await db.from("mkt_miembros").select("rol").eq("empresa_id", eid).eq("user_id", data.user.id).maybeSingle();
+  if (!m || (admin && m.rol !== "admin")) throw new Error(admin ? "Solo un administrador puede conectar herramientas" : "Sin acceso");
+  return data.user.id;
+}
+
+async function cred(eid: string, h: string) {
+  const { data } = await db.from("mkt_credenciales").select("secreto,datos").eq("empresa_id", eid).eq("herramienta", h).maybeSingle();
+  return data as { secreto: string; datos: Record<string, any> } | null;
+}
+async function estado(eid: string, h: string, est: string, detalle: string, cfg: Record<string, unknown> = {}) {
+  await db.from("mkt_conexiones").upsert({ empresa_id: eid, herramienta: h, estado: est, detalle, cfg, updated_at: new Date().toISOString() });
+}
+async function getJ(url: string, init?: RequestInit) {
+  const r = await fetch(url, init);
+  const t = await r.text();
+  let j: any = null; try { j = JSON.parse(t); } catch { /* texto */ }
+  if (!r.ok || j?.error) throw new Error(j?.error?.message ?? j?.error_description ?? j?.message ?? `${r.status} ${t.slice(0, 160)}`);
+  return j;
+}
+
+/** Token de acceso de Google vigente (refresca con el refresh_token guardado). */
+async function tokenGoogle(eid: string) {
+  const c = await cred(eid, "youtube"), app = await cred(eid, "google_app");
+  if (!c || !app) throw new Error("YouTube no está conectado");
+  const j = await getJ("https://oauth2.googleapis.com/token", {
+    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: app.datos.client_id, client_secret: app.secreto, refresh_token: c.secreto, grant_type: "refresh_token" }),
+  });
+  return j.access_token as string;
+}
+
+// Comprobación de cada herramienta: devuelve el texto que se enseña en la tarjeta.
+const PROBAR: Record<string, (eid: string, c: { secreto: string; datos: Record<string, any> }) => Promise<{ detalle: string; cfg?: Record<string, unknown> }>> = {
+  async meta(_eid, c) {
+    const me = await getJ(`${G}/me?fields=id,name&access_token=${encodeURIComponent(c.secreto)}`);
+    const ads = await getJ(`${G}/me/adaccounts?fields=id,name&limit=50&access_token=${encodeURIComponent(c.secreto)}`).catch(() => ({ data: [] }));
+    const pags = await getJ(`${G}/me/accounts?fields=id,name,instagram_business_account{username}&limit=50&access_token=${encodeURIComponent(c.secreto)}`).catch(() => ({ data: [] }));
+    const igs = (pags.data ?? []).map((p: any) => p.instagram_business_account?.username).filter(Boolean);
+    return {
+      detalle: `Conectado como ${me.name} · ${ads.data?.length ?? 0} cuentas publicitarias · Instagram: ${igs.length ? igs.map((x: string) => "@" + x).join(", ") : "ninguna"}`,
+      cfg: { cuentas_ads: (ads.data ?? []).map((a: any) => ({ id: a.id, nombre: a.name })), instagram: igs },
+    };
+  },
+  async meta_app(_eid, c) {
+    await getJ(`${G}/oauth/access_token?client_id=${encodeURIComponent(c.datos.app_id)}&client_secret=${encodeURIComponent(c.secreto)}&grant_type=client_credentials`);
+    return { detalle: `App de Meta ${c.datos.app_id} lista para iniciar sesión` };
+  },
+  async google_app(_eid, c) { return { detalle: `App de Google ${String(c.datos.client_id).slice(0, 14)}… guardada` }; },
+  async youtube(eid) {
+    const t = await tokenGoogle(eid);
+    const j = await getJ("https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics&mine=true", { headers: { authorization: `Bearer ${t}` } });
+    const ch = j.items?.[0];
+    if (!ch) throw new Error("La cuenta de Google no tiene canal de YouTube");
+    return { detalle: `Canal ${ch.snippet.title} · ${Number(ch.statistics.subscriberCount).toLocaleString("es-ES")} suscriptores`, cfg: { canal: ch.id } };
+  },
+  async gemini(_eid, c) {
+    const j = await getJ(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(c.secreto)}`);
+    return { detalle: `Clave válida · ${j.models?.length ?? 0} modelos disponibles` };
+  },
+  async anthropic(_eid, c) {
+    const j = await getJ("https://api.anthropic.com/v1/models", { headers: { "x-api-key": c.secreto, "anthropic-version": "2023-06-01" } });
+    return { detalle: `Clave válida · ${j.data?.length ?? 0} modelos disponibles` };
+  },
+  async ghl(_eid, c) {
+    if (!c.datos.location_id) throw new Error("Falta el Location ID");
+    const j = await getJ(`https://services.leadconnectorhq.com/locations/${encodeURIComponent(c.datos.location_id)}`, {
+      headers: { authorization: `Bearer ${c.secreto}`, version: "2021-07-28", accept: "application/json" },
+    });
+    return { detalle: `Cuenta ${j.location?.name ?? c.datos.location_id}` };
+  },
+};
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
+  const url = new URL(req.url);
+  const accion = url.searchParams.get("accion"), h = url.searchParams.get("h") ?? "";
+
+  // Vuelta de Meta / Google tras iniciar sesión.
+  if (accion === "callback" || url.pathname.endsWith("/callback")) {
+    const st = url.searchParams.get("state") ?? "", code = url.searchParams.get("code");
+    const { data: e } = await db.from("mkt_oauth_estados").select("*").eq("estado", st).maybeSingle();
+    if (!e) return new Response("Enlace caducado. Vuelve a pulsar Conectar en la app.", { status: 400 });
+    await db.from("mkt_oauth_estados").delete().eq("estado", st);
+    const volver = (q: string) => Response.redirect(e.vuelta + (e.vuelta.includes("?") ? "&" : "?") + q, 302);
+    if (!code || Date.now() - Date.parse(e.created_at) > 15 * 60e3) return volver(`error=${encodeURIComponent(url.searchParams.get("error_description") ?? "Cancelado o caducado")}`);
+    try {
+      if (e.herramienta === "meta") {
+        const app = await cred(e.empresa_id, "meta_app");
+        if (!app) throw new Error("Falta la app de Meta");
+        const corto = await getJ(`${G}/oauth/access_token?client_id=${app.datos.app_id}&redirect_uri=${encodeURIComponent(CALLBACK)}&client_secret=${encodeURIComponent(app.secreto)}&code=${encodeURIComponent(code)}`);
+        const largo = await getJ(`${G}/oauth/access_token?grant_type=fb_exchange_token&client_id=${app.datos.app_id}&client_secret=${encodeURIComponent(app.secreto)}&fb_exchange_token=${encodeURIComponent(corto.access_token)}`);
+        const caduca = largo.expires_in ? new Date(Date.now() + largo.expires_in * 1000).toISOString() : null;
+        await db.from("mkt_credenciales").upsert({ empresa_id: e.empresa_id, herramienta: "meta", secreto: largo.access_token, datos: { caduca, por: e.user_id }, updated_at: new Date().toISOString() });
+      } else {
+        const app = await cred(e.empresa_id, "google_app");
+        if (!app) throw new Error("Falta la app de Google");
+        const j = await getJ("https://oauth2.googleapis.com/token", {
+          method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({ client_id: app.datos.client_id, client_secret: app.secreto, code, redirect_uri: CALLBACK, grant_type: "authorization_code" }),
+        });
+        if (!j.refresh_token) throw new Error("Google no devolvió permiso permanente: quita el acceso de la app en tu cuenta de Google y vuelve a conectar");
+        await db.from("mkt_credenciales").upsert({ empresa_id: e.empresa_id, herramienta: "youtube", secreto: j.refresh_token, datos: { por: e.user_id }, updated_at: new Date().toISOString() });
+      }
+      const c = (await cred(e.empresa_id, e.herramienta))!;
+      const r = await PROBAR[e.herramienta](e.empresa_id, c);
+      await estado(e.empresa_id, e.herramienta, "ok", r.detalle, r.cfg);
+      return volver(`conectado=${e.herramienta}`);
+    } catch (err) {
+      await estado(e.empresa_id, e.herramienta, "error", String((err as Error).message ?? err).slice(0, 300));
+      return volver(`error=${encodeURIComponent(String((err as Error).message ?? err).slice(0, 200))}`);
+    }
+  }
+
+  let body: any = {};
+  try { body = await req.json(); } catch { /* sin cuerpo */ }
+  const eid = body.empresa as string;
+  if (!eid) return json({ error: "Falta la empresa" }, 400);
+
+  try {
+    if (accion === "oauth") {
+      const uid = await usuario(req, eid, true);
+      const vuelta = String(body.vuelta ?? "");
+      if (!VUELTAS.some((r) => r.test(vuelta))) return json({ error: "Dirección de vuelta no permitida" }, 400);
+      const st = crypto.randomUUID() + crypto.randomUUID().slice(0, 8);
+      if (h === "meta") {
+        const app = await cred(eid, "meta_app");
+        if (!app) return json({ falta_app: true, redirect_uri: CALLBACK, app_id: META_APP_ID });
+        await db.from("mkt_oauth_estados").insert({ estado: st, empresa_id: eid, herramienta: "meta", user_id: uid, vuelta });
+        const u = new URL("https://www.facebook.com/v23.0/dialog/oauth");
+        u.searchParams.set("client_id", app.datos.app_id); u.searchParams.set("redirect_uri", CALLBACK);
+        u.searchParams.set("state", st); u.searchParams.set("scope", META_SCOPES.join(",")); u.searchParams.set("response_type", "code");
+        return json({ url: u.toString() });
+      }
+      if (h === "youtube") {
+        const app = await cred(eid, "google_app");
+        if (!app) return json({ falta_app: true, redirect_uri: CALLBACK });
+        await db.from("mkt_oauth_estados").insert({ estado: st, empresa_id: eid, herramienta: "youtube", user_id: uid, vuelta });
+        const u = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+        u.searchParams.set("client_id", app.datos.client_id); u.searchParams.set("redirect_uri", CALLBACK);
+        u.searchParams.set("state", st); u.searchParams.set("scope", GOOGLE_SCOPES.join(" ")); u.searchParams.set("response_type", "code");
+        u.searchParams.set("access_type", "offline"); u.searchParams.set("prompt", "consent");
+        return json({ url: u.toString() });
+      }
+      return json({ error: "Esta herramienta no se conecta con inicio de sesión" }, 400);
+    }
+
+    if (accion === "probar") {
+      await usuario(req, eid, false);
+      // Claves que ya estaban como secretos del servidor antes de existir esta pantalla.
+      const env = ({ meta: "META_IG_TOKEN", gemini: "GEMINI_API_KEY" } as Record<string, string>)[h];
+      const delServidor = env ? Deno.env.get(env) : undefined;
+      const c = (await cred(eid, h)) ?? (delServidor ? { secreto: delServidor, datos: { servidor: true } } : null);
+      if (!c) { await estado(eid, h, "pendiente", "Sin conectar"); return json({ ok: false, detalle: "Sin conectar" }); }
+      const p = PROBAR[h];
+      if (!p) { await estado(eid, h, "ok", "Clave guardada. Se usará cuando la app lea datos de esta herramienta."); return json({ ok: true }); }
+      try {
+        const r = await p(eid, c);
+        if (c.datos.servidor) r.detalle = (h === "meta" ? "Token del servidor (GROK BOT) · " : "Clave del servidor · ") + r.detalle;
+        await estado(eid, h, "ok", r.detalle, r.cfg);
+        return json({ ok: true, detalle: r.detalle });
+      } catch (err) {
+        const d = String((err as Error).message ?? err).slice(0, 300);
+        await estado(eid, h, "error", d);
+        return json({ ok: false, detalle: d });
+      }
+    }
+    return json({ error: "Acción no válida" }, 400);
+  } catch (err) {
+    return json({ error: String((err as Error).message ?? err) }, 403);
+  }
+});
