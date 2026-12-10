@@ -76,6 +76,9 @@ const totalDe = (x: any): number | null => {
 async function sendflow(clave: string, release: string) {
   const j = await sf(clave, `/releases/${encodeURIComponent(release)}/analytics`);
   const d = j?.data ?? j;
+  // Sendflow solo guarda unos meses de historial: si en una campaña antigua ya no constan entradas, no hay dato fiable.
+  const ent = totalDe(d?.add), sal = totalDe(d?.remove);
+  if (!ent && (sal ?? 0) > 0) return null;
   return { "sendflow.clics": totalDe(d?.clicks), "sendflow.entradas": totalDe(d?.add), "sendflow.salidas": totalDe(d?.remove) } as Record<string, number | null>;
 }
 const sinAcentos = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -172,7 +175,7 @@ Deno.serve(async (req) => {
     if (!autosMeta.length && !autosSf.length) continue;
     // Cada hora se releen solo las ediciones recientes o futuras; las antiguas, una vez, si les falta algún dato.
     const reciente = !!soloEd || !ed.fecha_clave || ed.fecha_clave >= corte;
-    const faltaSf = autosSf.some((m) => (ed.valores_auto ?? {})[m.k] == null);
+    const faltaSf = !(ed.valores_auto ?? {})._sf_sin_historial && autosSf.some((m) => (ed.valores_auto ?? {})[m.k] == null);
     if (!reciente && !faltaSf) continue;
     const va: Record<string, number> = { ...(ed.valores_auto ?? {}) };
     const errores: string[] = [];
@@ -204,14 +207,19 @@ Deno.serve(async (req) => {
       if (!s.clave) { /* sin conectar: la app ya enseña el botón «Conectar» */ }
       else if (!release) errores.push(s.camps.length ? "Sendflow: elige la campaña de esta edición" : "Sendflow: aún no se han leído las campañas");
       else {
-        try { poner(autosSf, await sendflow(s.clave, release)); }
+        const leerSf = async () => {
+          const r = await sendflow(s.clave!, release);
+          if (r) poner(autosSf, r);
+          else { va._sf_sin_historial = 1; for (const m of autosSf) delete va[m.k]; }
+        };
+        try { await leerSf(); }
         catch (e) {
           if (!(e instanceof LimiteSF)) errores.push(String(e).slice(0, 300));
           else if (sfEsperado) sfEsperar = true; // ya esperamos una vez en esta vuelta: el resto, en la siguiente
           else {
             sfEsperado = true;
             await new Promise((r) => setTimeout(r, 61_000));
-            try { poner(autosSf, await sendflow(s.clave, release)); } catch (e2) { if (e2 instanceof LimiteSF) sfEsperar = true; else errores.push(String(e2).slice(0, 300)); }
+            try { await leerSf(); } catch (e2) { if (e2 instanceof LimiteSF) sfEsperar = true; else errores.push(String(e2).slice(0, 300)); }
           }
         }
       }
