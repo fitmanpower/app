@@ -505,3 +505,12 @@ legend{font-weight:800;font-size:15px;margin-bottom:8px;color:var(--ink)}
 .cver{position:relative;display:block;flex:none;line-height:0}
 .cver i{position:absolute;inset:0;display:grid;place-items:center;color:#fff;font-style:normal;font-size:14px;text-shadow:0 1px 3px rgba(0,0,0,.6);opacity:.85}
 .cver:hover i{opacity:1}
+.cidea{font:inherit;font-size:11px;border:1px solid var(--line);border-radius:6px;padding:1px 4px;background:var(--bg);color:var(--ink);max-width:180px}
+.cpubs{display:flex;gap:4px;align-items:center}
+.cpubs img,.cpubs .igph{width:26px;height:36px;object-fit:cover;border-radius:4px;display:block;background:var(--soft)}
+.cpubs a,.cpubs span{line-height:0;border:2px solid transparent;border-radius:6px}
+.cpubs .comentario{border-color:#f9b900}
+.cpubs small{font-size:11px;color:var(--mut);line-height:1}
+.cper2 td{white-space:nowrap;font-size:13px}
+.cper2 td small{display:block;font-size:11px;color:var(--mut)}
+.cper2 th.s{cursor:pointer}
