@@ -46,6 +46,8 @@ const BOOKED_US = /reserva confirmada|cita agendada/i;
 const JOB = /(colaborar con|colaboraci[oó]n|mi curr[ií]cul|\bcv\b|ofrezco mis servicios|busc[aá]is (setter|closer|editor|community)|oferta de (empleo|trabajo)|ampliar (el|tu) equipo)/i;
 const JOB_US = /gracias por la propuesta|contentos con c[oó]mo estamos trabajando/i;
 const BOTON_RE = /pulsado el (bot[oó]n|ℹ)/i;
+// Marca de toque en un botón de story: el mensaje que mandamos (a mano o automático) habla de haber pulsado/tocado el botón o sticker.
+const TOQUE_RE = /(puls|toc|diste|dado|clic|click).{0,25}(bot[oó]n|ℹ|sticker)|bot[oó]n.{0,15}(ℹ|info)/i;
 const PIDE_INFO = /\binfo\b|informaci[oó]n|inf[oó]rm[ae]|programa|asesor|precio|cu[aá]nto cuesta|c[oó]mo funciona|trabajar contigo|me interesa|quiero empezar|ayuda|ay[uú]dame/;
 const isBoton = (t: string) => BOTON_RE.test(t || "") && ((t || "").includes("ℹ") || /info|programa/i.test(t || ""));
 const lmDe = (t: string) => { const tl = (t || "").toLowerCase(); for (const [n, ks] of LM_KEYS) if (ks.some((k) => tl.includes(k))) return n; return null; };
@@ -150,7 +152,7 @@ function marcasDe(x: Msg, ctas: Set<string>) {
   if ((!x.me && BOOKED_LEAD.test(x.text)) || (x.me && BOOKED_US.test(x.text))) out.push("agenda");
   if (x.me && bienv(x.text)) out.push("bienvenida");
   if (!x.me && x.story) out.push("story");
-  if (x.me && BOTON_RE.test(x.text)) out.push("boton"); // respuesta automática a quien pulsa un botón de una story (ℹ️ info o regalo)
+  if (x.me && TOQUE_RE.test(x.text)) out.push("boton"); // respuesta automática a quien pulsa un botón de una story (ℹ️ info o regalo)
   if (!x.me) { const k = kwDe(x.text, ctas); if (k) out.push("kw:" + k); }
   return out;
 }
