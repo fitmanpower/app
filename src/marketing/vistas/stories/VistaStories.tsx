@@ -16,9 +16,9 @@ const fechaLarga = (t: number) => new Date(t).toLocaleDateString("es-ES", { week
 
 type Col = { k: string; t: string; sub: string; val: (d: Dia) => number | null; txt: (d: Dia) => string; peq?: (d: Dia) => string; color?: boolean; media?: (m: ReturnType<typeof mediaDias>) => number | null };
 const COLS: Col[] = [
-  { k: "alcance", t: "Alcance", sub: "personas que vieron alguna story", val: (d) => d.alcance, txt: (d) => igNum(d.alcance), peq: (d) => `${d.stories.length} stories`, color: true, media: (m) => m.alcance },
+  { k: "alcance", t: "Alcance", sub: "personas que vieron alguna story", val: (d) => d.alcance, txt: (d) => igNum(d.alcance), peq: (d) => `${d.n} stories`, color: true, media: (m) => m.alcance },
   { k: "retencion", t: "Retención", sub: "views de la última ÷ de la primera", val: (d) => d.retencion, txt: (d) => fPct(d.retencion),
-    peq: (d) => (d.stories.length > 1 ? `${igNum(d.viewsPrimera)} → ${igNum(d.viewsUltima)} views` : "solo 1 story"), color: true, media: (m) => m.retencion },
+    peq: (d) => (d.n > 1 ? `${igNum(d.viewsPrimera)} → ${igNum(d.viewsUltima)} views` : "solo 1 story"), color: true, media: (m) => m.retencion },
   { k: "resp", t: "Respuestas al CTA", sub: "% de las views de la primera", val: (d) => d.pctResp, txt: (d) => fPct(d.pctResp), peq: (d) => `${d.respuestas} respuestas`, color: true, media: (m) => m.pctResp },
 ];
 
@@ -83,7 +83,7 @@ export function VistaStories() {
                         <small>{d.cerrado ? "datos finales" : `en curso · la última desaparece a las ${hora(Math.max(...viva.map((x) => x.caduca)))}`}</small></td>
                       {COLS.map((c) => <td key={c.k} className={`n ct ${c.color && d.cerrado ? color(c.val(d), c.media!(med)) : ""}`}><b>{c.txt(d)}</b>{c.peq && <small>{c.peq(d)}</small>}</td>)}
                     </tr>
-                    {abre && d.stories.map((x, i) => <FilaStory key={x.s.ig_media_id} x={x} i={i} ahora={ahora} />)}
+                    {abre && d.stories.map((x, i) => <FilaStory key={x.s.ig_media_id} x={x} i={i} ahora={ahora} primeraViva={d.stories.findIndex((y) => !y.borrada)} />)}
                   </Fragment>
                 );
               })}
@@ -102,20 +102,20 @@ export function VistaStories() {
   );
 }
 
-function FilaStory({ x, i, ahora }: { x: StoryF; i: number; ahora: number }) {
+function FilaStory({ x, i, ahora, primeraViva }: { x: StoryF; i: number; ahora: number; primeraViva: number }) {
   const img = urlSegura(x.s.portada), link = urlSegura(x.s.permalink);
   const portada = img ? <img src={img} alt="" loading="lazy" /> : <span className="igph" />; // eslint-disable-line @next/next/no-img-element
   const texto = (x.s.caption ?? "").split("\n").find((l) => l.trim())?.slice(0, 70) || `Story ${i + 1}`;
   const t = Date.parse(x.s.publicado);
-  const estado = x.caduca > ahora ? `desaparece a las ${hora(x.caduca)}` : x.final ? "dato final" : `último dato ${x.s.actualizado ? hora(Date.parse(x.s.actualizado)) : "—"}`;
+  const estado = x.borrada ? "borrada antes de las 24 h: no cuenta" : x.caduca > ahora ? `desaparece a las ${hora(x.caduca)}` : x.final ? "dato final" : `último dato ${x.s.actualizado ? hora(Date.parse(x.s.actualizado)) : "—"}`;
   return (
-    <tr className="ksub">
+    <tr className={`ksub${x.borrada ? " off" : ""}`}>
       <td className="cn"><span className="crl sub">
         {link ? <a href={link} target="_blank" rel="noreferrer" className="cver">{portada}<i>▶</i></a> : portada}
         <span><b>{i + 1}. {texto}</b><small>{hora(t)} · {estado}</small></span>
       </span></td>
       <td className="n"><b>{igNum(x.alcance)}</b><small>{igNum(x.views)} views</small></td>
-      <td className="n"><b>{i === 0 ? "100 %" : fPct(x.retencion)}</b><small>{i === 0 ? "primera" : "de la primera"}</small></td>
+      <td className="n"><b>{x.borrada ? "—" : i === primeraViva ? "100 %" : fPct(x.retencion)}</b><small>{x.borrada ? "" : i === primeraViva ? "primera" : "de la primera"}</small></td>
       <td className="n"><b>{x.respuestas ?? "—"}</b><small>{x.respuestas != null && x.views ? `${fPct(x.respuestas / x.views)} de sus views` : ""}</small></td>
     </tr>
   );

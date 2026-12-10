@@ -8,9 +8,13 @@ export type StoryF = {
   retencion: number | null;
   /** Cuándo desaparece (24 h después de publicarse) y si el último dato es de los 30 min antes de desaparecer. */
   caduca: number; final: boolean;
+  /** Se dejó de leer mucho antes de caducar: la borraron. No cuenta en la secuencia. */
+  borrada: boolean;
 };
 export type Dia = {
   k: string; fecha: number; stories: StoryF[];
+  /** Stories que cuentan (sin las borradas). */
+  n: number;
   /** Alcance de la secuencia = el mayor alcance de sus stories (no se suman: es casi la misma gente). */
   alcance: number | null;
   viewsPrimera: number | null; viewsUltima: number | null;
@@ -35,20 +39,23 @@ export function dias(ss: Story[], desde: number, hasta: number, ahora: number): 
   }
   return [...g].map(([k, xs]) => {
     xs.sort((a, b) => Date.parse(a.publicado) - Date.parse(b.publicado));
-    const v0 = xs[0].visualizaciones ?? null;
-    const stories: StoryF[] = xs.map((s) => {
+    const base = xs.map((s) => {
       const caduca = Date.parse(s.publicado) + DIA, act = s.actualizado ? Date.parse(s.actualizado) : 0;
-      return {
-        s, views: s.visualizaciones, alcance: s.alcance, respuestas: s.metricas?.replies ?? null,
-        retencion: v0 && s.visualizaciones != null ? s.visualizaciones / v0 : null, caduca, final: act >= caduca - 30 * 60_000,
-      };
+      return { s, caduca, act, borrada: caduca <= ahora && act < caduca - 45 * 60_000 };
     });
-    const ult = xs[xs.length - 1].visualizaciones ?? null;
-    const al = stories.map((x) => x.alcance).filter((x): x is number => x != null);
-    const respuestas = stories.reduce((s, x) => s + (x.respuestas ?? 0), 0);
+    const vivas = base.filter((x) => !x.borrada);
+    const v0 = vivas[0]?.s.visualizaciones ?? null;
+    const stories: StoryF[] = base.map(({ s, caduca, act, borrada }) => ({
+      s, views: s.visualizaciones, alcance: s.alcance, respuestas: s.metricas?.replies ?? null, borrada,
+      retencion: !borrada && v0 && s.visualizaciones != null ? s.visualizaciones / v0 : null, caduca, final: act >= caduca - 30 * 60_000,
+    }));
+    const ok = stories.filter((x) => !x.borrada);
+    const ult = ok.length ? ok[ok.length - 1].views ?? null : null;
+    const al = ok.map((x) => x.alcance).filter((x): x is number => x != null);
+    const respuestas = ok.reduce((s, x) => s + (x.respuestas ?? 0), 0);
     return {
-      k, fecha: Date.parse(xs[0].publicado), stories, alcance: al.length ? Math.max(...al) : null, viewsPrimera: v0, viewsUltima: ult,
-      retencion: v0 && ult != null && xs.length > 1 ? ult / v0 : null, respuestas, pctResp: v0 ? respuestas / v0 : null,
+      k, fecha: Date.parse(xs[0].publicado), stories, n: ok.length, alcance: al.length ? Math.max(...al) : null, viewsPrimera: v0, viewsUltima: ult,
+      retencion: v0 && ult != null && ok.length > 1 ? ult / v0 : null, respuestas, pctResp: v0 ? respuestas / v0 : null,
       cerrado: stories.every((x) => x.caduca <= ahora),
     };
   });
@@ -58,5 +65,5 @@ export function dias(ss: Story[], desde: number, hasta: number, ahora: number): 
 export function mediaDias(ds: Dia[]) {
   const c = ds.filter((d) => d.cerrado);
   const m = (f: (d: Dia) => number | null) => { const v = c.map(f).filter((x): x is number => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
-  return { n: c.length, alcance: m((d) => d.alcance), retencion: m((d) => d.retencion), respuestas: m((d) => d.respuestas), pctResp: m((d) => d.pctResp), stories: m((d) => d.stories.length) };
+  return { n: c.length, alcance: m((d) => d.alcance), retencion: m((d) => d.retencion), respuestas: m((d) => d.respuestas), pctResp: m((d) => d.pctResp), stories: m((d) => d.n) };
 }
