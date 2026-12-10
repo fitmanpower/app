@@ -13,6 +13,8 @@ export const NOMBRE_PASO: Record<Paso, string> = {
 export type Fila = {
   m: MediaC; p: Pieza | null; n: Record<Paso, number>; importe: number;
   alcance: number | null; views: number | null; impacto: number | null; com: number | null;
+  /** Personas que iniciaron conversación por esta publicación: comentando la palabra o escribiéndola por DM. */
+  porComentario: number; porDm: number;
   leads: { l: LeadC; pasos: Paso[]; toques: number }[];
 };
 
@@ -54,6 +56,12 @@ export function atribuir(D: DatosContenidos) {
 
 export function filas(D: DatosContenidos, piezas: Map<string, Pieza>, desde: number, hasta = Infinity): Fila[] {
   const { res, porConv, leads } = atribuir(D);
+  const via = new Map<string, { c: Set<string>; d: Set<string> }>();
+  for (const t of D.toques) {
+    if (!leads.has(t.conv_id)) continue; // clientas y equipo excluidos
+    if (!via.has(t.ig_media_id)) via.set(t.ig_media_id, { c: new Set(), d: new Set() });
+    via.get(t.ig_media_id)![t.via === "comentario" ? "c" : "d"].add(t.conv_id);
+  }
   return D.media.filter((m) => { const t = Date.parse(m.publicado); return t >= desde && t < hasta; }).map((m) => {
     const n = Object.fromEntries(PASOS.map((p) => [p, 0])) as Record<Paso, number>;
     let importe = 0;
@@ -65,11 +73,12 @@ export function filas(D: DatosContenidos, piezas: Map<string, Pieza>, desde: num
       ls.push({ l, pasos, toques: new Set((porConv.get(conv) ?? []).map((t) => t.ig_media_id)).size });
     }
     const alcance = m.alcance, views = m.visualizaciones;
-    return { m, p: m.pieza_id ? piezas.get(m.pieza_id) ?? null : null, n, importe, alcance, views, impacto: alcance && views != null ? views / alcance : null, com: m.comentarios, leads: ls };
+    return { m, p: m.pieza_id ? piezas.get(m.pieza_id) ?? null : null, n, importe, alcance, views, impacto: alcance && views != null ? views / alcance : null, com: m.comentarios, leads: ls,
+      porComentario: via.get(m.ig_media_id)?.c.size ?? 0, porDm: [...(via.get(m.ig_media_id)?.d ?? [])].filter((c) => !via.get(m.ig_media_id)!.c.has(c)).length };
   });
 }
 
-export type Grupo = { k: string; filas: Fila[]; n: Record<Paso, number>; importe: number; alcance: number; views: number; com: number; medianaViews: number | null; impacto: number | null };
+export type Grupo = { k: string; filas: Fila[]; n: Record<Paso, number>; importe: number; alcance: number; views: number; com: number; porComentario: number; porDm: number; medianaViews: number | null; impacto: number | null };
 
 const mediana = (v: number[]) => { if (!v.length) return null; const s = [...v].sort((a, b) => a - b), i = s.length >> 1; return s.length % 2 ? s[i] : (s[i - 1] + s[i]) / 2; };
 
@@ -85,6 +94,7 @@ export function resumen(k: string, filas: Fila[]): Grupo {
   const views = filas.reduce((s, f) => s + (f.views ?? 0), 0), vA = conA.reduce((s, f) => s + (f.views ?? 0), 0);
   return {
     k, filas, n, importe: filas.reduce((s, f) => s + f.importe, 0), alcance, views, com: conA.reduce((s, f) => s + (f.com ?? 0), 0),
+    porComentario: filas.reduce((s, f) => s + f.porComentario, 0), porDm: filas.reduce((s, f) => s + f.porDm, 0),
     medianaViews: mediana(filas.map((f) => f.views).filter((v): v is number => v != null)), impacto: alcance ? vA / alcance : null,
   };
 }

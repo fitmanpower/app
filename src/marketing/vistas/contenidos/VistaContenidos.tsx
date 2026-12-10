@@ -12,7 +12,7 @@ import { diaCorto, euros, fPct, igNum, urlSegura } from "../../logica/formato";
 type Decision = "conversion" | "atencion" | "impacto";
 type Por = "reel" | "idea" | "estilo";
 const DECISIONES: [Decision, string, string][] = [
-  ["conversion", "Conversión", "De cada idea o reel: comentarios (los que marca Instagram) y conversaciones (personas que responden al primer mensaje) sobre el alcance; cuántas conversaciones acaban en agenda y cuántas agendas en venta."],
+  ["conversion", "Conversión", "De cada idea o reel: cuántas personas inician conversación (comentan la palabra o la escriben por DM) sobre el alcance, cuántas responden al primer mensaje, cuántas agendan y cuántas compran."],
   ["atencion", "Qué atrae atención", "Views en orgánico. En grupos se usa la mediana (el reel típico), para que un viral no lo tape todo."],
   ["impacto", "Impacto", "Views ÷ alcance: cuántas veces lo ve cada persona alcanzada. Útil en contenido de autoridad y conexión."],
 ];
@@ -38,8 +38,8 @@ const ALCANCE: Col = { k: "alcance", t: "Alcance", sub: "cuentas alcanzadas", va
 const COLS: Record<Decision, Col[]> = {
   conversion: [
     ALCANCE,
-    { k: "com", t: "Comentarios", sub: "de Instagram · % del alcance", color: true, val: (x) => div(x.com ?? 0, x.alcance), txt: (x) => fPct(div(x.com ?? 0, x.alcance)), peq: (x) => (x.com == null ? "sin dato" : `${igNum(x.com)} comentarios`) },
-    { k: "conv", t: "Conversaciones", sub: "responden · % del alcance", color: true, val: (x) => div(x.n.resp, x.alcance), txt: (x) => fPct(div(x.n.resp, x.alcance)), peq: (x) => `${x.n.resp} responden` },
+    { k: "com", t: "Inician conversación", sub: "comentan o escriben la palabra · % del alcance", color: true, val: (x) => div(x.n.conv, x.alcance), txt: (x) => fPct(div(x.n.conv, x.alcance)), peq: (x) => `${x.porComentario} comentan · ${x.porDm} por DM` },
+    { k: "conv", t: "Conversaciones", sub: "responden · % de los que inician", color: true, val: (x) => div(x.n.resp, x.n.conv), txt: (x) => String(x.n.resp), peq: (x) => fPct(div(x.n.resp, x.n.conv)) },
     { k: "agenda", t: "Agendas", sub: "% de conversaciones", color: true, val: (x) => div(x.n.agenda, x.n.resp), txt: (x) => String(x.n.agenda), peq: (x) => fPct(div(x.n.agenda, x.n.resp)) },
     { k: "venta", t: "Ventas", sub: "% de agendas", color: true, val: (x) => div(x.n.venta, x.n.agenda), txt: (x) => String(x.n.venta), peq: (x) => (x.n.venta ? `${fPct(div(x.n.venta, x.n.agenda))} · ${euros(x.importe)}` : fPct(div(x.n.venta, x.n.agenda))) },
   ],
@@ -157,7 +157,7 @@ export function VistaContenidos() {
         </table>
       </div>
       {sinClasificar > 0 && <p className="meta">{sinClasificar} de {fs.length} publicaciones no tienen idea asignada (no están enlazadas a una ficha del calendario). Salen como «{SIN}».</p>}
-      <p className="meta">Alcance, views y comentarios son los de Instagram. Atribución: la conversación, la agenda y la venta van al último reel por el que escribió antes de ese paso. Las agendas salen por ahora del aviso de reserva en el chat; las ventas, cuando se conecte el CRM.</p>
+      <p className="meta">Alcance y views son los de Instagram. «Por DM» = escribió la palabra por privado sin comentar: se asigna al último reel que pedía esa palabra (60 días como máximo). Atribución: la respuesta, la agenda y la venta van al último reel por el que escribió antes de ese paso. Las agendas salen por ahora del aviso de reserva en el chat; las ventas, cuando se conecte el CRM.</p>
 
       <h2 className="csub">¿Viral o vende?</h2>
       <ViralVende fs={fs} />
