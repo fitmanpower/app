@@ -1,0 +1,3 @@
+-- Ver la definición aplicada en Supabase (migración mkt_toques): vista mkt_toques (security_invoker)
+-- = comentarios con la palabra CTA de la publicación hechos por personas con conversación
+--   + leads de reels que escribieron la palabra por DM sin comentar (publicación más reciente con esa palabra, ≤60 días).
