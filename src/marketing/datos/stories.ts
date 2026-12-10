@@ -8,7 +8,20 @@ export type Story = {
   alcance: number | null; visualizaciones: number | null; metricas: { replies?: number | null; follows?: number | null; profile_visits?: number | null; shares?: number | null } | null;
 };
 
-export async function cargarStories(empresaId: string): Promise<Story[]> {
+/** Toque en el botón ℹ️ de una story: la respuesta automática que recibe quien lo pulsa (mkt_conv_msgs con marca «boton»). */
+export type Toque = { conv_id: string; at: string };
+export type DatosStories = { stories: Story[]; toques: Toque[] };
+
+export async function cargarStories(empresaId: string): Promise<DatosStories> {
+  const stories = await cargarLista(empresaId);
+  const desde = stories[0]?.publicado ?? new Date().toISOString();
+  const { data, error } = await supabase().from("mkt_conv_msgs").select("conv_id,at")
+    .eq("empresa_id", empresaId).contains("marcas", ["boton"]).gte("at", desde).order("at").limit(5000);
+  fallo(error);
+  return { stories, toques: (data ?? []) as Toque[] };
+}
+
+async function cargarLista(empresaId: string): Promise<Story[]> {
   const out: Story[] = [];
   for (let i = 0; i < 20; i++) {
     const { data, error } = await supabase().from("mkt_ig_media")

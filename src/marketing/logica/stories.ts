@@ -1,5 +1,5 @@
 // Lógica de la pestaña Stories: las stories de cada día forman la secuencia que ve la gente, en orden de publicación.
-import type { Story } from "../datos/stories";
+import type { Story, Toque } from "../datos/stories";
 
 const DIA = 86_400_000;
 export type StoryF = {
@@ -20,7 +20,8 @@ export type Dia = {
   viewsPrimera: number | null; viewsUltima: number | null;
   /** Views de la última ÷ views de la primera: cuántos de los que empiezan llegan al final. */
   retencion: number | null;
-  respuestas: number;
+  /** Respuestas por DM (Instagram) + personas que pulsan el botón ℹ️ mientras la secuencia está publicada. */
+  respuestas: number; replies: number; boton: number;
   /** Respuestas ÷ views de la primera story (las personas que empiezan la secuencia). */
   pctResp: number | null;
   /** Ninguna story del día sigue publicada: los datos ya son los finales. */
@@ -29,7 +30,7 @@ export type Dia = {
 
 const claveDia = (t: number) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
-export function dias(ss: Story[], desde: number, hasta: number, ahora: number): Dia[] {
+export function dias(ss: Story[], toques: Toque[], desde: number, hasta: number, ahora: number): Dia[] {
   const g = new Map<string, Story[]>();
   for (const s of ss) {
     const t = Date.parse(s.publicado);
@@ -37,7 +38,7 @@ export function dias(ss: Story[], desde: number, hasta: number, ahora: number): 
     const k = claveDia(t);
     g.set(k, [...(g.get(k) ?? []), s]);
   }
-  return [...g].map(([k, xs]) => {
+  const out = [...g].map(([k, xs]) => {
     xs.sort((a, b) => Date.parse(a.publicado) - Date.parse(b.publicado));
     const base = xs.map((s) => {
       const caduca = Date.parse(s.publicado) + DIA, act = s.actualizado ? Date.parse(s.actualizado) : 0;
@@ -52,12 +53,25 @@ export function dias(ss: Story[], desde: number, hasta: number, ahora: number): 
     const ok = stories.filter((x) => !x.borrada);
     const ult = ok.length ? ok[ok.length - 1].views ?? null : null;
     const al = ok.map((x) => x.alcance).filter((x): x is number => x != null);
-    const respuestas = ok.reduce((s, x) => s + (x.respuestas ?? 0), 0);
+    const replies = ok.reduce((s, x) => s + (x.respuestas ?? 0), 0);
     return {
       k, fecha: Date.parse(xs[0].publicado), stories, n: ok.length, alcance: al.length ? Math.max(...al) : null, viewsPrimera: v0, viewsUltima: ult,
-      retencion: v0 && ult != null && ok.length > 1 ? ult / v0 : null, respuestas, pctResp: v0 ? respuestas / v0 : null,
+      retencion: v0 && ult != null && ok.length > 1 ? ult / v0 : null, replies, boton: 0, respuestas: replies, pctResp: null as number | null, v0,
+      inicio: ok.length ? Date.parse(ok[0].s.publicado) : Infinity, fin: ok.length ? Math.max(...ok.map((x) => x.caduca)) : 0,
       cerrado: stories.every((x) => x.caduca <= ahora),
     };
+  });
+  // Cada toque del botón va a la secuencia más reciente que estaba publicada en ese momento (una persona por día).
+  const porDia = new Map<string, Set<string>>();
+  const orden = [...out].sort((a, b) => b.inicio - a.inicio);
+  for (const t of toques) {
+    const at = Date.parse(t.at), d = orden.find((x) => x.inicio <= at && at < x.fin);
+    if (d) porDia.set(d.k, (porDia.get(d.k) ?? new Set()).add(t.conv_id));
+  }
+  return out.map(({ v0, inicio, fin, ...d }) => {
+    void inicio; void fin;
+    const boton = porDia.get(d.k)?.size ?? 0, respuestas = d.replies + boton;
+    return { ...d, boton, respuestas, pctResp: v0 ? respuestas / v0 : null };
   });
 }
 

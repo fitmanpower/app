@@ -3,7 +3,7 @@
 // Los datos los lee solo el sync de Instagram cada 15 min mientras la story está publicada: no hace falta captura.
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useMarketing } from "../../Contexto";
-import { cargarStories, type Story } from "../../datos/stories";
+import { cargarStories, type DatosStories } from "../../datos/stories";
 import { dias, mediaDias, type Dia, type StoryF } from "../../logica/stories";
 import { color } from "../../logica/contenidos";
 import { rango, type Periodo } from "../../logica/perfil";
@@ -19,13 +19,14 @@ const COLS: Col[] = [
   { k: "alcance", t: "Alcance", sub: "personas que vieron alguna story", val: (d) => d.alcance, txt: (d) => igNum(d.alcance), peq: (d) => `${d.n} stories`, color: true, media: (m) => m.alcance },
   { k: "retencion", t: "Retención", sub: "views de la última ÷ de la primera", val: (d) => d.retencion, txt: (d) => fPct(d.retencion),
     peq: (d) => (d.n > 1 ? `${igNum(d.viewsPrimera)} → ${igNum(d.viewsUltima)} views` : "solo 1 story"), color: true, media: (m) => m.retencion },
-  { k: "resp", t: "Respuestas al CTA", sub: "% de las views de la primera", val: (d) => d.pctResp, txt: (d) => fPct(d.pctResp), peq: (d) => `${d.respuestas} respuestas`, color: true, media: (m) => m.pctResp },
+  { k: "resp", t: "Respuestas al CTA", sub: "% de las views de la primera", val: (d) => d.pctResp, txt: (d) => fPct(d.pctResp), peq: (d) => `${d.replies} por DM · ${d.boton} botón ℹ️`, color: true, media: (m) => m.pctResp },
 ];
 
 /** Tabla de stories por día; va dentro de Contenidos (botón «Stories»). */
 export function TablaStories() {
   const { sesion, aviso } = useMarketing();
-  const [ss, setSs] = useState<Story[] | null>(null);
+  const [D, setSs] = useState<DatosStories | null>(null);
+  const ss = D?.stories ?? null;
   const [error, setError] = useState<string | null>(null);
   const [periodo, setPeriodo] = useState<Periodo>(() => periodoGuardado(CLAVE_PERIODO, { dias: 30 }));
   const [orden, setOrden] = useState<{ k: string; d: 1 | -1 }>({ k: "fecha", d: -1 });
@@ -34,7 +35,7 @@ export function TablaStories() {
 
   useEffect(() => { cargarStories(sesion.empresaId).then(setSs, (e) => setError(String(e.message ?? e))); }, [sesion.empresaId]);
   const r = useMemo(() => rango(periodo), [periodo]);
-  const ds = useMemo(() => (ss ? dias(ss, r.a, r.b, ahora) : []), [ss, r, ahora]);
+  const ds = useMemo(() => (D ? dias(D.stories, D.toques, r.a, r.b, ahora) : []), [D, r, ahora]);
   const med = useMemo(() => mediaDias(ds), [ds]);
 
   if (error) return <div className="empty">No se pudieron cargar las stories: {error}</div>;
@@ -58,7 +59,7 @@ export function TablaStories() {
       <div className="cper"><span className="meta">Publicadas en</span><SelectorPeriodo valor={periodo} onCambio={(p) => { setPeriodo(p); guardarPeriodo(CLAVE_PERIODO, p); }} onError={aviso} opciones={[7, 30, 90]} /></div>
       <p className="meta">
         Cada día es una secuencia: las stories en el orden en que se publicaron. <b>Alcance</b>: personas distintas que vieron al menos una story del día (no se suman entre stories porque es casi la misma gente: se toma la de más alcance).
-        {" "}<b>Retención</b>: de los que ven la primera story, cuántos llegan a la última (views de la última ÷ views de la primera). <b>Respuestas al CTA</b>: respuestas por DM a las stories del día, en % de las views de la primera.
+        {" "}<b>Retención</b>: de los que ven la primera story, cuántos llegan a la última (views de la última ÷ views de la primera). <b>Respuestas al CTA</b>: respuestas por DM a las stories del día más las personas que pulsan el botón ℹ️ mientras están publicadas, en % de las views de la primera.
         {" "}Colores frente a la media de los días cerrados. Pulsa un día para ver cada story.
       </p>
       <p className="meta">No hace falta captura: la app lee las stories de Instagram cada 15 minutos mientras están publicadas y guarda el último dato antes de que desaparezcan (24 h después de publicarse). Los días «en curso» aún pueden subir.</p>

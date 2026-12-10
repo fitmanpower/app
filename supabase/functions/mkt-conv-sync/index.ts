@@ -150,6 +150,7 @@ function marcasDe(x: Msg, ctas: Set<string>) {
   if ((!x.me && BOOKED_LEAD.test(x.text)) || (x.me && BOOKED_US.test(x.text))) out.push("agenda");
   if (x.me && bienv(x.text)) out.push("bienvenida");
   if (!x.me && x.story) out.push("story");
+  if (x.me && isBoton(x.text)) out.push("boton"); // respuesta automática a quien pulsa el botón ℹ️ de una story
   if (!x.me) { const k = kwDe(x.text, ctas); if (k) out.push("kw:" + k); }
   return out;
 }
