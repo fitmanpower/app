@@ -98,7 +98,6 @@ export const dec = (v: number, d = 1) => v.toLocaleString("es-ES", { maximumFrac
 export const https = (u: unknown) => (typeof u === "string" && /^https:\/\//i.test(u.trim()) ? u.trim() : "");
 export const unaCada = (n: number, d: number) => (!d ? "—" : n ? "1 cada " + fmt(d / n) : "Ninguna");
 const eur = (v: number) => v.toLocaleString("es-ES", { maximumFractionDigits: v < 10 ? 1 : 0 }) + " €";
-export const coste = (cpm: number, n: number, d: number) => (cpm && n && d ? eur((d / n) * cpm / 1000) : "");
 
 /* ---------- métricas por visualización ---------- */
 export const NUM = ["visitas", "visualizaciones", "inicios", "retenidas", "respuestas_cta", "seguidores", "conversaciones", "llamadas", "ventas"] as const;
@@ -132,11 +131,6 @@ export function agregar(list: ConNumeros[]): Agregado {
     v10k: fv ? (fvV / fv) * 1e4 : null, l10k: fv ? (fvL / fv) * 1e4 : null, r10k: fv ? (fvR / fv) * 1e4 : null, conv: fv ? fvR / fv : null,
   };
 }
-/** Escalera: ventas/visualiz. → llamadas/visualiz. → respuestas/visualiz. → impacto → visualizaciones. */
-export const escalera = (a: Agregado, b: Agregado) =>
-  (b.v10k ?? -1) - (a.v10k ?? -1) || (b.l10k ?? -1) - (a.l10k ?? -1) || (b.r10k ?? -1) - (a.r10k ?? -1) ||
-  (b.impacto ?? -1) - (a.impacto ?? -1) || b.suma.visualizaciones - a.suma.visualizaciones;
-
 export type Color = "verde" | "ambar" | "rojo" | "gris";
 export type Veredicto = { c: Color; t: string; icono?: string };
 
@@ -146,15 +140,6 @@ export function veredicto(s: Agregado, base: Agregado): Veredicto {
   if (s.fvL > 0) return (s.l10k ?? 0) >= (base.l10k || 0) ? { c: "verde", t: "Impulsar: agenda" } : { c: "ambar", t: "Probar: agenda poco" };
   if (s.fvR > 0 && (s.r10k ?? 0) >= (base.r10k || 0)) return { c: "ambar", t: "Probar: comentan" };
   return { c: "rojo", t: "No impulsar" };
-}
-export function veredictoIdea(s: Agregado, base: Agregado): Veredicto {
-  if (!s.fv) return { c: "gris", t: "Faltan datos", icono: "○" };
-  if (s.fvV > 0 && (s.v10k ?? 0) >= (base.v10k || 0)) return { c: "verde", t: "Vende: haz más", icono: "▲" };
-  const rl = base.l10k ? (s.l10k ?? 0) / base.l10k : null;
-  if (rl != null && rl >= 1.15) return { c: "verde", t: "Agenda: haz más", icono: "▲" };
-  if (rl != null && rl >= 0.75) return { c: "ambar", t: "Mantén", icono: "■" };
-  if (base.r10k && (s.r10k ?? 0) / base.r10k >= 1.15) return { c: "ambar", t: "Comentan, no agendan", icono: "■" };
-  return { c: "rojo", t: "Haz menos", icono: "▼" };
 }
 /** Qué peldaño de la escalera explica el resultado. */
 export function peldano(s: Agregado) {
@@ -168,7 +153,6 @@ export function peldano(s: Agregado) {
 export const luz = (v: number | null, media: number | null): Color | "" => (v == null || !media ? "" : v / media >= 1.2 ? "verde" : v / media >= 0.8 ? "ambar" : "rojo");
 
 export const publicadas = (list: Pieza[]) => { const h = hoy(); return list.filter((p) => p.fecha && p.fecha <= h && p.estado !== "Descartado"); };
-export const ultimosDias = (list: Pieza[], d: number) => { const desde = d ? sumaDias(hoy(), -d) : ""; return publicadas(list).filter((p) => !desde || p.fecha! >= desde); };
 export const proximas = (list: Pieza[], d: number) => {
   const h = hoy(), hasta = sumaDias(h, d);
   return list.filter((p) => p.fecha && p.fecha >= h && p.fecha <= hasta && p.estado !== "Descartado" && p.estado !== "Publicado");
@@ -178,9 +162,6 @@ export function diaLibre(list: Pieza[]) {
   for (let i = 1; i < 90; i++) { const k = sumaDias(h, i); if (!list.some((p) => p.fecha === k && p.estado !== "Descartado")) return k; }
   return sumaDias(h, 1);
 }
-export const porIdea = (list: Pieza[], ideas: string[], base: Agregado) =>
-  ideas.map((k) => { const ps = list.filter((p) => p.tema === k), s = agregar(ps); return { k, ps, s, v: veredictoIdea(s, base) }; });
-
 /* ---------- lead magnets ---------- */
 export const LM_ESTADOS = ["Listo", "Por preparar", "No hace falta"] as const;
 export const claveCta = (c: unknown) => String(c || "").trim().toUpperCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ");

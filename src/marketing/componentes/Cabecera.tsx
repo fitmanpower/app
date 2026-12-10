@@ -9,8 +9,6 @@ const PESTANAS = [
   { href: "/marketing/planificar", t: "Planificar" },
   { href: "/marketing/perfil", t: "Perfil" },
   { href: "/marketing/contenidos", t: "Contenidos" },
-  { href: "/marketing/resultados", t: "Resultados" },
-  { href: "/marketing/datos", t: "Datos" },
 ];
 
 export function Cabecera() {

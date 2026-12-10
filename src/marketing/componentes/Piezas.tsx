@@ -17,7 +17,6 @@ export function Idea({ t }: { t: string | null }) {
   return <span className="it" style={estiloIdea(L.ideas, t)}><i />{t}</span>;
 }
 
-export const PillVeredicto = ({ v }: { v: Veredicto }) => <span className={"vd " + v.c}>{v.icono ? v.icono + " " : ""}{v.t}</span>;
 export const PuntoVeredicto = ({ v }: { v: Veredicto }) => <span className={"vd " + v.c}><span className={"dot " + v.c} />{v.t}</span>;
 
 /** Pasos del proceso: se pulsa uno para marcar la pieza en ese paso. */

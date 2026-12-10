@@ -9,21 +9,19 @@ import {
 } from "../../logica/contenidos";
 import { diaCorto, euros, fPct, igNum, urlSegura } from "../../logica/formato";
 
-type Decision = "venta" | "atencion" | "impacto" | "seguidores";
-type Por = "reel" | "idea" | "formato" | "estilo" | "cta";
+type Decision = "venta" | "atencion" | "impacto";
+type Por = "reel" | "idea" | "estilo";
 const DECISIONES: [Decision, string, string][] = [
   ["venta", "Qué vende", "Qué mensajes y reels traen conversaciones, agendas y ventas por cada 1.000 de alcance."],
   ["atencion", "Qué atrae atención", "Views en orgánico. En grupos se usa la mediana (el reel típico), para que un viral no lo tape todo."],
   ["impacto", "Impacto", "Views ÷ alcance: cuántas veces lo ve cada persona alcanzada. Útil en contenido de autoridad y conexión."],
-  ["seguidores", "Seguidores", "Seguidores nuevos ÷ alcance: qué merece impulsar con anuncios para crecer."],
 ];
-const POR: [Por, string][] = [["idea", "Idea"], ["reel", "Reel"], ["formato", "Formato"], ["estilo", "Gancho (formato)"], ["cta", "Palabra CTA"]];
+const POR: [Por, string][] = [["idea", "Idea"], ["estilo", "Gancho (formato)"], ["reel", "Reel"]];
 const PERIODOS = [30, 90, 180, 365];
 const SIN = "(sin clasificar)";
 
 const clave = (por: Por) => (f: Fila): string[] =>
-  por === "idea" ? [f.p?.tema || SIN] : por === "formato" ? [f.p?.formato || (f.m.tipo === "REELS" ? "Reel" : f.m.media_type === "CAROUSEL_ALBUM" ? "Carrusel" : "Post")]
-    : por === "estilo" ? [f.p?.estilo || SIN] : por === "cta" ? [f.p?.cta?.toUpperCase() || f.m.cta || "(sin CTA)"] : [f.m.ig_media_id];
+  por === "idea" ? [f.p?.tema || SIN] : por === "estilo" ? [f.p?.estilo || SIN] : [f.m.ig_media_id];
 
 const nombreReel = (f: Fila) => f.p?.titulo || (f.m.caption ?? "").split("\n").find((l) => l.trim())?.slice(0, 80) || "Publicación";
 const n1000 = (v: number | null) => (v == null ? "—" : v >= 10 ? Math.round(v).toString() : v.toFixed(v >= 1 ? 1 : 2).replace(".", ","));
@@ -40,7 +38,8 @@ export function VistaContenidos() {
 
   useEffect(() => { cargarContenidos(sesion.empresaId).then(setD, (e) => setError(String(e.message ?? e))); }, [sesion.empresaId]);
 
-  const desde = useMemo(() => Date.now() - dias * 864e5, [dias]);
+  const [ahora] = useState(() => Date.now());
+  const desde = ahora - dias * 864e5;
   const fs = useMemo(() => (D ? calcFilas(D, piezas, desde) : []), [D, piezas, desde]);
   const total = useMemo(() => resumen("Cuenta", fs), [fs]);
   const sinClasificar = fs.filter((f) => !f.p?.tema).length;
@@ -48,8 +47,7 @@ export function VistaContenidos() {
     const g = agrupar(fs, clave(por));
     if (dec === "venta") return g.sort(ordenVenta);
     if (dec === "atencion") return g.sort((a, b) => (b.medianaViews ?? -1) - (a.medianaViews ?? -1));
-    if (dec === "impacto") return g.sort((a, b) => (b.impacto ?? -1) - (a.impacto ?? -1));
-    return g;
+    return g.sort((a, b) => (b.impacto ?? -1) - (a.impacto ?? -1));
   }, [fs, por, dec]);
   const set = useMemo(() => (D ? setting(D.leads.filter((l) => l.fuente !== "bienvenida"), desde) : []), [D, desde]);
   const med = useMemo(() => new Map(fs.map((f) => [f.m.ig_media_id, f])), [fs]);
@@ -90,18 +88,15 @@ export function VistaContenidos() {
       </div>
       <p className="meta">{DECISIONES.find((d) => d[0] === dec)![2]} Colores frente a la media de la cuenta: verde igual o mejor, ámbar a partir de la mitad, rojo por debajo.</p>
 
-      {dec === "seguidores" ? (
-        <div className="empty">Instagram no da los seguidores que trae cada reel (ni las visitas al perfil que genera). Lo añadiremos subiendo la captura de las estadísticas del reel y leyéndola con IA.</div>
-      ) : (
-        <div className="ctw">
+      <div className="ctw">
           <table className="ctab">
             <thead>
               <tr>
                 <th>{POR.find((p) => p[0] === por)![1]}</th>
                 <th className="n">Alcance</th>
-                {dec === "venta" && <><th className="n">Escriben<small>por 1.000</small></th><th className="n">Agendan<small>por 1.000</small></th><th className="n">Compran<small>por 1.000</small></th><th className="n">Responden</th><th className="n">Propuesta</th></>}
-                {dec === "atencion" && <><th className="n">{por === "reel" ? "Views" : "Views (mediana)"}</th><th className="n">Views totales</th></>}
-                {dec === "impacto" && <><th className="n">Views ÷ alcance</th><th className="n">Views</th></>}
+                {dec === "venta" && <><th className="n">Escriben<small>por 1.000</small></th><th className="n">Agendan<small>por 1.000</small></th><th className="n">Compran<small>por 1.000</small></th></>}
+                {dec === "atencion" && <th className="n">{por === "reel" ? "Views" : "Views del reel típico"}</th>}
+                {dec === "impacto" && <th className="n">Views ÷ alcance</th>}
               </tr>
             </thead>
             <tbody>
@@ -116,35 +111,29 @@ export function VistaContenidos() {
                         {celda(por1000(g.n.conv, g.alcance), M.conv, n1000(por1000(g.n.conv, g.alcance)), `${g.n.conv} personas`)}
                         {celda(por1000(g.n.agenda, g.alcance), M.agenda, n1000(por1000(g.n.agenda, g.alcance)), `${g.n.agenda} agendas`)}
                         {celda(por1000(g.n.venta, g.alcance), M.venta, n1000(por1000(g.n.venta, g.alcance)), g.n.venta ? `${g.n.venta} · ${euros(g.importe)}` : "0 ventas")}
-                        <td className="n">{fPct(g.n.conv ? g.n.resp / g.n.conv : null)}</td>
-                        <td className="n">{fPct(g.n.conv ? g.n.prop / g.n.conv : null)}</td>
                       </>}
-                      {dec === "atencion" && <>
-                        {celda(por === "reel" ? g.views : g.medianaViews, M.views, igNum(por === "reel" ? g.views : g.medianaViews))}
-                        <td className="n">{igNum(g.views)}</td>
-                      </>}
-                      {dec === "impacto" && <>
-                        {celda(g.impacto, M.impacto, g.impacto == null ? "—" : g.impacto.toFixed(2).replace(".", ",") + "×")}
-                        <td className="n">{igNum(g.views)}</td>
-                      </>}
+                      {dec === "atencion" && celda(por === "reel" ? g.views : g.medianaViews, M.views, igNum(por === "reel" ? g.views : g.medianaViews))}
+                      {dec === "impacto" && celda(g.impacto, M.impacto, g.impacto == null ? "—" : g.impacto.toFixed(2).replace(".", ",") + "×")}
                     </tr>
-                    {abre && <tr className="cdet"><td colSpan={8}><Detalle g={g} por={por} /></td></tr>}
+                    {abre && <tr className="cdet"><td colSpan={5}><Detalle g={g} por={por} /></td></tr>}
                   </Fragment>
                 );
               })}
             </tbody>
             <tfoot>
               <tr><td><b>Media de la cuenta</b><small>{fs.length} publicaciones</small></td><td className="n">{igNum(total.alcance || null)}</td>
-                {dec === "venta" && <><td className="n">{n1000(M.conv)}</td><td className="n">{n1000(M.agenda)}</td><td className="n">{n1000(M.venta)}</td><td className="n">{fPct(total.n.conv ? total.n.resp / total.n.conv : null)}</td><td className="n">{fPct(total.n.conv ? total.n.prop / total.n.conv : null)}</td></>}
-                {dec === "atencion" && <><td className="n">{igNum(M.views)}</td><td className="n">{igNum(total.views)}</td></>}
-                {dec === "impacto" && <><td className="n">{M.impacto == null ? "—" : M.impacto.toFixed(2).replace(".", ",") + "×"}</td><td className="n">{igNum(total.views)}</td></>}
+                {dec === "venta" && <><td className="n">{n1000(M.conv)}</td><td className="n">{n1000(M.agenda)}</td><td className="n">{n1000(M.venta)}</td></>}
+                {dec === "atencion" && <td className="n">{igNum(M.views)}</td>}
+                {dec === "impacto" && <td className="n">{M.impacto == null ? "—" : M.impacto.toFixed(2).replace(".", ",") + "×"}</td>}
               </tr>
             </tfoot>
           </table>
         </div>
-      )}
       {sinClasificar > 0 && <p className="meta">{sinClasificar} de {fs.length} publicaciones no tienen idea asignada (no están enlazadas a una ficha del calendario). Salen como «{SIN}».</p>}
       <p className="meta">Atribución: «Escriben» cuenta en cada reel por el que escribió la persona (comentando su palabra o escribiéndola por DM). Respuesta, propuesta, agenda y venta van al último reel por el que escribió antes de ese paso. Las agendas salen por ahora del aviso de reserva en el chat; las ventas, cuando se conecte el CRM.</p>
+
+      <h2 className="csub">¿Viral o vende?</h2>
+      <ViralVende fs={fs} />
 
       <h2 className="csub">Setting</h2>
       <div className="cset">
@@ -192,5 +181,38 @@ function Detalle({ g, por }: { g: Grupo; por: Por }) {
       ))}</tbody>
       <caption>En gris, pasos que se atribuyen a otro reel (escribió después por otro).</caption>
     </table>
+  );
+}
+
+/** Cada punto es un reel: a la derecha, más views; arriba, más gente escribe por cada 1.000 de alcance. Líneas = medianas de la cuenta. */
+function ViralVende({ fs }: { fs: Fila[] }) {
+  const ps = fs.filter((f) => f.views && f.alcance).map((f) => ({ f, x: f.views!, y: por1000(f.n.conv, f.alcance) ?? 0 }));
+  if (ps.length < 3) return <p className="meta">Faltan reels con datos.</p>;
+  const mediana = (v: number[]) => { const o = [...v].sort((a, b) => a - b); return o[Math.floor(o.length / 2)]; };
+  const mx = mediana(ps.map((p) => p.x)), my = mediana(ps.map((p) => p.y));
+  const lx = (v: number) => Math.log10(Math.max(v, 1));
+  const x0 = Math.min(...ps.map((p) => lx(p.x))), x1 = Math.max(...ps.map((p) => lx(p.x))) || 1;
+  const y1 = Math.max(...ps.map((p) => p.y), my * 2) || 1;
+  const W = 640, H = 260, m = 28;
+  const X = (v: number) => m + ((lx(v) - x0) / (x1 - x0 || 1)) * (W - 2 * m), Y = (v: number) => H - m - (Math.min(v, y1) / y1) * (H - 2 * m);
+  const vende = (y: number) => y > 0 && y >= my;
+  const zona = (p: { x: number; y: number }) => (p.x >= mx ? (vende(p.y) ? "verde" : "ambar") : vende(p.y) ? "azul" : "gris");
+  return (
+    <>
+      <svg className="cvv" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Views frente a conversaciones por reel">
+        <line x1={X(mx)} x2={X(mx)} y1={m / 2} y2={H - m} /><line x1={m} x2={W - m / 2} y1={Y(my)} y2={Y(my)} />
+        <text x={W - m} y={m / 2 + 8} textAnchor="end">Viral y vende: repetir</text>
+        <text x={W - m} y={H - m - 6} textAnchor="end">Viral sin conversaciones</text>
+        <text x={m + 4} y={m / 2 + 8}>Vende sin alcance: impulsar con anuncios</text>
+        <text x={W / 2} y={H - 6} textAnchor="middle">Views →</text>
+        <text x={10} y={H / 2} transform={`rotate(-90 10 ${H / 2})`} textAnchor="middle">Escriben por 1.000 →</text>
+        {ps.map((p) => {
+          const link = urlSegura(p.f.m.permalink);
+          const c = <circle cx={X(p.x)} cy={Y(p.y)} r={5} className={zona(p)}><title>{`${nombreReel(p.f)}\n${igNum(p.x)} views · ${p.f.n.conv} escriben (${n1000(p.y)} por 1.000)`}</title></circle>;
+          return link ? <a key={p.f.m.ig_media_id} href={link} target="_blank" rel="noreferrer">{c}</a> : <g key={p.f.m.ig_media_id}>{c}</g>;
+        })}
+      </svg>
+      <p className="meta">Cada punto es un reel publicado en el periodo (pulsa para abrirlo). Las líneas son las medianas de la cuenta.</p>
+    </>
   );
 }

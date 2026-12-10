@@ -1,5 +1,6 @@
-import { VistaResultados } from "@/marketing/vistas/resultados/VistaResultados";
+import { redirect } from "next/navigation";
 
-export default function PaginaResultados() {
-  return <VistaResultados />;
+// Pestaña antigua: su contenido está ahora en Contenidos.
+export default function Antigua() {
+  redirect("/marketing/contenidos");
 }
