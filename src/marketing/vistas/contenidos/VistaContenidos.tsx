@@ -7,6 +7,7 @@ import { cargarContenidos, guardarSeguidoresReel, leerCapturaReel, type DatosCon
 import { agrupar, baseSeguidores, color, contactos, fechaPaso, filas as calcFilas, NOMBRE_PASO, PASOS, por1000, resumen, setting, type Contacto, type Fila, type Grupo, type Paso } from "../../logica/contenidos";
 import { rango, type Periodo } from "../../logica/perfil";
 import { SelectorPeriodo, guardarPeriodo, periodoGuardado } from "../../componentes/SelectorPeriodo";
+import { TablaStories } from "../stories/VistaStories";
 import { diaCorto, euros, fPct, igNum, urlSegura } from "../../logica/formato";
 
 type Decision = "conversion" | "seguidores" | "atencion";
@@ -54,7 +55,8 @@ const COLS: Record<Decision, Col[]> = {
     { k: "views", t: "Views", sub: "reproducciones", val: (x) => x.views, txt: (x) => igNum(x.views), peq: (x) => (esGrupo(x) && x.filas.length > 1 ? `reel típico ${igNum(x.medianaViews)}` : "") },
     { k: "impacto", t: "Views por persona", sub: "views ÷ alcance", color: true, val: (x) => x.impacto, txt: (x) => veces(x.impacto) },
     { k: "quedan", t: "Gancho", sub: "se quedan pasados 3 s · % de quien le sale", color: true, val: (x) => x.quedan, txt: (x) => fPct(x.quedan), peq: (x) => (x.quedan == null ? "sin dato" : `${fPct(1 - x.quedan)} lo pasan`) },
-    { k: "retencion", t: "Impacto", sub: "% del vídeo que ven de media (tiempo visto ÷ duración)", color: true, val: (x) => x.retencion, txt: (x) => fPct(x.retencion), peq: (x) => (x.tiempo == null ? "" : `${segs(x.tiempo)} de media`) },
+    { k: "retencion", t: "Impacto", sub: "% del vídeo que ven de media (tiempo visto ÷ duración)", color: true, val: (x) => x.retencion, txt: (x) => fPct(x.retencion), peq: (x) => (x.duracion == null ? "sin duración aún" : `vídeo de ${segs(x.duracion)}`) },
+    { k: "tiempo", t: "Tiempo visto", sub: "media por reproducción", color: true, val: (x) => x.tiempo, txt: (x) => segs(x.tiempo) },
   ],
 };
 const ORDEN_DEF: Record<Decision, string> = { conversion: "conv", seguidores: "pseg", atencion: "quedan" };
@@ -65,6 +67,7 @@ export function VistaContenidos() {
   const [error, setError] = useState<string | null>(null);
   const [periodo, setPeriodo] = useState<Periodo>(() => periodoGuardado(CLAVE_PERIODO, { dias: 90 }));
   const [dec, setDec] = useState<Decision>("conversion");
+  const [stories, setStories] = useState(false);
   const [por, setPor] = useState<Por>("idea");
   const [orden, setOrden] = useState<{ k: string; d: 1 | -1 }>({ k: "conv", d: -1 });
   const [abierto, setAbierto] = useState<string | null>(null);
@@ -95,7 +98,7 @@ export function VistaContenidos() {
   if (error) return <section className="view"><div className="empty">No se pudieron cargar los contenidos: {error}</div></section>;
   if (!D) return <section className="view"><div className="empty">Cargando contenidos…</div></section>;
 
-  const cambiarDec = (d: Decision) => { setDec(d); setOrden({ k: ORDEN_DEF[d], d: -1 }); };
+  const cambiarDec = (d: Decision) => { setStories(false); setDec(d); setOrden({ k: ORDEN_DEF[d], d: -1 }); };
   const cambiarPeriodo = (p: Periodo) => { setPeriodo(p); guardarPeriodo(CLAVE_PERIODO, p); };
   const pulsarCabecera = (k: string) => setOrden(orden.k === k ? { k, d: orden.d === 1 ? -1 : 1 } : { k, d: -1 });
   const celdas = (x: X) => cols.map((c) => (
@@ -128,10 +131,12 @@ export function VistaContenidos() {
 
       <div className="cbar">
         <div className="seg" role="group" aria-label="Decisión">
-          {DECISIONES.map(([k, t]) => <button key={k} type="button" aria-pressed={dec === k} onClick={() => cambiarDec(k)}>{t}</button>)}
+          {DECISIONES.map(([k, t]) => <button key={k} type="button" aria-pressed={!stories && dec === k} onClick={() => cambiarDec(k)}>{t}</button>)}
+          <button type="button" aria-pressed={stories} onClick={() => setStories(true)}>Stories</button>
         </div>
-        <label>Ver por <select value={por} onChange={(e) => { setPor(e.target.value as Por); setAbierto(null); setAbiertoSub(null); }}>{POR.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
+        {!stories && <label>Ver por <select value={por} onChange={(e) => { setPor(e.target.value as Por); setAbierto(null); setAbiertoSub(null); }}>{POR.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>}
       </div>
+      {stories ? <TablaStories /> : <>
       <div className="cper"><span className="meta">{por === "personas" ? "Escribieron en" : "Publicados en"}</span><SelectorPeriodo valor={periodo} onCambio={cambiarPeriodo} onError={aviso} opciones={[30, 90, 180, 365]} /></div>
       {por !== "personas" && <p className="meta">{DECISIONES.find((d) => d[0] === dec)![2]} Colores frente a la media de la cuenta: verde igual o mejor, ámbar a partir de la mitad, rojo por debajo. Pulsa un encabezado para ordenar.</p>}
 
@@ -194,6 +199,7 @@ export function VistaContenidos() {
         ))}
       </div>
       <p className="meta">Todas las peticiones del periodo (comentarios y DM con palabra) y las conversaciones que empezaron por DM info, destacadas o el botón. «Tardan» es la mediana de tiempo desde el paso anterior.</p>
+      </>}
     </section>
   );
 }

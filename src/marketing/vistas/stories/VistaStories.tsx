@@ -22,7 +22,8 @@ const COLS: Col[] = [
   { k: "resp", t: "Respuestas al CTA", sub: "% de las views de la primera", val: (d) => d.pctResp, txt: (d) => fPct(d.pctResp), peq: (d) => `${d.respuestas} respuestas`, color: true, media: (m) => m.pctResp },
 ];
 
-export function VistaStories() {
+/** Tabla de stories por día; va dentro de Contenidos (botón «Stories»). */
+export function TablaStories() {
   const { sesion, aviso } = useMarketing();
   const [ss, setSs] = useState<Story[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -36,8 +37,8 @@ export function VistaStories() {
   const ds = useMemo(() => (ss ? dias(ss, r.a, r.b, ahora) : []), [ss, r, ahora]);
   const med = useMemo(() => mediaDias(ds), [ds]);
 
-  if (error) return <section className="view"><div className="empty">No se pudieron cargar las stories: {error}</div></section>;
-  if (!ss) return <section className="view"><div className="empty">Cargando stories…</div></section>;
+  if (error) return <div className="empty">No se pudieron cargar las stories: {error}</div>;
+  if (!ss) return <div className="empty">Cargando stories…</div>;
 
   const col = COLS.find((c) => c.k === orden.k);
   const lista = [...ds].sort((a, b) => {
@@ -53,8 +54,7 @@ export function VistaStories() {
   const primera = ss.length ? Date.parse(ss[0].publicado) : null;
 
   return (
-    <section className="view">
-      <div className="hero"><h1>Stories</h1></div>
+    <>
       <div className="cper"><span className="meta">Publicadas en</span><SelectorPeriodo valor={periodo} onCambio={(p) => { setPeriodo(p); guardarPeriodo(CLAVE_PERIODO, p); }} onError={aviso} opciones={[7, 30, 90]} /></div>
       <p className="meta">
         Cada día es una secuencia: las stories en el orden en que se publicaron. <b>Alcance</b>: personas distintas que vieron al menos una story del día (no se suman entre stories porque es casi la misma gente: se toma la de más alcance).
@@ -98,7 +98,7 @@ export function VistaStories() {
           </table>
         </div>
       )}
-    </section>
+    </>
   );
 }
 

@@ -1,5 +1,6 @@
-import { VistaStories } from "@/marketing/vistas/stories/VistaStories";
+import { redirect } from "next/navigation";
 
+// Las stories están dentro de Contenidos (botón «Stories»).
 export default function PaginaStories() {
-  return <VistaStories />;
+  redirect("/marketing/contenidos");
 }
