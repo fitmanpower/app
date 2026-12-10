@@ -2,6 +2,7 @@
 // Tabla de resultados de un embudo: una fila por métrica (agrupadas) y una columna por edición, con la mediana.
 // En modo «Meter datos» cada celda es un cuadro: lo escrito a mano manda sobre lo automático y sobre la fórmula.
 import { Fragment, useMemo, useState } from "react";
+import Documento from "./Documento";
 import { aTexto, calcular, fmt, grupos, leerNumero, mediana, semaforo, vistasDe, FUENTES, type Edicion, type Embudo, type Metrica, type Valor, type Vista } from "../../embudos/logica";
 
 type Props = {
@@ -64,6 +65,9 @@ export function TablaEmbudo({ emb, eds, editor, onCambiar, onNueva, onBorrar, on
   const elegirVista = (id: string) => { setVistaId(id); try { localStorage.setItem("fmpVista:" + emb.id, id); } catch { /* sin almacenamiento */ } };
   const [nuevaVista, setNuevaVista] = useState<string | null>(null);
   const [verOcultas, setVerOcultas] = useState(false);
+  // Textos de ayuda pequeños: ocultos por defecto; el botón ℹ los muestra (se recuerda en este navegador).
+  const [ayuda, setAyuda] = useState<boolean>(() => { try { return localStorage.getItem("fmpAyuda") === "1"; } catch { return false; } });
+  const cambiarAyuda = () => { setAyuda(!ayuda); try { localStorage.setItem("fmpAyuda", ayuda ? "0" : "1"); } catch { /* sin almacenamiento */ } };
   const cambiarVista = (v: Vista) => onVistas(vistas.map((x) => (x.id === v.id ? v : x)));
   const ocultar = (k: string) => cambiarVista({ ...vista, ocultas: [...new Set([...vista.ocultas, k])] });
   const mostrar = (k: string) => cambiarVista({ ...vista, ocultas: vista.ocultas.filter((x) => x !== k) });
@@ -88,13 +92,14 @@ export function TablaEmbudo({ emb, eds, editor, onCambiar, onNueva, onBorrar, on
   const edAbierta = eds.find((e) => e.id === abierta) ?? null;
 
   return (
-    <>
+    <div className={ayuda ? "" : "sin-ayuda"}>
       <div className="bar">
         {editor && <button className="btn primary" type="button" onClick={async () => { const id = await onNueva(); if (id) setAbierta(id); }}>+ {emb.edicion_nombre}</button>}
         <button className="btn ghost" type="button" onClick={() => plegar(null, nombresGrupos)}>▸ Plegar todo</button>
         <button className="btn ghost" type="button" onClick={() => plegar("", [])}>▾ Desplegar todo</button>
         {editor && usaAuto && <button className="btn" type="button" onClick={() => onRefrescar()}>↻ Actualizar automáticas</button>}
         <span className="sp" />
+        <button className="btn ghost" type="button" aria-pressed={ayuda} onClick={cambiarAyuda} title="Mostrar u ocultar las explicaciones pequeñas">ℹ {ayuda ? "Ocultar explicaciones" : "Ver explicaciones"}</button>
       </div>
       <div className="bar vistas">
         <span className="meta">Vista:</span>
@@ -120,7 +125,7 @@ export function TablaEmbudo({ emb, eds, editor, onCambiar, onNueva, onBorrar, on
         {editor && <span>✎ Pulsa una cifra para escribirla o ponerle una nota 📝</span>}
         <span>⚡ sale solo · ⏳ saldrá solo cuando conectes la herramienta</span>
         <span>Colores: frente al objetivo, o si no hay, frente a la mediana de las otras ediciones.</span>
-        <span>Pulsa el nombre de una edición para cambiar fechas, vídeos de las clases o notas.</span>
+        <span>Pulsa el nombre de una edición para cambiar fechas o vídeos de las clases; pulsa la fila 📄 para abrir su documento.</span>
       </div>
 
       {edAbierta && <PanelEdicion key={edAbierta.id} ed={edAbierta} emb={emb} editor={editor} onCambiar={onCambiar} onBorrar={async () => { await onBorrar(edAbierta.id); setAbierta(null); }}
@@ -139,7 +144,7 @@ export function TablaEmbudo({ emb, eds, editor, onCambiar, onNueva, onBorrar, on
                     {e.auto_error && <small className="err" title={e.auto_error}>⚠ conexión</small>}
                   </th>
                 ))}
-                {eds.length > 1 && <th>Mediana<small>de todas</small></th>}
+                {eds.length > 1 && <th>Mediana<small className="ex">de todas</small></th>}
               </tr>
             </thead>
             <tbody>
@@ -158,9 +163,9 @@ export function TablaEmbudo({ emb, eds, editor, onCambiar, onNueva, onBorrar, on
                       <tr key={m.k}>
                         <td className="nm">
                           {editor && <button type="button" className="ocultar" onClick={() => ocultar(m.k)} title={`Ocultar en la vista «${vista.nombre}»`} aria-label={`Ocultar ${m.n}`}>✕</button>}
-                          {m.n}
+                          <span title={[m.ayuda, origenTxt(m, ms), objTxt].filter(Boolean).join(" · ")}>{m.n}</span>
                           {m.ayuda && <small className="ayuda">{m.ayuda}</small>}
-                          <small>{origenTxt(m, ms)}{objTxt ? ` · ${objTxt}` : ""}</small>
+                          <small className="ex">{origenTxt(m, ms)}{objTxt ? ` · ${objTxt}` : ""}</small>
                         </td>
                         {eds.map((e) => (
                           <Celda key={e.id} m={m} ms={porClave} ed={e} val={calc.get(e.id)!} otras={colorDe(m, e.id)} editor={editor} onCambiar={onCambiar} />
@@ -175,7 +180,7 @@ export function TablaEmbudo({ emb, eds, editor, onCambiar, onNueva, onBorrar, on
           </table>
         </div>
       )}
-    </>
+    </div>
   );
 }
 
@@ -247,34 +252,22 @@ function NotaCelda({ k, ed, onCambiar }: { k: string; ed: Edicion; onCambiar: Pr
   );
 }
 
-/** Notas generales de cada edición, en la propia tabla. */
+/** Documento de cada edición, en la propia tabla: la celda enseña el principio y al pulsarla se abre entero. */
 function FilaNotas({ eds, editor, extra, onCambiar }: { eds: Edicion[]; editor: boolean; extra: boolean; onCambiar: Props["onCambiar"] }) {
   const [abierta, setAbierta] = useState<string | null>(null);
+  const ed = eds.find((e) => e.id === abierta);
   return (
     <tr className="notas">
-      <td className="nm">📝 Notas<small>qué cambió en cada edición</small></td>
+      <td className="nm">📄 Documento<small className="ex">qué cambió, aprendizajes, ideas…</small></td>
       {eds.map((e) => (
-        abierta === e.id ? (
-          <td key={e.id} className="v editando">
-            <NotaEdicion ed={e} onCambiar={onCambiar} onSalir={() => setAbierta(null)} />
-          </td>
-        ) : (
-          <td key={e.id} className={"v nt" + (editor ? " ed" : "")} tabIndex={editor ? 0 : undefined} onClick={() => editor && setAbierta(e.id)}
-            onKeyDown={(ev) => { if (editor && ev.key === "Enter") setAbierta(e.id); }} title={e.notas || (editor ? "Pulsa para escribir una nota" : undefined)}>
-            {e.notas ? <span>{e.notas}</span> : <span className="meta">{editor ? "+ nota" : ""}</span>}
-          </td>
-        )
+        <td key={e.id} className="v nt ed" tabIndex={0} onClick={() => setAbierta(e.id)}
+          onKeyDown={(ev) => { if (ev.key === "Enter") setAbierta(e.id); }} title="Pulsa para abrir el documento">
+          {e.notas ? <span>{e.notas}</span> : <span className="meta">{editor ? "+ escribir" : ""}</span>}
+        </td>
       ))}
       {extra && <td className="v med" />}
+      {ed && <td style={{ display: "contents" }}><Documento ed={ed} editor={editor} onCambiar={onCambiar} onCerrar={() => setAbierta(null)} /></td>}
     </tr>
-  );
-}
-function NotaEdicion({ ed, onCambiar, onSalir }: { ed: Edicion; onCambiar: Props["onCambiar"]; onSalir: () => void }) {
-  const [t, setT] = useState(ed.notas);
-  return (
-    <textarea rows={4} autoFocus value={t} onChange={(e) => setT(e.target.value)} style={{ width: 200 }}
-      onBlur={() => { if (t !== ed.notas) onCambiar(ed.id, { notas: t }); onSalir(); }}
-      onKeyDown={(e) => { if (e.key === "Escape") onSalir(); }} />
   );
 }
 
@@ -311,9 +304,10 @@ function PanelEdicion({ ed, emb, editor, onCambiar, onBorrar, onRefrescar, onCer
 }) {
   const clases = [...new Set(emb.metricas.filter((m) => m.clase).map((m) => m.clase!))];
   const nombreClase = (c: string) => emb.metricas.find((m) => m.k === `asis_${c}`)?.n.replace(/^Asistencia /, "") ?? c;
-  const [f, setF] = useState({ nombre: ed.nombre, inicio: ed.inicio ?? "", fin: ed.fin ?? "", fecha_clave: ed.fecha_clave ?? "", notas: ed.notas, filtro: ed.cfg?.meta?.filtro ?? "" });
+  const [f, setF] = useState({ nombre: ed.nombre, inicio: ed.inicio ?? "", fin: ed.fin ?? "", fecha_clave: ed.fecha_clave ?? "", filtro: ed.cfg?.meta?.filtro ?? "" });
   const [videos, setVideos] = useState<Record<string, string>>(ed.cfg?.videos ?? {});
   const [seguro, setSeguro] = useState(false);
+  const [doc, setDoc] = useState(false);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
   const usaMeta = emb.metricas.some((m) => m.origen === "auto" && m.fuente?.startsWith("meta."));
   const vidsLimpios = Object.fromEntries(Object.entries(videos).map(([k, v]) => [k, videoId(v) ?? ""]).filter(([, v]) => v));
@@ -347,15 +341,14 @@ function PanelEdicion({ ed, emb, editor, onCambiar, onBorrar, onRefrescar, onCer
           </label>
         </div>
       )}
-      <label className="meta" style={{ display: "flex", flexDirection: "column", gap: 4 }}>Notas
-        <textarea rows={2} value={f.notas} onChange={set("notas")} disabled={!editor} placeholder="Qué cambió en esta edición, qué falta…" />
-      </label>
+      <div className="bar"><button className="btn" type="button" onClick={() => setDoc(true)}>📄 Abrir documento de la edición</button></div>
+      {doc && <Documento ed={ed} editor={editor} onCambiar={onCambiar} onCerrar={() => setDoc(false)} />}
       {ed.auto_error && <p className="err">⚠ {ed.auto_error}</p>}
       {ed.auto_at && !ed.auto_error && <p className="meta">Datos automáticos leídos el {new Date(ed.auto_at).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" })}.</p>}
       {editor && (
         <div className="bar">
           <button className="btn primary" type="button" disabled={malos.length > 0} onClick={() => onCambiar(ed.id, {
-            nombre: f.nombre.trim() || ed.nombre, inicio: f.inicio || null, fin: f.fin || null, fecha_clave: f.fecha_clave || null, notas: f.notas,
+            nombre: f.nombre.trim() || ed.nombre, inicio: f.inicio || null, fin: f.fin || null, fecha_clave: f.fecha_clave || null,
             cfg: { ...ed.cfg, videos: vidsLimpios, meta: { ...(ed.cfg?.meta ?? {}), filtro: f.filtro.trim() || undefined } },
           }).then(onCerrar)}>Guardar</button>
           {malos.length > 0 && <span className="err">Algún enlace de YouTube no es válido</span>}

@@ -10,6 +10,12 @@ import type { Embudo } from "../embudos/logica";
 /** Avisa al menú de que la lista de embudos ha cambiado (crear, renombrar, archivar, borrar). */
 export const avisarEmbudos = () => window.dispatchEvent(new Event("fmp-embudos"));
 
+/** Ocultar o mostrar el menú en ordenador. Se recuerda en este navegador. */
+const cambiarOculto = () => {
+  const o = document.documentElement.classList.toggle("lat-oculto");
+  try { localStorage.setItem("fmpLatOculto", o ? "1" : "0"); } catch { /* sin almacenamiento */ }
+};
+
 const IG = ["/marketing/hoy", "/marketing/planificar", "/marketing/perfil", "/marketing/contenidos", "/marketing/stories"];
 
 export function Lateral() {
@@ -19,6 +25,10 @@ export function Lateral() {
   const [abiertoEn, setAbiertoEn] = useState<string | null>(null);
   const abierto = abiertoEn === ruta; // al cambiar de página el menú del móvil se cierra solo
   const setAbierto = (v: boolean) => setAbiertoEn(v ? ruta : null);
+
+  useEffect(() => {
+    try { if (localStorage.getItem("fmpLatOculto") === "1") document.documentElement.classList.add("lat-oculto"); } catch { /* sin almacenamiento */ }
+  }, []);
 
   useEffect(() => {
     const leer = () => leerEmbudos(sesion.empresaId).then((e) => setEmbudos(e.filter((x) => !x.archivado)), () => {});
@@ -34,8 +44,12 @@ export function Lateral() {
   return (
     <>
       <button type="button" className="lat-movil btn" aria-expanded={abierto} onClick={() => setAbierto(!abierto)}>☰ Menú</button>
+      <button type="button" className="lat-mostrar" onClick={cambiarOculto} title="Mostrar el menú" aria-label="Mostrar el menú">☰</button>
       <aside className={"lateral" + (abierto ? " abierto" : "")} aria-label="Menú principal">
-        <Link href="/marketing/hoy" className="lat-marca"><i />FitManPower</Link>
+        <div className="lat-top">
+          <Link href="/marketing/hoy" className="lat-marca"><i />FitManPower</Link>
+          <button type="button" className="lat-ocultar" onClick={cambiarOculto} title="Ocultar el menú" aria-label="Ocultar el menú">«</button>
+        </div>
         <nav>
           <div className="lat-sec">Marketing</div>
           {item("/marketing/hoy", "Instagram", IG.includes(ruta), <span className="lat-ico" aria-hidden>◎</span>)}
