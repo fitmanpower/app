@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useMarketing } from "../Contexto";
 import { leerEmbudos } from "../embudos/datos";
+import { supabase } from "@/lib/supabase";
 import type { Embudo } from "../embudos/logica";
 import { siInstagram } from "simple-icons";
 
@@ -39,12 +40,19 @@ export function Lateral() {
   const { sesion } = useMarketing();
   const [embudos, setEmbudos] = useState<Embudo[]>([]);
   const [abiertoEn, setAbiertoEn] = useState<string | null>(null);
+  const [logo, setLogo] = useState<string | null>(null);
   const abierto = abiertoEn === ruta; // al cambiar de página el menú del móvil se cierra solo
   const setAbierto = (v: boolean) => setAbiertoEn(v ? ruta : null);
 
   useEffect(() => {
     try { if (localStorage.getItem("fmpLatOculto") === "1") document.documentElement.classList.add("lat-oculto"); } catch { /* sin almacenamiento */ }
   }, []);
+
+  // Logo de la marca: la foto de perfil de su Instagram (copiada a nuestro almacenamiento).
+  useEffect(() => {
+    supabase().from("mkt_ig_cuentas").select("foto_url").eq("empresa_id", sesion.empresaId).eq("activa", true).not("foto_url", "is", null).order("seguidores", { ascending: false }).limit(1).maybeSingle()
+      .then(({ data }) => setLogo((data as { foto_url?: string } | null)?.foto_url ?? null), () => {});
+  }, [sesion.empresaId]);
 
   useEffect(() => {
     const leer = () => leerEmbudos(sesion.empresaId).then((e) => setEmbudos(e.filter((x) => !x.archivado)), () => {});
@@ -63,7 +71,7 @@ export function Lateral() {
       <button type="button" className="lat-mostrar" onClick={cambiarOculto} title="Mostrar el menú" aria-label="Mostrar el menú">☰</button>
       <aside className={"lateral" + (abierto ? " abierto" : "")} aria-label="Menú principal">
         <div className="lat-top">
-          <Link href="/marketing/hoy" className="lat-marca"><i />FitManPower</Link>
+          <Link href="/marketing/hoy" className="lat-marca">{logo ? <img src={logo} alt="" /> : <i />}FitManPower</Link>
           <button type="button" className="lat-ocultar" onClick={cambiarOculto} title="Ocultar el menú" aria-label="Ocultar el menú">«</button>
         </div>
         <nav>
