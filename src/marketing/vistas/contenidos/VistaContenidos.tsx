@@ -3,16 +3,17 @@
 // Todo sale solo de Instagram (alcance, views, comentarios) y de las conversaciones (quién escribe por cada reel).
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useMarketing } from "../../Contexto";
-import { cargarContenidos, type DatosContenidos } from "../../datos/contenidos";
-import { agrupar, color, contactos, fechaPaso, filas as calcFilas, NOMBRE_PASO, PASOS, por1000, resumen, setting, type Contacto, type Fila, type Grupo, type Paso } from "../../logica/contenidos";
+import { cargarContenidos, guardarSeguidoresReel, type DatosContenidos } from "../../datos/contenidos";
+import { agrupar, baseSeguidores, color, contactos, fechaPaso, filas as calcFilas, NOMBRE_PASO, PASOS, por1000, resumen, setting, type Contacto, type Fila, type Grupo, type Paso } from "../../logica/contenidos";
 import { rango, type Periodo } from "../../logica/perfil";
 import { SelectorPeriodo, guardarPeriodo, periodoGuardado } from "../../componentes/SelectorPeriodo";
 import { diaCorto, euros, fPct, igNum, urlSegura } from "../../logica/formato";
 
-type Decision = "conversion" | "atencion" | "impacto";
+type Decision = "conversion" | "seguidores" | "atencion" | "impacto";
 type Por = "idea" | "reel" | "cta" | "personas";
 const DECISIONES: [Decision, string, string][] = [
   ["conversion", "Conversión", "De cada idea o reel: cuántas personas inician conversación (comentan la palabra o la escriben por DM) sobre el alcance, cuántas responden al primer mensaje, cuántas agendan y cuántas compran."],
+  ["seguidores", "Seguidores", "Qué reels atraen más seguidores: nuevos seguidores sobre el alcance a no seguidores (o sobre el alcance, si falta ese dato). Instagram no da estos datos por API en los reels: se apuntan desde las estadísticas del reel."],
   ["atencion", "Qué atrae atención", "Views en orgánico. En grupos se usa la mediana (el reel típico), para que un viral no lo tape todo."],
   ["impacto", "Impacto", "Views ÷ alcance: cuántas veces lo ve cada persona alcanzada. Útil en contenido de autoridad y conexión."],
 ];
@@ -44,6 +45,11 @@ const COLS: Record<Decision, Col[]> = {
     { k: "agenda", t: "Agendas", sub: "% de conversaciones", color: true, val: (x) => div(x.n.agenda, x.n.resp), txt: (x) => fPct(div(x.n.agenda, x.n.resp)), peq: (x) => `${x.n.agenda} agendas` },
     { k: "venta", t: "Ventas", sub: "% de agendas", color: true, val: (x) => div(x.n.venta, x.n.agenda), txt: (x) => fPct(div(x.n.venta, x.n.agenda)), peq: (x) => (x.n.venta ? `${x.n.venta} ventas · ${euros(x.importe)}` : "0 ventas") },
   ],
+  seguidores: [
+    { k: "noseg", t: "Alcance a no seguidores", sub: "o alcance si falta", val: (x) => x.noSeg, txt: (x) => igNum(x.noSeg ?? x.alcance ?? null), peq: (x) => (x.noSeg == null ? "alcance total" : `de ${igNum(x.alcance || null)} alcance`) },
+    { k: "seg", t: "Nuevos seguidores", val: (x) => x.seg, txt: (x) => (x.seg == null ? "—" : igNum(x.seg)), peq: (x) => (esGrupo(x) && x.filas.length > 1 ? `${x.conSeg} de ${x.filas.length} con dato` : x.seg == null ? "sin dato" : "") },
+    { k: "pseg", t: "% nuevos seguidores", sub: "sobre alcance a no seguidores", color: true, val: (x) => (x.seg == null ? null : div(x.seg, baseSeguidores(x))), txt: (x) => (x.seg == null ? "—" : fPct(div(x.seg, baseSeguidores(x)))) },
+  ],
   atencion: [
     ALCANCE,
     { k: "views", t: "Views", sub: "en grupos, la del reel típico", color: true, val: viewsTipicas, txt: (x) => igNum(viewsTipicas(x)) },
@@ -55,7 +61,7 @@ const COLS: Record<Decision, Col[]> = {
     { k: "impacto", t: "Views ÷ alcance", color: true, val: (x) => x.impacto, txt: (x) => veces(x.impacto) },
   ],
 };
-const ORDEN_DEF: Record<Decision, string> = { conversion: "conv", atencion: "views", impacto: "impacto" };
+const ORDEN_DEF: Record<Decision, string> = { conversion: "conv", seguidores: "pseg", atencion: "views", impacto: "impacto" };
 
 export function VistaContenidos() {
   const { sesion, piezas, aviso, editor, L, guardar } = useMarketing();
@@ -114,7 +120,11 @@ export function VistaContenidos() {
       </span>
     );
   };
-  const nombre = (g: Grupo) => (por === "reel" ? reel(med.get(g.k)!) : <><b>{abierto === g.k ? "▾ " : "▸ "}{g.k}</b><small>{g.filas.length} publicaciones{por === "cta" && dmPorCta.get(g.k) ? ` · +${dmPorCta.get(g.k)} piden por DM sin comentar` : ""}</small></>);
+  const editarSeg = (f: Fila) => (dec === "seguidores" && editor ? <EditarSeg f={f} onGuardado={(seg, noSeg) => {
+    setD((d) => d && { ...d, media: d.media.map((m) => (m.ig_media_id === f.m.ig_media_id ? { ...m, seg_reel: seg, alcance_no_seg: noSeg } : m)) });
+    aviso("Seguidores guardados");
+  }} onError={(e) => aviso("No se pudo guardar: " + e)} /> : null);
+  const nombre = (g: Grupo) => (por === "reel" ? <>{reel(med.get(g.k)!)}{editarSeg(med.get(g.k)!)}</> : <><b>{abierto === g.k ? "▾ " : "▸ "}{g.k}</b><small>{g.filas.length} publicaciones{por === "cta" && dmPorCta.get(g.k) ? ` · +${dmPorCta.get(g.k)} piden por DM sin comentar` : ""}</small></>);
 
   return (
     <section className="view">
@@ -156,7 +166,7 @@ export function VistaContenidos() {
                     const abreSub = abiertoSub === f.m.ig_media_id;
                     return (
                       <Fragment key={f.m.ig_media_id}>
-                        <tr className={`ksub${abreSub ? " on" : ""}`} onClick={() => setAbiertoSub(abreSub ? null : f.m.ig_media_id)}><td className="cn">{reel(f, true)}</td>{celdas(f)}</tr>
+                        <tr className={`ksub${abreSub ? " on" : ""}`} onClick={() => setAbiertoSub(abreSub ? null : f.m.ig_media_id)}><td className="cn">{reel(f, true)}{editarSeg(f)}</td>{celdas(f)}</tr>
                         {abreSub && <tr className="cdet"><td colSpan={cols.length + 1}><Leads f={f} /></td></tr>}
                       </Fragment>
                     );
@@ -316,5 +326,24 @@ function Personas({ D, fs, cs }: { D: DatosContenidos; fs: Fila[]; cs: Contacto[
       {ord.length > max && <button type="button" className="btn" onClick={() => setMax(max + 200)}>Ver más ({ord.length - max} restantes)</button>}
       <p className="meta">Una fila por petición: si una persona comentó en dos reels, sale dos veces, cada una con lo que pasó después. «Pide» es la fecha del comentario o del primer mensaje. «Reels que ha comentado»: todo el contenido que consumió hasta esa petición, del más antiguo al más reciente; el de borde amarillo es el de esta petición, al que van su llamada y su agenda. Pulsa una portada para ver el reel.</p>
     </>
+  );
+}
+
+/** Apuntar a mano los seguidores que trajo un reel y su alcance a no seguidores (se ven en las estadísticas del reel en Instagram). */
+function EditarSeg({ f, onGuardado, onError }: { f: Fila; onGuardado: (seg: number | null, noSeg: number | null) => void; onError: (e: string) => void }) {
+  const [seg, setSeg] = useState(f.seg == null ? "" : String(f.seg));
+  const [noSeg, setNoSeg] = useState(f.noSeg == null ? "" : String(f.noSeg));
+  const num = (v: string) => (v.trim() === "" ? null : Math.max(0, Math.round(Number(v.replace(/\./g, "").replace(",", ".")))));
+  const guardar = () => {
+    const a = num(seg), b = num(noSeg);
+    if ((a != null && isNaN(a)) || (b != null && isNaN(b))) { onError("pon solo números"); return; }
+    if (a === f.seg && b === f.noSeg) return;
+    guardarSeguidoresReel(f.m.ig_media_id, a, b).then(() => onGuardado(a, b), (e) => onError(e.message));
+  };
+  return (
+    <span className="cseg" onClick={(e) => e.stopPropagation()}>
+      <label>Seguidores <input inputMode="numeric" value={seg} onChange={(e) => setSeg(e.target.value)} onBlur={guardar} onKeyDown={(e) => e.key === "Enter" && guardar()} /></label>
+      <label>Alcance no seguidores <input inputMode="numeric" value={noSeg} onChange={(e) => setNoSeg(e.target.value)} onBlur={guardar} onKeyDown={(e) => e.key === "Enter" && guardar()} /></label>
+    </span>
   );
 }

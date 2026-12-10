@@ -42,6 +42,8 @@ export function contactos(D: DatosContenidos, a: number, b: number): Contacto[] 
 export type Fila = {
   m: MediaC; p: Pieza | null; n: Record<Paso, number>; importe: number;
   alcance: number | null; views: number | null; impacto: number | null; com: number | null;
+  /** Seguidores que trajo y alcance a no seguidores (a mano o de la captura); null si no se han puesto. */
+  seg: number | null; noSeg: number | null;
   leads: Contacto[];
 };
 
@@ -55,12 +57,14 @@ export function filas(D: DatosContenidos, piezas: Map<string, Pieza>, desde: num
     const alcance = m.alcance, views = m.visualizaciones;
     return {
       m, p: m.pieza_id ? piezas.get(m.pieza_id) ?? null : null, n: cuenta(ls), importe: ls.reduce((s, c) => s + (Number(c.importe) || 0), 0),
-      alcance, views, impacto: alcance && views != null ? views / alcance : null, com: m.comentarios, leads: ls,
+      alcance, views, impacto: alcance && views != null ? views / alcance : null, com: m.comentarios, leads: ls, seg: m.seg_reel, noSeg: m.alcance_no_seg,
     };
   });
 }
 
-export type Grupo = { k: string; filas: Fila[]; n: Record<Paso, number>; importe: number; alcance: number; views: number; com: number; medianaViews: number | null; impacto: number | null };
+export type Grupo = { k: string; filas: Fila[]; n: Record<Paso, number>; importe: number; alcance: number; views: number; com: number;
+  /** Solo de las publicaciones con dato de seguidores: seguidores, alcance a no seguidores (o alcance si falta) y cuántas tienen dato. */
+  seg: number | null; noSeg: number | null; baseSeg: number; conSeg: number; medianaViews: number | null; impacto: number | null };
 
 const mediana = (v: number[]) => { if (!v.length) return null; const s = [...v].sort((a, b) => a - b), i = s.length >> 1; return s.length % 2 ? s[i] : (s[i - 1] + s[i]) / 2; };
 
@@ -77,6 +81,7 @@ export function resumen(k: string, filas: Fila[]): Grupo {
   return {
     k, filas, n, importe: filas.reduce((s, f) => s + f.importe, 0), alcance, views, com: conA.reduce((s, f) => s + (f.com ?? 0), 0),
     medianaViews: mediana(filas.map((f) => f.views).filter((v): v is number => v != null)), impacto: alcance ? vA / alcance : null,
+    ...seguidores(filas),
   };
 }
 
@@ -98,3 +103,12 @@ export function setting(cs: Contacto[]) {
     return { p, n: con.length, horas: mediana(tiempos) };
   });
 }
+
+/** Seguidores de un grupo: suma solo las publicaciones con dato. Base del % = alcance a no seguidores, o el alcance si falta ese dato. */
+function seguidores(fs: Fila[]) {
+  const con = fs.filter((f) => f.seg != null);
+  if (!con.length) return { seg: null, noSeg: null, baseSeg: 0, conSeg: 0 };
+  const noSeg = con.every((f) => f.noSeg != null) ? con.reduce((s, f) => s + f.noSeg!, 0) : null;
+  return { seg: con.reduce((s, f) => s + f.seg!, 0), noSeg, baseSeg: con.reduce((s, f) => s + (f.noSeg ?? f.alcance ?? 0), 0), conSeg: con.length };
+}
+export const baseSeguidores = (x: Fila | Grupo) => ("filas" in x ? x.baseSeg : x.noSeg ?? x.alcance ?? 0);

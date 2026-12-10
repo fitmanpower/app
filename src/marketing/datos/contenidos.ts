@@ -6,7 +6,7 @@ import { fallo } from "./sesion";
 export type MediaC = {
   ig_media_id: string; tipo: string; media_type: string | null; permalink: string | null; caption: string | null; portada: string | null;
   publicado: string; alcance: number | null; visualizaciones: number | null; comentarios: number | null; compartidos: number | null;
-  guardados: number | null; pieza_id: string | null; cta: string | null;
+  guardados: number | null; pieza_id: string | null; cta: string | null; seg_reel: number | null; alcance_no_seg: number | null;
 };
 /** Petición: una persona comenta la palabra de un reel (o la escribe por DM sin comentar: ig_media_id null). */
 export type Peticion = {
@@ -34,7 +34,7 @@ export async function cargarContenidos(empresaId: string): Promise<DatosContenid
   const sb = supabase(); // todo el histórico: el periodo se filtra en la vista
   const [media, peticiones, leads] = await Promise.all([
     todo<MediaC>((a, b) => sb.from("mkt_ig_media")
-      .select("ig_media_id,tipo,media_type,permalink,caption,portada,publicado,alcance,visualizaciones,comentarios,compartidos,guardados,pieza_id,cta")
+      .select("ig_media_id,tipo,media_type,permalink,caption,portada,publicado,alcance,visualizaciones,comentarios,compartidos,guardados,pieza_id,cta,seg_reel,alcance_no_seg")
       .eq("empresa_id", empresaId).neq("tipo", "STORY").order("publicado", { ascending: false }).range(a, b)),
     todo<Peticion>((a, b) => sb.from("mkt_peticiones").select("conv_id,ig_media_id,cta,via,at,usuario,abrimos_at,respuesta_at,propuesta_at,enlace_at,agenda_at,importe")
       .eq("empresa_id", empresaId).order("at").order("conv_id").range(a, b)),
@@ -43,4 +43,10 @@ export async function cargarContenidos(empresaId: string): Promise<DatosContenid
       .eq("empresa_id", empresaId).is("excluido", null).order("primer_at").range(a, b)),
   ]);
   return { media, peticiones, leads };
+}
+
+/** Guarda los seguidores que trajo un reel y su alcance a no seguidores (Instagram no los da por API en reels). */
+export async function guardarSeguidoresReel(media: string, seguidores: number | null, noSeg: number | null) {
+  const { error } = await supabase().rpc("mkt_guardar_seguidores_reel", { media, seguidores, no_seg: noSeg });
+  fallo(error);
 }
