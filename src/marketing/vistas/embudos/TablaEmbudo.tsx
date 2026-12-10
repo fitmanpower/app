@@ -160,6 +160,10 @@ function Celda({ m, ed, val, otras, meter, onCambiar }: { m: Metrica; ed: Edicio
     <td className={"v " + (m.color === "pct" ? "" : color)}>
       <b>{fmt(r.v, m.fmt)}</b>{marca && <i title={r.de === "auto" ? "Dato automático" : "Metido a mano (sustituye al automático)"}>{marca}</i>}
       {r.v != null && m.rel?.map((x, i) => {
+        if (x.modo === "valor") {
+          const o = val.get(x.k)?.v;
+          return o == null ? null : <small key={x.k}>{fmt(o, "pct")} {x.t}</small>;
+        }
         const base = val.get(x.k)?.v;
         if (!base) return null;
         if (x.modo === "caida") {

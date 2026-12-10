@@ -3,8 +3,8 @@
 
 export type Formato = "num" | "eur" | "pct" | "x" | "tiempo";
 export type Origen = "manual" | "auto" | "formula";
-/** Lo que se enseña debajo del número: «45 % de leads» (modo pct) o «−20 % vs clase anterior» (modo caida). */
-export type Rel = { k: string; t: string; modo?: "pct" | "caida" };
+/** Lo que se enseña debajo del número: «45 % de leads» (pct), «−20 % vs clase anterior» (caida) o el valor de otra métrica, p. ej. «32 % medio visto» (valor). */
+export type Rel = { k: string; t: string; modo?: "pct" | "caida" | "valor" };
 export type Metrica = {
   k: string; n: string; g: string; origen: Origen;
   fuente?: string; f?: string; fmt: Formato; rel?: Rel[];
@@ -284,11 +284,13 @@ export function generar(b: Bloques): Metrica[] {
   for (let i = 1; i <= n; i++) {
     const c = `c${i}`, venta = i === n && b.llamada;
     const nombre = `Clase ${i}${i === 1 && n > 1 ? " (inaugural)" : ""}${venta ? " (venta)" : ""}`;
+    // Una sola fila por clase: asistencia, % de los registros, % medio visto y caída frente a la clase anterior.
     const rel: Rel[] = [];
     if (b.landing) rel.push({ k: "leads", t: "de los registros" });
+    rel.push({ k: `ret_${c}`, t: "medio visto", modo: "valor" });
     if (i > 1) rel.push({ k: `asis_c${i - 1}`, t: "vs clase anterior", modo: "caida" });
-    ms.push(M(`asis_${c}`, `Asistencia ${nombre.toLowerCase()}`, G3, { fuente: "youtube.pico", clase: c, rel, mejor: "alto", ayuda: "Pico de espectadores en el directo." }));
-    ms.push(M(`ret_${c}`, `Retención ${nombre.toLowerCase()}`, G3, { f: `durmed_${c} / dur_${c}`, fmt: "pct", clase: c, mejor: "alto", ayuda: "Duración media vista ÷ duración del directo." }));
+    ms.push(M(`asis_${c}`, nombre, G3, { fuente: "youtube.pico", clase: c, rel, mejor: "alto", ayuda: "Asistencia = pico de espectadores en el directo." }));
+    ms.push(M(`ret_${c}`, `% medio visto · clase ${i}`, G3, { f: `durmed_${c} / dur_${c}`, fmt: "pct", clase: c, oculta: true, ayuda: "Duración media vista ÷ duración del directo." }));
     ms.push(M(`durmed_${c}`, `Duración media vista · clase ${i}`, G3, { fuente: "youtube.duracion_media", fmt: "tiempo", clase: c, oculta: true }));
     ms.push(M(`dur_${c}`, `Duración del directo · clase ${i}`, G3, { fuente: "youtube.duracion", fmt: "tiempo", clase: c, oculta: true }));
   }
