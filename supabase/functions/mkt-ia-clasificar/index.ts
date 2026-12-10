@@ -91,7 +91,7 @@ async function clasificar(file: { uri: string }, mime: string, texto: string, mo
 }
 
 const cerca = (v: string, lista: string[]) => {
-  const n = (x: string) => x.normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
+  const n = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
   return lista.find((x) => n(x) === n(v)) ?? v.trim();
 };
 
