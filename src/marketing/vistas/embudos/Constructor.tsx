@@ -32,17 +32,17 @@ export function SelectorBloques({ b, onCambio, disabled }: { b: Bloques; onCambi
   );
 }
 
-type Props = { bloques: Bloques; extra: Metrica[]; metricas: Metrica[]; editor: boolean; onGuardar: (b: Bloques, extra: Metrica[], ms: Metrica[]) => Promise<void>; onAvanzado: () => void };
+type Props = { bloques: Bloques; extra: Metrica[]; metricas: Metrica[]; quitadas?: string[]; editor: boolean; onGuardar: (b: Bloques, extra: Metrica[], ms: Metrica[]) => Promise<void>; onAvanzado: () => void };
 
 /** Pestaña «Pasos» de un embudo: pasos, datos extra y objetivos. */
-export function Constructor({ bloques, extra: extra0, metricas, editor, onGuardar, onAvanzado }: Props) {
+export function Constructor({ bloques, extra: extra0, metricas, quitadas, editor, onGuardar, onAvanzado }: Props) {
   const [b, setB] = useState<Bloques>(bloques);
   const [extra, setExtra] = useState<Metrica[]>(extra0);
   const [objs, setObjs] = useState<Record<string, number | null>>(() => Object.fromEntries(metricas.filter((m) => m.obj !== undefined).map((m) => [m.k, m.obj ?? null])));
   const [guardando, setGuardando] = useState(false);
   const [nuevo, setNuevo] = useState(false);
 
-  const ms = useMemo(() => metricasDe(b, extra, metricas).map((m) => (m.k in objs ? { ...m, obj: objs[m.k] } : m)), [b, extra, metricas, objs]);
+  const ms = useMemo(() => metricasDe(b, extra, metricas, quitadas).map((m) => (m.k in objs ? { ...m, obj: objs[m.k] } : m)), [b, extra, metricas, quitadas, objs]);
   const cambiado = JSON.stringify(ms) !== JSON.stringify(metricas) || JSON.stringify(b) !== JSON.stringify(bloques);
   const conObjetivo = ms.filter((m) => m.mejor && !m.oculta);
 
@@ -80,7 +80,7 @@ export function Constructor({ bloques, extra: extra0, metricas, editor, onGuarda
 
       {editor && (
         <div className="bar" style={{ position: "sticky", bottom: 0, background: "var(--bg)", padding: "10px 0", borderTop: "1px solid var(--line)" }}>
-          <button className="btn ghost" type="button" onClick={onAvanzado}>Modo avanzado</button>
+          <button className="btn ghost small" type="button" onClick={onAvanzado} title="Para quien sepa de fórmulas">Editar fórmulas a mano</button>
           <span className="sp" />
           {cambiado && <span className="meta">Tienes cambios sin guardar</span>}
           <button className="btn primary" type="button" disabled={!cambiado || guardando}

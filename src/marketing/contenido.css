@@ -680,3 +680,17 @@ input.mal{border-color:var(--r)}
 .emb-tab td.nm a.conectar{display:inline-block;margin-left:8px;font-size:11px;font-weight:700;padding:1px 7px;border-radius:999px;background:#fff7d6;border:1px solid var(--y);color:var(--ink);text-decoration:none;white-space:nowrap}
 .emb-tab td.nm a.conectar:hover{background:var(--y)}
 .con-card.pedida{outline:3px solid var(--y);outline-offset:2px}
+/* Asistente IA de embudos */
+.ia-caja{border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:0 0 18px;background:linear-gradient(180deg,#fffbea,var(--bg) 60%)}
+.ia-caja h2{margin:0 0 4px}
+.ia-chat{display:flex;flex-direction:column;gap:8px;max-height:340px;overflow-y:auto;margin:10px 0}
+.ia-msg{max-width:85%;padding:8px 12px;border-radius:12px;font-size:14px}
+.ia-msg p{margin:0;white-space:pre-wrap}
+.ia-msg ul{margin:6px 0 0;padding-left:18px;font-size:13px}
+.ia-msg.yo{align-self:flex-end;background:var(--ink);color:var(--bg)}
+.ia-msg.ia{align-self:flex-start;background:var(--soft);border:1px solid var(--line)}
+.ia-prop{border:2px solid var(--y);border-radius:10px;padding:10px 12px;margin:8px 0;background:var(--bg)}
+.ia-prop ul{margin:6px 0 0;padding-left:18px;font-size:13px}
+.ia-form{display:flex;gap:8px;align-items:flex-end}
+.ia-form textarea{flex:1;resize:vertical;font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px}
+.btn.small{font-size:12px;padding:4px 8px}

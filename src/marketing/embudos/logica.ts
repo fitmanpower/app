@@ -15,6 +15,8 @@ export type Metrica = {
   oculta?: boolean;
   /** Métrica de una clase en directo: la edición guarda el vídeo de YouTube de esa clase (cfg.videos[clase]). */
   clase?: string;
+  /** Herramienta que aún no se puede conectar de la que saldrá el dato (p. ej. «Stripe · cobros»). Mientras, a mano. */
+  pide?: string;
 };
 /** Vista guardada de la tabla: qué filas se esconden. */
 export type Vista = { id: string; nombre: string; ocultas: string[] };
@@ -24,7 +26,7 @@ export type Bloques = { meta?: boolean; landing?: boolean; whatsapp?: boolean; c
 export type Embudo = {
   id: string; empresa_id: string; nombre: string; descripcion: string;
   edicion_nombre: string; fecha_clave_nombre: string; metricas: Metrica[];
-  cfg: { meta?: { cuenta?: string; filtro?: string }; bloques?: Bloques; extra?: Metrica[]; avanzado?: boolean; vistas?: Vista[] }; orden: number; archivado: boolean;
+  cfg: { meta?: { cuenta?: string; filtro?: string }; bloques?: Bloques; extra?: Metrica[]; quitadas?: string[]; avanzado?: boolean; vistas?: Vista[] }; orden: number; archivado: boolean;
 };
 export type Edicion = {
   id: string; embudo_id: string; empresa_id: string; nombre: string;
@@ -339,9 +341,12 @@ export function generar(b: Bloques): Metrica[] {
 }
 
 /** Métricas finales de un embudo: las de sus bloques (con los objetivos que haya cambiado el usuario) + sus datos extra. */
-export function metricasDe(b: Bloques, extra: Metrica[], previas: Metrica[] = []): Metrica[] {
+export function metricasDe(b: Bloques, extra: Metrica[], previas: Metrica[] = [], quitadas: string[] = []): Metrica[] {
+  // Las métricas de los pasos conservan lo que se les haya cambiado (objetivo, nombre, fuente… desde la IA);
+  // las que se quitaron a propósito no vuelven.
   const antes = new Map(previas.map((m) => [m.k, m]));
-  const base = generar(b).map((m) => { const p = antes.get(m.k); return p && p.obj !== undefined ? { ...m, obj: p.obj } : m; });
+  const fuera = new Set(quitadas);
+  const base = generar(b).filter((m) => !fuera.has(m.k)).map((m) => antes.get(m.k) ?? m);
   const ks = new Set(base.map((m) => m.k));
   return [...base, ...extra.filter((m) => !ks.has(m.k))];
 }

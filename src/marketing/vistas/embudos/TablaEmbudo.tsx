@@ -38,7 +38,7 @@ function origenTxt(m: Metrica, ms: Metrica[]) {
     const h = HERR[f.herramienta] ?? f.herramienta;
     return f.listo ? `⚡ ${h}` : `⏳ ${h} (aún sin conectar: mientras, a mano)`;
   }
-  return "a mano";
+  return m.pide ? `⏳ ${m.pide} (conexión pendiente: mientras, a mano)` : "a mano";
 }
 /** Valor por el que se colorea: el número, o el % respecto a rel[0] si la métrica se juzga por %. */
 function valorColor(m: Metrica, c: Calc): number | null {

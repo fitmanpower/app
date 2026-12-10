@@ -9,6 +9,7 @@ import { generar, type Bloques, type Edicion, type Embudo, type Metrica } from "
 import { TablaEmbudo } from "./TablaEmbudo";
 import { EditorMetricas } from "./EditorMetricas";
 import { Constructor } from "./Constructor";
+import { Asistente } from "./Asistente";
 import { avisarEmbudos } from "../../componentes/Lateral";
 
 type Ver = "resultados" | "metricas" | "ajustes";
@@ -58,13 +59,13 @@ export function VistaEmbudo({ id }: { id: string }) {
       setTimeout(cargar, 8000);
     } catch (e) { aviso("No se pudo actualizar: " + (e as Error).message); }
   };
-  /** Modo avanzado: lo que no sale de los pasos se guarda como «dato extra». */
+  /** IA o edición a mano: lo que no sale de los pasos se guarda como «dato extra» y se recuerdan los pasos quitados. */
   const guardarMetricas = async (ms: Metrica[]) => {
-    const deBloques = new Set(generar(emb.cfg?.bloques ?? {}).map((m) => m.k));
-    const cfg = { ...emb.cfg, extra: ms.filter((m) => !deBloques.has(m.k)) };
-    await guardarEmbudo(emb.id, { metricas: ms, cfg });
-    setEmb({ ...emb, metricas: ms, cfg });
-    aviso("Métricas guardadas");
+    const deBloques = generar(emb.cfg?.bloques ?? {}).map((m) => m.k);
+    const ks = new Set(ms.map((m) => m.k));
+    const cfg = { ...emb.cfg, extra: ms.filter((m) => !deBloques.includes(m.k)), quitadas: deBloques.filter((k) => !ks.has(k)) };
+    try { await guardarEmbudo(emb.id, { metricas: ms, cfg }); setEmb({ ...emb, metricas: ms, cfg }); aviso("Métricas guardadas"); }
+    catch (e) { aviso("No se pudo guardar: " + (e as Error).message); throw e; }
   };
   const guardarPasos = async (b: Bloques, extra: Metrica[], ms: Metrica[]) => {
     const cfg = { ...emb.cfg, bloques: b, extra };
@@ -102,8 +103,11 @@ export function VistaEmbudo({ id }: { id: string }) {
           <EditorMetricas inicial={emb.metricas} editor={editor} onGuardar={guardarMetricas} />
         </>
       ) : (
-        <Constructor key={JSON.stringify(emb.cfg?.bloques ?? {})} bloques={emb.cfg?.bloques ?? {}} metricas={emb.metricas} editor={editor} onGuardar={guardarPasos} onAvanzado={() => setAvanzado(true)}
-          extra={emb.cfg?.extra ?? (emb.cfg?.bloques ? [] : emb.metricas)} />
+        <>
+        <Asistente emb={emb} editor={editor} onAplicar={guardarMetricas} />
+        <Constructor key={JSON.stringify(emb.cfg?.bloques ?? {}) + emb.metricas.length} bloques={emb.cfg?.bloques ?? {}} metricas={emb.metricas} editor={editor} onGuardar={guardarPasos} onAvanzado={() => setAvanzado(true)}
+          extra={emb.cfg?.extra ?? (emb.cfg?.bloques ? [] : emb.metricas)} quitadas={emb.cfg?.quitadas} />
+        </>
       ))}
       {ver === "ajustes" && (
         <Ajustes emb={emb} editor={editor}
