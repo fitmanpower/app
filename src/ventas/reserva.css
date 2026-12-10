@@ -40,7 +40,7 @@
 .gh-card{width:min(760px,100%);min-height:550px;background:#fff;border:1px solid #e9ebf0;border-radius:8px;box-shadow:0 1px 4px rgba(16,24,40,.08);display:flex;overflow:hidden}
 .gh-solo{flex-direction:column;align-items:center;justify-content:center;padding:40px;min-height:360px;text-align:center}
 .gh-izq{flex:0 0 250px;border-right:1px solid #eef0f3;padding:28px 20px 24px;display:flex;flex-direction:column;gap:12px;min-width:0}
-.gh-logo{width:80px;height:auto;margin:6px 0 34px 4px}
+.gh-logo{width:100px;height:auto;margin:0 0 28px 0}
 .gh-solo .gh-logo{margin:0 0 18px}
 .gh-volver{width:32px;height:32px;border-radius:50%;border:1px solid #fde6a3;background:#fff;color:#f9b900;display:flex;align-items:center;justify-content:center;cursor:pointer;margin-bottom:18px;padding:0}
 .gh-det{display:flex;gap:10px;align-items:flex-start;font-size:12px;font-weight:600;color:#5b6474;line-height:1.6}
