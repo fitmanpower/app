@@ -3,7 +3,7 @@
 // En modo «Meter datos» cada celda es un cuadro: lo escrito a mano manda sobre lo automático y sobre la fórmula.
 import Link from "next/link";
 import { Fragment, useEffect, useMemo, useState } from "react";
-import { leerConexiones } from "../../embudos/datos";
+import { leerCampanasSendflow, leerConexiones } from "../../embudos/datos";
 import Documento from "./Documento";
 import { aTexto, calcular, fmt, grupos, leerNumero, mediana, semaforo, vistasDe, FUENTES, type Edicion, type Embudo, type Metrica, type Valor, type Vista } from "../../embudos/logica";
 
@@ -324,6 +324,10 @@ function PanelEdicion({ ed, emb, editor, onCambiar, onBorrar, onRefrescar, onCer
   const [videos, setVideos] = useState<Record<string, string>>(ed.cfg?.videos ?? {});
   const [seguro, setSeguro] = useState(false);
   const [doc, setDoc] = useState(false);
+  const [sf, setSf] = useState(ed.cfg?.sendflow ?? "");
+  const [camps, setCamps] = useState<{ id: string; name: string; archived?: boolean }[]>([]);
+  const usaSf = emb.metricas.some((m) => m.origen === "auto" && m.fuente?.startsWith("sendflow."));
+  useEffect(() => { if (usaSf) leerCampanasSendflow(emb.empresa_id).then(setCamps).catch(() => {}); }, [usaSf, emb.empresa_id]);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
   const usaMeta = emb.metricas.some((m) => m.origen === "auto" && m.fuente?.startsWith("meta."));
   const vidsLimpios = Object.fromEntries(Object.entries(videos).map(([k, v]) => [k, videoId(v) ?? ""]).filter(([, v]) => v));
@@ -357,6 +361,16 @@ function PanelEdicion({ ed, emb, editor, onCambiar, onBorrar, onRefrescar, onCer
           </label>
         </div>
       )}
+      {usaSf && camps.length > 0 && (
+        <div className="formrow">
+          <label style={{ flex: 1 }}>Campaña de Sendflow (grupos de WhatsApp) de esta edición
+            <select value={sf} onChange={(e) => setSf(e.target.value)} disabled={!editor}>
+              <option value="">Automática (la del mes de la edición)</option>
+              {camps.filter((c) => !c.archived || c.id === sf).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </label>
+        </div>
+      )}
       <div className="bar"><button className="btn" type="button" onClick={() => setDoc(true)}>📄 Abrir documento de la edición</button></div>
       {doc && <Documento ed={ed} editor={editor} onCambiar={onCambiar} onCerrar={() => setDoc(false)} />}
       {ed.auto_error && <p className="err">⚠ {ed.auto_error}</p>}
@@ -365,10 +379,10 @@ function PanelEdicion({ ed, emb, editor, onCambiar, onBorrar, onRefrescar, onCer
         <div className="bar">
           <button className="btn primary" type="button" disabled={malos.length > 0} onClick={() => onCambiar(ed.id, {
             nombre: f.nombre.trim() || ed.nombre, inicio: f.inicio || null, fin: f.fin || null, fecha_clave: f.fecha_clave || null,
-            cfg: { ...ed.cfg, videos: vidsLimpios, meta: { ...(ed.cfg?.meta ?? {}), filtro: f.filtro.trim() || undefined } },
+            cfg: { ...ed.cfg, videos: vidsLimpios, meta: { ...(ed.cfg?.meta ?? {}), filtro: f.filtro.trim() || undefined }, sendflow: sf || undefined },
           }).then(onCerrar)}>Guardar</button>
           {malos.length > 0 && <span className="err">Algún enlace de YouTube no es válido</span>}
-          {usaMeta && <button className="btn" type="button" onClick={onRefrescar}>↻ Leer de Meta ahora</button>}
+          {(usaMeta || usaSf) && <button className="btn" type="button" onClick={onRefrescar}>↻ Leer datos ahora</button>}
           <span className="sp" />
           {!seguro ? <button className="btn danger" type="button" onClick={() => setSeguro(true)}>Borrar</button>
             : <button className="btn danger" type="button" onClick={onBorrar}>Sí, borrar {ed.nombre}</button>}

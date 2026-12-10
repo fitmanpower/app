@@ -33,7 +33,7 @@ export type Edicion = {
   inicio: string | null; fin: string | null; fecha_clave: string | null;
   valores: Record<string, number>; valores_auto: Record<string, number>;
   auto_at: string | null; auto_error: string | null;
-  cfg: { meta?: { cuenta?: string; filtro?: string }; videos?: Record<string, string>; notas?: Record<string, string> }; notas: string; doc?: string | null;
+  cfg: { meta?: { cuenta?: string; filtro?: string }; videos?: Record<string, string>; notas?: Record<string, string>; sendflow?: string }; notas: string; doc?: string | null;
 };
 
 /** Fuentes automáticas. listo = la app ya las lee; si no, se ven como «pendiente» y mientras tanto se pueden meter a mano. */
@@ -45,9 +45,9 @@ export const FUENTES: { k: string; t: string; herramienta: string; fmt: Formato;
   { k: "meta.visitas_landing", t: "Meta Ads · Visitas a la landing", herramienta: "meta", fmt: "num", listo: true },
   { k: "meta.registros", t: "Meta Ads · Registros (píxel)", herramienta: "meta", fmt: "num", listo: true },
   { k: "ghl.leads", t: "GoHighLevel · Registros", herramienta: "ghl", fmt: "num", listo: false },
-  { k: "sendflow.clics", t: "Sendflow · Clics al grupo", herramienta: "sendflow", fmt: "num", listo: false },
-  { k: "sendflow.entradas", t: "Sendflow · Entradas al grupo", herramienta: "sendflow", fmt: "num", listo: false },
-  { k: "sendflow.salidas", t: "Sendflow · Salidas del grupo", herramienta: "sendflow", fmt: "num", listo: false },
+  { k: "sendflow.clics", t: "Sendflow · Clics al grupo", herramienta: "sendflow", fmt: "num", listo: true },
+  { k: "sendflow.entradas", t: "Sendflow · Entradas al grupo", herramienta: "sendflow", fmt: "num", listo: true },
+  { k: "sendflow.salidas", t: "Sendflow · Salidas del grupo", herramienta: "sendflow", fmt: "num", listo: true },
   { k: "youtube.pico", t: "YouTube · Pico de espectadores", herramienta: "youtube", fmt: "num", listo: false },
   { k: "youtube.duracion_media", t: "YouTube · Duración media vista", herramienta: "youtube", fmt: "tiempo", listo: false },
   { k: "youtube.duracion", t: "YouTube · Duración del directo", herramienta: "youtube", fmt: "tiempo", listo: false },

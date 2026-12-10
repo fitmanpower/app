@@ -85,6 +85,14 @@ const PROBAR: Record<string, (eid: string, c: { secreto: string; datos: Record<s
     const j = await getJ("https://api.anthropic.com/v1/models", { headers: { "x-api-key": c.secreto, "anthropic-version": "2023-06-01" } });
     return { detalle: `Clave válida · ${j.data?.length ?? 0} modelos disponibles` };
   },
+  async sendflow(_eid, c) {
+    const r = await fetch("https://sendflow.pro/sendapi/releases", { headers: { Authorization: `Bearer ${c.secreto}`, Accept: "application/json" } });
+    const j = await r.json().catch(() => null);
+    if (j?.code === "rate-limit-exceeded") throw new Error("Sendflow pide esperar un minuto; vuelve a pulsar Comprobar");
+    if (!r.ok) throw new Error(`Sendflow ${r.status}: ${j?.message ?? "clave no válida"}`);
+    const lista = (Array.isArray(j) ? j : j?.data ?? []).map((x: any) => ({ id: x.id, name: x.name, archived: !!x.archived, slug: x.slug ?? null }));
+    return { detalle: `${lista.length} campañas · los datos de cada edición se leen solos cada hora`, cfg: { campanas: lista, at: new Date().toISOString() } };
+  },
   async ghl(_eid, c) {
     if (!c.datos.location_id) throw new Error("Falta el Location ID");
     const j = await getJ(`https://services.leadconnectorhq.com/locations/${encodeURIComponent(c.datos.location_id)}`, {
@@ -181,6 +189,14 @@ Deno.serve(async (req) => {
         const r = await p(eid, c);
         if (c.datos.servidor) r.detalle = (h === "meta" ? "Token del servidor (GROK BOT) · " : "Clave del servidor · ") + r.detalle;
         await estado(eid, h, "ok", r.detalle, r.cfg);
+        // Recién conectada: rellenar ya los embudos con lo que traiga, sin esperar a la vuelta de cada hora.
+        if (["meta", "sendflow", "ghl"].includes(h)) {
+          const { data: k } = await db.from("mkt_config").select("valor").eq("clave", "sync_key").maybeSingle();
+          if (k?.valor) {
+            const p2 = fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/mkt-embudo-sync`, { method: "POST", headers: { "x-sync-key": k.valor } }).catch(() => {});
+            (globalThis as any).EdgeRuntime?.waitUntil?.(p2);
+          }
+        }
         return json({ ok: true, detalle: r.detalle });
       } catch (err) {
         const d = String((err as Error).message ?? err).slice(0, 300);

@@ -73,6 +73,12 @@ export async function actualizarAuto(empresaId: string, edicion?: string) {
   fallo(error);
 }
 
+/** Campañas de Sendflow leídas al conectar (para elegir la de cada edición). */
+export async function leerCampanasSendflow(empresaId: string): Promise<{ id: string; name: string; archived?: boolean }[]> {
+  const { data } = await supabase().from("mkt_conexiones").select("cfg").eq("empresa_id", empresaId).eq("herramienta", "sendflow").maybeSingle();
+  return ((data?.cfg as { campanas?: { id: string; name: string; archived?: boolean }[] } | null)?.campanas) ?? [];
+}
+
 export async function leerConexiones(empresaId: string): Promise<Conexion[]> {
   const { data, error } = await supabase().from("mkt_conexiones").select("herramienta,estado,detalle,updated_at").eq("empresa_id", empresaId);
   fallo(error);

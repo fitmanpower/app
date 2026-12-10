@@ -1,6 +1,7 @@
 // Rellena las métricas automáticas de los embudos (mkt_embudo_ediciones.valores_auto) desde las herramientas conectadas.
-// Hoy: Meta Ads (gasto, impresiones, clics, CTR, visitas a la landing, registros) por cuenta + filtro de nombre de campaña,
-// entre el inicio y el fin de captación de cada edición.
+// Meta Ads (gasto, impresiones, clics, CTR, visitas a la landing, registros) por cuenta + filtro de nombre de campaña,
+// entre el inicio y el fin de captación de cada edición; Sendflow (clics, entradas y salidas de la campaña de la edición).
+//   ?modo=sendflow_campanas  guarda la lista de campañas de Sendflow (cron diario y al conectar)
 //   ?edicion=<uuid>  solo esa edición (botón «Actualizar» de la app)
 //   ?modo=probar     lista las cuentas publicitarias que ve el token (para la pestaña Conexiones)
 // Protegida con la cabecera x-sync-key (clave aleatoria en mkt_config, solo legible con service role).
@@ -53,10 +54,76 @@ async function metaAds(token: string, cuenta: string, filtro: string, desde: str
 
 const hoy = () => new Date().toISOString().slice(0, 10);
 
+// ───── Sendflow (grupos de WhatsApp): cada edición apunta a una campaña (release) de Sendflow ─────
+const SF = "https://sendflow.pro/sendapi";
+class LimiteSF extends Error {}
+async function sf(clave: string, ruta: string) {
+  const r = await fetch(SF + ruta, { headers: { Authorization: `Bearer ${clave}`, Accept: "application/json" } });
+  const t = await r.text();
+  let j: any = null; try { j = JSON.parse(t); } catch { /* texto */ }
+  if (j?.code === "rate-limit-exceeded") throw new LimiteSF("Sendflow pide esperar un minuto");
+  if (!r.ok) throw new Error(`Sendflow ${r.status}: ${(j?.message ?? t).slice(0, 200)}`);
+  return j;
+}
+const totalDe = (x: any): number | null => {
+  if (x == null) return null;
+  if (typeof x === "number") return x;
+  if (typeof x.total === "number") return x.total;
+  if (x.dates && typeof x.dates === "object") return Object.values(x.dates).reduce((a: number, b: any) => a + (Number(b) || 0), 0);
+  return null;
+};
+/** Clics, entradas y salidas de una campaña de Sendflow. */
+async function sendflow(clave: string, release: string) {
+  const j = await sf(clave, `/releases/${encodeURIComponent(release)}/analytics`);
+  const d = j?.data ?? j;
+  return { "sendflow.clics": totalDe(d?.clicks), "sendflow.entradas": totalDe(d?.add), "sendflow.salidas": totalDe(d?.remove) } as Record<string, number | null>;
+}
+const sinAcentos = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+/** Si la edición no tiene campaña elegida, busca la de su mes (p. ej. «WEBINAR NOVIEMBRE» para una edición de noviembre). */
+function campanaDe(camps: { id: string; name: string; archived?: boolean }[], nombreEd: string, fecha: string | null) {
+  const n = sinAcentos(nombreEd);
+  const exacta = camps.find((c) => sinAcentos(c.name).replace(/[^a-z0-9 ]/g, "").trim() === n.replace(/[^a-z0-9 ]/g, "").trim());
+  if (exacta) return exacta.id;
+  const mes = fecha ? MESES[Number(fecha.slice(5, 7)) - 1] : MESES.find((m) => n.includes(m));
+  if (!mes) return null;
+  const cand = camps.filter((c) => /webinar|reto|clase/.test(sinAcentos(c.name)) && sinAcentos(c.name).includes(mes));
+  return cand.length === 1 ? cand[0].id : null;
+}
+
 Deno.serve(async (req) => {
   const { data: cfg } = await db.from("mkt_config").select("valor").eq("clave", "sync_key").maybeSingle();
   if (!cfg?.valor || req.headers.get("x-sync-key") !== cfg.valor) return new Response("no autorizado", { status: 401 });
   const url = new URL(req.url);
+
+  // Exploración interna (solo con la clave de sincronización): GET a Sendflow o GHL con la clave conectada en la app.
+  if (url.searchParams.get("modo") === "sondear") {
+    const h = url.searchParams.get("h") ?? "";
+    const ruta = url.searchParams.get("ruta") ?? "/";
+    const { data: cr } = await db.from("mkt_credenciales").select("secreto,datos").eq("herramienta", h).limit(1).maybeSingle();
+    if (!cr?.secreto) return Response.json({ error: "sin credencial" });
+    const base = h === "sendflow" ? "https://sendflow.pro/sendapi" : "https://services.leadconnectorhq.com";
+    const ruta2 = ruta.replace("{loc}", (cr.datos as any)?.location_id ?? "");
+    const r = await fetch(base + ruta2, { headers: { Authorization: `Bearer ${cr.secreto}`, Accept: "application/json", Version: url.searchParams.get("v") ?? "2021-04-15" } });
+    const t = await r.text();
+    return Response.json({ status: r.status, cuerpo: t.slice(0, Number(url.searchParams.get("max") ?? 6000)) });
+  }
+
+  // Lista de campañas de Sendflow (para elegirla en cada edición). Se guarda en mkt_conexiones.cfg.campanas.
+  if (url.searchParams.get("modo") === "sendflow_campanas") {
+    const { data: crs } = await db.from("mkt_credenciales").select("empresa_id,secreto").eq("herramienta", "sendflow");
+    const res: unknown[] = [];
+    for (const cr of crs ?? []) {
+      if (!cr.secreto) continue;
+      try {
+        const j = await sf(cr.secreto, "/releases");
+        const lista = (Array.isArray(j) ? j : j?.data ?? []).map((c: any) => ({ id: c.id, name: c.name, archived: !!c.archived, slug: c.slug ?? null }));
+        await db.from("mkt_conexiones").upsert({ empresa_id: cr.empresa_id, herramienta: "sendflow", estado: "ok", detalle: `${lista.length} campañas · lectura automática activa`, cfg: { campanas: lista, at: new Date().toISOString() }, updated_at: new Date().toISOString() });
+        res.push({ empresa: cr.empresa_id, n: lista.length });
+      } catch (e) { res.push({ empresa: cr.empresa_id, error: String(e) }); }
+    }
+    return Response.json(res);
+  }
 
   if (url.searchParams.get("modo") === "probar") {
     try {
@@ -66,9 +133,9 @@ Deno.serve(async (req) => {
   }
 
   const soloEd = url.searchParams.get("edicion");
-  let q = db.from("mkt_embudo_ediciones").select("id,empresa_id,inicio,fin,fecha_clave,cfg,valores_auto,mkt_embudos(metricas,cfg,archivado)");
+  let q = db.from("mkt_embudo_ediciones").select("id,empresa_id,nombre,inicio,fin,fecha_clave,cfg,valores_auto,mkt_embudos(metricas,cfg,archivado)");
   if (soloEd) q = q.eq("id", soloEd);
-  else q = q.gte("fecha_clave", new Date(Date.now() - 45 * 864e5).toISOString().slice(0, 10)); // cada hora: solo ediciones recientes o futuras
+  const corte = new Date(Date.now() - 45 * 864e5).toISOString().slice(0, 10);
   const { data: eds, error } = await q;
   if (error) return new Response(error.message, { status: 500 });
 
@@ -83,31 +150,75 @@ Deno.serve(async (req) => {
   };
   const out: unknown[] = [];
   const estadoMeta = new Map<string, { ok: boolean; detalle: string }>();
+  // Sendflow: clave y campañas por empresa; si pide esperar, se deja para la siguiente vuelta.
+  const sfCache = new Map<string, { clave: string | null; camps: { id: string; name: string; archived?: boolean }[] }>();
+  const sfDe = async (eid: string) => {
+    if (!sfCache.has(eid)) {
+      const [{ data: cr }, { data: cx }] = await Promise.all([
+        db.from("mkt_credenciales").select("secreto").eq("empresa_id", eid).eq("herramienta", "sendflow").maybeSingle(),
+        db.from("mkt_conexiones").select("cfg").eq("empresa_id", eid).eq("herramienta", "sendflow").maybeSingle(),
+      ]);
+      sfCache.set(eid, { clave: cr?.secreto ?? null, camps: (cx?.cfg as any)?.campanas ?? [] });
+    }
+    return sfCache.get(eid)!;
+  };
+  let sfEsperar = false, sfEsperado = false;
   for (const ed of eds ?? []) {
     const emb = (ed as any).mkt_embudos;
     if (!emb || emb.archivado) continue;
     const ms: Metrica[] = Array.isArray(emb.metricas) ? emb.metricas : [];
-    const autos = ms.filter((m) => m.origen === "auto" && m.fuente?.startsWith("meta."));
-    if (!autos.length) continue;
-    const c: Cfg = { ...(emb.cfg ?? {}), ...(ed.cfg ?? {}), meta: { ...(emb.cfg?.meta ?? {}), ...(ed.cfg?.meta ?? {}) } };
-    const desde = ed.inicio ?? ed.fecha_clave;
-    const hasta = [ed.fin ?? ed.fecha_clave ?? hoy(), hoy()].sort()[0];
-    if (!c.meta?.cuenta || !desde) {
-      await db.from("mkt_embudo_ediciones").update({ auto_error: !c.meta?.cuenta ? "Falta la cuenta de Meta Ads en el embudo" : "Falta la fecha de inicio de captación" }).eq("id", ed.id);
-      continue;
+    const autosMeta = ms.filter((m) => m.origen === "auto" && m.fuente?.startsWith("meta."));
+    const autosSf = ms.filter((m) => m.origen === "auto" && m.fuente?.startsWith("sendflow."));
+    if (!autosMeta.length && !autosSf.length) continue;
+    // Cada hora se releen solo las ediciones recientes o futuras; las antiguas, una vez, si les falta algún dato.
+    const reciente = !!soloEd || !ed.fecha_clave || ed.fecha_clave >= corte;
+    const faltaSf = autosSf.some((m) => (ed.valores_auto ?? {})[m.k] == null);
+    if (!reciente && !faltaSf) continue;
+    const va: Record<string, number> = { ...(ed.valores_auto ?? {}) };
+    const errores: string[] = [];
+    let leido = false;
+    const poner = (lista: Metrica[], r: Record<string, number | null>) => {
+      for (const m of lista) { const v = r[m.fuente!]; if (v != null && Number.isFinite(v)) va[m.k] = Math.round(v * 10000) / 10000; }
+      leido = true;
+    };
+
+    if (autosMeta.length && reciente) {
+      const c: Cfg = { ...(emb.cfg ?? {}), ...(ed.cfg ?? {}), meta: { ...(emb.cfg?.meta ?? {}), ...(ed.cfg?.meta ?? {}) } };
+      const desde = ed.inicio ?? ed.fecha_clave;
+      const hasta = [ed.fin ?? ed.fecha_clave ?? hoy(), hoy()].sort()[0];
+      if (!c.meta?.cuenta || !desde) errores.push(!c.meta?.cuenta ? "Falta la cuenta de Meta Ads en el embudo" : "Falta la fecha de inicio de captación");
+      else {
+        try {
+          poner(autosMeta, await metaAds(await tokenDe(ed.empresa_id), c.meta.cuenta, c.meta.filtro ?? "", desde, hasta));
+          estadoMeta.set(ed.empresa_id, { ok: true, detalle: `Cuenta ${c.meta.cuenta} · última lectura correcta` });
+        } catch (e) {
+          errores.push("Meta Ads: " + String(e).slice(0, 300));
+          if (!estadoMeta.get(ed.empresa_id)?.ok) estadoMeta.set(ed.empresa_id, { ok: false, detalle: String(e).slice(0, 300) });
+        }
+      }
     }
-    try {
-      const r = await metaAds(await tokenDe(ed.empresa_id), c.meta.cuenta, c.meta.filtro ?? "", desde, hasta);
-      const va: Record<string, number> = { ...(ed.valores_auto ?? {}) };
-      for (const m of autos) { const v = r[m.fuente!]; if (v != null && Number.isFinite(v)) va[m.k] = Math.round(v * 10000) / 10000; }
-      await db.from("mkt_embudo_ediciones").update({ valores_auto: va, auto_at: new Date().toISOString(), auto_error: null }).eq("id", ed.id);
-      estadoMeta.set(ed.empresa_id, { ok: true, detalle: `Cuenta ${c.meta.cuenta} · última lectura correcta` });
-      out.push({ id: ed.id, ok: true, r });
-    } catch (e) {
-      await db.from("mkt_embudo_ediciones").update({ auto_error: "Meta Ads: " + String(e).slice(0, 300), auto_at: new Date().toISOString() }).eq("id", ed.id);
-      if (!estadoMeta.get(ed.empresa_id)?.ok) estadoMeta.set(ed.empresa_id, { ok: false, detalle: String(e).slice(0, 300) });
-      out.push({ id: ed.id, ok: false, error: String(e) });
+
+    if (autosSf.length && !sfEsperar) {
+      const s = await sfDe(ed.empresa_id);
+      const release = (ed.cfg as any)?.sendflow ?? campanaDe(s.camps, (ed as any).nombre ?? "", ed.fecha_clave ?? ed.inicio);
+      if (!s.clave) { /* sin conectar: la app ya enseña el botón «Conectar» */ }
+      else if (!release) errores.push(s.camps.length ? "Sendflow: elige la campaña de esta edición" : "Sendflow: aún no se han leído las campañas");
+      else {
+        try { poner(autosSf, await sendflow(s.clave, release)); }
+        catch (e) {
+          if (!(e instanceof LimiteSF)) errores.push(String(e).slice(0, 300));
+          else if (sfEsperado) sfEsperar = true; // ya esperamos una vez en esta vuelta: el resto, en la siguiente
+          else {
+            sfEsperado = true;
+            await new Promise((r) => setTimeout(r, 61_000));
+            try { poner(autosSf, await sendflow(s.clave, release)); } catch (e2) { if (e2 instanceof LimiteSF) sfEsperar = true; else errores.push(String(e2).slice(0, 300)); }
+          }
+        }
+      }
     }
+
+    await db.from("mkt_embudo_ediciones").update({ valores_auto: va, auto_at: new Date().toISOString(), auto_error: errores.join(" · ") || null }).eq("id", ed.id);
+    out.push({ id: ed.id, leido, errores });
   }
   for (const [empresa_id, s] of estadoMeta)
     await db.from("mkt_conexiones").upsert({ empresa_id, herramienta: "meta_ads", estado: s.ok ? "ok" : "error", detalle: s.detalle, updated_at: new Date().toISOString() });
