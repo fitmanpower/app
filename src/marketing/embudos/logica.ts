@@ -16,12 +16,15 @@ export type Metrica = {
   /** Métrica de una clase en directo: la edición guarda el vídeo de YouTube de esa clase (cfg.videos[clase]). */
   clase?: string;
 };
+/** Vista guardada de la tabla: qué filas se esconden. */
+export type Vista = { id: string; nombre: string; ocultas: string[] };
+
 /** Bloques del embudo (constructor sencillo). clases = número de clases en directo. */
 export type Bloques = { meta?: boolean; landing?: boolean; whatsapp?: boolean; clases?: number; llamada?: boolean; dinero?: boolean };
 export type Embudo = {
   id: string; empresa_id: string; nombre: string; descripcion: string;
   edicion_nombre: string; fecha_clave_nombre: string; metricas: Metrica[];
-  cfg: { meta?: { cuenta?: string; filtro?: string }; bloques?: Bloques; extra?: Metrica[]; avanzado?: boolean }; orden: number; archivado: boolean;
+  cfg: { meta?: { cuenta?: string; filtro?: string }; bloques?: Bloques; extra?: Metrica[]; avanzado?: boolean; vistas?: Vista[] }; orden: number; archivado: boolean;
 };
 export type Edicion = {
   id: string; embudo_id: string; empresa_id: string; nombre: string;
@@ -350,3 +353,13 @@ export const PLANTILLAS: { k: string; t: string; sub: string; edicion: string; f
   { k: "llamada", t: "Lead magnet con llamada", sub: "Anuncios → registro → llamada → venta", edicion: "Mes", fecha: "Fecha", b: { meta: true, landing: true, llamada: true, dinero: true } },
   { k: "vacio", t: "Lo monto yo", sub: "Eliges tú los pasos", edicion: "Edición", fecha: "Fecha", b: {} },
 ];
+
+/** Lo esencial para decidir de un vistazo (la vista «Resumen» que se crea sola). */
+const RESUMEN = ["inversion", "leads", "pct_grupo", "asis_c1", "asis_c4", "en_venta", "agendas", "cierres", "cpl", "coste_agenda", "cac", "cobrado", "roas"];
+export function vistasDe(ms: Metrica[], guardadas?: Vista[]): Vista[] {
+  if (guardadas?.length) return guardadas;
+  const ks = ms.filter((m) => !m.oculta).map((m) => m.k);
+  const vs: Vista[] = [{ id: "completa", nombre: "Completa", ocultas: [] }];
+  if (ks.some((k) => RESUMEN.includes(k))) vs.unshift({ id: "resumen", nombre: "Resumen", ocultas: ks.filter((k) => !RESUMEN.includes(k)) });
+  return vs;
+}

@@ -2,7 +2,7 @@
 // Tabla de resultados de un embudo: una fila por métrica (agrupadas) y una columna por edición, con la mediana.
 // En modo «Meter datos» cada celda es un cuadro: lo escrito a mano manda sobre lo automático y sobre la fórmula.
 import { Fragment, useMemo, useState } from "react";
-import { aTexto, calcular, fmt, grupos, leerNumero, mediana, semaforo, FUENTES, type Edicion, type Embudo, type Metrica, type Valor } from "../../embudos/logica";
+import { aTexto, calcular, fmt, grupos, leerNumero, mediana, semaforo, vistasDe, FUENTES, type Edicion, type Embudo, type Metrica, type Valor, type Vista } from "../../embudos/logica";
 
 type Props = {
   emb: Embudo; eds: Edicion[]; editor: boolean;
@@ -11,6 +11,7 @@ type Props = {
   onBorrar: (id: string) => Promise<void>;
   onRefrescar: (id?: string) => Promise<void>;
   irAMetricas: () => void;
+  onVistas: (vs: Vista[]) => Promise<void>;
 };
 type Calc = Map<string, Valor>;
 
@@ -42,7 +43,7 @@ function valorColor(m: Metrica, c: Calc): number | null {
 const videoId = (s: string) => s.match(/(?:v=|youtu\.be\/|live\/|video\/|shorts\/)([A-Za-z0-9_-]{11})/)?.[1] ?? (/^[A-Za-z0-9_-]{11}$/.test(s.trim()) ? s.trim() : null);
 const urlStudio = (id: string) => `https://studio.youtube.com/video/${id}/analytics/tab-overview/period-default`;
 
-export function TablaEmbudo({ emb, eds, editor, onCambiar, onNueva, onBorrar, onRefrescar, irAMetricas }: Props) {
+export function TablaEmbudo({ emb, eds, editor, onCambiar, onNueva, onBorrar, onRefrescar, irAMetricas, onVistas }: Props) {
   const [plegados, setPlegados] = useState<Set<string>>(() => {
     try { return new Set(JSON.parse(localStorage.getItem("fmpPlegados:" + emb.id) ?? "[]")); } catch { return new Set(); }
   });
@@ -56,7 +57,23 @@ export function TablaEmbudo({ emb, eds, editor, onCambiar, onNueva, onBorrar, on
   const ms = emb.metricas;
   const calc = useMemo(() => new Map(eds.map((e) => [e.id, calcular(ms, e)])), [eds, ms]);
   const usaAuto = ms.some((m) => m.origen === "auto");
-  const visibles = ms.filter((m) => !m.oculta);
+  // Vistas: cada una esconde unas filas. La elegida se recuerda en este navegador.
+  const vistas = vistasDe(ms, emb.cfg?.vistas);
+  const [vistaId, setVistaId] = useState<string>(() => { try { return localStorage.getItem("fmpVista:" + emb.id) ?? ""; } catch { return ""; } });
+  const vista = vistas.find((v) => v.id === vistaId) ?? vistas[0];
+  const elegirVista = (id: string) => { setVistaId(id); try { localStorage.setItem("fmpVista:" + emb.id, id); } catch { /* sin almacenamiento */ } };
+  const [nuevaVista, setNuevaVista] = useState<string | null>(null);
+  const [verOcultas, setVerOcultas] = useState(false);
+  const cambiarVista = (v: Vista) => onVistas(vistas.map((x) => (x.id === v.id ? v : x)));
+  const ocultar = (k: string) => cambiarVista({ ...vista, ocultas: [...new Set([...vista.ocultas, k])] });
+  const mostrar = (k: string) => cambiarVista({ ...vista, ocultas: vista.ocultas.filter((x) => x !== k) });
+  const crearVista = async (nombre: string) => {
+    const v: Vista = { id: "v" + crypto.randomUUID().slice(0, 8), nombre, ocultas: [...vista.ocultas] };
+    await onVistas([...vistas, v]); elegirVista(v.id); setNuevaVista(null);
+  };
+  const borrarVista = async () => { await onVistas(vistas.filter((x) => x.id !== vista.id)); elegirVista(vistas[0].id === vista.id ? vistas[1]?.id ?? "" : vistas[0].id); };
+  const ocultasDeVista = ms.filter((m) => !m.oculta && vista.ocultas.includes(m.k));
+  const visibles = ms.filter((m) => !m.oculta && !vista.ocultas.includes(m.k));
   const porClave = useMemo(() => new Map(ms.map((m) => [m.k, m])), [ms]);
   const nombresGrupos = grupos(visibles).map((g) => g.g);
 
@@ -79,6 +96,26 @@ export function TablaEmbudo({ emb, eds, editor, onCambiar, onNueva, onBorrar, on
         {editor && usaAuto && <button className="btn" type="button" onClick={() => onRefrescar()}>↻ Actualizar automáticas</button>}
         <span className="sp" />
       </div>
+      <div className="bar vistas">
+        <span className="meta">Vista:</span>
+        <div className="seg" role="group" aria-label="Vistas">
+          {vistas.map((v) => <button key={v.id} type="button" aria-pressed={v.id === vista.id} onClick={() => elegirVista(v.id)}>{v.nombre}</button>)}
+        </div>
+        {editor && (nuevaVista == null
+          ? <button className="btn ghost" type="button" onClick={() => setNuevaVista("")}>+ Nueva vista</button>
+          : <form className="formrow" style={{ margin: 0 }} onSubmit={(e) => { e.preventDefault(); if (nuevaVista.trim()) crearVista(nuevaVista.trim()); }}>
+              <input type="text" autoFocus value={nuevaVista} onChange={(e) => setNuevaVista(e.target.value)} placeholder="Nombre de la vista" aria-label="Nombre de la vista" />
+              <button className="btn primary" type="submit" disabled={!nuevaVista.trim()}>Crear</button>
+              <button className="btn ghost" type="button" onClick={() => setNuevaVista(null)}>Cancelar</button>
+            </form>)}
+        {ocultasDeVista.length > 0 && <button className="btn ghost" type="button" aria-expanded={verOcultas} onClick={() => setVerOcultas(!verOcultas)}>👁 {ocultasDeVista.length} filas ocultas {verOcultas ? "▴" : "▾"}</button>}
+        {editor && vistas.length > 1 && <button className="btn ghost danger" type="button" onClick={borrarVista}>Borrar vista «{vista.nombre}»</button>}
+      </div>
+      {verOcultas && ocultasDeVista.length > 0 && (
+        <div className="chips" style={{ margin: "0 0 10px" }}>
+          {ocultasDeVista.map((m) => <button key={m.k} type="button" disabled={!editor} onClick={() => mostrar(m.k)} title="Volver a mostrar">＋ {m.n}</button>)}
+        </div>
+      )}
       <div className="leyenda">
         {editor && <span>✎ Pulsa una cifra para escribirla o ponerle una nota 📝</span>}
         <span>⚡ sale solo · ⏳ saldrá solo cuando conectes la herramienta</span>
@@ -120,6 +157,7 @@ export function TablaEmbudo({ emb, eds, editor, onCambiar, onNueva, onBorrar, on
                     return (
                       <tr key={m.k}>
                         <td className="nm">
+                          {editor && <button type="button" className="ocultar" onClick={() => ocultar(m.k)} title={`Ocultar en la vista «${vista.nombre}»`} aria-label={`Ocultar ${m.n}`}>✕</button>}
                           {m.n}
                           {m.ayuda && <small className="ayuda">{m.ayuda}</small>}
                           <small>{origenTxt(m, ms)}{objTxt ? ` · ${objTxt}` : ""}</small>

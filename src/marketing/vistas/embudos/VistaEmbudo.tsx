@@ -88,7 +88,12 @@ export function VistaEmbudo({ id }: { id: string }) {
 
       {ver === "resultados" && (
         <TablaEmbudo emb={emb} eds={eds} editor={editor} onCambiar={cambiarEdicion} onNueva={nuevaEdicion} onBorrar={quitarEdicion} onRefrescar={refrescar}
-          irAMetricas={() => setVer("metricas")} />
+          irAMetricas={() => setVer("metricas")}
+          onVistas={async (vistas) => {
+            const cfg = { ...emb.cfg, vistas };
+            setEmb({ ...emb, cfg });
+            try { await guardarEmbudo(emb.id, { cfg }); } catch (e) { aviso("No se pudo guardar la vista: " + (e as Error).message); }
+          }} />
       )}
       {ver === "metricas" && (avanzado ? (
         <>

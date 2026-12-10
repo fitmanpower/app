@@ -634,3 +634,8 @@ input.mal{border-color:var(--r)}
 .emb-tab td.v i.nota{cursor:help}
 .emb-tab tr.notas td.nt{white-space:normal;max-width:220px;font-size:12px;text-align:left;vertical-align:top}
 .emb-tab tr.notas td.nt span{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.emb-tab td.nm button.ocultar{float:right;border:0;background:none;color:var(--mut);cursor:pointer;opacity:0;padding:0 2px;font-size:12px}
+.emb-tab tr:hover td.nm button.ocultar,.emb-tab td.nm button.ocultar:focus-visible{opacity:1}
+.emb-tab td.nm button.ocultar:hover{color:var(--r)}
+.bar.vistas .chips button{font-family:inherit}
+.chips button{font-family:inherit}
