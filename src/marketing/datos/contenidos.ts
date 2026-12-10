@@ -52,3 +52,26 @@ export async function guardarSeguidoresReel(media: string, seguidores: number | 
   const { error } = await supabase().rpc("mkt_guardar_seguidores_reel", { media, seguidores, no_seg: noSeg });
   fallo(error);
 }
+
+/** Reduce una captura a JPEG de 1600 px como mucho y la devuelve en base64 (para no mandar fotos enormes). */
+async function aJpeg(f: File): Promise<{ mime: string; data: string }> {
+  const bmp = await createImageBitmap(f);
+  const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement("canvas");
+  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
+  return { mime: "image/jpeg", data: c.toDataURL("image/jpeg", 0.85).split(",")[1] };
+}
+
+export type LecturaCaptura = { seguidores: number | null; alcance_no_seg: number | null; pct_no_seguidores: number | null; pct_de: string | null };
+
+/** Manda las capturas de las estadísticas de un reel a Gemini, que lee seguidores y alcance a no seguidores y los guarda. */
+export async function leerCapturaReel(media: string, files: File[]): Promise<LecturaCaptura> {
+  const imagenes = await Promise.all(files.slice(0, 4).map(aJpeg));
+  const { data, error } = await supabase().functions.invoke("mkt-ia-captura", { body: { media, imagenes } });
+  if (error) {
+    const msg = await (error as { context?: Response }).context?.json?.().then((j: { error?: string }) => j.error, () => null);
+    throw new Error(msg || error.message);
+  }
+  return data as LecturaCaptura;
+}

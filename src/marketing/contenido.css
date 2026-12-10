@@ -517,3 +517,5 @@ legend{font-weight:800;font-size:15px;margin-bottom:8px;color:var(--ink)}
 .cseg{display:flex;gap:8px;margin-top:6px;flex-wrap:wrap}
 .cseg label{display:flex;align-items:center;gap:4px;font-size:11px;color:var(--mut);font-weight:600}
 .cseg input{width:64px;font:inherit;font-size:12px;border:1px solid var(--line);border-radius:6px;padding:2px 6px;background:var(--bg);color:var(--ink)}
+.cseg .ccap{cursor:pointer;border:1px solid var(--line);border-radius:6px;padding:2px 8px;background:var(--bg);color:var(--ink)}
+.cseg .ccap:hover{border-color:var(--ink)}

@@ -3,7 +3,7 @@
 // Todo sale solo de Instagram (alcance, views, comentarios) y de las conversaciones (quién escribe por cada reel).
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useMarketing } from "../../Contexto";
-import { cargarContenidos, guardarSeguidoresReel, type DatosContenidos } from "../../datos/contenidos";
+import { cargarContenidos, guardarSeguidoresReel, leerCapturaReel, type DatosContenidos } from "../../datos/contenidos";
 import { agrupar, baseSeguidores, color, contactos, fechaPaso, filas as calcFilas, NOMBRE_PASO, PASOS, por1000, resumen, setting, type Contacto, type Fila, type Grupo, type Paso } from "../../logica/contenidos";
 import { rango, type Periodo } from "../../logica/perfil";
 import { SelectorPeriodo, guardarPeriodo, periodoGuardado } from "../../componentes/SelectorPeriodo";
@@ -13,7 +13,7 @@ type Decision = "conversion" | "seguidores" | "atencion";
 type Por = "idea" | "reel" | "cta" | "personas";
 const DECISIONES: [Decision, string, string][] = [
   ["conversion", "Conversión", "De cada idea o reel: cuántas personas inician conversación (comentan la palabra o la escriben por DM) sobre el alcance, cuántas responden al primer mensaje, cuántas agendan y cuántas compran."],
-  ["seguidores", "Seguidores", "Qué reels atraen más seguidores: nuevos seguidores sobre el alcance a no seguidores (o sobre el alcance, si falta ese dato). Instagram no da estos datos por API en los reels: se apuntan desde las estadísticas del reel."],
+  ["seguidores", "Seguidores", "Qué reels atraen más seguidores: nuevos seguidores sobre el alcance a no seguidores (o sobre el alcance, si falta ese dato). Instagram no da estos datos por API en los reels: sube una captura de las estadísticas del reel y la IA lee los números (o escríbelos a mano)."],
   ["atencion", "Atención", "Alcance = personas distintas a las que les salió el reel (lo que en Notion llamabas visitas). Views = veces que se reprodujo, contando repeticiones. «Se quedan» = de quien le sale, cuántos no lo pasan en los 3 primeros segundos: es el dato de si el gancho retiene."],
 ];
 const POR: [Por, string][] = [["idea", "Idea"], ["reel", "Publicación"], ["cta", "CTA"], ["personas", "Personas"]];
@@ -336,8 +336,22 @@ function EditarSeg({ f, onGuardado, onError }: { f: Fila; onGuardado: (seg: numb
     if (a === f.seg && b === f.noSeg) return;
     guardarSeguidoresReel(f.m.ig_media_id, a, b).then(() => onGuardado(a, b), (e) => onError(e.message));
   };
+  const [leyendo, setLeyendo] = useState(false);
+  const captura = (files: FileList | null) => {
+    if (!files?.length) return;
+    setLeyendo(true);
+    leerCapturaReel(f.m.ig_media_id, [...files]).then((r) => {
+      const a = r.seguidores ?? f.seg, b = r.alcance_no_seg ?? f.noSeg;
+      setSeg(a == null ? "" : String(a)); setNoSeg(b == null ? "" : String(b));
+      onGuardado(a, b);
+    }, (e) => onError(e.message)).finally(() => setLeyendo(false));
+  };
   return (
     <span className="cseg" onClick={(e) => e.stopPropagation()}>
+      <label className="ccap" title="Sube una o varias capturas de las estadísticas del reel: la IA lee los números y los guarda">
+        {leyendo ? "Leyendo…" : "📷 Subir captura"}
+        <input type="file" accept="image/*" multiple hidden disabled={leyendo} onChange={(e) => { captura(e.target.files); e.target.value = ""; }} />
+      </label>
       <label>Seguidores <input inputMode="numeric" value={seg} onChange={(e) => setSeg(e.target.value)} onBlur={guardar} onKeyDown={(e) => e.key === "Enter" && guardar()} /></label>
       <label>Alcance no seguidores <input inputMode="numeric" value={noSeg} onChange={(e) => setNoSeg(e.target.value)} onBlur={guardar} onKeyDown={(e) => e.key === "Enter" && guardar()} /></label>
     </span>
