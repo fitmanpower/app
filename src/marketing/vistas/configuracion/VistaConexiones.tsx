@@ -287,7 +287,11 @@ function ConfigApp({ app, onGuardar, onCerrar }: { app: { h: string; redirect: s
   const [enviando, setEnviando] = useState(false);
   const campos: Campo[] = meta
     ? [{ k: "app_id", t: "App ID" }, { k: "secreto", t: "App Secret (clave secreta)", secreto: true }]
-    : [{ k: "client_id", t: "ID de cliente", ph: "….apps.googleusercontent.com" }, { k: "secreto", t: "Secreto del cliente", secreto: true }];
+    : [{ k: "client_id", t: "ID de cliente", ph: "….apps.googleusercontent.com" }, { k: "secreto", t: "Secreto del cliente", ph: "GOCSPX-…", secreto: true }];
+  const malFormato = meta ? null
+    : v.client_id?.trim() && !/\.apps\.googleusercontent\.com$/.test(v.client_id.trim()) ? "El ID de cliente acaba en «.apps.googleusercontent.com». Parece que se ha rellenado otra cosa (¿tu email?)."
+    : v.secreto?.trim() && !/^GOCSPX-/.test(v.secreto.trim()) ? "El secreto del cliente empieza por «GOCSPX-». No pongas aquí tu contraseña de Google."
+    : null;
   return (
     <section className="con-pasos">
       <h3>{meta ? "Solo la primera vez: enlaza la app de Meta" : "Solo la primera vez: enlaza la app de Google"} <button className="btn ghost" type="button" onClick={onCerrar}>Volver</button></h3>
@@ -302,19 +306,22 @@ function ConfigApp({ app, onGuardar, onCerrar }: { app: { h: string; redirect: s
       ) : (
         <ol className="pasos">
           <li>Abre <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener noreferrer">Google Cloud → Credenciales ↗</a> (crea un proyecto si no tienes).</li>
-          <li>Activa <b>YouTube Data API v3</b> y <b>YouTube Analytics API</b> en «Biblioteca».</li>
+          <li>Activa en «Biblioteca» <b>Google Calendar API</b>, <b>YouTube Data API v3</b> y <b>YouTube Analytics API</b>.</li>
           <li>En «Pantalla de consentimiento OAuth» elige Externo, y publica la app (si la dejas en prueba, Google pide reconectar cada 7 días).</li>
           <li>Crear credenciales → <b>ID de cliente de OAuth → Aplicación web</b>. En «URI de redireccionamiento autorizados» pega: <Copiar t={app.redirect} /></li>
-          <li>Copia el ID de cliente y el secreto aquí y pulsa Guardar: te llevará a Google para elegir el canal.</li>
+          <li>Copia el <b>ID de cliente</b> (acaba en <code>.apps.googleusercontent.com</code>, no es tu email) y el <b>secreto del cliente</b> (empieza por <code>GOCSPX-</code>, no es tu contraseña) y pulsa Guardar.</li>
         </ol>
       )}
-      <form onSubmit={async (e) => { e.preventDefault(); setEnviando(true); await onGuardar(v); setEnviando(false); }}>
+      <form autoComplete="off" onSubmit={async (e) => { e.preventDefault(); if (malFormato) return; setEnviando(true); await onGuardar(Object.fromEntries(Object.entries(v).map(([k, x]) => [k, x.trim()]))); setEnviando(false); }}>
         {campos.map((c) => (
           <label key={c.k} className="meta" style={{ display: "flex", flexDirection: "column", gap: 4 }}>{c.t}
-            <input type={c.secreto ? "password" : "text"} autoComplete="off" value={v[c.k] ?? ""} placeholder={c.ph} onChange={(e) => setV({ ...v, [c.k]: e.target.value })} />
+            {/* type=text + clase que oculta: así Chrome no rellena tu email y tu contraseña aquí */}
+            <input type="text" name={`cfg-${app.h}-${c.k}`} className={c.secreto ? "oculto-txt" : undefined} autoComplete="off" data-lpignore="true" data-1p-ignore="true" spellCheck={false}
+              value={v[c.k] ?? ""} placeholder={c.ph} onChange={(e) => setV({ ...v, [c.k]: e.target.value })} />
           </label>
         ))}
-        <div className="acciones"><button className="btn primary" type="submit" disabled={enviando || campos.some((c) => !v[c.k]?.trim())}>{enviando ? "Guardando…" : "Guardar y conectar"}</button></div>
+        {malFormato && <p className="err">{malFormato}</p>}
+        <div className="acciones"><button className="btn primary" type="submit" disabled={enviando || !!malFormato || campos.some((c) => !v[c.k]?.trim())}>{enviando ? "Guardando…" : "Guardar y conectar"}</button></div>
       </form>
     </section>
   );
