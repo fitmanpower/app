@@ -69,6 +69,13 @@ export function VistaConexiones() {
   const [app, setApp] = useState<{ h: string; redirect: string; app_id?: string } | null>(null);
   const [ocupado, setOcupado] = useState<string | null>(null);
 
+  // Venir desde una fila de un embudo (?h=ghl): se resalta esa herramienta y se baja hasta ella.
+  const pedida = qs.get("h");
+  useEffect(() => {
+    if (!pedida || !cs) return;
+    document.getElementById(`con-${pedida}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [pedida, cs]);
+
   const cargar = useCallback(() => leerConexiones(sesion.empresaId).then(setCs, () => setCs([])), [sesion.empresaId]);
   useEffect(() => { cargar(); }, [cargar]);
 
@@ -135,7 +142,7 @@ export function VistaConexiones() {
               const pill = est === "ok" ? <span className="pill good">Conectada</span> : est === "error" ? <span className="pill bad">Con error</span>
                 : est === "comprobando" ? <span className="pill warn">Comprobando…</span> : <span className="pill">Sin conectar</span>;
               return (
-                <article key={h.k} className="con-card">
+                <article key={h.k} id={`con-${h.k}`} className={"con-card" + (pedida === h.k ? " pedida" : "")}>
                   <div className="con-cab"><Logo h={h} /><div><b>{h.t}</b></div><span className="sp" />{pill}</div>
                   <ul>{h.trae.map((t) => <li key={t}>{t}</li>)}</ul>
                   {c?.detalle && c.detalle !== "Sin conectar" && <p className={est === "error" ? "err" : "meta"} style={{ margin: 0 }}>{c.detalle}</p>}

@@ -677,3 +677,6 @@ input.mal{border-color:var(--r)}
  .lat-oculto .area{padding-left:40px}
 }
 @media (max-width:820px){.lat-ocultar{display:none}}
+.emb-tab td.nm a.conectar{display:inline-block;margin-left:8px;font-size:11px;font-weight:700;padding:1px 7px;border-radius:999px;background:#fff7d6;border:1px solid var(--y);color:var(--ink);text-decoration:none;white-space:nowrap}
+.emb-tab td.nm a.conectar:hover{background:var(--y)}
+.con-card.pedida{outline:3px solid var(--y);outline-offset:2px}

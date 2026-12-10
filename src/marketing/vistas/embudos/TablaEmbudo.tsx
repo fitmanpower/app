@@ -1,7 +1,9 @@
 "use client";
 // Tabla de resultados de un embudo: una fila por métrica (agrupadas) y una columna por edición, con la mediana.
 // En modo «Meter datos» cada celda es un cuadro: lo escrito a mano manda sobre lo automático y sobre la fórmula.
-import { Fragment, useMemo, useState } from "react";
+import Link from "next/link";
+import { Fragment, useEffect, useMemo, useState } from "react";
+import { leerConexiones } from "../../embudos/datos";
 import Documento from "./Documento";
 import { aTexto, calcular, fmt, grupos, leerNumero, mediana, semaforo, vistasDe, FUENTES, type Edicion, type Embudo, type Metrica, type Valor, type Vista } from "../../embudos/logica";
 
@@ -24,6 +26,10 @@ function formulaLegible(f: string, ms: Metrica[]) {
   const nombre = new Map(ms.map((m) => [m.k, m.n]));
   return f.replace(/[a-z_][a-z0-9_]*/gi, (k) => nombre.get(k) ?? k).replace(/\//g, "÷").replace(/\*/g, "×");
 }
+/** Herramientas que se conectan en Configuración → Conexiones (el calendario será de la propia app). */
+const CONECTABLES = new Set(["meta", "ghl", "sendflow", "youtube", "gemini"]);
+const herramientaDe = (m: Metrica) => (m.origen === "auto" ? FUENTES.find((x) => x.k === m.fuente)?.herramienta : undefined);
+
 function origenTxt(m: Metrica, ms: Metrica[]) {
   if (m.origen === "formula" && m.f) return formulaLegible(m.f, ms);
   if (m.origen === "auto") {
@@ -65,6 +71,11 @@ export function TablaEmbudo({ emb, eds, editor, onCambiar, onNueva, onBorrar, on
   const elegirVista = (id: string) => { setVistaId(id); try { localStorage.setItem("fmpVista:" + emb.id, id); } catch { /* sin almacenamiento */ } };
   const [nuevaVista, setNuevaVista] = useState<string | null>(null);
   const [verOcultas, setVerOcultas] = useState(false);
+  // Herramientas ya conectadas: a las que falten se les pone un botón «Conectar» en su fila.
+  const [conectadas, setConectadas] = useState<Set<string> | null>(null);
+  useEffect(() => {
+    leerConexiones(emb.empresa_id).then((cs) => setConectadas(new Set(cs.filter((c) => c.estado === "ok").map((c) => c.herramienta))), () => setConectadas(null));
+  }, [emb.empresa_id]);
   // Textos de ayuda pequeños: ocultos por defecto; el botón ℹ los muestra (se recuerda en este navegador).
   const [ayuda, setAyuda] = useState<boolean>(() => { try { return localStorage.getItem("fmpAyuda") === "1"; } catch { return false; } });
   const cambiarAyuda = () => { setAyuda(!ayuda); try { localStorage.setItem("fmpAyuda", ayuda ? "0" : "1"); } catch { /* sin almacenamiento */ } };
@@ -139,8 +150,8 @@ export function TablaEmbudo({ emb, eds, editor, onCambiar, onNueva, onBorrar, on
                 <th className="nm">Métrica</th>
                 {eds.map((e) => (
                   <th key={e.id}>
-                    <button type="button" onClick={() => setAbierta(abierta === e.id ? null : e.id)} title="Editar edición">{e.nombre}</button>
-                    <small>{fCorta(e.fecha_clave)}</small>
+                    <button type="button" onClick={() => setAbierta(abierta === e.id ? null : e.id)} title={`${fCorta(e.fecha_clave)} · pulsa para editar la edición`}>{e.nombre}</button>
+                    <small className="ex">{fCorta(e.fecha_clave)}</small>
                     {e.auto_error && <small className="err" title={e.auto_error}>⚠ conexión</small>}
                   </th>
                 ))}
@@ -164,6 +175,11 @@ export function TablaEmbudo({ emb, eds, editor, onCambiar, onNueva, onBorrar, on
                         <td className="nm">
                           {editor && <button type="button" className="ocultar" onClick={() => ocultar(m.k)} title={`Ocultar en la vista «${vista.nombre}»`} aria-label={`Ocultar ${m.n}`}>✕</button>}
                           <span title={[m.ayuda, origenTxt(m, ms), objTxt].filter(Boolean).join(" · ")}>{m.n}</span>
+                          {(() => {
+                            const h = herramientaDe(m);
+                            if (!h || !conectadas || !CONECTABLES.has(h) || conectadas.has(h)) return null;
+                            return <Link className="conectar" href={`/configuracion/conexiones?h=${h}`} title={`Conecta ${HERR[h] ?? h} para que este dato salga solo`}>🔌 Conectar {HERR[h] ?? h}</Link>;
+                          })()}
                           {m.ayuda && <small className="ayuda">{m.ayuda}</small>}
                           <small className="ex">{origenTxt(m, ms)}{objTxt ? ` · ${objTxt}` : ""}</small>
                         </td>
