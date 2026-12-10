@@ -734,3 +734,4 @@ input.mal{border-color:var(--r)}
 .con-ok-grande{font-size:18px;font-weight:800;color:var(--g)}
 .copiar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:4px}
 .con-modal .acciones{display:flex;flex-wrap:wrap;gap:8px}
+.lat-ico{display:inline-grid;place-items:center}

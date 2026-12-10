@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { useMarketing } from "../Contexto";
 import { leerEmbudos } from "../embudos/datos";
 import type { Embudo } from "../embudos/logica";
+import { siInstagram } from "simple-icons";
 
 /** Avisa al menú de que la lista de embudos ha cambiado (crear, renombrar, archivar, borrar). */
 export const avisarEmbudos = () => window.dispatchEvent(new Event("fmp-embudos"));
@@ -15,6 +16,21 @@ const cambiarOculto = () => {
   const o = document.documentElement.classList.toggle("lat-oculto");
   try { localStorage.setItem("fmpLatOculto", o ? "1" : "0"); } catch { /* sin almacenamiento */ }
 };
+
+/** Icono de cada embudo según su nombre (webinar = cámara, reto = trofeo…). */
+const iconoEmbudo = (n: string) => {
+  const t = n.toLowerCase();
+  if (/webinar|clase|directo|masterclass/.test(t)) return "🎥";
+  if (/reto|challenge/.test(t)) return "🏆";
+  if (/vsl|v[ií]deo/.test(t)) return "▶️";
+  if (/lead ?magnet|regalo|gu[ií]a|ebook/.test(t)) return "🎁";
+  if (/whats/.test(t)) return "💬";
+  if (/email|newsletter/.test(t)) return "✉️";
+  if (/podcast/.test(t)) return "🎙️";
+  if (/llamada|cita/.test(t)) return "📞";
+  return "🔻";
+};
+const LogoIg = () => <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden style={{ fill: "currentColor" }}><path d={siInstagram.path} /></svg>;
 
 const IG = ["/marketing/hoy", "/marketing/planificar", "/marketing/perfil", "/marketing/contenidos", "/marketing/stories"];
 
@@ -52,12 +68,12 @@ export function Lateral() {
         </div>
         <nav>
           <div className="lat-sec">Marketing</div>
-          {item("/marketing/hoy", "Instagram", IG.includes(ruta), <span className="lat-ico" aria-hidden>◎</span>)}
-          {embudos.map((e) => item(`/marketing/embudos/${e.id}`, e.nombre, ruta === `/marketing/embudos/${e.id}`, <span className="lat-ico" aria-hidden>▽</span>))}
-          {item("/marketing/embudos", "Todos los embudos", ruta === "/marketing/embudos", <span className="lat-ico" aria-hidden>＋</span>)}
+          {item("/marketing/hoy", "Instagram", IG.includes(ruta), <span className="lat-ico" aria-hidden><LogoIg /></span>)}
+          {embudos.map((e) => item(`/marketing/embudos/${e.id}`, e.nombre, ruta === `/marketing/embudos/${e.id}`, <span className="lat-ico" aria-hidden>{iconoEmbudo(e.nombre)}</span>))}
+          {item("/marketing/embudos", "Todos los embudos", ruta === "/marketing/embudos", <span className="lat-ico" aria-hidden>➕</span>)}
 
           <div className="lat-sec">Configuración</div>
-          {item("/configuracion/conexiones", "Conexiones", ruta.startsWith("/configuracion/conexiones"), <span className="lat-ico" aria-hidden>⇄</span>)}
+          {item("/configuracion/conexiones", "Conexiones", ruta.startsWith("/configuracion/conexiones"), <span className="lat-ico" aria-hidden>🔌</span>)}
         </nav>
         <a className="lat-i lat-salir" href="/salir">Salir</a>
       </aside>
