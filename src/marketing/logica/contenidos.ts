@@ -75,7 +75,9 @@ export type Grupo = { k: string; filas: Fila[]; n: Record<Paso, number>; importe
   /** Solo de las publicaciones con dato de seguidores: seguidores, alcance a no seguidores (o alcance si falta) y cuántas tienen dato. */
   seg: number | null; noSeg: number | null; baseSeg: number; conSeg: number; medianaViews: number | null; impacto: number | null;
   /** Media ponderada por alcance de las publicaciones con dato. */
-  quedan: number | null; tiempo: number | null; retencion: number | null; duracion: number | null };
+  quedan: number | null; tiempo: number | null; retencion: number | null; duracion: number | null;
+  /** Fecha de la publicación más reciente del grupo (ms). */
+  ultima: number };
 
 const mediana = (v: number[]) => { if (!v.length) return null; const s = [...v].sort((a, b) => a - b), i = s.length >> 1; return s.length % 2 ? s[i] : (s[i - 1] + s[i]) / 2; };
 
@@ -92,7 +94,7 @@ export function resumen(k: string, filas: Fila[]): Grupo {
   return {
     k, filas, n, importe: filas.reduce((s, f) => s + f.importe, 0), alcance, views, com: conA.reduce((s, f) => s + (f.com ?? 0), 0),
     medianaViews: mediana(filas.map((f) => f.views).filter((v): v is number => v != null)), impacto: alcance ? vA / alcance : null,
-    quedan: ponderada(filas, (f) => f.quedan), tiempo: ponderada(filas, (f) => f.tiempo), retencion: ponderada(filas, (f) => f.retencion), duracion: ponderada(filas, (f) => f.duracion),
+    quedan: ponderada(filas, (f) => f.quedan), tiempo: ponderada(filas, (f) => f.tiempo), retencion: ponderada(filas, (f) => f.retencion), duracion: ponderada(filas, (f) => f.duracion), ultima: Math.max(0, ...filas.map((f) => Date.parse(f.m.publicado))),
     ...seguidores(filas),
   };
 }

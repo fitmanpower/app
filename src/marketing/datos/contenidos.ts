@@ -40,11 +40,13 @@ export async function cargarContenidos(empresaId: string): Promise<DatosContenid
     todo<MediaC>((a, b) => sb.from("mkt_ig_media")
       .select("ig_media_id,tipo,media_type,permalink,caption,portada,publicado,alcance,visualizaciones,comentarios,compartidos,guardados,pieza_id,cta,seg_reel,alcance_no_seg,tasa_salto,tiempo_medio_ms,duracion_s")
       .eq("empresa_id", empresaId).neq("tipo", "STORY").order("publicado", { ascending: false }).range(a, b)),
-    todo<Peticion>((a, b) => sb.from("mkt_peticiones").select("conv_id,ig_media_id,cta,via,at,usuario,abrimos_at,respuesta_at,propuesta_at,enlace_at,agenda_at,importe")
-      .eq("empresa_id", empresaId).order("at").order("conv_id").range(a, b)),
+    // La vista de peticiones se calcula de una vez en el servidor (paginarla la recalculaba en cada página).
+    sb.rpc("mkt_peticiones_json", { eid: empresaId }).then(({ data, error }) => { fallo(error); return (data ?? []) as Peticion[]; }),
     todo<LeadC>((a, b) => sb.from("mkt_leads")
       .select("conv_id,usuario,fuente,subtipo,primer_at,respuesta_at,propuesta_at,enlace_at,agenda_at,agenda_aviso_at,venta_at,importe")
-      .eq("empresa_id", empresaId).is("excluido", null).order("primer_at").range(a, b)),
+      .eq("empresa_id", empresaId).is("excluido", null)
+      // Solo los orígenes que no van por un reel (DM info, botón, destacadas, stories…): los de reels ya vienen en las peticiones.
+      .not("fuente", "in", "(reels,anclados,bienvenida)").order("primer_at").range(a, b)),
   ]);
   return { media, peticiones, leads };
 }

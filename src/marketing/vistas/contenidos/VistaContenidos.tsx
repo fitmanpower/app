@@ -37,8 +37,13 @@ const esGrupo = (x: X): x is Grupo => "filas" in x;
 /** Columna de la tabla: valor para ordenar y colorear, texto grande y texto pequeño. */
 type Col = { k: string; t: string; sub?: string; val: (x: X) => number | null; txt: (x: X) => string; peq?: (x: X) => string; color?: boolean };
 const ALCANCE: Col = { k: "alcance", t: "Alcance", sub: "cuentas alcanzadas", val: (x) => x.alcance ?? null, txt: (x) => igNum(x.alcance || null) };
+/** Fecha de publicación: en una publicación, su fecha; en un grupo, la de la más reciente. Para ver cómo rinde lo nuevo. */
+const FECHA: Col = { k: "fecha", t: "Publicado", sub: "en grupos, la más reciente", val: (x) => (esGrupo(x) ? x.ultima || null : Date.parse(x.m.publicado)),
+  txt: (x) => { const v = esGrupo(x) ? x.ultima : Date.parse(x.m.publicado); return v ? diaCorto(new Date(v).toISOString()) : "—"; },
+  peq: (x) => { const v = esGrupo(x) ? x.ultima : Date.parse(x.m.publicado); if (!v) return ""; const d = Math.floor((Date.now() - v) / 86_400_000); return d <= 0 ? "hoy" : d === 1 ? "hace 1 día" : `hace ${d} días`; } };
 const COLS: Record<Decision, Col[]> = {
   conversion: [
+    FECHA,
     ALCANCE,
     { k: "com", t: "Piden", sub: "comentan la palabra · % del alcance", color: true, val: (x) => div(x.n.conv, x.alcance), txt: (x) => fPct(div(x.n.conv, x.alcance)), peq: (x) => `${x.n.conv} personas` },
     { k: "conv", t: "Conversaciones", sub: "responden · % de los que piden", color: true, val: (x) => div(x.n.resp, x.n.conv), txt: (x) => fPct(div(x.n.resp, x.n.conv)), peq: (x) => `${x.n.resp} responden` },
@@ -46,11 +51,13 @@ const COLS: Record<Decision, Col[]> = {
     { k: "venta", t: "Ventas", sub: "% de agendas", color: true, val: (x) => div(x.n.venta, x.n.agenda), txt: (x) => fPct(div(x.n.venta, x.n.agenda)), peq: (x) => (x.n.venta ? `${x.n.venta} ventas · ${euros(x.importe)}` : "0 ventas") },
   ],
   seguidores: [
+    FECHA,
     { k: "noseg", t: "Alcance a no seguidores", sub: "o alcance si falta", val: (x) => x.noSeg, txt: (x) => igNum(x.noSeg ?? x.alcance ?? null), peq: (x) => (x.noSeg == null ? "alcance total" : `de ${igNum(x.alcance || null)} alcance`) },
     { k: "seg", t: "Nuevos seguidores", val: (x) => x.seg, txt: (x) => (x.seg == null ? "—" : igNum(x.seg)), peq: (x) => (esGrupo(x) && x.filas.length > 1 ? `${x.conSeg} de ${x.filas.length} con dato` : x.seg == null ? "sin dato" : "") },
     { k: "pseg", t: "% nuevos seguidores", sub: "sobre alcance a no seguidores", color: true, val: (x) => (x.seg == null ? null : div(x.seg, baseSeguidores(x))), txt: (x) => (x.seg == null ? "—" : fPct(div(x.seg, baseSeguidores(x)))) },
   ],
   atencion: [
+    FECHA,
     ALCANCE,
     { k: "views", t: "Views", sub: "reproducciones", val: (x) => x.views, txt: (x) => igNum(x.views), peq: (x) => (esGrupo(x) && x.filas.length > 1 ? `reel típico ${igNum(x.medianaViews)}` : "") },
     { k: "impacto", t: "Views por persona", sub: "views ÷ alcance", color: true, val: (x) => x.impacto, txt: (x) => veces(x.impacto) },
