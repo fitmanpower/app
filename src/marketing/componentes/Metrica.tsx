@@ -13,7 +13,7 @@ export function Metrica({ titulo, cur, prev, pct, sub, noDisponible, dias }: Pro
       <span>{titulo}</span>
       <b>{cur == null ? "—" : pct ? fPct(cur) : igNum(cur)}{dif != null && <i className="ar">{dif >= 0 ? "▲" : "▼"}</i>}</b>
       {sub && <small>{sub}</small>}
-      <small className="vs">{dif != null ? `${dif >= 0 ? "+" : ""}${dif} % vs los ${dias} días anteriores` : cur == null ? "Sin datos" : "Sin datos del periodo anterior"}</small>
+      <small className="vs">{dif != null ? `${dif >= 0 ? "+" : ""}${dif} % vs los ${dias} días anteriores` : cur == null ? "Sin datos" : dias > 3000 ? "Todo el histórico" : "Sin datos del periodo anterior"}</small>
     </div>
   );
 }

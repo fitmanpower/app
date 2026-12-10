@@ -3,6 +3,7 @@
 //        ?modo=nuevos (cada 15 min: publicaciones de las últimas 48 h + stories)
 //        ?modo=completo (cada hora: últimos 60 días)
 //        ?modo=comentarios (cada 10 min: quién comenta en cada publicación)
+//        ?modo=metricas (cada hora: métricas de publicaciones de más de 60 días, las más antiguas sin actualizar primero)
 // Protegida con la cabecera x-sync-key (clave aleatoria en mkt_config, solo legible con service role).
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -334,15 +335,40 @@ async function syncComentarios(c: any) {
   return { cuenta: c.username, comentarios: await comentarios(c, ids, t0 + 120_000) };
 }
 
+// Métricas de Instagram (solo Instagram: alcance, views, comentarios…) de publicaciones de más de 60 días,
+// que el modo «completo» no refresca: primero las que no tienen datos, luego las actualizadas hace más de un día.
+async function syncMetricas(c: any) {
+  const t0 = Date.now(), d60 = new Date(Date.now() - 60 * 864e5).toISOString(), ayer = new Date(Date.now() - 864e5).toISOString();
+  const { data: ms } = await db.from("mkt_ig_media").select("ig_media_id,tipo,metricas").eq("ig_user_id", c.ig_user_id).neq("tipo", "STORY")
+    .lt("publicado", d60).or(`alcance.is.null,actualizado.lt.${ayer}`).order("actualizado", { ascending: true, nullsFirst: true }).limit(150);
+  let n = 0, sin = 0;
+  for (const m of ms ?? []) {
+    if (Date.now() - t0 > 110_000) break;
+    const ins = await insights(m.ig_media_id, m.tipo === "REELS" ? M_REEL : M_FEED);
+    const row: any = { actualizado: new Date().toISOString() };
+    if (Object.keys(ins).length) {
+      Object.assign(row, {
+        alcance: ins.reach ?? null, visualizaciones: ins.views ?? null, me_gusta: ins.likes ?? null, comentarios: ins.comments ?? null,
+        guardados: ins.saved ?? null, compartidos: ins.shares ?? null, interacciones: ins.total_interactions ?? null,
+        seguidores: ins.follows ?? null, visitas_perfil: ins.profile_visits ?? null,
+        tiempo_medio_ms: ins.ig_reels_avg_watch_time ?? null, tasa_salto: ins.reels_skip_rate ?? null, metricas: ins,
+      });
+      n++;
+    } else sin++;
+    await db.from("mkt_ig_media").update(row).eq("ig_media_id", m.ig_media_id);
+  }
+  return { cuenta: c.username, actualizadas: n, sin_datos: sin, pendientes: (ms ?? []).length - n - sin };
+}
+
 Deno.serve(async (req) => {
   const { data: cfg } = await db.from("mkt_config").select("valor").eq("clave", "sync_key").maybeSingle();
   if (!cfg?.valor || req.headers.get("x-sync-key") !== cfg.valor) return new Response("no autorizado", { status: 401 });
   const mp = new URL(req.url).searchParams.get("modo");
-  const modo = mp === "completo" || mp === "historico" || mp === "comentarios" ? mp : "nuevos";
+  const modo = mp === "completo" || mp === "historico" || mp === "comentarios" || mp === "metricas" ? mp : "nuevos";
   const { data: cuentas } = await db.from("mkt_ig_cuentas").select("*").eq("activa", true);
   const res = [];
   for (const c of cuentas ?? []) {
-    try { res.push(modo === "comentarios" ? await syncComentarios(c) : await syncCuenta(c, modo)); }
+    try { res.push(modo === "comentarios" ? await syncComentarios(c) : modo === "metricas" ? await syncMetricas(c) : await syncCuenta(c, modo)); }
     catch (e) {
       await db.from("mkt_ig_cuentas").update({ ultimo_error: String(e).slice(0, 500) }).eq("ig_user_id", c.ig_user_id);
       res.push({ cuenta: c.username, error: String(e) });

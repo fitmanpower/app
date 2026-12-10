@@ -12,7 +12,7 @@ export const NOMBRE_PASO: Record<Paso, string> = {
 
 export type Fila = {
   m: MediaC; p: Pieza | null; n: Record<Paso, number>; importe: number;
-  alcance: number | null; views: number | null; impacto: number | null;
+  alcance: number | null; views: number | null; impacto: number | null; com: number | null;
   leads: { l: LeadC; pasos: Paso[]; toques: number }[];
 };
 
@@ -52,9 +52,9 @@ export function atribuir(D: DatosContenidos) {
   return { res, porConv, leads };
 }
 
-export function filas(D: DatosContenidos, piezas: Map<string, Pieza>, desde: number): Fila[] {
+export function filas(D: DatosContenidos, piezas: Map<string, Pieza>, desde: number, hasta = Infinity): Fila[] {
   const { res, porConv, leads } = atribuir(D);
-  return D.media.filter((m) => Date.parse(m.publicado) >= desde).map((m) => {
+  return D.media.filter((m) => { const t = Date.parse(m.publicado); return t >= desde && t < hasta; }).map((m) => {
     const n = Object.fromEntries(PASOS.map((p) => [p, 0])) as Record<Paso, number>;
     let importe = 0;
     const ls: Fila["leads"] = [];
@@ -65,11 +65,11 @@ export function filas(D: DatosContenidos, piezas: Map<string, Pieza>, desde: num
       ls.push({ l, pasos, toques: new Set((porConv.get(conv) ?? []).map((t) => t.ig_media_id)).size });
     }
     const alcance = m.alcance, views = m.visualizaciones;
-    return { m, p: m.pieza_id ? piezas.get(m.pieza_id) ?? null : null, n, importe, alcance, views, impacto: alcance && views != null ? views / alcance : null, leads: ls };
+    return { m, p: m.pieza_id ? piezas.get(m.pieza_id) ?? null : null, n, importe, alcance, views, impacto: alcance && views != null ? views / alcance : null, com: m.comentarios, leads: ls };
   });
 }
 
-export type Grupo = { k: string; filas: Fila[]; n: Record<Paso, number>; importe: number; alcance: number; views: number; medianaViews: number | null; impacto: number | null };
+export type Grupo = { k: string; filas: Fila[]; n: Record<Paso, number>; importe: number; alcance: number; views: number; com: number; medianaViews: number | null; impacto: number | null };
 
 const mediana = (v: number[]) => { if (!v.length) return null; const s = [...v].sort((a, b) => a - b), i = s.length >> 1; return s.length % 2 ? s[i] : (s[i - 1] + s[i]) / 2; };
 
@@ -84,7 +84,7 @@ export function resumen(k: string, filas: Fila[]): Grupo {
   const conA = filas.filter((f) => f.alcance != null), alcance = conA.reduce((s, f) => s + f.alcance!, 0);
   const views = filas.reduce((s, f) => s + (f.views ?? 0), 0), vA = conA.reduce((s, f) => s + (f.views ?? 0), 0);
   return {
-    k, filas, n, importe: filas.reduce((s, f) => s + f.importe, 0), alcance, views,
+    k, filas, n, importe: filas.reduce((s, f) => s + f.importe, 0), alcance, views, com: conA.reduce((s, f) => s + (f.com ?? 0), 0),
     medianaViews: mediana(filas.map((f) => f.views).filter((v): v is number => v != null)), impacto: alcance ? vA / alcance : null,
   };
 }
@@ -107,8 +107,8 @@ export const ordenVenta = (a: Grupo | Fila, b: Grupo | Fila) => {
 };
 
 /** Métricas del setting: cuántos pasan de cada paso al siguiente y cuánto tardan (mediana, en horas). */
-export function setting(leads: LeadC[], desde: number) {
-  const ls = leads.filter((l) => Date.parse(l.primer_at) >= desde);
+export function setting(leads: LeadC[], desde: number, hasta = Infinity) {
+  const ls = leads.filter((l) => { const t = Date.parse(l.primer_at); return t >= desde && t < hasta; });
   return PASOS.map((p, i) => {
     const con = ls.filter((l) => fechaPaso(l, p) != null);
     const ant = i ? PASOS[i - 1] : null;

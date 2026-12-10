@@ -7,20 +7,15 @@ import { metricas, preparar, rango, type Periodo } from "../../logica/perfil";
 import type { DatosPerfil } from "../../tipos";
 import { Anclados, Destacadas, Enlace, Otras, Resumen } from "./Panel";
 import { PerfilInstagram, type Zona } from "./PerfilInstagram";
-import { SelectorPeriodo } from "./SelectorPeriodo";
+import { SelectorPeriodo, guardarPeriodo, periodoGuardado } from "../../componentes/SelectorPeriodo";
 
 const CLAVE = "fmpPerfilPeriodo";
-function periodoGuardado(): Periodo {
-  if (typeof window === "undefined") return { dias: 30 };
-  try { const p = JSON.parse(localStorage.getItem(CLAVE) ?? ""); if (p && (p.dias || p.desde)) return p; } catch {}
-  return { dias: 30 };
-}
 
 export function VistaPerfil() {
   const { sesion, editor, piezas, aviso } = useMarketing();
   const [datos, setDatos] = useState<DatosPerfil | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [periodo, setPeriodo] = useState<Periodo>(periodoGuardado);
+  const [periodo, setPeriodo] = useState<Periodo>(() => periodoGuardado(CLAVE, { dias: 30 }));
   const [zona, setZona] = useState<Zona | null>(null);
   const [eligiendo, setEligiendo] = useState(false);
   const [soloReels, setSoloReels] = useState(false);
@@ -39,7 +34,7 @@ export function VistaPerfil() {
   const r = useMemo(() => rango(periodo), [periodo]);
   const M = useMemo(() => (D ? metricas(D, r) : null), [D, r]);
 
-  const cambiarPeriodo = (p: Periodo) => { setPeriodo(p); try { localStorage.setItem(CLAVE, JSON.stringify(p)); } catch {} };
+  const cambiarPeriodo = (p: Periodo) => { setPeriodo(p); guardarPeriodo(CLAVE, p); };
   const irA = (z: Zona) => {
     setZona(z);
     const id = z === "dm" ? "otras" : z;

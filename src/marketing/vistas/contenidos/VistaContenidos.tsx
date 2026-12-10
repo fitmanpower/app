@@ -4,21 +4,21 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useMarketing } from "../../Contexto";
 import { cargarContenidos, type DatosContenidos } from "../../datos/contenidos";
-import {
-  agrupar, color, filas as calcFilas, NOMBRE_PASO, PASOS, ordenVenta, por1000, resumen, setting, type Fila, type Grupo,
-} from "../../logica/contenidos";
+import { agrupar, color, filas as calcFilas, NOMBRE_PASO, PASOS, por1000, resumen, setting, type Fila, type Grupo } from "../../logica/contenidos";
+import { rango, type Periodo } from "../../logica/perfil";
+import { SelectorPeriodo, guardarPeriodo, periodoGuardado } from "../../componentes/SelectorPeriodo";
 import { diaCorto, euros, fPct, igNum, urlSegura } from "../../logica/formato";
 
-type Decision = "venta" | "atencion" | "impacto";
+type Decision = "conversion" | "atencion" | "impacto";
 type Por = "reel" | "idea" | "estilo";
 const DECISIONES: [Decision, string, string][] = [
-  ["venta", "Qué vende", "Qué mensajes y reels traen conversaciones, agendas y ventas por cada 1.000 de alcance."],
+  ["conversion", "Conversión", "De cada idea o reel: comentarios (los que marca Instagram) y conversaciones (personas que responden al primer mensaje) sobre el alcance; cuántas conversaciones acaban en agenda y cuántas agendas en venta."],
   ["atencion", "Qué atrae atención", "Views en orgánico. En grupos se usa la mediana (el reel típico), para que un viral no lo tape todo."],
   ["impacto", "Impacto", "Views ÷ alcance: cuántas veces lo ve cada persona alcanzada. Útil en contenido de autoridad y conexión."],
 ];
 const POR: [Por, string][] = [["idea", "Idea"], ["estilo", "Gancho (formato)"], ["reel", "Reel"]];
-const PERIODOS = [30, 90, 180, 365];
 const SIN = "(sin clasificar)";
+const CLAVE_PERIODO = "fmpContenidosPeriodo";
 
 const clave = (por: Por) => (f: Fila): string[] =>
   por === "idea" ? [f.p?.tema || SIN] : por === "estilo" ? [f.p?.estilo || SIN] : [f.m.ig_media_id];
@@ -26,54 +26,86 @@ const clave = (por: Por) => (f: Fila): string[] =>
 const nombreReel = (f: Fila) => f.p?.titulo || (f.m.caption ?? "").split("\n").find((l) => l.trim())?.slice(0, 80) || "Publicación";
 const n1000 = (v: number | null) => (v == null ? "—" : v >= 10 ? Math.round(v).toString() : v.toFixed(v >= 1 ? 1 : 2).replace(".", ","));
 const horas = (h: number | null) => (h == null ? "" : h < 1 ? `${Math.round(h * 60)} min` : h < 48 ? `${Math.round(h)} h` : `${Math.round(h / 24)} días`);
+const veces = (v: number | null) => (v == null ? "—" : v.toFixed(2).replace(".", ",") + "×");
+const div = (a: number, b: number | null) => (b ? a / b : null);
+
+type X = Grupo | Fila;
+const esGrupo = (x: X): x is Grupo => "filas" in x;
+const viewsTipicas = (x: X) => (esGrupo(x) ? x.medianaViews : x.views);
+/** Columna de la tabla: valor para ordenar y colorear, texto grande y texto pequeño. */
+type Col = { k: string; t: string; sub?: string; val: (x: X) => number | null; txt: (x: X) => string; peq?: (x: X) => string; color?: boolean };
+const ALCANCE: Col = { k: "alcance", t: "Alcance", sub: "cuentas alcanzadas", val: (x) => x.alcance ?? null, txt: (x) => igNum(x.alcance || null) };
+const COLS: Record<Decision, Col[]> = {
+  conversion: [
+    ALCANCE,
+    { k: "com", t: "Comentarios", sub: "de Instagram · % del alcance", color: true, val: (x) => div(x.com ?? 0, x.alcance), txt: (x) => fPct(div(x.com ?? 0, x.alcance)), peq: (x) => (x.com == null ? "sin dato" : `${igNum(x.com)} comentarios`) },
+    { k: "conv", t: "Conversaciones", sub: "responden · % del alcance", color: true, val: (x) => div(x.n.resp, x.alcance), txt: (x) => fPct(div(x.n.resp, x.alcance)), peq: (x) => `${x.n.resp} responden` },
+    { k: "agenda", t: "Agendas", sub: "% de conversaciones", color: true, val: (x) => div(x.n.agenda, x.n.resp), txt: (x) => String(x.n.agenda), peq: (x) => fPct(div(x.n.agenda, x.n.resp)) },
+    { k: "venta", t: "Ventas", sub: "% de agendas", color: true, val: (x) => div(x.n.venta, x.n.agenda), txt: (x) => String(x.n.venta), peq: (x) => (x.n.venta ? `${fPct(div(x.n.venta, x.n.agenda))} · ${euros(x.importe)}` : fPct(div(x.n.venta, x.n.agenda))) },
+  ],
+  atencion: [
+    ALCANCE,
+    { k: "views", t: "Views", sub: "en grupos, la del reel típico", color: true, val: viewsTipicas, txt: (x) => igNum(viewsTipicas(x)) },
+    { k: "vtot", t: "Views totales", val: (x) => x.views, txt: (x) => igNum(x.views) },
+  ],
+  impacto: [
+    ALCANCE,
+    { k: "views", t: "Views", val: (x) => x.views, txt: (x) => igNum(x.views) },
+    { k: "impacto", t: "Views ÷ alcance", color: true, val: (x) => x.impacto, txt: (x) => veces(x.impacto) },
+  ],
+};
+const ORDEN_DEF: Record<Decision, string> = { conversion: "conv", atencion: "views", impacto: "impacto" };
 
 export function VistaContenidos() {
-  const { sesion, piezas } = useMarketing();
+  const { sesion, piezas, aviso } = useMarketing();
   const [D, setD] = useState<DatosContenidos | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [dias, setDias] = useState(90);
-  const [dec, setDec] = useState<Decision>("venta");
+  const [periodo, setPeriodo] = useState<Periodo>(() => periodoGuardado(CLAVE_PERIODO, { dias: 90 }));
+  const [dec, setDec] = useState<Decision>("conversion");
   const [por, setPor] = useState<Por>("idea");
+  const [orden, setOrden] = useState<{ k: string; d: 1 | -1 }>({ k: "conv", d: -1 });
   const [abierto, setAbierto] = useState<string | null>(null);
 
   useEffect(() => { cargarContenidos(sesion.empresaId).then(setD, (e) => setError(String(e.message ?? e))); }, [sesion.empresaId]);
 
-  const [ahora] = useState(() => Date.now());
-  const desde = ahora - dias * 864e5;
-  const fs = useMemo(() => (D ? calcFilas(D, piezas, desde) : []), [D, piezas, desde]);
+  const r = useMemo(() => rango(periodo), [periodo]);
+  const fs = useMemo(() => (D ? calcFilas(D, piezas, r.a, r.b) : []), [D, piezas, r]);
   const total = useMemo(() => resumen("Cuenta", fs), [fs]);
   const sinClasificar = fs.filter((f) => !f.p?.tema).length;
-  const grupos = useMemo(() => {
-    const g = agrupar(fs, clave(por));
-    if (dec === "venta") return g.sort(ordenVenta);
-    if (dec === "atencion") return g.sort((a, b) => (b.medianaViews ?? -1) - (a.medianaViews ?? -1));
-    return g.sort((a, b) => (b.impacto ?? -1) - (a.impacto ?? -1));
-  }, [fs, por, dec]);
-  const set = useMemo(() => (D ? setting(D.leads.filter((l) => l.fuente !== "bienvenida"), desde) : []), [D, desde]);
+  const cols = COLS[dec];
+  const col = cols.find((c) => c.k === orden.k) ?? cols.find((c) => c.k === ORDEN_DEF[dec])!;
+  const ordenar = <T extends X>(xs: T[]) => [...xs].sort((a, b) => {
+    const va = col.val(a), vb = col.val(b);
+    if (va == null && vb == null) return 0;
+    if (va == null) return 1;
+    if (vb == null) return -1;
+    return (va - vb) * orden.d || (b.alcance ?? 0) - (a.alcance ?? 0);
+  });
+  const grupos = useMemo(() => agrupar(fs, clave(por)), [fs, por]);
+  const set = useMemo(() => (D ? setting(D.leads.filter((l) => l.fuente !== "bienvenida"), r.a, r.b) : []), [D, r]);
   const med = useMemo(() => new Map(fs.map((f) => [f.m.ig_media_id, f])), [fs]);
 
   if (error) return <section className="view"><div className="empty">No se pudieron cargar los contenidos: {error}</div></section>;
   if (!D) return <section className="view"><div className="empty">Cargando contenidos…</div></section>;
 
-  // Medias de la cuenta para los colores.
-  const M = {
-    conv: por1000(total.n.conv, total.alcance), agenda: por1000(total.n.agenda, total.alcance), venta: por1000(total.n.venta, total.alcance),
-    views: total.medianaViews, impacto: total.impacto,
-  };
-  const celda = (v: number | null, media: number | null, txt: string, sub?: string) => (
-    <td className={`n ct ${color(v, media)}`}><b>{txt}</b>{sub && <small>{sub}</small>}</td>
-  );
-  const nombre = (g: Grupo) => {
-    if (por !== "reel") return <><b>{g.k}</b><small>{g.filas.length} publicaciones</small></>;
-    const f = med.get(g.k)!, img = urlSegura(f.m.portada), link = urlSegura(f.m.permalink);
+  const cambiarDec = (d: Decision) => { setDec(d); setOrden({ k: ORDEN_DEF[d], d: -1 }); };
+  const cambiarPeriodo = (p: Periodo) => { setPeriodo(p); guardarPeriodo(CLAVE_PERIODO, p); };
+  const pulsarCabecera = (k: string) => setOrden(orden.k === k ? { k, d: orden.d === 1 ? -1 : 1 } : { k, d: -1 });
+  const celdas = (x: X) => cols.map((c) => (
+    <td key={c.k} className={`n ct ${c.color ? color(c.val(x), c.val(total)) : ""}`}><b>{c.txt(x)}</b>{c.peq && <small>{c.peq(x)}</small>}</td>
+  ));
+  const reel = (f: Fila, sub = false) => {
+    const img = urlSegura(f.m.portada), link = urlSegura(f.m.permalink);
+    const portada = img ? <img src={img} alt="" loading="lazy" /> : <span className="igph" />; // eslint-disable-line @next/next/no-img-element
     return (
-      <span className="crl">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        {img ? <img src={img} alt="" loading="lazy" /> : <span className="igph" />}
-        <span><b>{nombreReel(f)}</b><small>{diaCorto(f.m.publicado)} · {f.p?.tema || SIN}{f.p?.formato ? " · " + f.p.formato : ""}{link && <> · <a href={link} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>ver</a></>}</small></span>
+      <span className={`crl${sub ? " sub" : ""}`}>
+        {link ? <a href={link} target="_blank" rel="noreferrer" title="Ver el reel en Instagram" className="cver" onClick={(e) => e.stopPropagation()}>{portada}<i>▶</i></a> : portada}
+        <span><b>{link ? <a href={link} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>{nombreReel(f)}</a> : nombreReel(f)}</b>
+          <small>{diaCorto(f.m.publicado)} · {f.p?.tema || SIN}{f.p?.estilo ? " · " + f.p.estilo : ""}</small></span>
       </span>
     );
   };
+  const nombre = (g: Grupo) => (por === "reel" ? reel(med.get(g.k)!) : <><b>{abierto === g.k ? "▾ " : "▸ "}{g.k}</b><small>{g.filas.length} publicaciones</small></>);
 
   return (
     <section className="view">
@@ -81,56 +113,51 @@ export function VistaContenidos() {
 
       <div className="cbar">
         <div className="seg" role="group" aria-label="Decisión">
-          {DECISIONES.map(([k, t]) => <button key={k} type="button" aria-pressed={dec === k} onClick={() => setDec(k)}>{t}</button>)}
+          {DECISIONES.map(([k, t]) => <button key={k} type="button" aria-pressed={dec === k} onClick={() => cambiarDec(k)}>{t}</button>)}
         </div>
         <label>Ver por <select value={por} onChange={(e) => { setPor(e.target.value as Por); setAbierto(null); }}>{POR.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
-        <label>Publicados en <select value={dias} onChange={(e) => setDias(Number(e.target.value))}>{PERIODOS.map((d) => <option key={d} value={d}>los últimos {d} días</option>)}</select></label>
       </div>
-      <p className="meta">{DECISIONES.find((d) => d[0] === dec)![2]} Colores frente a la media de la cuenta: verde igual o mejor, ámbar a partir de la mitad, rojo por debajo.</p>
+      <div className="cper"><span className="meta">Publicados en</span><SelectorPeriodo valor={periodo} onCambio={cambiarPeriodo} onError={aviso} opciones={[30, 90, 180, 365]} /></div>
+      <p className="meta">{DECISIONES.find((d) => d[0] === dec)![2]} Colores frente a la media de la cuenta: verde igual o mejor, ámbar a partir de la mitad, rojo por debajo. Pulsa un encabezado para ordenar.</p>
 
       <div className="ctw">
-          <table className="ctab">
-            <thead>
-              <tr>
-                <th>{POR.find((p) => p[0] === por)![1]}</th>
-                <th className="n">Alcance</th>
-                {dec === "venta" && <><th className="n">Escriben<small>por 1.000</small></th><th className="n">Agendan<small>por 1.000</small></th><th className="n">Compran<small>por 1.000</small></th></>}
-                {dec === "atencion" && <th className="n">{por === "reel" ? "Views" : "Views del reel típico"}</th>}
-                {dec === "impacto" && <th className="n">Views ÷ alcance</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {grupos.map((g) => {
-                const abre = abierto === g.k;
-                return (
-                  <Fragment key={g.k}>
-                    <tr className={`ktr${abre ? " on" : ""}`} onClick={() => setAbierto(abre ? null : g.k)}>
-                      <td className="cn">{nombre(g)}</td>
-                      <td className="n">{igNum(g.alcance || null)}</td>
-                      {dec === "venta" && <>
-                        {celda(por1000(g.n.conv, g.alcance), M.conv, n1000(por1000(g.n.conv, g.alcance)), `${g.n.conv} personas`)}
-                        {celda(por1000(g.n.agenda, g.alcance), M.agenda, n1000(por1000(g.n.agenda, g.alcance)), `${g.n.agenda} agendas`)}
-                        {celda(por1000(g.n.venta, g.alcance), M.venta, n1000(por1000(g.n.venta, g.alcance)), g.n.venta ? `${g.n.venta} · ${euros(g.importe)}` : "0 ventas")}
-                      </>}
-                      {dec === "atencion" && celda(por === "reel" ? g.views : g.medianaViews, M.views, igNum(por === "reel" ? g.views : g.medianaViews))}
-                      {dec === "impacto" && celda(g.impacto, M.impacto, g.impacto == null ? "—" : g.impacto.toFixed(2).replace(".", ",") + "×")}
-                    </tr>
-                    {abre && <tr className="cdet"><td colSpan={5}><Detalle g={g} por={por} /></td></tr>}
-                  </Fragment>
-                );
-              })}
-            </tbody>
-            <tfoot>
-              <tr><td><b>Media de la cuenta</b><small>{fs.length} publicaciones</small></td><td className="n">{igNum(total.alcance || null)}</td>
-                {dec === "venta" && <><td className="n">{n1000(M.conv)}</td><td className="n">{n1000(M.agenda)}</td><td className="n">{n1000(M.venta)}</td></>}
-                {dec === "atencion" && <td className="n">{igNum(M.views)}</td>}
-                {dec === "impacto" && <td className="n">{M.impacto == null ? "—" : M.impacto.toFixed(2).replace(".", ",") + "×"}</td>}
-              </tr>
-            </tfoot>
-          </table>
-        </div>
+        <table className="ctab">
+          <thead>
+            <tr>
+              <th>{POR.find((p) => p[0] === por)![1]}</th>
+              {cols.map((c) => (
+                <th key={c.k} className="n s" aria-sort={col.k === c.k ? (orden.d === 1 ? "ascending" : "descending") : "none"} onClick={() => pulsarCabecera(c.k)}>
+                  {c.t}{col.k === c.k ? (orden.d === 1 ? " ↑" : " ↓") : ""}{c.sub && <small>{c.sub}</small>}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {ordenar(grupos).map((g) => {
+              const abre = abierto === g.k;
+              return (
+                <Fragment key={g.k}>
+                  <tr className={`ktr${abre ? " on" : ""}`} onClick={() => setAbierto(abre ? null : g.k)}>
+                    <td className="cn">{nombre(g)}</td>
+                    {celdas(g)}
+                  </tr>
+                  {abre && por === "reel" && <tr className="cdet"><td colSpan={cols.length + 1}><Leads f={g.filas[0]} /></td></tr>}
+                  {abre && por !== "reel" && ordenar(g.filas).map((f) => (
+                    <tr key={f.m.ig_media_id} className="ksub"><td className="cn">{reel(f, true)}</td>{celdas(f)}</tr>
+                  ))}
+                </Fragment>
+              );
+            })}
+          </tbody>
+          <tfoot>
+            <tr><td><b>Media de la cuenta</b><small>{fs.length} publicaciones</small></td>
+              {cols.map((c) => <td key={c.k} className="n"><b>{c.txt(total)}</b>{c.peq && <small>{c.peq(total)}</small>}</td>)}
+            </tr>
+          </tfoot>
+        </table>
+      </div>
       {sinClasificar > 0 && <p className="meta">{sinClasificar} de {fs.length} publicaciones no tienen idea asignada (no están enlazadas a una ficha del calendario). Salen como «{SIN}».</p>}
-      <p className="meta">Atribución: «Escriben» cuenta en cada reel por el que escribió la persona (comentando su palabra o escribiéndola por DM). Respuesta, propuesta, agenda y venta van al último reel por el que escribió antes de ese paso. Las agendas salen por ahora del aviso de reserva en el chat; las ventas, cuando se conecte el CRM.</p>
+      <p className="meta">Alcance, views y comentarios son los de Instagram. Atribución: la conversación, la agenda y la venta van al último reel por el que escribió antes de ese paso. Las agendas salen por ahora del aviso de reserva en el chat; las ventas, cuando se conecte el CRM.</p>
 
       <h2 className="csub">¿Viral o vende?</h2>
       <ViralVende fs={fs} />
@@ -140,7 +167,7 @@ export function VistaContenidos() {
         {set.map((s, i) => (
           <div key={s.p} className="cs">
             <span>{NOMBRE_PASO[s.p]}</span><b>{s.n}</b>
-            <small>{i ? `${fPct(set[i - 1].n ? s.n / set[i - 1].n : null)} del paso anterior` : `en los últimos ${dias} días`}{s.horas != null ? ` · tardan ${horas(s.horas)}` : ""}</small>
+            <small>{i ? `${fPct(set[i - 1].n ? s.n / set[i - 1].n : null)} del paso anterior` : "en el periodo"}{s.horas != null ? ` · tardan ${horas(s.horas)}` : ""}</small>
           </div>
         ))}
       </div>
@@ -149,19 +176,7 @@ export function VistaContenidos() {
   );
 }
 
-function Detalle({ g, por }: { g: Grupo; por: Por }) {
-  if (por !== "reel") {
-    const fs = [...g.filas].sort(ordenVenta).slice(0, 12);
-    return (
-      <div className="cdl">{fs.map((f) => (
-        <div key={f.m.ig_media_id} className="cdi">
-          <b>{nombreReel(f)}</b>
-          <small>{diaCorto(f.m.publicado)} · {igNum(f.alcance)} alcance · {igNum(f.views)} views · {f.n.conv} escriben · {f.n.agenda} agendan · {f.n.venta} compran</small>
-        </div>
-      ))}{g.filas.length > 12 && <small>…y {g.filas.length - 12} más (cambia a «Ver por Reel» para verlas todas).</small>}</div>
-    );
-  }
-  const f = g.filas[0];
+function Leads({ f }: { f: Fila }) {
   if (!f.leads.length) return <p className="meta">Nadie ha escrito todavía por este reel.</p>;
   const fecha = (v: string | null) => (v ? diaCorto(v) : "");
   return (
@@ -186,7 +201,7 @@ function Detalle({ g, por }: { g: Grupo; por: Por }) {
 
 /** Cada punto es un reel: a la derecha, más views; arriba, más gente escribe por cada 1.000 de alcance. Líneas = medianas de la cuenta. */
 function ViralVende({ fs }: { fs: Fila[] }) {
-  const ps = fs.filter((f) => f.views && f.alcance).map((f) => ({ f, x: f.views!, y: por1000(f.n.conv, f.alcance) ?? 0 }));
+  const ps = fs.filter((f) => f.views && f.alcance).map((f) => ({ f, x: f.views!, y: por1000(f.n.resp, f.alcance) ?? 0 }));
   if (ps.length < 3) return <p className="meta">Faltan reels con datos.</p>;
   const mediana = (v: number[]) => { const o = [...v].sort((a, b) => a - b); return o[Math.floor(o.length / 2)]; };
   const mx = mediana(ps.map((p) => p.x)), my = mediana(ps.map((p) => p.y));
@@ -205,10 +220,10 @@ function ViralVende({ fs }: { fs: Fila[] }) {
         <text x={W - m} y={H - m - 6} textAnchor="end">Viral sin conversaciones</text>
         <text x={m + 4} y={m / 2 + 8}>Vende sin alcance: impulsar con anuncios</text>
         <text x={W / 2} y={H - 6} textAnchor="middle">Views →</text>
-        <text x={10} y={H / 2} transform={`rotate(-90 10 ${H / 2})`} textAnchor="middle">Escriben por 1.000 →</text>
+        <text x={10} y={H / 2} transform={`rotate(-90 10 ${H / 2})`} textAnchor="middle">Conversaciones por 1.000 →</text>
         {ps.map((p) => {
           const link = urlSegura(p.f.m.permalink);
-          const c = <circle cx={X(p.x)} cy={Y(p.y)} r={5} className={zona(p)}><title>{`${nombreReel(p.f)}\n${igNum(p.x)} views · ${p.f.n.conv} escriben (${n1000(p.y)} por 1.000)`}</title></circle>;
+          const c = <circle cx={X(p.x)} cy={Y(p.y)} r={5} className={zona(p)}><title>{`${nombreReel(p.f)}\n${igNum(p.x)} views · ${p.f.n.resp} conversaciones (${n1000(p.y)} por 1.000)`}</title></circle>;
           return link ? <a key={p.f.m.ig_media_id} href={link} target="_blank" rel="noreferrer">{c}</a> : <g key={p.f.m.ig_media_id}>{c}</g>;
         })}
       </svg>

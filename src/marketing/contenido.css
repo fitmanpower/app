@@ -494,3 +494,14 @@ legend{font-weight:800;font-size:15px;margin-bottom:8px;color:var(--ink)}
 .cvv text{font-size:11px;fill:var(--mut);font-weight:600}
 .cvv circle{fill-opacity:.8;stroke:#fff;stroke-width:1}
 .cvv circle.verde{fill:var(--g)}.cvv circle.ambar{fill:var(--a)}.cvv circle.azul{fill:#f9b900}.cvv circle.gris{fill:var(--gr)}
+.cper{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0 2px}
+.cper .pper{margin:0;max-width:560px;flex:1}
+.cper .pcus{margin:0}
+.ctab th.s{cursor:pointer;user-select:none}
+.ctab th.s:hover{color:var(--ink)}
+.ctab tr.ksub td.cn{background:var(--soft)}
+.ctab tr.ksub td.cn{padding-left:28px}
+.crl.sub img,.crl.sub .igph{width:32px;height:44px}
+.cver{position:relative;display:block;flex:none;line-height:0}
+.cver i{position:absolute;inset:0;display:grid;place-items:center;color:#fff;font-style:normal;font-size:14px;text-shadow:0 1px 3px rgba(0,0,0,.6);opacity:.85}
+.cver:hover i{opacity:1}

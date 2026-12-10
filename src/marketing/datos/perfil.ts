@@ -4,7 +4,7 @@ import type { Clic, Comentario, CuentaDia, CuentaIG, DatosPerfil, Enlace, Lead, 
 import { fallo } from "./sesion";
 
 const CAMPOS_MEDIA = "ig_media_id,tipo,media_type,permalink,caption,portada,thumbnail_url,publicado,visualizaciones,alcance,me_gusta,comentarios,guardados,compartidos,seguidores,pieza_id";
-const DIAS_ATRAS = 400;
+const DIAS_ATRAS = 4000; // todo el histórico
 
 // Lee todas las filas de una consulta en tandas de 1000.
 async function todo<T>(q: (desde: number, hasta: number) => PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>) {

@@ -2,7 +2,9 @@
 import type { DatosPerfil, Lead, MediaIG, Pieza } from "../tipos";
 
 export type Semaforo = "verde" | "ambar" | "rojo" | "gris";
-export type Periodo = { dias: number } | { desde: string; hasta: string };
+export type Periodo = { dias: number } | { desde: string; hasta: string } | { todo: true };
+/** Inicio del histórico: antes no hay datos. */
+export const INICIO_HISTORICO = "2015-01-01";
 export type Rango = { a: number; b: number; pa: number; pb: number; dias: number };
 export type Par<T> = { c: T; p: T };
 export type Embudo = { contactos: number; conversaciones: number; propuestas: number; enlaces: number; agendas: number; ventas: number; importe: number };
@@ -20,6 +22,8 @@ export function rango(per: Periodo, hoy = new Date()): Rango {
     const a = +new Date(per.desde + "T00:00:00"), b = +new Date(per.hasta + "T00:00:00") + DIA;
     if (b > a) return { a, b, pa: a - (b - a), pb: a, dias: Math.round((b - a) / DIA) };
   }
+  const fin0 = new Date(hoy); fin0.setHours(24, 0, 0, 0);
+  if ("todo" in per) { const a = +new Date(INICIO_HISTORICO + "T00:00:00"); return { a, b: +fin0, pa: a, pb: a, dias: Math.round((+fin0 - a) / DIA) }; }
   const n = "dias" in per ? per.dias : 30;
   const fin = new Date(hoy); fin.setHours(24, 0, 0, 0);
   const b = +fin, a = b - n * DIA;

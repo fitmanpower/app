@@ -26,15 +26,15 @@ async function todo<T>(q: (a: number, b: number) => PromiseLike<{ data: unknown[
 }
 
 export async function cargarContenidos(empresaId: string): Promise<DatosContenidos> {
-  const sb = supabase(), desde = new Date(Date.now() - 400 * 864e5).toISOString();
+  const sb = supabase(); // todo el histórico: el periodo se filtra en la vista
   const [media, toques, leads] = await Promise.all([
     todo<MediaC>((a, b) => sb.from("mkt_ig_media")
       .select("ig_media_id,tipo,media_type,permalink,caption,portada,publicado,alcance,visualizaciones,comentarios,compartidos,guardados,pieza_id,cta")
-      .eq("empresa_id", empresaId).neq("tipo", "STORY").gte("publicado", desde).order("publicado", { ascending: false }).range(a, b)),
+      .eq("empresa_id", empresaId).neq("tipo", "STORY").order("publicado", { ascending: false }).range(a, b)),
     todo<Toque>((a, b) => sb.from("mkt_toques").select("conv_id,ig_media_id,at,via").eq("empresa_id", empresaId).order("at").range(a, b)),
     todo<LeadC>((a, b) => sb.from("mkt_leads")
       .select("conv_id,usuario,fuente,subtipo,primer_at,respuesta_at,propuesta_at,enlace_at,agenda_at,agenda_aviso_at,venta_at,importe")
-      .eq("empresa_id", empresaId).is("excluido", null).gte("ultimo_at", desde).order("primer_at").range(a, b)),
+      .eq("empresa_id", empresaId).is("excluido", null).order("primer_at").range(a, b)),
   ]);
   return { media, toques, leads };
 }
