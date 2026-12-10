@@ -11,7 +11,7 @@ export function igNum(n: number | null | undefined): string {
 export function fPct(v: number | null | undefined): string {
   if (v == null || !isFinite(v)) return "—";
   const x = v * 100;
-  return (x > 0 && x < 10 ? x.toFixed(1).replace(".", ",") : String(Math.round(x))) + " %";
+  return (x > 0 && x < 0.1 ? x.toFixed(3) : x > 0 && x < 1 ? x.toFixed(2) : x > 0 && x < 10 ? x.toFixed(1) : String(Math.round(x))).replace(".", ",") + " %";
 }
 
 export const euros = (n: number) => n.toLocaleString("es-ES", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });

@@ -120,14 +120,41 @@ export function crecimiento(D: PerfilP, id: string, campo: "visualizaciones" | "
   return ini == null ? null : Math.max(0, fin[campo]! - ini);
 }
 
+/** Ritmo medio de views al día de una publicación antes de la primera foto diaria (para comparar mientras no hay periodo anterior). */
+function ritmoPrevio(D: PerfilP, id: string): number | null {
+  const m = D.media.find((x) => x.ig_media_id === id), f0 = (D.fotos.get(id) ?? []).find((r) => r.visualizaciones != null);
+  if (!m || !f0) return null;
+  const dias = (Date.parse(f0.fecha + "T23:59:00") - Date.parse(m.publicado)) / DIA;
+  return dias >= 1 ? f0.visualizaciones! / dias : null;
+}
+
+/** Views del periodo, conversaciones y % view → conversación de un reel anclado. Si no hay datos del periodo
+ *  anterior, se compara con lo que habría tenido a su ritmo medio de antes. */
 export function statsReel(D: PerfilP, r: Rango, id: string) {
-  return par(r, (a, b) => {
-    const v = crecimiento(D, id, "visualizaciones", a, b);
+  const s = par(r, (a, b) => {
+    const v = crecimiento(D, id, "visualizaciones", a, b), e = embudo(D.porMedia.get(id) ?? [], a, b);
     return {
-      views: v, comentario: ratio(crecimiento(D, id, "comentarios", a, b), v), seguidor: ratio(crecimiento(D, id, "seguidores", a, b), v),
-      embudo: embudo(D.porMedia.get(id) ?? [], a, b),
+      views: v, conv: e.contactos, convPct: ratio(e.contactos, v),
+      comentario: ratio(crecimiento(D, id, "comentarios", a, b), v), seguidor: ratio(crecimiento(D, id, "seguidores", a, b), v),
+      embudo: e,
     };
   });
+  const rit = s.p.views == null ? ritmoPrevio(D, id) : null;
+  if (rit != null && s.c.views != null) {
+    const s0 = (D.fotos.get(id) ?? []).filter((x) => x.visualizaciones != null && Date.parse(x.fecha + "T23:59:00") < r.b);
+    const desde = Math.max(r.a, Date.parse((s0[0]?.fecha ?? "") + "T23:59:00") || r.a), hasta = Date.parse((s0[s0.length - 1]?.fecha ?? "") + "T23:59:00") || r.b;
+    const esperado = Math.round(rit * Math.max(1, (hasta - desde) / DIA));
+    s.p = { ...s.p, views: esperado, convPct: ratio(s.p.conv, rit * r.dias) };
+  }
+  return s;
+}
+
+/** Lo mismo sumando todos los reels anclados. */
+export function statsAnclados(D: PerfilP, r: Rango) {
+  const ss = D.pins.map((id) => statsReel(D, r, id));
+  const views = { c: sumN(ss.map((x) => x.c.views)), p: sumN(ss.map((x) => x.p.views)) };
+  const conv = { c: sumN(ss.map((x) => x.c.conv)) ?? 0, p: sumN(ss.map((x) => x.p.conv)) ?? 0 };
+  return { views, conv, convPct: { c: ratio(conv.c, views.c), p: ratio(conv.p, views.p) } };
 }
 
 /** Todas las métricas de la vista para un periodo. */

@@ -2,7 +2,7 @@
 // Réplica del perfil de Instagram con un número de color en cada zona.
 import { Bola, FilaKpi, Paso } from "../../componentes/Metrica";
 import { fPct, igNum, urlSegura } from "../../logica/formato";
-import { ratio, semaforo, statsReel, type Metricas, type PerfilP, type Rango } from "../../logica/perfil";
+import { ratio, semaforo, statsAnclados, statsReel, type Metricas, type PerfilP, type Rango } from "../../logica/perfil";
 
 export type Zona = "global" | "enlace" | "dm" | "boton" | "destacadas" | "anclados";
 type Props = { D: PerfilP; M: Metricas; r: Rango; zona: Zona | null; onZona: (z: Zona) => void; eligiendo: boolean; onPin: (id: string) => void; soloReels: boolean; onSoloReels: (v: boolean) => void };
@@ -13,11 +13,11 @@ const REJILLA = <svg viewBox="0 0 24 24"><path d="M3 3h18v18H3zM9 3v18M15 3v18M3
 const REELS = <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4" fill="none" stroke="currentColor" strokeWidth="2" /><path d="M3 8h18M8 3l3 5M14 3l3 5M10 11v6l5-3z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" /></svg>;
 
 function Pastilla({ icono, cur, prev, pct }: { icono: string; cur: number | null; prev: number | null; pct?: boolean }) {
-  return <span className={`tp ${semaforo(cur, prev)}`}>{icono} {cur == null ? "—" : pct ? fPct(cur) : igNum(cur)}</span>;
+  return <span className={`tp ${semaforo(cur, prev)}`}>{icono} {cur == null ? "—" : pct ? fPct(cur) : igNum(cur)}{cur != null && prev ? (cur >= prev ? " ▲" : " ▼") : ""}</span>;
 }
 
 export function PerfilInstagram({ D, M, r, zona, onZona, eligiendo, onPin, soloReels, onSoloReels }: Props) {
-  const c = D.cuenta!;
+  const c = D.cuenta!, A = statsAnclados(D, r);
   const todas = D.media.filter((m) => m.tipo !== "STORY");
   const visibles = eligiendo ? todas.filter((m) => !soloReels || m.tipo === "REELS")
     : D.pins.map((id) => todas.find((m) => m.ig_media_id === id)).filter((m): m is (typeof todas)[number] => !!m);
@@ -70,7 +70,7 @@ export function PerfilInstagram({ D, M, r, zona, onZona, eligiendo, onPin, soloR
       <div className="igtabs">
         <button type="button" data-igtab="grid" aria-pressed={!soloReels} aria-label="Publicaciones" onClick={() => onSoloReels(false)}>{REJILLA}</button>
         <button type="button" data-igtab="reels" aria-pressed={soloReels} aria-label="Reels" onClick={() => onSoloReels(true)}>{REELS}</button>
-        <span className="zw" title="Reels anclados">📌{zc("anclados", M.anclados.c.contactos, M.anclados.p.contactos, "Reels anclados")}</span>
+        <span className="zw" title="Todos los reels anclados">📌{zc("anclados", A.conv.c, A.conv.p, "Conversaciones de todos los anclados")}<Bola pct cur={A.convPct.c} prev={A.convPct.p} titulo="% de views de los anclados que acaban en conversación" activa={zona === "anclados"} onClick={() => onZona("anclados")} /></span>
       </div>
       <div className="iggrid">
         {visibles.length ? visibles.map((m) => {
@@ -82,14 +82,14 @@ export function PerfilInstagram({ D, M, r, zona, onZona, eligiendo, onPin, soloR
               <span className="igic">{pin && PIN}</span>
               {S && <span className="tps">
                 <Pastilla icono="👁" cur={S.c.views} prev={S.p.views} />
-                <Pastilla icono="💬" cur={S.c.comentario} prev={S.p.comentario} pct />
-                <Pastilla icono="➕" cur={S.c.seguidor} prev={S.p.seguidor} pct />
+                <Pastilla icono="💬" cur={S.c.conv} prev={S.p.conv} />
+                <Pastilla icono="%" cur={S.c.convPct} prev={S.p.convPct} pct />
               </span>}
             </button>
           );
-        }) : <div className="empty" style={{ gridColumn: "1/-1" }}>{eligiendo ? "Sin publicaciones." : "Marca tus reels anclados con «Elegir reels anclados» (a la derecha)."}</div>}
+        }) : <div className="empty" style={{ gridColumn: "1/-1" }}>{eligiendo ? "Sin publicaciones." : "Añade tus reels anclados a la derecha (pegando su enlace)."}</div>}
       </div>
-      {!eligiendo && visibles.length > 0 && <p className="meta igpl">Solo se muestran los reels anclados. 👁 views nuevas · 💬 % de views que comentan · ➕ % de views que siguen.</p>}
+      {!eligiendo && visibles.length > 0 && <p className="meta igpl">Solo se muestran los reels anclados, en su orden. 👁 views del periodo · 💬 conversaciones · % views que acaban en conversación.</p>}
     </div>
   );
 }

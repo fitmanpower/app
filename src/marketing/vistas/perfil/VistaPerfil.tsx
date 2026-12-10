@@ -27,6 +27,13 @@ export function VistaPerfil() {
 
   const recargar = useCallback(() => cargarPerfil(sesion.empresaId).then(setDatos, (e) => setError(String(e.message ?? e))), [sesion.empresaId]);
   useEffect(() => { recargar(); }, [recargar]);
+  // Los datos de Instagram se sincronizan cada 15 min: la vista se recarga sola cada 5 min y al volver a la pestaña.
+  useEffect(() => {
+    const t = setInterval(() => { if (document.visibilityState === "visible") recargar(); }, 5 * 60_000);
+    const v = () => { if (document.visibilityState === "visible") recargar(); };
+    document.addEventListener("visibilitychange", v);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", v); };
+  }, [recargar]);
 
   const D = useMemo(() => (datos?.cuenta ? preparar(datos, piezas) : null), [datos, piezas]);
   const r = useMemo(() => rango(periodo), [periodo]);
@@ -45,6 +52,15 @@ export function VistaPerfil() {
     const cfg = { ...datos.cfg, anclados: a };
     setDatos({ ...datos, cfg });
     try { await guardarPerfilCfg(sesion.empresaId, cfg); } catch (e) { aviso("No se pudieron guardar los anclados: " + (e as Error).message); }
+  }
+  async function moverPin(id: string, d: number) {
+    if (!datos) return;
+    const a = [...(datos.cfg.anclados ?? [])], i = a.indexOf(id), j = i + d;
+    if (i < 0 || j < 0 || j >= a.length) return;
+    [a[i], a[j]] = [a[j], a[i]];
+    const cfg = { ...datos.cfg, anclados: a };
+    setDatos({ ...datos, cfg });
+    try { await guardarPerfilCfg(sesion.empresaId, cfg); } catch (e) { aviso("No se pudo guardar el orden: " + (e as Error).message); }
   }
   async function pinPorEnlace(url: string) {
     if (!datos) return false;
@@ -75,7 +91,7 @@ export function VistaPerfil() {
               <Resumen D={D} M={M} r={r} zona={zona} />
               <Enlace D={D} M={M} r={r} zona={zona} editor={editor} onGuardarWa={guardarWa} />
               <Destacadas D={D} M={M} r={r} zona={zona} />
-              <Anclados D={D} M={M} r={r} zona={zona} editor={editor} eligiendo={eligiendo} onElegir={() => { setEligiendo(!eligiendo); setZona("anclados"); }} onEnlace={pinPorEnlace} onQuitar={alternarPin} />
+              <Anclados D={D} M={M} r={r} zona={zona} editor={editor} eligiendo={eligiendo} onElegir={() => { setEligiendo(!eligiendo); setZona("anclados"); }} onEnlace={pinPorEnlace} onQuitar={alternarPin} onMover={moverPin} />
               <Otras D={D} M={M} r={r} zona={zona} />
               <p className="meta">Verde: igual o mejor que el periodo anterior de la misma duración; ámbar: hasta un 20 % peor; rojo: más de un 20 % peor; gris: sin datos para comparar. Conversaciones actualizadas cada hora; última sincronización de Instagram: {D.cuenta?.ultima_sync ? new Date(D.cuenta.ultima_sync).toLocaleString("es-ES", { dateStyle: "medium", timeStyle: "short" }) : "—"}.</p>
             </aside>

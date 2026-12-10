@@ -47,6 +47,9 @@ const shortcodeDe = (url?: string) => url?.match(/instagram\.com\/(?:[^/]+\/)?(?
 const ctaDe = (cap?: string | null) => (cap || "").match(/(?:comenta|escribe|pon)[^A-ZÁÉÍÓÚÑ]{0,40}[«"“']?([A-ZÁÉÍÓÚÑ]{3,})/)?.[1] ?? null;
 const norm = (x?: string | null) => (x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toUpperCase();
 const BUCKET = "mkt-portadas";
+// Imagen de portada: vídeo → miniatura; foto → la imagen; carrusel → la primera imagen.
+const portadaDe = (m: any): string | null => m.thumbnail_url ?? (m.media_type !== "VIDEO" ? m.media_url : null)
+  ?? m.children?.data?.[0]?.thumbnail_url ?? m.children?.data?.[0]?.media_url ?? null;
 
 // Sube una imagen a Storage y devuelve su URL pública.
 async function subir(path: string, url: string): Promise<string | null> {
@@ -219,7 +222,7 @@ async function syncCuenta(c: any, modo: string) {
     ig_user_id: c.ig_user_id, empresa_id: c.empresa_id, fecha: diaMadrid(new Date().toISOString()), seguidores: info.followers_count,
   });
 
-  const fields = "id,caption,media_type,media_product_type,permalink,shortcode,thumbnail_url,media_url,timestamp";
+  const fields = "id,caption,media_type,media_product_type,permalink,shortcode,thumbnail_url,media_url,timestamp,children{media_url,thumbnail_url}";
   const lista: any[] = [];
   let page = await g(`/${c.ig_user_id}/media`, { fields, limit: "50" });
   while (true) {
@@ -240,11 +243,11 @@ async function syncCuenta(c: any, modo: string) {
     const ids = new Set(lista.map((m) => m.id));
     for (const id of (emp?.perfil_cfg?.anclados ?? []) as string[]) {
       if (ids.has(id) || !/^\d+$/.test(id)) continue;
-      try { lista.push(await g(`/${id}`, { fields })); } catch (_) { /* borrado */ }
+      try { lista.push(await g(`/${id}`, { fields })); } catch (_) { try { lista.push(await g(`/${id}`, { fields: fields.replace(",children{media_url,thumbnail_url}", "") })); } catch (_) { /* borrado */ } }
     }
   }
   try {
-    const st = await g(`/${c.ig_user_id}/stories`, { fields });
+    const st = await g(`/${c.ig_user_id}/stories`, { fields: fields.replace(",children{media_url,thumbnail_url}", "") });
     for (const m of st.data ?? []) lista.push({ ...m, media_product_type: "STORY" });
   } catch (_) { /* sin stories activas */ }
 
@@ -258,14 +261,14 @@ async function syncCuenta(c: any, modo: string) {
     if (hist && existentes.has(m.id)) {
       // Ya conocida: solo completar la portada de su ficha.
       const { data: ex } = await db.from("mkt_ig_media").select("pieza_id,ig_media_id,tipo").eq("ig_media_id", m.id).maybeSingle();
-      await ponerPortada(c.empresa_id, ex?.pieza_id ?? null, { ...ex, ig_media_id: m.id, thumbnail_url: m.thumbnail_url ?? (m.media_type === "IMAGE" ? m.media_url : null) });
+      await ponerPortada(c.empresa_id, ex?.pieza_id ?? null, { ...ex, ig_media_id: m.id, thumbnail_url: portadaDe(m) });
       continue;
     }
     const ins = hist ? {} as Record<string, number> : await insights(m.id, tipo === "REELS" ? M_REEL : tipo === "STORY" ? M_STORY : M_FEED);
     const row: any = {
       ig_media_id: m.id, empresa_id: c.empresa_id, ig_user_id: c.ig_user_id, tipo, media_type: m.media_type,
       shortcode: m.shortcode ?? shortcodeDe(m.permalink), permalink: m.permalink, caption: m.caption ?? null,
-      thumbnail_url: m.thumbnail_url ?? (m.media_type === "IMAGE" ? m.media_url : null), publicado: m.timestamp,
+      thumbnail_url: portadaDe(m), publicado: m.timestamp,
       alcance: ins.reach ?? null, visualizaciones: ins.views ?? null, me_gusta: ins.likes ?? null, comentarios: ins.comments ?? null,
       guardados: ins.saved ?? null, compartidos: ins.shares ?? null, interacciones: ins.total_interactions ?? null,
       seguidores: ins.follows ?? null, visitas_perfil: ins.profile_visits ?? null, respuestas: ins.replies ?? null,

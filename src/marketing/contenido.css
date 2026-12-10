@@ -544,3 +544,4 @@ legend{font-weight:800;font-size:15px;margin-bottom:8px;color:var(--ink)}
 .st b{font-size:15px}.st small{font-size:10px;color:var(--mut);line-height:1.2}
 .ighl .zw{display:flex;align-items:center;gap:4px}
 .lnkb{margin-left:8px;border:0;background:none;color:var(--mut);font:600 11px Montserrat,sans-serif;text-decoration:underline;cursor:pointer}
+.pinb{display:inline-flex;gap:2px;margin-left:6px}.pinb .lnkb{margin-left:4px}.lnkb:disabled{opacity:.3;cursor:default}

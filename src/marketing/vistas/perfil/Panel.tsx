@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Metrica } from "../../componentes/Metrica";
 import { urlMedia } from "../../componentes/Piezas";
 import { diaCorto, euros, fPct, urlSegura } from "../../logica/formato";
-import { porStory, ratio, statsReel, type Metricas, type PerfilP, type Rango } from "../../logica/perfil";
+import { porStory, ratio, statsAnclados, statsReel, type Metricas, type PerfilP, type Rango } from "../../logica/perfil";
 import type { Zona } from "./PerfilInstagram";
 
 type Base = { D: PerfilP; M: Metricas; r: Rango; zona: Zona | null };
@@ -90,15 +90,16 @@ export function Destacadas({ D, M, r, zona }: Base) {
   );
 }
 
-export function Anclados({ D, M, r, zona, editor, eligiendo, onElegir, onEnlace, onQuitar }: Base & { editor: boolean; eligiendo: boolean; onElegir: () => void; onEnlace: (url: string) => Promise<boolean>; onQuitar: (id: string) => void }) {
-  const n = r.dias, med = new Map(D.media.map((m) => [m.ig_media_id, m]));
+export function Anclados({ D, M, r, zona, editor, eligiendo, onElegir, onEnlace, onQuitar, onMover }: Base & { editor: boolean; eligiendo: boolean; onElegir: () => void; onEnlace: (url: string) => Promise<boolean>; onQuitar: (id: string) => void; onMover: (id: string, d: number) => void }) {
+  const n = r.dias, med = new Map(D.media.map((m) => [m.ig_media_id, m])), A = statsAnclados(D, r);
   const [enlace, setEnlace] = useState("");
   return (
     <section className={`pb${zona === "anclados" ? " sel" : ""}`} id="pz-anclados">
       <h3>Reels anclados</h3>
       <div className="pmet">
-        <Metrica dias={n} titulo="Visualizaciones nuevas" cur={M.viewsAnclados.c} prev={M.viewsAnclados.p} />
-        <Metrica dias={n} titulo="Conversaciones iniciadas" cur={M.anclados.c.contactos} prev={M.anclados.p.contactos} sub={M.viewsAnclados.c ? de(M.anclados.c.contactos, M.viewsAnclados.c, "de las visualizaciones") : ""} />
+        <Metrica dias={n} titulo="Views del periodo (todos)" cur={A.views.c} prev={A.views.p} />
+        <Metrica dias={n} titulo="Conversaciones (todos)" cur={A.conv.c} prev={A.conv.p} />
+        <Metrica dias={n} pct titulo="View → conversación" cur={A.convPct.c} prev={A.convPct.p} sub="De las views, cuántas acaban escribiendo" />
         <Metrica dias={n} titulo="Agendas" cur={M.anclados.c.agendas} prev={M.anclados.p.agendas} sub={de(M.anclados.c.agendas, M.anclados.c.contactos, "de las conversaciones")} />
         <Metrica dias={n} titulo="Ventas" cur={M.anclados.c.ventas} prev={M.anclados.p.ventas} sub={de(M.anclados.c.ventas, M.anclados.c.agendas, "de las agendas")} />
       </div>
@@ -106,19 +107,21 @@ export function Anclados({ D, M, r, zona, editor, eligiendo, onElegir, onEnlace,
         <div className="pins">{D.pins.map((id) => {
           const m = med.get(id);
           if (!m) return null;
-          const { c, p } = statsReel(D, r, id), img = urlSegura(m.portada);
+          const { c, p } = statsReel(D, r, id), img = urlSegura(m.portada), i = D.pins.indexOf(id);
           return (
             <div className="pin" key={id}>
               {img ? <img src={img} alt="" /> : <span className="igph pimg" />}
               <div>
-                <b>{m.cta || "Sin palabra clave"}</b>{editor && <button type="button" className="lnkb" onClick={() => onQuitar(id)}>Quitar</button>}
+                <b>{i + 1}. {m.cta || "Sin palabra clave"}</b>
+                {editor && <span className="pinb">
+                  <button type="button" className="lnkb" disabled={i === 0} onClick={() => onMover(id, -1)} title="Mover antes">←</button>
+                  <button type="button" className="lnkb" disabled={i === D.pins.length - 1} onClick={() => onMover(id, 1)} title="Mover después">→</button>
+                  <button type="button" className="lnkb" onClick={() => onQuitar(id)}>Quitar</button>
+                </span>}
                 <div className="pmet sm">
-                  <Metrica dias={n} titulo="Views nuevas" cur={c.views} prev={p.views} />
-                  <Metrica dias={n} pct titulo="View → comentario" cur={c.comentario} prev={p.comentario} />
-                  <Metrica dias={n} pct titulo="View → seguidor" cur={c.seguidor} prev={p.seguidor} noDisponible={c.seguidor == null && m.tipo === "REELS" ? "Instagram no da los seguidores de un reel" : ""} />
-                  <Metrica dias={n} titulo="Conversaciones" cur={c.embudo.contactos} prev={p.embudo.contactos} />
-                  <Metrica dias={n} titulo="Agendas" cur={c.embudo.agendas} prev={p.embudo.agendas} />
-                  <Metrica dias={n} titulo="Ventas" cur={c.embudo.ventas} prev={p.embudo.ventas} />
+                  <Metrica dias={n} titulo="Views del periodo" cur={c.views} prev={p.views} />
+                  <Metrica dias={n} titulo="Conversaciones" cur={c.conv} prev={p.conv} />
+                  <Metrica dias={n} pct titulo="View → conversación" cur={c.convPct} prev={p.convPct} />
                 </div>
               </div>
             </div>
@@ -134,7 +137,7 @@ export function Anclados({ D, M, r, zona, editor, eligiendo, onElegir, onEnlace,
         {eligiendo && <p className="meta">Pulsa en la cuadrícula los reels que tienes anclados (hasta 6).</p>}
         <p className="meta">Solo cuenta quien comentó en el propio reel anclado. Si usó la misma palabra en otro reel, va a ese reel. Al marcar un anclado, sus comentarios se leen en unos 15 minutos.</p>
       </>}
-      <p className="meta">Las views nuevas se calculan con una foto diaria de cada reel desde el 9 de diciembre: hasta tener dos fotos del periodo pueden salir vacías.</p>
+      <p className="meta">Las views del periodo salen de una foto diaria de cada reel (se toma desde que lo marcas como anclado): con una sola foto aún no hay views del periodo. Mientras no haya datos del periodo anterior, el color compara con el ritmo medio de views que llevaba el reel antes.</p>
     </section>
   );
 }
