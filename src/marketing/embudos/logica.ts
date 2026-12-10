@@ -28,7 +28,7 @@ export type Edicion = {
   inicio: string | null; fin: string | null; fecha_clave: string | null;
   valores: Record<string, number>; valores_auto: Record<string, number>;
   auto_at: string | null; auto_error: string | null;
-  cfg: { meta?: { cuenta?: string; filtro?: string }; videos?: Record<string, string> }; notas: string;
+  cfg: { meta?: { cuenta?: string; filtro?: string }; videos?: Record<string, string>; notas?: Record<string, string> }; notas: string;
 };
 
 /** Fuentes automáticas. listo = la app ya las lee; si no, se ven como «pendiente» y mientras tanto se pueden meter a mano. */

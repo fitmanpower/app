@@ -43,12 +43,22 @@ const videoId = (s: string) => s.match(/(?:v=|youtu\.be\/|live\/|video\/|shorts\
 const urlStudio = (id: string) => `https://studio.youtube.com/video/${id}/analytics/tab-overview/period-default`;
 
 export function TablaEmbudo({ emb, eds, editor, onCambiar, onNueva, onBorrar, onRefrescar, irAMetricas }: Props) {
-  const [meter, setMeter] = useState(false);
+  const [plegados, setPlegados] = useState<Set<string>>(() => {
+    try { return new Set(JSON.parse(localStorage.getItem("fmpPlegados:" + emb.id) ?? "[]")); } catch { return new Set(); }
+  });
+  const plegar = (g: string | null, todos?: string[]) => {
+    const n = todos ? new Set(g === null ? todos : []) : new Set(plegados);
+    if (!todos && g) { if (n.has(g)) n.delete(g); else n.add(g); }
+    setPlegados(n);
+    try { localStorage.setItem("fmpPlegados:" + emb.id, JSON.stringify([...n])); } catch { /* sin almacenamiento */ }
+  };
   const [abierta, setAbierta] = useState<string | null>(null);
   const ms = emb.metricas;
   const calc = useMemo(() => new Map(eds.map((e) => [e.id, calcular(ms, e)])), [eds, ms]);
   const usaAuto = ms.some((m) => m.origen === "auto");
-  const visibles = meter ? ms : ms.filter((m) => !m.oculta);
+  const visibles = ms.filter((m) => !m.oculta);
+  const porClave = useMemo(() => new Map(ms.map((m) => [m.k, m])), [ms]);
+  const nombresGrupos = grupos(visibles).map((g) => g.g);
 
   if (!ms.length) return (
     <div className="empty">
@@ -64,11 +74,13 @@ export function TablaEmbudo({ emb, eds, editor, onCambiar, onNueva, onBorrar, on
     <>
       <div className="bar">
         {editor && <button className="btn primary" type="button" onClick={async () => { const id = await onNueva(); if (id) setAbierta(id); }}>+ {emb.edicion_nombre}</button>}
-        {editor && <button className="btn" type="button" aria-pressed={meter} onClick={() => setMeter(!meter)}>{meter ? "✓ Terminar de meter datos" : "✎ Meter datos"}</button>}
+        <button className="btn ghost" type="button" onClick={() => plegar(null, nombresGrupos)}>▸ Plegar todo</button>
+        <button className="btn ghost" type="button" onClick={() => plegar("", [])}>▾ Desplegar todo</button>
         {editor && usaAuto && <button className="btn" type="button" onClick={() => onRefrescar()}>↻ Actualizar automáticas</button>}
         <span className="sp" />
       </div>
       <div className="leyenda">
+        {editor && <span>✎ Pulsa una cifra para escribirla o ponerle una nota 📝</span>}
         <span>⚡ sale solo · ⏳ saldrá solo cuando conectes la herramienta</span>
         <span>Colores: frente al objetivo, o si no hay, frente a la mediana de las otras ediciones.</span>
         <span>Pulsa el nombre de una edición para cambiar fechas, vídeos de las clases o notas.</span>
@@ -94,10 +106,14 @@ export function TablaEmbudo({ emb, eds, editor, onCambiar, onNueva, onBorrar, on
               </tr>
             </thead>
             <tbody>
+              <FilaNotas eds={eds} editor={editor} extra={eds.length > 1} onCambiar={onCambiar} />
               {grupos(visibles).map((g) => (
                 <Fragment key={g.g}>
-                  <tr className="grp"><td className="nm">{g.g}</td><td colSpan={eds.length + (eds.length > 1 ? 1 : 0)} /></tr>
-                  {g.ms.map((m) => {
+                  <tr className="grp" onClick={() => plegar(g.g)}>
+                    <td className="nm"><button type="button" aria-expanded={!plegados.has(g.g)}>{plegados.has(g.g) ? "▸" : "▾"} {g.g}</button></td>
+                    <td colSpan={eds.length + (eds.length > 1 ? 1 : 0)}>{plegados.has(g.g) ? <span className="meta">{g.ms.length} {g.ms.length === 1 ? "dato" : "datos"}</span> : null}</td>
+                  </tr>
+                  {!plegados.has(g.g) && g.ms.map((m) => {
                     const med = mediana(eds.map((e) => calc.get(e.id)!.get(m.k)?.v).filter((v): v is number => v != null));
                     const medPct = m.color === "pct" ? mediana(colorDe(m)) : null;
                     const objTxt = m.obj != null ? (m.color === "pct" ? `objetivo ${fmt(m.obj, "pct")} ${m.rel?.[0]?.t ?? ""}` : `objetivo ${fmt(m.obj, m.fmt)}`) : "";
@@ -109,7 +125,7 @@ export function TablaEmbudo({ emb, eds, editor, onCambiar, onNueva, onBorrar, on
                           <small>{origenTxt(m, ms)}{objTxt ? ` · ${objTxt}` : ""}</small>
                         </td>
                         {eds.map((e) => (
-                          <Celda key={e.id} m={m} ed={e} val={calc.get(e.id)!} otras={colorDe(m, e.id)} meter={meter} onCambiar={onCambiar} />
+                          <Celda key={e.id} m={m} ms={porClave} ed={e} val={calc.get(e.id)!} otras={colorDe(m, e.id)} editor={editor} onCambiar={onCambiar} />
                         ))}
                         {eds.length > 1 && <td className="v med"><b>{fmt(med, m.fmt)}</b>{medPct != null && <small>{fmt(medPct, "pct")} {m.rel?.[0]?.t}</small>}</td>}
                       </tr>
@@ -125,30 +141,23 @@ export function TablaEmbudo({ emb, eds, editor, onCambiar, onNueva, onBorrar, on
   );
 }
 
-function Celda({ m, ed, val, otras, meter, onCambiar }: { m: Metrica; ed: Edicion; val: Calc; otras: number[]; meter: boolean; onCambiar: Props["onCambiar"] }) {
+/** Una celda: se ve el dato con sus % debajo; si puedes editar, al pulsarla se escribe ahí mismo. */
+function Celda({ m, ms, ed, val, otras, editor, onCambiar }: { m: Metrica; ms: Map<string, Metrica>; ed: Edicion; val: Calc; otras: number[]; editor: boolean; onCambiar: Props["onCambiar"] }) {
   const r = val.get(m.k) ?? { v: null, de: null };
-  const [txt, setTxt] = useState<string | null>(null);
-  const mal = txt != null && Number.isNaN(leerNumero(txt, m.fmt));
+  const [editando, setEditando] = useState(false);
+  // Qué se escribe al pulsar: el propio dato (si no es un cálculo) y, en una clase, sus duraciones (para el % medio visto).
+  const campos = [
+    ...(m.origen !== "formula" ? [m] : []),
+    ...(m.clase && m.k.startsWith("asis_") ? [ms.get(`durmed_${m.clase}`), ms.get(`dur_${m.clase}`)].filter((x): x is Metrica => !!x) : []),
+  ];
+  const editable = editor;
+  const nota = ed.cfg?.notas?.[m.k];
 
-  if (meter) {
-    const manual = ed.valores?.[m.k];
-    const guardar = () => {
-      if (txt == null) return;
-      const n = leerNumero(txt, m.fmt);
-      if (Number.isNaN(n)) return;
-      const v = { ...(ed.valores ?? {}) };
-      if (n == null) delete v[m.k]; else v[m.k] = n;
-      setTxt(null);
-      if (n !== (manual ?? null)) onCambiar(ed.id, { valores: v });
-    };
-    const ph = r.de && r.de !== "manual" ? aTexto(r.v, m.fmt) : m.fmt === "tiempo" ? "h:mm:ss" : "";
+  if (editando) {
     return (
-      <td className="v">
-        <input type="text" inputMode="decimal" aria-label={`${m.n} · ${ed.nombre}`} className={(mal ? "mal " : "") + (m.origen !== "manual" ? "auto" : "")}
-          value={txt ?? aTexto(manual, m.fmt)} placeholder={ph} onChange={(e) => setTxt(e.target.value)} onBlur={guardar}
-          onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") setTxt(null); }}
-          title={m.origen !== "manual" ? "Vacío = usar el dato automático o el cálculo. Lo que escribas manda." : undefined} />
-        {m.fmt === "pct" && <i>%</i>}
+      <td className="v editando" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setEditando(false); }}>
+        {campos.map((c, i) => <Campo key={c.k} m={c} ed={ed} val={val} etiqueta={campos.length > 1} foco={i === 0} onCambiar={onCambiar} onSalir={() => setEditando(false)} />)}
+        <NotaCelda k={m.k} ed={ed} onCambiar={onCambiar} />
       </td>
     );
   }
@@ -157,8 +166,12 @@ function Celda({ m, ed, val, otras, meter, onCambiar }: { m: Metrica; ed: Edicio
   const marca = r.de === "auto" ? "⚡" : r.de === "manual" && m.origen !== "manual" ? "✎" : "";
   const vid = m.clase && m.k.startsWith("asis_") ? ed.cfg?.videos?.[m.clase] : undefined;
   return (
-    <td className={"v " + (m.color === "pct" ? "" : color)}>
+    <td className={"v " + (m.color === "pct" ? "" : color) + (editable ? " ed" : "")} tabIndex={editable ? 0 : undefined}
+      onClick={(e) => { if (editable && !(e.target as HTMLElement).closest("a")) setEditando(true); }}
+      onKeyDown={(e) => { if (editable && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); setEditando(true); } }}
+      title={editable ? "Pulsa para escribir" : undefined}>
       <b>{fmt(r.v, m.fmt)}</b>{marca && <i title={r.de === "auto" ? "Dato automático" : "Metido a mano (sustituye al automático)"}>{marca}</i>}
+      {nota && <i className="nota" title={nota} aria-label={"Nota: " + nota}>📝</i>}
       {r.v != null && m.rel?.map((x, i) => {
         if (x.modo === "valor") {
           const o = val.get(x.k)?.v;
@@ -175,6 +188,83 @@ function Celda({ m, ed, val, otras, meter, onCambiar }: { m: Metrica; ed: Edicio
       })}
       {vid && <a className="vid" href={urlStudio(vid)} target="_blank" rel="noopener noreferrer" title="Abrir en YouTube Studio">▶ YouTube Studio</a>}
     </td>
+  );
+}
+
+/** Nota de una celda («cambiamos el anuncio el día 3»…). Se ve como 📝 y al pasar el ratón. */
+function NotaCelda({ k, ed, onCambiar }: { k: string; ed: Edicion; onCambiar: Props["onCambiar"] }) {
+  const antes = ed.cfg?.notas?.[k] ?? "";
+  const [t, setT] = useState(antes);
+  const guardar = () => {
+    if (t.trim() === antes) return;
+    const notas = { ...(ed.cfg?.notas ?? {}) };
+    if (t.trim()) notas[k] = t.trim(); else delete notas[k];
+    onCambiar(ed.id, { cfg: { ...ed.cfg, notas } });
+  };
+  return (
+    <label className="campo">
+      <span>📝 Nota</span>
+      <textarea rows={2} value={t} onChange={(e) => setT(e.target.value)} onBlur={guardar} placeholder="Qué cambió…" />
+    </label>
+  );
+}
+
+/** Notas generales de cada edición, en la propia tabla. */
+function FilaNotas({ eds, editor, extra, onCambiar }: { eds: Edicion[]; editor: boolean; extra: boolean; onCambiar: Props["onCambiar"] }) {
+  const [abierta, setAbierta] = useState<string | null>(null);
+  return (
+    <tr className="notas">
+      <td className="nm">📝 Notas<small>qué cambió en cada edición</small></td>
+      {eds.map((e) => (
+        abierta === e.id ? (
+          <td key={e.id} className="v editando">
+            <NotaEdicion ed={e} onCambiar={onCambiar} onSalir={() => setAbierta(null)} />
+          </td>
+        ) : (
+          <td key={e.id} className={"v nt" + (editor ? " ed" : "")} tabIndex={editor ? 0 : undefined} onClick={() => editor && setAbierta(e.id)}
+            onKeyDown={(ev) => { if (editor && ev.key === "Enter") setAbierta(e.id); }} title={e.notas || (editor ? "Pulsa para escribir una nota" : undefined)}>
+            {e.notas ? <span>{e.notas}</span> : <span className="meta">{editor ? "+ nota" : ""}</span>}
+          </td>
+        )
+      ))}
+      {extra && <td className="v med" />}
+    </tr>
+  );
+}
+function NotaEdicion({ ed, onCambiar, onSalir }: { ed: Edicion; onCambiar: Props["onCambiar"]; onSalir: () => void }) {
+  const [t, setT] = useState(ed.notas);
+  return (
+    <textarea rows={4} autoFocus value={t} onChange={(e) => setT(e.target.value)} style={{ width: 200 }}
+      onBlur={() => { if (t !== ed.notas) onCambiar(ed.id, { notas: t }); onSalir(); }}
+      onKeyDown={(e) => { if (e.key === "Escape") onSalir(); }} />
+  );
+}
+
+/** Cuadro para escribir un dato. Vacío = usar el automático o el cálculo; lo escrito manda. Se guarda al salir o con Intro. */
+function Campo({ m, ed, val, etiqueta, foco, onCambiar, onSalir }: { m: Metrica; ed: Edicion; val: Calc; etiqueta: boolean; foco: boolean; onCambiar: Props["onCambiar"]; onSalir: () => void }) {
+  const manual = ed.valores?.[m.k];
+  const r = val.get(m.k);
+  const [txt, setTxt] = useState<string>(aTexto(manual, m.fmt));
+  const mal = Number.isNaN(leerNumero(txt, m.fmt));
+  const guardar = () => {
+    const n = leerNumero(txt, m.fmt);
+    if (Number.isNaN(n) || n === (manual ?? null)) return;
+    const v = { ...(ed.valores ?? {}) };
+    if (n == null) delete v[m.k]; else v[m.k] = n;
+    onCambiar(ed.id, { valores: v });
+  };
+  const ph = r?.de && r.de !== "manual" ? aTexto(r.v, m.fmt) : m.fmt === "tiempo" ? "h:mm:ss" : "";
+  const nombre = m.n.replace(/ · clase \d+$/, "");
+  return (
+    <label className="campo">
+      {etiqueta && <span>{nombre}</span>}
+      <span className="fila">
+        <input type="text" inputMode="decimal" aria-label={`${m.n} · ${ed.nombre}`} autoFocus={foco} className={mal ? "mal" : ""}
+          value={txt} placeholder={ph} onChange={(e) => setTxt(e.target.value)} onBlur={guardar}
+          onKeyDown={(e) => { if (e.key === "Enter") { guardar(); onSalir(); } if (e.key === "Escape") onSalir(); }} />
+        {m.fmt === "pct" && <i>%</i>}{m.fmt === "eur" && <i>€</i>}
+      </span>
+    </label>
   );
 }
 
