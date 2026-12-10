@@ -55,8 +55,10 @@ function prompt(ideas: string[], estilos: string[], caption: string) {
   return `Eres analista de contenido de una cuenta de Instagram de un coach de nutrición y fuerza.
 Mira y escucha el reel completo y clasifícalo.
 
-1. idea: la idea o mensaje principal. Elige UNA de esta lista si encaja: ${ideas.map((x) => `"${x}"`).join(", ")}.
-   Si ninguna encaja de verdad, propone una nueva corta (2-4 palabras) empezando por "Nueva: ".
+1. idea: el ángulo del reel, es decir, el problema o deseo concreto del público al que habla. Elige UNO de esta lista: ${ideas.map((x) => `"${x}"`).join(", ")}.
+   Elige el más concreto que encaje (por ejemplo, si habla de menopausia es "Menopausia" aunque también hable de mentalidad).
+   "Casos de éxito" solo si el reel muestra el resultado o la historia de una clienta o cliente.
+   Solo si ninguno encaja de verdad, propone un ángulo nuevo corto (2-4 palabras) empezando por "Nueva: ". Debe ser poco habitual.
 2. gancho: el formato visual del vídeo, sobre todo en los primeros segundos. Elige UNO de: ${estilos.map((x) => `"${x}"`).join(", ")}.
    Si ninguno encaja, propone uno nuevo corto empezando por "Nuevo: ".
 3. frase: la frase o texto de gancho de los primeros 3 segundos (lo que se dice o se lee en pantalla), literal y breve.
