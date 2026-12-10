@@ -44,7 +44,7 @@ export const FORMATOS = ["Reel", "Carrusel", "Historias", "Infografía", "Direct
 export const PERSONAS = ["Carlos", "Marina", "Clienta", "Patri", "Mariví"];
 export const LUGARES = ["Casa", "Cocina", "Gimnasio", "Calle/Exterior"];
 const IDEAS_DEF = ["Relación con la comida", "Comer más", "Fuerza", "Mentalidad", "Casos de éxito"];
-const ESTILOS_DEF = ["A cámara", "POV", "Lista", "Voz en off", "Entrevista", "Reacción", "Tutorial"];
+const ESTILOS_DEF = ["POV", "A cámara", "Pantalla verde", "Pantalla dividida", "Vlog", "Comparación platos", "Lista", "Voz en off", "Tutorial"];
 
 export type ListasOk = { ideas: string[]; estilos: string[]; ctas: string[] };
 export function listas(l: Listas | null | undefined): ListasOk {

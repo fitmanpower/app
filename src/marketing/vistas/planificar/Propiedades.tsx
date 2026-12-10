@@ -86,7 +86,7 @@ function PasosCfg() {
 
 const CFG = [
   ["ideas", "Ideas ganadoras", "El mensaje del vídeo. Si renombras una, sus piezas cambian solas."],
-  ["estilos", "Estilos de vídeo", "Cómo está hecho: POV, a cámara, lista…"],
+  ["estilos", "Ganchos (formato)", "Cómo está hecho: POV, pantalla verde, pantalla dividida, vlog…"],
   ["ctas", "CTA", "Palabras clave que pides en el vídeo."],
 ] as const;
 type Clave = (typeof CFG)[number][0];
