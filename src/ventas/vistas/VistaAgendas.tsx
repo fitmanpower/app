@@ -69,7 +69,7 @@ export function VistaAgendas() {
         </div>
         <div className="gl-tabla">
           <table>
-            <thead><tr><th>Nombre del calendario</th><th>Grupo</th><th>Duración</th><th>Tipo</th><th>Estado</th><th>Fecha de actualización</th><th>Actividades</th></tr></thead>
+            <thead><tr><th>Nombre del calendario</th><th>Grupo</th><th>Duración</th><th>Tipo</th><th>Estado</th><th>Actualizado</th><th></th></tr></thead>
             <tbody>
               {filas.map((x) => (
                 <tr key={x.id}>
