@@ -1,0 +1,153 @@
+// Clasifica reels con Gemini viendo el vídeo (imagen + sonido): idea, gancho (formato), frase de gancho y resumen.
+// Guarda la propuesta en mkt_ig_media.ia_*; con aplicar=1 la copia a la ficha (mkt_piezas.tema/estilo) solo si está vacía.
+// Parámetros: ?n=3 (reels por llamada), ?ids=a,b (reels concretos), ?aplicar=1, ?modelo=...
+// Protegida con la cabecera x-sync-key. Clave de Gemini en el secreto GEMINI_API_KEY.
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const G = "https://graph.facebook.com/v23.0";
+const GM = "https://generativelanguage.googleapis.com";
+const TOKEN = Deno.env.get("META_IG_TOKEN")!;
+const KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
+const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+
+const IDEAS_DEF = ["Relación con la comida", "Comer más", "Fuerza", "Mentalidad", "Casos de éxito"];
+const ESTILOS_DEF = ["POV", "A cámara", "Pantalla verde", "Pantalla dividida", "Vlog", "Comparación platos", "Lista", "Voz en off", "Tutorial"];
+const MODELOS = ["gemini-flash-latest", "gemini-2.5-flash"];
+
+class Cuota extends Error {}
+
+async function videoUrl(id: string): Promise<string | null> {
+  const u = new URL(`${G}/${id}`);
+  u.searchParams.set("fields", "media_url,media_type");
+  u.searchParams.set("access_token", TOKEN);
+  const j = await (await fetch(u)).json();
+  if (j.error) throw new Error(`Instagram: ${j.error.message}`);
+  return j.media_type === "VIDEO" ? j.media_url ?? null : null;
+}
+
+async function subirGemini(bytes: ArrayBuffer, mime: string): Promise<{ name: string; uri: string }> {
+  const ini = await fetch(`${GM}/upload/v1beta/files`, {
+    method: "POST",
+    headers: {
+      "x-goog-api-key": KEY, "X-Goog-Upload-Protocol": "resumable", "X-Goog-Upload-Command": "start",
+      "X-Goog-Upload-Header-Content-Length": String(bytes.byteLength), "X-Goog-Upload-Header-Content-Type": mime,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ file: { display_name: "reel" } }),
+  });
+  if (ini.status === 429) throw new Cuota("límite de Gemini");
+  const up = ini.headers.get("x-goog-upload-url");
+  if (!up) throw new Error(`Gemini subida: ${ini.status} ${(await ini.text()).slice(0, 200)}`);
+  const r = await fetch(up, { method: "POST", headers: { "X-Goog-Upload-Offset": "0", "X-Goog-Upload-Command": "upload, finalize" }, body: bytes });
+  const j = await r.json();
+  if (!j.file?.name) throw new Error(`Gemini subida: ${JSON.stringify(j).slice(0, 200)}`);
+  let f = j.file;
+  for (let i = 0; i < 30 && f.state === "PROCESSING"; i++) {
+    await new Promise((s) => setTimeout(s, 2000));
+    f = await (await fetch(`${GM}/v1beta/${f.name}`, { headers: { "x-goog-api-key": KEY } })).json();
+  }
+  if (f.state !== "ACTIVE") throw new Error(`Gemini: vídeo no procesado (${f.state})`);
+  return { name: f.name, uri: f.uri };
+}
+
+function prompt(ideas: string[], estilos: string[], caption: string) {
+  return `Eres analista de contenido de una cuenta de Instagram de un coach de nutrición y fuerza.
+Mira y escucha el reel completo y clasifícalo.
+
+1. idea: la idea o mensaje principal. Elige UNA de esta lista si encaja: ${ideas.map((x) => `"${x}"`).join(", ")}.
+   Si ninguna encaja de verdad, propone una nueva corta (2-4 palabras) empezando por "Nueva: ".
+2. gancho: el formato visual del vídeo, sobre todo en los primeros segundos. Elige UNO de: ${estilos.map((x) => `"${x}"`).join(", ")}.
+   Si ninguno encaja, propone uno nuevo corto empezando por "Nuevo: ".
+3. frase: la frase o texto de gancho de los primeros 3 segundos (lo que se dice o se lee en pantalla), literal y breve.
+4. resumen: de qué va el reel, en una frase de máximo 20 palabras.
+
+Responde en español. El pie de foto es solo contexto, guíate por el vídeo:
+"""${caption.slice(0, 800)}"""`;
+}
+
+async function clasificar(file: { uri: string }, mime: string, texto: string, modelo: string) {
+  const r = await fetch(`${GM}/v1beta/models/${modelo}:generateContent`, {
+    method: "POST",
+    headers: { "x-goog-api-key": KEY, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      contents: [{ parts: [{ file_data: { mime_type: mime, file_uri: file.uri } }, { text: texto }] }],
+      generationConfig: {
+        temperature: 0.2,
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: "OBJECT",
+          properties: { idea: { type: "STRING" }, gancho: { type: "STRING" }, frase: { type: "STRING" }, resumen: { type: "STRING" } },
+          required: ["idea", "gancho", "frase", "resumen"],
+        },
+      },
+    }),
+  });
+  if (r.status === 429) throw new Cuota("límite de Gemini");
+  const j = await r.json();
+  if (j.error) throw Object.assign(new Error(`Gemini ${j.error.code}: ${j.error.message}`), { code: j.error.code });
+  const t = j.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? "").join("") ?? "";
+  return JSON.parse(t);
+}
+
+const cerca = (v: string, lista: string[]) => {
+  const n = (x: string) => x.normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
+  return lista.find((x) => n(x) === n(v)) ?? v.trim();
+};
+
+Deno.serve(async (req) => {
+  const { data: cfg } = await db.from("mkt_config").select("valor").eq("clave", "sync_key").maybeSingle();
+  if (!cfg?.valor || req.headers.get("x-sync-key") !== cfg.valor) return new Response("no autorizado", { status: 401 });
+  if (!KEY) return Response.json({ error: "falta el secreto GEMINI_API_KEY" }, { status: 400 });
+  const q = new URL(req.url).searchParams;
+  const n = Math.min(Number(q.get("n") || 3), 10), aplicar = q.get("aplicar") === "1";
+  const ids = (q.get("ids") || "").split(",").map((x) => x.trim()).filter(Boolean);
+  const modelos = q.get("modelo") ? [q.get("modelo")!] : MODELOS;
+
+  let sel = db.from("mkt_ig_media").select("ig_media_id,empresa_id,pieza_id,caption,permalink").eq("tipo", "REELS");
+  sel = ids.length ? sel.in("ig_media_id", ids) : sel.is("ia_at", null).is("ia_error", null).order("publicado", { ascending: false }).limit(n);
+  const { data: ms, error } = await sel;
+  if (error) return Response.json({ error: error.message }, { status: 500 });
+
+  const t0 = Date.now(), res: any[] = [];
+  for (const m of ms ?? []) {
+    if (Date.now() - t0 > 100_000) break;
+    const { data: emp } = await db.from("mkt_empresas").select("listas").eq("id", m.empresa_id).maybeSingle();
+    const ok = (a: any) => Array.isArray(a) && a.length ? a : null;
+    const ideas = ok(emp?.listas?.ideas) ?? IDEAS_DEF, estilos = ok(emp?.listas?.estilos) ?? ESTILOS_DEF;
+    let file: { name: string; uri: string } | null = null;
+    try {
+      const url = await videoUrl(m.ig_media_id);
+      if (!url) throw new Error("sin vídeo");
+      const v = await fetch(url);
+      if (!v.ok) throw new Error(`descarga vídeo ${v.status}`);
+      const mime = v.headers.get("content-type")?.split(";")[0] || "video/mp4";
+      file = await subirGemini(await v.arrayBuffer(), mime);
+      let out: any = null, modelo = "";
+      for (const mo of modelos) {
+        try { out = await clasificar(file, mime, prompt(ideas, estilos, m.caption || ""), mo); modelo = mo; break; }
+        catch (e: any) { if (e instanceof Cuota || e.code !== 404) throw e; }
+      }
+      if (!out) throw new Error("ningún modelo disponible");
+      const idea = cerca(String(out.idea || ""), ideas), gancho = cerca(String(out.gancho || ""), estilos);
+      await db.from("mkt_ig_media").update({
+        ia_idea: idea, ia_gancho: gancho, ia_frase: out.frase ?? null, ia_resumen: out.resumen ?? null,
+        ia_modelo: modelo, ia_at: new Date().toISOString(), ia_error: null,
+      }).eq("ig_media_id", m.ig_media_id);
+      if (aplicar && m.pieza_id) {
+        const { data: p } = await db.from("mkt_piezas").select("tema,estilo").eq("empresa_id", m.empresa_id).eq("id", m.pieza_id).maybeSingle();
+        const upd: any = {};
+        if (p && !p.tema && !idea.startsWith("Nueva")) upd.tema = idea;
+        if (p && !p.estilo && !gancho.startsWith("Nuevo")) upd.estilo = gancho;
+        if (Object.keys(upd).length) await db.from("mkt_piezas").update(upd).eq("empresa_id", m.empresa_id).eq("id", m.pieza_id);
+      }
+      res.push({ reel: m.permalink, idea, gancho, frase: out.frase, resumen: out.resumen, modelo });
+    } catch (e) {
+      if (e instanceof Cuota) { res.push({ reel: m.permalink, parado: "límite de Gemini alcanzado" }); break; }
+      await db.from("mkt_ig_media").update({ ia_error: String(e).slice(0, 300) }).eq("ig_media_id", m.ig_media_id);
+      res.push({ reel: m.permalink, error: String(e).slice(0, 300) });
+    } finally {
+      if (file) await fetch(`${GM}/v1beta/${file.name}`, { method: "DELETE", headers: { "x-goog-api-key": KEY } }).catch(() => {});
+    }
+  }
+  return Response.json({ hechos: res.length, res });
+});
