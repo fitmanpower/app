@@ -663,7 +663,7 @@ input.mal{border-color:var(--r)}
 .doc-cuerpo li.hecha{text-decoration:line-through;color:#999}
 @media (max-width:640px){.doc-cuerpo{padding:16px 16px 40px}.doc-ovl{padding:0}.doc-hoja{border-radius:0;min-height:100vh}}
 /* Explicaciones pequeñas ocultas por defecto */
-.sin-ayuda .leyenda,.sin-ayuda small.ayuda,.sin-ayuda small.ex{display:none}
+.sin-ayuda .leyenda,.sin-ayuda small.ayuda,.sin-ayuda small.ex{display:none!important}
 /* Ocultar el menú lateral (ordenador) */
 .lat-top{display:flex;align-items:flex-start;justify-content:space-between}
 .lat-ocultar{border:0;background:none;color:var(--mut);font-size:18px;line-height:1;padding:6px 8px;border-radius:6px;cursor:pointer}
