@@ -37,3 +37,34 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 .ven-cita-det{padding:0 14px 12px;border-top:1px solid var(--line)}
 .ven-cita-det dl{display:grid;grid-template-columns:minmax(160px,1fr) 2fr;gap:4px 14px;font-size:14px;margin:10px 0}
 .ven-cita-det dt{color:var(--mut)}.ven-cita-det dd{margin:0;font-weight:600}
+/* Cabecera única «Calendarios» con pestañas (como GHL) */
+.ven-cab h1{margin-bottom:10px}
+.ven-tabs{display:flex;gap:22px;border-bottom:1px solid var(--line);margin-bottom:16px;overflow-x:auto}
+.ven-tab{padding:10px 2px;font-weight:700;font-size:14px;color:var(--mut);text-decoration:none;border-bottom:2px solid transparent;white-space:nowrap}
+.ven-tab.on{color:var(--ink);border-bottom-color:var(--y)}
+.ven-subtabs{display:flex;gap:6px;margin:-4px 0 14px}
+.ven-subtab{padding:6px 12px;border-radius:999px;font-size:13px;font-weight:700;color:var(--mut);text-decoration:none;border:1px solid var(--line)}
+.ven-subtab.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+/* Vista de calendario (semana) */
+.ven-sem-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+.ven-sem-t{font-size:16px;margin:0 8px;text-transform:capitalize}
+.ven-sem-bar select{margin-left:auto}
+.ven-sem-cont{display:flex;gap:12px;align-items:flex-start}
+.ven-sem{flex:1;border:1px solid var(--line);border-radius:10px;overflow:auto;max-height:72vh;min-width:0}
+.ven-sem-cab{display:grid;grid-template-columns:52px repeat(7,minmax(90px,1fr));position:sticky;top:0;background:var(--bg);z-index:2;border-bottom:1px solid var(--line)}
+.ven-sem-dia{display:flex;flex-direction:column;align-items:center;padding:6px 0;font-size:12px;color:var(--mut);text-transform:capitalize}
+.ven-sem-dia b{font-size:18px;color:var(--ink);width:32px;height:32px;display:flex;align-items:center;justify-content:center;border-radius:50%}
+.ven-sem-dia.hoy b{background:var(--y);color:var(--yk)}
+.ven-sem-cuerpo{display:grid;grid-template-columns:52px repeat(7,minmax(90px,1fr))}
+.ven-sem-horas div{font-size:11px;color:var(--mut);text-align:right;padding-right:6px;transform:translateY(-7px)}
+.ven-sem-col{position:relative;border-left:1px solid var(--line);background-image:linear-gradient(to bottom,var(--line) 1px,transparent 1px)}
+.ven-ev{position:absolute;left:3px;right:3px;border:0;border-left:4px solid;border-radius:5px;padding:3px 6px;text-align:left;font:inherit;font-size:11px;color:var(--ink);cursor:pointer;overflow:hidden;display:flex;flex-direction:column;line-height:1.25}
+.ven-ev b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ven-ev.no{outline:1.5px dashed var(--a);outline-offset:-1px}
+.ven-ev.on{box-shadow:0 0 0 2px var(--ink)}
+.ven-sem-det{flex:0 0 320px;border:1px solid var(--line);border-radius:10px;padding:14px;position:relative;max-height:72vh;overflow:auto}
+.ven-sem-det h3{margin:0 24px 6px 0}
+.ven-sem-det dl{display:flex;flex-direction:column;gap:6px;font-size:13px}
+.ven-sem-det dt{color:var(--mut)}.ven-sem-det dd{margin:0;font-weight:600}
+.ven-cerrar{position:absolute;top:8px;right:10px;border:0;background:none;font-size:22px;cursor:pointer;color:var(--mut)}
+@media (max-width:900px){.ven-sem-cont{flex-direction:column}.ven-sem-det{flex:0 0 auto;width:100%}}

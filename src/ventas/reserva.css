@@ -34,3 +34,78 @@
 .rs-h:hover{border-color:#111}.rs-h.on{background:#f9b900;border-color:#f9b900}
 .rs-fin{text-align:center;display:flex;flex-direction:column;align-items:center;gap:6px}
 .rs-check{width:64px;height:64px;border-radius:50%;background:#f9b900;font-size:34px;font-weight:800;display:flex;align-items:center;justify-content:center;margin-bottom:10px}
+
+/* ───── Reserva con el aspecto del calendario de GHL ───── */
+.gh-fondo{min-height:100vh;background:#fff;display:flex;align-items:flex-start;justify-content:center;padding:40px 16px;font-family:Inter,Montserrat,system-ui,sans-serif;color:#1d2433}
+.gh-card{width:min(760px,100%);min-height:550px;background:#fff;border:1px solid #e9ebf0;border-radius:8px;box-shadow:0 1px 4px rgba(16,24,40,.08);display:flex;overflow:hidden}
+.gh-solo{flex-direction:column;align-items:center;justify-content:center;padding:40px;min-height:360px;text-align:center}
+.gh-izq{flex:0 0 250px;border-right:1px solid #eef0f3;padding:28px 20px 24px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.gh-logo{width:80px;height:auto;margin:6px 0 34px 4px}
+.gh-solo .gh-logo{margin:0 0 18px}
+.gh-volver{width:32px;height:32px;border-radius:50%;border:1px solid #fde6a3;background:#fff;color:#f9b900;display:flex;align-items:center;justify-content:center;cursor:pointer;margin-bottom:18px;padding:0}
+.gh-det{display:flex;gap:10px;align-items:flex-start;font-size:12px;font-weight:600;color:#5b6474;line-height:1.6}
+.gh-det svg{flex:0 0 18px;color:#1d2433;margin-top:1px}
+.gh-desc{margin-top:16px;font-size:12px;line-height:1.55;color:#111;white-space:pre-line;max-height:230px;overflow-y:auto;padding-right:8px}
+.gh-der{flex:1;padding:22px 16px 20px 18px;min-width:0;display:flex;flex-direction:column}
+.gh-der h2{font-size:15px;font-weight:600;margin:4px 0 18px;color:#1d2433}
+.gh-cal-y-horas{display:flex;gap:22px}
+.gh-cal{flex:0 0 260px}
+.gh-mes{display:flex;align-items:center;justify-content:center;gap:34px;font-size:13px;font-weight:500;margin-bottom:22px}
+.gh-flecha{width:32px;height:32px;border-radius:50%;border:0;background:transparent;font-size:24px;line-height:1;color:#555;cursor:pointer;padding:0 0 3px}
+.gh-flecha-on{background:#fff7dd;color:#f9b900}
+.gh-flecha:disabled{opacity:.35;cursor:default;background:transparent;color:#999}
+.gh-rejilla{display:grid;grid-template-columns:repeat(7,1fr);row-gap:8px;text-align:center}
+.gh-dsem{font-size:10px;font-weight:500;color:#1d2433;margin-bottom:6px}
+.gh-dia{width:34px;height:34px;margin:0 auto;border-radius:50%;border:0;background:transparent;font:inherit;font-size:12px;color:#1d2433;font-weight:600;cursor:pointer;position:relative}
+.gh-dia:hover:not(:disabled){background:#fff7dd}
+.gh-dia:disabled{color:#b8bdc6;font-weight:400;cursor:default}
+.gh-dia.on{background:#f9b900;color:#fff}
+.gh-dia.hoy::after{content:"";position:absolute;left:50%;bottom:3px;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:#f9b900}
+.gh-dia.on.hoy::after{background:#fff}
+.gh-zona-t{display:block;font-size:12px;font-weight:500;margin:26px 0 8px}
+.gh-zona{display:flex;align-items:center;gap:6px;font-size:11px;color:#1d2433;padding:0 0 0 12px}
+.gh-zona svg{flex:0 0 14px;width:14px}
+.gh-zona select{flex:1;border:0;background:transparent;font:inherit;font-size:11px;color:#1d2433;cursor:pointer;outline:none;accent-color:#f9b900;max-width:240px}
+.gh-horas{flex:1;display:flex;flex-direction:column;gap:14px;max-height:400px;overflow-y:auto;padding-right:6px;min-width:150px}
+.gh-hora{height:40px;border:1px solid #f9b900;border-radius:4px;background:#fff;color:#f9b900;font:inherit;font-size:12px;font-weight:500;cursor:pointer;flex:0 0 auto}
+.gh-hora:hover{background:#fffaf0}
+.gh-hora-sel{display:flex;gap:8px;flex:0 0 40px}
+.gh-hora-sel span{flex:1;display:flex;align-items:center;justify-content:center;border-radius:4px;background:#6b7280;color:#fff;font-size:12px;font-weight:500}
+.gh-hora-sel button{flex:1;border:0;border-radius:4px;background:#f9b900;color:#fff;font:inherit;font-size:11px;font-weight:600;cursor:pointer}
+.gh-meta{font-size:12px;color:#6b7280;margin:14px 0 0}
+.gh-err{color:#d92d20;font-size:13px;font-weight:500;margin:10px 0 0}
+.gh-form{padding-right:6px}
+.gh-campos{flex:1;overflow-y:auto;max-height:400px;padding:4px 12px 8px 16px;border-left:1px solid #eef0f3;border-right:1px solid #eef0f3}
+.gh-campo{margin-bottom:18px}
+.gh-campo>label{display:block;font-size:12px;font-weight:500;line-height:1.7;margin-bottom:8px;color:#1d2433}
+.gh-ayuda{font-size:11px;color:#6b7280;margin:-4px 0 8px}
+.gh-input{display:flex;align-items:center;gap:8px;border:1px solid #d0d5dd;border-radius:4px;padding:0 12px;height:30px;background:#fff}
+.gh-input svg{color:#667085;flex:0 0 14px;width:14px}
+.gh-input input{flex:1;border:0;outline:none;font:inherit;font-size:11px;height:100%;background:transparent;color:#1d2433;min-width:0}
+.gh-campo select,.gh-campo textarea{width:100%;border:1px solid #d0d5dd;border-radius:4px;padding:6px 10px;font:inherit;font-size:12px;background:#fff;color:#1d2433;min-height:32px;outline:none}
+.gh-input:focus-within,.gh-campo select:focus,.gh-campo textarea:focus{border-color:#f9b900;box-shadow:0 0 0 3px #fff3cc}
+.gh-campo.mal .gh-input,.gh-campo.mal select,.gh-campo.mal textarea{border-color:#d92d20}
+.gh-err-c{color:#d92d20;font-size:11px;margin:4px 0 0}
+.gh-checks{display:flex;flex-direction:column;gap:6px}
+.gh-check-op{display:flex;gap:8px;align-items:flex-start;font-size:12px;line-height:1.4;cursor:pointer}
+.gh-check-op input{accent-color:#f9b900;margin-top:2px}
+.gh-pie{display:flex;flex-direction:column;align-items:flex-end;gap:8px;padding-top:16px}
+.gh-btn{display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:6px;background:#f9b900;color:#fff;font:inherit;font-size:13px;font-weight:600;padding:0 14px;height:34px;cursor:pointer;text-decoration:none}
+.gh-btn:disabled{opacity:.6;cursor:default}
+.gh-fin h2{font-size:20px;font-weight:600;margin:8px 0 14px}
+.gh-check{width:64px;height:64px;border-radius:50%;background:#f9b900;display:flex;align-items:center;justify-content:center}
+.gh-fin-det{display:flex;gap:8px;align-items:center;font-size:13px;color:#5b6474;margin:4px 0}
+.gh-fin-msg{font-size:14px;color:#1d2433;white-space:pre-line;max-width:460px;line-height:1.5;margin:14px 0 10px}
+.gh-spin{width:28px;height:28px;border-radius:50%;border:3px solid #fde6a3;border-top-color:#f9b900;animation:gh-gira .8s linear infinite}
+@keyframes gh-gira{to{transform:rotate(360deg)}}
+@media (max-width:720px){
+  .gh-fondo{padding:0}
+  .gh-card{flex-direction:column;border:0;box-shadow:none;border-radius:0;min-height:100vh}
+  .gh-izq{flex:0 0 auto;border-right:0;border-bottom:1px solid #eef0f3}
+  .gh-logo{margin-bottom:10px}
+  .gh-desc{max-height:140px}
+  .gh-cal-y-horas{flex-direction:column}
+  .gh-cal{flex:0 0 auto}
+  .gh-horas{max-height:none}
+  .gh-campos{max-height:none;border:0;padding:4px 0}
+}

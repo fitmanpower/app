@@ -40,7 +40,7 @@ export function VistaFormularios() {
   if (f) return <Editor key={f.id} f={f} editor={editor} aviso={aviso} onCerrar={() => { setAbierto(null); leer(); }} />;
   return (
     <>
-      <h1>Formularios</h1>
+      <h2>Formularios</h2>
       <p className="sub">Las preguntas que responde el lead antes de elegir hora. En cada respuesta puedes marcar «no cualifica» y decidir qué pasa: sin flujos aparte.</p>
       <div className="ven-lista">
         {lista.map((x) => {

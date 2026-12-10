@@ -40,7 +40,7 @@ export function VistaEquipo() {
   if (!lista) return <div className="empty">Cargando equipo…</div>;
   return (
     <>
-      <h1>Equipo de ventas</h1>
+      <h2>Disponibilidad del equipo</h2>
       <p className="sub">Quién atiende las llamadas y su horario. Cada closer conecta su Google Calendar con un enlace: así la agenda no ofrece horas en las que ya está ocupado y cada cita entra en su calendario con Meet.</p>
       <div className="ven-lista">
         {lista.map((p) => (

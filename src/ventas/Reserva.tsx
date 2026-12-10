@@ -1,5 +1,7 @@
 "use client";
-// Página pública de reserva (la ve el lead). Una pregunta por pantalla, después elige día y hora.
+// Página pública de reserva (la ve el lead). Mismo recorrido y aspecto que el calendario de GHL:
+// 1) fecha y hora (panel izquierdo con logo y detalles, calendario del mes, horas a la derecha),
+// 2) «Introduzca los detalles» (todo el formulario en una pantalla) y 3) confirmación.
 // Las reglas de cualificación se comprueban en el servidor (el lead nunca las ve).
 import { useEffect, useMemo, useState } from "react";
 import { FN_AGENDA } from "./datos";
@@ -7,10 +9,20 @@ import type { Pregunta } from "./logica";
 
 type Info = { nombre: string; descripcion: string; duracion_min: number; zona: string; logo?: string; formulario: { preguntas: Pregunta[]; ajustes: { whatsapp?: string } } | null };
 type Hueco = { inicio: string };
-type Paso = { t: "cargando" } | { t: "error"; msg: string } | { t: "pregunta"; i: number } | { t: "bloqueado"; msg: string } | { t: "hora" } | { t: "hecho"; msg: string; meet?: string };
+type Paso = { t: "cargando" } | { t: "error"; msg: string } | { t: "fecha" } | { t: "datos" } | { t: "bloqueado"; msg: string } | { t: "hecho"; msg: string; meet?: string };
 
 const LOGO = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/mkt-portadas/marca/logo.webp`;
+const DIAS = ["Lun.", "Mar.", "Mié.", "Jue.", "Vie.", "Sáb.", "Dom."];
 const zonaLocal = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Madrid"; } catch { return "Europe/Madrid"; } };
+const zonas = (): string[] => { try { return (Intl as unknown as { supportedValuesOf(k: string): string[] }).supportedValuesOf("timeZone"); } catch { return ["Europe/Madrid"]; } };
+function desfase(zona: string) {
+  try {
+    const p = new Intl.DateTimeFormat("en-US", { timeZone: zona, timeZoneName: "shortOffset" }).formatToParts(new Date()).find((x) => x.type === "timeZoneName")?.value ?? "GMT";
+    const m = p.match(/GMT([+-])(\d+)(?::(\d+))?/);
+    return m ? `GMT${m[1]}${m[2].padStart(2, "0")}:${m[3] ?? "00"}` : "GMT+00:00";
+  } catch { return "GMT"; }
+}
+const etiquetaZona = (z: string) => `${desfase(z)} ${z} (${desfase(z).replace(":00", "").replace(/([+-])0/, "$1")})`;
 async function llamar(accion: string, cuerpo: object) {
   const r = await fetch(`${FN_AGENDA}?accion=${accion}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(cuerpo) });
   const j = await r.json().catch(() => ({}));
@@ -18,19 +30,40 @@ async function llamar(accion: string, cuerpo: object) {
   return j;
 }
 const waUrl = (n?: string) => (n ? `https://wa.me/${n.replace(/[^\d]/g, "")}?text=${encodeURIComponent("¡Hola! Estaba intentando reservar una llamada y necesito ayuda.")}` : null);
+const diaDe = (iso: string, zona: string) => new Date(iso).toLocaleDateString("sv-SE", { timeZone: zona });
+const horaDe = (iso: string, zona: string) => new Date(iso).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: true, timeZone: zona });
+const fechaLarga = (iso: string, zona: string) => {
+  const s = new Date(iso).toLocaleDateString("es-ES", { weekday: "short", day: "2-digit", month: "short", year: "numeric", timeZone: zona });
+  // «vie, 11 dic 2026» → «Vie., 11 De Dic De 2026» (como lo muestra GHL)
+  const [ds, resto] = s.split(", ");
+  const [d, m, y] = (resto ?? "").split(" ");
+  const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1).replace(".", "");
+  return `${cap(ds)}., ${d} De ${cap(m ?? "")} De ${y}`;
+};
+const durTxt = (min: number) => (min % 60 === 0 ? `${min / 60} h` : min > 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min} min`);
+
+const IcoReloj = () => <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>;
+const IcoCal = () => <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="4" y="5" width="16" height="15" rx="2" /><path d="M4 10h16M9 3v4M15 3v4" /></svg>;
+const IcoMundo = () => <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18" /></svg>;
+const IcoMail = () => <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></svg>;
 
 export function Reserva({ slug }: { slug: string }) {
   const [info, setInfo] = useState<Info | null>(null);
   const [paso, setPaso] = useState<Paso>({ t: "cargando" });
   const [resp, setResp] = useState<Record<string, string | string[]>>({});
   const [huecos, setHuecos] = useState<Hueco[] | null>(null);
+  const [zona, setZona] = useState(zonaLocal);
+  const [mes, setMes] = useState<string | null>(null); // "2026-12"
   const [dia, setDia] = useState<string | null>(null);
-  const [hora, setHora] = useState<string | null>(null);
+  const [marcada, setMarcada] = useState<string | null>(null); // hora pulsada (muestra «Seleccionar»)
+  const [hora, setHora] = useState<string | null>(null); // hora elegida
   const [enviando, setEnviando] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
-  const zona = useMemo(() => zonaLocal(), []);
+  const [errores, setErrores] = useState<Record<string, string>>({});
+  const listaZonas = useMemo(() => zonas(), []);
 
-  const visibles = useMemo(() => (info?.formulario?.preguntas ?? []).filter((p) => p.tipo !== "oculto"), [info]);
+  const preguntas = info?.formulario?.preguntas ?? [];
+  const visibles = preguntas.filter((p) => p.tipo !== "oculto");
   const atribucion = useMemo(() => {
     if (typeof window === "undefined") return {};
     const q = new URLSearchParams(window.location.search), out: Record<string, string> = {};
@@ -39,157 +72,203 @@ export function Reserva({ slug }: { slug: string }) {
   }, []);
 
   useEffect(() => {
-    llamar("info", { slug }).then((j: Info) => {
-      setInfo(j);
-      setPaso((j.formulario?.preguntas ?? []).some((p) => p.tipo !== "oculto") ? { t: "pregunta", i: 0 } : { t: "hora" });
-    }, (e) => setPaso({ t: "error", msg: e.message }));
+    llamar("info", { slug }).then((j: Info) => { setInfo(j); setPaso({ t: "fecha" }); }, (e) => setPaso({ t: "error", msg: e.message }));
   }, [slug]);
 
   useEffect(() => {
-    if (paso.t !== "hora" || huecos) return;
-    llamar("huecos", { slug }).then((j) => { setHuecos(j.huecos); if (j.huecos[0]) setDia(new Date(j.huecos[0].inicio).toLocaleDateString("sv-SE", { timeZone: zona })); },
-      (e) => setPaso({ t: "error", msg: e.message }));
-  }, [paso, huecos, slug, zona]);
+    if (paso.t !== "fecha" || huecos) return;
+    llamar("huecos", { slug }).then((j: { huecos: Hueco[] }) => setHuecos(j.huecos), (e) => setPaso({ t: "error", msg: e.message }));
+  }, [paso, huecos, slug]);
+
+  const porDia = useMemo(() => {
+    const m = new Map<string, Hueco[]>();
+    for (const h of huecos ?? []) { const k = diaDe(h.inicio, zona); m.set(k, [...(m.get(k) ?? []), h]); }
+    return m;
+  }, [huecos, zona]);
+
+  // Al cargar (o cambiar de zona) se abre el primer día con horas, como en GHL.
+  const primerDia = huecos?.[0] ? diaDe(huecos[0].inicio, zona) : null;
+  const diaSel = dia && porDia.has(dia) ? dia : primerDia;
+  const mesSel = mes ?? (diaSel ?? new Date().toLocaleDateString("sv-SE", { timeZone: zona })).slice(0, 7);
+
+  const celdas = useMemo(() => {
+    const [y, m] = mesSel.split("-").map(Number);
+    const primero = new Date(Date.UTC(y, m - 1, 1));
+    const hueco = (primero.getUTCDay() + 6) % 7; // lunes = 0
+    const n = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    return [...Array(hueco).fill(null), ...Array.from({ length: n }, (_, i) => `${mesSel}-${String(i + 1).padStart(2, "0")}`)] as (string | null)[];
+  }, [mesSel]);
+  const moverMes = (d: number) => {
+    const [y, m] = mesSel.split("-").map(Number);
+    const f = new Date(Date.UTC(y, m - 1 + d, 1));
+    setMes(`${f.getUTCFullYear()}-${String(f.getUTCMonth() + 1).padStart(2, "0")}`);
+  };
+  const hoy = new Date().toLocaleDateString("sv-SE", { timeZone: zona });
+  const mesTxt = (() => { const s = new Date(mesSel + "-15T12:00:00Z").toLocaleDateString("es-ES", { month: "long", year: "numeric", timeZone: "UTC" }).replace(" de ", " "); return s.charAt(0).toUpperCase() + s.slice(1); })();
 
   const respuestasConOcultas = () => {
     const r = { ...resp };
-    for (const p of info?.formulario?.preguntas ?? []) if (p.tipo === "oculto" && p.param) r[p.id] = atribucion[p.param] ?? "";
+    for (const p of preguntas) if (p.tipo === "oculto" && p.param) r[p.id] = atribucion[p.param] ?? "";
     return r;
   };
 
-  const siguiente = async () => {
-    if (paso.t !== "pregunta") return;
-    const p = visibles[paso.i];
-    const v = resp[p.id];
-    const vacio = !v || (Array.isArray(v) ? !v.length : !String(v).trim());
-    if (p.obligatoria && vacio) { setAviso("Responde para continuar"); return; }
-    if (p.tipo === "email" && !vacio && !/^\S+@\S+\.\S+$/.test(String(v))) { setAviso("Revisa el email"); return; }
-    if (p.tipo === "telefono" && !vacio && String(v).replace(/\D/g, "").length < 8) { setAviso("Revisa el teléfono (con prefijo si no es de España)"); return; }
-    setAviso(null);
-    if (paso.i + 1 < visibles.length) { setPaso({ t: "pregunta", i: paso.i + 1 }); return; }
-    setEnviando(true);
-    try {
-      const j = await llamar("comprobar", { slug, respuestas: respuestasConOcultas() });
-      setPaso(j.bloquear ? { t: "bloqueado", msg: j.mensaje } : { t: "hora" });
-    } catch (e) { setAviso((e as Error).message); }
-    setEnviando(false);
-  };
-
-  const reservar = async () => {
+  const agendar = async () => {
     if (!hora) return;
+    const err: Record<string, string> = {};
+    for (const p of visibles) {
+      const v = resp[p.id];
+      const vacio = !v || (Array.isArray(v) ? !v.length : !String(v).trim());
+      if (p.obligatoria && vacio) err[p.id] = "Este campo es obligatorio";
+      else if (p.tipo === "email" && !vacio && !/^\S+@\S+\.\S+$/.test(String(v))) err[p.id] = "Email no válido";
+      else if (p.tipo === "telefono" && !vacio && String(v).replace(/\D/g, "").length < 8) err[p.id] = "Teléfono no válido";
+    }
+    setErrores(err);
+    if (Object.keys(err).length) { setAviso("Revisa los campos marcados"); return; }
     setEnviando(true); setAviso(null);
     try {
-      const j = await llamar("reservar", { slug, inicio: hora, respuestas: respuestasConOcultas(), atribucion, zona });
-      if (j.url) { window.location.href = j.url; return; }
+      const respuestas = respuestasConOcultas();
+      const c = await llamar("comprobar", { slug, respuestas });
+      if (c.bloquear) { setPaso({ t: "bloqueado", msg: c.mensaje }); setEnviando(false); return; }
+      const j = await llamar("reservar", { slug, inicio: hora, respuestas, atribucion, zona });
+      if (j.url) { window.location.assign(j.url); return; }
       setPaso({ t: "hecho", msg: j.mensaje, meet: j.meet_url });
     } catch (e) {
-      setAviso((e as Error).message);
-      setHuecos(null); setHora(null); // la hora puede haberse ocupado: recargar
+      const msg = (e as Error).message;
+      if (/ya no está libre/.test(msg)) { setHuecos(null); setHora(null); setMarcada(null); setPaso({ t: "fecha" }); }
+      setAviso(msg);
     }
     setEnviando(false);
   };
 
-  const dias = useMemo(() => {
-    const m = new Map<string, Hueco[]>();
-    for (const h of huecos ?? []) { const k = new Date(h.inicio).toLocaleDateString("sv-SE", { timeZone: zona }); m.set(k, [...(m.get(k) ?? []), h]); }
-    return m;
-  }, [huecos, zona]);
-
   const wa = waUrl(info?.formulario?.ajustes?.whatsapp);
+  const finTxt = (iso: string) => horaDe(new Date(new Date(iso).getTime() + (info?.duracion_min ?? 60) * 60e3).toISOString(), zona);
+  const rango = hora ? `${horaDe(hora, zona)} - ${finTxt(hora)} , ${fechaLarga(hora, zona)}` : null;
+
+  if (paso.t === "cargando" || paso.t === "error" || !info)
+    return <div className="gh-fondo"><div className="gh-card gh-solo">{paso.t === "error" ? <p className="gh-err">{paso.msg}</p> : <div className="gh-spin" />}</div></div>;
+
+  if (paso.t === "hecho" || paso.t === "bloqueado")
+    return (
+      <div className="gh-fondo">
+        <div className="gh-card gh-solo gh-fin">
+          <img className="gh-logo" src={info.logo || LOGO} alt="FitManPower" />
+          {paso.t === "hecho" ? <>
+            <div className="gh-check"><svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="#fff" strokeWidth="3"><path d="m5 12 5 5 9-10" /></svg></div>
+            <h2>Su reunión ha sido programada</h2>
+            {rango && <p className="gh-fin-det"><IcoCal /> {rango}</p>}
+            <p className="gh-fin-det"><IcoMundo /> {zona}</p>
+            {paso.msg && <p className="gh-fin-msg">{paso.msg}</p>}
+            {paso.meet && <p className="gh-fin-msg"><a href={paso.meet}>Enlace de Google Meet</a></p>}
+          </> : <>
+            <h2>Gracias por tus respuestas</h2>
+            <p className="gh-fin-msg">{paso.msg}</p>
+            {wa && <a className="gh-btn" href={wa}>Escríbenos por WhatsApp</a>}
+          </>}
+        </div>
+      </div>
+    );
+
   return (
-    <div className="rs">
-      <header className="rs-top"><img src={info?.logo || LOGO} alt="FitManPower" /></header>
-      <main className="rs-main">
-        {paso.t === "cargando" && <p className="rs-meta">Cargando…</p>}
-        {paso.t === "error" && <p className="rs-err">{paso.msg}</p>}
-        {info && paso.t === "pregunta" && (() => {
-          const p = visibles[paso.i];
-          const v = resp[p.id];
-          return (
-            <form className="rs-preg" key={p.id} onSubmit={(e) => { e.preventDefault(); siguiente(); }}>
-              {paso.i === 0 && <><h1>{info.nombre}</h1>{info.descripcion && <p className="rs-desc">{info.descripcion}</p>}</>}
-              <div className="rs-prog"><span style={{ width: `${((paso.i + 1) / visibles.length) * 100}%` }} /></div>
-              <label className="rs-q"><span className="rs-n">{paso.i + 1} →</span> {p.titulo}{p.obligatoria && " *"}</label>
-              {p.ayuda && <p className="rs-meta">{p.ayuda}</p>}
-              {p.tipo === "opcion" && (
-                <div className="rs-ops">{(p.opciones ?? []).map((o, k) => (
-                  <button type="button" key={k} className={"rs-op" + (v === o.t ? " on" : "")} onClick={() => { setResp({ ...resp, [p.id]: o.t }); setAviso(null); }}>
-                    <span className="rs-k">{String.fromCharCode(65 + k)}</span>{o.t}</button>
-                ))}</div>
-              )}
-              {p.tipo === "multiple" && (
-                <div className="rs-ops">{(p.opciones ?? []).map((o, k) => {
-                  const sel = Array.isArray(v) && v.includes(o.t);
-                  return <button type="button" key={k} className={"rs-op" + (sel ? " on" : "")} onClick={() => {
-                    const act = Array.isArray(v) ? v : [];
-                    setResp({ ...resp, [p.id]: sel ? act.filter((x) => x !== o.t) : [...act, o.t] }); setAviso(null);
-                  }}><span className="rs-k">{sel ? "✓" : String.fromCharCode(65 + k)}</span>{o.t}</button>;
-                })}</div>
-              )}
-              {p.tipo === "largo" && <textarea autoFocus rows={4} value={String(v ?? "")} onChange={(e) => setResp({ ...resp, [p.id]: e.target.value })} />}
-              {["texto", "email", "telefono"].includes(p.tipo) && (
-                <input autoFocus type={p.tipo === "email" ? "email" : p.tipo === "telefono" ? "tel" : "text"} value={String(v ?? "")}
-                  autoComplete={p.campo === "nombre" ? "name" : p.tipo === "email" ? "email" : p.tipo === "telefono" ? "tel" : "off"}
-                  onChange={(e) => setResp({ ...resp, [p.id]: e.target.value })} />
-              )}
-              {aviso && <p className="rs-err">{aviso}</p>}
-              <div className="rs-nav">
-                {paso.i > 0 && <button type="button" className="rs-atras" onClick={() => setPaso({ t: "pregunta", i: paso.i - 1 })}>←</button>}
-                <button type="submit" className="rs-ok" disabled={enviando}>{paso.i + 1 < visibles.length ? "Siguiente" : enviando ? "Un momento…" : "Ver horas disponibles"}</button>
+    <div className="gh-fondo">
+      <div className="gh-card">
+        <aside className="gh-izq">
+          {paso.t === "fecha" ? <img className="gh-logo" src={info.logo || LOGO} alt="FitManPower" />
+            : <button type="button" className="gh-volver" aria-label="Volver" onClick={() => { setPaso({ t: "fecha" }); setAviso(null); }}>
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M19 12H5M11 6l-6 6 6 6" /></svg></button>}
+          <div className="gh-det"><IcoReloj /><span>{durTxt(info.duracion_min)}</span></div>
+          <div className="gh-det"><IcoCal /><span>{rango ?? (marcada ? `${horaDe(marcada, zona)} - ${finTxt(marcada)} , ${fechaLarga(marcada, zona)}` : diaSel ? fechaLarga(diaSel + "T12:00:00Z", "UTC") : "")}</span></div>
+          {paso.t === "datos" && <div className="gh-det"><IcoMundo /><span>{zona} ({desfase(zona).replace(":00", "").replace(/([+-])0/, "$1")})</span></div>}
+          {paso.t === "fecha" && info.descripcion && <div className="gh-desc">{info.descripcion}</div>}
+        </aside>
+
+        {paso.t === "fecha" && (
+          <section className="gh-der">
+            <h2>Seleccione la Fecha &amp; Hora</h2>
+            <div className="gh-cal-y-horas">
+              <div className="gh-cal">
+                <div className="gh-mes">
+                  <button type="button" className="gh-flecha" aria-label="Mes anterior" onClick={() => moverMes(-1)} disabled={mesSel <= hoy.slice(0, 7)}>‹</button>
+                  <span>{mesTxt}</span>
+                  <button type="button" className="gh-flecha gh-flecha-on" aria-label="Mes siguiente" onClick={() => moverMes(1)}>›</button>
+                </div>
+                <div className="gh-rejilla">
+                  {DIAS.map((d) => <div key={d} className="gh-dsem">{d}</div>)}
+                  {celdas.map((c, i) => c === null ? <div key={"v" + i} /> : (
+                    <button type="button" key={c} disabled={!porDia.has(c)} onClick={() => { setDia(c); setMarcada(null); }}
+                      className={"gh-dia" + (c === diaSel ? " on" : "") + (c === hoy ? " hoy" : "")}>{Number(c.slice(8))}</button>
+                  ))}
+                </div>
+                {!huecos && <p className="gh-meta">Buscando horas libres…</p>}
+                {huecos && !huecos.length && <p className="gh-meta">No quedan horas libres. {wa && <a href={wa}>Escríbenos por WhatsApp</a>}</p>}
+                <label className="gh-zona-t">Zona horaria</label>
+                <div className="gh-zona"><IcoMundo />
+                  <select value={zona} onChange={(e) => { setZona(e.target.value); setDia(null); setMes(null); setMarcada(null); }}>
+                    {(listaZonas.includes(zona) ? listaZonas : [zona, ...listaZonas]).map((z) => <option key={z} value={z}>{etiquetaZona(z)}</option>)}
+                  </select>
+                </div>
               </div>
+              <div className="gh-horas">
+                {(diaSel ? porDia.get(diaSel) ?? [] : []).map((h) => marcada === h.inicio ? (
+                  <div key={h.inicio} className="gh-hora-sel">
+                    <span>{horaDe(h.inicio, zona)}</span>
+                    <button type="button" onClick={() => { setHora(h.inicio); setPaso({ t: "datos" }); }}>Seleccionar</button>
+                  </div>
+                ) : <button type="button" key={h.inicio} className="gh-hora" onClick={() => setMarcada(h.inicio)}>{horaDe(h.inicio, zona)}</button>)}
+              </div>
+            </div>
+            {aviso && <p className="gh-err">{aviso}</p>}
+          </section>
+        )}
+
+        {paso.t === "datos" && (
+          <section className="gh-der gh-form">
+            <h2>Introduzca los detalles</h2>
+            <form className="gh-campos" onSubmit={(e) => { e.preventDefault(); agendar(); }} noValidate>
+              {visibles.map((p) => {
+                const v = resp[p.id];
+                const set = (x: string | string[]) => { setResp({ ...resp, [p.id]: x }); if (errores[p.id]) setErrores({ ...errores, [p.id]: "" }); };
+                return (
+                  <div key={p.id} className={"gh-campo" + (errores[p.id] ? " mal" : "")}>
+                    <label htmlFor={"c-" + p.id}>{p.titulo}{p.obligatoria && " *"}</label>
+                    {p.ayuda && <p className="gh-ayuda">{p.ayuda}</p>}
+                    {p.tipo === "opcion" && (
+                      <select id={"c-" + p.id} value={String(v ?? "")} onChange={(e) => set(e.target.value)}>
+                        <option value="" />
+                        {(p.opciones ?? []).map((o, k) => <option key={k} value={o.t}>{o.t}</option>)}
+                      </select>
+                    )}
+                    {p.tipo === "multiple" && (
+                      <div className="gh-checks">{(p.opciones ?? []).map((o, k) => {
+                        const on = Array.isArray(v) && v.includes(o.t);
+                        return <label key={k} className="gh-check-op"><input type="checkbox" checked={on} onChange={() => {
+                          const act = Array.isArray(v) ? v : [];
+                          set(on ? act.filter((x) => x !== o.t) : [...act, o.t]);
+                        }} />{o.t}</label>;
+                      })}</div>
+                    )}
+                    {p.tipo === "largo" && <textarea id={"c-" + p.id} rows={3} value={String(v ?? "")} onChange={(e) => set(e.target.value)} />}
+                    {["texto", "email", "telefono"].includes(p.tipo) && (
+                      <div className="gh-input">
+                        {p.tipo === "email" && <IcoMail />}
+                        <input id={"c-" + p.id} type={p.tipo === "email" ? "email" : p.tipo === "telefono" ? "tel" : "text"} value={String(v ?? "")}
+                          placeholder={p.campo === "nombre" || p.tipo === "email" || p.tipo === "telefono" ? p.titulo : ""}
+                          autoComplete={p.campo === "nombre" ? "name" : p.tipo === "email" ? "email" : p.tipo === "telefono" ? "tel" : "off"}
+                          onChange={(e) => set(e.target.value)} />
+                      </div>
+                    )}
+                    {errores[p.id] && <p className="gh-err-c">{errores[p.id]}</p>}
+                  </div>
+                );
+              })}
+              <button type="submit" hidden />
             </form>
-          );
-        })()}
-        {paso.t === "bloqueado" && (
-          <div className="rs-fin">
-            <h1>Gracias por tus respuestas</h1>
-            <p className="rs-desc">{paso.msg}</p>
-            {wa && <a className="rs-ok" href={wa}>Escríbenos por WhatsApp</a>}
-          </div>
+            <div className="gh-pie">
+              {aviso && <p className="gh-err">{aviso}</p>}
+              <button type="button" className="gh-btn" disabled={enviando} onClick={agendar}>{enviando ? "Agendando…" : "Agendar Llamada"}</button>
+            </div>
+          </section>
         )}
-        {info && paso.t === "hora" && (
-          <div className="rs-hora">
-            <h1>Elige día y hora</h1>
-            <p className="rs-meta">Llamada de {info.duracion_min} min por videollamada · horas en tu zona ({zona.replace(/_/g, " ")})</p>
-            {!huecos ? <p className="rs-meta">Buscando horas libres…</p> : !huecos.length ? (
-              <div className="rs-fin"><p className="rs-desc">Ahora mismo no quedan horas libres.</p>{wa && <a className="rs-ok" href={wa}>Escríbenos por WhatsApp</a>}</div>
-            ) : (
-              <>
-                <div className="rs-dias">
-                  {[...dias.keys()].map((d) => (
-                    <button type="button" key={d} className={"rs-dia" + (d === dia ? " on" : "")} onClick={() => { setDia(d); setHora(null); }}>
-                      {new Date(d + "T12:00").toLocaleDateString("es-ES", { weekday: "short" })}<b>{new Date(d + "T12:00").getDate()}</b>{new Date(d + "T12:00").toLocaleDateString("es-ES", { month: "short" })}
-                    </button>
-                  ))}
-                </div>
-                <div className="rs-horas">
-                  {(dia ? dias.get(dia) ?? [] : []).map((h) => (
-                    <button type="button" key={h.inicio} className={"rs-h" + (hora === h.inicio ? " on" : "")} onClick={() => setHora(h.inicio)}>
-                      {new Date(h.inicio).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit", timeZone: zona })}
-                    </button>
-                  ))}
-                </div>
-                {aviso && <p className="rs-err">{aviso}</p>}
-                <div className="rs-nav">
-                  {visibles.length > 0 && <button type="button" className="rs-atras" onClick={() => setPaso({ t: "pregunta", i: visibles.length - 1 })}>←</button>}
-                  <button type="button" className="rs-ok" disabled={!hora || enviando} onClick={reservar}>
-                    {enviando ? "Reservando…" : hora ? `Reservar ${new Date(hora).toLocaleString("es-ES", { weekday: "long", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: zona })}` : "Elige una hora"}
-                  </button>
-                </div>
-              </>
-            )}
-            {wa && huecos && huecos.length > 0 && <p className="rs-meta">¿No te encaja ninguna hora? <a href={wa}>Escríbenos por WhatsApp</a></p>}
-          </div>
-        )}
-        {paso.t === "hecho" && (
-          <div className="rs-fin">
-            <div className="rs-check">✓</div>
-            <h1>¡Llamada reservada!</h1>
-            <p className="rs-desc">{paso.msg}</p>
-            {paso.meet && <p className="rs-meta">Enlace de la videollamada: <a href={paso.meet}>{paso.meet}</a></p>}
-          </div>
-        )}
-      </main>
+      </div>
     </div>
   );
 }

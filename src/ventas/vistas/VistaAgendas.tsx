@@ -36,7 +36,7 @@ export function VistaAgendas() {
   const copiar = async (slug: string) => { try { await navigator.clipboard.writeText(urlReserva(slug)); aviso("Enlace de reserva copiado"); } catch { window.prompt("Enlace:", urlReserva(slug)); } };
   return (
     <>
-      <h1>Agendas</h1>
+      <h2>Calendarios</h2>
       <p className="sub">Una agenda por cada fuente de captación. Cada una tiene su enlace de reserva, su formulario y sus closers.</p>
       <div className="ven-lista">
         {agendas.map((x) => (

@@ -38,7 +38,7 @@ export function VistaCitas() {
 
   return (
     <>
-      <h1>Citas</h1>
+      <h2>Lista de citas</h2>
       <p className="sub">Llamadas reservadas desde las agendas. Las que no cualifican aparecen en naranja con el motivo.</p>
       <div className="bar">
         <button className={"btn" + (vista === "proximas" ? " primary" : "")} type="button" onClick={() => setVista("proximas")}>Próximas</button>

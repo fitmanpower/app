@@ -76,10 +76,7 @@ export function Lateral() {
           {item("/marketing/embudos", "Todos los embudos", ruta === "/marketing/embudos", <span className="lat-ico" aria-hidden>➕</span>)}
 
           <div className="lat-sec">Ventas</div>
-          {item("/ventas/citas", "Citas", ruta.startsWith("/ventas/citas"), <span className="lat-ico" aria-hidden>📞</span>)}
-          {item("/ventas/agendas", "Agendas", ruta.startsWith("/ventas/agendas"), <span className="lat-ico" aria-hidden>📅</span>)}
-          {item("/ventas/formularios", "Formularios", ruta.startsWith("/ventas/formularios"), <span className="lat-ico" aria-hidden>📝</span>)}
-          {item("/ventas/equipo", "Equipo", ruta.startsWith("/ventas/equipo"), <span className="lat-ico" aria-hidden>👥</span>)}
+          {item("/ventas/calendario", "Calendarios", ruta.startsWith("/ventas"), <span className="lat-ico" aria-hidden>📅</span>)}
 
           <div className="lat-sec">Configuración</div>
           {item("/configuracion/conexiones", "Conexiones", ruta.startsWith("/configuracion/conexiones"), <span className="lat-ico" aria-hidden>🔌</span>)}
