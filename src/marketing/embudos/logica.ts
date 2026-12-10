@@ -3,33 +3,52 @@
 
 export type Formato = "num" | "eur" | "pct" | "x" | "tiempo";
 export type Origen = "manual" | "auto" | "formula";
-export type Rel = { k: string; t: string };
+/** Lo que se enseña debajo del número: «45 % de leads» (modo pct) o «−20 % vs clase anterior» (modo caida). */
+export type Rel = { k: string; t: string; modo?: "pct" | "caida" };
 export type Metrica = {
   k: string; n: string; g: string; origen: Origen;
   fuente?: string; f?: string; fmt: Formato; rel?: Rel[];
   obj?: number | null; mejor?: "alto" | "bajo" | ""; ayuda?: string;
+  /** "pct": el color y el objetivo van por el % respecto a rel[0] (p. ej. entradas ÷ clics), no por el número. */
+  color?: "valor" | "pct";
+  /** Solo se ve al meter datos (sirve para calcular otras, p. ej. duración del directo). */
+  oculta?: boolean;
+  /** Métrica de una clase en directo: la edición guarda el vídeo de YouTube de esa clase (cfg.videos[clase]). */
+  clase?: string;
 };
+/** Bloques del embudo (constructor sencillo). clases = número de clases en directo. */
+export type Bloques = { meta?: boolean; landing?: boolean; whatsapp?: boolean; clases?: number; llamada?: boolean; dinero?: boolean };
 export type Embudo = {
   id: string; empresa_id: string; nombre: string; descripcion: string;
   edicion_nombre: string; fecha_clave_nombre: string; metricas: Metrica[];
-  cfg: { meta?: { cuenta?: string; filtro?: string } }; orden: number; archivado: boolean;
+  cfg: { meta?: { cuenta?: string; filtro?: string }; bloques?: Bloques; extra?: Metrica[]; avanzado?: boolean }; orden: number; archivado: boolean;
 };
 export type Edicion = {
   id: string; embudo_id: string; empresa_id: string; nombre: string;
   inicio: string | null; fin: string | null; fecha_clave: string | null;
   valores: Record<string, number>; valores_auto: Record<string, number>;
   auto_at: string | null; auto_error: string | null;
-  cfg: { meta?: { cuenta?: string; filtro?: string } }; notas: string;
+  cfg: { meta?: { cuenta?: string; filtro?: string }; videos?: Record<string, string> }; notas: string;
 };
 
-/** Fuentes automáticas disponibles hoy (las que rellena la función mkt-embudo-sync). */
-export const FUENTES: { k: string; t: string; herramienta: string; fmt: Formato }[] = [
-  { k: "meta.gasto", t: "Meta Ads · Gasto", herramienta: "meta_ads", fmt: "eur" },
-  { k: "meta.impresiones", t: "Meta Ads · Impresiones", herramienta: "meta_ads", fmt: "num" },
-  { k: "meta.clics", t: "Meta Ads · Clics en el enlace", herramienta: "meta_ads", fmt: "num" },
-  { k: "meta.ctr", t: "Meta Ads · CTR (enlace)", herramienta: "meta_ads", fmt: "pct" },
-  { k: "meta.visitas_landing", t: "Meta Ads · Visitas a la landing", herramienta: "meta_ads", fmt: "num" },
-  { k: "meta.registros", t: "Meta Ads · Registros (píxel)", herramienta: "meta_ads", fmt: "num" },
+/** Fuentes automáticas. listo = la app ya las lee; si no, se ven como «pendiente» y mientras tanto se pueden meter a mano. */
+export const FUENTES: { k: string; t: string; herramienta: string; fmt: Formato; listo: boolean }[] = [
+  { k: "meta.gasto", t: "Meta Ads · Gasto", herramienta: "meta", fmt: "eur", listo: true },
+  { k: "meta.impresiones", t: "Meta Ads · Impresiones", herramienta: "meta", fmt: "num", listo: true },
+  { k: "meta.clics", t: "Meta Ads · Clics en el enlace", herramienta: "meta", fmt: "num", listo: true },
+  { k: "meta.ctr", t: "Meta Ads · CTR (enlace)", herramienta: "meta", fmt: "pct", listo: true },
+  { k: "meta.visitas_landing", t: "Meta Ads · Visitas a la landing", herramienta: "meta", fmt: "num", listo: true },
+  { k: "meta.registros", t: "Meta Ads · Registros (píxel)", herramienta: "meta", fmt: "num", listo: true },
+  { k: "ghl.leads", t: "GoHighLevel · Registros", herramienta: "ghl", fmt: "num", listo: false },
+  { k: "sendflow.clics", t: "Sendflow · Clics al grupo", herramienta: "sendflow", fmt: "num", listo: false },
+  { k: "sendflow.entradas", t: "Sendflow · Entradas al grupo", herramienta: "sendflow", fmt: "num", listo: false },
+  { k: "sendflow.salidas", t: "Sendflow · Salidas del grupo", herramienta: "sendflow", fmt: "num", listo: false },
+  { k: "youtube.pico", t: "YouTube · Pico de espectadores", herramienta: "youtube", fmt: "num", listo: false },
+  { k: "youtube.duracion_media", t: "YouTube · Duración media vista", herramienta: "youtube", fmt: "tiempo", listo: false },
+  { k: "youtube.duracion", t: "YouTube · Duración del directo", herramienta: "youtube", fmt: "tiempo", listo: false },
+  { k: "ia.en_venta", t: "IA · Personas al salir la diapositiva de agendar", herramienta: "gemini", fmt: "num", listo: false },
+  { k: "calendario.directo", t: "Calendario de la app · Agendas en directo", herramienta: "calendario", fmt: "num", listo: false },
+  { k: "calendario.post", t: "Calendario de la app · Agendas post directo", herramienta: "calendario", fmt: "num", listo: false },
 ];
 
 export const FORMATOS: { k: Formato; t: string }[] = [
@@ -160,7 +179,10 @@ export function fmt(v: number | null | undefined, f: Formato): string {
     case "eur": return nf(Math.abs(v) < 100 ? 2 : 0).format(v) + " €";
     case "pct": return nf(Math.abs(v) < 0.1 ? 2 : 1).format(v * 100) + " %";
     case "x": return nf(2).format(v) + "x";
-    case "tiempo": { const m = Math.floor(v), s = Math.round((v - m) * 60); return `${m}:${String(s).padStart(2, "0")}`; }
+    case "tiempo": {
+      const t = Math.round(v * 60), h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), sg = t % 60;
+      return h ? `${h} h ${String(m).padStart(2, "0")}` : `${m}:${String(sg).padStart(2, "0")}`;
+    }
     default: return nf(Math.abs(v) < 10 && v % 1 ? 2 : 0).format(v);
   }
 }
@@ -169,7 +191,11 @@ export function fmt(v: number | null | undefined, f: Formato): string {
 export function leerNumero(s: string, f: Formato): number | null {
   const t = s.trim().replace(/[€x%\s]/g, "");
   if (!t) return null;
-  if (f === "tiempo" && t.includes(":")) { const [m, sg] = t.split(":").map(Number); return Number.isFinite(m) && Number.isFinite(sg) ? m + sg / 60 : NaN; }
+  if (f === "tiempo" && t.includes(":")) {
+    const p = t.split(":").map(Number);
+    if (p.some((x) => !Number.isFinite(x))) return NaN;
+    return p.length === 3 ? p[0] * 60 + p[1] + p[2] / 60 : p[0] + p[1] / 60; // h:mm:ss o mm:ss → minutos
+  }
   const n = Number(t.includes(",") ? t.replace(/\./g, "").replace(",", ".") : /^\d{1,3}(\.\d{3})+$/.test(t) ? t.replace(/\./g, "") : t);
   if (!Number.isFinite(n)) return NaN;
   return f === "pct" ? n / 100 : n;
@@ -221,56 +247,104 @@ export const grupos = (ms: Metrica[]) => {
   return out;
 };
 
-// ───────────── Plantillas ─────────────
-const M = (k: string, n: string, g: string, x: Partial<Metrica> = {}): Metrica => ({ k, n, g, origen: x.f ? "formula" : "manual", fmt: "num", ...x });
+// ───────────── Constructor por bloques ─────────────
+const M = (k: string, n: string, g: string, x: Partial<Metrica> = {}): Metrica => ({ k, n, g, origen: x.f ? "formula" : x.fuente ? "auto" : "manual", fmt: "num", ...x });
 
-export const PLANTILLA_WEBINAR: Metrica[] = [
-  M("inversion", "Inversión", "Captación", { origen: "auto", fuente: "meta.gasto", fmt: "eur", ayuda: "Gasto en Meta Ads de las campañas del webinar, entre inicio y fin de captación." }),
-  M("ctr", "CTR", "Captación", { origen: "auto", fuente: "meta.ctr", fmt: "pct", mejor: "alto", ayuda: "Clics en el enlace ÷ impresiones (Meta Ads)." }),
-  M("visitas_landing", "Visitas a la landing", "Captación", { origen: "auto", fuente: "meta.visitas_landing" }),
-  M("registros_meta", "Registros según Meta", "Captación", { origen: "auto", fuente: "meta.registros", ayuda: "Registros que cuenta el píxel. Sirve para comparar con los leads reales." }),
-  M("leads", "Leads totales", "Captación", { ayuda: "Personas registradas de verdad (GoHighLevel)." }),
-  M("optin", "Opt-in landing", "Captación", { f: "leads / visitas_landing", fmt: "pct", mejor: "alto" }),
-  M("cpl", "CPL", "Captación", { f: "inversion / leads", fmt: "eur", mejor: "bajo", obj: 0.59 }),
-
-  M("clics_wa", "Clic al WhatsApp", "WhatsApp", { rel: [{ k: "leads", t: "de leads" }] }),
-  M("entradas_wa", "Entradas a WhatsApp", "WhatsApp", { rel: [{ k: "clics_wa", t: "de clics" }] }),
-  M("salidas_wa", "Salidas de WhatsApp", "WhatsApp", { rel: [{ k: "entradas_wa", t: "de entradas" }], mejor: "bajo" }),
-  M("en_grupo", "Se quedan en el grupo", "WhatsApp", { f: "entradas_wa - salidas_wa", rel: [{ k: "entradas_wa", t: "de entradas" }] }),
-  M("pct_grupo", "% leads que llegan al grupo", "WhatsApp", { f: "entradas_wa / leads", fmt: "pct", mejor: "alto" }),
-
-  M("resp_video", "Responden al vídeo inicial", "Proceso", { rel: [{ k: "en_grupo", t: "del grupo" }], mejor: "alto" }),
-  M("asis_inaugural", "Asistencia clase inaugural", "Proceso", { rel: [{ k: "leads", t: "de leads" }], ayuda: "Pico de espectadores en directo." }),
-  M("asis_c1", "Asistencia clase 1", "Proceso", { rel: [{ k: "leads", t: "de leads" }, { k: "asis_inaugural", t: "retención" }] }),
-  M("asis_c2", "Asistencia clase 2", "Proceso", { rel: [{ k: "leads", t: "de leads" }, { k: "asis_c1", t: "retención" }] }),
-  M("asis_c3", "Asistencia clase 3 (venta)", "Proceso", { rel: [{ k: "leads", t: "de leads" }, { k: "asis_c2", t: "retención" }], mejor: "alto" }),
-  M("en_venta", "Personas durante la venta", "Proceso", { rel: [{ k: "asis_c3", t: "de la clase" }], ayuda: "Espectadores en el momento de presentar la oferta." }),
-
-  M("agendas_directo", "Agendas en directo", "Llamadas y ventas", { rel: [{ k: "en_venta", t: "de los que ven la venta" }] }),
-  M("agendas_post", "Agendas post directo", "Llamadas y ventas"),
-  M("agendas", "Agendas totales", "Llamadas y ventas", { f: "agendas_directo + agendas_post", rel: [{ k: "leads", t: "de leads" }], mejor: "alto" }),
-  M("coste_agenda", "Coste por agenda", "Llamadas y ventas", { f: "inversion / agendas", fmt: "eur", mejor: "bajo" }),
-  M("llamadas", "Llamadas realizadas", "Llamadas y ventas", { rel: [{ k: "agendas", t: "de agendadas" }], mejor: "alto" }),
-  M("coste_llamada", "Coste por llamada realizada", "Llamadas y ventas", { f: "inversion / llamadas", fmt: "eur", mejor: "bajo" }),
-  M("cierres", "Cierres", "Llamadas y ventas", { rel: [{ k: "llamadas", t: "de llamadas" }] }),
-  M("pct_cierre", "% cierre", "Llamadas y ventas", { f: "cierres / llamadas", fmt: "pct", mejor: "alto", obj: 0.5 }),
-
-  M("contratado", "Contratado", "Dinero", { fmt: "eur" }),
-  M("cobrado", "Cobrado", "Dinero", { fmt: "eur", rel: [{ k: "contratado", t: "de lo contratado" }] }),
-  M("comisiones", "Comisiones", "Dinero", { fmt: "eur" }),
-  M("ticket", "Ticket medio", "Dinero", { f: "contratado / cierres", fmt: "eur", mejor: "alto" }),
-  M("cac", "CAC", "Dinero", { f: "inversion / cierres", fmt: "eur", mejor: "bajo", obj: 266 }),
-  M("cac_real", "CAC con comisiones", "Dinero", { f: "(inversion + comisiones) / cierres", fmt: "eur", mejor: "bajo" }),
-  M("roas", "ROAS cobrado", "Dinero", { f: "cobrado / inversion", fmt: "x", mejor: "alto", obj: 6 }),
-  M("roas_contratado", "ROAS contratado", "Dinero", { f: "contratado / inversion", fmt: "x", mejor: "alto", obj: 6 }),
+/** Bloques que se encienden y apagan al crear un embudo, con lo que añade cada uno. */
+export const BLOQUES: { k: keyof Bloques; t: string; ico: string; sub: string }[] = [
+  { k: "meta", t: "Anuncios en Meta", ico: "📣", sub: "Inversión, CTR y lo que cuesta cada paso" },
+  { k: "landing", t: "Registro en una página", ico: "📝", sub: "Visitas, registros y % que se apunta" },
+  { k: "whatsapp", t: "Grupo de WhatsApp", ico: "💬", sub: "Clics, entradas y salidas del grupo" },
+  { k: "clases", t: "Clases en directo", ico: "🎥", sub: "Asistencia, caída entre clases y retención" },
+  { k: "llamada", t: "Llamada de venta", ico: "📅", sub: "Agendas, llamadas hechas y cierres" },
+  { k: "dinero", t: "Ventas y dinero", ico: "💶", sub: "Contratado, cobrado, ticket, CAC y ROAS" },
 ];
 
-export const PLANTILLAS: { k: string; t: string; sub: string; edicion: string; fecha: string; ms: Metrica[] }[] = [
-  { k: "vacio", t: "Desde cero", sub: "Sin métricas: las creas tú.", edicion: "Edición", fecha: "Fecha clave", ms: [] },
-  { k: "webinar", t: "Webinar", sub: "Captación, WhatsApp, clases, llamadas y dinero.", edicion: "Webinar", fecha: "Clase de ventas", ms: PLANTILLA_WEBINAR },
-  {
-    k: "basico", t: "Captación con llamada", sub: "Inversión → leads → agendas → ventas. Sirve para lead magnet, reto, VSL…", edicion: "Mes", fecha: "Fecha",
-    ms: PLANTILLA_WEBINAR.filter((m) => ["inversion", "ctr", "leads", "cpl", "agendas", "coste_agenda", "llamadas", "cierres", "pct_cierre", "contratado", "cobrado", "ticket", "cac", "roas"].includes(m.k))
-      .map((m) => (m.k === "agendas" ? { ...m, origen: "manual" as const, f: undefined } : m)),
-  },
+/** Genera las métricas de un embudo a partir de sus bloques. Las claves son siempre las mismas: los datos no se pierden al cambiar bloques. */
+export function generar(b: Bloques): Metrica[] {
+  const ms: Metrica[] = [];
+  const G1 = "Captación", G2 = "WhatsApp", G3 = "Clases", G4 = "Llamadas y cierres", G5 = "Costes", G6 = "Dinero";
+  if (b.meta) {
+    ms.push(M("inversion", "Inversión", G1, { fuente: "meta.gasto", fmt: "eur", ayuda: "Gasto en Meta Ads de las campañas del embudo, entre inicio y fin de captación." }));
+    ms.push(M("ctr", "CTR", G1, { fuente: "meta.ctr", fmt: "pct", mejor: "alto", ayuda: "Clics en el enlace ÷ impresiones." }));
+  }
+  if (b.landing) {
+    if (b.meta) ms.push(M("visitas_landing", "Visitas a la página", G1, { fuente: "meta.visitas_landing" }));
+    ms.push(M("leads", "Registros (leads)", G1, { fuente: "ghl.leads", mejor: "alto", ayuda: "Contactos nuevos en GoHighLevel con la etiqueta del embudo." }));
+    if (b.meta) ms.push(M("optin", "% que se registra", G1, { f: "leads / visitas_landing", fmt: "pct", mejor: "alto", ayuda: "Registros ÷ visitas a la página." }));
+  }
+  if (b.whatsapp) {
+    ms.push(M("clics_wa", "Clic al WhatsApp", G2, { fuente: "sendflow.clics", rel: b.landing ? [{ k: "leads", t: "de los registros" }] : undefined, color: b.landing ? "pct" : undefined, mejor: "alto" }));
+    ms.push(M("entradas_wa", "Entran al grupo", G2, { fuente: "sendflow.entradas", rel: [{ k: "clics_wa", t: "de los clics" }], color: "pct", mejor: "alto" }));
+    ms.push(M("salidas_wa", "Salen del grupo", G2, { fuente: "sendflow.salidas", rel: [{ k: "entradas_wa", t: "de los que entran" }], color: "pct", mejor: "bajo" }));
+    if (b.landing) ms.push(M("pct_grupo", "% de registros que llega al grupo", G2, { f: "entradas_wa / leads", fmt: "pct", mejor: "alto" }));
+    ms.push(M("resp_video", "Responden al vídeo inicial", G2, { rel: [{ k: "entradas_wa", t: "del grupo" }], color: "pct", mejor: "alto" }));
+  }
+  const n = Math.max(0, Math.min(8, b.clases ?? 0));
+  for (let i = 1; i <= n; i++) {
+    const c = `c${i}`, venta = i === n && b.llamada;
+    const nombre = `Clase ${i}${i === 1 && n > 1 ? " (inaugural)" : ""}${venta ? " (venta)" : ""}`;
+    const rel: Rel[] = [];
+    if (b.landing) rel.push({ k: "leads", t: "de los registros" });
+    if (i > 1) rel.push({ k: `asis_c${i - 1}`, t: "vs clase anterior", modo: "caida" });
+    ms.push(M(`asis_${c}`, `Asistencia ${nombre.toLowerCase()}`, G3, { fuente: "youtube.pico", clase: c, rel, mejor: "alto", ayuda: "Pico de espectadores en el directo." }));
+    ms.push(M(`ret_${c}`, `Retención ${nombre.toLowerCase()}`, G3, { f: `durmed_${c} / dur_${c}`, fmt: "pct", clase: c, mejor: "alto", ayuda: "Duración media vista ÷ duración del directo." }));
+    ms.push(M(`durmed_${c}`, `Duración media vista · clase ${i}`, G3, { fuente: "youtube.duracion_media", fmt: "tiempo", clase: c, oculta: true }));
+    ms.push(M(`dur_${c}`, `Duración del directo · clase ${i}`, G3, { fuente: "youtube.duracion", fmt: "tiempo", clase: c, oculta: true }));
+  }
+  if (n && b.llamada) ms.push(M("en_venta", "Personas al presentar la llamada", G3, {
+    fuente: "ia.en_venta", clase: `c${n}`, rel: [{ k: `asis_c${n}`, t: "del pico de la clase" }], color: "pct", mejor: "alto",
+    ayuda: "La IA mira la grabación y cuenta cuántas personas hay justo cuando sale la primera diapositiva de «agenda tu llamada».",
+  }));
+  if (b.llamada) {
+    if (n) {
+      ms.push(M("agendas_directo", "Agendas en directo", G4, { fuente: "calendario.directo", rel: [{ k: "en_venta", t: "de los que ven la presentación" }], ayuda: "Llamadas agendadas durante la clase de venta (calendario de la app)." }));
+      ms.push(M("agendas_post", "Agendas después del directo", G4, { fuente: "calendario.post", ayuda: "Llamadas agendadas después de la clase de venta (calendario de la app)." }));
+      ms.push(M("agendas", "Agendas totales", G4, { f: "agendas_directo + agendas_post", rel: b.landing ? [{ k: "leads", t: "de los registros" }] : undefined, mejor: "alto" }));
+    } else ms.push(M("agendas", "Agendas", G4, { fuente: "calendario.directo", rel: b.landing ? [{ k: "leads", t: "de los registros" }] : undefined, mejor: "alto" }));
+    ms.push(M("llamadas", "Llamadas hechas", G4, { rel: [{ k: "agendas", t: "de las agendadas" }], color: "pct", mejor: "alto" }));
+    ms.push(M("cierres", "Cierres", G4, { rel: [{ k: "llamadas", t: "de las llamadas" }], color: "pct", mejor: "alto", obj: 0.5 }));
+  }
+  if (b.meta) {
+    if (b.landing) ms.push(M("cpl", "Coste por registro (CPL)", G5, { f: "inversion / leads", fmt: "eur", mejor: "bajo", obj: 0.59 }));
+    if (b.llamada) {
+      ms.push(M("coste_agenda", "Coste por agenda", G5, { f: "inversion / agendas", fmt: "eur", mejor: "bajo" }));
+      ms.push(M("coste_llamada", "Coste por llamada hecha", G5, { f: "inversion / llamadas", fmt: "eur", mejor: "bajo" }));
+    }
+  }
+  if (b.dinero) {
+    const ventas = b.llamada ? "cierres" : "ventas";
+    if (!b.llamada) ms.push(M("ventas", "Ventas", G6, { mejor: "alto" }));
+    if (b.meta) {
+      ms.push(M("cac", "CAC (coste por cliente)", G5, { f: `inversion / ${ventas}`, fmt: "eur", mejor: "bajo", obj: 266 }));
+      ms.push(M("comisiones", "Comisiones", G5, { fmt: "eur" }));
+      ms.push(M("cac_real", "CAC con comisiones", G5, { f: `(inversion + comisiones) / ${ventas}`, fmt: "eur", mejor: "bajo" }));
+    }
+    ms.push(M("contratado", "Contratado", G6, { fmt: "eur", mejor: "alto" }));
+    ms.push(M("cobrado", "Cobrado", G6, { fmt: "eur", rel: [{ k: "contratado", t: "de lo contratado" }], mejor: "alto" }));
+    ms.push(M("ticket", "Ticket medio", G6, { f: `contratado / ${ventas}`, fmt: "eur", mejor: "alto" }));
+    if (b.meta) {
+      ms.push(M("roas", "ROAS cobrado", G6, { f: "cobrado / inversion", fmt: "x", mejor: "alto", obj: 6 }));
+      ms.push(M("roas_contratado", "ROAS contratado", G6, { f: "contratado / inversion", fmt: "x", mejor: "alto", obj: 6 }));
+    }
+  }
+  // Ordena por grupo (Captación → Dinero) manteniendo el orden dentro de cada grupo.
+  const orden = [G1, G2, G3, G4, G5, G6];
+  return ms.map((m, i) => ({ m, i })).sort((a, b2) => orden.indexOf(a.m.g) - orden.indexOf(b2.m.g) || a.i - b2.i).map((x) => x.m);
+}
+
+/** Métricas finales de un embudo: las de sus bloques (con los objetivos que haya cambiado el usuario) + sus datos extra. */
+export function metricasDe(b: Bloques, extra: Metrica[], previas: Metrica[] = []): Metrica[] {
+  const antes = new Map(previas.map((m) => [m.k, m]));
+  const base = generar(b).map((m) => { const p = antes.get(m.k); return p && p.obj !== undefined ? { ...m, obj: p.obj } : m; });
+  const ks = new Set(base.map((m) => m.k));
+  return [...base, ...extra.filter((m) => !ks.has(m.k))];
+}
+
+export const BLOQUES_WEBINAR: Bloques = { meta: true, landing: true, whatsapp: true, clases: 4, llamada: true, dinero: true };
+
+export const PLANTILLAS: { k: string; t: string; sub: string; edicion: string; fecha: string; b: Bloques }[] = [
+  { k: "webinar", t: "Webinar", sub: "Anuncios → registro → WhatsApp → 4 clases → llamada → venta", edicion: "Webinar", fecha: "Clase de venta", b: BLOQUES_WEBINAR },
+  { k: "llamada", t: "Lead magnet con llamada", sub: "Anuncios → registro → llamada → venta", edicion: "Mes", fecha: "Fecha", b: { meta: true, landing: true, llamada: true, dinero: true } },
+  { k: "vacio", t: "Lo monto yo", sub: "Eliges tú los pasos", edicion: "Edición", fecha: "Fecha", b: {} },
 ];

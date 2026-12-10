@@ -5,12 +5,14 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { useMarketing } from "../../Contexto";
 import { actualizarAuto, borrarEdicion, borrarEmbudo, crearEdicion, guardarEdicion, guardarEmbudo, leerEmbudo } from "../../embudos/datos";
-import type { Edicion, Embudo, Metrica } from "../../embudos/logica";
+import { generar, type Bloques, type Edicion, type Embudo, type Metrica } from "../../embudos/logica";
 import { TablaEmbudo } from "./TablaEmbudo";
 import { EditorMetricas } from "./EditorMetricas";
+import { Constructor } from "./Constructor";
 import { avisarEmbudos } from "../../componentes/Lateral";
 
 type Ver = "resultados" | "metricas" | "ajustes";
+const TXT: Record<Ver, string> = { resultados: "Resultados", metricas: "Pasos y métricas", ajustes: "Ajustes" };
 
 export function VistaEmbudo({ id }: { id: string }) {
   const { editor, aviso, sesion } = useMarketing();
@@ -20,6 +22,7 @@ export function VistaEmbudo({ id }: { id: string }) {
   const [emb, setEmb] = useState<Embudo | null>(null);
   const [eds, setEds] = useState<Edicion[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [avanzado, setAvanzado] = useState(false);
 
   const cargar = useCallback(() => leerEmbudo(id).then((r) => {
     if (!r.embudo) { setError("Este embudo no existe o no tienes acceso."); return; }
@@ -55,10 +58,18 @@ export function VistaEmbudo({ id }: { id: string }) {
       setTimeout(cargar, 8000);
     } catch (e) { aviso("No se pudo actualizar: " + (e as Error).message); }
   };
+  /** Modo avanzado: lo que no sale de los pasos se guarda como «dato extra». */
   const guardarMetricas = async (ms: Metrica[]) => {
-    await guardarEmbudo(emb.id, { metricas: ms });
-    setEmb({ ...emb, metricas: ms });
+    const deBloques = new Set(generar(emb.cfg?.bloques ?? {}).map((m) => m.k));
+    const cfg = { ...emb.cfg, extra: ms.filter((m) => !deBloques.has(m.k)) };
+    await guardarEmbudo(emb.id, { metricas: ms, cfg });
+    setEmb({ ...emb, metricas: ms, cfg });
     aviso("Métricas guardadas");
+  };
+  const guardarPasos = async (b: Bloques, extra: Metrica[], ms: Metrica[]) => {
+    const cfg = { ...emb.cfg, bloques: b, extra };
+    try { await guardarEmbudo(emb.id, { metricas: ms, cfg }); setEmb({ ...emb, metricas: ms, cfg }); aviso("Guardado"); setVer("resultados"); }
+    catch (e) { aviso("No se pudo guardar: " + (e as Error).message); }
   };
 
   return (
@@ -69,7 +80,7 @@ export function VistaEmbudo({ id }: { id: string }) {
         <span className="sp" />
         <div className="seg" role="group" aria-label="Vista">
           {(["resultados", "metricas", "ajustes"] as Ver[]).map((v) => (
-            <button key={v} type="button" aria-pressed={ver === v} onClick={() => setVer(v)}>{v === "resultados" ? "Resultados" : v === "metricas" ? "Métricas" : "Ajustes"}</button>
+            <button key={v} type="button" aria-pressed={ver === v} onClick={() => setVer(v)}>{TXT[v]}</button>
           ))}
         </div>
       </div>
@@ -79,7 +90,16 @@ export function VistaEmbudo({ id }: { id: string }) {
         <TablaEmbudo emb={emb} eds={eds} editor={editor} onCambiar={cambiarEdicion} onNueva={nuevaEdicion} onBorrar={quitarEdicion} onRefrescar={refrescar}
           irAMetricas={() => setVer("metricas")} />
       )}
-      {ver === "metricas" && <EditorMetricas inicial={emb.metricas} editor={editor} onGuardar={guardarMetricas} />}
+      {ver === "metricas" && (avanzado ? (
+        <>
+          <p className="note" style={{ margin: "0 0 10px" }}>Modo avanzado: fórmulas y orden a mano. Si luego cambias los pasos en el modo sencillo, las métricas de los pasos vuelven a su forma original (los datos extra y los objetivos se mantienen).
+            {" "}<button className="btn ghost" type="button" onClick={() => setAvanzado(false)}>← Volver al modo sencillo</button></p>
+          <EditorMetricas inicial={emb.metricas} editor={editor} onGuardar={guardarMetricas} />
+        </>
+      ) : (
+        <Constructor key={JSON.stringify(emb.cfg?.bloques ?? {})} bloques={emb.cfg?.bloques ?? {}} metricas={emb.metricas} editor={editor} onGuardar={guardarPasos} onAvanzado={() => setAvanzado(true)}
+          extra={emb.cfg?.extra ?? (emb.cfg?.bloques ? [] : emb.metricas)} />
+      ))}
       {ver === "ajustes" && (
         <Ajustes emb={emb} editor={editor}
           onGuardar={async (c) => { try { await guardarEmbudo(emb.id, c); setEmb({ ...emb, ...c }); avisarEmbudos(); aviso("Guardado"); } catch (e) { aviso("No se pudo guardar: " + (e as Error).message); } }}

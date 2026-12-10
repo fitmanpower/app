@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useMarketing } from "../../Contexto";
 import { contarEdiciones, crearEmbudo, leerEmbudos } from "../../embudos/datos";
-import { PLANTILLAS, type Embudo } from "../../embudos/logica";
+import { generar, PLANTILLAS, type Bloques, type Embudo } from "../../embudos/logica";
+import { SelectorBloques } from "./Constructor";
 import { avisarEmbudos } from "../../componentes/Lateral";
 
 const fecha = (d: string) => new Date(d + "T12:00").toLocaleDateString("es-ES", { day: "numeric", month: "short", year: "numeric" });
@@ -18,7 +19,8 @@ export function VistaEmbudos() {
   const [error, setError] = useState<string | null>(null);
   const [nuevo, setNuevo] = useState(false);
   const [nombre, setNombre] = useState("");
-  const [plantilla, setPlantilla] = useState("vacio");
+  const [plantilla, setPlantilla] = useState("webinar");
+  const [bloques, setBloques] = useState<Bloques>(PLANTILLAS[0].b);
   const [creando, setCreando] = useState(false);
 
   useEffect(() => {
@@ -33,10 +35,10 @@ export function VistaEmbudos() {
     try {
       const id = await crearEmbudo(sesion.empresaId, {
         nombre: nombre.trim(), descripcion: "", edicion_nombre: p.edicion, fecha_clave_nombre: p.fecha,
-        metricas: p.ms, orden: lista?.length ?? 0,
+        metricas: generar(bloques), orden: lista?.length ?? 0, cfg: { bloques, extra: [] },
       });
       avisarEmbudos();
-      router.push(`/marketing/embudos/${id}${p.ms.length ? "" : "?ver=metricas"}`);
+      router.push(`/marketing/embudos/${id}`);
     } catch (e) { aviso("No se pudo crear: " + (e as Error).message); setCreando(false); }
   };
 
@@ -69,18 +71,22 @@ export function VistaEmbudos() {
       </div>
 
       {nuevo && (
-        <section className="con-card" style={{ maxWidth: 720 }}>
-          <h3>Nuevo embudo</h3>
-          <div className="formrow">
-            <label style={{ flex: 1 }}>Nombre<input type="text" value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Ej.: Reto 5 días, Lead magnet calculadora…" autoFocus /></label>
+        <section style={{ maxWidth: 1000 }}>
+          <h2>1. ¿Cómo se llama?</h2>
+          <input type="text" style={{ width: "100%", maxWidth: 480 }} value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Ej.: Reto 5 días" autoFocus />
+          <h2>2. ¿Se parece a alguno de estos?</h2>
+          <div className="bloques">
+            {PLANTILLAS.map((p) => (
+              <button key={p.k} type="button" className="bloque" aria-pressed={plantilla === p.k} onClick={() => { setPlantilla(p.k); setBloques(p.b); }}>
+                <b>{p.t}</b><span className="meta">{p.sub}</span>
+              </button>
+            ))}
           </div>
-          <div className="meta">Empezar con</div>
-          <div className="seg" role="group" aria-label="Plantilla">
-            {PLANTILLAS.map((p) => <button key={p.k} type="button" aria-pressed={plantilla === p.k} onClick={() => setPlantilla(p.k)}>{p.t}</button>)}
-          </div>
-          <p className="meta">{PLANTILLAS.find((p) => p.k === plantilla)!.sub} Luego puedes añadir, quitar o cambiar cualquier métrica.</p>
+          <h2>3. Ajusta los pasos</h2>
+          <p className="sub">Toca para quitar o añadir. Lo puedes cambiar cuando quieras.</p>
+          <SelectorBloques b={bloques} onCambio={setBloques} />
           <div className="bar">
-            <button className="btn primary" type="button" disabled={creando} onClick={crear}>{creando ? "Creando…" : "Crear embudo"}</button>
+            <button className="btn primary" type="button" disabled={creando || !nombre.trim()} onClick={crear}>{creando ? "Creando…" : "Crear embudo"}</button>
             <button className="btn ghost" type="button" onClick={() => setNuevo(false)}>Cancelar</button>
           </div>
         </section>

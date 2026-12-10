@@ -35,7 +35,7 @@ export async function contarEdiciones(empresaId: string): Promise<Map<string, { 
   return m;
 }
 
-export async function crearEmbudo(empresaId: string, e: { nombre: string; descripcion: string; edicion_nombre: string; fecha_clave_nombre: string; metricas: Metrica[]; orden: number }) {
+export async function crearEmbudo(empresaId: string, e: { nombre: string; descripcion: string; edicion_nombre: string; fecha_clave_nombre: string; metricas: Metrica[]; orden: number; cfg?: Embudo["cfg"] }) {
   const { data, error } = await supabase().from("mkt_embudos").insert({ empresa_id: empresaId, ...e }).select("id").single();
   fallo(error);
   return data!.id as string;
