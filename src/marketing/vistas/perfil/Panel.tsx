@@ -90,8 +90,9 @@ export function Destacadas({ D, M, r, zona }: Base) {
   );
 }
 
-export function Anclados({ D, M, r, zona, editor, eligiendo, onElegir }: Base & { editor: boolean; eligiendo: boolean; onElegir: () => void }) {
+export function Anclados({ D, M, r, zona, editor, eligiendo, onElegir, onEnlace, onQuitar }: Base & { editor: boolean; eligiendo: boolean; onElegir: () => void; onEnlace: (url: string) => Promise<boolean>; onQuitar: (id: string) => void }) {
   const n = r.dias, med = new Map(D.media.map((m) => [m.ig_media_id, m]));
+  const [enlace, setEnlace] = useState("");
   return (
     <section className={`pb${zona === "anclados" ? " sel" : ""}`} id="pz-anclados">
       <h3>Reels anclados</h3>
@@ -110,7 +111,7 @@ export function Anclados({ D, M, r, zona, editor, eligiendo, onElegir }: Base & 
             <div className="pin" key={id}>
               {img ? <img src={img} alt="" /> : <span className="igph pimg" />}
               <div>
-                <b>{m.cta || "Sin palabra clave"}</b>
+                <b>{m.cta || "Sin palabra clave"}</b>{editor && <button type="button" className="lnkb" onClick={() => onQuitar(id)}>Quitar</button>}
                 <div className="pmet sm">
                   <Metrica dias={n} titulo="Views nuevas" cur={c.views} prev={p.views} />
                   <Metrica dias={n} pct titulo="View → comentario" cur={c.comentario} prev={p.comentario} />
@@ -125,7 +126,11 @@ export function Anclados({ D, M, r, zona, editor, eligiendo, onElegir }: Base & 
         })}</div>
       ) : <p className="meta">Todavía no has marcado qué reels están anclados.</p>}
       {editor && <>
-        <button type="button" className={`btn${eligiendo ? " primary" : ""}`} onClick={onElegir}>{eligiendo ? "Listo" : "Elegir reels anclados"}</button>
+        <form className="waf" onSubmit={async (e) => { e.preventDefault(); if (await onEnlace(enlace)) setEnlace(""); }}>
+          <input type="url" required placeholder="Pega el enlace del reel anclado (instagram.com/reel/…)" value={enlace} onChange={(e) => setEnlace(e.target.value)} />
+          <button className="btn" type="submit">Añadir</button>
+        </form>
+        <button type="button" className={`btn${eligiendo ? " primary" : ""}`} onClick={onElegir}>{eligiendo ? "Listo" : "O elígelos en la cuadrícula"}</button>
         {eligiendo && <p className="meta">Pulsa en la cuadrícula los reels que tienes anclados (hasta 3).</p>}
         <p className="meta">Solo cuenta quien comentó en el propio reel anclado. Si usó la misma palabra en otro reel, va a ese reel. Al marcar un anclado, sus comentarios se leen en unos 15 minutos.</p>
       </>}

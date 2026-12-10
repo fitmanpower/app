@@ -2,7 +2,7 @@
 // Pestaña Perfil: réplica del perfil de Instagram con las métricas de lo que hace la gente al entrar.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMarketing } from "../../Contexto";
-import { cargarPerfil, guardarEnlace, guardarPerfilCfg } from "../../datos/perfil";
+import { cargarPerfil, guardarEnlace, guardarPerfilCfg, idPorEnlace } from "../../datos/perfil";
 import { metricas, preparar, rango, type Periodo } from "../../logica/perfil";
 import type { DatosPerfil } from "../../tipos";
 import { Anclados, Destacadas, Enlace, Otras, Resumen } from "./Panel";
@@ -46,6 +46,15 @@ export function VistaPerfil() {
     setDatos({ ...datos, cfg });
     try { await guardarPerfilCfg(sesion.empresaId, cfg); } catch (e) { aviso("No se pudieron guardar los anclados: " + (e as Error).message); }
   }
+  async function pinPorEnlace(url: string) {
+    if (!datos) return false;
+    try {
+      const id = await idPorEnlace(sesion.empresaId, url.trim());
+      if (!id) { aviso("No encuentro ese reel. Copia el enlace desde Instagram (Compartir → Copiar enlace)."); return false; }
+      if ((datos.cfg.anclados ?? []).includes(id)) { aviso("Ese reel ya está marcado como anclado."); return true; }
+      await alternarPin(id); recargar(); aviso("Reel anclado añadido. Sus comentarios se leen en unos 15 minutos."); return true;
+    } catch (e) { aviso("No se pudo buscar el reel: " + (e as Error).message); return false; }
+  }
   async function guardarWa(url: string) {
     if (!/^https:\/\//.test(url)) { aviso("El enlace debe empezar por https://"); return; }
     try { await guardarEnlace(sesion.empresaId, "whatsapp", "Botón de WhatsApp de la web", url); aviso(`Guardado. Pon ${location.origin}/l/whatsapp en el botón de la web.`); recargar(); }
@@ -66,7 +75,7 @@ export function VistaPerfil() {
               <Resumen D={D} M={M} r={r} zona={zona} />
               <Enlace D={D} M={M} r={r} zona={zona} editor={editor} onGuardarWa={guardarWa} />
               <Destacadas D={D} M={M} r={r} zona={zona} />
-              <Anclados D={D} M={M} r={r} zona={zona} editor={editor} eligiendo={eligiendo} onElegir={() => { setEligiendo(!eligiendo); setZona("anclados"); }} />
+              <Anclados D={D} M={M} r={r} zona={zona} editor={editor} eligiendo={eligiendo} onElegir={() => { setEligiendo(!eligiendo); setZona("anclados"); }} onEnlace={pinPorEnlace} onQuitar={alternarPin} />
               <Otras D={D} M={M} r={r} zona={zona} />
               <p className="meta">Verde: igual o mejor que el periodo anterior de la misma duración; ámbar: hasta un 20 % peor; rojo: más de un 20 % peor; gris: sin datos para comparar. Conversaciones actualizadas cada hora; última sincronización de Instagram: {D.cuenta?.ultima_sync ? new Date(D.cuenta.ultima_sync).toLocaleString("es-ES", { dateStyle: "medium", timeStyle: "short" }) : "—"}.</p>
             </aside>

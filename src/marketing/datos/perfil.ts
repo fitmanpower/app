@@ -68,3 +68,12 @@ export async function guardarEnlace(empresaId: string, slug: string, nombre: str
   const { error } = await supabase().from("mkt_enlaces").upsert({ slug, nombre, destino, empresa_id: empresaId });
   fallo(error);
 }
+
+/** Busca una publicación por su enlace de Instagram (…/reel/CODIGO/). Devuelve su id o null. */
+export async function idPorEnlace(empresaId: string, enlace: string) {
+  const sc = enlace.match(/instagram\.com\/(?:[^/]+\/)?(?:reel|reels|p|tv)\/([A-Za-z0-9_-]+)/)?.[1];
+  if (!sc) return null;
+  const { data, error } = await supabase().from("mkt_ig_media").select("ig_media_id").eq("empresa_id", empresaId).eq("shortcode", sc).limit(1);
+  fallo(error);
+  return (data?.[0]?.ig_media_id as string | undefined) ?? null;
+}
