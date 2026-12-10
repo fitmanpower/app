@@ -44,6 +44,8 @@ export type Fila = {
   alcance: number | null; views: number | null; impacto: number | null; com: number | null;
   /** Seguidores que trajo y alcance a no seguidores (a mano o de la captura); null si no se han puesto. */
   seg: number | null; noSeg: number | null;
+  /** Se quedan = parte de quien lo ve que no lo salta en los 3 primeros segundos (0-1); tiempo medio visto en segundos. */
+  quedan: number | null; tiempo: number | null;
   leads: Contacto[];
 };
 
@@ -58,13 +60,16 @@ export function filas(D: DatosContenidos, piezas: Map<string, Pieza>, desde: num
     return {
       m, p: m.pieza_id ? piezas.get(m.pieza_id) ?? null : null, n: cuenta(ls), importe: ls.reduce((s, c) => s + (Number(c.importe) || 0), 0),
       alcance, views, impacto: alcance && views != null ? views / alcance : null, com: m.comentarios, leads: ls, seg: m.seg_reel, noSeg: m.alcance_no_seg,
+      quedan: m.tasa_salto == null ? null : Math.max(0, 1 - Number(m.tasa_salto) / 100), tiempo: m.tiempo_medio_ms == null ? null : Number(m.tiempo_medio_ms) / 1000,
     };
   });
 }
 
 export type Grupo = { k: string; filas: Fila[]; n: Record<Paso, number>; importe: number; alcance: number; views: number; com: number;
   /** Solo de las publicaciones con dato de seguidores: seguidores, alcance a no seguidores (o alcance si falta) y cuántas tienen dato. */
-  seg: number | null; noSeg: number | null; baseSeg: number; conSeg: number; medianaViews: number | null; impacto: number | null };
+  seg: number | null; noSeg: number | null; baseSeg: number; conSeg: number; medianaViews: number | null; impacto: number | null;
+  /** Media ponderada por alcance de las publicaciones con dato. */
+  quedan: number | null; tiempo: number | null };
 
 const mediana = (v: number[]) => { if (!v.length) return null; const s = [...v].sort((a, b) => a - b), i = s.length >> 1; return s.length % 2 ? s[i] : (s[i - 1] + s[i]) / 2; };
 
@@ -81,8 +86,16 @@ export function resumen(k: string, filas: Fila[]): Grupo {
   return {
     k, filas, n, importe: filas.reduce((s, f) => s + f.importe, 0), alcance, views, com: conA.reduce((s, f) => s + (f.com ?? 0), 0),
     medianaViews: mediana(filas.map((f) => f.views).filter((v): v is number => v != null)), impacto: alcance ? vA / alcance : null,
+    quedan: ponderada(filas, (f) => f.quedan), tiempo: ponderada(filas, (f) => f.tiempo),
     ...seguidores(filas),
   };
+}
+
+/** Media de un dato ponderada por el alcance de cada publicación (las que tienen dato y alcance). */
+function ponderada(fs: Fila[], v: (f: Fila) => number | null) {
+  let s = 0, w = 0;
+  for (const f of fs) { const x = v(f); if (x != null && f.alcance) { s += x * f.alcance; w += f.alcance; } }
+  return w ? s / w : null;
 }
 
 /** Por cada 1.000 de alcance. */

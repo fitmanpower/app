@@ -9,13 +9,12 @@ import { rango, type Periodo } from "../../logica/perfil";
 import { SelectorPeriodo, guardarPeriodo, periodoGuardado } from "../../componentes/SelectorPeriodo";
 import { diaCorto, euros, fPct, igNum, urlSegura } from "../../logica/formato";
 
-type Decision = "conversion" | "seguidores" | "atencion" | "impacto";
+type Decision = "conversion" | "seguidores" | "atencion";
 type Por = "idea" | "reel" | "cta" | "personas";
 const DECISIONES: [Decision, string, string][] = [
   ["conversion", "Conversión", "De cada idea o reel: cuántas personas inician conversación (comentan la palabra o la escriben por DM) sobre el alcance, cuántas responden al primer mensaje, cuántas agendan y cuántas compran."],
   ["seguidores", "Seguidores", "Qué reels atraen más seguidores: nuevos seguidores sobre el alcance a no seguidores (o sobre el alcance, si falta ese dato). Instagram no da estos datos por API en los reels: se apuntan desde las estadísticas del reel."],
-  ["atencion", "Qué atrae atención", "Views en orgánico. En grupos se usa la mediana (el reel típico), para que un viral no lo tape todo."],
-  ["impacto", "Impacto", "Views ÷ alcance: cuántas veces lo ve cada persona alcanzada. Útil en contenido de autoridad y conexión."],
+  ["atencion", "Atención", "Alcance = personas distintas a las que les salió el reel (lo que en Notion llamabas visitas). Views = veces que se reprodujo, contando repeticiones. «Se quedan» = de quien le sale, cuántos no lo pasan en los 3 primeros segundos: es el dato de si el gancho retiene."],
 ];
 const POR: [Por, string][] = [["idea", "Idea"], ["reel", "Publicación"], ["cta", "CTA"], ["personas", "Personas"]];
 const SIN = "(sin clasificar)";
@@ -30,10 +29,10 @@ const n1000 = (v: number | null) => (v == null ? "—" : v >= 10 ? Math.round(v)
 const horas = (h: number | null) => (h == null ? "" : h < 1 ? `${Math.round(h * 60)} min` : h < 48 ? `${Math.round(h)} h` : `${Math.round(h / 24)} días`);
 const veces = (v: number | null) => (v == null ? "—" : v.toFixed(2).replace(".", ",") + "×");
 const div = (a: number, b: number | null) => (b ? a / b : null);
+const segs = (v: number | null) => (v == null ? "—" : v < 60 ? `${v.toFixed(1).replace(".", ",")} s` : `${Math.floor(v / 60)} min ${Math.round(v % 60)} s`);
 
 type X = Grupo | Fila;
 const esGrupo = (x: X): x is Grupo => "filas" in x;
-const viewsTipicas = (x: X) => (esGrupo(x) ? x.medianaViews : x.views);
 /** Columna de la tabla: valor para ordenar y colorear, texto grande y texto pequeño. */
 type Col = { k: string; t: string; sub?: string; val: (x: X) => number | null; txt: (x: X) => string; peq?: (x: X) => string; color?: boolean };
 const ALCANCE: Col = { k: "alcance", t: "Alcance", sub: "cuentas alcanzadas", val: (x) => x.alcance ?? null, txt: (x) => igNum(x.alcance || null) };
@@ -52,16 +51,13 @@ const COLS: Record<Decision, Col[]> = {
   ],
   atencion: [
     ALCANCE,
-    { k: "views", t: "Views", sub: "en grupos, la del reel típico", color: true, val: viewsTipicas, txt: (x) => igNum(viewsTipicas(x)) },
-    { k: "vtot", t: "Views totales", val: (x) => x.views, txt: (x) => igNum(x.views) },
-  ],
-  impacto: [
-    ALCANCE,
-    { k: "views", t: "Views", val: (x) => x.views, txt: (x) => igNum(x.views) },
-    { k: "impacto", t: "Views ÷ alcance", color: true, val: (x) => x.impacto, txt: (x) => veces(x.impacto) },
+    { k: "views", t: "Views", sub: "reproducciones", val: (x) => x.views, txt: (x) => igNum(x.views), peq: (x) => (esGrupo(x) && x.filas.length > 1 ? `reel típico ${igNum(x.medianaViews)}` : "") },
+    { k: "impacto", t: "Views por persona", sub: "views ÷ alcance", color: true, val: (x) => x.impacto, txt: (x) => veces(x.impacto) },
+    { k: "quedan", t: "Se quedan", sub: "no lo pasan en 3 s · % de quien le sale", color: true, val: (x) => x.quedan, txt: (x) => fPct(x.quedan), peq: (x) => (x.quedan == null ? "sin dato" : `${fPct(1 - x.quedan)} lo pasan`) },
+    { k: "tiempo", t: "Tiempo visto", sub: "media por reproducción", color: true, val: (x) => x.tiempo, txt: (x) => segs(x.tiempo) },
   ],
 };
-const ORDEN_DEF: Record<Decision, string> = { conversion: "conv", seguidores: "pseg", atencion: "views", impacto: "impacto" };
+const ORDEN_DEF: Record<Decision, string> = { conversion: "conv", seguidores: "pseg", atencion: "quedan" };
 
 export function VistaContenidos() {
   const { sesion, piezas, aviso, editor, L, guardar } = useMarketing();
