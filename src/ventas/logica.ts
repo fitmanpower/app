@@ -42,7 +42,7 @@ export type Agenda = {
   id: string; empresa_id: string; nombre: string; slug: string; fuente: string; descripcion: string; activo: boolean;
   duracion_min: number; intervalo_min: number; antelacion_h: number; ventana_dias: number; solo_dias_disponibles: boolean;
   por_hueco: number; reparto: "disponibilidad" | "equitativo"; miembros: Miembro[]; formulario_id: string | null;
-  setter: string | null; recordatorios: Recordatorio[]; gracias: { mensaje?: string; url?: string }; pago: { importe?: number; nota?: string };
+  setter: string | null; recordatorios: Recordatorio[]; gracias: { titulo?: string; mensaje?: string; url?: string }; pago: { importe?: number; nota?: string };
   color: string | null; orden: number; enlaces?: Enlace[];
 };
 export type Respuesta = { id: string; titulo: string; valor: string | string[] };

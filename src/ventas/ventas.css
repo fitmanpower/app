@@ -226,3 +226,18 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 .gcx-pasos .copiar{display:flex;gap:8px;align-items:center;margin-top:4px;flex-wrap:wrap}
 .gcx-pasos code{background:#f2f4f7;padding:4px 8px;border-radius:4px;font-size:12px;word-break:break-all}
 .gcx-form{max-width:520px}
+.ven-titulo-p{font-size:20px}
+
+/* Enlaces de reserva de un calendario */
+.gen { display: flex; flex-direction: column; gap: 10px; margin: 10px 0; }
+.gen-fila { border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px 14px; background: #fff; display: flex; flex-direction: column; gap: 10px; }
+.gen-principal { flex-direction: row; align-items: center; gap: 14px; background: #fafafa; }
+.gen-principal .meta { flex: 1; }
+.gen-n { display: flex; flex-direction: column; min-width: 140px; }
+.gen-n small { color: #667085; font-size: 12px; }
+.gen-cab { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.gen-nombre { font-weight: 600; border: 1px solid #e5e7eb; border-radius: 6px; padding: 6px 8px; min-width: 180px; font: inherit; }
+.gen-url { flex: 1; min-width: 200px; }
+.gen-opc { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
+.gen-opc .ge-campo input, .gen-opc .ge-campo select { width: 100%; }
+.gen-closers { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 13px; }

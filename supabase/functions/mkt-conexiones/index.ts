@@ -100,6 +100,22 @@ const PROBAR: Record<string, (eid: string, c: { secreto: string; datos: Record<s
     if (!r.ok) throw new Error(`Slack respondió ${r.status}: ${(await r.text()).slice(0, 120)}`);
     return { detalle: "Avisos de agendas activos (mensaje de prueba enviado al canal)" };
   },
+  async resend(_eid, c) {
+    if (!/^re_/.test(c.secreto)) throw new Error("La API key de Resend empieza por re_");
+    const r = await fetch("https://api.resend.com/domains", { headers: { authorization: `Bearer ${c.secreto}` } });
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 401 || r.status === 403) {
+      // Una clave «solo envío» no puede listar dominios: es válida igualmente.
+      if (String(j?.message ?? "").toLowerCase().includes("restricted")) return { detalle: `Clave de envío guardada · remitente ${c.datos.from ?? "sin poner"}` };
+      throw new Error(j?.message ?? "Clave no válida");
+    }
+    const doms = (j.data ?? []) as { name: string; status: string }[];
+    const ok = doms.filter((d) => d.status === "verified").map((d) => d.name);
+    if (!ok.length) throw new Error(doms.length ? `El dominio ${doms[0].name} aún no está verificado (${doms[0].status}). Revisa los DNS en Hostinger y pulsa Verify en Resend.` : "Añade y verifica fitmanpower.com en Resend → Domains");
+    const dom = String(c.datos.from ?? "").match(/@([^>\s]+)/)?.[1];
+    if (dom && !ok.includes(dom)) throw new Error(`El remitente usa ${dom}, pero el dominio verificado es ${ok.join(", ")}`);
+    return { detalle: `Dominio ${ok.join(", ")} verificado · remitente ${c.datos.from ?? "sin poner"}` };
+  },
   async ghl(_eid, c) {
     if (!c.datos.location_id) throw new Error("Falta el Location ID");
     const j = await getJ(`https://services.leadconnectorhq.com/locations/${encodeURIComponent(c.datos.location_id)}`, {

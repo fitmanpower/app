@@ -4,8 +4,9 @@
 // Reglas de reserva y Configuración avanzada) y «Guardar cambios» arriba.
 import { useEffect, useMemo, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
-import { borrarAgenda, guardarAgenda, leerAgendas, leerEquipo, leerFormularios } from "../datos";
-import { FUENTES_AGENDA, slugDe, type Agenda, type Formulario, type Persona, type Recordatorio } from "../logica";
+import { borrarAgenda, guardarAgenda, guardarFormulario, leerAgendas, leerEquipo, leerFormularios } from "../datos";
+import { EditorFormulario } from "./VistaFormularios";
+import { FUENTES_AGENDA, PREGUNTA_TELEFONO, slugDe, type Agenda, type Enlace, type Formulario, type Persona, type Recordatorio } from "../logica";
 
 /** Dirección pública de reserva (agenda.fitmanpower.com cuando esté el DNS; mientras, la de la app). */
 export const urlReserva = (slug: string) => `${typeof window !== "undefined" ? window.location.origin : ""}/r/${slug}`;
@@ -45,7 +46,7 @@ export function VistaAgendas() {
 
   if (!agendas) return <div className="empty">Cargando calendarios…</div>;
   const a = agendas.find((x) => x.id === abierta);
-  if (a) return <Editor key={a.id} a={a} equipo={equipo} forms={forms} editor={editor} aviso={aviso} onCerrar={() => { setAbierta(null); leer(); }} copiar={copiar} />;
+  if (a) return <Editor key={a.id} a={a} equipo={equipo} forms={forms} editor={editor} aviso={aviso} onCerrar={() => { setAbierta(null); leer(); }} copiar={copiar} onFormNuevo={leer} />;
 
   const filas = agendas.filter((x) => (!grupo || x.fuente === grupo) && (estado === "todo" || (estado === "activo") === x.activo) && (!busca || x.nombre.toLowerCase().includes(busca.toLowerCase())));
   return (
@@ -72,7 +73,7 @@ export function VistaAgendas() {
             <tbody>
               {filas.map((x) => (
                 <tr key={x.id}>
-                  <td><button type="button" className="gl-nom" onClick={() => setAbierta(x.id)}>{x.nombre}</button><span className="gl-id">/r/{x.slug}</span></td>
+                  <td><button type="button" className="gl-nom" onClick={() => setAbierta(x.id)}>{x.nombre}</button><span className="gl-id">/r/{x.slug}{x.enlaces?.length ? ` · ${x.enlaces.length + 1} enlaces` : ""}</span></td>
                   <td>{grupoDe(x.fuente)}</td>
                   <td>{durTxt(x.duracion_min)}</td>
                   <td>{x.miembros.length > 1 ? "Asignación rotativa" : "Personal"}</td>
@@ -94,17 +95,19 @@ export function VistaAgendas() {
   );
 }
 
-type Seccion = "basicos" | "personal" | "disponibilidad" | "reglas" | "formulario" | "notificaciones";
+type Seccion = "basicos" | "enlaces" | "cualifica" | "personal" | "disponibilidad" | "reglas" | "formulario" | "notificaciones";
 const SECCIONES: { k: Seccion; t: string; avanzada?: boolean; consejo: string }[] = [
   { k: "basicos", t: "Detalles básicos", consejo: "Utiliza un nombre de reunión y una descripción claros para que los reservadores sepan exactamente lo que están programando." },
+  { k: "enlaces", t: "Enlaces de reserva", consejo: "Un calendario por fuente; cada enlace puede tener sus closers, sus días vista o su setter. Lo que dejes vacío es igual que en el calendario." },
+  { k: "cualifica", t: "Formulario y cualificación", consejo: "Marca en cada respuesta si cualifica o no y elige qué pasa: lo normal es mantener la cita y avisar a Slack para settear." },
   { k: "personal", t: "Personal & ubicación", consejo: "Las configuraciones de prioridad influyen en la distribución de las reuniones cuando hay varios closers disponibles." },
   { k: "disponibilidad", t: "Disponibilidad", consejo: "El horario de cada closer se cambia en Configuración › Disponibilidad. Su Google Calendar oculta las horas ocupadas." },
   { k: "reglas", t: "Reglas de reserva", consejo: "Aumentar el aviso mínimo de programación evita reservas de última hora." },
-  { k: "formulario", t: "Formulario & confirmación", avanzada: true, consejo: "Las reglas de «no cualifica» se configuran en cada respuesta del formulario." },
+  { k: "formulario", t: "Página de confirmación", avanzada: true, consejo: "Lo que ve el lead después de reservar." },
   { k: "notificaciones", t: "Notificaciones", avanzada: true, consejo: "Los recordatorios llegan al lead antes de la llamada." },
 ];
 
-function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar }: { a: Agenda; equipo: Persona[]; forms: Formulario[]; editor: boolean; aviso: (t: string) => void; onCerrar: () => void; copiar: (s: string) => void }) {
+function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, onFormNuevo }: { a: Agenda; equipo: Persona[]; forms: Formulario[]; editor: boolean; aviso: (t: string) => void; onCerrar: () => void; copiar: (s: string) => void; onFormNuevo: () => Promise<unknown> }) {
   const [x, setX] = useState<Agenda>(a);
   const [sec, setSec] = useState<Seccion>("basicos");
   const [avanzada, setAvanzada] = useState(false);
@@ -157,6 +160,24 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar }: { a: Agen
               <label className="ge-campo">Setter de este calendario<input type="text" value={x.setter ?? ""} disabled={!editor} placeholder="Ej.: Setter IA" onChange={(e) => set("setter", e.target.value || null)} /></label>
             </div>
             <label className="ge-switch"><input type="checkbox" checked={x.activo} disabled={!editor} onChange={(e) => set("activo", e.target.checked)} /><span />Calendario activo</label>
+          </>}
+
+          {sec === "enlaces" && <Enlaces x={x} set={set} equipo={equipo} editor={editor} copiar={copiar} />}
+
+          {sec === "cualifica" && <>
+            <h3>Formulario y cualificación</h3><p className="ge-sub-t">Las preguntas que responde el lead después de elegir hora. En cada respuesta marcas si cualifica, y abajo eliges qué pasa si no.</p>
+            <div className="ge-2">
+              <label className="ge-campo">Formulario de este calendario<select value={x.formulario_id ?? ""} disabled={!editor} onChange={(e) => set("formulario_id", e.target.value || null)}>
+                <option value="">Sin formulario (solo nombre y teléfono)</option>{forms.map((f) => <option key={f.id} value={f.id}>{f.nombre}</option>)}</select></label>
+              {editor && <div style={{ display: "flex", alignItems: "flex-end", marginBottom: 14 }}><button type="button" className="ge-mas" onClick={async () => {
+                try {
+                  const id = await guardarFormulario({ empresa_id: x.empresa_id, nombre: `Formulario ${x.nombre}`, preguntas: [{ id: "nombre", tipo: "texto", titulo: "Nombre completo", obligatoria: true, campo: "nombre" }, { id: "email", tipo: "email", titulo: "Email", obligatoria: true, campo: "email" }, PREGUNTA_TELEFONO], ajustes: { si_no_cualifica: "avisar" } });
+                  await onFormNuevo(); set("formulario_id", id); aviso("Formulario creado: guarda el calendario para usarlo");
+                } catch (e) { aviso("No se pudo crear: " + (e as Error).message); }
+              }}>+ Crear formulario nuevo</button></div>}
+            </div>
+            {(() => { const f = forms.find((y) => y.id === x.formulario_id); return f ? <EditorFormulario key={f.id} f={f} editor={editor} aviso={aviso} onCerrar={() => {}} incrustado /> : null; })()}
+            {forms.some((f) => f.id === x.formulario_id) && forms.filter((f) => f.id === x.formulario_id).length > 0 && <p className="meta">Si cambias el formulario, se cambia en todos los calendarios que lo usan.</p>}
           </>}
 
           {sec === "personal" && <>
@@ -221,18 +242,16 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar }: { a: Agen
           </>}
 
           {sec === "formulario" && <>
-            <h3>Formularios & invitados</h3><p className="ge-sub-t">Establezca sus preferencias para recopilar información del cliente durante las reservas.</p>
-            <label className="ge-campo">Seleccionar formulario<select value={x.formulario_id ?? ""} disabled={!editor} onChange={(e) => set("formulario_id", e.target.value || null)}>
-              <option value="">Sin formulario</option>{forms.map((f) => <option key={f.id} value={f.id}>{f.nombre}</option>)}</select></label>
-            <p className="ge-lbl">Orden de los widgets</p>
-            <div className="ge-pasos"><span>Paso 1</span><b>Selector De Fecha Y Hora</b><span>Paso 2</span><b>Formulario</b></div>
-            <h3 style={{ marginTop: 26 }}>Página de confirmación</h3><p className="ge-sub-t">Configure las preferencias para la página final que aparece después de una reserva exitosa.</p>
+            <h3>Página de confirmación</h3><p className="ge-sub-t">Lo que ve el lead nada más reservar. La de FitManPower ya está hecha: muestra la fecha y hora, el enlace de Meet, «Añadir a mi calendario» y «Confirmar por WhatsApp». Solo cambia el texto si quieres.</p>
             <div className="ge-radios">
-              <label><input type="radio" checked={!x.gracias?.url} disabled={!editor} onChange={() => set("gracias", { ...x.gracias, url: "" })} /> Mensaje de agradecimiento</label>
-              <label><input type="radio" checked={!!x.gracias?.url} disabled={!editor} onChange={() => set("gracias", { ...x.gracias, url: x.gracias?.url || "https://" })} /> Redirigir la URL</label>
+              <label><input type="radio" checked={!x.gracias?.url} disabled={!editor} onChange={() => set("gracias", { ...x.gracias, url: "" })} /> Página de FitManPower (recomendada)</label>
+              <label><input type="radio" checked={!!x.gracias?.url} disabled={!editor} onChange={() => set("gracias", { ...x.gracias, url: x.gracias?.url || "https://" })} /> Llevar a otra página</label>
             </div>
-            {x.gracias?.url ? <label className="ge-campo">URL<input type="url" value={x.gracias.url} disabled={!editor} onChange={(e) => set("gracias", { ...x.gracias, url: e.target.value })} /></label>
-              : <label className="ge-campo">Mensaje de agradecimiento<textarea rows={3} value={x.gracias?.mensaje ?? ""} disabled={!editor} placeholder="¡Tu llamada se ha confirmado! En breve me pondré en contacto contigo" onChange={(e) => set("gracias", { ...x.gracias, mensaje: e.target.value })} /></label>}
+            {x.gracias?.url ? <label className="ge-campo">Dirección de la página<input type="url" value={x.gracias.url} disabled={!editor} onChange={(e) => set("gracias", { ...x.gracias, url: e.target.value })} /></label> : <>
+              <label className="ge-campo">Título<input type="text" value={x.gracias?.titulo ?? ""} disabled={!editor} placeholder="¡Tu llamada está reservada!" onChange={(e) => set("gracias", { ...x.gracias, titulo: e.target.value })} /></label>
+              <label className="ge-campo">Texto<textarea rows={4} value={x.gracias?.mensaje ?? ""} disabled={!editor} placeholder="Te escribiremos por WhatsApp para confirmar la llamada. Asegúrate de estar en un lugar tranquilo y conéctate 5 minutos antes." onChange={(e) => set("gracias", { ...x.gracias, mensaje: e.target.value })} /></label>
+              <p className="meta">El botón «Confirmar por WhatsApp» usa el número del formulario (Formulario y cualificación).</p>
+            </>}
           </>}
 
           {sec === "notificaciones" && <>
@@ -260,4 +279,58 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar }: { a: Agen
       </div>
     </div>
   );
+}
+
+const OPC: { k: keyof Enlace; t: string; u: string }[] = [
+  { k: "ventana_dias", t: "Días vista", u: "días" }, { k: "antelacion_h", t: "Aviso mínimo", u: "horas" },
+  { k: "intervalo_min", t: "Intervalo", u: "min" }, { k: "por_hueco", t: "Citas por hueco", u: "" },
+];
+function Enlaces({ x, set, equipo, editor, copiar }: { x: Agenda; set: <K extends keyof Agenda>(k: K, v: Agenda[K]) => void; equipo: Persona[]; editor: boolean; copiar: (s: string) => void }) {
+  const es = x.enlaces ?? [];
+  const cambiar = (i: number, c: Partial<Enlace>) => set("enlaces", es.map((e, j) => (j === i ? { ...e, ...c } : e)));
+  const nuevo = () => set("enlaces", [...es, { slug: `${x.slug}-${es.length + 2}`, nombre: `Enlace ${es.length + 2}` }]);
+  const nombreDe = (id: string) => equipo.find((p) => p.id === id)?.nombre ?? "?";
+  return <>
+    <h3>Enlaces de reserva</h3>
+    <p className="ge-sub-t">Todos usan este calendario (formulario, cualificación, horario). Cada enlace puede cambiar algunos ajustes; lo que dejes vacío es igual que en el calendario.</p>
+    <div className="gen">
+      <div className="gen-fila gen-principal">
+        <span className="gen-n"><b>Principal</b><small>/r/{x.slug}</small></span>
+        <span className="meta">Ajustes del calendario · {x.miembros.length} closers{x.setter ? ` · setter ${x.setter}` : ""}</span>
+        <button type="button" className="ge-ico" title="Copiar enlace" onClick={() => copiar(x.slug)}><IcoCompartir /></button>
+      </div>
+      {es.map((e, i) => {
+        const propios = e.miembros?.length ? e.miembros : null;
+        return (
+          <div key={i} className="gen-fila">
+            <div className="gen-cab">
+              <input type="text" className="gen-nombre" value={e.nombre} disabled={!editor} onChange={(v) => cambiar(i, { nombre: v.target.value })} />
+              <div className="ge-url gen-url"><span>/r/</span><input type="text" value={e.slug} disabled={!editor} onChange={(v) => cambiar(i, { slug: slugDe(v.target.value) })} /></div>
+              <button type="button" className="ge-ico" title="Copiar enlace" onClick={() => copiar(e.slug)}><IcoCompartir /></button>
+              {editor && <button type="button" className="ge-ico" title="Quitar enlace" onClick={() => set("enlaces", es.filter((_, j) => j !== i))}>🗑</button>}
+            </div>
+            <div className="gen-opc">
+              <label className="ge-campo">Setter<input type="text" value={e.setter ?? ""} disabled={!editor} placeholder={x.setter ?? "igual"} onChange={(v) => cambiar(i, { setter: v.target.value || undefined })} /></label>
+              {OPC.map((o) => (
+                <label key={o.k} className="ge-campo">{o.t}<input type="number" min={o.k === "antelacion_h" ? 0 : 1} value={(e[o.k] as number | undefined) ?? ""} disabled={!editor}
+                  placeholder={`${x[o.k as keyof Agenda] as number} ${o.u}`.trim()} onChange={(v) => cambiar(i, { [o.k]: v.target.value === "" ? undefined : Number(v.target.value) } as Partial<Enlace>)} /></label>
+              ))}
+              <label className="ge-campo">Reparto<select value={e.reparto ?? ""} disabled={!editor} onChange={(v) => cambiar(i, { reparto: (v.target.value || undefined) as Enlace["reparto"] })}>
+                <option value="">Igual</option><option value="disponibilidad">Por prioridad</option><option value="equitativo">Equitativo</option></select></label>
+            </div>
+            <div className="gen-closers">
+              <span className="meta">Closers:</span>
+              <label className="gd-ck"><input type="checkbox" checked={!propios} disabled={!editor} onChange={(v) => cambiar(i, { miembros: v.target.checked ? undefined : x.miembros.map((m) => ({ ...m })) })} />Los del calendario</label>
+              {propios && x.miembros.map((m) => {
+                const on = propios.some((y) => y.equipo_id === m.equipo_id);
+                return <label key={m.equipo_id} className="gd-ck"><input type="checkbox" checked={on} disabled={!editor}
+                  onChange={(v) => cambiar(i, { miembros: v.target.checked ? [...propios, { ...m }] : propios.filter((y) => y.equipo_id !== m.equipo_id) })} />{nombreDe(m.equipo_id)}</label>;
+              })}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+    {editor && <button type="button" className="ge-mas" onClick={nuevo}>+ Añadir enlace</button>}
+  </>;
 }

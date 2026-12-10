@@ -9,7 +9,7 @@ import type { Pregunta } from "./logica";
 
 type Info = { nombre: string; descripcion: string; duracion_min: number; zona: string; logo?: string; formulario: { preguntas: Pregunta[]; ajustes: { whatsapp?: string } } | null };
 type Hueco = { inicio: string };
-type Paso = { t: "cargando" } | { t: "error"; msg: string } | { t: "fecha" } | { t: "datos" } | { t: "bloqueado"; msg: string } | { t: "hecho"; msg: string; meet?: string };
+type Paso = { t: "cargando" } | { t: "error"; msg: string } | { t: "fecha" } | { t: "datos" } | { t: "bloqueado"; msg: string } | { t: "hecho"; titulo: string; msg: string; meet?: string; inicio?: string; fin?: string; calendario?: string; closer?: string; whatsapp?: string };
 
 const LOGO = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/mkt-portadas/marca/logo.webp`;
 const DIAS = ["Lun.", "Mar.", "Mié.", "Jue.", "Vie.", "Sáb.", "Dom."];
@@ -131,7 +131,7 @@ export function Reserva({ slug }: { slug: string }) {
       if (c.bloquear) { setPaso({ t: "bloqueado", msg: c.mensaje }); setEnviando(false); return; }
       const j = await llamar("reservar", { slug, inicio: hora, respuestas, atribucion, zona });
       if (j.url) { window.location.assign(j.url); return; }
-      setPaso({ t: "hecho", msg: j.mensaje, meet: j.meet_url });
+      setPaso({ t: "hecho", titulo: j.titulo, msg: j.mensaje, meet: j.meet_url, inicio: j.inicio, fin: j.fin, calendario: j.calendario, closer: j.closer, whatsapp: j.whatsapp });
     } catch (e) {
       const msg = (e as Error).message;
       if (/ya no está libre/.test(msg)) { setHuecos(null); setHora(null); setMarcada(null); setPaso({ t: "fecha" }); }
@@ -154,11 +154,18 @@ export function Reserva({ slug }: { slug: string }) {
           <img className="gh-logo" src={info.logo || LOGO} alt="FitManPower" />
           {paso.t === "hecho" ? <>
             <div className="gh-check"><svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="#fff" strokeWidth="3"><path d="m5 12 5 5 9-10" /></svg></div>
-            <h2>Su reunión ha sido programada</h2>
-            {rango && <p className="gh-fin-det"><IcoCal /> {rango}</p>}
-            <p className="gh-fin-det"><IcoMundo /> {zona}</p>
+            <h2>{paso.titulo}</h2>
+            <div className="gh-conf">
+              {paso.inicio && <p className="gh-fin-det"><IcoCal /> <b>{horaDe(paso.inicio, zona)} – {horaDe(paso.fin ?? paso.inicio, zona)}, {fechaLarga(paso.inicio, zona)}</b></p>}
+              <p className="gh-fin-det"><IcoMundo /> {zona.replace(/_/g, " ")}</p>
+              <p className="gh-fin-det"><IcoReloj /> {durTxt(info.duracion_min)} · Videollamada por Google Meet{paso.closer ? ` con ${paso.closer}` : ""}</p>
+            </div>
             {paso.msg && <p className="gh-fin-msg">{paso.msg}</p>}
-            {paso.meet && <p className="gh-fin-msg"><a href={paso.meet}>Enlace de Google Meet</a></p>}
+            <div className="gh-conf-btns">
+              {paso.meet && <a className="gh-btn" href={paso.meet} target="_blank" rel="noreferrer">Enlace de la videollamada</a>}
+              {paso.inicio && <a className="gh-btn gh-btn-2" target="_blank" rel="noreferrer" href={`https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(`Llamada con FitManPower`)}&dates=${new Date(paso.inicio).toISOString().replace(/[-:]|\.\d{3}/g, "")}/${new Date(paso.fin ?? paso.inicio).toISOString().replace(/[-:]|\.\d{3}/g, "")}&details=${encodeURIComponent((paso.meet ? `Videollamada: ${paso.meet}\n` : "") + "Conéctate 5 minutos antes.")}`}>Añadir a mi calendario</a>}
+              {paso.whatsapp && <a className="gh-btn gh-btn-2" href={waUrl(paso.whatsapp)?.replace(encodeURIComponent("¡Hola! Estaba intentando reservar una llamada y necesito ayuda."), encodeURIComponent(`¡Hola! Acabo de reservar mi llamada${paso.inicio ? ` para el ${fechaLarga(paso.inicio, zona)} a las ${horaDe(paso.inicio, zona)}` : ""}. CONFIRMO`)) ?? "#"}>Confirmar por WhatsApp</a>}
+            </div>
           </> : <>
             <h2>Gracias por tus respuestas</h2>
             <p className="gh-fin-msg">{paso.msg}</p>

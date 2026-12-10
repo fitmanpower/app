@@ -5,18 +5,24 @@
 //   POST ?accion=reservar   {slug, inicio, respuestas, atribucion, zona}
 // Despliegue con verify_jwt = false (es pública). Escribe con service role.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { ACTIVAS, calcularHuecos, elegirCloser, formPublico, motivosNoCualifica, type Agenda, type Formulario, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
+import { ACTIVAS, calcularHuecos, conEnlace, conTelefono, elegirCloser, formPublico, motivosNoCualifica, origenDe, type Agenda, type Formulario, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type, apikey, x-client-info" };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...CORS, "content-type": "application/json" } });
 const ZONA = "Europe/Madrid";
 
-async function agendaDe(slug: string) {
-  const { data: a } = await db.from("mkt_agendas").select("*").eq("slug", String(slug ?? "").toLowerCase()).maybeSingle();
+async function agendaDe(slugIn: string) {
+  const slug = String(slugIn ?? "").toLowerCase();
+  let { data: a } = await db.from("mkt_agendas").select("*").eq("slug", slug).maybeSingle();
+  // Si no es el enlace principal, se busca entre los enlaces de cada calendario.
+  if (!a) ({ data: a } = await db.from("mkt_agendas").select("*").contains("enlaces", JSON.stringify([{ slug }])).limit(1).maybeSingle());
   if (!a || !a.activo) throw new Error("Esta agenda no existe o no está disponible ahora mismo");
   const { data: f } = a.formulario_id ? await db.from("mkt_formularios").select("*").eq("id", a.formulario_id).maybeSingle() : { data: null };
-  return { a: a as Agenda, f: (f as Formulario) ?? null };
+  const form = (f as Formulario) ?? null;
+  // El teléfono siempre es obligatorio.
+  const conTel = form ? { ...form, preguntas: conTelefono(form.preguntas ?? []) } : { id: "", empresa_id: a.empresa_id, nombre: "", preguntas: conTelefono([{ id: "nombre", tipo: "texto", titulo: "Nombre completo", obligatoria: true, campo: "nombre" }]), ajustes: {} } as Formulario;
+  return { a: conEnlace(a as Agenda, slug), f: conTel };
 }
 
 // ───── Google Calendar de cada closer ─────
@@ -90,6 +96,58 @@ async function slack(eid: string, texto: string) {
   await fetch(c.secreto, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: texto }) }).catch((e) => console.error("slack", e));
 }
 
+// ───── Emails (Resend) ─────
+async function email(eid: string, para: string, asunto: string, html: string) {
+  const { data: c } = await db.from("mkt_credenciales").select("secreto,datos").eq("empresa_id", eid).eq("herramienta", "resend").maybeSingle();
+  if (!c?.secreto || !para) return false;
+  const r = await fetch("https://api.resend.com/emails", {
+    method: "POST", headers: { authorization: `Bearer ${c.secreto}`, "content-type": "application/json" },
+    body: JSON.stringify({ from: (c.datos as any)?.from || "FitManPower <agenda@fitmanpower.com>", to: [para], subject: asunto, html }),
+  });
+  if (!r.ok) { console.error("resend", r.status, (await r.text()).slice(0, 200)); return false; }
+  return true;
+}
+const esc = (t: string) => t.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]!));
+const LOGO_URL = `${Deno.env.get("SUPABASE_URL")}/storage/v1/object/public/mkt-portadas/marca/logo.webp`;
+function plantilla(titulo: string, nombre: string | null, cuando: string, meet: string | null, texto: string) {
+  return `<div style="font-family:Arial,Helvetica,sans-serif;max-width:520px;margin:0 auto;color:#1d2433">
+  <img src="${LOGO_URL}" alt="FitManPower" width="90" style="display:block;margin:10px 0 18px">
+  <h2 style="margin:0 0 12px;font-size:22px">${esc(titulo)}</h2>
+  <p style="font-size:15px;line-height:1.5">${nombre ? `Hola, ${esc(nombre.split(" ")[0])}:` : "Hola:"}</p>
+  <p style="font-size:15px;line-height:1.5">${esc(texto)}</p>
+  <div style="background:#fffaf0;border:1px solid #fde6a3;border-radius:8px;padding:14px 18px;margin:16px 0;font-size:15px">
+    <b>📅 ${esc(cuando)}</b><br>Videollamada por Google Meet</div>
+  ${meet ? `<p><a href="${meet}" style="display:inline-block;background:#f9b900;color:#111;text-decoration:none;font-weight:bold;padding:12px 20px;border-radius:8px">Entrar a la videollamada</a></p>` : ""}
+  <p style="font-size:13px;color:#667085;line-height:1.5">Si no puedes asistir, respóndenos por WhatsApp para cambiar la hora. Si no te presentas y no nos avisas, no podremos ofrecerte otra oportunidad.</p></div>`;
+}
+const antesTxt = (m: number) => (m >= 1440 && m % 1440 === 0 ? (m === 1440 ? "mañana" : `en ${m / 1440} días`) : m >= 60 && m % 60 === 0 ? `en ${m / 60} h` : `en ${m} minutos`);
+
+/** Recordatorios por email pendientes (cron cada 5 min). Se marca cada uno en mkt_citas.avisos para no repetirlo. */
+async function enviarRecordatorios() {
+  const ahora = Date.now();
+  const { data: citas } = await db.from("mkt_citas").select("id,empresa_id,agenda_id,inicio,nombre,email,meet_url,avisos,estado")
+    .in("estado", ACTIVAS).not("email", "is", null).gt("inicio", new Date(ahora).toISOString()).lt("inicio", new Date(ahora + 8 * 864e5).toISOString());
+  if (!citas?.length) return { enviados: 0 };
+  const ids = [...new Set(citas.map((c) => c.agenda_id).filter(Boolean))];
+  const { data: ags } = await db.from("mkt_agendas").select("id,recordatorios").in("id", ids);
+  let enviados = 0;
+  for (const c of citas) {
+    const recs = ((ags ?? []).find((a) => a.id === c.agenda_id)?.recordatorios ?? []) as { canal: string; antes_min: number }[];
+    const inicio = Date.parse(c.inicio);
+    // Solo el recordatorio más cercano que toque (si se reserva tarde no se mandan todos de golpe).
+    const toca = recs.filter((r) => r.canal === "email" && ahora >= inicio - r.antes_min * 60e3 && !(c.avisos ?? {})[`email_${r.antes_min}`]).sort((a, b) => a.antes_min - b.antes_min);
+    if (!toca.length) continue;
+    const r = toca[0];
+    const marcas = Object.fromEntries(toca.map((x) => [`email_${x.antes_min}`, new Date().toISOString()]));
+    // Un recordatorio no se manda si faltan más de 5 min de diferencia con lo previsto y ya se mandó la confirmación hace nada.
+    const ok = await email(c.empresa_id, c.email, `Recordatorio: tu llamada es ${antesTxt(Math.round((inicio - ahora) / 60e3 / 5) * 5 || r.antes_min)}`,
+      plantilla("Recordatorio de tu llamada", c.nombre, fechaTxt(new Date(inicio)), c.meet_url, "Te recordamos tu llamada con el equipo de FitManPower. Conéctate 5 minutos antes desde un lugar tranquilo."));
+    await db.from("mkt_citas").update({ avisos: { ...(c.avisos ?? {}), ...marcas, ...(ok ? {} : { [`email_${r.antes_min}_error`]: true }) } }).eq("id", c.id);
+    if (ok) enviados++;
+  }
+  return { enviados };
+}
+
 const fechaTxt = (d: Date, zona = ZONA) => d.toLocaleString("es-ES", { timeZone: zona, weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
 
 Deno.serve(async (req) => {
@@ -99,6 +157,11 @@ Deno.serve(async (req) => {
   try { body = await req.json(); } catch { /* sin cuerpo */ }
 
   try {
+    if (accion === "recordatorios") {
+      const { data: k } = await db.from("mkt_config").select("valor").eq("clave", "sync_key").maybeSingle();
+      if (!k?.valor || req.headers.get("x-sync-key") !== k.valor) return json({ error: "No autorizado" }, 401);
+      return json(await enviarRecordatorios());
+    }
     const { a, f } = await agendaDe(body.slug);
 
     if (accion === "info") {
@@ -143,7 +206,7 @@ Deno.serve(async (req) => {
       const { data: cita, error } = await db.from("mkt_citas").insert({
         empresa_id: a.empresa_id, agenda_id: a.id, equipo_id: closerId, inicio: inicio.toISOString(), fin: fin.toISOString(), estado,
         cualifica: f ? motivos.length === 0 : null, motivos, nombre: fijos.nombre ?? null, email: fijos.email ?? null, telefono: fijos.telefono ?? null,
-        instagram: fijos.instagram ?? null, respuestas, atribucion, setter: a.setter,
+        instagram: fijos.instagram ?? null, respuestas, atribucion, setter: a.setter, enlace: a.enlace,
       }).select("id").single();
       if (error) throw new Error(error.message);
 
@@ -177,16 +240,36 @@ Deno.serve(async (req) => {
       }
 
       const cuando = fechaTxt(inicio);
-      const lineas = [
-        `*Nombre:* ${fijos.nombre ?? "—"}`, fijos.telefono && `*Teléfono:* ${fijos.telefono}`, fijos.instagram && `*Instagram:* ${fijos.instagram}`,
-        `*Agenda:* ${a.nombre}`, `*Fecha:* ${cuando}`, `*Closer:* ${closer.nombre}`, a.setter && `*Setter:* ${a.setter}`,
+      const nombreEnlace = (a.enlaces ?? []).find((e) => e.slug === a.enlace)?.nombre;
+      const cab = [
+        `*Nombre:* ${fijos.nombre ?? "—"}`, fijos.telefono && `*Teléfono:* ${fijos.telefono}`, fijos.email && `*Email:* ${fijos.email}`, fijos.instagram && `*Instagram:* ${fijos.instagram}`,
+        `*Calendario:* ${a.nombre}${nombreEnlace ? ` · ${nombreEnlace}` : ""}`, `*Fecha:* ${cuando}`, `*Closer:* ${closer.nombre}`, a.setter && `*Setter:* ${a.setter}`,
       ].filter(Boolean).join("\n");
-      await slack(a.empresa_id, motivos.length
-        ? `⚠️ *LLAMADA PENDIENTE DE SETTEO*${estado === "cancelada" ? " (cancelada)" : ""}\n${lineas}\n*No cualifica por:* ${motivos.join(" · ")}\n*Siguiente paso:* escríbele y decide si se mantiene o se cancela.`
-        : `✅ *NUEVA LLAMADA AGENDADA*\n${lineas}\n*Siguiente paso:* escríbele para confirmar.`);
+      const form = respuestas.filter((x) => !preguntas.find((p) => p.id === x.id)?.campo && preguntas.find((p) => p.id === x.id)?.tipo !== "oculto")
+        .map((x) => `• _${x.titulo}:_ ${Array.isArray(x.valor) ? x.valor.join(", ") || "—" : x.valor || "—"}`).join("\n");
+      const ocultas = preguntas.filter((p) => p.tipo === "oculto").map((p) => [p.corto || p.titulo, String(r[p.id] ?? "")] as [string, string]).filter(([, v]) => v);
+      const origen = [...origenDe(atribucion), ...ocultas.filter(([k]) => !origenDe(atribucion).some(([k2]) => k2 === k))];
+      const texto = [
+        motivos.length ? `⚠️ *LLAMADA PENDIENTE DE SETTEO*${estado === "cancelada" ? " (cancelada)" : ""}` : "✅ *NUEVA LLAMADA AGENDADA*",
+        cab,
+        motivos.length ? `*No cualifica por:* ${motivos.join(" · ")}` : "",
+        form && `*Formulario*\n${form}`,
+        origen.length ? `*Origen*\n${origen.map(([k, v]) => `• _${k}:_ ${v}`).join("\n")}` : "*Origen:* sin datos en el enlace",
+        motivos.length ? "*Siguiente paso:* escríbele y decide si se mantiene o se cancela." : "*Siguiente paso:* escríbele para confirmar.",
+      ].filter(Boolean).join("\n\n");
+      await slack(a.empresa_id, texto);
+      if (estado !== "cancelada" && fijos.email) {
+        const ok = await email(a.empresa_id, fijos.email, `Tu llamada con FitManPower: ${fechaTxt(inicio, body.zona || ZONA)}`,
+          plantilla(a.gracias?.titulo || "¡Tu llamada está reservada!", fijos.nombre ?? null, `${fechaTxt(inicio, body.zona || ZONA)} (${String(body.zona || ZONA).replace(/_/g, " ")})`, meet,
+            a.gracias?.mensaje || "Te escribiremos por WhatsApp para confirmar la llamada. Asegúrate de estar en un lugar tranquilo y conéctate 5 minutos antes."));
+        // Los recordatorios que ya «tocarían» (reserva de última hora) se dan por enviados con la confirmación.
+        const ya = Object.fromEntries((a.recordatorios ?? []).filter((r) => Date.now() >= inicio.getTime() - r.antes_min * 60e3).map((r) => [`email_${r.antes_min}`, "confirmacion"]));
+        await db.from("mkt_citas").update({ avisos: { confirmacion: ok ? new Date().toISOString() : "error", ...ya } }).eq("id", cita.id);
+      }
 
-      const msg = a.gracias?.mensaje || `Tu llamada es el ${fechaTxt(inicio, body.zona || ZONA)}. Te escribiremos por WhatsApp para confirmarla.`;
-      return json({ ok: true, mensaje: msg, url: a.gracias?.url || null, meet_url: meet });
+      const msg = a.gracias?.mensaje || "Te escribiremos por WhatsApp para confirmar la llamada. Asegúrate de estar en un lugar tranquilo y conéctate 5 minutos antes.";
+      return json({ ok: true, titulo: a.gracias?.titulo || "¡Tu llamada está reservada!", mensaje: msg, url: a.gracias?.url || null, meet_url: meet,
+        inicio: inicio.toISOString(), fin: fin.toISOString(), calendario: a.nombre, closer: closer.nombre.split(" ")[0], whatsapp: f?.ajustes?.whatsapp ?? null });
     }
     return json({ error: "Acción no válida" }, 400);
   } catch (e) {

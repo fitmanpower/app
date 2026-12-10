@@ -33,12 +33,17 @@ export type Persona = {
 
 export type Recordatorio = { canal: "email" | "whatsapp"; antes_min: number; asunto?: string; texto?: string };
 export type Miembro = { equipo_id: string; prioridad: number };
+/** Enlace de reserva de un calendario: mismo calendario, con algunos ajustes cambiados (vacío = igual que el calendario). */
+export type Enlace = {
+  slug: string; nombre: string; setter?: string | null; miembros?: Miembro[];
+  ventana_dias?: number; antelacion_h?: number; intervalo_min?: number; por_hueco?: number; reparto?: "disponibilidad" | "equitativo";
+};
 export type Agenda = {
   id: string; empresa_id: string; nombre: string; slug: string; fuente: string; descripcion: string; activo: boolean;
   duracion_min: number; intervalo_min: number; antelacion_h: number; ventana_dias: number; solo_dias_disponibles: boolean;
   por_hueco: number; reparto: "disponibilidad" | "equitativo"; miembros: Miembro[]; formulario_id: string | null;
-  setter: string | null; recordatorios: Recordatorio[]; gracias: { mensaje?: string; url?: string }; pago: { importe?: number; nota?: string };
-  color: string | null; orden: number;
+  setter: string | null; recordatorios: Recordatorio[]; gracias: { titulo?: string; mensaje?: string; url?: string }; pago: { importe?: number; nota?: string };
+  color: string | null; orden: number; enlaces?: Enlace[];
 };
 export type Respuesta = { id: string; titulo: string; valor: string | string[] };
 export type Cita = {
@@ -183,3 +188,32 @@ export function elegirCloser(a: Agenda, libres: string[], citasRecientes: Record
 
 export const slugDe = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
 export const idPregunta = () => "q" + Math.random().toString(36).slice(2, 9);
+
+/** El calendario tal como lo ve un enlace concreto (sus ajustes pisan los del calendario). */
+export function conEnlace(a: Agenda, slug: string): Agenda & { enlace: string | null } {
+  const e = (a.enlaces ?? []).find((x) => x.slug === slug);
+  if (!e) return { ...a, enlace: null };
+  const { slug: _s, nombre: _n, ...cambios } = e;
+  const limpio = Object.fromEntries(Object.entries(cambios).filter(([, v]) => v !== undefined && v !== null && v !== "" && !(Array.isArray(v) && !v.length)));
+  return { ...a, ...limpio, enlace: e.slug };
+}
+
+/** El teléfono siempre es obligatorio: si el formulario no lo pregunta, se añade. */
+export const PREGUNTA_TELEFONO: Pregunta = { id: "telefono", tipo: "telefono", titulo: "Teléfono (WhatsApp)", obligatoria: true, campo: "telefono" };
+export function conTelefono(ps: Pregunta[]): Pregunta[] {
+  if (ps.some((p) => p.campo === "telefono" || p.tipo === "telefono")) return ps.map((p) => (p.campo === "telefono" || p.tipo === "telefono" ? { ...p, obligatoria: true, campo: "telefono" } : p));
+  const i = ps.findIndex((p) => p.campo === "email" || p.tipo === "email");
+  const out = [...ps];
+  out.splice(i >= 0 ? i + 1 : Math.min(1, out.length), 0, PREGUNTA_TELEFONO);
+  return out;
+}
+
+/** Origen del lead a partir de los parámetros del enlace (utm, anuncio, reel…), con nombres legibles. */
+const ORIGEN: Record<string, string> = {
+  utm_source: "Fuente", utm_medium: "Medio", utm_campaign: "Campaña", utm_content: "Anuncio", utm_term: "Conjunto",
+  ad_id: "ID anuncio", adset_id: "ID conjunto", campaign_id: "ID campaña", angulo: "Ángulo", reel: "Reel", post: "Publicación",
+  palabra: "Palabra clave", keyword: "Palabra clave", origen: "Origen", zc: "ID lead ZeroChats", lead_id: "ID lead",
+};
+export function origenDe(atrib: Record<string, string>): [string, string][] {
+  return Object.entries(atrib ?? {}).filter(([k, v]) => v && !["fbclid", "gclid", "_gl", "ttclid"].includes(k)).map(([k, v]) => [ORIGEN[k] ?? k, v]);
+}

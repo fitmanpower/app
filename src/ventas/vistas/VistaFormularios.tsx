@@ -37,7 +37,7 @@ export function VistaFormularios() {
 
   if (!lista) return <div className="empty">Cargando formularios…</div>;
   const f = lista.find((x) => x.id === abierto);
-  if (f) return <Editor key={f.id} f={f} editor={editor} aviso={aviso} onCerrar={() => { setAbierto(null); leer(); }} />;
+  if (f) return <EditorFormulario key={f.id} f={f} editor={editor} aviso={aviso} onCerrar={() => { setAbierto(null); leer(); }} />;
   return (
     <>
       <h2>Formularios</h2>
@@ -59,7 +59,8 @@ export function VistaFormularios() {
   );
 }
 
-function Editor({ f, editor, aviso, onCerrar }: { f: Formulario; editor: boolean; aviso: (t: string) => void; onCerrar: () => void }) {
+/** Editor del formulario. «incrustado» = dentro del editor de un calendario (sin volver ni borrar). */
+export function EditorFormulario({ f, editor, aviso, onCerrar, incrustado }: { f: Formulario; editor: boolean; aviso: (t: string) => void; onCerrar: () => void; incrustado?: boolean }) {
   const [nombre, setNombre] = useState(f.nombre);
   const [ps, setPs] = useState<Pregunta[]>(f.preguntas);
   const [aj, setAj] = useState(f.ajustes ?? {});
@@ -74,8 +75,9 @@ function Editor({ f, editor, aviso, onCerrar }: { f: Formulario; editor: boolean
 
   return (
     <>
-      <div className="bar"><button className="btn ghost" type="button" onClick={() => { if (!cambios || confirm("Hay cambios sin guardar. ¿Salir igualmente?")) onCerrar(); }}>← Formularios</button></div>
-      <input className="ven-titulo" type="text" value={nombre} disabled={!editor} onChange={(e) => { setNombre(e.target.value); setCambios(true); }} />
+      {!incrustado && <div className="bar"><button className="btn ghost" type="button" onClick={() => { if (!cambios || confirm("Hay cambios sin guardar. ¿Salir igualmente?")) onCerrar(); }}>← Formularios</button></div>}
+      {incrustado && <p className="meta">📱 El teléfono siempre se pide y es obligatorio, aunque no esté en la lista.</p>}
+      <input className={incrustado ? "ven-titulo ven-titulo-p" : "ven-titulo"} type="text" value={nombre} disabled={!editor} onChange={(e) => { setNombre(e.target.value); setCambios(true); }} />
       <div className="ven-preguntas">
         {ps.map((p, i) => (
           <div key={p.id} className="ven-preg">
@@ -139,9 +141,9 @@ function Editor({ f, editor, aviso, onCerrar }: { f: Formulario; editor: boolean
       </section>
       {editor && (
         <div className="bar ven-guardar">
-          <button className="btn primary" type="button" disabled={!cambios} onClick={guardar}>{cambios ? "Guardar cambios" : "Guardado"}</button>
+          <button className="btn primary" type="button" disabled={!cambios} onClick={guardar}>{cambios ? (incrustado ? "Guardar formulario" : "Guardar cambios") : "Guardado"}</button>
           <span className="sp" />
-          {!seguro ? <button className="btn danger" type="button" onClick={() => setSeguro(true)}>Borrar formulario</button>
+          {incrustado ? null : !seguro ? <button className="btn danger" type="button" onClick={() => setSeguro(true)}>Borrar formulario</button>
             : <button className="btn danger" type="button" onClick={async () => { try { await borrarFormulario(f.id); onCerrar(); } catch (e) { aviso("No se pudo borrar: " + (e as Error).message); } }}>Sí, borrarlo</button>}
         </div>
       )}
