@@ -9,37 +9,62 @@ import { useMarketing } from "../../Contexto";
 import { leerConexiones, type Conexion } from "../../embudos/datos";
 import { fallo } from "../../datos/sesion";
 
-type Campo = { k: string; t: string; ph?: string; secreto?: boolean };
+type Campo = { k: string; t: string; ph?: string; secreto?: boolean; patron?: RegExp };
 type Herr = {
   k: string; t: string; grupo: string; color: string; icono?: { path: string }; letra?: string;
-  trae: string[]; tipo: "oauth" | "clave"; campos?: Campo[]; ayuda?: React.ReactNode; enlace?: { t: string; url: string };
+  /** Una frase: para qué sirve en la app. */
+  para: string;
+  trae: string[]; tipo: "oauth" | "clave"; campos?: Campo[];
+  /** Pasos para conseguir la clave, en lenguaje sencillo. */
+  pasos?: React.ReactNode[]; abrir?: { t: string; url: string };
 };
 
 const HERRAMIENTAS: Herr[] = [
   { k: "meta", t: "Meta", grupo: "Redes y anuncios", color: "#0467DF", icono: siMeta, tipo: "oauth",
-    trae: ["Instagram: publicaciones, comentarios, DMs y stories", "Meta Ads: gasto, CTR, clics, registros"] },
+    para: "Instagram y anuncios de Meta",
+    trae: ["Instagram: publicaciones, comentarios, mensajes y stories", "Meta Ads: gasto, CTR, clics y registros"] },
   { k: "youtube", t: "YouTube", grupo: "Redes y anuncios", color: "#FF0000", icono: siYoutube, tipo: "oauth",
+    para: "Asistencia y retención de las clases en directo",
     trae: ["Asistencia a cada clase en directo", "Visualizaciones y duración media vista"] },
   { k: "ghl", t: "GoHighLevel", grupo: "Captación y ventas", color: "#188BF6", letra: "HL", tipo: "clave",
-    trae: ["Leads registrados (contactos con tag)", "Formularios y embudos"],
-    campos: [{ k: "secreto", t: "Private Integration Token", ph: "pit-…", secreto: true }, { k: "location_id", t: "Location ID", ph: "ID de la subcuenta" }],
-    ayuda: <>En GoHighLevel: <b>Settings → Private Integrations → Create new integration</b>, dale permiso de lectura de contactos y copia el token. El Location ID está en <b>Settings → Business Profile</b>.</> },
+    para: "Registros de los embudos",
+    trae: ["Leads registrados (contactos con etiqueta)", "Formularios y calendarios"],
+    campos: [{ k: "secreto", t: "Token", ph: "pit-…", secreto: true, patron: /^pit-/ }, { k: "location_id", t: "Location ID", ph: "Ej.: aBcD1234…" }],
+    abrir: { t: "Abrir GoHighLevel", url: "https://app.gohighlevel.com/" },
+    pasos: [
+      <>En GoHighLevel ve a <b>Settings → Private Integrations</b> y pulsa <b>Create new integration</b>.</>,
+      <>Ponle de nombre «FitManPower app» y marca los permisos de <b>lectura</b> (contactos, calendarios, formularios).</>,
+      <>Copia el <b>token</b> que empieza por <code>pit-</code> y pégalo abajo.</>,
+      <>El <b>Location ID</b> está en <b>Settings → Business Profile</b>.</>,
+    ] },
   { k: "sendflow", t: "Sendflow", grupo: "Captación y ventas", color: "#25D366", letra: "SF", tipo: "clave",
+    para: "Grupos de WhatsApp de los webinars",
     trae: ["Clics al grupo de WhatsApp", "Entradas y salidas de los grupos"],
     campos: [{ k: "secreto", t: "Clave API", secreto: true }],
-    ayuda: <>En Sendflow, busca la clave en <b>Configuración → API / Integraciones</b>.</> },
+    pasos: [<>En Sendflow, entra en <b>Configuración → API / Integraciones</b>.</>, <>Copia la <b>clave API</b> y pégala abajo.</>] },
   { k: "zerochats", t: "Zerochats", grupo: "Captación y ventas", color: "#111111", letra: "Z", tipo: "clave",
-    trae: ["Setter IA de DMs", "Etiquetas y pasos de cada conversación"],
-    campos: [{ k: "secreto", t: "Clave API", secreto: true }] },
+    para: "Setter IA de mensajes",
+    trae: ["Setter IA de mensajes directos", "Etiquetas y pasos de cada conversación"],
+    campos: [{ k: "secreto", t: "Clave API", secreto: true }],
+    pasos: [<>En Zerochats, busca <b>API</b> en los ajustes de tu cuenta.</>, <>Copia la <b>clave API</b> y pégala abajo.</>] },
   { k: "gemini", t: "Gemini", grupo: "Inteligencia artificial", color: "#8E75B2", icono: siGooglegemini, tipo: "clave",
-    trae: ["Ver los reels y clasificarlos (idea, gancho)", "Leer capturas de Instagram"],
-    campos: [{ k: "secreto", t: "Clave API", ph: "AIza…", secreto: true }], enlace: { t: "Crear clave en Google AI Studio", url: "https://aistudio.google.com/apikey" } },
+    para: "Ver los reels, leer capturas y el asistente de embudos",
+    trae: ["Ver los reels y clasificarlos (idea, gancho)", "Leer capturas de Instagram", "Asistente para configurar embudos"],
+    campos: [{ k: "secreto", t: "Clave API", ph: "AIza…", secreto: true, patron: /^AIza/ }],
+    abrir: { t: "Abrir Google AI Studio", url: "https://aistudio.google.com/apikey" },
+    pasos: [<>Pulsa el botón de arriba e inicia sesión con tu cuenta de Google.</>, <>Pulsa <b>Create API key</b>.</>, <>Copia la clave (empieza por <code>AIza</code>) y pégala abajo.</>] },
   { k: "anthropic", t: "Claude", grupo: "Inteligencia artificial", color: "#D97757", icono: siClaude, tipo: "clave",
+    para: "Analizar conversaciones y leads",
     trae: ["Analizar conversaciones y leads", "Meter datos en la app por API"],
-    campos: [{ k: "secreto", t: "Clave API", ph: "sk-ant-…", secreto: true }], enlace: { t: "Crear clave en la consola de Claude", url: "https://console.anthropic.com/settings/keys" } },
+    campos: [{ k: "secreto", t: "Clave API", ph: "sk-ant-…", secreto: true, patron: /^sk-ant-/ }],
+    abrir: { t: "Abrir la consola de Claude", url: "https://console.anthropic.com/settings/keys" },
+    pasos: [<>Pulsa el botón de arriba e inicia sesión.</>, <>Pulsa <b>Create Key</b>.</>, <>Copia la clave (empieza por <code>sk-ant-</code>) y pégala abajo.</>] },
   { k: "xai", t: "Grok", grupo: "Inteligencia artificial", color: "#000000", icono: siX, tipo: "clave",
+    para: "Usar Grok dentro de la app",
     trae: ["Usar Grok dentro de la app"],
-    campos: [{ k: "secreto", t: "Clave API", ph: "xai-…", secreto: true }], enlace: { t: "Crear clave en la consola de xAI", url: "https://console.x.ai" } },
+    campos: [{ k: "secreto", t: "Clave API", ph: "xai-…", secreto: true, patron: /^xai-/ }],
+    abrir: { t: "Abrir la consola de xAI", url: "https://console.x.ai" },
+    pasos: [<>Pulsa el botón de arriba e inicia sesión.</>, <>Entra en <b>API Keys → Create API key</b>.</>, <>Copia la clave (empieza por <code>xai-</code>) y pégala abajo.</>] },
 ];
 
 async function llamar(accion: string, h: string, body: Record<string, unknown>) {
@@ -52,29 +77,23 @@ async function llamar(accion: string, h: string, body: Record<string, unknown>) 
   return data as { url?: string; falta_app?: boolean; redirect_uri?: string; app_id?: string; ok?: boolean; detalle?: string; error?: string };
 }
 
-function Logo({ h }: { h: Herr }) {
+function Logo({ h, g }: { h: Herr; g?: boolean }) {
   return (
-    <span className="logo" style={{ background: h.color }} aria-hidden>
+    <span className={"logo" + (g ? " g" : "")} style={{ background: h.color }} aria-hidden>
       {h.icono ? <svg viewBox="0 0 24 24"><path d={h.icono.path} /></svg> : <span style={{ fontSize: h.letra!.length > 1 ? 14 : 18 }}>{h.letra}</span>}
     </span>
   );
 }
+
+type Resultado = { ok: boolean; detalle?: string };
 
 export function VistaConexiones() {
   const { sesion, admin, aviso } = useMarketing();
   const qs = useSearchParams();
   const router = useRouter();
   const [cs, setCs] = useState<Conexion[] | null>(null);
-  const [abierta, setAbierta] = useState<string | null>(null);
-  const [app, setApp] = useState<{ h: string; redirect: string; app_id?: string } | null>(null);
-  const [ocupado, setOcupado] = useState<string | null>(null);
-
-  // Venir desde una fila de un embudo (?h=ghl): se resalta esa herramienta y se baja hasta ella.
-  const pedida = qs.get("h");
-  useEffect(() => {
-    if (!pedida || !cs) return;
-    document.getElementById(`con-${pedida}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
-  }, [pedida, cs]);
+  const [abierta, setAbierta] = useState<string | null>(qs.get("h"));
+  const [buscar, setBuscar] = useState("");
 
   const cargar = useCallback(() => leerConexiones(sesion.empresaId).then(setCs, () => setCs([])), [sesion.empresaId]);
   useEffect(() => { cargar(); }, [cargar]);
@@ -82,114 +101,171 @@ export function VistaConexiones() {
   // Vuelta de Meta / Google.
   useEffect(() => {
     const ok = qs.get("conectado"), err = qs.get("error");
-    if (ok) aviso(`${HERRAMIENTAS.find((h) => h.k === ok)?.t ?? ok} conectado`);
+    if (ok) aviso(`✓ ${HERRAMIENTAS.find((h) => h.k === ok)?.t ?? ok} conectado`);
     if (err) aviso("No se pudo conectar: " + err);
     if (ok || err) router.replace("/configuracion/conexiones");
   }, [qs, aviso, router]);
 
-  const probar = async (h: string) => {
-    setOcupado(h);
-    try { const r = await llamar("probar", h, { empresa: sesion.empresaId }); aviso(r.ok ? `${h === "meta" ? "Meta" : HERRAMIENTAS.find((x) => x.k === h)?.t}: conexión correcta` : `Error: ${r.detalle}`); }
-    catch (e) { aviso("No se pudo comprobar: " + (e as Error).message); }
-    setOcupado(null); cargar();
+  const probar = async (h: string): Promise<Resultado> => {
+    try { const r = await llamar("probar", h, { empresa: sesion.empresaId }); return { ok: !!r.ok, detalle: r.detalle }; }
+    catch (e) { return { ok: false, detalle: (e as Error).message }; }
+    finally { cargar(); }
   };
-
-  const guardar = async (herr: string, valores: Record<string, string>, probarDespues = true) => {
+  const guardar = async (herr: string, valores: Record<string, string>) => {
     const { secreto, ...datos } = valores;
     const { error } = await supabase().rpc("mkt_guardar_credencial", { eid: sesion.empresaId, herr, secreto: secreto ?? "", datos });
     fallo(error);
-    if (probarDespues && secreto) await probar(herr); else cargar();
-  };
-
-  const conectarOauth = async (h: string) => {
-    setOcupado(h);
-    try {
-      const r = await llamar("oauth", h, { empresa: sesion.empresaId, vuelta: window.location.origin + "/configuracion/conexiones" });
-      if (r.falta_app) { setApp({ h, redirect: r.redirect_uri!, app_id: r.app_id }); setOcupado(null); return; }
-      if (r.url) window.location.href = r.url;
-    } catch (e) { aviso("No se pudo conectar: " + (e as Error).message); setOcupado(null); }
-  };
-
-  const desconectar = async (h: string) => {
-    try { await guardar(h, { secreto: "" }, false); aviso("Desconectado"); } catch (e) { aviso("No se pudo desconectar: " + (e as Error).message); }
   };
 
   if (!cs) return <div className="empty">Cargando conexiones…</div>;
-  const grupos = [...new Set(HERRAMIENTAS.map((h) => h.grupo))];
+  const estado = (k: string) => cs.find((x) => x.herramienta === k);
+  const q = buscar.trim().toLowerCase();
+  const lista = HERRAMIENTAS.filter((h) => !q || `${h.t} ${h.para} ${h.trae.join(" ")}`.toLowerCase().includes(q));
+  const conectadas = HERRAMIENTAS.filter((h) => estado(h.k)?.estado === "ok");
+  const grupos = [...new Set(lista.map((h) => h.grupo))];
+  const h = HERRAMIENTAS.find((x) => x.k === abierta);
 
   return (
     <>
       <h1>Conexiones</h1>
-      <p className="sub">Conecta aquí las herramientas de las que la app saca datos sola. Las claves se guardan cifradas en el servidor: nadie puede volver a verlas desde la app.</p>
-      {!admin && <div className="note">Solo un administrador puede conectar o desconectar herramientas.</div>}
+      <p className="sub">Pulsa una app para conectarla. La app sacará sus datos sola.</p>
+      {!admin && <div className="note">Solo un administrador puede conectar o desconectar apps.</div>}
 
-      {app && <ConfigApp app={app} onCerrar={() => setApp(null)} onGuardar={async (v) => {
-        try {
-          await guardar(app.h === "meta" ? "meta_app" : "google_app", v, true);
-          setApp(null);
-          await conectarOauth(app.h);
-        } catch (e) { aviso("No se pudo guardar: " + (e as Error).message); }
-      }} />}
+      <div className="con-top">
+        <input type="search" className="con-buscar" placeholder="🔍 Busca una app…" value={buscar} onChange={(e) => setBuscar(e.target.value)} aria-label="Buscar app" />
+        {conectadas.length > 0 && (
+          <div className="con-ya" aria-label="Conectadas">
+            <span className="meta">Conectadas:</span>
+            {conectadas.map((x) => <button key={x.k} type="button" title={x.t} onClick={() => setAbierta(x.k)}><Logo h={x} /></button>)}
+          </div>
+        )}
+      </div>
 
       {grupos.map((g) => (
         <section key={g}>
-          <h2>{g}</h2>
-          <div className="con-lista">
-            {HERRAMIENTAS.filter((h) => h.grupo === g).map((h) => {
-              const c = cs.find((x) => x.herramienta === h.k);
-              const est = c?.estado ?? "pendiente";
-              const conectada = est === "ok";
-              const pill = est === "ok" ? <span className="pill good">Conectada</span> : est === "error" ? <span className="pill bad">Con error</span>
-                : est === "comprobando" ? <span className="pill warn">Comprobando…</span> : <span className="pill">Sin conectar</span>;
+          <h2 className="con-grupo">{g}</h2>
+          <div className="con-tiles">
+            {lista.filter((x) => x.grupo === g).map((x) => {
+              const est = estado(x.k)?.estado ?? "pendiente";
               return (
-                <article key={h.k} id={`con-${h.k}`} className={"con-card" + (pedida === h.k ? " pedida" : "")}>
-                  <div className="con-cab"><Logo h={h} /><div><b>{h.t}</b></div><span className="sp" />{pill}</div>
-                  <ul>{h.trae.map((t) => <li key={t}>{t}</li>)}</ul>
-                  {c?.detalle && c.detalle !== "Sin conectar" && <p className={est === "error" ? "err" : "meta"} style={{ margin: 0 }}>{c.detalle}</p>}
-                  {abierta === h.k && h.tipo === "clave" ? (
-                    <FormClave h={h} onCancelar={() => setAbierta(null)} onGuardar={async (v) => {
-                      try { await guardar(h.k, v); setAbierta(null); } catch (e) { aviso("No se pudo guardar: " + (e as Error).message); }
-                    }} />
-                  ) : admin && (
-                    <div className="acciones">
-                      {h.tipo === "oauth"
-                        ? <button className="btn marca" style={{ background: h.color }} type="button" disabled={ocupado === h.k} onClick={() => conectarOauth(h.k)}>
-                            {ocupado === h.k ? "Abriendo…" : conectada ? `Volver a conectar ${h.t}` : `Conectar con ${h.t}`}
-                          </button>
-                        : <button className="btn marca" style={{ background: h.color }} type="button" onClick={() => setAbierta(h.k)}>{conectada ? "Cambiar clave" : `Conectar ${h.t}`}</button>}
-                      {(c || h.k === "meta" || h.k === "gemini") && <button className="btn" type="button" disabled={ocupado === h.k} onClick={() => probar(h.k)}>Comprobar</button>}
-                      {c && est !== "pendiente" && !/del servidor/.test(c.detalle) && <button className="btn ghost danger" type="button" onClick={() => desconectar(h.k)}>Desconectar</button>}
-                    </div>
-                  )}
-                  {c && <p className="meta" style={{ margin: 0 }}>Última comprobación: {new Date(c.updated_at).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" })}</p>}
-                </article>
+                <button key={x.k} type="button" className={"con-tile " + est} onClick={() => setAbierta(x.k)}>
+                  <Logo h={x} />
+                  <span className="txt"><b>{x.t}</b><span>{x.para}</span></span>
+                  <span className={"estado " + est}>{est === "ok" ? "✓ Conectada" : est === "error" ? "⚠ Revisar" : "Conectar"}</span>
+                </button>
               );
             })}
           </div>
         </section>
       ))}
+      {!lista.length && <div className="empty">No encuentro «{buscar}». Dime qué app quieres conectar y la añado.</div>}
+
+      {h && <Asistente key={h.k} h={h} c={estado(h.k)} admin={admin} empresa={sesion.empresaId} onCerrar={() => { setAbierta(null); if (qs.get("h")) router.replace("/configuracion/conexiones"); }}
+        probar={probar} guardar={guardar} />}
     </>
   );
 }
 
-function FormClave({ h, onGuardar, onCancelar }: { h: Herr; onGuardar: (v: Record<string, string>) => Promise<void>; onCancelar: () => void }) {
+/** Ventana para conectar una app paso a paso. */
+function Asistente({ h, c, admin, empresa, onCerrar, probar, guardar }: {
+  h: Herr; c?: Conexion; admin: boolean; empresa: string; onCerrar: () => void;
+  probar: (k: string) => Promise<Resultado>; guardar: (k: string, v: Record<string, string>) => Promise<void>;
+}) {
+  const conectada = c?.estado === "ok";
+  const [modo, setModo] = useState<"ver" | "conectar">(conectada ? "ver" : "conectar");
   const [v, setV] = useState<Record<string, string>>({});
-  const [enviando, setEnviando] = useState(false);
-  const completo = (h.campos ?? []).every((c) => v[c.k]?.trim());
+  const [ocupado, setOcupado] = useState(false);
+  const [res, setRes] = useState<Resultado | null>(null);
+  const [app, setApp] = useState<{ h: string; redirect: string; app_id?: string } | null>(null);
+  const servidor = !!c?.detalle && /servidor/i.test(c.detalle);
+
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") onCerrar(); };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [onCerrar]);
+
+  const oauth = async () => {
+    setOcupado(true); setRes(null);
+    try {
+      const r = await llamar("oauth", h.k, { empresa, vuelta: window.location.origin + "/configuracion/conexiones" });
+      if (r.falta_app) { setApp({ h: h.k, redirect: r.redirect_uri!, app_id: r.app_id }); setOcupado(false); return; }
+      if (r.url) window.location.href = r.url;
+    } catch (e) { setRes({ ok: false, detalle: (e as Error).message }); setOcupado(false); }
+  };
+  const conectarClave = async () => {
+    setOcupado(true); setRes(null);
+    try {
+      const limpio = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, x.trim()]));
+      await guardar(h.k, limpio);
+      const r = await probar(h.k);
+      setRes(r);
+      if (r.ok) setModo("ver");
+    } catch (e) { setRes({ ok: false, detalle: (e as Error).message }); }
+    setOcupado(false);
+  };
+  const comprobar = async () => { setOcupado(true); setRes(await probar(h.k)); setOcupado(false); };
+  const desconectar = async () => {
+    setOcupado(true);
+    try { await guardar(h.k, { secreto: "" }); onCerrar(); } catch (e) { setRes({ ok: false, detalle: (e as Error).message }); setOcupado(false); }
+  };
+  const avisoFormato = (h.campos ?? []).find((f) => f.patron && v[f.k]?.trim() && !f.patron.test(v[f.k].trim()));
+  const completo = (h.campos ?? []).every((f) => v[f.k]?.trim());
+
   return (
-    <form onSubmit={async (e) => { e.preventDefault(); setEnviando(true); await onGuardar(v); setEnviando(false); }}>
-      {h.ayuda && <p className="meta" style={{ margin: 0 }}>{h.ayuda}</p>}
-      {h.enlace && <a className="meta" href={h.enlace.url} target="_blank" rel="noopener noreferrer">{h.enlace.t} ↗</a>}
-      {(h.campos ?? []).map((c) => (
-        <label key={c.k} className="meta" style={{ display: "flex", flexDirection: "column", gap: 4 }}>{c.t}
-          <input type={c.secreto ? "password" : "text"} autoComplete="off" value={v[c.k] ?? ""} placeholder={c.ph} onChange={(e) => setV({ ...v, [c.k]: e.target.value })} />
-        </label>
-      ))}
-      <div className="acciones">
-        <button className="btn primary" type="submit" disabled={!completo || enviando}>{enviando ? "Comprobando…" : "Guardar y comprobar"}</button>
-        <button className="btn ghost" type="button" onClick={onCancelar}>Cancelar</button>
+    <div className="con-ovl" role="dialog" aria-label={`Conectar ${h.t}`} onMouseDown={(e) => { if (e.target === e.currentTarget) onCerrar(); }}>
+      <div className="con-modal">
+        <button type="button" className="cerrar" onClick={onCerrar} aria-label="Cerrar">✕</button>
+        <div className="con-modal-cab"><Logo h={h} g /><div><h2>{h.t}</h2><span className="meta">{h.para}</span></div></div>
+
+        {res && <p className={res.ok ? "con-ok" : "con-mal"}>{res.ok ? "✓ Conectado y funcionando." : "No ha funcionado: " + (res.detalle ?? "revisa los datos")}</p>}
+
+        {modo === "ver" ? (
+          <>
+            <p className="con-ok-grande">✓ Conectada</p>
+            {c?.detalle && <p className="meta">{c.detalle}</p>}
+            <p className="meta" style={{ marginBottom: 4 }}>La app ya trae de aquí:</p>
+            <ul className="con-trae">{h.trae.map((t) => <li key={t}>{t}</li>)}</ul>
+            {admin && (
+              <div className="acciones">
+                <button className="btn" type="button" disabled={ocupado} onClick={comprobar}>{ocupado ? "Comprobando…" : "Comprobar"}</button>
+                <button className="btn ghost" type="button" onClick={() => { setRes(null); setModo("conectar"); }}>{h.tipo === "oauth" ? "Conectar otra cuenta" : "Cambiar clave"}</button>
+                {!servidor && <button className="btn ghost danger" type="button" disabled={ocupado} onClick={desconectar}>Desconectar</button>}
+              </div>
+            )}
+          </>
+        ) : !admin ? (
+          <p className="meta">Pide a un administrador que la conecte.</p>
+        ) : h.tipo === "oauth" ? (
+          app ? <ConfigApp app={app} onCerrar={() => setApp(null)} onGuardar={async (x) => {
+            try { await guardar(app.h === "meta" ? "meta_app" : "google_app", x); setApp(null); await oauth(); }
+            catch (e) { setRes({ ok: false, detalle: (e as Error).message }); }
+          }} /> : (
+            <>
+              <p>Pulsa el botón, inicia sesión con tu cuenta de {h.k === "youtube" ? "Google y elige el canal" : h.t} y acepta los permisos. Vuelves aquí solo.</p>
+              <ul className="con-trae">{h.trae.map((t) => <li key={t}>{t}</li>)}</ul>
+              <button className="btn marca grande" style={{ background: h.color }} type="button" disabled={ocupado} onClick={oauth}>
+                {ocupado ? "Abriendo…" : `Continuar con ${h.k === "youtube" ? "Google" : h.t}`}
+              </button>
+            </>
+          )
+        ) : (
+          <form className="con-pasos" onSubmit={(e) => { e.preventDefault(); if (completo) void conectarClave(); }}>
+            {h.abrir && <a className="btn marca grande" style={{ background: h.color }} href={h.abrir.url} target="_blank" rel="noopener noreferrer">{h.abrir.t} ↗</a>}
+            {h.pasos && <ol className="pasos">{h.pasos.map((p, i) => <li key={i}>{p}</li>)}</ol>}
+            {(h.campos ?? []).map((f, i) => (
+              <label key={f.k}>{f.t}
+                <input type={f.secreto ? "password" : "text"} autoComplete="off" autoFocus={i === 0} value={v[f.k] ?? ""} placeholder={f.ph ?? "Pega aquí"}
+                  onChange={(e) => setV({ ...v, [f.k]: e.target.value })} />
+              </label>
+            ))}
+            {avisoFormato && <p className="meta">Ojo: normalmente {avisoFormato.t.toLowerCase()} empieza por «{avisoFormato.ph?.replace("…", "")}». Comprueba que la has copiado entera.</p>}
+            <button className="btn primary grande" type="submit" disabled={!completo || ocupado}>{ocupado ? "Conectando…" : "Conectar"}</button>
+            <p className="meta">🔒 Se guarda cifrada en el servidor: nadie puede volver a verla desde la app.</p>
+          </form>
+        )}
       </div>
-    </form>
+    </div>
   );
 }
 
@@ -202,14 +278,14 @@ function ConfigApp({ app, onGuardar, onCerrar }: { app: { h: string; redirect: s
     ? [{ k: "app_id", t: "App ID" }, { k: "secreto", t: "App Secret (clave secreta)", secreto: true }]
     : [{ k: "client_id", t: "ID de cliente", ph: "….apps.googleusercontent.com" }, { k: "secreto", t: "Secreto del cliente", secreto: true }];
   return (
-    <section className="con-card" style={{ margin: "14px 0", maxWidth: 760 }}>
-      <h3>{meta ? "Primera vez: enlaza la app de Meta" : "Primera vez: enlaza la app de Google"}<button className="btn ghost" type="button" onClick={onCerrar}>Cerrar</button></h3>
+    <section className="con-pasos">
+      <h3>{meta ? "Solo la primera vez: enlaza la app de Meta" : "Solo la primera vez: enlaza la app de Google"} <button className="btn ghost" type="button" onClick={onCerrar}>Volver</button></h3>
       <p className="meta" style={{ margin: 0 }}>Solo se hace una vez. Después, conectar o reconectar es un clic.</p>
       {meta ? (
         <ol className="pasos">
           <li>Abre <a href={`https://developers.facebook.com/apps/${app.app_id ?? ""}`} target="_blank" rel="noopener noreferrer">tu app de Meta (GROK BOT) ↗</a>.</li>
           <li>En <b>Configuración de la app → Básica</b> copia el <b>App Secret</b> (botón «Mostrar»).</li>
-          <li>En <b>Inicio de sesión con Facebook para empresas → Configuración</b>, en «URI de redireccionamiento de OAuth válidos» pega: <code>{app.redirect}</code></li>
+          <li>En <b>Inicio de sesión con Facebook para empresas → Configuración</b>, en «URI de redireccionamiento de OAuth válidos» pega: <Copiar t={app.redirect} /></li>
           <li>Pega aquí el App Secret y pulsa Guardar: te llevará a Facebook para dar permiso.</li>
         </ol>
       ) : (
@@ -217,7 +293,7 @@ function ConfigApp({ app, onGuardar, onCerrar }: { app: { h: string; redirect: s
           <li>Abre <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener noreferrer">Google Cloud → Credenciales ↗</a> (crea un proyecto si no tienes).</li>
           <li>Activa <b>YouTube Data API v3</b> y <b>YouTube Analytics API</b> en «Biblioteca».</li>
           <li>En «Pantalla de consentimiento OAuth» elige Externo, y publica la app (si la dejas en prueba, Google pide reconectar cada 7 días).</li>
-          <li>Crear credenciales → <b>ID de cliente de OAuth → Aplicación web</b>. En «URI de redireccionamiento autorizados» pega: <code>{app.redirect}</code></li>
+          <li>Crear credenciales → <b>ID de cliente de OAuth → Aplicación web</b>. En «URI de redireccionamiento autorizados» pega: <Copiar t={app.redirect} /></li>
           <li>Copia el ID de cliente y el secreto aquí y pulsa Guardar: te llevará a Google para elegir el canal.</li>
         </ol>
       )}
@@ -230,5 +306,14 @@ function ConfigApp({ app, onGuardar, onCerrar }: { app: { h: string; redirect: s
         <div className="acciones"><button className="btn primary" type="submit" disabled={enviando || campos.some((c) => !v[c.k]?.trim())}>{enviando ? "Guardando…" : "Guardar y conectar"}</button></div>
       </form>
     </section>
+  );
+}
+
+function Copiar({ t }: { t: string }) {
+  const [ok, setOk] = useState(false);
+  return (
+    <span className="copiar"><code>{t}</code>
+      <button type="button" className="btn ghost" onClick={() => { void navigator.clipboard?.writeText(t); setOk(true); setTimeout(() => setOk(false), 1500); }}>{ok ? "✓ Copiado" : "Copiar"}</button>
+    </span>
   );
 }
