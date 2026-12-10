@@ -17,7 +17,7 @@ export default function Login() {
     if (modo === "entrar") {
       const { error } = await sb.auth.signInWithPassword({ email, password: pass });
       if (error) setMsg({ t: "No se pudo entrar: revisa el email y la contraseña." });
-      else window.location.replace("/marketing/hoy");
+      else window.location.replace("/");
     } else {
       const { data, error } = await sb.auth.signUp({
         email,
@@ -25,7 +25,7 @@ export default function Login() {
         options: { emailRedirectTo: window.location.origin + "/marketing/hoy" },
       });
       if (error) setMsg({ t: "No se pudo crear la cuenta: " + error.message });
-      else if (data.session) window.location.replace("/marketing/hoy");
+      else if (data.session) window.location.replace("/");
       else setMsg({ t: "Te hemos enviado un email para confirmar la cuenta.", ok: true });
     }
     setBusy(false);

@@ -97,3 +97,6 @@ alter table public.mkt_agendas add column if not exists updated_at timestamptz n
 alter table public.mkt_agendas add column if not exists enlaces jsonb not null default '[]'::jsonb;
 alter table public.mkt_citas add column if not exists enlace text;
 create index if not exists mkt_agendas_enlaces_idx on public.mkt_agendas using gin (enlaces jsonb_path_ops);
+
+-- Acceso del equipo con su usuario y «Mi agenda» (aplicada como migración mkt_equipo_acceso).
+-- Ver trigger mkt_equipo_invitar, mkt_unirme (enlaza mkt_equipo.user_id), rpc mkt_mi_disponibilidad y mkt_mi_cita.

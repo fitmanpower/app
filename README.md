@@ -40,3 +40,8 @@ npm run dev
 ## Base de datos
 
 Las migraciones están en `supabase/migrations/`.
+
+## Puesta en marcha (regla para funciones nuevas)
+Todo lo que una función necesite conectar o configurar (claves, conexiones, datos del equipo, DNS…) se añade como paso en
+`src/configuracion/pasos.ts`. La pantalla Configuración › Puesta en marcha comprueba cada paso con datos reales y el menú
+muestra cuántos faltan.

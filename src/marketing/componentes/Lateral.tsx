@@ -7,6 +7,8 @@ import { useMarketing } from "../Contexto";
 import { leerEmbudos } from "../embudos/datos";
 import type { Embudo } from "../embudos/logica";
 import { siInstagram } from "simple-icons";
+import { leerDatosPM } from "@/configuracion/VistaPuestaEnMarcha";
+import { resumen } from "@/configuracion/pasos";
 
 /** Avisa al menú de que la lista de embudos ha cambiado (crear, renombrar, archivar, borrar). */
 export const avisarEmbudos = () => window.dispatchEvent(new Event("fmp-embudos"));
@@ -39,7 +41,7 @@ const IG = ["/marketing/hoy", "/marketing/planificar", "/marketing/perfil", "/ma
 
 export function Lateral() {
   const ruta = usePathname();
-  const { sesion } = useMarketing();
+  const { sesion, admin } = useMarketing();
   const [embudos, setEmbudos] = useState<Embudo[]>([]);
   const [abiertoEn, setAbiertoEn] = useState<string | null>(null);
   const abierto = abiertoEn === ruta; // al cambiar de página el menú del móvil se cierra solo
@@ -49,6 +51,10 @@ export function Lateral() {
     try { if (localStorage.getItem("fmpLatOculto") === "1") document.documentElement.classList.add("lat-oculto"); } catch { /* sin almacenamiento */ }
   }, []);
 
+  // Contador de «Puesta en marcha» (solo administradores).
+  const [pm, setPm] = useState<{ hechos: number; total: number } | null>(null);
+  useEffect(() => { if (admin) leerDatosPM(sesion.empresaId).then((d) => setPm(resumen(d)), () => {}); }, [admin, sesion.empresaId, ruta]);
+
   useEffect(() => {
     const leer = () => leerEmbudos(sesion.empresaId).then((e) => setEmbudos(e.filter((x) => !x.archivado)), () => {});
     leer();
@@ -56,8 +62,8 @@ export function Lateral() {
     return () => window.removeEventListener("fmp-embudos", leer);
   }, [sesion.empresaId]);
 
-  const item = (href: string, t: string, activo: boolean, extra?: React.ReactNode) => (
-    <Link href={href} className="lat-i" aria-current={activo ? "page" : undefined}>{extra}{t}</Link>
+  const item = (href: string, t: string, activo: boolean, extra?: React.ReactNode, fin?: React.ReactNode) => (
+    <Link href={href} className="lat-i" aria-current={activo ? "page" : undefined}>{extra}{t}{fin}</Link>
   );
 
   return (
@@ -76,9 +82,11 @@ export function Lateral() {
           {item("/marketing/embudos", "Todos los embudos", ruta === "/marketing/embudos", <span className="lat-ico" aria-hidden>➕</span>)}
 
           <div className="lat-sec">Ventas</div>
-          {item("/ventas/calendario", "Calendarios", ruta.startsWith("/ventas"), <span className="lat-ico" aria-hidden>📅</span>)}
+          {item("/ventas/mi-agenda", "Mi agenda", ruta === "/ventas/mi-agenda", <span className="lat-ico" aria-hidden>🙋</span>)}
+          {item("/ventas/calendario", "Calendarios", ruta.startsWith("/ventas") && ruta !== "/ventas/mi-agenda", <span className="lat-ico" aria-hidden>📅</span>)}
 
           <div className="lat-sec">Configuración</div>
+          {admin && item("/configuracion/puesta-en-marcha", "Puesta en marcha", ruta === "/configuracion/puesta-en-marcha", <span className="lat-ico" aria-hidden>🚀</span>, pm && pm.hechos < pm.total ? <span className="lat-cont">{pm.hechos}/{pm.total}</span> : null)}
           {item("/configuracion/conexiones", "Conexiones", ruta.startsWith("/configuracion/conexiones"), <span className="lat-ico" aria-hidden>🔌</span>)}
         </nav>
         <a className="lat-i lat-salir" href="/salir">Salir</a>
