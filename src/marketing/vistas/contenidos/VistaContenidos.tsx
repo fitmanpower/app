@@ -17,7 +17,7 @@ const DECISIONES: [Decision, string, string][] = [
   ["impacto", "Impacto", "Views ÷ alcance: cuántas veces lo ve cada persona alcanzada. Útil en contenido de autoridad y conexión."],
   ["seguidores", "Seguidores", "Seguidores nuevos ÷ alcance: qué merece impulsar con anuncios para crecer."],
 ];
-const POR: [Por, string][] = [["idea", "Idea"], ["reel", "Reel"], ["formato", "Formato"], ["estilo", "Estilo"], ["cta", "Palabra CTA"]];
+const POR: [Por, string][] = [["idea", "Idea"], ["reel", "Reel"], ["formato", "Formato"], ["estilo", "Gancho (formato)"], ["cta", "Palabra CTA"]];
 const PERIODOS = [30, 90, 180, 365];
 const SIN = "(sin clasificar)";
 
