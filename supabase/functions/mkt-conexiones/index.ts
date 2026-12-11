@@ -66,7 +66,7 @@ async function tokenPersona(eid: string, pid: string): Promise<string | null> {
   return j.access_token ?? null;
 }
 type Franja = [string, string];
-type PersonaEq = { id: string; empresa_id: string; nombre: string; zona: string; horario: Record<string, Franja[]>; excepciones: { fecha: string; franjas: Franja[] }[]; google: { conectado?: boolean }; user_id: string | null };
+type PersonaEq = { id: string; empresa_id: string; nombre: string; zona: string; horario: Record<string, Franja[]>; excepciones: { fecha: string; franjas: Franja[] }[]; google: { conectado?: boolean }; user_id: string | null; gcal_sync?: Record<string, Franja[]> | null };
 const fechaZona = (d: Date, zona: string) => new Intl.DateTimeFormat("en-CA", { timeZone: zona, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
 const franjasDia = (p: PersonaEq, fecha: string): Franja[] => {
   const ex = (p.excepciones ?? []).find((e) => e.fecha === fecha);
@@ -75,45 +75,93 @@ const franjasDia = (p: PersonaEq, fecha: string): Franja[] => {
 };
 const DIAS_DISPONIBLE = 28;
 /** Pone en el Google Calendar de la persona un evento «Disponible para llamadas» por cada franja de su horario
- *  (próximos 28 días). Son eventos «libres» (transparentes): no bloquean la agenda. Solo toca los que creó la app. */
-async function sincronizarDisponible(p: PersonaEq) {
+ *  (próximos 28 días). Son eventos «libres» (transparentes): no bloquean la agenda. Solo toca los que creó la app.
+ *  Con leer = true, antes mira si la persona movió, alargó, borró o creó eventos «Disponible» en Google desde la última
+ *  sincronización y los pasa a la app como cambios de ese día (excepciones). Google manda en esos días. */
+async function sincronizarDisponible(p: PersonaEq, leer = false) {
   if (!p.google?.conectado) return { ok: false, motivo: "Google sin conectar" };
   const t = await tokenPersona(p.empresa_id, p.id);
   if (!t) return { ok: false, motivo: "No se pudo usar su Google" };
+  const zona = p.zona || "Europe/Madrid";
   const H = { authorization: `Bearer ${t}`, "content-type": "application/json" };
   const BASE = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
   const desde = new Date(), hasta = new Date(Date.now() + (DIAS_DISPONIBLE + 1) * 864e5);
   const q = new URLSearchParams({ privateExtendedProperty: "fmp=disponible", timeMin: desde.toISOString(), timeMax: hasta.toISOString(), singleEvents: "true", maxResults: "250" });
   const lj = await (await fetch(`${BASE}?${q}`, { headers: H })).json();
   if (lj.error) return { ok: false, motivo: lj.error.message };
-  // Lo que debería haber (hora local de la persona).
-  const quiero: { ini: string; fin: string }[] = [];
-  for (let i = 0; i < DIAS_DISPONIBLE; i++) {
-    const f = fechaZona(new Date(Date.now() + i * 864e5), p.zona || "Europe/Madrid");
-    for (const [a, b] of franjasDia(p, f)) quiero.push({ ini: `${f}T${a}`, fin: `${f}T${b}` });
-  }
+  const items: any[] = (lj.items ?? []).filter((e: any) => e.start?.dateTime && e.status !== "cancelled");
   // Las fechas que devuelve Google llevan desfase (+01:00): se comparan por la hora local escrita.
   const local = (iso: string) => {
     const d = new Date(iso);
-    const o = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: p.zona || "Europe/Madrid", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(d).map((x) => [x.type, x.value]));
+    const o = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: zona, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(d).map((x) => [x.type, x.value]));
     return `${o.year}-${o.month}-${o.day}T${o.hour}:${o.minute}`;
   };
+  const fechas: string[] = [];
+  for (let i = 0; i < DIAS_DISPONIBLE; i++) fechas.push(fechaZona(new Date(Date.now() + i * 864e5), zona));
+  let cambiados: string[] = [];
+
+  if (leer) {
+    // Eventos que la persona creó a mano con «Disponible» en el título: pasan a ser de la app.
+    const qm = new URLSearchParams({ q: "Disponible", timeMin: desde.toISOString(), timeMax: hasta.toISOString(), singleEvents: "true", maxResults: "100" });
+    const mj = await (await fetch(`${BASE}?${qm}`, { headers: H })).json().catch(() => ({}));
+    for (const e of mj.items ?? []) {
+      if (!e.start?.dateTime || e.status === "cancelled" || e.extendedProperties?.private?.fmp || !/disponible/i.test(e.summary ?? "")) continue;
+      const r = await fetch(`${BASE}/${e.id}`, { method: "PATCH", headers: H, body: JSON.stringify({ transparency: "transparent", extendedProperties: { private: { fmp: "disponible" } } }) });
+      if (r.ok) items.push(e);
+    }
+    // Lo que hay en Google por día, comparado con lo que puso la app la última vez.
+    const enGoogle: Record<string, Franja[]> = {};
+    for (const e of items) {
+      const a = local(e.start.dateTime), b = local(e.end.dateTime);
+      const f = a.slice(0, 10), fin = b.slice(0, 10) === f ? b.slice(11) : "23:59";
+      (enGoogle[f] ??= []).push([a.slice(11), fin]);
+    }
+    const norm = (fr: Franja[] | undefined) => JSON.stringify([...(fr ?? [])].map((x) => [x[0], x[1]]).sort());
+    const antes = p.gcal_sync ?? {};
+    const hoy = fechas[0];
+    // Hoy no se compara (las franjas ya pasadas no salen en Google y parecería que se han borrado).
+    cambiados = fechas.filter((f) => f > hoy && f in antes && norm(enGoogle[f]) !== norm(antes[f]));
+    if (cambiados.length) {
+      const ex = (p.excepciones ?? []).filter((e) => !cambiados.includes(e.fecha) && e.fecha >= hoy);
+      for (const f of cambiados) ex.push({ fecha: f, franjas: [...(enGoogle[f] ?? [])].sort((x, y) => x[0].localeCompare(y[0])) });
+      ex.sort((x, y) => x.fecha.localeCompare(y.fecha));
+      const { error } = await db.from("mkt_equipo").update({ excepciones: ex }).eq("id", p.id);
+      if (error) return { ok: false, motivo: error.message };
+      p.excepciones = ex;
+    }
+  }
+
+  // Lo que debería haber (hora local de la persona).
+  const quiero: { ini: string; fin: string }[] = [];
+  const foto: Record<string, Franja[]> = {};
+  for (const f of fechas) {
+    foto[f] = franjasDia(p, f);
+    for (const [a, b] of foto[f]) quiero.push({ ini: `${f}T${a}`, fin: `${f}T${b}` });
+  }
   const tengo = new Map<string, string>();
-  for (const e of lj.items ?? []) tengo.set(`${local(e.start.dateTime)}|${local(e.end.dateTime)}`, e.id);
+  for (const e of items) {
+    const k = `${local(e.start.dateTime)}|${local(e.end.dateTime)}`;
+    if (tengo.has(k)) { await fetch(`${BASE}/${e.id}`, { method: "DELETE", headers: H }); continue; } // repetido
+    tengo.set(k, e.id);
+  }
   let creados = 0, borrados = 0;
   for (const w of quiero) {
     const k = `${w.ini}|${w.fin}`;
     if (tengo.has(k)) { tengo.delete(k); continue; }
     if (Date.now() > Date.parse(w.fin + ":00Z") + 14 * 3600e3) continue; // franja ya pasada (margen por zona)
     const r = await fetch(BASE, { method: "POST", headers: H, body: JSON.stringify({
-      summary: "🟢 Disponible para llamadas", description: "Lo crea la app de FitManPower con tu horario. Si cambias tu horario en la app, se actualiza solo. No bloquea tu agenda.",
-      start: { dateTime: w.ini + ":00", timeZone: p.zona || "Europe/Madrid" }, end: { dateTime: w.fin + ":00", timeZone: p.zona || "Europe/Madrid" },
+      summary: "🟢 Disponible para llamadas", description: "Lo crea la app de FitManPower con tu horario. Si lo mueves, alargas o borras aquí, la app cambia tu disponibilidad de ese día (tarda unos minutos). No bloquea tu agenda.",
+      start: { dateTime: w.ini + ":00", timeZone: zona }, end: { dateTime: w.fin + ":00", timeZone: zona },
       transparency: "transparent", colorId: "2", reminders: { useDefault: false, overrides: [] }, extendedProperties: { private: { fmp: "disponible" } },
     }) });
     if (r.ok) creados++; else console.error("disponible crear", p.id, (await r.text()).slice(0, 200));
   }
-  for (const id of tengo.values()) { const r = await fetch(`${BASE}/${id}`, { method: "DELETE", headers: H }); if (r.ok || r.status === 410) borrados++; }
-  return { ok: true, creados, borrados };
+  for (const [k, id] of tengo) {
+    if (k.slice(0, 10) === fechas[0] && leer) continue; // hoy no se borra lo que haya puesto en Google
+    const r = await fetch(`${BASE}/${id}`, { method: "DELETE", headers: H }); if (r.ok || r.status === 410) borrados++;
+  }
+  await db.from("mkt_equipo").update({ gcal_sync: foto }).eq("id", p.id);
+  return { ok: true, creados, borrados, desde_google: cambiados };
 }
 
 // Comprobación de cada herramienta: devuelve el texto que se enseña en la tarjeta.
@@ -269,13 +317,13 @@ Deno.serve(async (req) => {
     return json({ url: u.toString() });
   }
 
-  // Cron diario: renueva los eventos «Disponible» de todo el equipo conectado (x-sync-key).
+  // Cron cada 10 min: lee los cambios hechos en Google y renueva los eventos «Disponible» del equipo conectado (x-sync-key).
   if (accion === "disponible_todos") {
     const { data: k } = await db.from("mkt_config").select("valor").eq("clave", "sync_key").maybeSingle();
     if (!k?.valor || req.headers.get("x-sync-key") !== k.valor) return json({ error: "No autorizado" }, 401);
     const { data: ps } = await db.from("mkt_equipo").select("*").eq("activo", true).eq("google->>conectado", "true");
     const res = [];
-    for (const p of (ps ?? []) as PersonaEq[]) res.push({ id: p.id, ...(await sincronizarDisponible(p).catch((e) => ({ ok: false, motivo: String(e) }))) });
+    for (const p of (ps ?? []) as PersonaEq[]) res.push({ id: p.id, ...(await sincronizarDisponible(p, true).catch((e) => ({ ok: false, motivo: String(e) }))) });
     return json({ res });
   }
 
