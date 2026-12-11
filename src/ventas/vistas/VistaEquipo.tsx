@@ -67,7 +67,7 @@ export function VistaEquipo() {
 }
 
 function Ficha({ p, editor, aviso, onGuardado, onBorrado }: { p: Persona; editor: boolean; aviso: (t: string) => void; onGuardado: () => void; onBorrado: () => void }) {
-  const [f, setF] = useState({ nombre: p.nombre, email: p.email ?? "", zona: p.zona, activo: p.activo, closer: p.roles.includes("closer"), setter: p.roles.includes("setter") });
+  const [f, setF] = useState({ nombre: p.nombre, email: p.email ?? "", zona: p.zona, activo: p.activo, closer: p.roles.includes("closer"), setter: p.roles.includes("setter"), titulo: p.gcal_titulo ?? "" });
   const [horario, setHorario] = useState<Horario>(p.horario ?? {});
   const [ex, setEx] = useState<Excepcion[]>(p.excepciones ?? []);
   const [cambios, setCambios] = useState(false);
@@ -80,7 +80,7 @@ function Ficha({ p, editor, aviso, onGuardado, onBorrado }: { p: Persona; editor
     const limpio: Horario = {};
     for (const [d] of DIAS) if (horario[d]?.length) limpio[d] = horario[d];
     try {
-      await guardarPersona({ id: p.id, empresa_id: p.empresa_id, nombre: f.nombre.trim() || p.nombre, email: f.email.trim() || null, zona: f.zona, activo: f.activo, roles, horario: limpio, excepciones: [...ex].sort((a, b) => a.fecha.localeCompare(b.fecha)) });
+      await guardarPersona({ id: p.id, empresa_id: p.empresa_id, nombre: f.nombre.trim() || p.nombre, email: f.email.trim() || null, zona: f.zona, activo: f.activo, roles, gcal_titulo: f.titulo.trim() || null, horario: limpio, excepciones: [...ex].sort((a, b) => a.fecha.localeCompare(b.fecha)) });
       if (p.google?.conectado) supabase().functions.invoke("mkt-conexiones?accion=disponible", { body: { empresa: p.empresa_id, persona: p.id } }).catch(() => {});
       aviso("Disponibilidad guardada"); setCambios(false); onGuardado();
     } catch (e) { aviso("No se pudo guardar: " + (e as Error).message); }
@@ -97,6 +97,7 @@ function Ficha({ p, editor, aviso, onGuardado, onBorrado }: { p: Persona; editor
         <label className="ge-campo">Email (el de su usuario de la app)<input type="email" value={f.email} disabled={!editor} onChange={(e) => { setF({ ...f, email: e.target.value }); setCambios(true); }} /></label>
         <label className="ge-campo">Zona horaria<select value={f.zona} disabled={!editor} onChange={(e) => { setF({ ...f, zona: e.target.value }); setCambios(true); }}>
           {(ZONAS.includes(f.zona) ? ZONAS : [f.zona, ...ZONAS]).map((z) => <option key={z} value={z}>{desfase(z)} {z}</option>)}</select></label>
+        <label className="ge-campo">Nombre de su horario en Google Calendar<input type="text" maxLength={80} value={f.titulo} placeholder="🟢 Disponible para llamadas" disabled={!editor} onChange={(e) => { setF({ ...f, titulo: e.target.value }); setCambios(true); }} /></label>
         <div className="gd-acc">
           {p.google?.conectado ? <span className="pill good">✓ Google: {p.google.email}</span> : <button type="button" className="btn" onClick={copiar}>🔗 Enlace para conectar Google</button>}
           {editor && <button type="button" className="gl-nuevo" disabled={!cambios || mal} onClick={guardar}>Guardar cambios</button>}

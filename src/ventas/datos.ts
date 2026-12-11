@@ -70,8 +70,10 @@ export async function leerCitas(eid: string, desde: string, hasta: string): Prom
   return (data ?? []) as Cita[];
 }
 export async function cambiarCita(id: string, cambios: Partial<Cita>) {
-  const { error } = await supabase().from("mkt_citas").update({ ...cambios, updated_at: new Date().toISOString() }).eq("id", id);
+  const { data, error } = await supabase().from("mkt_citas").update({ ...cambios, updated_at: new Date().toISOString() }).eq("id", id).select("empresa_id").single();
   fallo(error);
+  // El color de la llamada en el Google Calendar del closer sigue al estado.
+  if (cambios.estado && data) supabase().functions.invoke("mkt-conexiones?accion=cita", { body: { empresa: (data as { empresa_id: string }).empresa_id, cita: id } }).catch(() => {});
 }
 
 /** Enlace para que un closer conecte su Google Calendar (no necesita cuenta en la app). */

@@ -313,3 +313,5 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 .ge-dias button.on { background: #111; color: #fff; border-color: #111; }
 .ge-horas { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
 .ge-horas input { width: auto; }
+.mia-titulo { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #666; margin: -6px 0 14px; max-width: 360px; }
+.mia-titulo input { font-size: 14px; padding: 8px 10px; border: 1px solid #ddd; border-radius: 8px; }

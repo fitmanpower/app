@@ -66,7 +66,11 @@ async function tokenPersona(eid: string, pid: string): Promise<string | null> {
   return j.access_token ?? null;
 }
 type Franja = [string, string];
-type PersonaEq = { id: string; empresa_id: string; nombre: string; zona: string; horario: Record<string, Franja[]>; excepciones: { fecha: string; franjas: Franja[] }[]; google: { conectado?: boolean }; user_id: string | null; gcal_sync?: Record<string, Franja[]> | null };
+type PersonaEq = { id: string; empresa_id: string; nombre: string; zona: string; horario: Record<string, Franja[]>; excepciones: { fecha: string; franjas: Franja[] }[]; google: { conectado?: boolean }; user_id: string | null; gcal_sync?: Record<string, Franja[]> | null; gcal_titulo?: string | null };
+/** Color de cada cosa en Google Calendar (colorId de Google, parecido al color de la app). */
+const COLOR_GOOGLE: Record<string, string> = { disponible: "2", agendada: "9", pendiente_setteo: "6", confirmada: "10", realizada: "8", no_asiste: "11", cancelada: "8", reagendada: "8" };
+const ACTIVAS = ["agendada", "pendiente_setteo", "confirmada"];
+const TITULO_DISPONIBLE = "🟢 Disponible para llamadas";
 const fechaZona = (d: Date, zona: string) => new Intl.DateTimeFormat("en-CA", { timeZone: zona, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
 const franjasDia = (p: PersonaEq, fecha: string): Franja[] => {
   const ex = (p.excepciones ?? []).find((e) => e.fecha === fecha);
@@ -138,21 +142,28 @@ async function sincronizarDisponible(p: PersonaEq, leer = false) {
     foto[f] = franjasDia(p, f);
     for (const [a, b] of foto[f]) quiero.push({ ini: `${f}T${a}`, fin: `${f}T${b}` });
   }
-  const tengo = new Map<string, string>();
+  const titulo = (p.gcal_titulo ?? "").trim() || TITULO_DISPONIBLE;
+  const tengo = new Map<string, string>(), resumen = new Map<string, any>();
   for (const e of items) {
     const k = `${local(e.start.dateTime)}|${local(e.end.dateTime)}`;
     if (tengo.has(k)) { await fetch(`${BASE}/${e.id}`, { method: "DELETE", headers: H }); continue; } // repetido
-    tengo.set(k, e.id);
+    tengo.set(k, e.id); resumen.set(e.id, e);
   }
   let creados = 0, borrados = 0;
   for (const w of quiero) {
     const k = `${w.ini}|${w.fin}`;
-    if (tengo.has(k)) { tengo.delete(k); continue; }
+    if (tengo.has(k)) {
+      // Mismo hueco: solo se le cambia el nombre o el color si no coinciden.
+      const e = resumen.get(tengo.get(k)!);
+      if (e && (e.summary !== titulo || (e.colorId ?? "") !== COLOR_GOOGLE.disponible))
+        await fetch(`${BASE}/${e.id}`, { method: "PATCH", headers: H, body: JSON.stringify({ summary: titulo, colorId: COLOR_GOOGLE.disponible }) });
+      tengo.delete(k); continue;
+    }
     if (Date.now() > Date.parse(w.fin + ":00Z") + 14 * 3600e3) continue; // franja ya pasada (margen por zona)
     const r = await fetch(BASE, { method: "POST", headers: H, body: JSON.stringify({
-      summary: "🟢 Disponible para llamadas", description: "Lo crea la app de FitManPower con tu horario. Si lo mueves, alargas o borras aquí, la app cambia tu disponibilidad de ese día (tarda unos minutos). No bloquea tu agenda.",
+      summary: titulo, description: "Lo crea la app de FitManPower con tu horario. Si lo mueves, alargas o borras aquí, la app cambia tu disponibilidad de ese día (tarda unos minutos). No bloquea tu agenda.",
       start: { dateTime: w.ini + ":00", timeZone: zona }, end: { dateTime: w.fin + ":00", timeZone: zona },
-      transparency: "transparent", colorId: "2", reminders: { useDefault: false, overrides: [] }, extendedProperties: { private: { fmp: "disponible" } },
+      transparency: "transparent", colorId: COLOR_GOOGLE.disponible, reminders: { useDefault: false, overrides: [] }, extendedProperties: { private: { fmp: "disponible" } },
     }) });
     if (r.ok) creados++; else console.error("disponible crear", p.id, (await r.text()).slice(0, 200));
   }
@@ -162,6 +173,45 @@ async function sincronizarDisponible(p: PersonaEq, leer = false) {
   }
   await db.from("mkt_equipo").update({ gcal_sync: foto }).eq("id", p.id);
   return { ok: true, creados, borrados, desde_google: cambiados };
+}
+
+/** Llamadas de la persona ⇄ su Google Calendar.
+ *  App → Google: color según el estado (y las canceladas o no asistidas dejan de ocupar la agenda).
+ *  Google → app (con leer): si el closer mueve la llamada en Google, se cambia la hora en la app; si la borra, queda cancelada. */
+async function sincronizarCitas(p: PersonaEq, leer: boolean, soloId?: string) {
+  const t = await tokenPersona(p.empresa_id, p.id);
+  if (!t) return { ok: false, motivo: "No se pudo usar su Google" };
+  const H = { authorization: `Bearer ${t}`, "content-type": "application/json" };
+  const BASE = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
+  let qc = db.from("mkt_citas").select("id,inicio,fin,estado,google_event_id").eq("equipo_id", p.id).not("google_event_id", "is", null);
+  qc = soloId ? qc.eq("id", soloId) : qc.gte("fin", new Date(Date.now() - 864e5).toISOString()).lt("inicio", new Date(Date.now() + 60 * 864e5).toISOString());
+  const { data: citas } = await qc;
+  let movidas = 0, canceladas = 0, coloreadas = 0;
+  for (const c of citas ?? []) {
+    const r = await fetch(`${BASE}/${c.google_event_id}`, { headers: H });
+    if (r.status === 404 || r.status === 410) { if (leer && ACTIVAS.includes(c.estado)) { await db.from("mkt_citas").update({ estado: "cancelada", updated_at: new Date().toISOString() }).eq("id", c.id); canceladas++; } continue; }
+    const e = await r.json().catch(() => null);
+    if (!e?.id) continue;
+    if (e.status === "cancelled") {
+      if (leer && ACTIVAS.includes(c.estado)) { await db.from("mkt_citas").update({ estado: "cancelada", updated_at: new Date().toISOString() }).eq("id", c.id); canceladas++; }
+      continue;
+    }
+    let estado = c.estado;
+    if (leer && e.start?.dateTime && e.end?.dateTime) {
+      const ini = new Date(e.start.dateTime).toISOString(), fin = new Date(e.end.dateTime).toISOString();
+      if (Date.parse(ini) !== Date.parse(c.inicio) || Date.parse(fin) !== Date.parse(c.fin)) {
+        await db.from("mkt_citas").update({ inicio: ini, fin, updated_at: new Date().toISOString() }).eq("id", c.id);
+        movidas++;
+      }
+    }
+    const color = COLOR_GOOGLE[estado] ?? COLOR_GOOGLE.agendada;
+    const transp = ACTIVAS.includes(estado) || estado === "realizada" ? "opaque" : "transparent";
+    if ((e.colorId ?? "") !== color || (e.transparency ?? "opaque") !== transp) {
+      const u = await fetch(`${BASE}/${e.id}`, { method: "PATCH", headers: H, body: JSON.stringify({ colorId: color, transparency: transp }) });
+      if (u.ok) coloreadas++;
+    }
+  }
+  return { ok: true, movidas, canceladas, coloreadas };
 }
 
 // Comprobación de cada herramienta: devuelve el texto que se enseña en la tarjeta.
@@ -323,7 +373,10 @@ Deno.serve(async (req) => {
     if (!k?.valor || req.headers.get("x-sync-key") !== k.valor) return json({ error: "No autorizado" }, 401);
     const { data: ps } = await db.from("mkt_equipo").select("*").eq("activo", true).eq("google->>conectado", "true");
     const res = [];
-    for (const p of (ps ?? []) as PersonaEq[]) res.push({ id: p.id, ...(await sincronizarDisponible(p, true).catch((e) => ({ ok: false, motivo: String(e) }))) });
+    for (const p of (ps ?? []) as PersonaEq[]) res.push({
+      id: p.id, ...(await sincronizarDisponible(p, true).catch((e) => ({ ok: false, motivo: String(e) }))),
+      citas: await sincronizarCitas(p, true).catch((e) => ({ ok: false, motivo: String(e) })),
+    });
     return json({ res });
   }
 
@@ -341,6 +394,15 @@ Deno.serve(async (req) => {
         if (!m || !["admin", "editor"].includes(m.rol)) return json({ error: "Sin permiso" }, 403);
       }
       return json(await sincronizarDisponible(p as PersonaEq));
+    }
+    // Una llamada cambió de estado en la app → su color en el Google Calendar del closer.
+    if (accion === "cita") {
+      await usuario(req, eid, false);
+      const { data: c } = await db.from("mkt_citas").select("id,equipo_id").eq("empresa_id", eid).eq("id", String(body.cita ?? "")).maybeSingle();
+      if (!c?.equipo_id) return json({ ok: false, motivo: "Sin closer" });
+      const { data: p } = await db.from("mkt_equipo").select("*").eq("id", c.equipo_id).maybeSingle();
+      if (!p?.google?.conectado) return json({ ok: false, motivo: "Google sin conectar" });
+      return json(await sincronizarCitas(p as PersonaEq, false, c.id));
     }
     // Bloqueos de la vista de calendario: horas ocupadas en el Google Calendar de cada persona conectada.
     if (accion === "ocupado") {

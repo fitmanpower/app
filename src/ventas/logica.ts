@@ -28,7 +28,7 @@ export type Excepcion = { fecha: string; franjas: Franja[] }; // franjas vacías
 export type Persona = {
   id: string; empresa_id: string; nombre: string; email: string | null; user_id: string | null; roles: string[];
   zona: string; horario: Horario; excepciones: Excepcion[]; google: { email?: string; conectado?: boolean };
-  activo: boolean; orden: number; token_google?: string;
+  activo: boolean; orden: number; token_google?: string; gcal_titulo?: string | null;
 };
 
 export type Recordatorio = { canal: "email" | "whatsapp"; antes_min: number; asunto?: string; texto?: string };

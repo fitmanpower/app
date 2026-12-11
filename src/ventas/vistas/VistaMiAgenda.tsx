@@ -75,7 +75,17 @@ export function VistaMiAgenda() {
     const { error } = await supabase().rpc("mkt_mi_cita", { p_id: c.id, p_estado: estado });
     if (error) return aviso("No se pudo cambiar: " + error.message);
     aviso(`Llamada: ${ESTADOS_CITA.find((e) => e.k === estado)?.t}`);
+    if (yo?.google?.conectado) supabase().functions.invoke("mkt-conexiones?accion=cita", { body: { empresa: sesion.empresaId, cita: c.id } }).catch(() => {});
     setCitas((cs) => (ACTIVAS.includes(estado) ? cs.map((x) => (x.id === c.id ? { ...x, estado } : x)) : cs.filter((x) => x.id !== c.id)));
+  };
+
+  const guardarTitulo = async (t: string) => {
+    if (!yo || (yo.gcal_titulo ?? "") === t.trim()) return;
+    const { error } = await supabase().rpc("mkt_mi_titulo", { p_titulo: t });
+    if (error) return aviso("No se pudo guardar: " + error.message);
+    setYo({ ...yo, gcal_titulo: t.trim() || null });
+    aviso("Nombre guardado · actualizando tu Google Calendar…");
+    supabase().functions.invoke("mkt-conexiones?accion=disponible", { body: { empresa: sesion.empresaId, persona: yo.id } }).catch(() => {});
   };
 
   const conectarGoogle = async () => {
@@ -105,6 +115,12 @@ export function VistaMiAgenda() {
           ? <span className="pill good" title="La agenda no ofrece horas en las que estés ocupado en Google">✓ Google: {yo.google.email}</span>
           : <button type="button" className="gl-nuevo" disabled={yendo} onClick={conectarGoogle}>{yendo ? "Abriendo Google…" : "Conectar mi Google Calendar"}</button>}
       </div>
+      {yo.google?.conectado && (
+        <label className="mia-titulo">Nombre de tu horario en Google Calendar
+          <input type="text" maxLength={80} defaultValue={yo.gcal_titulo ?? ""} placeholder="🟢 Disponible para llamadas"
+            onBlur={(e) => guardarTitulo(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />
+        </label>
+      )}
 
       <section className="gd-card">
         <h3>Mis próximas llamadas</h3>
