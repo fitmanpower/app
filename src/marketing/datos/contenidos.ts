@@ -40,7 +40,7 @@ export async function cargarContenidos(empresaId: string): Promise<DatosContenid
     todo<MediaC>((a, b) => sb.from("mkt_ig_media")
       .select("ig_media_id,tipo,media_type,permalink,caption,portada,publicado,alcance,visualizaciones,comentarios,compartidos,guardados,pieza_id,cta,seg_reel,alcance_no_seg,tasa_salto,tiempo_medio_ms,duracion_s")
       .eq("empresa_id", empresaId).neq("tipo", "STORY").order("publicado", { ascending: false }).range(a, b)),
-    // La vista de peticiones se calcula de una vez en el servidor (paginarla la recalculaba en cada página).
+    // Peticiones ya calculadas en el servidor (tabla mkt_peticiones_t, se rehace cada 10 min): leerlas es instantáneo.
     sb.rpc("mkt_peticiones_json", { eid: empresaId }).then(({ data, error }) => { fallo(error); return (data ?? []) as Peticion[]; }),
     todo<LeadC>((a, b) => sb.from("mkt_leads")
       .select("conv_id,usuario,fuente,subtipo,primer_at,respuesta_at,propuesta_at,enlace_at,agenda_at,agenda_aviso_at,venta_at,importe")
