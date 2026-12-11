@@ -304,3 +304,12 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 .gc-ley span{display:inline-flex;align-items:center;gap:5px}
 .gc-ley i{width:10px;height:10px;border-radius:3px;display:inline-block}
 .gc-ley .gc-ley-bloq{background:repeating-linear-gradient(135deg,#eef0f3 0 3px,#c9ced6 3px 6px);border:1px solid #d0d5dd}
+
+/* Día extra automático */
+.ge-extra { margin-top: 22px; padding-top: 18px; border-top: 1px solid #eee; }
+.ge-extra > .meta { margin: 4px 0 12px; }
+.ge-dias { display: flex; gap: 6px; margin-top: 6px; }
+.ge-dias button { width: 32px; height: 32px; border-radius: 50%; border: 1px solid #ddd; background: #fff; font-weight: 600; font-size: 12px; cursor: pointer; }
+.ge-dias button.on { background: #111; color: #fff; border-color: #111; }
+.ge-horas { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.ge-horas input { width: auto; }

@@ -65,7 +65,7 @@ async function ocupadoGoogle(eid: string, personas: Persona[], desde: Date, hast
 async function huecosDe(a: Agenda) {
   const ids = a.miembros.map((m) => m.equipo_id);
   if (!ids.length) return { huecos: [], equipo: [] as Persona[] };
-  const ahora = new Date(), hasta = new Date(ahora.getTime() + (a.ventana_dias * 3 + 14) * 864e5);
+  const ahora = new Date(), hasta = new Date(ahora.getTime() + (a.ventana_dias * 3 + 14 + (a.dia_extra?.activo ? 21 : 0)) * 864e5);
   const { data: eq } = await db.from("mkt_equipo").select("*").in("id", ids).eq("activo", true);
   const equipo = (eq ?? []) as Persona[];
   const [{ data: citas }, google] = await Promise.all([

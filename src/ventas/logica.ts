@@ -38,12 +38,18 @@ export type Enlace = {
   slug: string; nombre: string; setter?: string | null; miembros?: Miembro[];
   ventana_dias?: number; antelacion_h?: number; intervalo_min?: number; por_hueco?: number; reparto?: "disponibilidad" | "equitativo";
 };
+/** Abrir días extra automáticamente cuando el calendario se queda sin huecos. */
+export type DiaExtra = {
+  activo?: boolean; menos_de?: number; max?: number;
+  dias?: string[]; // días de la semana que se pueden abrir ("0" = domingo); vacío = cualquiera
+  franjas?: Franja[]; // horario del día extra; vacío = el horario normal de cada closer
+};
 export type Agenda = {
   id: string; empresa_id: string; nombre: string; slug: string; fuente: string; descripcion: string; activo: boolean;
   duracion_min: number; intervalo_min: number; antelacion_h: number; ventana_dias: number; solo_dias_disponibles: boolean;
   por_hueco: number; reparto: "disponibilidad" | "equitativo"; miembros: Miembro[]; formulario_id: string | null;
   setter: string | null; recordatorios: Recordatorio[]; gracias: { titulo?: string; mensaje?: string; url?: string }; pago: { importe?: number; nota?: string };
-  color: string | null; orden: number; enlaces?: Enlace[];
+  color: string | null; orden: number; enlaces?: Enlace[]; dia_extra?: DiaExtra | null;
 };
 export type Respuesta = { id: string; titulo: string; valor: string | string[] };
 export type Cita = {
@@ -151,13 +157,10 @@ export function calcularHuecos(a: Agenda, equipo: Persona[], ocupado: Ocupado[],
   const dur = a.duracion_min * 60e3, paso = Math.max(5, a.intervalo_min) * 60e3;
   const porHueco = Math.max(1, a.por_hueco);
   const huecos = new Map<number, Set<string>>();
-  let dia = fechaEn(new Date(minimo), zonaAgenda), diasConHueco = 0;
-  const hoyAgenda = fechaEn(ahora, zonaAgenda);
-  for (let i = 0; i < 60 && diasConHueco < a.ventana_dias; i++, dia = sumarDias(dia, 1)) {
-    if (!a.solo_dias_disponibles && i > 0 && Math.round((Date.parse(dia) - Date.parse(hoyAgenda)) / 864e5) >= a.ventana_dias) break;
+  const procesarDia = (dia: string, franjasDe: (p: Persona) => Franja[]) => {
     let alguno = false;
     for (const p of miembros) {
-      for (const [ini, fin] of franjasDia(p, dia)) {
+      for (const [ini, fin] of franjasDe(p)) {
         const desde = aUtc(dia, ini, p.zona).getTime(), hasta = aUtc(dia, fin, p.zona).getTime();
         for (let t = desde; t + dur <= hasta; t += paso) {
           if (t < minimo) continue;
@@ -171,7 +174,28 @@ export function calcularHuecos(a: Agenda, equipo: Persona[], ocupado: Ocupado[],
         }
       }
     }
-    if (alguno || !a.solo_dias_disponibles) diasConHueco++;
+    return alguno;
+  };
+  let dia = fechaEn(new Date(minimo), zonaAgenda), diasConHueco = 0;
+  const hoyAgenda = fechaEn(ahora, zonaAgenda);
+  for (let i = 0; i < 60 && diasConHueco < a.ventana_dias; i++, dia = sumarDias(dia, 1)) {
+    if (!a.solo_dias_disponibles && i > 0 && Math.round((Date.parse(dia) - Date.parse(hoyAgenda)) / 864e5) >= a.ventana_dias) break;
+    if (procesarDia(dia, (p) => franjasDia(p, dia)) || !a.solo_dias_disponibles) diasConHueco++;
+  }
+  // Día extra: si quedan pocos huecos, se abren más días (con las reglas del calendario).
+  const x = a.dia_extra;
+  if (x?.activo) {
+    const umbral = Math.max(1, x.menos_de ?? 1), max = Math.max(1, x.max ?? 1);
+    let abiertos = 0;
+    for (let j = 0; j < 21 && abiertos < max && huecos.size < umbral; j++, dia = sumarDias(dia, 1)) {
+      if (x.dias?.length && !x.dias.includes(diaSemana(dia))) continue;
+      const franjasExtra = (p: Persona): Franja[] => {
+        const ex = p.excepciones?.find((e) => e.fecha === dia);
+        if (ex && !(ex.franjas ?? []).length) return []; // el closer cerró ese día a propósito
+        return x.franjas?.length ? x.franjas : franjasDia(p, dia);
+      };
+      if (procesarDia(dia, franjasExtra)) abiertos++;
+    }
   }
   return [...huecos.entries()].sort((x, y) => x[0] - y[0]).map(([t, s]) => ({ inicio: new Date(t).toISOString(), libres: [...s] }));
 }

@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { borrarAgenda, guardarAgenda, guardarFormulario, leerAgendas, leerEquipo, leerFormularios } from "../datos";
 import { EditorFormulario } from "./VistaFormularios";
-import { FUENTES_AGENDA, PREGUNTA_TELEFONO, slugDe, type Agenda, type Enlace, type Formulario, type Persona, type Recordatorio } from "../logica";
+import { FUENTES_AGENDA, PREGUNTA_TELEFONO, slugDe, type Agenda, type DiaExtra, type Enlace, type Formulario, type Persona, type Recordatorio } from "../logica";
 
 /** Dirección pública de reserva (agenda.fitmanpower.com cuando esté el DNS; mientras, la de la app). */
 export const urlReserva = (slug: string) => `${typeof window !== "undefined" ? window.location.origin : ""}/r/${slug}`;
@@ -242,6 +242,7 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, onFormNuevo
               <span />
               <label className="ge-campo">Máximo de reservas por franja horaria (por usuario){num("por_hueco", "")}</label>
             </div>
+            <DiaExtraEditor v={x.dia_extra ?? {}} editor={editor} onChange={(v) => set("dia_extra", v)} />
           </>}
 
           {sec === "formulario" && <>
@@ -336,4 +337,41 @@ function Enlaces({ x, set, equipo, editor, copiar }: { x: Agenda; set: <K extend
     </div>
     {editor && <button type="button" className="ge-mas" onClick={nuevo}>+ Añadir enlace</button>}
   </>;
+}
+
+const DIAS_SEM: [string, string][] = [["1", "L"], ["2", "M"], ["3", "X"], ["4", "J"], ["5", "V"], ["6", "S"], ["0", "D"]];
+function DiaExtraEditor({ v, editor, onChange }: { v: DiaExtra; editor: boolean; onChange: (v: DiaExtra) => void }) {
+  const set = (c: Partial<DiaExtra>) => onChange({ ...v, ...c });
+  const franja = v.franjas?.[0];
+  return (
+    <div className="ge-extra">
+      <label className="ge-switch"><input type="checkbox" checked={!!v.activo} disabled={!editor} onChange={(e) => set({ activo: e.target.checked })} /><span />Abrir un día más automáticamente si se llena</label>
+      <p className="meta">Si en los días del calendario quedan pocos huecos, se abre el siguiente día que cumpla estas reglas. Cuando vuelva a haber huecos, el día extra deja de ofrecerse.</p>
+      {v.activo && <div className="ge-2">
+        <label className="ge-campo">Abrir si quedan menos de<div className="ge-num"><input type="number" min={1} value={v.menos_de ?? 1} disabled={!editor} onChange={(e) => set({ menos_de: Number(e.target.value) })} /><span>huecos</span></div></label>
+        <label className="ge-campo">Como máximo<div className="ge-num"><input type="number" min={1} max={7} value={v.max ?? 1} disabled={!editor} onChange={(e) => set({ max: Number(e.target.value) })} /><span>días extra</span></div></label>
+        <div className="ge-campo">Días que se pueden abrir
+          <div className="ge-dias">{DIAS_SEM.map(([k, t]) => {
+            const on = !v.dias?.length || v.dias.includes(k);
+            return <button key={k} type="button" className={on ? "on" : ""} disabled={!editor} onClick={() => {
+              const act = v.dias?.length ? v.dias : DIAS_SEM.map(([d]) => d);
+              const n = on ? act.filter((d) => d !== k) : [...act, k];
+              set({ dias: n.length === 7 ? [] : n });
+            }}>{t}</button>;
+          })}</div>
+        </div>
+        <div className="ge-campo">Horario del día extra
+          <div className="ge-radios">
+            <label><input type="radio" checked={!franja} disabled={!editor} onChange={() => set({ franjas: [] })} /> El horario normal de cada closer</label>
+            <label><input type="radio" checked={!!franja} disabled={!editor} onChange={() => set({ franjas: [["10:00", "14:00"]] })} /> Este horario:</label>
+          </div>
+          {franja && <div className="ge-horas">
+            <input type="time" value={franja[0]} disabled={!editor} onChange={(e) => set({ franjas: [[e.target.value, franja[1]]] })} />
+            <span>a</span>
+            <input type="time" value={franja[1]} disabled={!editor} onChange={(e) => set({ franjas: [[franja[0], e.target.value]] })} />
+          </div>}
+        </div>
+      </div>}
+    </div>
+  );
 }
