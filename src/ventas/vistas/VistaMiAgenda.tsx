@@ -51,7 +51,10 @@ export function VistaMiAgenda() {
     const antes = yo;
     setYo({ ...yo, horario: horario ?? yo.horario, excepciones: excepciones ?? yo.excepciones });
     const { error } = await supabase().rpc("mkt_mi_disponibilidad", { p_horario: horario, p_excepciones: excepciones, p_zona: null });
-    if (error) { setYo(antes); aviso("No se pudo guardar: " + error.message); } else aviso("Guardado");
+    if (error) { setYo(antes); aviso("No se pudo guardar: " + error.message); return; }
+    aviso(yo.google?.conectado ? "Guardado · actualizando tu Google Calendar…" : "Guardado");
+    // Su horario aparece en su Google Calendar como eventos «Disponible para llamadas».
+    if (yo.google?.conectado) supabase().functions.invoke("mkt-conexiones?accion=disponible", { body: { empresa: sesion.empresaId, persona: yo.id } }).catch(() => {});
   };
 
   /** Abrir o cerrar un día concreto (excepción sobre el horario semanal). */

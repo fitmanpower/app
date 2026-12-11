@@ -38,7 +38,9 @@ export function VistaAgendas() {
   const crear = async () => {
     const n = (agendas?.length ?? 0) + 1;
     try {
-      const id = await guardarAgenda({ empresa_id: sesion.empresaId, nombre: `Nuevo calendario ${n}`, slug: `calendario-${n}-${Math.random().toString(36).slice(2, 6)}`, fuente: grupo ?? "otra", recordatorios: REC_BASE, orden: n, formulario_id: forms[0]?.id ?? null });
+      // Cada calendario tiene su propio formulario: se crea con las preguntas básicas.
+      const fid = await guardarFormulario({ empresa_id: sesion.empresaId, nombre: `Formulario nuevo calendario ${n}`, preguntas: [{ id: "nombre", tipo: "texto", titulo: "Nombre completo", obligatoria: true, campo: "nombre" }, { id: "email", tipo: "email", titulo: "Email", obligatoria: true, campo: "email" }, PREGUNTA_TELEFONO], ajustes: { si_no_cualifica: "avisar" } });
+      const id = await guardarAgenda({ empresa_id: sesion.empresaId, nombre: `Nuevo calendario ${n}`, slug: `calendario-${n}-${Math.random().toString(36).slice(2, 6)}`, fuente: grupo ?? "otra", recordatorios: REC_BASE, orden: n, formulario_id: fid });
       await leer(); setAbierta(id);
     } catch (e) { aviso("No se pudo crear: " + (e as Error).message); }
   };
@@ -99,7 +101,7 @@ type Seccion = "basicos" | "enlaces" | "cualifica" | "personal" | "disponibilida
 const SECCIONES: { k: Seccion; t: string; avanzada?: boolean; consejo: string }[] = [
   { k: "basicos", t: "Detalles básicos", consejo: "Utiliza un nombre de reunión y una descripción claros para que los reservadores sepan exactamente lo que están programando." },
   { k: "enlaces", t: "Enlaces de reserva", consejo: "Un calendario por fuente; cada enlace puede tener sus closers, sus días vista o su setter. Lo que dejes vacío es igual que en el calendario." },
-  { k: "cualifica", t: "Formulario y cualificación", consejo: "Marca en cada respuesta si cualifica o no y elige qué pasa: lo normal es mantener la cita y avisar a Slack para settear." },
+  { k: "cualifica", t: "Formulario", consejo: "Marca en cada respuesta si cualifica o no y elige qué pasa: lo normal es mantener la cita y avisar a Slack para settear." },
   { k: "personal", t: "Personal & ubicación", consejo: "Las configuraciones de prioridad influyen en la distribución de las reuniones cuando hay varios closers disponibles." },
   { k: "disponibilidad", t: "Disponibilidad", consejo: "El horario de cada closer se cambia en Configuración › Disponibilidad. Su Google Calendar oculta las horas ocupadas." },
   { k: "reglas", t: "Reglas de reserva", consejo: "Aumentar el aviso mínimo de programación evita reservas de última hora." },
@@ -165,19 +167,20 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, onFormNuevo
           {sec === "enlaces" && <Enlaces x={x} set={set} equipo={equipo} editor={editor} copiar={copiar} />}
 
           {sec === "cualifica" && <>
-            <h3>Formulario y cualificación</h3><p className="ge-sub-t">Las preguntas que responde el lead después de elegir hora. En cada respuesta marcas si cualifica, y abajo eliges qué pasa si no.</p>
-            <div className="ge-2">
-              <label className="ge-campo">Formulario de este calendario<select value={x.formulario_id ?? ""} disabled={!editor} onChange={(e) => set("formulario_id", e.target.value || null)}>
-                <option value="">Sin formulario (solo nombre y teléfono)</option>{forms.map((f) => <option key={f.id} value={f.id}>{f.nombre}</option>)}</select></label>
-              {editor && <div style={{ display: "flex", alignItems: "flex-end", marginBottom: 14 }}><button type="button" className="ge-mas" onClick={async () => {
-                try {
-                  const id = await guardarFormulario({ empresa_id: x.empresa_id, nombre: `Formulario ${x.nombre}`, preguntas: [{ id: "nombre", tipo: "texto", titulo: "Nombre completo", obligatoria: true, campo: "nombre" }, { id: "email", tipo: "email", titulo: "Email", obligatoria: true, campo: "email" }, PREGUNTA_TELEFONO], ajustes: { si_no_cualifica: "avisar" } });
-                  await onFormNuevo(); set("formulario_id", id); aviso("Formulario creado: guarda el calendario para usarlo");
-                } catch (e) { aviso("No se pudo crear: " + (e as Error).message); }
-              }}>+ Crear formulario nuevo</button></div>}
-            </div>
-            {(() => { const f = forms.find((y) => y.id === x.formulario_id); return f ? <EditorFormulario key={f.id} f={f} editor={editor} aviso={aviso} onCerrar={() => {}} incrustado /> : null; })()}
-            {forms.some((f) => f.id === x.formulario_id) && forms.filter((f) => f.id === x.formulario_id).length > 0 && <p className="meta">Si cambias el formulario, se cambia en todos los calendarios que lo usan.</p>}
+            <h3>Formulario</h3><p className="ge-sub-t">Las preguntas que responde el lead después de elegir hora. Cada calendario tiene el suyo. En cada respuesta marcas si cualifica, y abajo eliges qué pasa si no (lo normal: mantener la cita y avisar a Slack para settear).</p>
+            {(() => {
+              const f = forms.find((y) => y.id === x.formulario_id);
+              if (f) return <EditorFormulario key={f.id} f={f} editor={editor} aviso={aviso} onCerrar={() => {}} incrustado />;
+              return editor ? (
+                <button type="button" className="gl-nuevo" onClick={async () => {
+                  try {
+                    const id = await guardarFormulario({ empresa_id: x.empresa_id, nombre: `Formulario ${x.nombre}`, preguntas: [{ id: "nombre", tipo: "texto", titulo: "Nombre completo", obligatoria: true, campo: "nombre" }, { id: "email", tipo: "email", titulo: "Email", obligatoria: true, campo: "email" }, PREGUNTA_TELEFONO], ajustes: { si_no_cualifica: "avisar" } });
+                    await guardarAgenda({ id: x.id, empresa_id: x.empresa_id, formulario_id: id });
+                    await onFormNuevo(); set("formulario_id", id); aviso("Formulario creado");
+                  } catch (e) { aviso("No se pudo crear: " + (e as Error).message); }
+                }}>+ Crear el formulario de este calendario</button>
+              ) : <p className="meta">Este calendario aún no tiene formulario.</p>;
+            })()}
           </>}
 
           {sec === "personal" && <>
@@ -250,7 +253,7 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, onFormNuevo
             {x.gracias?.url ? <label className="ge-campo">Dirección de la página<input type="url" value={x.gracias.url} disabled={!editor} onChange={(e) => set("gracias", { ...x.gracias, url: e.target.value })} /></label> : <>
               <label className="ge-campo">Título<input type="text" value={x.gracias?.titulo ?? ""} disabled={!editor} placeholder="¡Tu llamada está reservada!" onChange={(e) => set("gracias", { ...x.gracias, titulo: e.target.value })} /></label>
               <label className="ge-campo">Texto<textarea rows={4} value={x.gracias?.mensaje ?? ""} disabled={!editor} placeholder="Te escribiremos por WhatsApp para confirmar la llamada. Asegúrate de estar en un lugar tranquilo y conéctate 5 minutos antes." onChange={(e) => set("gracias", { ...x.gracias, mensaje: e.target.value })} /></label>
-              <p className="meta">El botón «Confirmar por WhatsApp» usa el número del formulario (Formulario y cualificación).</p>
+              <p className="meta">El botón «Confirmar por WhatsApp» usa el número del formulario (sección Formulario).</p>
             </>}
           </>}
 

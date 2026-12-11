@@ -10,7 +10,6 @@ const ARRIBA = [
 ];
 const AJUSTES = [
   { href: "/ventas/agendas", t: "Calendarios" },
-  { href: "/ventas/formularios", t: "Formularios" },
   { href: "/ventas/equipo", t: "Disponibilidad" },
   { href: "/ventas/conexiones", t: "Conexiones" },
 ];

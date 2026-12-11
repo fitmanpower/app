@@ -54,6 +54,68 @@ async function tokenGoogle(eid: string) {
   return j.access_token as string;
 }
 
+// ───── Google Calendar de cada persona del equipo (agenda de Ventas) ─────
+async function tokenPersona(eid: string, pid: string): Promise<string | null> {
+  const c = await cred(eid, "gcal:" + pid), app = await cred(eid, "google_app");
+  if (!c || !app) return null;
+  const r = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: app.datos.client_id, client_secret: app.secreto, refresh_token: c.secreto, grant_type: "refresh_token" }),
+  });
+  const j = await r.json().catch(() => ({}));
+  return j.access_token ?? null;
+}
+type Franja = [string, string];
+type PersonaEq = { id: string; empresa_id: string; nombre: string; zona: string; horario: Record<string, Franja[]>; excepciones: { fecha: string; franjas: Franja[] }[]; google: { conectado?: boolean }; user_id: string | null };
+const fechaZona = (d: Date, zona: string) => new Intl.DateTimeFormat("en-CA", { timeZone: zona, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+const franjasDia = (p: PersonaEq, fecha: string): Franja[] => {
+  const ex = (p.excepciones ?? []).find((e) => e.fecha === fecha);
+  if (ex) return ex.franjas ?? [];
+  return p.horario?.[String(new Date(fecha + "T12:00:00Z").getUTCDay())] ?? [];
+};
+const DIAS_DISPONIBLE = 28;
+/** Pone en el Google Calendar de la persona un evento «Disponible para llamadas» por cada franja de su horario
+ *  (próximos 28 días). Son eventos «libres» (transparentes): no bloquean la agenda. Solo toca los que creó la app. */
+async function sincronizarDisponible(p: PersonaEq) {
+  if (!p.google?.conectado) return { ok: false, motivo: "Google sin conectar" };
+  const t = await tokenPersona(p.empresa_id, p.id);
+  if (!t) return { ok: false, motivo: "No se pudo usar su Google" };
+  const H = { authorization: `Bearer ${t}`, "content-type": "application/json" };
+  const BASE = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
+  const desde = new Date(), hasta = new Date(Date.now() + (DIAS_DISPONIBLE + 1) * 864e5);
+  const q = new URLSearchParams({ privateExtendedProperty: "fmp=disponible", timeMin: desde.toISOString(), timeMax: hasta.toISOString(), singleEvents: "true", maxResults: "250" });
+  const lj = await (await fetch(`${BASE}?${q}`, { headers: H })).json();
+  if (lj.error) return { ok: false, motivo: lj.error.message };
+  // Lo que debería haber (hora local de la persona).
+  const quiero: { ini: string; fin: string }[] = [];
+  for (let i = 0; i < DIAS_DISPONIBLE; i++) {
+    const f = fechaZona(new Date(Date.now() + i * 864e5), p.zona || "Europe/Madrid");
+    for (const [a, b] of franjasDia(p, f)) quiero.push({ ini: `${f}T${a}`, fin: `${f}T${b}` });
+  }
+  // Las fechas que devuelve Google llevan desfase (+01:00): se comparan por la hora local escrita.
+  const local = (iso: string) => {
+    const d = new Date(iso);
+    const o = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: p.zona || "Europe/Madrid", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(d).map((x) => [x.type, x.value]));
+    return `${o.year}-${o.month}-${o.day}T${o.hour}:${o.minute}`;
+  };
+  const tengo = new Map<string, string>();
+  for (const e of lj.items ?? []) tengo.set(`${local(e.start.dateTime)}|${local(e.end.dateTime)}`, e.id);
+  let creados = 0, borrados = 0;
+  for (const w of quiero) {
+    const k = `${w.ini}|${w.fin}`;
+    if (tengo.has(k)) { tengo.delete(k); continue; }
+    if (Date.now() > Date.parse(w.fin + ":00Z") + 14 * 3600e3) continue; // franja ya pasada (margen por zona)
+    const r = await fetch(BASE, { method: "POST", headers: H, body: JSON.stringify({
+      summary: "🟢 Disponible para llamadas", description: "Lo crea la app de FitManPower con tu horario. Si cambias tu horario en la app, se actualiza solo. No bloquea tu agenda.",
+      start: { dateTime: w.ini + ":00", timeZone: p.zona || "Europe/Madrid" }, end: { dateTime: w.fin + ":00", timeZone: p.zona || "Europe/Madrid" },
+      transparency: "transparent", colorId: "2", reminders: { useDefault: false, overrides: [] }, extendedProperties: { private: { fmp: "disponible" } },
+    }) });
+    if (r.ok) creados++; else console.error("disponible crear", p.id, (await r.text()).slice(0, 200));
+  }
+  for (const id of tengo.values()) { const r = await fetch(`${BASE}/${id}`, { method: "DELETE", headers: H }); if (r.ok || r.status === 410) borrados++; }
+  return { ok: true, creados, borrados };
+}
+
 // Comprobación de cada herramienta: devuelve el texto que se enseña en la tarjeta.
 const PROBAR: Record<string, (eid: string, c: { secreto: string; datos: Record<string, any> }) => Promise<{ detalle: string; cfg?: Record<string, unknown> }>> = {
   async meta(_eid, c) {
@@ -161,6 +223,8 @@ Deno.serve(async (req) => {
         const pid = String(e.herramienta).slice(5);
         await db.from("mkt_credenciales").upsert({ empresa_id: e.empresa_id, herramienta: e.herramienta, secreto: j.refresh_token, datos: { email }, updated_at: new Date().toISOString() });
         await db.from("mkt_equipo").update({ google: { conectado: true, email } }).eq("id", pid);
+        const { data: per } = await db.from("mkt_equipo").select("*").eq("id", pid).maybeSingle();
+        if (per) await sincronizarDisponible(per as PersonaEq).catch((err) => console.error("disponible", err));
         return volver("conectado=1");
       } else {
         const app = await cred(e.empresa_id, "google_app");
@@ -205,10 +269,50 @@ Deno.serve(async (req) => {
     return json({ url: u.toString() });
   }
 
+  // Cron diario: renueva los eventos «Disponible» de todo el equipo conectado (x-sync-key).
+  if (accion === "disponible_todos") {
+    const { data: k } = await db.from("mkt_config").select("valor").eq("clave", "sync_key").maybeSingle();
+    if (!k?.valor || req.headers.get("x-sync-key") !== k.valor) return json({ error: "No autorizado" }, 401);
+    const { data: ps } = await db.from("mkt_equipo").select("*").eq("activo", true).eq("google->>conectado", "true");
+    const res = [];
+    for (const p of (ps ?? []) as PersonaEq[]) res.push({ id: p.id, ...(await sincronizarDisponible(p).catch((e) => ({ ok: false, motivo: String(e) }))) });
+    return json({ res });
+  }
+
   const eid = body.empresa as string;
   if (!eid) return json({ error: "Falta la empresa" }, 400);
 
   try {
+    // Horario de una persona → eventos «Disponible» en su Google Calendar (la propia persona o un editor).
+    if (accion === "disponible") {
+      const uid = await usuario(req, eid, false);
+      const { data: p } = await db.from("mkt_equipo").select("*").eq("empresa_id", eid).eq("id", String(body.persona ?? "")).maybeSingle();
+      if (!p) return json({ error: "Persona no encontrada" }, 404);
+      if (p.user_id !== uid) {
+        const { data: m } = await db.from("mkt_miembros").select("rol").eq("empresa_id", eid).eq("user_id", uid).maybeSingle();
+        if (!m || !["admin", "editor"].includes(m.rol)) return json({ error: "Sin permiso" }, 403);
+      }
+      return json(await sincronizarDisponible(p as PersonaEq));
+    }
+    // Bloqueos de la vista de calendario: horas ocupadas en el Google Calendar de cada persona conectada.
+    if (accion === "ocupado") {
+      await usuario(req, eid, false);
+      const desde = new Date(String(body.desde)), hasta = new Date(String(body.hasta));
+      if (isNaN(+desde) || isNaN(+hasta) || +hasta - +desde > 50 * 864e5) return json({ error: "Rango no válido" }, 400);
+      const { data: ps } = await db.from("mkt_equipo").select("id,empresa_id,google").eq("empresa_id", eid).eq("activo", true).eq("google->>conectado", "true");
+      const out: { equipo_id: string; inicio: string; fin: string }[] = [];
+      await Promise.all((ps ?? []).map(async (p) => {
+        const t = await tokenPersona(eid, p.id);
+        if (!t) return;
+        const r = await fetch("https://www.googleapis.com/calendar/v3/freeBusy", {
+          method: "POST", headers: { authorization: `Bearer ${t}`, "content-type": "application/json" },
+          body: JSON.stringify({ timeMin: desde.toISOString(), timeMax: hasta.toISOString(), items: [{ id: "primary" }] }),
+        });
+        const j = await r.json().catch(() => ({}));
+        for (const b of j.calendars?.primary?.busy ?? []) out.push({ equipo_id: p.id, inicio: b.start, fin: b.end });
+      }));
+      return json({ ocupado: out });
+    }
     // Google Calendar: ¿está configurada la app de Google de la empresa? (paso único, distinto de YouTube)
     if (accion === "google_app_estado") {
       await usuario(req, eid, false);

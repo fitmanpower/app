@@ -1,6 +1,6 @@
-import { Pestanas } from "@/ventas/vistas/Pestanas";
-import { VistaFormularios } from "@/ventas/vistas/VistaFormularios";
+import { redirect } from "next/navigation";
 
+// Los formularios se configuran dentro de cada calendario (Configuración › Calendarios › Formulario).
 export default function Pagina() {
-  return <main><Pestanas /><VistaFormularios /></main>;
+  redirect("/ventas/agendas");
 }

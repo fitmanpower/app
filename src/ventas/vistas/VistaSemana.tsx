@@ -2,9 +2,15 @@
 // Vista de calendario al estilo Google Calendar: día / semana / mes, ocupa toda la pantalla sin scroll,
 // línea de «ahora», bloques de color por calendario y ficha de la cita al pulsar.
 import { useEffect, useMemo, useState } from "react";
+import { supabase } from "@/lib/supabase";
 import { useMarketing } from "@/marketing/Contexto";
 import { cambiarCita, leerAgendas, leerCitas, leerEquipo } from "../datos";
 import { ESTADOS_CITA, type Agenda, type Cita, type Persona } from "../logica";
+
+/** Bloqueo: hora ocupada en el Google Calendar de un closer, o día que ha cerrado. */
+type Bloqueo = { equipo_id: string; inicio: string; fin: string; tipo: "google" | "cerrado" };
+const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const est = (k: string) => ESTADOS_CITA.find((e) => e.k === k) ?? { k, t: k, color: "#667085" };
 
 type Modo = "dia" | "semana" | "mes";
 const COLORES = ["#f9b900", "#039be5", "#33b679", "#8e24aa", "#e67c73", "#f4511e", "#3f51b5", "#616161"];
@@ -32,6 +38,7 @@ export function VistaSemana() {
   const [equipo, setEquipo] = useState<Persona[]>([]);
   const [quien, setQuien] = useState("");
   const [sel, setSel] = useState<Cita | null>(null);
+  const [google, setGoogle] = useState<Bloqueo[]>([]);
   const [ahora, setAhora] = useState(() => new Date());
   const [desde, hasta] = useMemo(() => rango(modo, ref), [modo, ref]);
 
@@ -39,11 +46,21 @@ export function VistaSemana() {
   useEffect(() => {
     Promise.all([leerCitas(sesion.empresaId, desde.toISOString(), hasta.toISOString()), leerAgendas(sesion.empresaId), leerEquipo(sesion.empresaId)])
       .then(([c, a, e]) => { setCitas(c); setAgendas(a); setEquipo(e); }, (e) => aviso("No se pudieron leer las citas: " + e.message));
+    // Horas ocupadas en el Google Calendar de cada closer conectado.
+    supabase().functions.invoke("mkt-conexiones?accion=ocupado", { body: { empresa: sesion.empresaId, desde: desde.toISOString(), hasta: hasta.toISOString() } })
+      .then(({ data }) => setGoogle(((data as { ocupado?: Omit<Bloqueo, "tipo">[] } | null)?.ocupado ?? []).map((o) => ({ ...o, tipo: "google" as const }))), () => setGoogle([]));
   }, [sesion.empresaId, desde, hasta, aviso]);
 
   const color = (aid: string | null) => { const i = agendas.findIndex((x) => x.id === aid); return (i >= 0 && agendas[i].color) || COLORES[Math.max(0, i) % COLORES.length]; };
   const visibles = (citas ?? []).filter((c) => (!quien || c.equipo_id === quien) && c.estado !== "cancelada" && c.estado !== "reagendada");
   const delDia = (d: Date) => visibles.filter((c) => new Date(c.inicio).toDateString() === d.toDateString());
+  const nombre = (id: string) => equipo.find((p) => p.id === id)?.nombre.split(" ")[0] ?? "";
+  // Bloqueos: lo ocupado en Google que no es una llamada de la app, y los días cerrados (excepción sin horas).
+  const bloqueos: Bloqueo[] = [
+    ...google.filter((g) => !(citas ?? []).some((c) => c.equipo_id === g.equipo_id && Date.parse(c.inicio) === Date.parse(g.inicio) && Date.parse(c.fin) === Date.parse(g.fin))),
+    ...equipo.filter((p) => p.activo && p.roles.includes("closer")).flatMap((p) => (p.excepciones ?? []).filter((x) => !x.franjas?.length).map((x) => ({ equipo_id: p.id, inicio: x.fecha, fin: x.fecha, tipo: "cerrado" as const }))),
+  ].filter((b) => !quien || b.equipo_id === quien);
+  const bloqDia = (d: Date) => bloqueos.filter((b) => (b.tipo === "cerrado" ? b.inicio === iso(d) : new Date(b.inicio).toDateString() === d.toDateString()));
   const hoy = ahora.toDateString();
 
   // Horas visibles: de 8 a 22 como mínimo, ampliadas si hay citas fuera. Se reparten en toda la altura (sin scroll).
@@ -66,13 +83,23 @@ export function VistaSemana() {
     catch (err) { aviso("No se pudo cambiar: " + (err as Error).message); }
   };
 
-  const evento = (c: Cita, estilo: React.CSSProperties, compacto = false) => (
-    <button type="button" key={c.id} className={"gc-ev" + (c.cualifica === false ? " no" : "") + (compacto ? " mini" : "")}
-      style={{ ...estilo, background: color(c.agenda_id), color: claro(color(c.agenda_id)) ? "#1d1d1d" : "#fff" }} onClick={(e) => { e.stopPropagation(); setSel(c); }}
-      title={`${c.nombre ?? "Sin nombre"} · ${horaTxt(c.inicio)}`}>
-      {compacto ? <><i style={{ background: color(c.agenda_id) }} />{horaTxt(c.inicio)} <b>{c.nombre ?? "Sin nombre"}</b></>
-        : <><b>{c.cualifica === false ? "⚠ " : ""}{c.nombre ?? "Sin nombre"}</b><span>, {horaTxt(c.inicio)} – {horaTxt(c.fin)}</span></>}
-    </button>
+  // Cada llamada se pinta con el color de su estado y lleva su etiqueta; la raya de la izquierda es el color del calendario.
+  const evento = (c: Cita, estilo: React.CSSProperties, compacto = false) => {
+    const e = est(c.estado);
+    return (
+      <button type="button" key={c.id} className={"gc-ev" + (compacto ? " mini" : "")}
+        style={{ ...estilo, background: e.color, color: claro(e.color) ? "#1d1d1d" : "#fff", borderLeft: compacto ? undefined : `4px solid ${color(c.agenda_id)}` }} onClick={(ev) => { ev.stopPropagation(); setSel(c); }}
+        title={`${e.t} · ${c.nombre ?? "Sin nombre"} · ${horaTxt(c.inicio)}`}>
+        {compacto ? <><i style={{ background: e.color }} />{horaTxt(c.inicio)} <b>{c.nombre ?? "Sin nombre"}</b><em className="gc-tag" style={{ color: e.color }}>{e.t}</em></>
+          : <><em className="gc-tag">{e.t}</em><b>{c.nombre ?? "Sin nombre"}</b><span>, {horaTxt(c.inicio)} – {horaTxt(c.fin)}</span></>}
+      </button>
+    );
+  };
+  const bloque = (b: Bloqueo, i: number, estilo: React.CSSProperties, compacto = false) => (
+    <div key={"b" + i} className={"gc-bloq" + (b.tipo === "cerrado" ? " cerrado" : "") + (compacto ? " mini" : "")} style={estilo}
+      title={b.tipo === "cerrado" ? `${nombre(b.equipo_id)}: día cerrado` : `${nombre(b.equipo_id)}: ocupado en Google Calendar · ${horaTxt(b.inicio)} – ${horaTxt(b.fin)}`}>
+      <em className="gc-tag">Bloqueo</em>{nombre(b.equipo_id)}{b.tipo === "cerrado" ? " · día cerrado" : compacto ? ` ${horaTxt(b.inicio)}` : ` · ${horaTxt(b.inicio)} – ${horaTxt(b.fin)}`}
+    </div>
   );
 
   return (
@@ -91,6 +118,11 @@ export function VistaSemana() {
         </div>
       </div>
 
+      <div className="gc-ley">
+        {ESTADOS_CITA.filter((e) => !["cancelada", "reagendada"].includes(e.k)).map((e) => <span key={e.k}><i style={{ background: e.color }} />{e.t}</span>)}
+        <span><i className="gc-ley-bloq" />Bloqueo (ocupado en Google o día cerrado)</span>
+      </div>
+
       {modo !== "mes" ? (
         <div className="gc-rej" style={{ gridTemplateColumns: `56px repeat(${dias.length}, 1fr)` }}>
           <div className="gc-esq" />
@@ -105,6 +137,12 @@ export function VistaSemana() {
           </div>
           {dias.map((d) => (
             <div key={d.toISOString()} className="gc-col" style={{ backgroundSize: `100% ${100 / (H1 - H0)}%` }}>
+              {bloqDia(d).map((b, i) => {
+                if (b.tipo === "cerrado") return bloque(b, i, { top: `${i * 24}px`, height: "22px" });
+                const ini = new Date(b.inicio), fin = new Date(b.fin);
+                const top = Math.max(0, pct(ini)), bot = Math.min(100, ini.toDateString() === fin.toDateString() ? pct(fin) : 100);
+                return bot > top ? bloque(b, i, { top: `${top}%`, height: `calc(${bot - top}% - 2px)` }) : null;
+              })}
               {delDia(d).map((c) => {
                 const i = new Date(c.inicio), f = new Date(c.fin);
                 return evento(c, { top: `${pct(i)}%`, height: `calc(${pct(f) - pct(i)}% - 2px)` });
@@ -117,12 +155,13 @@ export function VistaSemana() {
         <div className="gc-mes">
           {["LUN", "MAR", "MIÉ", "JUE", "VIE", "SÁB", "DOM"].map((d) => <div key={d} className="gc-mes-cab">{d}</div>)}
           {Array.from({ length: 42 }, (_, i) => sumar(desde, i)).map((d) => {
-            const lista = delDia(d);
+            const lista = delDia(d), bl = bloqDia(d);
             return (
               <div key={d.toISOString()} className={"gc-mes-dia" + (d.getMonth() !== ref.getMonth() ? " fuera" : "")}>
                 <button type="button" className={"gc-mes-n" + (d.toDateString() === hoy ? " hoy" : "")} onClick={() => { setRef(d); setModo("dia"); }}>{d.getDate()}</button>
                 {lista.slice(0, 3).map((c) => evento(c, {}, true))}
-                {lista.length > 3 && <button type="button" className="gc-mas" onClick={() => { setRef(d); setModo("dia"); }}>{lista.length - 3} más</button>}
+                {bl.slice(0, Math.max(0, 3 - lista.length)).map((b, i) => bloque(b, i, {}, true))}
+                {lista.length + bl.length > 3 && <button type="button" className="gc-mas" onClick={() => { setRef(d); setModo("dia"); }}>{lista.length + bl.length - 3} más</button>}
               </div>
             );
           })}

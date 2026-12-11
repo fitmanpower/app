@@ -291,3 +291,16 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 .lat-cont{margin-left:auto;font-size:11px;font-weight:700;background:#f9b900;color:#111;border-radius:99px;padding:1px 7px}
 .lat-i{white-space:nowrap}
 .gl-tabla th,.gl-tabla td{padding:10px 12px}.gl-tabla td:not(:first-child){white-space:nowrap}
+
+/* Vista de calendario: etiquetas de estado y bloqueos */
+.gc-tag{font-style:normal;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;background:rgba(255,255,255,.25);border-radius:4px;padding:0 4px;margin-right:5px}
+.gc-ev.mini .gc-tag{background:none;margin-left:auto;padding:0;font-size:9px}
+.gc-bloq{position:absolute;left:2px;right:6px;border-radius:6px;padding:2px 7px;font-size:11px;color:#475467;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;background:repeating-linear-gradient(135deg,#eef0f3 0 6px,#e2e5ea 6px 12px);border:1px solid #d0d5dd;z-index:0}
+.gc-bloq .gc-tag{background:#98a2b3;color:#fff}
+.gc-bloq.cerrado{opacity:.75;padding-top:6px}
+.gc-bloq.mini{position:static;font-size:11px;padding:1px 4px;border:0;margin:1px 0}
+.gc-ev{z-index:1}
+.gc-ley{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:11px;color:#475467;margin:0 0 8px}
+.gc-ley span{display:inline-flex;align-items:center;gap:5px}
+.gc-ley i{width:10px;height:10px;border-radius:3px;display:inline-block}
+.gc-ley .gc-ley-bloq{background:repeating-linear-gradient(135deg,#eef0f3 0 3px,#c9ced6 3px 6px);border:1px solid #d0d5dd}

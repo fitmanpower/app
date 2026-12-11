@@ -2,6 +2,7 @@
 // Configuración › Disponibilidad, como en GHL: se elige la persona arriba y se edita su horario laboral
 // semanal (casilla por día con franjas) y los horarios específicos por fecha. Sin cuenta en la app.
 import { useEffect, useState } from "react";
+import { supabase } from "@/lib/supabase";
 import { useMarketing } from "@/marketing/Contexto";
 import { borrarPersona, enlaceGoogle, guardarPersona, leerEquipo } from "../datos";
 import type { Excepcion, Franja, Horario, Persona } from "../logica";
@@ -80,6 +81,7 @@ function Ficha({ p, editor, aviso, onGuardado, onBorrado }: { p: Persona; editor
     for (const [d] of DIAS) if (horario[d]?.length) limpio[d] = horario[d];
     try {
       await guardarPersona({ id: p.id, empresa_id: p.empresa_id, nombre: f.nombre.trim() || p.nombre, email: f.email.trim() || null, zona: f.zona, activo: f.activo, roles, horario: limpio, excepciones: [...ex].sort((a, b) => a.fecha.localeCompare(b.fecha)) });
+      if (p.google?.conectado) supabase().functions.invoke("mkt-conexiones?accion=disponible", { body: { empresa: p.empresa_id, persona: p.id } }).catch(() => {});
       aviso("Disponibilidad guardada"); setCambios(false); onGuardado();
     } catch (e) { aviso("No se pudo guardar: " + (e as Error).message); }
   };
