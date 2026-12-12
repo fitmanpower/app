@@ -1,0 +1,4 @@
+-- CTA de cada publicación calculado en la base de datos (mkt_cta_de) por el disparador mkt_ig_media_cta en cada insert/update.
+-- Antes la sync lo recalculaba con una expresión que solo reconocía «comenta» en minúscula y borraba la palabra
+-- («Comenta TRAMPA» → null), y los comentarios con la palabra contaban 0. Si el pie no deja clara la palabra, se conserva la anterior.
+-- Aplicada en Supabase el 2026-12-12 (ver la migración mkt_cta_trigger en el proyecto).

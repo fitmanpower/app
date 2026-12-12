@@ -46,7 +46,13 @@ async function insights(id: string, metrics: string[]): Promise<Record<string, n
 
 const tipoDe = (m: any) => m.media_product_type === "REELS" ? "REELS" : m.media_product_type === "STORY" ? "STORY" : "FEED";
 const shortcodeDe = (url?: string) => url?.match(/instagram\.com\/(?:[^/]+\/)?(?:reel|reels|p|tv)\/([A-Za-z0-9_-]+)/)?.[1] ?? null;
-const ctaDe = (cap?: string | null) => (cap || "").match(/(?:comenta|escribe|pon)[^A-ZÁÉÍÓÚÑ]{0,40}[«"“']?([A-ZÁÉÍÓÚÑ]{3,})/)?.[1] ?? null;
+// Igual que mkt_cta_de() en la base de datos (el disparador mkt_ig_media_cta es quien guarda mkt_ig_media.cta).
+const ctaDe = (cap?: string | null) => {
+  const c = cap || "";
+  const w = c.match(/(?:palabra|PALABRA)[^A-ZÁÉÍÓÚÑ]{0,8}([A-ZÁÉÍÓÚÑ]{3,})/)?.[1]
+    ?? c.match(/(?:[Cc]omenta|COMENTA|[Ee]scr[ií]beme|ESCR[IÍ]BEME|[Ee]scribe|ESCRIBE|\b[Pp]on|\bPON|[Ee]nv[ií]a|ENV[IÍ]A|[Mm][aá]ndame|M[AÁ]NDAME)[^A-ZÁÉÍÓÚÑ]{0,40}([A-ZÁÉÍÓÚÑ]{3,})/)?.[1];
+  return w && w.toUpperCase() !== "PRIVADO" ? w : null;
+};
 const norm = (x?: string | null) => (x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toUpperCase();
 const BUCKET = "mkt-portadas";
 // Imagen de portada: vídeo → miniatura; foto → la imagen; carrusel → la primera imagen.
