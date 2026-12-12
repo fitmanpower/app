@@ -1,0 +1,15 @@
+/* Elegir calendarios de Google (ElegirCalendario.tsx) */
+.ec{display:flex;flex-direction:column;gap:8px;text-align:left;width:100%;max-width:520px;margin:12px 0;padding:14px 16px;border:1px solid #e4e7ec;border-radius:10px;background:#fff;color:#1d2433}
+.ec h4{margin:6px 0 0;font-size:14px}
+.ec-sub{margin:0;font-size:12.5px;color:#667085;line-height:1.4}
+.ec-err{margin:0;font-size:13px;color:#b42318}
+.ec-sel,.ec-crear input{height:36px;border:1px solid #d0d5dd;border-radius:8px;padding:0 10px;font:inherit;font-size:14px;background:#fff;color:inherit}
+.ec-crear{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ec-crear input{flex:1;min-width:180px}
+.ec-btn{height:36px;padding:0 14px;border:0;border-radius:8px;background:#f9b900;color:#111;font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;align-self:flex-start}
+.ec-btn:disabled{opacity:.55;cursor:default}
+.ec-link{border:0;background:none;padding:0;color:#b07d00;font:inherit;font-size:13px;font-weight:600;cursor:pointer;align-self:flex-start}
+.ec-lista{display:flex;flex-direction:column;gap:6px;max-height:260px;overflow:auto}
+.ec-ck{display:flex;align-items:center;gap:8px;font-size:13.5px;cursor:pointer}
+.ec-punto{width:10px;height:10px;border-radius:3px;flex:none}
+.ec-pie{display:flex;gap:10px;align-items:center;margin-top:4px}

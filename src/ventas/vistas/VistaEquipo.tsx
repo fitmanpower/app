@@ -6,6 +6,7 @@ import { supabase } from "@/lib/supabase";
 import { useMarketing } from "@/marketing/Contexto";
 import { borrarPersona, enlaceGoogle, guardarPersona, leerEquipo } from "../datos";
 import type { Excepcion, Franja, Horario, Persona } from "../logica";
+import { ElegirCalendario } from "@/ventas/ElegirCalendario";
 
 const DIAS: [keyof Horario, string][] = [["1", "Lun"], ["2", "Mar"], ["3", "Mié"], ["4", "Jue"], ["5", "Vie"], ["6", "Sáb"], ["0", "Dom"]];
 const ZONAS = ["Europe/Madrid", "Atlantic/Canary", "Europe/Lisbon", "Europe/London", "Europe/Bucharest", "Asia/Nicosia", "America/Bogota", "America/Mexico_City", "America/Argentina/Buenos_Aires"];
@@ -103,6 +104,8 @@ function Ficha({ p, editor, aviso, onGuardado, onBorrado }: { p: Persona; editor
           {editor && <button type="button" className="gl-nuevo" disabled={!cambios || mal} onClick={guardar}>Guardar cambios</button>}
         </div>
       </div>
+      {p.google?.conectado && p.token_google && <details className="gd-gcal"><summary>Calendarios de Google{p.google.calendario_nombre ? ` · llamadas en «${p.google.calendario_nombre}»` : ""}</summary>
+        <ElegirCalendario token={p.token_google} nombrePersona={p.nombre} onAviso={aviso} /></details>}
       <div className="gd-roles">
         <label className="ge-switch"><input type="checkbox" checked={f.closer} disabled={!editor} onChange={(e) => { setF({ ...f, closer: e.target.checked }); setCambios(true); }} /><span />Closer</label>
         <label className="ge-switch"><input type="checkbox" checked={f.setter} disabled={!editor} onChange={(e) => { setF({ ...f, setter: e.target.checked }); setCambios(true); }} /><span />Setter</label>

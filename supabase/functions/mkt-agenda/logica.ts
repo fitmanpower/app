@@ -27,8 +27,8 @@ export type Horario = Partial<Record<"0" | "1" | "2" | "3" | "4" | "5" | "6", Fr
 export type Excepcion = { fecha: string; franjas: Franja[] }; // franjas vacías = día libre
 export type Persona = {
   id: string; empresa_id: string; nombre: string; email: string | null; user_id: string | null; roles: string[];
-  zona: string; horario: Horario; excepciones: Excepcion[]; google: { email?: string; conectado?: boolean };
-  activo: boolean; orden: number; token_google?: string;
+  zona: string; horario: Horario; excepciones: Excepcion[]; google: { email?: string; conectado?: boolean; error?: string; calendario?: string; calendario_nombre?: string; conflictos?: string[] };
+  activo: boolean; orden: number; token_google?: string; gcal_titulo?: string | null;
 };
 
 export type Recordatorio = { canal: "email" | "whatsapp"; antes_min: number; asunto?: string; texto?: string };
