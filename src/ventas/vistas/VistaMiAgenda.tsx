@@ -8,6 +8,7 @@ import { supabase } from "@/lib/supabase";
 import { useMarketing } from "@/marketing/Contexto";
 import { leerAgendas, leerCitas, leerEquipo } from "../datos";
 import { ACTIVAS, ESTADOS_CITA, franjasDia, type Agenda, type Cita, type Franja, type Horario, type Persona } from "../logica";
+import { ElegirCalendario } from "@/ventas/ElegirCalendario";
 
 const FN = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/mkt-conexiones`;
 const DIAS = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
@@ -121,6 +122,7 @@ export function VistaMiAgenda() {
             onBlur={(e) => guardarTitulo(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />
         </label>
       )}
+      {yo.google?.conectado && yo.token_google && <ElegirCalendario token={yo.token_google} nombrePersona={yo.nombre} onAviso={aviso} />}
 
       <section className="gd-card">
         <h3>Mis próximas llamadas</h3>

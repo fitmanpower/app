@@ -44,6 +44,8 @@ async function tokenGoogle(eid: string, personaId: string): Promise<string | nul
   }
   return j.access_token;
 }
+const calDe = (g: Persona["google"] | null | undefined) => g?.calendario || "primary";
+const conflictosDe = (g: Persona["google"] | null | undefined) => (g?.conflictos?.length ? g.conflictos : [calDe(g)]);
 /** Horas ocupadas en el Google Calendar de cada closer conectado. */
 async function ocupadoGoogle(eid: string, personas: Persona[], desde: Date, hasta: Date): Promise<Ocupado[]> {
   const out: Ocupado[] = [];
@@ -53,10 +55,11 @@ async function ocupadoGoogle(eid: string, personas: Persona[], desde: Date, hast
       if (!t) return;
       const r = await fetch("https://www.googleapis.com/calendar/v3/freeBusy", {
         method: "POST", headers: { authorization: `Bearer ${t}`, "content-type": "application/json" },
-        body: JSON.stringify({ timeMin: desde.toISOString(), timeMax: hasta.toISOString(), items: [{ id: "primary" }] }),
+        // Calendarios «de conflictos» que eligió la persona (por defecto, el calendario donde salen sus llamadas).
+        body: JSON.stringify({ timeMin: desde.toISOString(), timeMax: hasta.toISOString(), items: conflictosDe(p.google).map((id) => ({ id })) }),
       });
       const j = await r.json();
-      for (const b of j.calendars?.primary?.busy ?? []) out.push({ equipo_id: p.id, inicio: Date.parse(b.start), fin: Date.parse(b.end), agenda_id: "google" });
+      for (const c of Object.values(j.calendars ?? {}) as any[]) for (const b of c.busy ?? []) out.push({ equipo_id: p.id, inicio: Date.parse(b.start), fin: Date.parse(b.end), agenda_id: "google" });
     } catch (e) { console.error("freebusy", p.id, e); }
   }));
   return out;
@@ -216,7 +219,12 @@ Deno.serve(async (req) => {
         try {
           const t = await tokenGoogle(a.empresa_id, closer.id);
           if (t) {
-            const ev = await fetch("https://www.googleapis.com/calendar/v3/calendars/primary/events?conferenceDataVersion=1&sendUpdates=all", {
+            // Invitados: el lead (ya aceptada, para que le salga confirmada) y, si la cuenta de Google es compartida, el email del closer.
+            const invitados = [
+              fijos.email && { email: fijos.email, displayName: fijos.nombre, responseStatus: "accepted" },
+              closer.email && closer.google?.email && closer.email.toLowerCase() !== closer.google.email.toLowerCase() && { email: closer.email, displayName: closer.nombre, responseStatus: "accepted" },
+            ].filter(Boolean);
+            const ev = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calDe(closer.google))}/events?conferenceDataVersion=1&sendUpdates=all`, {
               method: "POST", headers: { authorization: `Bearer ${t}`, "content-type": "application/json" },
               body: JSON.stringify({
                 summary: `${fijos.nombre ?? "Lead"} - ${a.nombre}`,
@@ -226,7 +234,7 @@ Deno.serve(async (req) => {
                   ...respuestas.filter((x) => x.valor && x.valor.length).map((x) => `${x.titulo}: ${Array.isArray(x.valor) ? x.valor.join(", ") : x.valor}`),
                 ].join("\n"),
                 start: { dateTime: inicio.toISOString() }, end: { dateTime: fin.toISOString() },
-                attendees: fijos.email ? [{ email: fijos.email, displayName: fijos.nombre }] : [],
+                attendees: invitados, guestsCanInviteOthers: false,
                 conferenceData: { createRequest: { requestId: cita.id, conferenceSolutionKey: { type: "hangoutsMeet" } } },
               }),
             });
@@ -265,6 +273,24 @@ Deno.serve(async (req) => {
         // Los recordatorios que ya «tocarían» (reserva de última hora) se dan por enviados con la confirmación.
         const ya = Object.fromEntries((a.recordatorios ?? []).filter((r) => Date.now() >= inicio.getTime() - r.antes_min * 60e3).map((r) => [`email_${r.antes_min}`, "confirmacion"]));
         await db.from("mkt_citas").update({ avisos: { confirmacion: ok ? new Date().toISOString() : "error", ...ya } }).eq("id", cita.id);
+      }
+
+      // Aviso por email al closer (Google no avisa al dueño del calendario de los eventos que crea la app).
+      if (estado !== "cancelada" && closer.email) {
+        const filas = [["Lead", fijos.nombre ?? "—"], ["Teléfono", fijos.telefono], ["Email", fijos.email], ["Instagram", fijos.instagram], ["Calendario", a.nombre + (nombreEnlace ? ` · ${nombreEnlace}` : "")], ["Setter", a.setter]]
+          .filter(([, v]) => v).map(([k, v]) => `<tr><td style="color:#667085;padding:3px 12px 3px 0">${k}</td><td><b>${esc(String(v))}</b></td></tr>`).join("");
+        const resp = respuestas.filter((x) => !preguntas.find((p) => p.id === x.id)?.campo && preguntas.find((p) => p.id === x.id)?.tipo !== "oculto" && x.valor && x.valor.length)
+          .map((x) => `<li><i>${esc(x.titulo)}:</i> ${esc(Array.isArray(x.valor) ? x.valor.join(", ") : x.valor)}</li>`).join("");
+        await email(a.empresa_id, closer.email, `${motivos.length ? "⚠️ Pendiente de setteo" : "Nueva llamada"}: ${fijos.nombre ?? "Lead"} · ${cuando}`,
+          `<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;color:#1d2433">
+  <img src="${LOGO_URL}" alt="FitManPower" width="90" style="display:block;margin:10px 0 18px">
+  <h2 style="margin:0 0 6px;font-size:20px">${motivos.length ? "⚠️ Llamada pendiente de setteo" : "✅ Nueva llamada agendada"}</h2>
+  <p style="font-size:15px;margin:0 0 14px">📅 <b>${esc(cuando)}</b></p>
+  ${motivos.length ? `<p style="background:#fff4e5;border-radius:8px;padding:10px 14px;font-size:14px">No cualifica por: ${esc(motivos.join(" · "))}</p>` : ""}
+  <table style="font-size:14px;border-collapse:collapse">${filas}</table>
+  ${resp ? `<h3 style="font-size:15px;margin:16px 0 6px">Formulario</h3><ul style="font-size:14px;line-height:1.5;padding-left:18px">${resp}</ul>` : ""}
+  ${meet ? `<p><a href="${meet}" style="display:inline-block;background:#f9b900;color:#111;text-decoration:none;font-weight:bold;padding:10px 18px;border-radius:8px">Abrir Google Meet</a></p>` : ""}
+  <p><a href="https://team.fitmanpower.com/ventas/mi-agenda" style="color:#1d2433">Ver en Mi agenda</a></p></div>`);
       }
 
       const msg = a.gracias?.mensaje || "Te escribiremos por WhatsApp para confirmar la llamada. Asegúrate de estar en un lugar tranquilo y conéctate 5 minutos antes.";

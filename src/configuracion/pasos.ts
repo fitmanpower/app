@@ -75,6 +75,13 @@ export const AREAS: Area[] = [
         comprobar: (d) => faltan(closers(d).filter((p) => !p.google?.conectado)),
       },
       {
+        id: "equipo_gcal_calendarios", titulo: "Cada closer ha elegido sus calendarios de Google", opcional: true,
+        porque: "En qué calendario salen sus llamadas y cuáles cuentan como ocupado (conflictos). Si comparten cuenta de Google, cada uno crea el suyo.",
+        como: ["En «Mi agenda» o en Calendarios › Disponibilidad › Calendarios de Google", "Si pide «un permiso más», volver a conectar Google y marcar todas las casillas"],
+        ir: { t: "Abrir Disponibilidad", href: "/ventas/equipo" },
+        comprobar: (d) => faltan(closers(d).filter((p) => p.google?.conectado && !p.google?.conflictos?.length)),
+      },
+      {
         id: "agendas", titulo: "Calendarios activos con closers y formulario",
         porque: "Cada calendario necesita al menos un closer y su formulario de cualificación.",
         ir: { t: "Abrir calendarios", href: "/ventas/agendas" },

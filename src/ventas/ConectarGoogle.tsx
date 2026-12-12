@@ -1,6 +1,7 @@
 "use client";
 // Página que abre un closer (sin cuenta en la app) para conectar su Google Calendar a la agenda.
 import { useEffect, useState } from "react";
+import { ElegirCalendario } from "./ElegirCalendario";
 
 const FN = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/mkt-conexiones`;
 const LOGO = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/mkt-portadas/marca/logo.webp`;
@@ -28,7 +29,8 @@ export function ConectarGoogle({ token }: { token: string }) {
       <main className="rs-main">
         {!estado ? <p className="rs-meta">Cargando…</p> : estado.listo ? (
           <div className="rs-fin"><div className="rs-check">✓</div><h1>Google Calendar conectado</h1>
-            <p className="rs-desc">{estado.nombre ? `${estado.nombre}, ya` : "Ya"} está todo listo{estado.email ? ` con ${estado.email}` : ""}. Las llamadas que te reserven aparecerán en tu calendario con su enlace de Meet, y no se ofrecerán horas en las que ya estés ocupado. Puedes cerrar esta página.</p></div>
+            <p className="rs-desc">{estado.nombre ? `${estado.nombre}, ya` : "Ya"} está todo listo{estado.email ? ` con ${estado.email}` : ""}. Las llamadas que te reserven aparecerán en tu calendario con su enlace de Meet, y no se ofrecerán horas en las que ya estés ocupado. Abajo puedes elegir en qué calendario salen y cuáles cuentan como ocupado.</p>
+            <ElegirCalendario token={token} nombrePersona={estado.nombre} /></div>
         ) : (
           <div className="rs-fin">
             <h1>Conecta tu Google Calendar</h1>

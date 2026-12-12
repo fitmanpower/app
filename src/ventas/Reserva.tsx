@@ -47,6 +47,27 @@ const IcoCal = () => <svg viewBox="0 0 24 24" width="18" height="18" fill="none"
 const IcoMundo = () => <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18" /></svg>;
 const IcoMail = () => <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></svg>;
 
+const fechaCal = (iso: string) => new Date(iso).toISOString().replace(/[-:]|\.\d{3}/g, "");
+const detallesCal = (meet?: string) => (meet ? `Videollamada: ${meet}\n` : "") + "Conéctate 5 minutos antes.";
+function urlGoogleCal(inicio: string, fin: string, meet?: string) {
+  const q = new URLSearchParams({ action: "TEMPLATE", text: "Llamada con FitManPower", dates: `${fechaCal(inicio)}/${fechaCal(fin)}`, details: detallesCal(meet) });
+  if (meet) q.set("location", meet);
+  return `https://calendar.google.com/calendar/render?${q}`;
+}
+/** Archivo .ics (Apple Calendar, Outlook…) con un aviso 1 hora antes. */
+function descargarIcs(inicio: string, fin: string, meet?: string) {
+  const e = (t: string) => t.replace(/[\\;,]/g, (c) => "\\" + c).replace(/\n/g, "\\n");
+  const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//FitManPower//Agenda//ES", "METHOD:PUBLISH", "BEGIN:VEVENT",
+    `UID:${fechaCal(inicio)}-${Math.random().toString(36).slice(2)}@fitmanpower.com`, `DTSTAMP:${fechaCal(new Date().toISOString())}`,
+    `DTSTART:${fechaCal(inicio)}`, `DTEND:${fechaCal(fin)}`, "SUMMARY:Llamada con FitManPower", `DESCRIPTION:${e(detallesCal(meet))}`,
+    ...(meet ? [`LOCATION:${e(meet)}`, `URL:${meet}`] : []), "BEGIN:VALARM", "TRIGGER:-PT1H", "ACTION:DISPLAY", "DESCRIPTION:Llamada con FitManPower", "END:VALARM",
+    "END:VEVENT", "END:VCALENDAR"].join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([ics], { type: "text/calendar;charset=utf-8" }));
+  a.download = "llamada-fitmanpower.ics";
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
 export function Reserva({ slug }: { slug: string }) {
   const [info, setInfo] = useState<Info | null>(null);
   const [paso, setPaso] = useState<Paso>({ t: "cargando" });
@@ -161,9 +182,18 @@ export function Reserva({ slug }: { slug: string }) {
               <p className="gh-fin-det"><IcoReloj /> {durTxt(info.duracion_min)} · Videollamada por Google Meet{paso.closer ? ` con ${paso.closer}` : ""}</p>
             </div>
             {paso.msg && <p className="gh-fin-msg">{paso.msg}</p>}
+            {paso.inicio && (
+              <div className="gh-addcal">
+                <p className="gh-addcal-t">📅 <b>Último paso:</b> guarda la llamada en tu calendario para no olvidarla</p>
+                <a className="gh-addcal-btn" target="_blank" rel="noreferrer" href={urlGoogleCal(paso.inicio, paso.fin ?? paso.inicio, paso.meet)}>
+                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.2"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4M12 13v5M9.5 15.5h5" /></svg>
+                  Añadir a Google Calendar</a>
+                <button type="button" className="gh-addcal-2" onClick={() => descargarIcs(paso.inicio!, paso.fin ?? paso.inicio!, paso.meet)}>Apple, Outlook u otro calendario</button>
+                {paso.meet && <p className="gh-addcal-n">También te hemos enviado la invitación a tu email.</p>}
+              </div>
+            )}
             <div className="gh-conf-btns">
               {paso.meet && <a className="gh-btn" href={paso.meet} target="_blank" rel="noreferrer">Enlace de la videollamada</a>}
-              {paso.inicio && <a className="gh-btn gh-btn-2" target="_blank" rel="noreferrer" href={`https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(`Llamada con FitManPower`)}&dates=${new Date(paso.inicio).toISOString().replace(/[-:]|\.\d{3}/g, "")}/${new Date(paso.fin ?? paso.inicio).toISOString().replace(/[-:]|\.\d{3}/g, "")}&details=${encodeURIComponent((paso.meet ? `Videollamada: ${paso.meet}\n` : "") + "Conéctate 5 minutos antes.")}`}>Añadir a mi calendario</a>}
               {paso.whatsapp && <a className="gh-btn gh-btn-2" href={waUrl(paso.whatsapp)?.replace(encodeURIComponent("¡Hola! Estaba intentando reservar una llamada y necesito ayuda."), encodeURIComponent(`¡Hola! Acabo de reservar mi llamada${paso.inicio ? ` para el ${fechaLarga(paso.inicio, zona)} a las ${horaDe(paso.inicio, zona)}` : ""}. CONFIRMO`)) ?? "#"}>Confirmar por WhatsApp</a>}
             </div>
           </> : <>

@@ -12,7 +12,10 @@ const G = "https://graph.facebook.com/v23.0";
 const META_APP_ID = "27329286640103038"; // app «GROK BOT» del Business de FitMan Power (se puede cambiar en la app)
 const META_SCOPES = ["ads_read", "business_management", "pages_show_list", "pages_read_engagement", "instagram_basic", "instagram_manage_insights", "instagram_manage_comments", "instagram_manage_messages", "pages_manage_metadata"];
 const GOOGLE_SCOPES = ["https://www.googleapis.com/auth/youtube.readonly", "https://www.googleapis.com/auth/yt-analytics.readonly"];
-const GCAL_SCOPES = ["openid", "email", "https://www.googleapis.com/auth/calendar.events", "https://www.googleapis.com/auth/calendar.freebusy"];
+// calendarlist.readonly: ver sus calendarios para elegir dónde salen las llamadas y cuáles cuentan como ocupado.
+// calendar.app.created: crear un calendario propio para la agenda (p. ej. una cuenta compartida por varios closers).
+const GCAL_SCOPES = ["openid", "email", "https://www.googleapis.com/auth/calendar.events", "https://www.googleapis.com/auth/calendar.freebusy",
+  "https://www.googleapis.com/auth/calendar.calendarlist.readonly", "https://www.googleapis.com/auth/calendar.app.created"];
 const VUELTAS = [/^https:\/\/team\.fitmanpower\.com\//, /^https:\/\/fitmanpower-app\.vercel\.app\//, /^http:\/\/localhost:\d+\//];
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type, apikey, x-client-info" };
 
@@ -66,7 +69,8 @@ async function tokenPersona(eid: string, pid: string): Promise<string | null> {
   return j.access_token ?? null;
 }
 type Franja = [string, string];
-type PersonaEq = { id: string; empresa_id: string; nombre: string; zona: string; horario: Record<string, Franja[]>; excepciones: { fecha: string; franjas: Franja[] }[]; google: { conectado?: boolean }; user_id: string | null; gcal_sync?: Record<string, Franja[]> | null; gcal_titulo?: string | null };
+type GoogleCfg = { conectado?: boolean; email?: string | null; calendario?: string; calendario_nombre?: string; conflictos?: string[]; error?: string };
+type PersonaEq = { id: string; empresa_id: string; nombre: string; zona: string; horario: Record<string, Franja[]>; excepciones: { fecha: string; franjas: Franja[] }[]; google: GoogleCfg; user_id: string | null; gcal_sync?: Record<string, Franja[]> | null; gcal_titulo?: string | null };
 /** Color de cada cosa en Google Calendar (colorId de Google, parecido al color de la app). */
 const COLOR_GOOGLE: Record<string, string> = { disponible: "2", agendada: "9", pendiente_setteo: "6", confirmada: "10", realizada: "8", no_asiste: "11", cancelada: "8", reagendada: "8" };
 const ACTIVAS = ["agendada", "pendiente_setteo", "confirmada"];
@@ -78,6 +82,10 @@ const franjasDia = (p: PersonaEq, fecha: string): Franja[] => {
   return p.horario?.[String(new Date(fecha + "T12:00:00Z").getUTCDay())] ?? [];
 };
 const DIAS_DISPONIBLE = 28;
+/** Calendario de Google donde la app escribe (llamadas y «Disponible») y los que cuentan como ocupado. */
+const calDe = (g: GoogleCfg | null | undefined) => g?.calendario || "primary";
+const conflictosDe = (g: GoogleCfg | null | undefined) => (g?.conflictos?.length ? g.conflictos : [calDe(g)]);
+const eventosDe = (g: GoogleCfg | null | undefined) => `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calDe(g))}/events`;
 /** Pone en el Google Calendar de la persona un evento «Disponible para llamadas» por cada franja de su horario
  *  (próximos 28 días). Son eventos «libres» (transparentes): no bloquean la agenda. Solo toca los que creó la app.
  *  Con leer = true, antes mira si la persona movió, alargó, borró o creó eventos «Disponible» en Google desde la última
@@ -88,7 +96,7 @@ async function sincronizarDisponible(p: PersonaEq, leer = false) {
   if (!t) return { ok: false, motivo: "No se pudo usar su Google" };
   const zona = p.zona || "Europe/Madrid";
   const H = { authorization: `Bearer ${t}`, "content-type": "application/json" };
-  const BASE = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
+  const BASE = eventosDe(p.google);
   const desde = new Date(), hasta = new Date(Date.now() + (DIAS_DISPONIBLE + 1) * 864e5);
   const q = new URLSearchParams({ privateExtendedProperty: "fmp=disponible", timeMin: desde.toISOString(), timeMax: hasta.toISOString(), singleEvents: "true", maxResults: "250" });
   const lj = await (await fetch(`${BASE}?${q}`, { headers: H })).json();
@@ -182,7 +190,7 @@ async function sincronizarCitas(p: PersonaEq, leer: boolean, soloId?: string) {
   const t = await tokenPersona(p.empresa_id, p.id);
   if (!t) return { ok: false, motivo: "No se pudo usar su Google" };
   const H = { authorization: `Bearer ${t}`, "content-type": "application/json" };
-  const BASE = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
+  const BASE = eventosDe(p.google);
   let qc = db.from("mkt_citas").select("id,inicio,fin,estado,google_event_id").eq("equipo_id", p.id).not("google_event_id", "is", null);
   qc = soloId ? qc.eq("id", soloId) : qc.gte("fin", new Date(Date.now() - 864e5).toISOString()).lt("inicio", new Date(Date.now() + 60 * 864e5).toISOString());
   const { data: citas } = await qc;
@@ -320,7 +328,11 @@ Deno.serve(async (req) => {
         try { email = JSON.parse(atob(String(j.id_token).split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).email ?? null; } catch { /* sin email */ }
         const pid = String(e.herramienta).slice(5);
         await db.from("mkt_credenciales").upsert({ empresa_id: e.empresa_id, herramienta: e.herramienta, secreto: j.refresh_token, datos: { email }, updated_at: new Date().toISOString() });
-        await db.from("mkt_equipo").update({ google: { conectado: true, email } }).eq("id", pid);
+        // Si vuelve a conectar la misma cuenta, se mantienen el calendario elegido y los de conflictos.
+        const { data: antes } = await db.from("mkt_equipo").select("google").eq("id", pid).maybeSingle();
+        const g0 = (antes?.google ?? {}) as GoogleCfg;
+        const mismo = g0.email && email && g0.email.toLowerCase() === email.toLowerCase();
+        await db.from("mkt_equipo").update({ google: mismo ? { ...g0, conectado: true, email, error: undefined } : { conectado: true, email } }).eq("id", pid);
         const { data: per } = await db.from("mkt_equipo").select("*").eq("id", pid).maybeSingle();
         if (per) await sincronizarDisponible(per as PersonaEq).catch((err) => console.error("disponible", err));
         return volver("conectado=1");
@@ -365,6 +377,65 @@ Deno.serve(async (req) => {
     u.searchParams.set("state", st); u.searchParams.set("scope", GCAL_SCOPES.join(" ")); u.searchParams.set("response_type", "code");
     u.searchParams.set("access_type", "offline"); u.searchParams.set("prompt", "consent"); u.searchParams.set("include_granted_scopes", "false");
     return json({ url: u.toString() });
+  }
+
+  // Elegir calendarios de Google (con el enlace personal o desde la app): dónde salen las llamadas, cuáles son de conflictos,
+  // y crear un calendario nuevo para la agenda (útil si varios closers comparten la misma cuenta de Google).
+  if (accion === "gcal_calendarios" || accion === "gcal_guardar" || accion === "gcal_crear") {
+    const tk = String(body.token ?? "");
+    if (!/^[0-9a-f-]{36}$/.test(tk)) return json({ error: "Enlace no válido" }, 400);
+    const { data: p } = await db.from("mkt_equipo").select("*").eq("token_google", tk).maybeSingle();
+    if (!p) return json({ error: "Este enlace ya no es válido. Pide uno nuevo." }, 404);
+    const g = (p.google ?? {}) as GoogleCfg;
+    if (!g.conectado) return json({ error: "Primero conecta Google Calendar" }, 400);
+    const t = await tokenPersona(p.empresa_id, p.id);
+    if (!t) return json({ error: "No se pudo usar tu Google: vuelve a conectarlo", reconectar: true }, 400);
+    const H = { authorization: `Bearer ${t}`, "content-type": "application/json" };
+    const lista = async () => {
+      const r = await fetch("https://www.googleapis.com/calendar/v3/users/me/calendarList?maxResults=250", { headers: H });
+      const j = await r.json().catch(() => ({}));
+      if (r.status === 403 || j.error?.status === "PERMISSION_DENIED") return null; // conectado antes de pedir este permiso
+      return ((j.items ?? []) as any[]).map((c) => ({ id: c.id as string, nombre: (c.summaryOverride || c.summary || c.id) as string, principal: !!c.primary,
+        escribir: ["owner", "writer"].includes(c.accessRole), color: c.backgroundColor ?? null }));
+    };
+
+    if (accion === "gcal_crear") {
+      const nombre = String(body.nombre ?? "").trim().slice(0, 100) || `Llamadas FitManPower · ${p.nombre}`;
+      const r = await fetch("https://www.googleapis.com/calendar/v3/calendars", { method: "POST", headers: H, body: JSON.stringify({ summary: nombre, timeZone: p.zona || "Europe/Madrid", description: "Llamadas de la agenda de FitManPower" }) });
+      const j = await r.json().catch(() => ({}));
+      if (!j.id) return r.status === 403 ? json({ error: "Falta un permiso de Google: vuelve a conectar Google y acepta todas las casillas", reconectar: true }, 400) : json({ error: j.error?.message ?? "Google no dejó crear el calendario" }, 400);
+      body.calendario = j.id;
+      // El calendario nuevo pasa a ser el de las llamadas y cuenta como ocupado (además de los que ya hubiera).
+      body.conflictos = [...(body.conflictos ?? conflictosDe(g)), j.id];
+      body.nombre_cal = nombre;
+    }
+    if (accion === "gcal_guardar" || accion === "gcal_crear") {
+      const cals = (await lista()) ?? [];
+      let cal = String(body.calendario ?? "primary");
+      if (cal === cals.find((c) => c.principal)?.id) cal = "primary";
+      if (cal !== "primary" && cals.length && !cals.some((c) => c.id === cal && c.escribir) && accion !== "gcal_crear") return json({ error: "En ese calendario no puedes crear eventos" }, 400);
+      const confl = [...new Set(((body.conflictos ?? []) as unknown[]).map(String).filter(Boolean))].slice(0, 20);
+      if (!confl.length) confl.push(cal);
+      const nombreCal = body.nombre_cal ?? cals.find((c) => c.id === cal)?.nombre ?? cal;
+      const nuevo: GoogleCfg = { ...g, calendario: cal === "primary" ? undefined : cal, calendario_nombre: cal === "primary" ? undefined : nombreCal, conflictos: confl };
+      const cambia = calDe(g) !== calDe(nuevo);
+      if (cambia) {
+        // Se quitan los «Disponible» del calendario anterior y las llamadas futuras se mueven al nuevo.
+        const viejo = eventosDe(g);
+        const q = new URLSearchParams({ privateExtendedProperty: "fmp=disponible", timeMin: new Date().toISOString(), singleEvents: "true", maxResults: "250" });
+        const lj = await (await fetch(`${viejo}?${q}`, { headers: H })).json().catch(() => ({}));
+        for (const e of lj.items ?? []) await fetch(`${viejo}/${e.id}`, { method: "DELETE", headers: H });
+        const { data: citas } = await db.from("mkt_citas").select("id,google_event_id").eq("equipo_id", p.id).not("google_event_id", "is", null).gte("fin", new Date().toISOString());
+        for (const c of citas ?? []) await fetch(`${viejo}/${c.google_event_id}/move?destination=${encodeURIComponent(calDe(nuevo))}&sendUpdates=none`, { method: "POST", headers: H }).catch(() => {});
+      }
+      await db.from("mkt_equipo").update({ google: nuevo, ...(cambia ? { gcal_sync: null } : {}) }).eq("id", p.id);
+      if (cambia) await sincronizarDisponible({ ...(p as PersonaEq), google: nuevo }).catch((e) => console.error("disponible", e));
+      return json({ ok: true, calendario: calDe(nuevo), conflictos: confl });
+    }
+    const cals = await lista();
+    if (!cals) return json({ falta_permiso: true, calendario: calDe(g), conflictos: conflictosDe(g), email: g.email ?? null });
+    return json({ calendarios: cals, calendario: calDe(g) === "primary" ? (cals.find((c) => c.principal)?.id ?? "primary") : calDe(g),
+      conflictos: conflictosDe(g).map((x) => (x === "primary" ? (cals.find((c) => c.principal)?.id ?? x) : x)), email: g.email ?? null });
   }
 
   // Cron cada 10 min: lee los cambios hechos en Google y renueva los eventos «Disponible» del equipo conectado (x-sync-key).
@@ -416,10 +487,10 @@ Deno.serve(async (req) => {
         if (!t) return;
         const r = await fetch("https://www.googleapis.com/calendar/v3/freeBusy", {
           method: "POST", headers: { authorization: `Bearer ${t}`, "content-type": "application/json" },
-          body: JSON.stringify({ timeMin: desde.toISOString(), timeMax: hasta.toISOString(), items: [{ id: "primary" }] }),
+          body: JSON.stringify({ timeMin: desde.toISOString(), timeMax: hasta.toISOString(), items: conflictosDe(p.google).map((id) => ({ id })) }),
         });
         const j = await r.json().catch(() => ({}));
-        for (const b of j.calendars?.primary?.busy ?? []) out.push({ equipo_id: p.id, inicio: b.start, fin: b.end });
+        for (const c of Object.values(j.calendars ?? {}) as any[]) for (const b of c.busy ?? []) out.push({ equipo_id: p.id, inicio: b.start, fin: b.end });
       }));
       return json({ ocupado: out });
     }

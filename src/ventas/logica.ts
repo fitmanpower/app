@@ -27,7 +27,7 @@ export type Horario = Partial<Record<"0" | "1" | "2" | "3" | "4" | "5" | "6", Fr
 export type Excepcion = { fecha: string; franjas: Franja[] }; // franjas vacías = día libre
 export type Persona = {
   id: string; empresa_id: string; nombre: string; email: string | null; user_id: string | null; roles: string[];
-  zona: string; horario: Horario; excepciones: Excepcion[]; google: { email?: string; conectado?: boolean };
+  zona: string; horario: Horario; excepciones: Excepcion[]; google: { email?: string; conectado?: boolean; error?: string; calendario?: string; calendario_nombre?: string; conflictos?: string[] };
   activo: boolean; orden: number; token_google?: string; gcal_titulo?: string | null;
 };
 
@@ -210,7 +210,7 @@ export function elegirCloser(a: Agenda, libres: string[], citasRecientes: Record
   return orden[0];
 }
 
-export const slugDe = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
+export const slugDe = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
 export const idPregunta = () => "q" + Math.random().toString(36).slice(2, 9);
 
 /** El calendario tal como lo ve un enlace concreto (sus ajustes pisan los del calendario). */
