@@ -210,7 +210,7 @@ export function elegirCloser(a: Agenda, libres: string[], citasRecientes: Record
   return orden[0];
 }
 
-export const slugDe = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
+export const slugDe = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
 export const idPregunta = () => "q" + Math.random().toString(36).slice(2, 9);
 
 /** El calendario tal como lo ve un enlace concreto (sus ajustes pisan los del calendario). */
