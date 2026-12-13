@@ -1,0 +1,80 @@
+"use client";
+// Marco de la app de la clienta: teléfono con cabecera, menú inferior y capa para herramientas,
+// y a la derecha el selector «Ver como». Cada pantalla de la app es una página propia.
+import Link from "next/link";
+import { createContext, useContext, useState } from "react";
+import { ini } from "../../base";
+import { R, useKit } from "../../kit";
+import { Pagina } from "../../Marco";
+import { Icono } from "../../ui";
+
+export const APT: [slug: string, titulo: string, icono: string][] = [["inicio", "Inicio", "home"], ["nutricion", "Nutrición", "bowl"], ["reservas", "Reservas", "cal"], ["evolucion", "Evolución", "chart"], ["mas", "Más", "more"]];
+export const RA = {
+  sec: (cid: string, s = "inicio") => `/clientes/app/${cid}/${s}`,
+  tarea: (cid: string, tid: string) => `/clientes/app/${cid}/tarea/${tid}`,
+  mas: (cid: string, a: string) => `/clientes/app/${cid}/mas/${a}`,
+  form: (cid: string, fid: string) => `/clientes/app/${cid}/formulario/${fid}`,
+};
+
+type Capa = { abrir: (titulo: React.ReactNode, cuerpo: React.ReactNode) => void; cerrar: () => void };
+const CapaCtx = createContext<Capa>({ abrir: () => {}, cerrar: () => {} });
+export const useCapa = () => useContext(CapaCtx);
+
+export function Telefono({ cid, sec, titulo, atras, children }: { cid: string; sec?: string; titulo: React.ReactNode; atras?: string; children: React.ReactNode }) {
+  const k = useKit();
+  const cs = k.d.arr("clients").filter((c) => c.status !== "archivado").sort((a, b) => a.name.localeCompare(b.name));
+  const c = k.S.clients[cid];
+  const cf = k.d.CFG();
+  const [capa, setCapa] = useState<{ titulo: React.ReactNode; cuerpo: React.ReactNode } | null>(() =>
+    c && !atras && sec === "inicio" && cf.welcome && !c.welcomed ? { titulo: "¡Te damos la bienvenida!", cuerpo: <Bienvenida cid={cid} /> } : null);
+  const ctx: Capa = { abrir: (t, b) => setCapa({ titulo: t, cuerpo: b }), cerrar: () => setCapa(null) };
+  const migas = <><Link href={R.lista}><Icono k="users" style={{ width: 18, height: 18 }} /></Link><Link href={R.lista}>Clientes</Link><span className="sep">/</span><b>App del cliente</b></>;
+  if (!c) return <Pagina migas={migas}><div className="empty"><h2>Sin clientes</h2><p>Añade un cliente para ver su app.</p></div></Pagina>;
+  return (
+    <CapaCtx.Provider value={ctx}>
+      <Pagina migas={migas}>
+        <div className="appwrap">
+          <div><div className="phone" role="region" aria-label={"App de " + c.name} style={{ position: "relative" }}>
+            <div className="ph-hd">
+              {atras ? <Link className="ic s g hbtn" href={atras} aria-label="Volver"><Icono k="left" /></Link>
+                : <span className="lg"><svg viewBox="0 0 24 24"><path d="M13.5 2 5 13.5h6L9.5 22 19 9.5h-6.2z" fill="#ffd400" /></svg></span>}
+              <h2>{titulo}</h2>
+              <span className="av y" style={{ width: 32, height: 32, fontSize: 12 }}>{ini(c.name)}</span>
+            </div>
+            <div className="ph-bd">{children}</div>
+            <nav className="ph-nav" aria-label="Menú de la app">{APT.map(([s, l, ic]) => (
+              <button key={s} className={sec === s ? "on" : ""} aria-current={sec === s ? "page" : undefined} onClick={() => k.go(RA.sec(cid, s))}><Icono k={ic} />{l}</button>
+            ))}</nav>
+            {capa && <div className="ph-ov">
+              <div className="ph-hd"><button className="ic s g" onClick={() => setCapa(null)} aria-label="Cerrar"><Icono k="left" /></button><h2>{capa.titulo}</h2></div>
+              <div className="ph-bd">{capa.cuerpo}</div>
+            </div>}
+          </div></div>
+          <div className="appside">
+            <h1 className="apx" style={{ marginTop: 0 }}>App del cliente</h1>
+            <p className="muted apx">Así ve tu cliente su app en el móvil, con tus colores y tu logo. Todo lo que marques aquí queda guardado como si lo hubiera hecho él: completar entrenos con sus kilos, registrar medidas, reservar sesiones o escribir en la comunidad.</p>
+            <label>Ver como<select value={c.id} onChange={(e) => k.go(RA.sec(e.target.value, sec || "inicio"))}>{cs.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+            <div className="row apx" style={{ marginTop: 12 }}><Link className="hbtn" href={R.ficha(c.id)}><Icono k="users" />Ver su ficha</Link></div>
+            <div className="card apx" style={{ marginTop: 16 }}><h3 style={{ marginTop: 0 }}>Secciones de la app</h3>
+              <ul className="list">{[["Inicio", "Calendario de la semana, tareas del día, cumplimiento y esfuerzo"], ["Nutrición", "Plan asignado con sus comidas y macros"], ["Reservas", "Sus sesiones, bonos y huecos libres para reservar"], ["Evolución", "Peso, medidas, fotos y logros"], ["Más", "Cuenta, tienda, vídeos, documentos y comunidad"]].map(([a, b]) => (
+                <li key={a}><b style={{ width: 90, flex: "none" }}>{a}</b><span className="muted">{b}</span></li>
+              ))}</ul></div>
+          </div>
+        </div>
+      </Pagina>
+    </CapaCtx.Provider>
+  );
+}
+
+function Bienvenida({ cid }: { cid: string }) {
+  const k = useKit();
+  const capa = useCapa();
+  const cf = k.d.CFG();
+  return (
+    <>
+      <div className="card f" style={{ whiteSpace: "pre-wrap" }}>{cf.welcome}</div>
+      {/^https:\/\//.test(cf.welcomeVideo || "") && <a className="s hbtn" href={cf.welcomeVideo} target="_blank" rel="noopener noreferrer"><Icono k="play" />Ver vídeo de bienvenida</a>}
+      <button className="p" onClick={() => { capa.cerrar(); const c = k.S.clients[cid]; if (c) k.put("clients", { ...c, welcomed: true }); }}>Empezar</button>
+    </>
+  );
+}

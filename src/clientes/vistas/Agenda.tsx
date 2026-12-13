@@ -169,7 +169,7 @@ export function Sesiones() {
 
 // ===== Horario de citas =====
 const toM = (t: string) => { const [a, b] = (t || "0:0").split(":").map(Number); return a * 60 + b; };
-function huecos(k: Kit, h: any, d: string) {
+export function huecos(k: Kit, h: any, d: string) {
   const wd = (pd(d).getDay() + 6) % 7;
   const dur = +h.dur || 60;
   const out: string[] = [];
