@@ -15,7 +15,9 @@ const GOOGLE_SCOPES = ["https://www.googleapis.com/auth/youtube.readonly", "http
 // calendarlist.readonly: ver sus calendarios para elegir dónde salen las llamadas y cuáles cuentan como ocupado.
 // calendar.app.created: crear un calendario propio para la agenda (p. ej. una cuenta compartida por varios closers).
 const GCAL_SCOPES = ["openid", "email", "https://www.googleapis.com/auth/calendar.events", "https://www.googleapis.com/auth/calendar.freebusy",
-  "https://www.googleapis.com/auth/calendar.calendarlist.readonly", "https://www.googleapis.com/auth/calendar.app.created"];
+  "https://www.googleapis.com/auth/calendar.calendarlist.readonly", "https://www.googleapis.com/auth/calendar.app.created",
+  // gmail.send: mandar los emails de la agenda desde el correo del admin (Conexiones → Emails).
+  "https://www.googleapis.com/auth/gmail.send"];
 const VUELTAS = [/^https:\/\/team\.fitmanpower\.com\//, /^https:\/\/fitmanpower-app\.vercel\.app\//, /^http:\/\/localhost:\d+\//];
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type, apikey, x-client-info" };
 

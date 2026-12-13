@@ -99,13 +99,44 @@ async function slack(eid: string, texto: string) {
   await fetch(c.secreto, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: texto }) }).catch((e) => console.error("slack", e));
 }
 
-// ───── Emails (Resend) ─────
+// ───── Emails: desde el Gmail del admin (si está configurado) y, si no, por Resend ─────
+const b64 = (bytes: Uint8Array) => { let t = ""; for (let i = 0; i < bytes.length; i += 0x8000) t += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(t); };
+const utf8b64 = (t: string) => b64(new TextEncoder().encode(t));
+/** Envía con la API de Gmail desde la cuenta de Google conectada de esa persona del equipo. */
+async function enviarGmail(eid: string, deEmail: string, nombre: string, para: string, asunto: string, html: string) {
+  const { data: p } = await db.from("mkt_equipo").select("id,google").eq("empresa_id", eid).eq("activo", true).filter("google->>email", "ilike", deEmail).limit(1).maybeSingle();
+  if (!p?.google?.conectado) return false;
+  const t = await tokenGoogle(eid, p.id);
+  if (!t) return false;
+  const corte = "fmp" + crypto.randomUUID().replace(/-/g, "");
+  const mime = [
+    `From: =?UTF-8?B?${utf8b64(nombre)}?= <${deEmail}>`, `To: ${para}`, `Subject: =?UTF-8?B?${utf8b64(asunto)}?=`,
+    "MIME-Version: 1.0", `Content-Type: multipart/alternative; boundary="${corte}"`, "",
+    `--${corte}`, "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64", "", utf8b64(aTexto(html)),
+    `--${corte}`, "Content-Type: text/html; charset=UTF-8", "Content-Transfer-Encoding: base64", "", utf8b64(html),
+    `--${corte}--`, "",
+  ].join("\r\n");
+  const raw = utf8b64(mime).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const r = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
+    method: "POST", headers: { authorization: `Bearer ${t}`, "content-type": "application/json" }, body: JSON.stringify({ raw }),
+  });
+  if (!r.ok) { console.error("gmail", r.status, (await r.text()).slice(0, 200)); return false; }
+  return true;
+}
 async function email(eid: string, para: string, asunto: string, html: string) {
+  if (!para) return false;
   const { data: c } = await db.from("mkt_credenciales").select("secreto,datos").eq("empresa_id", eid).eq("herramienta", "resend").maybeSingle();
-  if (!c?.secreto || !para) return false;
+  const d = (c?.datos ?? {}) as { from?: string; gmail?: string; gmail_nombre?: string; reply_to?: string };
+  // 1) Desde el Gmail elegido (llega desde un buzón real, casi nunca a spam y las respuestas van a ese correo).
+  if (d.gmail) {
+    try { if (await enviarGmail(eid, d.gmail.trim().toLowerCase(), d.gmail_nombre || "FitManPower", para, asunto, html)) return true; }
+    catch (e) { console.error("gmail", e); }
+  }
+  // 2) Respaldo: Resend.
+  if (!c?.secreto) return false;
   const r = await fetch("https://api.resend.com/emails", {
     method: "POST", headers: { authorization: `Bearer ${c.secreto}`, "content-type": "application/json" },
-    body: JSON.stringify({ from: (c.datos as any)?.from || "FitManPower <agenda@avisos.fitmanpower.com>", to: [para], subject: asunto, html, text: aTexto(html), ...((c.datos as any)?.reply_to ? { reply_to: (c.datos as any).reply_to } : {}) }),
+    body: JSON.stringify({ from: d.from || "FitManPower <agenda@avisos.fitmanpower.com>", to: [para], subject: asunto, html, text: aTexto(html), ...((d.reply_to || d.gmail) ? { reply_to: d.reply_to || d.gmail } : {}) }),
   });
   if (!r.ok) { console.error("resend", r.status, (await r.text()).slice(0, 200)); return false; }
   return true;
