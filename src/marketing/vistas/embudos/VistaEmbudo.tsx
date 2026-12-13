@@ -170,38 +170,43 @@ function Ajustes({ emb, editor, onGuardar, onBorrar }: { emb: Embudo; editor: bo
   );
 }
 
-/** Código de una línea para la página del embudo (GHL u otra) que cuenta visitas y registros en la app. */
-const fragmento = (embudo: string, tipo: "visita" | "registro") =>
-  `<script>(function(){try{var k="fmp_v",v=localStorage.getItem(k);if(!v){v=Math.random().toString(36).slice(2)+Date.now().toString(36);localStorage.setItem(k,v)}` +
-  `navigator.sendBeacon("${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/mkt-contador",JSON.stringify({e:"${embudo}",t:"${tipo}",v:v,u:location.href}))}catch(e){}})()</script>`;
+/** Código único para todo el sitio/embudo (GHL lo pone en todas sus páginas): según la dirección de la página
+ *  cuenta un registro (página de gracias), una visita (página de registro) o nada (el resto de páginas). */
+const limpio = (t: string) => t.trim().toLowerCase().replace(/[^a-z0-9\-_/]/g, "");
+const fragmento = (embudo: string, registro: string, gracias: string) =>
+  `<script>(function(){try{var p=location.pathname.toLowerCase(),g=${JSON.stringify(limpio(gracias))},r=${JSON.stringify(limpio(registro))},t=g&&p.indexOf(g)>-1?"registro":(!r||p.indexOf(r)>-1?"visita":"");if(!t)return;` +
+  `var k="fmp_v",v=localStorage.getItem(k);if(!v){v=Math.random().toString(36).slice(2)+Date.now().toString(36);localStorage.setItem(k,v)}` +
+  `navigator.sendBeacon("${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/mkt-contador",JSON.stringify({e:"${embudo}",t:t,v:v,u:location.href}))}catch(e){}})()</script>`;
 
 function Contador({ emb }: { emb: Embudo }) {
   const [hoy, setHoy] = useState<{ visita: number; registro: number } | null>(null);
-  const [copiado, setCopiado] = useState("");
+  const [copiado, setCopiado] = useState(false);
+  const [registro, setRegistro] = useState("");
+  const [gracias, setGracias] = useState("gracias");
   useEffect(() => {
     let vivo = true;
     const dia = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Madrid" });
     Promise.all((["visita", "registro"] as const).map((t) =>
-      supabase().from("mkt_pagina_eventos").select("id", { count: "exact", head: true }).eq("embudo_id", emb.id).eq("tipo", t).eq("dia", dia).then((r) => r.count ?? 0),
+      supabase().from("mkt_pagina_eventos").select("id", { count: "exact", head: true }).eq("embudo_id", emb.id).eq("tipo", t).eq("dia", dia).not("visitante", "like", "prueba%").then((r) => r.count ?? 0),
     )).then(([visita, registro]) => { if (vivo) setHoy({ visita, registro }); });
     return () => { vivo = false; };
   }, [emb.id]);
-  const copiar = async (t: "visita" | "registro") => {
-    await navigator.clipboard.writeText(fragmento(emb.id, t));
-    setCopiado(t); setTimeout(() => setCopiado(""), 2000);
+  const copiar = async () => {
+    await navigator.clipboard.writeText(fragmento(emb.id, registro, gracias));
+    setCopiado(true); setTimeout(() => setCopiado(false), 2000);
   };
   return (
     <>
       <h2>Contador de la página</h2>
-      <p className="meta">Cuenta las visitas y los registros de tu página (por ejemplo, la del webinar en GoHighLevel) directamente en la app. Una vez por persona y día, sin datos personales.</p>
-      <ol className="meta" style={{ paddingLeft: 18, lineHeight: 1.7 }}>
-        <li>En GHL abre el embudo → la página de <b>registro</b> → Ajustes → <b>Tracking code</b> → «Header» y pega el código 1.</li>
-        <li>Haz lo mismo en la página de <b>gracias</b> (la que sale después de registrarse) con el código 2.</li>
-        <li>Guarda y publica. Las cifras entran solas en las ediciones cuya captación empiece después de pegarlo.</li>
-      </ol>
+      <p className="meta">Cuenta las visitas y los registros de tu página (por ejemplo, la del webinar en GoHighLevel) directamente en la app. Una vez por persona y día, sin datos personales.
+        Es <b>un solo código para todo el sitio</b>: mira la dirección de cada página y decide si es la de registro, la de gracias o ninguna.</p>
+      <div className="formrow">
+        <label style={{ flex: 1 }}>La dirección de la página de registro contiene<input type="text" value={registro} onChange={(e) => setRegistro(e.target.value)} placeholder="p. ej. webinar-registro (vacío = cualquier otra página)" /></label>
+        <label style={{ flex: 1 }}>La dirección de la página de gracias contiene<input type="text" value={gracias} onChange={(e) => setGracias(e.target.value)} placeholder="gracias" /></label>
+      </div>
+      <p className="meta">Copia la parte final de cada dirección (lo que va después de la barra «/»). Después pulsa copiar y pégalo en GHL › tu embudo › Settings › <b>Tracking code</b> › Head. Guarda y publica.</p>
       <div className="bar">
-        <button className="btn" type="button" onClick={() => copiar("visita")}>{copiado === "visita" ? "✓ Copiado" : "📋 Copiar código 1 (página de registro)"}</button>
-        <button className="btn" type="button" onClick={() => copiar("registro")}>{copiado === "registro" ? "✓ Copiado" : "📋 Copiar código 2 (página de gracias)"}</button>
+        <button className="btn primary" type="button" onClick={copiar} disabled={!gracias.trim()}>{copiado ? "✓ Copiado" : "📋 Copiar código"}</button>
       </div>
       {hoy && <p className="meta">Hoy: {hoy.visita} visitas · {hoy.registro} registros{hoy.visita + hoy.registro === 0 ? " (aún no ha llegado nada: ¿está pegado el código?)" : ""}</p>}
     </>
