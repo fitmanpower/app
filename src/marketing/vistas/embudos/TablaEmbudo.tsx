@@ -376,7 +376,13 @@ function PanelEdicion({ ed, emb, editor, onCambiar, onBorrar, onRefrescar, onCer
   const [seguro, setSeguro] = useState(false);
   const [doc, setDoc] = useState(false);
   const [sf, setSf] = useState(ed.cfg?.sendflow ?? "");
-  const [horas, setHoras] = useState<{ c1?: string; venta?: string }>(ed.cfg?.clases ?? {});
+  // Fechas de la clase 1 y de la de venta (solo día). Antes se guardaba también la hora: se ignora.
+  const [horas, setHoras] = useState<{ c1?: string; venta?: string }>({ c1: ed.cfg?.clases?.c1?.slice(0, 10), venta: ed.cfg?.clases?.venta?.slice(0, 10) });
+  /** Regla de captación: los 10 días antes de la clase 1 (del día −10 a la víspera). */
+  const ponerC1 = (c1: string) => {
+    setHoras({ ...horas, c1: c1 || undefined });
+    if (/^\d{4}-\d{2}-\d{2}$/.test(c1)) setF({ ...f, inicio: sumarDias(c1, -10), fin: sumarDias(c1, -1) });
+  };
   const usaCortes = emb.metricas.some((m) => m.fuente === "sendflow.salidas_c1" || m.fuente === "sendflow.salidas_venta");
   const [camps, setCamps] = useState<{ id: string; name: string; archived?: boolean }[]>([]);
   const usaSf = emb.metricas.some((m) => m.origen === "auto" && m.fuente?.startsWith("sendflow."));
@@ -388,6 +394,13 @@ function PanelEdicion({ ed, emb, editor, onCambiar, onBorrar, onRefrescar, onCer
   return (
     <section className="con-card" style={{ margin: "10px 0" }}>
       <h3>{ed.nombre}<button className="btn ghost" type="button" onClick={onCerrar}>Cerrar</button></h3>
+      {usaCortes && (
+        <div className="formrow">
+          <label>Clase 1 (la inaugural no cuenta)<input type="date" value={horas.c1 ?? ""} disabled={!editor} onChange={(e) => ponerC1(e.target.value)} /></label>
+          <label>Clase de venta<input type="date" value={horas.venta ?? ""} disabled={!editor} onChange={(e) => setHoras({ ...horas, venta: e.target.value || undefined })} /></label>
+          <p className="meta" style={{ flexBasis: "100%", margin: 0 }}>Al poner la clase 1, la captación pasa a ser los 10 días anteriores (puedes cambiarla). Las salidas del grupo se cuentan hasta la víspera de cada clase; sin clase 1, esa fila queda vacía.</p>
+        </div>
+      )}
       <div className="formrow">
         <label>Nombre<input type="text" value={f.nombre} onChange={set("nombre")} disabled={!editor} /></label>
         <label>Empieza la captación<span className="fh"><input type="date" value={f.inicio} onChange={set("inicio")} disabled={!editor} /><input type="time" value={f.inicio_hora} onChange={set("inicio_hora")} disabled={!editor} aria-label="Hora de inicio" /></span></label>
@@ -414,13 +427,6 @@ function PanelEdicion({ ed, emb, editor, onCambiar, onBorrar, onRefrescar, onCer
           </label>
         </div>
       )}
-      {usaCortes && (
-        <div className="formrow">
-          <label>Clase 1 (fecha y hora de Madrid)<input type="datetime-local" value={horas.c1 ?? ""} disabled={!editor} onChange={(e) => setHoras({ ...horas, c1: e.target.value || undefined })} /></label>
-          <label>Clase de venta (fecha y hora de Madrid)<input type="datetime-local" value={horas.venta ?? ""} disabled={!editor} onChange={(e) => setHoras({ ...horas, venta: e.target.value || undefined })} /></label>
-          <p className="meta" style={{ flexBasis: "100%", margin: 0 }}>Las salidas del grupo se cuentan hasta estas horas. Sin clase 1, esa fila queda vacía.</p>
-        </div>
-      )}
       {usaSf && camps.length > 0 && (
         <div className="formrow">
           <label style={{ flex: 1 }}>Campaña de Sendflow (grupos de WhatsApp) de esta edición
@@ -442,7 +448,7 @@ function PanelEdicion({ ed, emb, editor, onCambiar, onBorrar, onRefrescar, onCer
           <button className="btn primary" type="button" disabled={malos.length > 0} onClick={() => onCambiar(ed.id, {
             nombre: f.nombre.trim() || ed.nombre, inicio: f.inicio || null, fin: f.fin || null, fecha_clave: f.fecha_clave || null,
             inicio_hora: f.inicio_hora || null, fin_hora: f.fin_hora || null,
-            cfg: { ...ed.cfg, videos: vidsLimpios, meta: { ...(ed.cfg?.meta ?? {}), filtro: f.filtro.trim() || undefined }, sendflow: sf || undefined, clases: horas.c1 || horas.venta ? horas : undefined },
+            cfg: { ...ed.cfg, videos: vidsLimpios, meta: { ...(ed.cfg?.meta ?? {}), filtro: f.filtro.trim() || undefined }, sendflow: sf || undefined, clases: horas.c1 || horas.venta ? { c1: horas.c1 || undefined, venta: horas.venta || undefined } : undefined },
           }).then(onCerrar)}>Guardar</button>
           {malos.length > 0 && <span className="err">Algún enlace de YouTube no es válido</span>}
           {(usaMeta || usaSf) && <button className="btn" type="button" onClick={onRefrescar}>↻ Leer datos ahora</button>}
@@ -505,4 +511,11 @@ function PorDias({ ed }: { ed: Edicion }) {
       <p className="meta">Nuevos = personas que se registran por primera vez en esta edición ese día. Píxel y gasto de Meta van por el día de la cuenta publicitaria; el primer y el último día pueden incluir horas fuera de la ventana.</p>
     </div>
   );
+}
+
+/** «YYYY-MM-DD» + n días (sin zonas horarias). */
+function sumarDias(d: string, n: number) {
+  const t = new Date(d + "T12:00:00Z");
+  t.setUTCDate(t.getUTCDate() + n);
+  return t.toISOString().slice(0, 10);
 }

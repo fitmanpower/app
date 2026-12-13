@@ -28,8 +28,8 @@ class Fallo extends Error { constructor(public status: number, m: string) { supe
 // ───── Qué tablas se ven y cuáles se pueden cambiar ─────
 const LEER = ["mkt_agendas", "mkt_citas", "mkt_clics", "mkt_conexiones", "mkt_conv_msgs", "mkt_embudo_dia", "mkt_embudo_ediciones", "mkt_embudos",
   "mkt_empresas", "mkt_enlaces", "mkt_equipo", "mkt_excluidos", "mkt_formularios", "mkt_ig_comentarios", "mkt_ig_cuenta_dia", "mkt_ig_cuentas",
-  "mkt_ig_media", "mkt_ig_media_dia", "mkt_ig_seguidores_dia", "mkt_lead_magnets", "mkt_leads", "mkt_peticiones", "mkt_piezas", "mkt_toques"];
-const ESCRIBIR = ["mkt_piezas", "mkt_lead_magnets", "mkt_embudos", "mkt_embudo_ediciones", "mkt_agendas", "mkt_formularios", "mkt_enlaces", "mkt_excluidos"];
+  "mkt_ig_media", "mkt_ig_media_dia", "mkt_ig_seguidores_dia", "mkt_lead_magnets", "mkt_leads", "mkt_peticiones", "mkt_piezas", "mkt_toques", "mkt_wa_dia"];
+const ESCRIBIR = ["mkt_piezas", "mkt_lead_magnets", "mkt_embudos", "mkt_embudo_ediciones", "mkt_agendas", "mkt_formularios", "mkt_enlaces", "mkt_excluidos", "mkt_wa_dia"];
 const OCULTAS: Record<string, string[]> = { mkt_equipo: ["google", "token_google"], mkt_citas: ["token"], mkt_conexiones: ["cfg"] };
 const DESC: Record<string, string> = {
   mkt_piezas: "Calendario de contenidos: cada reel/post/story planificado o publicado, con sus métricas",
@@ -42,6 +42,7 @@ const DESC: Record<string, string> = {
   mkt_embudo_dia: "Embudo diario agregado por fuente", mkt_embudos: "Embudos definidos (webinar…) y sus métricas", mkt_embudo_ediciones: "Ediciones de cada embudo con sus valores",
   mkt_agendas: "Calendarios de reserva de llamadas", mkt_citas: "Citas reservadas", mkt_formularios: "Formularios de cualificación", mkt_equipo: "Personas del equipo de ventas y su horario",
   mkt_lead_magnets: "Lead magnets por CTA", mkt_enlaces: "Enlaces cortos con contador", mkt_clics: "Clics en enlaces cortos", mkt_excluidos: "Usuarios o palabras excluidas de las métricas",
+  mkt_wa_dia: "Grupo de WhatsApp de cada edición de embudo, por día: entradas y salidas de ese día y miembros al final. Clave (edicion_id, fecha). Lo rellena Sendflow; lo escrito por la API (fuente 'api') no se pisa",
   mkt_conexiones: "Estado de las conexiones con herramientas externas", mkt_empresas: "La empresa: pasos del proceso, listas, plantilla semanal, ajustes del perfil",
 };
 const campoEmpresa = (t: string) => (t === "mkt_empresas" ? "id" : "empresa_id");
@@ -115,10 +116,11 @@ async function leerTabla(c: Clave, t: string, o: { select?: string | null; filtr
 
 async function escribirTabla(c: Clave, t: string, modo: "crear" | "cambiar" | "borrar", o: { filtros?: Filtros; cuerpo?: any; upsert?: boolean }) {
   const cols = await comprobarTabla(t, true, c), ce = campoEmpresa(t);
-  const limpiar = (r: Record<string, unknown>) => {
+  const limpiar = (r: Record<string, unknown>): Record<string, unknown> => {
     if (!r || typeof r !== "object" || Array.isArray(r)) throw new Fallo(400, "Cada fila debe ser un objeto");
     for (const k of Object.keys(r)) if (!cols.includes(k)) throw new Fallo(400, `Columna desconocida en ${t}: ${k}`);
-    return { ...r, [ce]: c.empresa_id };
+    // En mkt_wa_dia, lo escrito por la API queda marcado para que la sincronización de Sendflow no lo pise.
+    return t === "mkt_wa_dia" ? { fuente: "api", ...r, [ce]: c.empresa_id, updated_at: new Date().toISOString() } : { ...r, [ce]: c.empresa_id };
   };
   let res;
   if (modo === "crear") {
@@ -127,6 +129,11 @@ async function escribirTabla(c: Clave, t: string, modo: "crear" | "cambiar" | "b
     // Con upsert, que no pise filas de otra empresa que compartan id/slug.
     const pk = cols.includes("id") ? "id" : cols.includes("slug") ? "slug" : null;
     const ids = pk ? filas.map((f) => f[pk]).filter((v) => v != null) : [];
+    const eds = cols.includes("edicion_id") ? [...new Set(filas.map((f) => f.edicion_id).filter((v) => v != null))] : [];
+    if (eds.length) {
+      const { count } = await db.from("mkt_embudo_ediciones").select("id", { count: "exact", head: true }).in("id", eds as string[]).eq("empresa_id", c.empresa_id);
+      if ((count ?? 0) < eds.length) throw new Fallo(400, "Alguna edicion_id no existe o no es de esta empresa");
+    }
     if (o.upsert && ids.length) {
       const { count } = await db.from(t).select("*", { count: "exact", head: true }).in(pk!, ids as string[]).neq(ce, c.empresa_id);
       if (count) throw new Fallo(409, `Algún ${pk} ya existe y no es de esta empresa`);

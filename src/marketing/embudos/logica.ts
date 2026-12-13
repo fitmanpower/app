@@ -54,8 +54,10 @@ export const FUENTES: { k: string; t: string; herramienta: string; fmt: Formato;
   { k: "sendflow.clics", t: "Sendflow · Clics al grupo", herramienta: "sendflow", fmt: "num", listo: true },
   { k: "sendflow.entradas", t: "Sendflow · Entradas al grupo", herramienta: "sendflow", fmt: "num", listo: true },
   { k: "sendflow.salidas", t: "Sendflow · Salidas del grupo", herramienta: "sendflow", fmt: "num", listo: true },
-  { k: "sendflow.salidas_c1", t: "Sendflow · Salidas hasta la clase 1", herramienta: "sendflow", fmt: "num", listo: true },
-  { k: "sendflow.salidas_venta", t: "Sendflow · Salidas hasta la clase de venta", herramienta: "sendflow", fmt: "num", listo: true },
+  { k: "sendflow.salidas_c1", t: "Sendflow · Salidas hasta la víspera de la clase 1", herramienta: "sendflow", fmt: "num", listo: true },
+  { k: "sendflow.entradas_c1", t: "Sendflow · Entradas hasta la víspera de la clase 1", herramienta: "sendflow", fmt: "num", listo: true },
+  { k: "sendflow.salidas_venta", t: "Sendflow · Salidas hasta la víspera de la clase de venta", herramienta: "sendflow", fmt: "num", listo: true },
+  { k: "sendflow.entradas_venta", t: "Sendflow · Entradas hasta la víspera de la clase de venta", herramienta: "sendflow", fmt: "num", listo: true },
   { k: "youtube.pico", t: "YouTube · Pico de espectadores", herramienta: "youtube", fmt: "num", listo: false },
   { k: "youtube.duracion_media", t: "YouTube · Duración media vista", herramienta: "youtube", fmt: "tiempo", listo: false },
   { k: "youtube.duracion", t: "YouTube · Duración del directo", herramienta: "youtube", fmt: "tiempo", listo: false },
@@ -296,8 +298,13 @@ export function generar(b: Bloques): Metrica[] {
   if (b.whatsapp) {
     ms.push(M("clics_wa", "Clic al WhatsApp", G2, { fuente: "sendflow.clics", rel: b.landing ? [{ k: "leads", t: "de los registros" }] : undefined, color: b.landing ? "pct" : undefined, mejor: "alto" }));
     ms.push(M("entradas_wa", "Entran al grupo", G2, { fuente: "sendflow.entradas", rel: [{ k: "clics_wa", t: "de los clics" }], color: "pct", mejor: "alto" }));
-    if (b.clases) ms.push(M("salidas_c1", "Salen del grupo antes de la clase 1", G2, { fuente: "sendflow.salidas_c1", rel: [{ k: "entradas_wa", t: "de los que entran" }], color: "pct", mejor: "bajo", ayuda: "Salidas del grupo desde el inicio de captación hasta la hora de la clase 1 (se pone en la edición)." }));
-    ms.push(M("salidas_venta", b.clases ? "Salen del grupo antes de la clase de venta" : "Salen del grupo", G2, { fuente: "sendflow.salidas_venta", rel: [{ k: "entradas_wa", t: "de los que entran" }], color: "pct", mejor: "bajo", ayuda: "Salidas del grupo desde el inicio de captación hasta la hora de la clase de venta (se pone en la edición)." }));
+    const DIA = "Sale de la foto diaria del grupo (mkt_wa_dia), desde el inicio de captación hasta la víspera";
+    if (b.clases) {
+      ms.push(M("salidas_c1", "Salen del grupo antes de la clase 1", G2, { fuente: "sendflow.salidas_c1", rel: [{ k: "entradas_c1", t: "de los que han entrado hasta ese día" }], color: "pct", mejor: "bajo", ayuda: `${DIA} de la clase 1 (la inaugural no cuenta). Fecha de la clase 1 en la edición.` }));
+      ms.push(M("entradas_c1", "Entran al grupo antes de la clase 1", G2, { fuente: "sendflow.entradas_c1", oculta: true }));
+    }
+    ms.push(M("salidas_venta", b.clases ? "Salen del grupo antes de la clase de venta" : "Salen del grupo", G2, { fuente: "sendflow.salidas_venta", rel: [{ k: "entradas_venta", t: "de los que han entrado hasta ese día" }], color: "pct", mejor: "bajo", ayuda: `${DIA} de la clase de venta. Fecha de la clase de venta en la edición.` }));
+    ms.push(M("entradas_venta", "Entran al grupo antes de la clase de venta", G2, { fuente: "sendflow.entradas_venta", oculta: true }));
     if (b.landing) ms.push(M("pct_grupo", "% de registros que llega al grupo", G2, { f: "entradas_wa / leads", fmt: "pct", mejor: "alto" }));
     ms.push(M("resp_video", "Responden al vídeo inicial", G2, { rel: [{ k: "entradas_wa", t: "del grupo" }], color: "pct", mejor: "alto" }));
   }

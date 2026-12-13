@@ -98,33 +98,52 @@ async function sendflow(clave: string, release: string) {
   if (!ent && (sal ?? 0) > 0) return null;
   return {
     totales: { "sendflow.clics": totalDe(d?.clicks), "sendflow.entradas": totalDe(d?.add), "sendflow.salidas": totalDe(d?.remove) } as Record<string, number | null>,
-    // Salidas por día («DDMMYYYY» → n). Sendflow no da la hora.
+    // Entradas y salidas por día («DDMMYYYY» → n). Sendflow no da la hora.
+    entradasDia: (d?.add?.dates ?? {}) as Record<string, number>,
     salidasDia: (d?.remove?.dates ?? {}) as Record<string, number>,
   };
 }
 
-/** «2026-12-08T19:00» en hora de Madrid → instante UTC. */
-function madridUTC(local: string) {
-  const guess = new Date(local.slice(0, 16) + ":00Z");
-  const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Madrid", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })
-    .formatToParts(guess).map((x) => [x.type, x.value]));
-  const comoLocal = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute);
-  return new Date(guess.getTime() - (comoLocal - guess.getTime()));
+const isoDe = (k: string) => `${k.slice(4, 8)}-${k.slice(2, 4)}-${k.slice(0, 2)}`; // «DDMMYYYY» → «YYYY-MM-DD»
+
+/** Guarda en mkt_wa_dia una fila por día del grupo de WhatsApp (entradas, salidas y miembros acumulados).
+ *  Las filas escritas a mano o por la API (fuente ≠ sendflow) no se pisan. */
+async function guardarDias(empresa: string, edicion: string, ent: Record<string, number>, sal: Record<string, number>) {
+  const dias = [...new Set([...Object.keys(ent), ...Object.keys(sal)].filter((k) => /^\d{8}$/.test(k)).map(isoDe))].sort();
+  if (!dias.length) return;
+  const { data: propias } = await db.from("mkt_wa_dia").select("fecha").eq("edicion_id", edicion).neq("fuente", "sendflow");
+  const fijas = new Set((propias ?? []).map((r: any) => r.fecha));
+  const porIso = (m: Record<string, number>) => Object.fromEntries(Object.entries(m).map(([k, v]) => [isoDe(k), Number(v) || 0]));
+  const e = porIso(ent), x = porIso(sal);
+  let miembros = 0;
+  const filas = [];
+  for (const f of dias) {
+    miembros += (e[f] ?? 0) - (x[f] ?? 0);
+    if (!fijas.has(f)) filas.push({ empresa_id: empresa, edicion_id: edicion, fecha: f, entradas: e[f] ?? 0, salidas: x[f] ?? 0, miembros, fuente: "sendflow", updated_at: new Date().toISOString() });
+  }
+  if (filas.length) { const { error } = await db.from("mkt_wa_dia").upsert(filas); if (error) throw new Error("mkt_wa_dia: " + error.message); }
 }
 
-/** Salidas del grupo hasta la hora de una clase: la foto horaria más cercana después de esa hora; si no hay
- *  (ediciones anteriores a las fotos), la suma de salidas de los días anteriores al de la clase. Antes de la clase: el total actual. */
-async function salidasHasta(edicion: string, local: string | undefined, total: number | null, dias: Record<string, number>) {
-  if (!local || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(local)) return null;
-  const corte = madridUTC(local);
-  if (corte.getTime() > Date.now()) return total;
-  const { data: foto } = await db.from("mkt_sendflow_fotos").select("salidas").eq("edicion_id", edicion)
-    .gte("at", corte.toISOString()).lte("at", new Date(corte.getTime() + 90 * 60e3).toISOString()).order("at").limit(1).maybeSingle();
-  if (foto?.salidas != null) return foto.salidas;
-  const dia = local.slice(0, 10);
-  return Object.entries(dias).reduce((a, [k, n]) => a + (`${k.slice(4, 8)}-${k.slice(2, 4)}-${k.slice(0, 2)}` < dia ? Number(n) || 0 : 0), 0);
+/** Cortes fijos: entradas y salidas del grupo desde el inicio de captación hasta la víspera de la clase 1 y de la de venta.
+ *  Sale de mkt_wa_dia. Sin fecha de la clase o sin días guardados: vacío. */
+const CORTES: [string, string, "entradas" | "salidas"][] = [
+  ["sendflow.salidas_c1", "c1", "salidas"], ["sendflow.entradas_c1", "c1", "entradas"],
+  ["sendflow.salidas_venta", "venta", "salidas"], ["sendflow.entradas_venta", "venta", "entradas"],
+];
+async function cortesDe(ed: any) {
+  const clases = ed.cfg?.clases ?? {};
+  const r: Record<string, number | null> = {};
+  if (!clases.c1 && !clases.venta) return r;
+  const { data } = await db.from("mkt_wa_dia").select("fecha,entradas,salidas").eq("edicion_id", ed.id);
+  const filas = (data ?? []) as { fecha: string; entradas: number | null; salidas: number | null }[];
+  for (const [fuente, clase, campo] of CORTES) {
+    const dia = String(clases[clase] ?? "").slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dia)) continue;
+    const dentro = filas.filter((f) => f.fecha < dia && (!ed.inicio || f.fecha >= ed.inicio));
+    r[fuente] = dentro.length ? dentro.reduce((a, f) => a + (Number(f[campo]) || 0), 0) : null;
+  }
+  return r;
 }
-const CORTES: [string, string][] = [["sendflow.salidas_c1", "c1"], ["sendflow.salidas_venta", "venta"]];
 const sinAcentos = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 /** Si la edición no tiene campaña elegida, busca la de su mes (p. ej. «WEBINAR NOVIEMBRE» para una edición de noviembre). */
@@ -258,11 +277,26 @@ Deno.serve(async (req) => {
     if (!autosMeta.length && !autosSf.length && !autosPag.length && !autosGhl.length) continue;
     // Cada hora se releen solo las ediciones recientes o futuras; las antiguas, una vez, si les falta algún dato.
     const reciente = !!soloEd || !ed.fecha_clave || ed.fecha_clave >= corte;
-    // Las salidas hasta una clase solo faltan si la edición tiene la hora de esa clase.
-    const conCorte = (m: Metrica) => { const c = CORTES.find(([f]) => f === m.fuente); return !c || !!(ed.cfg as any)?.clases?.[c[1]]; };
-    const faltaSf = !(ed.valores_auto ?? {})._sf_sin_historial && autosSf.some((m) => conCorte(m) && (ed.valores_auto ?? {})[m.k] == null);
+    // Los cortes (hasta la víspera de una clase) salen de mkt_wa_dia, no de Sendflow directamente.
+    const esCorte = (m: Metrica) => CORTES.some(([f]) => f === m.fuente);
+    const autosCorte = autosSf.filter(esCorte);
+    const faltaSf = !(ed.valores_auto ?? {})._sf_sin_historial && autosSf.some((m) => !esCorte(m) && (ed.valores_auto ?? {})[m.k] == null);
     const faltaGhl = !!emb.cfg?.ghl?.form && autosGhl.some((m) => (ed.valores_auto ?? {})[m.k] == null);
-    if (!reciente && !faltaSf && !faltaGhl) continue;
+    if (!reciente && !faltaSf && !faltaGhl) {
+      // Edición antigua: solo se recalculan los cortes (por si se han escrito días a mano o por la API).
+      if (autosCorte.length) {
+        const r = await cortesDe(ed);
+        const va2: Record<string, number> = { ...(ed.valores_auto ?? {}) };
+        let cambia = false;
+        for (const m of autosCorte) {
+          const v = r[m.fuente!];
+          if (v == null) { if (va2[m.k] != null) { delete va2[m.k]; cambia = true; } }
+          else if (va2[m.k] !== v) { va2[m.k] = v; cambia = true; }
+        }
+        if (cambia) await db.from("mkt_embudo_ediciones").update({ valores_auto: va2 }).eq("id", ed.id);
+      }
+      continue;
+    }
     const va: Record<string, number> = { ...(ed.valores_auto ?? {}) };
     const errores: string[] = [];
     let leido = false;
@@ -332,11 +366,10 @@ Deno.serve(async (req) => {
           const sfr = await sendflow(s.clave!, release);
           if (sfr) {
             const r = sfr.totales;
-            await db.from("mkt_sendflow_fotos").upsert({ edicion_id: ed.id, at: new Date().toISOString(), entradas: r["sendflow.entradas"], salidas: r["sendflow.salidas"], clics: r["sendflow.clics"] });
-            for (const [fuente, clase] of CORTES) r[fuente] = await salidasHasta(ed.id, (ed.cfg as any)?.clases?.[clase], r["sendflow.salidas"], sfr.salidasDia);
-            poner(autosSf, r);
+            await guardarDias(ed.empresa_id, ed.id, sfr.entradasDia, sfr.salidasDia);
+            poner(autosSf.filter((m) => !esCorte(m)), r);
           }
-          else { va._sf_sin_historial = 1; for (const m of autosSf) delete va[m.k]; }
+          else { va._sf_sin_historial = 1; for (const m of autosSf) if (!esCorte(m)) delete va[m.k]; }
         };
         try { await leerSf(); }
         catch (e) {
@@ -351,6 +384,10 @@ Deno.serve(async (req) => {
       }
     }
 
+    if (autosCorte.length) {
+      const r = await cortesDe(ed);
+      for (const m of autosCorte) { const v = r[m.fuente!]; if (v == null) delete va[m.k]; else va[m.k] = v; }
+    }
     await db.from("mkt_embudo_ediciones").update({ valores_auto: va, auto_at: new Date().toISOString(), auto_error: errores.join(" · ") || null }).eq("id", ed.id);
     out.push({ id: ed.id, leido, errores });
   }
