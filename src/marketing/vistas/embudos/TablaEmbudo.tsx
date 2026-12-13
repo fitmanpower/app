@@ -63,6 +63,11 @@ export function TablaEmbudo({ emb, eds, editor, onCambiar, onNueva, onBorrar, on
   const [abierta, setAbierta] = useState<string | null>(null);
   const ms = emb.metricas;
   const calc = useMemo(() => new Map(eds.map((e) => [e.id, calcular(ms, e)])), [eds, ms]);
+  // Edición anterior de cada una (por fecha), para la flecha de subida o bajada.
+  const previa = useMemo(() => {
+    const orden = [...eds].sort((a, b) => (a.fecha_clave ?? "").localeCompare(b.fecha_clave ?? ""));
+    return new Map(orden.map((e, i) => [e.id, i > 0 ? calc.get(orden[i - 1].id) ?? null : null]));
+  }, [eds, calc]);
   const usaAuto = ms.some((m) => m.origen === "auto");
   // Vistas: cada una esconde unas filas. La elegida se recuerda en este navegador.
   const vistas = vistasDe(ms, emb.cfg?.vistas);
@@ -185,7 +190,7 @@ export function TablaEmbudo({ emb, eds, editor, onCambiar, onNueva, onBorrar, on
                           <small className="ex">{origenTxt(m, ms)}{objTxt ? ` · ${objTxt}` : ""}</small>
                         </td>
                         {eds.map((e) => (
-                          <Celda key={e.id} m={m} ms={porClave} ed={e} val={calc.get(e.id)!} otras={colorDe(m, e.id)} editor={editor} onCambiar={onCambiar} />
+                          <Celda key={e.id} m={m} ms={porClave} ed={e} val={calc.get(e.id)!} otras={colorDe(m, e.id)} otrasCalc={eds.filter((x) => x.id !== e.id).map((x) => calc.get(x.id)!)} previa={previa.get(e.id) ?? null} editor={editor} onCambiar={onCambiar} />
                         ))}
                         {eds.length > 1 && <td className="v med"><b>{fmt(med, m.fmt)}</b>{medPct != null && <small>{fmt(medPct, "pct")} {m.rel?.[0]?.t}</small>}</td>}
                       </tr>
@@ -202,7 +207,22 @@ export function TablaEmbudo({ emb, eds, editor, onCambiar, onNueva, onBorrar, on
 }
 
 /** Una celda: se ve el dato con sus % debajo; si puedes editar, al pulsarla se escribe ahí mismo. */
-function Celda({ m, ms, ed, val, otras, editor, onCambiar }: { m: Metrica; ms: Map<string, Metrica>; ed: Edicion; val: Calc; otras: number[]; editor: boolean; onCambiar: Props["onCambiar"] }) {
+/** Valor de un % de debajo (submétrica) en una edición: este ÷ otra, o el % de otra métrica («valor»). */
+function valorRel(m: Metrica, x: NonNullable<Metrica["rel"]>[number], c: Calc): number | null {
+  if (x.modo === "valor") return c.get(x.k)?.v ?? null;
+  const v = c.get(m.k)?.v, base = c.get(x.k)?.v;
+  return v != null && base ? v / base : null;
+}
+/** Flecha frente a la edición anterior: verde si mejora, roja si empeora (según «mejor»: alto o bajo). */
+function Flecha({ v, antes, mejor }: { v: number | null; antes: number | null | undefined; mejor?: string }) {
+  if (v == null || antes == null || !Number.isFinite(antes) || antes === 0) return null;
+  const d = v / antes - 1;
+  if (Math.abs(d) < 0.01) return <span className="fl igual" title="Igual que la edición anterior">=</span>;
+  const sube = d > 0, bien = mejor === "bajo" ? !sube : mejor === "alto" ? sube : null;
+  return <span className={"fl " + (bien == null ? "" : bien ? "bien" : "mal")} title={`${sube ? "Sube" : "Baja"} un ${fmt(Math.abs(d), "pct")} frente a la edición anterior`}>{sube ? "▲" : "▼"}</span>;
+}
+
+function Celda({ m, ms, ed, val, otras, otrasCalc, previa, editor, onCambiar }: { m: Metrica; ms: Map<string, Metrica>; ed: Edicion; val: Calc; otras: number[]; otrasCalc: Calc[]; previa: Calc | null; editor: boolean; onCambiar: Props["onCambiar"] }) {
   const r = val.get(m.k) ?? { v: null, de: null };
   const [editando, setEditando] = useState(false);
   // Qué se escribe al pulsar: el propio dato (si no es un cálculo) y, en una clase, sus duraciones (para el % medio visto).
@@ -230,12 +250,18 @@ function Celda({ m, ms, ed, val, otras, editor, onCambiar }: { m: Metrica; ms: M
       onClick={(e) => { if (editable && !(e.target as HTMLElement).closest("a")) setEditando(true); }}
       onKeyDown={(e) => { if (editable && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); setEditando(true); } }}
       title={editable ? "Pulsa para escribir" : undefined}>
-      <b title={m.origen === "formula" && m.f ? `${m.n} = ${m.f.replace(/[a-z][a-z0-9_]*/g, (k) => `${ms.get(k)?.n ?? k} (${fmt(val.get(k)?.v ?? null, ms.get(k)?.fmt ?? "num")})`).replace(/\//g, "÷").replace(/\*/g, "×")}` : undefined}>{fmt(r.v, m.fmt)}</b>{marca && <i title={r.de === "auto" ? "Dato automático" : "Metido a mano (sustituye al automático)"}>{marca}</i>}
+      <b title={m.origen === "formula" && m.f ? `${m.n} = ${m.f.replace(/[a-z][a-z0-9_]*/g, (k) => `${ms.get(k)?.n ?? k} (${fmt(val.get(k)?.v ?? null, ms.get(k)?.fmt ?? "num")})`).replace(/\//g, "÷").replace(/\*/g, "×")}` : undefined}>{fmt(r.v, m.fmt)}</b>{m.color !== "pct" && <Flecha v={r.v} antes={previa?.get(m.k)?.v} mejor={m.mejor} />}{marca && <i title={r.de === "auto" ? "Dato automático" : "Metido a mano (sustituye al automático)"}>{marca}</i>}
       {nota && <i className="nota" title={nota} aria-label={"Nota: " + nota}>📝</i>}
       {r.v != null && m.rel?.map((x, i) => {
         // Al pasar el ratón por un %, se ve de dónde sale: nombres y números de la cuenta.
         const nom = (k: string) => ms.get(k)?.n ?? k;
         const num = (k: string, f: Metrica["fmt"] = ms.get(k)?.fmt ?? "num") => fmt(val.get(k)?.v ?? null, f);
+        // Color de la submétrica: frente a la mediana de las demás ediciones (o su objetivo si es el % principal). Flecha: frente a la anterior.
+        const mejor = x.modo === "valor" ? ms.get(x.k)?.mejor ?? "alto" : m.mejor ?? "alto";
+        const rv = valorRel(m, x, val);
+        const col = i === 0 && m.color === "pct" ? color
+          : semaforo(rv, { ...m, mejor: mejor as Metrica["mejor"], obj: undefined, fmt: "pct" }, otrasCalc.map((c) => valorRel(m, x, c)).filter((n): n is number => n != null));
+        const fl = <Flecha v={rv} antes={previa ? valorRel(m, x, previa) : null} mejor={mejor} />;
         if (x.modo === "valor") {
           const o = val.get(x.k)?.v;
           const om = ms.get(x.k);
@@ -243,18 +269,18 @@ function Celda({ m, ms, ed, val, otras, editor, onCambiar }: { m: Metrica; ms: M
           const tip = partes.length === 2
             ? `${nom(x.k)} = ${nom(partes[0])} ÷ ${nom(partes[1])} = ${num(partes[0])} ÷ ${num(partes[1])}`
             : om?.f ? `${nom(x.k)} = ${om.f}` : nom(x.k);
-          return o == null ? null : <small key={x.k} title={tip}>{fmt(o, "pct")} {x.t}</small>;
+          return o == null ? null : <small key={x.k} className={"sm " + col} title={tip}>{fmt(o, "pct")} {x.t}{fl}</small>;
         }
         const base = val.get(x.k)?.v;
         if (!base) return null;
         if (x.modo === "caida") {
           const d = r.v! / base - 1;
           const tip = `(${m.n} ÷ ${nom(x.k)}) − 1 = (${fmt(r.v, m.fmt)} ÷ ${num(x.k)}) − 1`;
-          return <small key={x.k} className={d < 0 ? "baja" : ""} title={tip}>{d > 0 ? "+" : ""}{fmt(d, "pct")} {x.t}</small>;
+          return <small key={x.k} className={"sm " + col} title={tip}>{d > 0 ? "+" : ""}{fmt(d, "pct")} {x.t}{fl}</small>;
         }
         const tip = `${m.n} ÷ ${nom(x.k)} = ${fmt(r.v, m.fmt)} ÷ ${num(x.k)}`;
         const pct = <>{fmt(r.v! / base, "pct")} {x.t}</>;
-        return i === 0 && m.color === "pct" ? <small key={x.k} className={"pc " + color} title={tip}><b>{pct}</b></small> : <small key={x.k} title={tip}>{pct}</small>;
+        return i === 0 && m.color === "pct" ? <small key={x.k} className={"pc " + color} title={tip}><b>{pct}</b>{fl}</small> : <small key={x.k} className={"sm " + col} title={tip}>{pct}{fl}</small>;
       })}
       {vid && <a className="vid" href={urlStudio(vid)} target="_blank" rel="noopener noreferrer" title="Abrir en YouTube Studio">▶ YouTube Studio</a>}
     </td>

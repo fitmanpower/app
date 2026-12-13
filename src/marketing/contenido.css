@@ -738,3 +738,9 @@ input.mal{border-color:var(--r)}
 .lat-marca img{height:48px;width:auto;display:block}
 .oculto-txt{-webkit-text-security:disc}
 @media (max-width:640px){input,select,textarea{font-size:16px!important}}/* evita el zoom del iPhone al escribir */
+/* Submétricas (los % de debajo): punto de color según la mediana de las demás ediciones y flecha frente a la anterior */
+.emb-tab td.v small.sm::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;vertical-align:1px;background:transparent}
+.emb-tab td.v small.sm.verde::before{background:var(--g)}.emb-tab td.v small.sm.ambar::before{background:var(--a)}.emb-tab td.v small.sm.rojo::before{background:var(--r)}
+.emb-tab td.v small.sm.rojo{color:var(--r)}
+.emb-tab .fl{font-size:9px;margin-left:4px;color:var(--mut);vertical-align:1px}
+.emb-tab .fl.bien{color:var(--g)}.emb-tab .fl.mal{color:var(--r)}.emb-tab .fl.igual{font-size:11px}
