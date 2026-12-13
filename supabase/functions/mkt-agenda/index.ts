@@ -3,9 +3,11 @@
 //   POST ?accion=comprobar  {slug, respuestas}          ¿se le deja reservar? (reglas del formulario)
 //   POST ?accion=huecos     {slug}                      horas libres (horario de cada closer + su Google Calendar + citas)
 //   POST ?accion=reservar   {slug, inicio, respuestas, atribucion, zona}
+//   POST ?accion=cita|cita_huecos|cancelar|reagendar {token, motivo, inicio}   el lead cambia o cancela su llamada (/c/<token>)
+//   POST ?accion=recordatorios (cron, x-sync-key)    recordatorios + avisos por cambios (cola mkt_avisos_cola)
 // Despliegue con verify_jwt = false (es pública). Escribe con service role.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { ACTIVAS, calcularHuecos, conEnlace, conTelefono, elegirCloser, formPublico, motivosNoCualifica, origenDe, tituloEvento, type Agenda, type Formulario, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
+import { ACTIVAS, aplica, calcularHuecos, conEnlace, conTelefono, elegirCloser, formPublico, motivosNoCualifica, notificacionesDe, origenDe, rellenar, textoDefecto, tituloAviso, tituloEvento, type Agenda, type Formulario, type Momento, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type, apikey, x-client-info" };
@@ -93,13 +95,68 @@ function ordenar(preguntas: Pregunta[], r: Record<string, string | string[]>) {
   return { respuestas, fijos };
 }
 
-async function slack(eid: string, texto: string) {
-  const { data: c } = await db.from("mkt_credenciales").select("secreto").eq("empresa_id", eid).eq("herramienta", "slack").maybeSingle();
-  if (!c?.secreto) return;
-  await fetch(c.secreto, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: texto }) }).catch((e) => console.error("slack", e));
+// ───── Evento en el Google Calendar del closer (con Meet) ─────
+type DatosEvento = { citaId: string; nombre?: string | null; email?: string | null; telefono?: string | null; instagram?: string | null; motivos: string[]; respuestas: { titulo: string; valor: string | string[] }[] };
+async function crearEvento(a: Agenda, closer: Persona, inicio: Date, fin: Date, x: DatosEvento): Promise<{ id: string; meet: string | null } | null> {
+  if (!closer.google?.conectado) return null;
+  try {
+    const t = await tokenGoogle(a.empresa_id, closer.id);
+    if (!t) return null;
+    // Invitados: el lead (ya aceptada, para que le salga confirmada) y, si la cuenta de Google es compartida, el email del closer.
+    const invitados = [
+      x.email && { email: x.email, displayName: x.nombre, responseStatus: "accepted" },
+      closer.email && closer.google?.email && closer.email.toLowerCase() !== closer.google.email.toLowerCase() && { email: closer.email, displayName: closer.nombre, responseStatus: "accepted" },
+    ].filter(Boolean);
+    const ev = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calDe(closer.google))}/events?conferenceDataVersion=1&sendUpdates=all`, {
+      method: "POST", headers: { authorization: `Bearer ${t}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        summary: tituloEvento(a.titulo_evento, { lead: x.nombre, calendario: a.nombre, closer: closer.nombre }),
+        description: [
+          ...[x.motivos.length ? `⚠️ NO CUALIFICA: ${x.motivos.join(" · ")}` : "", x.telefono && `Teléfono: ${x.telefono}`, x.email && `Email: ${x.email}`, x.instagram && `Instagram: ${x.instagram}`].filter(Boolean),
+          "",
+          ...x.respuestas.filter((r) => r.valor && r.valor.length).map((r) => `${r.titulo}: ${Array.isArray(r.valor) ? r.valor.join(", ") : r.valor}`),
+        ].join("\n"),
+        start: { dateTime: inicio.toISOString() }, end: { dateTime: fin.toISOString() },
+        attendees: invitados, guestsCanInviteOthers: false,
+        conferenceData: { createRequest: { requestId: x.citaId + "-" + inicio.getTime(), conferenceSolutionKey: { type: "hangoutsMeet" } } },
+      }),
+    });
+    const j = await ev.json();
+    if (!j.id) { console.error("evento google", j.error); return null; }
+    return { id: j.id, meet: j.hangoutLink ?? j.conferenceData?.entryPoints?.find((e: any) => e.entryPointType === "video")?.uri ?? null };
+  } catch (e) { console.error("evento google", e); return null; }
+}
+/** Mueve o borra el evento de una llamada en el Google Calendar de su closer (sin que Google mande su propio email). */
+async function tocarEvento(eid: string, closer: Persona | null, eventId: string | null, cambio: { inicio: Date; fin: Date } | "borrar") {
+  if (!closer?.google?.conectado || !eventId) return false;
+  const t = await tokenGoogle(eid, closer.id);
+  if (!t) return false;
+  const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calDe(closer.google))}/events/${encodeURIComponent(eventId)}?sendUpdates=none`;
+  const r = cambio === "borrar"
+    ? await fetch(url, { method: "DELETE", headers: { authorization: `Bearer ${t}` } })
+    : await fetch(url, { method: "PATCH", headers: { authorization: `Bearer ${t}`, "content-type": "application/json" }, body: JSON.stringify({ start: { dateTime: cambio.inicio.toISOString() }, end: { dateTime: cambio.fin.toISOString() } }) });
+  if (!r.ok && r.status !== 410) console.error("tocar evento", r.status, (await r.text()).slice(0, 200));
+  return r.ok;
 }
 
-// ───── Emails: desde el Gmail del admin (si está configurado) y, si no, por Resend ─────
+// ───── Slack ─────
+async function slack(eid: string, texto: string, webhook?: string) {
+  let url = webhook && /^https:\/\/hooks\.slack\.com\//.test(webhook) ? webhook : "";
+  if (!url) {
+    const { data: c } = await db.from("mkt_credenciales").select("secreto").eq("empresa_id", eid).eq("herramienta", "slack").maybeSingle();
+    url = c?.secreto ?? "";
+  }
+  if (!url) return false;
+  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: texto }) }).catch((e) => { console.error("slack", e); return null; });
+  return !!r?.ok;
+}
+
+// ───── WhatsApp (pendiente de elegir proveedor: de momento no se envía) ─────
+async function whatsapp(_eid: string, _desde: string, _para: string, _texto: string) {
+  return false;
+}
+
+// ───── Emails: desde un Gmail del equipo (el del admin por defecto) y, si no, por Resend ─────
 const b64 = (bytes: Uint8Array) => { let t = ""; for (let i = 0; i < bytes.length; i += 0x8000) t += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(t); };
 const utf8b64 = (t: string) => b64(new TextEncoder().encode(t));
 /** Envía con la API de Gmail desde la cuenta de Google conectada de esa persona del equipo. */
@@ -120,23 +177,29 @@ async function enviarGmail(eid: string, deEmail: string, nombre: string, para: s
   const r = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
     method: "POST", headers: { authorization: `Bearer ${t}`, "content-type": "application/json" }, body: JSON.stringify({ raw }),
   });
-  if (!r.ok) { console.error("gmail", r.status, (await r.text()).slice(0, 200)); return false; }
+  if (!r.ok) { console.error("gmail", deEmail, r.status, (await r.text()).slice(0, 200)); return false; }
   return true;
 }
-async function email(eid: string, para: string, asunto: string, html: string) {
+/**
+ * desde: "admin" (Gmail de Conexiones), "closer" (Gmail del closer), "resend" o un email del equipo.
+ * Si esa cuenta falla, prueba con el Gmail del admin y, al final, con Resend.
+ */
+async function email(eid: string, para: string, asunto: string, html: string, desde = "admin", closer?: Persona | null) {
   if (!para) return false;
   const { data: c } = await db.from("mkt_credenciales").select("secreto,datos").eq("empresa_id", eid).eq("herramienta", "resend").maybeSingle();
   const d = (c?.datos ?? {}) as { from?: string; gmail?: string; gmail_nombre?: string; reply_to?: string };
-  // 1) Desde el Gmail elegido (llega desde un buzón real, casi nunca a spam y las respuestas van a ese correo).
-  if (d.gmail) {
-    try { if (await enviarGmail(eid, d.gmail.trim().toLowerCase(), d.gmail_nombre || "FitManPower", para, asunto, html)) return true; }
-    catch (e) { console.error("gmail", e); }
+  const admin = d.gmail?.trim().toLowerCase();
+  const intentos: [string, string][] = [];
+  if (desde === "closer" && closer?.google?.email) intentos.push([closer.google.email.toLowerCase(), `${closer.nombre.split(" ")[0]} · FitManPower`]);
+  else if (desde.includes("@")) intentos.push([desde.trim().toLowerCase(), d.gmail_nombre || "FitManPower"]);
+  if (desde !== "resend" && admin && !intentos.some(([e]) => e === admin)) intentos.push([admin, d.gmail_nombre || "FitManPower"]);
+  for (const [de, nombre] of intentos) {
+    try { if (await enviarGmail(eid, de, nombre, para, asunto, html)) return true; } catch (e) { console.error("gmail", e); }
   }
-  // 2) Respaldo: Resend.
   if (!c?.secreto) return false;
   const r = await fetch("https://api.resend.com/emails", {
     method: "POST", headers: { authorization: `Bearer ${c.secreto}`, "content-type": "application/json" },
-    body: JSON.stringify({ from: d.from || "FitManPower <agenda@avisos.fitmanpower.com>", to: [para], subject: asunto, html, text: aTexto(html), ...((d.reply_to || d.gmail) ? { reply_to: d.reply_to || d.gmail } : {}) }),
+    body: JSON.stringify({ from: d.from || "FitManPower <agenda@avisos.fitmanpower.com>", to: [para], subject: asunto, html, text: aTexto(html), ...((d.reply_to || admin) ? { reply_to: d.reply_to || admin } : {}) }),
   });
   if (!r.ok) { console.error("resend", r.status, (await r.text()).slice(0, 200)); return false; }
   return true;
@@ -145,47 +208,175 @@ async function email(eid: string, para: string, asunto: string, html: string) {
 const aTexto = (html: string) => html.replace(/<a [^>]*href="([^"]+)"[^>]*>([^<]*)<\/a>/g, "$2: $1").replace(/<(br|\/p|\/h\d|\/div|\/tr|\/li)[^>]*>/g, "\n").replace(/<[^>]+>/g, "")
   .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n\n").trim();
 const esc = (t: string) => t.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]!));
+/** Texto del aviso → HTML: *negrita*, _cursiva_, enlaces y saltos de línea. */
+const aHtml = (t: string) => esc(t).replace(/\*([^*\n]+)\*/g, "<b>$1</b>").replace(/(^|[\s(])_([^_\n]+)_/g, "$1<i>$2</i>")
+  .replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" style="color:#b07d00">$1</a>').replace(/\n/g, "<br>");
 const LOGO_URL = `${Deno.env.get("SUPABASE_URL")}/storage/v1/object/public/mkt-portadas/marca/logo.webp`;
-function plantilla(titulo: string, nombre: string | null, cuando: string, meet: string | null, texto: string) {
+const APP_URL = "https://team.fitmanpower.com";
+const boton = (url: string, t: string) => `<a href="${url}" style="display:inline-block;background:#f9b900;color:#111;text-decoration:none;font-weight:bold;padding:12px 20px;border-radius:8px">${t}</a>`;
+function emailLead(texto: string, cuando: string | null, meet: string | null, gestionar: string | null) {
   return `<div style="font-family:Arial,Helvetica,sans-serif;max-width:520px;margin:0 auto;color:#1d2433">
   <img src="${LOGO_URL}" alt="FitManPower" width="90" style="display:block;margin:10px 0 18px">
-  <h2 style="margin:0 0 12px;font-size:22px">${esc(titulo)}</h2>
-  <p style="font-size:15px;line-height:1.5">${nombre ? `Hola, ${esc(nombre.split(" ")[0])}:` : "Hola:"}</p>
-  <p style="font-size:15px;line-height:1.5">${esc(texto)}</p>
-  <div style="background:#fffaf0;border:1px solid #fde6a3;border-radius:8px;padding:14px 18px;margin:16px 0;font-size:15px">
-    <b>📅 ${esc(cuando)}</b><br>Videollamada por Google Meet</div>
-  ${meet ? `<p><a href="${meet}" style="display:inline-block;background:#f9b900;color:#111;text-decoration:none;font-weight:bold;padding:12px 20px;border-radius:8px">Entrar a la videollamada</a></p>` : ""}
-  <p style="font-size:13px;color:#667085;line-height:1.5">Si no puedes asistir, respóndenos por WhatsApp para cambiar la hora. Si no te presentas y no nos avisas, no podremos ofrecerte otra oportunidad.</p></div>`;
+  <p style="font-size:15px;line-height:1.55">${aHtml(texto)}</p>
+  ${cuando ? `<div style="background:#fffaf0;border:1px solid #fde6a3;border-radius:8px;padding:14px 18px;margin:16px 0;font-size:15px"><b>📅 ${esc(cuando)}</b><br>Videollamada por Google Meet</div>` : ""}
+  ${meet ? `<p>${boton(meet, "Entrar a la videollamada")}</p>` : ""}
+  ${gestionar ? `<p style="font-size:14px;line-height:1.6;margin-top:18px">¿No puedes a esa hora? <a href="${gestionar}?a=cambiar" style="color:#b07d00;font-weight:bold">Cambiar la hora</a> · <a href="${gestionar}?a=cancelar" style="color:#667085">Cancelar la llamada</a></p>` : ""}
+  <p style="font-size:12.5px;color:#667085;line-height:1.5">Si no te presentas y no nos avisas, no podremos ofrecerte otra oportunidad.</p></div>`;
 }
-const antesTxt = (m: number) => (m >= 1440 && m % 1440 === 0 ? (m === 1440 ? "mañana" : `en ${m / 1440} días`) : m >= 60 && m % 60 === 0 ? `en ${m / 60} h` : `en ${m} minutos`);
+function emailEquipo(texto: string, meet: string | null) {
+  return `<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;color:#1d2433">
+  <img src="${LOGO_URL}" alt="FitManPower" width="90" style="display:block;margin:10px 0 18px">
+  <p style="font-size:14.5px;line-height:1.55">${aHtml(texto)}</p>
+  ${meet ? `<p>${boton(meet, "Abrir Google Meet")}</p>` : ""}
+  <p><a href="${APP_URL}/ventas/mi-agenda" style="color:#1d2433">Ver en Mi agenda</a></p></div>`;
+}
+const fechaTxt = (d: Date, zona = ZONA) => d.toLocaleString("es-ES", { timeZone: zona, weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+const zonaTxt = (z: string) => z.replace(/_/g, " ");
+const zonaValida = (z: unknown) => { try { const t = String(z ?? ""); if (!t) return null; new Intl.DateTimeFormat("es", { timeZone: t }); return t.slice(0, 60); } catch { return null; } };
 
-/** Recordatorios por email pendientes (cron cada 5 min). Se marca cada uno en mkt_citas.avisos para no repetirlo. */
+type CitaFila = {
+  id: string; empresa_id: string; agenda_id: string | null; equipo_id: string | null; inicio: string; fin: string; estado: string; cualifica: boolean | null;
+  motivos: string[] | null; nombre: string | null; email: string | null; telefono: string | null; instagram: string | null;
+  respuestas: { id: string; titulo: string; valor: string | string[] }[] | null; atribucion: Record<string, string> | null; setter: string | null; enlace: string | null;
+  meet_url: string | null; avisos: Record<string, unknown> | null; token: string; zona: string | null; google_event_id: string | null;
+};
+/** Todo lo que necesita un aviso: la llamada, su calendario, el closer y el formulario. */
+async function contextoCita(citaId: string) {
+  const { data: c } = await db.from("mkt_citas").select("*").eq("id", citaId).maybeSingle();
+  if (!c) return null;
+  const cita = c as CitaFila;
+  const [{ data: a }, { data: p }] = await Promise.all([
+    cita.agenda_id ? db.from("mkt_agendas").select("*").eq("id", cita.agenda_id).maybeSingle() : Promise.resolve({ data: null }),
+    cita.equipo_id ? db.from("mkt_equipo").select("*").eq("id", cita.equipo_id).maybeSingle() : Promise.resolve({ data: null }),
+  ]);
+  const { data: f } = a?.formulario_id ? await db.from("mkt_formularios").select("preguntas").eq("id", a.formulario_id).maybeSingle() : { data: null };
+  return { cita, agenda: a as Agenda | null, closer: p as Persona | null, preguntas: ((f?.preguntas ?? []) as Pregunta[]) };
+}
+/** Datos, formulario y origen en texto (para Slack y el email del closer). */
+function fichaDe(cita: CitaFila, agenda: Agenda | null, closer: Persona | null, preguntas: Pregunta[]) {
+  const nombreEnlace = (agenda?.enlaces ?? []).find((e) => e.slug === cita.enlace)?.nombre;
+  const cab = [
+    `*Nombre:* ${cita.nombre ?? "—"}`, cita.telefono && `*Teléfono:* ${cita.telefono}`, cita.email && `*Email:* ${cita.email}`, cita.instagram && `*Instagram:* ${cita.instagram}`,
+    `*Calendario:* ${agenda?.nombre ?? "—"}${nombreEnlace ? ` · ${nombreEnlace}` : ""}`, `*Fecha:* ${fechaTxt(new Date(cita.inicio))}`, closer && `*Closer:* ${closer.nombre}`, cita.setter && `*Setter:* ${cita.setter}`,
+  ].filter(Boolean).join("\n");
+  const tipo = (id: string) => preguntas.find((p) => p.id === id);
+  const resp = cita.respuestas ?? [];
+  const form = resp.filter((x) => !tipo(x.id)?.campo && tipo(x.id)?.tipo !== "oculto" && x.valor && x.valor.length)
+    .map((x) => `• _${x.titulo}:_ ${Array.isArray(x.valor) ? x.valor.join(", ") : x.valor}`).join("\n");
+  const atr = cita.atribucion ?? {};
+  const ocultas = resp.filter((x) => tipo(x.id)?.tipo === "oculto" && x.valor && String(x.valor)).map((x) => [x.titulo, String(x.valor)] as [string, string]);
+  const origen = [...origenDe(atr), ...ocultas.filter(([k]) => !origenDe(atr).some(([k2]) => k2 === k))];
+  return [
+    cab,
+    cita.motivos?.length ? `*No cualifica por:* ${cita.motivos.join(" · ")}` : "",
+    form && `*Formulario*\n${form}`,
+    origen.length ? `*Origen*\n${origen.map(([k, v]) => `• _${k}:_ ${v}`).join("\n")}` : "*Origen:* sin datos en el enlace",
+  ].filter(Boolean).join("\n\n");
+}
+
+/**
+ * Manda los avisos de un momento («reservada», «cancelada»…) según la configuración del calendario.
+ * soloIds: solo esas reglas (recordatorios). Devuelve qué se mandó por regla.
+ */
+async function avisar(momento: Momento, citaId: string, extra: { antes?: string; motivo?: string; por?: string } = {}, soloIds?: string[]) {
+  const ctx = await contextoCita(citaId);
+  if (!ctx?.agenda) return {} as Record<string, boolean>;
+  const { cita, agenda, closer, preguntas } = ctx;
+  const reglas = notificacionesDe(agenda).filter((n) => n.momento === momento && aplica(n, cita.cualifica) && (!soloIds || soloIds.includes(n.id)));
+  const zl = cita.zona || ZONA, ini = new Date(cita.inicio);
+  const gestionar = ACTIVAS.includes(cita.estado) ? `${APP_URL}/c/${cita.token}` : null;
+  const base = {
+    nombre: (cita.nombre ?? "").split(" ")[0] || "", nombre_completo: cita.nombre ?? "Lead", calendario: agenda.nombre, closer: closer?.nombre ?? "",
+    meet: cita.meet_url ?? "", enlace: gestionar ?? "", motivo: extra.motivo || "—", telefono: cita.telefono ?? "", email: cita.email ?? "", setter: cita.setter ?? "",
+    no_cualifica: (cita.motivos ?? []).join(" · "), titulo: tituloAviso(momento, cita.cualifica), ficha: fichaDe(cita, agenda, closer, preguntas),
+  };
+  const vars = (zona: string) => ({
+    ...base, cuando: `${fechaTxt(ini, zona)}${zona !== ZONA || cita.zona ? ` (${zonaTxt(zona)})` : ""}`,
+    fecha: ini.toLocaleDateString("es-ES", { timeZone: zona, weekday: "long", day: "numeric", month: "long" }),
+    hora: ini.toLocaleTimeString("es-ES", { timeZone: zona, hour: "2-digit", minute: "2-digit" }),
+    antes: extra.antes ? fechaTxt(new Date(extra.antes), zona) : "",
+  });
+  const out: Record<string, boolean> = {};
+  for (const n of reglas) {
+    const def = textoDefecto(n);
+    const aLead = n.para === "lead";
+    const v = vars(aLead ? zl : ZONA);
+    const texto = rellenar(n.texto?.trim() || def.texto, v);
+    const asunto = rellenar(n.asunto?.trim() || def.asunto, v).replace(/\*/g, "");
+    let ok = false;
+    try {
+      if (n.canal === "slack") ok = await slack(cita.empresa_id, texto, n.desde);
+      else if (n.canal === "email") {
+        const para = aLead ? cita.email : closer?.email;
+        const meet = momento === "cancelada" || momento === "no_asiste" ? null : cita.meet_url;
+        if (para) ok = await email(cita.empresa_id, para, asunto, aLead ? emailLead(texto, momento === "cancelada" ? null : v.cuando, meet, n.enlaces ? gestionar : null) : emailEquipo(texto, meet), n.desde || "admin", closer);
+      } else if (n.canal === "whatsapp") {
+        const para = aLead ? cita.telefono : closer?.telefono;
+        const conEnlace = n.enlaces && gestionar ? `${texto}\n\nCambiar la hora o cancelar: ${gestionar}` : texto;
+        if (para) ok = await whatsapp(cita.empresa_id, n.desde || "empresa", para, conEnlace.replace(/\*([^*\n]+)\*/g, "*$1*"));
+      }
+    } catch (e) { console.error("aviso", n.id, e); }
+    out[n.id] = ok;
+  }
+  return out;
+}
+const marca = (ok: boolean) => (ok ? new Date().toISOString() : "error");
+
+/** Recordatorios pendientes (cron). Por canal y destinatario solo se manda el más cercano que toque. */
 async function enviarRecordatorios() {
   const ahora = Date.now();
-  const { data: citas } = await db.from("mkt_citas").select("id,empresa_id,agenda_id,inicio,nombre,email,meet_url,avisos,estado")
-    .in("estado", ACTIVAS).not("email", "is", null).gt("inicio", new Date(ahora).toISOString()).lt("inicio", new Date(ahora + 8 * 864e5).toISOString());
+  const { data: citas } = await db.from("mkt_citas").select("id,agenda_id,inicio,avisos,cualifica")
+    .in("estado", ACTIVAS).gt("inicio", new Date(ahora).toISOString()).lt("inicio", new Date(ahora + 8 * 864e5).toISOString());
   if (!citas?.length) return { enviados: 0 };
   const ids = [...new Set(citas.map((c) => c.agenda_id).filter(Boolean))];
-  const { data: ags } = await db.from("mkt_agendas").select("id,recordatorios").in("id", ids);
+  const { data: ags } = await db.from("mkt_agendas").select("id,recordatorios,notificaciones").in("id", ids);
   let enviados = 0;
   for (const c of citas) {
-    const recs = ((ags ?? []).find((a) => a.id === c.agenda_id)?.recordatorios ?? []) as { canal: string; antes_min: number }[];
+    const ag = (ags ?? []).find((a) => a.id === c.agenda_id);
+    if (!ag) continue;
+    const avisos = (c.avisos ?? {}) as Record<string, unknown>;
     const inicio = Date.parse(c.inicio);
-    // Solo el recordatorio más cercano que toque (si se reserva tarde no se mandan todos de golpe).
-    const toca = recs.filter((r) => r.canal === "email" && ahora >= inicio - r.antes_min * 60e3 && !(c.avisos ?? {})[`email_${r.antes_min}`]).sort((a, b) => a.antes_min - b.antes_min);
+    const toca = notificacionesDe(ag as Agenda).filter((n) => n.momento === "recordatorio" && aplica(n, c.cualifica) && ahora >= inicio - (n.antes_min ?? 0) * 60e3 && !avisos[`n_${n.id}`] && !avisos[`email_${n.antes_min}`]);
     if (!toca.length) continue;
-    const r = toca[0];
-    const marcas = Object.fromEntries(toca.map((x) => [`email_${x.antes_min}`, new Date().toISOString()]));
-    // Un recordatorio no se manda si faltan más de 5 min de diferencia con lo previsto y ya se mandó la confirmación hace nada.
-    const ok = await email(c.empresa_id, c.email, `Recordatorio: tu llamada es ${antesTxt(Math.round((inicio - ahora) / 60e3 / 5) * 5 || r.antes_min)}`,
-      plantilla("Recordatorio de tu llamada", c.nombre, fechaTxt(new Date(inicio)), c.meet_url, "Te recordamos tu llamada con el equipo de FitManPower. Conéctate 5 minutos antes desde un lugar tranquilo."));
-    await db.from("mkt_citas").update({ avisos: { ...(c.avisos ?? {}), ...marcas, ...(ok ? {} : { [`email_${r.antes_min}_error`]: true }) } }).eq("id", c.id);
-    if (ok) enviados++;
+    const grupos = new Map<string, typeof toca>();
+    for (const n of toca) grupos.set(`${n.canal}|${n.para}`, [...(grupos.get(`${n.canal}|${n.para}`) ?? []), n]);
+    const mandar = [...grupos.values()].map((g) => g.sort((a, b) => (a.antes_min ?? 0) - (b.antes_min ?? 0))[0].id);
+    // Se marca antes de mandar: si el envío tarda, el siguiente cron no lo repite.
+    const marcas = Object.fromEntries(toca.map((n) => [`n_${n.id}`, mandar.includes(n.id) ? "enviando" : "saltado"]));
+    await db.from("mkt_citas").update({ avisos: { ...avisos, ...marcas } }).eq("id", c.id);
+    const r = await avisar("recordatorio", c.id, {}, mandar);
+    const { data: ya } = await db.from("mkt_citas").select("avisos").eq("id", c.id).single();
+    await db.from("mkt_citas").update({ avisos: { ...(ya?.avisos ?? {}), ...Object.fromEntries(Object.entries(r).map(([k, ok]) => [`n_${k}`, marca(ok)])) } }).eq("id", c.id);
+    enviados += Object.values(r).filter(Boolean).length;
   }
   return { enviados };
 }
 
-const fechaTxt = (d: Date, zona = ZONA) => d.toLocaleString("es-ES", { timeZone: zona, weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+/** Avisos por cambios (cancelada, reagendada, no se presenta) que dejó el disparador de mkt_citas. */
+async function procesarCola() {
+  const { data: cola } = await db.from("mkt_avisos_cola").select("*").is("procesado_at", null).order("created_at").limit(30);
+  let hechos = 0;
+  for (const x of cola ?? []) {
+    // Se reclama la fila (si otra ejecución ya la cogió, no se repite).
+    const { data: mia } = await db.from("mkt_avisos_cola").update({ procesado_at: new Date().toISOString() }).eq("id", x.id).is("procesado_at", null).select("id");
+    if (!mia?.length) continue;
+    const r = await avisar(x.momento as Momento, x.cita_id, x.datos ?? {});
+    const { data: c } = await db.from("mkt_citas").select("avisos,agenda_id,inicio").eq("id", x.cita_id).maybeSingle();
+    if (c) {
+      let avisos = { ...(c.avisos ?? {}) } as Record<string, unknown>;
+      if (x.momento === "reagendada") {
+        // Nueva hora → los recordatorios vuelven a empezar (los que ya «tocarían» se dan por avisados con este cambio).
+        const { data: ag } = await db.from("mkt_agendas").select("recordatorios,notificaciones").eq("id", c.agenda_id).maybeSingle();
+        avisos = Object.fromEntries(Object.entries(avisos).filter(([k]) => !/^(n_rec|email_\d)/.test(k) && !(ag && notificacionesDe(ag as Agenda).some((n) => n.momento === "recordatorio" && k === `n_${n.id}`))));
+        for (const n of ag ? notificacionesDe(ag as Agenda).filter((n) => n.momento === "recordatorio") : []) if (Date.now() >= Date.parse(c.inicio) - (n.antes_min ?? 0) * 60e3) avisos[`n_${n.id}`] = "cambio";
+      }
+      for (const [k, ok] of Object.entries(r)) avisos[`${x.momento}_${k}`] = marca(ok);
+      await db.from("mkt_citas").update({ avisos }).eq("id", x.cita_id);
+    }
+    hechos++;
+  }
+  return { cola: hechos };
+}
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
@@ -197,8 +388,62 @@ Deno.serve(async (req) => {
     if (accion === "recordatorios") {
       const { data: k } = await db.from("mkt_config").select("valor").eq("clave", "sync_key").maybeSingle();
       if (!k?.valor || req.headers.get("x-sync-key") !== k.valor) return json({ error: "No autorizado" }, 401);
-      return json(await enviarRecordatorios());
+      const cola = await procesarCola();
+      return json({ ...(await enviarRecordatorios()), ...cola });
     }
+    // ── Enlace del lead (/c/<token>) para cambiar la hora o cancelar, siempre con motivo ──
+    if (accion === "cita" || accion === "cita_huecos" || accion === "cancelar" || accion === "reagendar") {
+      const token = String(body.token ?? "");
+      if (!/^[0-9a-f-]{36}$/i.test(token)) return json({ error: "Enlace no válido" }, 400);
+      const { data: c0 } = await db.from("mkt_citas").select("*").eq("token", token).maybeSingle();
+      if (!c0) return json({ error: "No encontramos esta llamada" }, 404);
+      const cita = c0 as CitaFila & { historial: unknown[] };
+      const { data: ag } = cita.agenda_id ? await db.from("mkt_agendas").select("*").eq("id", cita.agenda_id).maybeSingle() : { data: null };
+      const { data: cl } = cita.equipo_id ? await db.from("mkt_equipo").select("*").eq("id", cita.equipo_id).maybeSingle() : { data: null };
+      const puede = ACTIVAS.includes(cita.estado) && Date.parse(cita.inicio) > Date.now() && !!ag;
+      if (accion === "cita") {
+        return json({ nombre: (cita.nombre ?? "").split(" ")[0], inicio: cita.inicio, fin: cita.fin, estado: cita.estado, calendario: ag?.nombre ?? "", closer: (cl?.nombre ?? "").split(" ")[0],
+          zona: cita.zona || ZONA, meet_url: ACTIVAS.includes(cita.estado) ? cita.meet_url : null, puede, duracion_min: ag?.duracion_min ?? 60 });
+      }
+      if (!puede) return json({ error: cita.estado === "cancelada" ? "Esta llamada ya está cancelada" : "Esta llamada ya no se puede cambiar. Escríbenos por WhatsApp." }, 400);
+      const motivo = String(body.motivo ?? "").trim().slice(0, 500);
+      if (accion !== "cita_huecos" && motivo.length < 3) return json({ error: "Cuéntanos el motivo, por favor" }, 400);
+      const historial = Array.isArray(cita.historial) ? cita.historial : [];
+
+      if (accion === "cancelar") {
+        await tocarEvento(cita.empresa_id, cl as Persona | null, cita.google_event_id, "borrar");
+        await db.from("mkt_citas").update({ estado: "cancelada", updated_at: new Date().toISOString(),
+          historial: [...historial, { t: new Date().toISOString(), tipo: "cancelada", por: "lead", motivo }] }).eq("id", cita.id);
+        await procesarCola();
+        return json({ ok: true });
+      }
+
+      const { a } = await agendaDe(cita.enlace || (ag as Agenda).slug).catch(() => agendaDe((ag as Agenda).slug));
+      const { huecos, equipo } = await huecosDe(a);
+      if (accion === "cita_huecos") return json({ huecos: huecos.filter((h) => h.inicio !== new Date(cita.inicio).toISOString()).map((h) => ({ inicio: h.inicio })) });
+
+      // reagendar
+      const h = huecos.find((x) => x.inicio === new Date(String(body.inicio)).toISOString());
+      if (!h) return json({ error: "Esa hora ya no está libre. Elige otra, por favor." }, 409);
+      const inicio = new Date(h.inicio), fin = new Date(inicio.getTime() + a.duracion_min * 60e3);
+      const mismo = cita.equipo_id && h.libres.includes(cita.equipo_id);
+      const closerId = mismo ? cita.equipo_id! : elegirCloser(a, h.libres, {})!;
+      const nuevo = equipo.find((p) => p.id === closerId)!;
+      const cambios: Record<string, unknown> = { inicio: inicio.toISOString(), fin: fin.toISOString(), updated_at: new Date().toISOString(),
+        historial: [...historial, { t: new Date().toISOString(), tipo: "reagendada", por: "lead", motivo, antes: cita.inicio }] };
+      if (mismo && cita.google_event_id) {
+        await tocarEvento(cita.empresa_id, cl as Persona | null, cita.google_event_id, { inicio, fin });
+      } else {
+        // Otro closer: se quita el evento del anterior y se crea en el calendario del nuevo.
+        await tocarEvento(cita.empresa_id, cl as Persona | null, cita.google_event_id, "borrar");
+        const ev = await crearEvento(a, nuevo, inicio, fin, { citaId: cita.id, nombre: cita.nombre, email: cita.email, telefono: cita.telefono, instagram: cita.instagram, motivos: cita.motivos ?? [], respuestas: cita.respuestas ?? [] });
+        Object.assign(cambios, { equipo_id: closerId, google_event_id: ev?.id ?? null, meet_url: ev?.meet ?? null });
+      }
+      await db.from("mkt_citas").update(cambios).eq("id", cita.id);
+      await procesarCola();
+      return json({ ok: true, inicio: inicio.toISOString(), fin: fin.toISOString(), closer: nuevo.nombre.split(" ")[0] });
+    }
+
     const { a, f } = await agendaDe(body.slug);
 
     if (accion === "info") {
@@ -243,89 +488,23 @@ Deno.serve(async (req) => {
       const { data: cita, error } = await db.from("mkt_citas").insert({
         empresa_id: a.empresa_id, agenda_id: a.id, equipo_id: closerId, inicio: inicio.toISOString(), fin: fin.toISOString(), estado,
         cualifica: f ? motivos.length === 0 : null, motivos, nombre: fijos.nombre ?? null, email: fijos.email ?? null, telefono: fijos.telefono ?? null,
-        instagram: fijos.instagram ?? null, respuestas, atribucion, setter: a.setter, enlace: a.enlace,
+        instagram: fijos.instagram ?? null, respuestas, atribucion, setter: a.setter, enlace: a.enlace, zona: zonaValida(body.zona),
       }).select("id").single();
       if (error) throw new Error(error.message);
 
       // Evento en el Google Calendar del closer, con Meet (si la cita sigue en pie).
       let meet: string | null = null;
-      if (estado !== "cancelada" && closer.google?.conectado) {
-        try {
-          const t = await tokenGoogle(a.empresa_id, closer.id);
-          if (t) {
-            // Invitados: el lead (ya aceptada, para que le salga confirmada) y, si la cuenta de Google es compartida, el email del closer.
-            const invitados = [
-              fijos.email && { email: fijos.email, displayName: fijos.nombre, responseStatus: "accepted" },
-              closer.email && closer.google?.email && closer.email.toLowerCase() !== closer.google.email.toLowerCase() && { email: closer.email, displayName: closer.nombre, responseStatus: "accepted" },
-            ].filter(Boolean);
-            const ev = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calDe(closer.google))}/events?conferenceDataVersion=1&sendUpdates=all`, {
-              method: "POST", headers: { authorization: `Bearer ${t}`, "content-type": "application/json" },
-              body: JSON.stringify({
-                summary: tituloEvento(a.titulo_evento, { lead: fijos.nombre, calendario: a.nombre, closer: closer.nombre }),
-                description: [
-                  ...[motivos.length ? `⚠️ NO CUALIFICA: ${motivos.join(" · ")}` : "", fijos.telefono && `Teléfono: ${fijos.telefono}`, fijos.email && `Email: ${fijos.email}`, fijos.instagram && `Instagram: ${fijos.instagram}`].filter(Boolean),
-                  "",
-                  ...respuestas.filter((x) => x.valor && x.valor.length).map((x) => `${x.titulo}: ${Array.isArray(x.valor) ? x.valor.join(", ") : x.valor}`),
-                ].join("\n"),
-                start: { dateTime: inicio.toISOString() }, end: { dateTime: fin.toISOString() },
-                attendees: invitados, guestsCanInviteOthers: false,
-                conferenceData: { createRequest: { requestId: cita.id, conferenceSolutionKey: { type: "hangoutsMeet" } } },
-              }),
-            });
-            const j = await ev.json();
-            if (j.id) {
-              meet = j.hangoutLink ?? j.conferenceData?.entryPoints?.find((e: any) => e.entryPointType === "video")?.uri ?? null;
-              await db.from("mkt_citas").update({ google_event_id: j.id, meet_url: meet }).eq("id", cita.id);
-            } else console.error("evento google", j.error);
-          }
-        } catch (e) { console.error("evento google", e); }
+      if (estado !== "cancelada") {
+        const ev = await crearEvento(a, closer, inicio, fin, { citaId: cita.id, ...fijos, motivos, respuestas });
+        if (ev) { meet = ev.meet; await db.from("mkt_citas").update({ google_event_id: ev.id, meet_url: meet }).eq("id", cita.id); }
       }
 
-      const cuando = fechaTxt(inicio);
-      const nombreEnlace = (a.enlaces ?? []).find((e) => e.slug === a.enlace)?.nombre;
-      const cab = [
-        `*Nombre:* ${fijos.nombre ?? "—"}`, fijos.telefono && `*Teléfono:* ${fijos.telefono}`, fijos.email && `*Email:* ${fijos.email}`, fijos.instagram && `*Instagram:* ${fijos.instagram}`,
-        `*Calendario:* ${a.nombre}${nombreEnlace ? ` · ${nombreEnlace}` : ""}`, `*Fecha:* ${cuando}`, `*Closer:* ${closer.nombre}`, a.setter && `*Setter:* ${a.setter}`,
-      ].filter(Boolean).join("\n");
-      const form = respuestas.filter((x) => !preguntas.find((p) => p.id === x.id)?.campo && preguntas.find((p) => p.id === x.id)?.tipo !== "oculto")
-        .map((x) => `• _${x.titulo}:_ ${Array.isArray(x.valor) ? x.valor.join(", ") || "—" : x.valor || "—"}`).join("\n");
-      const ocultas = preguntas.filter((p) => p.tipo === "oculto").map((p) => [p.corto || p.titulo, String(r[p.id] ?? "")] as [string, string]).filter(([, v]) => v);
-      const origen = [...origenDe(atribucion), ...ocultas.filter(([k]) => !origenDe(atribucion).some(([k2]) => k2 === k))];
-      const texto = [
-        motivos.length ? `⚠️ *LLAMADA PENDIENTE DE SETTEO*${estado === "cancelada" ? " (cancelada)" : ""}` : "✅ *NUEVA LLAMADA AGENDADA*",
-        cab,
-        motivos.length ? `*No cualifica por:* ${motivos.join(" · ")}` : "",
-        form && `*Formulario*\n${form}`,
-        origen.length ? `*Origen*\n${origen.map(([k, v]) => `• _${k}:_ ${v}`).join("\n")}` : "*Origen:* sin datos en el enlace",
-        motivos.length ? "*Siguiente paso:* escríbele y decide si se mantiene o se cancela." : "*Siguiente paso:* escríbele para confirmar.",
-      ].filter(Boolean).join("\n\n");
-      await slack(a.empresa_id, texto);
-      if (estado !== "cancelada" && fijos.email) {
-        const ok = await email(a.empresa_id, fijos.email, `Tu llamada con FitManPower: ${fechaTxt(inicio, body.zona || ZONA)}`,
-          plantilla(a.gracias?.titulo || "¡Tu llamada está reservada!", fijos.nombre ?? null, `${fechaTxt(inicio, body.zona || ZONA)} (${String(body.zona || ZONA).replace(/_/g, " ")})`, meet,
-            a.gracias?.mensaje || "Te escribiremos por WhatsApp para confirmar la llamada. Asegúrate de estar en un lugar tranquilo y conéctate 5 minutos antes."));
-        // Los recordatorios que ya «tocarían» (reserva de última hora) se dan por enviados con la confirmación.
-        const ya = Object.fromEntries((a.recordatorios ?? []).filter((r) => Date.now() >= inicio.getTime() - r.antes_min * 60e3).map((r) => [`email_${r.antes_min}`, "confirmacion"]));
-        await db.from("mkt_citas").update({ avisos: { confirmacion: ok ? new Date().toISOString() : "error", ...ya } }).eq("id", cita.id);
-      }
-
-      // Aviso por email al closer (Google no avisa al dueño del calendario de los eventos que crea la app).
-      if (estado !== "cancelada" && closer.email) {
-        const filas = [["Lead", fijos.nombre ?? "—"], ["Teléfono", fijos.telefono], ["Email", fijos.email], ["Instagram", fijos.instagram], ["Calendario", a.nombre + (nombreEnlace ? ` · ${nombreEnlace}` : "")], ["Setter", a.setter]]
-          .filter(([, v]) => v).map(([k, v]) => `<tr><td style="color:#667085;padding:3px 12px 3px 0">${k}</td><td><b>${esc(String(v))}</b></td></tr>`).join("");
-        const resp = respuestas.filter((x) => !preguntas.find((p) => p.id === x.id)?.campo && preguntas.find((p) => p.id === x.id)?.tipo !== "oculto" && x.valor && x.valor.length)
-          .map((x) => `<li><i>${esc(x.titulo)}:</i> ${esc(Array.isArray(x.valor) ? x.valor.join(", ") : x.valor)}</li>`).join("");
-        await email(a.empresa_id, closer.email, `${motivos.length ? "⚠️ Pendiente de setteo" : "Nueva llamada"}: ${fijos.nombre ?? "Lead"} · ${cuando}`,
-          `<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;color:#1d2433">
-  <img src="${LOGO_URL}" alt="FitManPower" width="90" style="display:block;margin:10px 0 18px">
-  <h2 style="margin:0 0 6px;font-size:20px">${motivos.length ? "⚠️ Llamada pendiente de setteo" : "✅ Nueva llamada agendada"}</h2>
-  <p style="font-size:15px;margin:0 0 14px">📅 <b>${esc(cuando)}</b></p>
-  ${motivos.length ? `<p style="background:#fff4e5;border-radius:8px;padding:10px 14px;font-size:14px">No cualifica por: ${esc(motivos.join(" · "))}</p>` : ""}
-  <table style="font-size:14px;border-collapse:collapse">${filas}</table>
-  ${resp ? `<h3 style="font-size:15px;margin:16px 0 6px">Formulario</h3><ul style="font-size:14px;line-height:1.5;padding-left:18px">${resp}</ul>` : ""}
-  ${meet ? `<p><a href="${meet}" style="display:inline-block;background:#f9b900;color:#111;text-decoration:none;font-weight:bold;padding:10px 18px;border-radius:8px">Abrir Google Meet</a></p>` : ""}
-  <p><a href="https://team.fitmanpower.com/ventas/mi-agenda" style="color:#1d2433">Ver en Mi agenda</a></p></div>`);
-      }
+      // Avisos configurados en el calendario (confirmación al lead, al closer, Slack…).
+      const env: Record<string, boolean> = estado === "cancelada" ? {} : await avisar("reservada", cita.id);
+      // Los recordatorios que ya «tocarían» (reserva de última hora) se dan por enviados con la confirmación.
+      const ya = Object.fromEntries(notificacionesDe(a).filter((n) => n.momento === "recordatorio" && Date.now() >= inicio.getTime() - (n.antes_min ?? 0) * 60e3).map((n) => [`n_${n.id}`, "confirmacion"]));
+      const leadEmail = notificacionesDe(a).find((n) => n.momento === "reservada" && n.canal === "email" && n.para === "lead" && n.id in env);
+      await db.from("mkt_citas").update({ avisos: { ...(leadEmail ? { confirmacion: marca(env[leadEmail.id]) } : {}), ...Object.fromEntries(Object.entries(env).map(([k, ok]) => [`reservada_${k}`, marca(ok)])), ...ya } }).eq("id", cita.id);
 
       const msg = a.gracias?.mensaje || "Te escribiremos por WhatsApp para confirmar la llamada. Asegúrate de estar en un lugar tranquilo y conéctate 5 minutos antes.";
       return json({ ok: true, titulo: a.gracias?.titulo || "¡Tu llamada está reservada!", mensaje: msg, url: a.gracias?.url || null, meet_url: meet,

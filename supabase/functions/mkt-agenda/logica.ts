@@ -28,7 +28,7 @@ export type Excepcion = { fecha: string; franjas: Franja[] }; // franjas vacías
 export type Persona = {
   id: string; empresa_id: string; nombre: string; email: string | null; user_id: string | null; roles: string[];
   zona: string; horario: Horario; excepciones: Excepcion[]; google: { email?: string; conectado?: boolean; error?: string; calendario?: string; calendario_nombre?: string; conflictos?: string[] };
-  activo: boolean; orden: number; token_google?: string; gcal_titulo?: string | null;
+  activo: boolean; orden: number; token_google?: string; gcal_titulo?: string | null; telefono?: string | null;
 };
 
 export type Recordatorio = { canal: "email" | "whatsapp"; antes_min: number; asunto?: string; texto?: string };
@@ -41,6 +41,7 @@ export type Enlace = {
 /** Abrir días extra automáticamente cuando el calendario se queda sin huecos. */
 export type DiaExtra = {
   activo?: boolean; menos_de?: number; max?: number;
+  en_dias?: number; // cuenta solo los huecos de los próximos N días (vacío o 0 = todos los días del calendario)
   dias?: string[]; // días de la semana que se pueden abrir ("0" = domingo); vacío = cualquiera
   franjas?: Franja[]; // horario del día extra; vacío = el horario normal de cada closer
 };
@@ -50,6 +51,7 @@ export type Agenda = {
   por_hueco: number; reparto: "disponibilidad" | "equitativo"; miembros: Miembro[]; formulario_id: string | null;
   setter: string | null; recordatorios: Recordatorio[]; gracias: { titulo?: string; mensaje?: string; url?: string }; pago: { importe?: number; nota?: string };
   color: string | null; orden: number; enlaces?: Enlace[]; dia_extra?: DiaExtra | null; titulo_evento?: string | null;
+  notificaciones?: Notificacion[] | null;
 };
 export type Respuesta = { id: string; titulo: string; valor: string | string[] };
 export type Cita = {
@@ -186,8 +188,12 @@ export function calcularHuecos(a: Agenda, equipo: Persona[], ocupado: Ocupado[],
   const x = a.dia_extra;
   if (x?.activo) {
     const umbral = Math.max(1, x.menos_de ?? 1), max = Math.max(1, x.max ?? 1);
+    // Huecos que cuentan: los de los próximos N días (si se eligió) o todos. Los de los días extra siempre suman.
+    const limite = x.en_dias && x.en_dias > 0 ? aUtc(sumarDias(fechaEn(new Date(minimo), zonaAgenda), x.en_dias), "00:00", zonaAgenda).getTime() : Infinity;
+    const base = [...huecos.keys()].filter((t) => t < limite).length;
+    const antes = huecos.size;
     let abiertos = 0;
-    for (let j = 0; j < 21 && abiertos < max && huecos.size < umbral; j++, dia = sumarDias(dia, 1)) {
+    for (let j = 0; j < 21 && abiertos < max && base + (huecos.size - antes) < umbral; j++, dia = sumarDias(dia, 1)) {
       if (x.dias?.length && !x.dias.includes(diaSemana(dia))) continue;
       const franjasExtra = (p: Persona): Franja[] => {
         const ex = p.excepciones?.find((e) => e.fecha === dia);
@@ -248,3 +254,86 @@ export function tituloEvento(plantilla: string | null | undefined, v: { lead?: s
   const t = (plantilla || TITULO_EVENTO).replace(/\{(lead|calendario|closer)\}/g, (_, k: "lead" | "calendario" | "closer") => (v[k] ?? "").trim() || (k === "lead" ? "Lead" : ""));
   return t.replace(/\s+/g, " ").replace(/\s*[·-]\s*$/, "").trim().slice(0, 200) || "Llamada";
 }
+
+
+// ───── Notificaciones de cada calendario ─────
+/** Cuándo salta un aviso. */
+export type Momento = "reservada" | "recordatorio" | "cancelada" | "reagendada" | "no_asiste";
+export type CanalAviso = "email" | "whatsapp" | "slack";
+/**
+ * Un aviso configurable. desde:
+ *  - email: "admin" (Gmail elegido en Conexiones), "closer" (Gmail del closer de la llamada), "resend" o un email del equipo con Google conectado.
+ *  - whatsapp: "closer" (número del closer) o "empresa".
+ *  - slack: "" = el Slack de Conexiones, o una URL de webhook (otro canal).
+ */
+export type Notificacion = {
+  id: string; activo: boolean; momento: Momento; antes_min?: number; canal: CanalAviso; para: "lead" | "closer";
+  desde?: string; asunto?: string; texto?: string; enlaces?: boolean; solo?: "todas" | "cualifica" | "no_cualifica";
+};
+export const MOMENTOS: { k: Momento; t: string }[] = [
+  { k: "reservada", t: "Al reservar" },
+  { k: "recordatorio", t: "Recordatorio antes de la llamada" },
+  { k: "reagendada", t: "Al cambiar la hora" },
+  { k: "cancelada", t: "Al cancelarse" },
+  { k: "no_asiste", t: "Si no se presenta" },
+];
+export const VARIABLES_AVISO: { k: string; t: string }[] = [
+  { k: "nombre", t: "Nombre del lead" }, { k: "nombre_completo", t: "Nombre y apellidos" }, { k: "cuando", t: "Día y hora" },
+  { k: "fecha", t: "Día" }, { k: "hora", t: "Hora" }, { k: "antes", t: "Día y hora anteriores (al cambiar)" }, { k: "closer", t: "Closer" },
+  { k: "calendario", t: "Calendario" }, { k: "meet", t: "Enlace de Meet" }, { k: "enlace", t: "Enlace para cambiar o cancelar" },
+  { k: "motivo", t: "Motivo (al cambiar o cancelar)" }, { k: "telefono", t: "Teléfono" }, { k: "email", t: "Email" },
+  { k: "setter", t: "Setter" }, { k: "titulo", t: "Título del aviso al equipo (✅ nueva, ⚠️ pendiente de setteo…)" }, { k: "no_cualifica", t: "Por qué no cualifica" }, { k: "ficha", t: "Ficha completa (datos, formulario y origen)" },
+];
+
+/** Texto por defecto de cada aviso (si la regla no trae el suyo). */
+export function textoDefecto(n: Pick<Notificacion, "momento" | "canal" | "para">): { asunto: string; texto: string } {
+  const lead = n.para === "lead" && n.canal !== "slack";
+  if (lead) {
+    switch (n.momento) {
+      case "reservada": return { asunto: "Tu llamada con FitManPower: {cuando}", texto: "Hola, {nombre}:\n\n¡Tu llamada está reservada para el {cuando}!\n\nTe escribiremos por WhatsApp para confirmarla. Asegúrate de estar en un lugar tranquilo y conéctate 5 minutos antes." };
+      case "recordatorio": return { asunto: "Recordatorio: tu llamada es el {cuando}", texto: "Hola, {nombre}:\n\nTe recordamos tu llamada con el equipo de FitManPower el {cuando}. Conéctate 5 minutos antes desde un lugar tranquilo." };
+      case "reagendada": return { asunto: "Nueva hora de tu llamada: {cuando}", texto: "Hola, {nombre}:\n\nHemos cambiado tu llamada. La nueva hora es el {cuando}." };
+      case "cancelada": return { asunto: "Tu llamada se ha cancelado", texto: "Hola, {nombre}:\n\nTu llamada del {cuando} se ha cancelado. Si quieres buscar otra hora, respóndenos y te ayudamos." };
+      case "no_asiste": return { asunto: "Te echamos de menos en la llamada", texto: "Hola, {nombre}:\n\nHoy te esperábamos en la llamada del {cuando} y no pudiste conectarte. Respóndenos si quieres buscar otro momento." };
+    }
+  }
+  const t: Record<Momento, string> = {
+    reservada: "{titulo}\n\n{ficha}\n\n*Siguiente paso:* escríbele para confirmar (o settear si no cualifica).",
+    recordatorio: "{titulo}\n\n{ficha}",
+    reagendada: "{titulo}\n*Antes:* {antes}\n*Motivo:* {motivo}\n\n{ficha}",
+    cancelada: "{titulo}\n*Motivo:* {motivo}\n\n{ficha}",
+    no_asiste: "{titulo}\n\n{ficha}",
+  };
+  const asunto: Record<Momento, string> = { reservada: "Nueva llamada: {nombre_completo} · {cuando}", recordatorio: "Llamada en breve: {nombre_completo} · {cuando}",
+    reagendada: "Llamada cambiada: {nombre_completo} · {cuando}", cancelada: "Llamada cancelada: {nombre_completo} · {cuando}", no_asiste: "No se presentó: {nombre_completo} · {cuando}" };
+  return { asunto: asunto[n.momento], texto: t[n.momento] };
+}
+/** Título de los avisos al equipo ({titulo}). */
+export const tituloAviso = (m: Momento, cualifica: boolean | null) => ({
+  reservada: cualifica === false ? "⚠️ *LLAMADA PENDIENTE DE SETTEO*" : "✅ *NUEVA LLAMADA AGENDADA*", recordatorio: "⏰ *LLAMADA EN BREVE*",
+  reagendada: "🔁 *LLAMADA CAMBIADA DE HORA*", cancelada: "❌ *LLAMADA CANCELADA*", no_asiste: "🚫 *NO SE HA PRESENTADO*",
+}[m]);
+
+/** Avisos de un calendario. Si nunca se configuraron, los de siempre (confirmación, recordatorios, aviso al closer y a Slack). */
+export function notificacionesDe(a: Pick<Agenda, "notificaciones" | "recordatorios">): Notificacion[] {
+  if (Array.isArray(a.notificaciones)) return a.notificaciones;
+  const n = (id: string, x: Omit<Notificacion, "id" | "activo">): Notificacion => ({ id, activo: true, ...x });
+  return [
+    n("res-lead", { momento: "reservada", canal: "email", para: "lead", desde: "admin", enlaces: true }),
+    n("res-closer", { momento: "reservada", canal: "email", para: "closer", desde: "admin" }),
+    n("res-slack", { momento: "reservada", canal: "slack", para: "closer", desde: "" }),
+    ...(a.recordatorios ?? []).filter((r) => r.canal === "email").map((r) => n(`rec-${r.antes_min}`, { momento: "recordatorio", antes_min: r.antes_min, canal: "email", para: "lead", desde: "admin", enlaces: true })),
+    n("rea-lead", { momento: "reagendada", canal: "email", para: "lead", desde: "admin", enlaces: true }),
+    n("rea-closer", { momento: "reagendada", canal: "email", para: "closer", desde: "admin" }),
+    n("rea-slack", { momento: "reagendada", canal: "slack", para: "closer", desde: "" }),
+    n("can-lead", { momento: "cancelada", canal: "email", para: "lead", desde: "admin" }),
+    n("can-closer", { momento: "cancelada", canal: "email", para: "closer", desde: "admin" }),
+    n("can-slack", { momento: "cancelada", canal: "slack", para: "closer", desde: "" }),
+  ];
+}
+/** ¿Aplica este aviso a esta llamada? */
+export const aplica = (n: Notificacion, cualifica: boolean | null) =>
+  n.activo && (!n.solo || n.solo === "todas" || (n.solo === "cualifica" ? cualifica !== false : cualifica === false));
+/** Sustituye {variables} del texto. Las que no existen se quedan vacías. */
+export const rellenar = (t: string, v: Record<string, string | null | undefined>) =>
+  t.replace(/\{([a-z_]+)\}/g, (m, k: string) => (k in v ? (v[k] ?? "") : m)).replace(/\n{3,}/g, "\n\n").trim();
