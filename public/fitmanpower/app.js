@@ -1453,7 +1453,10 @@ async function boot(){
   render();
   if(!BR){mode='local';loadLocal();render();return}
   try{
-    const d=await BR.cargar(COLS);
+    let d=await BR.cargar(COLS);
+    if(COLS.every(c=>!Object.keys(d[c]||{}).length)&&BR.sembrar){
+      try{const ej=await (await fetch('datos-ejemplo.json')).json();await BR.sembrar(ej);d=await BR.cargar(COLS);}catch(e){}
+    }
     COLS.forEach(c=>S[c]=d[c]||{});
     mode='db';render();
   }catch(e){mode='db';render();toast('Error de conexión con tus datos')}

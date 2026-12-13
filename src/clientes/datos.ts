@@ -7,6 +7,7 @@ export type PuenteFP = {
   cargar: (cols: string[]) => Promise<Docs>;
   put: (col: string, doc: { id: string } & Record<string, unknown>) => Promise<void>;
   del: (col: string, id: string) => Promise<void>;
+  sembrar: (datos: Docs) => Promise<void>;
 };
 
 export function crearPuente(empresaId: string, puedeEditar: boolean): PuenteFP {
@@ -31,6 +32,17 @@ export function crearPuente(empresaId: string, puedeEditar: boolean): PuenteFP {
       if (!puedeEditar) throw new Error("solo-lectura");
       const { error } = await sb.from("mkt_fp_docs").delete().eq("empresa_id", empresaId).eq("col", col).eq("id", id);
       if (error) throw error;
+    },
+    // Primera vez (empresa sin ningún documento): carga los datos de ejemplo del paquete de una sola vez.
+    async sembrar(datos) {
+      if (!puedeEditar) throw new Error("solo-lectura");
+      const filas = Object.entries(datos).flatMap(([col, docs]) =>
+        Object.entries(docs).map(([id, doc]) => ({ empresa_id: empresaId, col, id, doc: { ...doc, id } })),
+      );
+      for (let i = 0; i < filas.length; i += 200) {
+        const { error } = await sb.from("mkt_fp_docs").upsert(filas.slice(i, i + 200));
+        if (error) throw error;
+      }
     },
   };
 }
