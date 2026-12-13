@@ -6,7 +6,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { borrarAgenda, guardarAgenda, guardarFormulario, leerAgendas, leerEquipo, leerFormularios } from "../datos";
 import { EditorFormulario } from "./VistaFormularios";
-import { FUENTES_AGENDA, PREGUNTA_TELEFONO, slugDe, TITULO_EVENTO, type Agenda, type DiaExtra, type Enlace, type Formulario, type Persona, type Recordatorio } from "../logica";
+import { FUENTES_AGENDA, notificacionesDe, PREGUNTA_TELEFONO, slugDe, TITULO_EVENTO, type Agenda, type DiaExtra, type Enlace, type Formulario, type Persona, type Recordatorio } from "../logica";
+import { EditorAvisos } from "./EditorAvisos";
 
 /** Dirección pública de reserva (agenda.fitmanpower.com cuando esté el DNS; mientras, la de la app). */
 export const urlReserva = (slug: string) => `${typeof window !== "undefined" ? window.location.origin : ""}/r/${slug}`;
@@ -106,7 +107,7 @@ const SECCIONES: { k: Seccion; t: string; avanzada?: boolean; consejo: string }[
   { k: "disponibilidad", t: "Disponibilidad", consejo: "El horario de cada closer se cambia en Configuración › Disponibilidad. Su Google Calendar oculta las horas ocupadas." },
   { k: "reglas", t: "Reglas de reserva", consejo: "Aumentar el aviso mínimo de programación evita reservas de última hora." },
   { k: "formulario", t: "Página de confirmación", avanzada: true, consejo: "Lo que ve el lead después de reservar." },
-  { k: "notificaciones", t: "Notificaciones", avanzada: true, consejo: "Los recordatorios llegan al lead antes de la llamada." },
+  { k: "notificaciones", t: "Notificaciones", consejo: "Cada aviso se puede activar o desactivar, cambiar de canal, de cuenta y de texto. Las {variables} se rellenan solas." },
 ];
 
 function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, onFormNuevo }: { a: Agenda; equipo: Persona[]; forms: Formulario[]; editor: boolean; aviso: (t: string) => void; onCerrar: () => void; copiar: (s: string) => void; onFormNuevo: () => Promise<unknown> }) {
@@ -261,18 +262,8 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, onFormNuevo
           </>}
 
           {sec === "notificaciones" && <>
-            <h3>Notificaciones</h3><p className="ge-sub-t">Recordatorios que recibe el lead antes de la llamada. El aviso al equipo llega a Slack.</p>
-            {x.recordatorios.map((r, i) => (
-              <div key={i} className="ge-notif">
-                <span>🔔 Recordatorio</span>
-                <select value={r.canal} disabled={!editor} onChange={(e) => set("recordatorios", x.recordatorios.map((y, j) => (j === i ? { ...y, canal: e.target.value as Recordatorio["canal"] } : y)))}>
-                  <option value="email">Correo electrónico</option><option value="whatsapp">WhatsApp</option></select>
-                <div className="ge-num"><input type="number" min={1} value={r.antes_min} disabled={!editor} onChange={(e) => set("recordatorios", x.recordatorios.map((y, j) => (j === i ? { ...y, antes_min: Number(e.target.value) } : y)))} /><span>min antes</span></div>
-                {editor && <button type="button" className="ge-ico" aria-label="Quitar" onClick={() => set("recordatorios", x.recordatorios.filter((_, j) => j !== i))}>🗑</button>}
-              </div>
-            ))}
-            {editor && <button type="button" className="ge-mas" onClick={() => set("recordatorios", [...x.recordatorios, { canal: "email", antes_min: 60 }])}>+ Añadir recordatorio</button>}
-            <p className="meta">Los envíos por email se activan cuando conectemos un proveedor de correo.</p>
+            <h3>Notificaciones</h3><p className="ge-sub-t">Qué avisos salen, cuándo, a quién, desde qué cuenta y con qué texto. Los emails al lead pueden llevar enlaces para cambiar la hora o cancelar (siempre con motivo); si el lead o el equipo cambian o cancelan una llamada, salen los avisos de «Al cambiar la hora» o «Al cancelarse».</p>
+            <EditorAvisos lista={notificacionesDe(x)} onChange={(l) => set("notificaciones", l)} equipo={equipo} editor={editor} />
           </>}
 
           {editor && sec === "basicos" && (
@@ -348,9 +339,17 @@ function DiaExtraEditor({ v, editor, onChange }: { v: DiaExtra; editor: boolean;
   return (
     <div className="ge-extra">
       <label className="ge-switch"><input type="checkbox" checked={!!v.activo} disabled={!editor} onChange={(e) => set({ activo: e.target.checked })} /><span />Abrir un día más automáticamente si se llena</label>
-      <p className="meta">Si en los días del calendario quedan pocos huecos, se abre el siguiente día que cumpla estas reglas. Cuando vuelva a haber huecos, el día extra deja de ofrecerse.</p>
+      <p className="meta">Normalmente no se ofrecen más días. Solo si quedan pocas horas libres (en todo el calendario o en los próximos días que elijas) se abre el siguiente día que cumpla estas reglas, para que nadie se quede sin poder agendar. Cuando vuelve a haber horas, el día extra deja de ofrecerse.</p>
       {v.activo && <div className="ge-2">
-        <label className="ge-campo">Abrir si quedan menos de<div className="ge-num"><input type="number" min={1} value={v.menos_de ?? 1} disabled={!editor} onChange={(e) => set({ menos_de: Number(e.target.value) })} /><span>huecos</span></div></label>
+        <label className="ge-campo">Abrir si hay menos de<div className="ge-num"><input type="number" min={1} value={v.menos_de ?? 1} disabled={!editor} onChange={(e) => set({ menos_de: Number(e.target.value) })} /><span>horas libres</span></div></label>
+        <div className="ge-campo">Contando
+          <div className="ge-radios">
+            <label><input type="radio" checked={!v.en_dias} disabled={!editor} onChange={() => set({ en_dias: 0 })} /> Todos los días del calendario</label>
+            <label><input type="radio" checked={!!v.en_dias} disabled={!editor} onChange={() => set({ en_dias: 2 })} /> Solo los próximos</label>
+          </div>
+          {!!v.en_dias && <div className="ge-num"><input type="number" min={1} max={30} value={v.en_dias} disabled={!editor} onChange={(e) => set({ en_dias: Math.max(1, Number(e.target.value)) })} /><span>días</span></div>}
+          <small>Ej.: «menos de 4 horas libres en los próximos 2 días» → se abre otro día más lejos solo cuando hace falta.</small>
+        </div>
         <label className="ge-campo">Como máximo<div className="ge-num"><input type="number" min={1} max={7} value={v.max ?? 1} disabled={!editor} onChange={(e) => set({ max: Number(e.target.value) })} /><span>días extra</span></div></label>
         <div className="ge-campo">Días que se pueden abrir
           <div className="ge-dias">{DIAS_SEM.map(([k, t]) => {

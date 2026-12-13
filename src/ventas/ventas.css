@@ -337,3 +337,25 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 .gd-gcal{margin:10px 0}.gd-gcal summary{cursor:pointer;font-size:13.5px;font-weight:600}
 .api-creada { margin-top: 16px; padding: 16px; border: 2px solid #f9b900; border-radius: 10px; background: #fffbea; display: flex; flex-direction: column; gap: 10px; }
 .api-creada code { font-size: 13px; background: #fff; border: 1px solid #eee; padding: 8px 10px; border-radius: 6px; word-break: break-all; user-select: all; }
+/* Notificaciones del calendario (EditorAvisos.tsx) */
+.av{display:flex;flex-direction:column;gap:18px}
+.av-grupo-t{font-size:12px;font-weight:600;color:#344054;margin-bottom:8px}
+.av-vacio{font-size:12px;color:#98a2b3;margin:0 0 4px}
+.av-item{border:1px solid #eaecf0;border-radius:8px;margin-bottom:8px;background:var(--bg)}
+.av-item.off .av-abrir{opacity:.5}
+.av-cab{display:flex;align-items:center;gap:10px;padding:8px 12px}
+.av-cab .ge-switch{margin:0}
+.av-abrir{flex:1;min-width:0;display:flex;align-items:center;gap:10px;border:0;background:none;font:inherit;font-size:12px;color:#1d2433;cursor:pointer;text-align:left;padding:4px 0}
+.av-canal{width:24px;height:24px;border-radius:6px;background:#f2f4f7;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;flex:none}
+.av-abrir b{font-weight:600;white-space:nowrap}
+.av-res{flex:1;min-width:0;color:#667085;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.av-flecha{color:#98a2b3}
+.av-cuerpo{border-top:1px solid #f2f4f7;padding:14px 14px 6px}
+.av-fila{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:0 14px}
+.av-antes select{border:0;border-left:1px solid #d0d5dd;border-radius:0;padding:0 8px;font:inherit;font-size:12px;background:#f9fafb}
+.av-vars{display:flex;flex-wrap:wrap;gap:6px;margin:-6px 0 10px}
+.av-vars button{border:1px solid #d0d5dd;background:#f9fafb;border-radius:999px;padding:3px 9px;font:inherit;font-size:11px;color:#344054;cursor:pointer}
+.av-vars button:hover{border-color:#155eef;color:#155eef}
+.av-check{display:flex;align-items:center;gap:8px;font-size:12px;color:#344054;margin:6px 0 10px;cursor:pointer}
+.av-check input{width:16px;height:16px;margin:0;flex:none;accent-color:#155eef}
+.av-nota{font-size:12px;background:#fffaeb;border:1px solid #fedf89;border-radius:6px;padding:8px 10px;color:#93370d;margin:0 0 12px}
