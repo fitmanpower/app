@@ -35,7 +35,9 @@ export type Edicion = {
   inicio_hora?: string | null; fin_hora?: string | null;
   valores: Record<string, number>; valores_auto: Record<string, number>;
   auto_at: string | null; auto_error: string | null;
-  cfg: { meta?: { cuenta?: string; filtro?: string }; videos?: Record<string, string>; notas?: Record<string, string>; sendflow?: string }; notas: string; doc?: string | null;
+  cfg: { meta?: { cuenta?: string; filtro?: string }; videos?: Record<string, string>; notas?: Record<string, string>; sendflow?: string;
+    /** Fecha y hora (Madrid, «2026-12-08T19:00») de la clase 1 y de la clase de venta: cortes de las salidas del grupo. */
+    clases?: { c1?: string; venta?: string } }; notas: string; doc?: string | null;
 };
 
 /** Fuentes automáticas. listo = la app ya las lee; si no, se ven como «pendiente» y mientras tanto se pueden meter a mano. */
@@ -52,6 +54,8 @@ export const FUENTES: { k: string; t: string; herramienta: string; fmt: Formato;
   { k: "sendflow.clics", t: "Sendflow · Clics al grupo", herramienta: "sendflow", fmt: "num", listo: true },
   { k: "sendflow.entradas", t: "Sendflow · Entradas al grupo", herramienta: "sendflow", fmt: "num", listo: true },
   { k: "sendflow.salidas", t: "Sendflow · Salidas del grupo", herramienta: "sendflow", fmt: "num", listo: true },
+  { k: "sendflow.salidas_c1", t: "Sendflow · Salidas hasta la clase 1", herramienta: "sendflow", fmt: "num", listo: true },
+  { k: "sendflow.salidas_venta", t: "Sendflow · Salidas hasta la clase de venta", herramienta: "sendflow", fmt: "num", listo: true },
   { k: "youtube.pico", t: "YouTube · Pico de espectadores", herramienta: "youtube", fmt: "num", listo: false },
   { k: "youtube.duracion_media", t: "YouTube · Duración media vista", herramienta: "youtube", fmt: "tiempo", listo: false },
   { k: "youtube.duracion", t: "YouTube · Duración del directo", herramienta: "youtube", fmt: "tiempo", listo: false },
@@ -292,7 +296,8 @@ export function generar(b: Bloques): Metrica[] {
   if (b.whatsapp) {
     ms.push(M("clics_wa", "Clic al WhatsApp", G2, { fuente: "sendflow.clics", rel: b.landing ? [{ k: "leads", t: "de los registros" }] : undefined, color: b.landing ? "pct" : undefined, mejor: "alto" }));
     ms.push(M("entradas_wa", "Entran al grupo", G2, { fuente: "sendflow.entradas", rel: [{ k: "clics_wa", t: "de los clics" }], color: "pct", mejor: "alto" }));
-    ms.push(M("salidas_wa", "Salen del grupo", G2, { fuente: "sendflow.salidas", rel: [{ k: "entradas_wa", t: "de los que entran" }], color: "pct", mejor: "bajo" }));
+    if (b.clases) ms.push(M("salidas_c1", "Salen del grupo antes de la clase 1", G2, { fuente: "sendflow.salidas_c1", rel: [{ k: "entradas_wa", t: "de los que entran" }], color: "pct", mejor: "bajo", ayuda: "Salidas del grupo desde el inicio de captación hasta la hora de la clase 1 (se pone en la edición)." }));
+    ms.push(M("salidas_venta", b.clases ? "Salen del grupo antes de la clase de venta" : "Salen del grupo", G2, { fuente: "sendflow.salidas_venta", rel: [{ k: "entradas_wa", t: "de los que entran" }], color: "pct", mejor: "bajo", ayuda: "Salidas del grupo desde el inicio de captación hasta la hora de la clase de venta (se pone en la edición)." }));
     if (b.landing) ms.push(M("pct_grupo", "% de registros que llega al grupo", G2, { f: "entradas_wa / leads", fmt: "pct", mejor: "alto" }));
     ms.push(M("resp_video", "Responden al vídeo inicial", G2, { rel: [{ k: "entradas_wa", t: "del grupo" }], color: "pct", mejor: "alto" }));
   }

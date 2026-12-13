@@ -96,8 +96,35 @@ async function sendflow(clave: string, release: string) {
   // Sendflow solo guarda unos meses de historial: si en una campaña antigua ya no constan entradas, no hay dato fiable.
   const ent = totalDe(d?.add), sal = totalDe(d?.remove);
   if (!ent && (sal ?? 0) > 0) return null;
-  return { "sendflow.clics": totalDe(d?.clicks), "sendflow.entradas": totalDe(d?.add), "sendflow.salidas": totalDe(d?.remove) } as Record<string, number | null>;
+  return {
+    totales: { "sendflow.clics": totalDe(d?.clicks), "sendflow.entradas": totalDe(d?.add), "sendflow.salidas": totalDe(d?.remove) } as Record<string, number | null>,
+    // Salidas por día («DDMMYYYY» → n). Sendflow no da la hora.
+    salidasDia: (d?.remove?.dates ?? {}) as Record<string, number>,
+  };
 }
+
+/** «2026-12-08T19:00» en hora de Madrid → instante UTC. */
+function madridUTC(local: string) {
+  const guess = new Date(local.slice(0, 16) + ":00Z");
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Madrid", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })
+    .formatToParts(guess).map((x) => [x.type, x.value]));
+  const comoLocal = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute);
+  return new Date(guess.getTime() - (comoLocal - guess.getTime()));
+}
+
+/** Salidas del grupo hasta la hora de una clase: la foto horaria más cercana después de esa hora; si no hay
+ *  (ediciones anteriores a las fotos), la suma de salidas de los días anteriores al de la clase. Antes de la clase: el total actual. */
+async function salidasHasta(edicion: string, local: string | undefined, total: number | null, dias: Record<string, number>) {
+  if (!local || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(local)) return null;
+  const corte = madridUTC(local);
+  if (corte.getTime() > Date.now()) return total;
+  const { data: foto } = await db.from("mkt_sendflow_fotos").select("salidas").eq("edicion_id", edicion)
+    .gte("at", corte.toISOString()).lte("at", new Date(corte.getTime() + 90 * 60e3).toISOString()).order("at").limit(1).maybeSingle();
+  if (foto?.salidas != null) return foto.salidas;
+  const dia = local.slice(0, 10);
+  return Object.entries(dias).reduce((a, [k, n]) => a + (`${k.slice(4, 8)}-${k.slice(2, 4)}-${k.slice(0, 2)}` < dia ? Number(n) || 0 : 0), 0);
+}
+const CORTES: [string, string][] = [["sendflow.salidas_c1", "c1"], ["sendflow.salidas_venta", "venta"]];
 const sinAcentos = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 /** Si la edición no tiene campaña elegida, busca la de su mes (p. ej. «WEBINAR NOVIEMBRE» para una edición de noviembre). */
@@ -231,7 +258,9 @@ Deno.serve(async (req) => {
     if (!autosMeta.length && !autosSf.length && !autosPag.length && !autosGhl.length) continue;
     // Cada hora se releen solo las ediciones recientes o futuras; las antiguas, una vez, si les falta algún dato.
     const reciente = !!soloEd || !ed.fecha_clave || ed.fecha_clave >= corte;
-    const faltaSf = !(ed.valores_auto ?? {})._sf_sin_historial && autosSf.some((m) => (ed.valores_auto ?? {})[m.k] == null);
+    // Las salidas hasta una clase solo faltan si la edición tiene la hora de esa clase.
+    const conCorte = (m: Metrica) => { const c = CORTES.find(([f]) => f === m.fuente); return !c || !!(ed.cfg as any)?.clases?.[c[1]]; };
+    const faltaSf = !(ed.valores_auto ?? {})._sf_sin_historial && autosSf.some((m) => conCorte(m) && (ed.valores_auto ?? {})[m.k] == null);
     const faltaGhl = !!emb.cfg?.ghl?.form && autosGhl.some((m) => (ed.valores_auto ?? {})[m.k] == null);
     if (!reciente && !faltaSf && !faltaGhl) continue;
     const va: Record<string, number> = { ...(ed.valores_auto ?? {}) };
@@ -300,8 +329,13 @@ Deno.serve(async (req) => {
       else if (!release) errores.push(s.camps.length ? "Sendflow: elige la campaña de esta edición" : "Sendflow: aún no se han leído las campañas");
       else {
         const leerSf = async () => {
-          const r = await sendflow(s.clave!, release);
-          if (r) poner(autosSf, r);
+          const sfr = await sendflow(s.clave!, release);
+          if (sfr) {
+            const r = sfr.totales;
+            await db.from("mkt_sendflow_fotos").upsert({ edicion_id: ed.id, at: new Date().toISOString(), entradas: r["sendflow.entradas"], salidas: r["sendflow.salidas"], clics: r["sendflow.clics"] });
+            for (const [fuente, clase] of CORTES) r[fuente] = await salidasHasta(ed.id, (ed.cfg as any)?.clases?.[clase], r["sendflow.salidas"], sfr.salidasDia);
+            poner(autosSf, r);
+          }
           else { va._sf_sin_historial = 1; for (const m of autosSf) delete va[m.k]; }
         };
         try { await leerSf(); }

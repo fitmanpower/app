@@ -376,6 +376,8 @@ function PanelEdicion({ ed, emb, editor, onCambiar, onBorrar, onRefrescar, onCer
   const [seguro, setSeguro] = useState(false);
   const [doc, setDoc] = useState(false);
   const [sf, setSf] = useState(ed.cfg?.sendflow ?? "");
+  const [horas, setHoras] = useState<{ c1?: string; venta?: string }>(ed.cfg?.clases ?? {});
+  const usaCortes = emb.metricas.some((m) => m.fuente === "sendflow.salidas_c1" || m.fuente === "sendflow.salidas_venta");
   const [camps, setCamps] = useState<{ id: string; name: string; archived?: boolean }[]>([]);
   const usaSf = emb.metricas.some((m) => m.origen === "auto" && m.fuente?.startsWith("sendflow."));
   useEffect(() => { if (usaSf) leerCampanasSendflow(emb.empresa_id).then(setCamps).catch(() => {}); }, [usaSf, emb.empresa_id]);
@@ -412,6 +414,13 @@ function PanelEdicion({ ed, emb, editor, onCambiar, onBorrar, onRefrescar, onCer
           </label>
         </div>
       )}
+      {usaCortes && (
+        <div className="formrow">
+          <label>Clase 1 (fecha y hora de Madrid)<input type="datetime-local" value={horas.c1 ?? ""} disabled={!editor} onChange={(e) => setHoras({ ...horas, c1: e.target.value || undefined })} /></label>
+          <label>Clase de venta (fecha y hora de Madrid)<input type="datetime-local" value={horas.venta ?? ""} disabled={!editor} onChange={(e) => setHoras({ ...horas, venta: e.target.value || undefined })} /></label>
+          <p className="meta" style={{ flexBasis: "100%", margin: 0 }}>Las salidas del grupo se cuentan hasta estas horas. Sin clase 1, esa fila queda vacía.</p>
+        </div>
+      )}
       {usaSf && camps.length > 0 && (
         <div className="formrow">
           <label style={{ flex: 1 }}>Campaña de Sendflow (grupos de WhatsApp) de esta edición
@@ -433,7 +442,7 @@ function PanelEdicion({ ed, emb, editor, onCambiar, onBorrar, onRefrescar, onCer
           <button className="btn primary" type="button" disabled={malos.length > 0} onClick={() => onCambiar(ed.id, {
             nombre: f.nombre.trim() || ed.nombre, inicio: f.inicio || null, fin: f.fin || null, fecha_clave: f.fecha_clave || null,
             inicio_hora: f.inicio_hora || null, fin_hora: f.fin_hora || null,
-            cfg: { ...ed.cfg, videos: vidsLimpios, meta: { ...(ed.cfg?.meta ?? {}), filtro: f.filtro.trim() || undefined }, sendflow: sf || undefined },
+            cfg: { ...ed.cfg, videos: vidsLimpios, meta: { ...(ed.cfg?.meta ?? {}), filtro: f.filtro.trim() || undefined }, sendflow: sf || undefined, clases: horas.c1 || horas.venta ? horas : undefined },
           }).then(onCerrar)}>Guardar</button>
           {malos.length > 0 && <span className="err">Algún enlace de YouTube no es válido</span>}
           {(usaMeta || usaSf) && <button className="btn" type="button" onClick={onRefrescar}>↻ Leer datos ahora</button>}
