@@ -2,7 +2,9 @@
 // Apartado Clientes: el módulo «Fitmanpower» tal cual (public/fitmanpower), dentro del panel y con los datos en Supabase.
 import { useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
-import { crearPuente, type PuenteFP } from "./datos";
+import { crearPuente } from "./datos";
+
+type PuenteFP = ReturnType<typeof crearPuente>;
 
 declare global { interface Window { fpDatos?: PuenteFP } }
 
