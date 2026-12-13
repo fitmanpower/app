@@ -89,9 +89,11 @@ export function Lateral() {
           {item("/ventas/mi-agenda", "Mi agenda", ruta === "/ventas/mi-agenda", <span className="lat-ico" aria-hidden>🙋</span>)}
           {item("/ventas/calendario", "Calendarios", ruta.startsWith("/ventas") && ruta !== "/ventas/mi-agenda", <span className="lat-ico" aria-hidden>📅</span>)}
 
-          {(admin || ve("/configuracion/conexiones")) && <div className="lat-sec" aria-hidden />}
-          {admin ? item("/configuracion/usuarios", "Configuración", ruta.startsWith("/configuracion"), <span className="lat-ico" aria-hidden>⚙️</span>, pm && pm.hechos < pm.total ? <span className="lat-cont">{pm.hechos}/{pm.total}</span> : null)
-            : item("/configuracion/conexiones", "Configuración", ruta.startsWith("/configuracion"), <span className="lat-ico" aria-hidden>⚙️</span>)}
+          {(admin || ve("/configuracion/conexiones")) && <div className="lat-sec">Configuración</div>}
+          {admin && item("/configuracion/usuarios", "Usuarios", ruta === "/configuracion/usuarios", <span className="lat-ico" aria-hidden>👥</span>)}
+          {admin && item("/configuracion/puesta-en-marcha", "Puesta en marcha", ruta === "/configuracion/puesta-en-marcha", <span className="lat-ico" aria-hidden>🚀</span>, pm && pm.hechos < pm.total ? <span className="lat-cont">{pm.hechos}/{pm.total}</span> : null)}
+          {admin && item("/configuracion/claves-api", "Claves API", ruta === "/configuracion/claves-api", <span className="lat-ico" aria-hidden>🔑</span>)}
+          {item("/configuracion/conexiones", "Conexiones", ruta.startsWith("/configuracion/conexiones"), <span className="lat-ico" aria-hidden>🔌</span>)}
         </nav>
         <a className="lat-i lat-salir" href="/salir">Salir</a>
       </aside>
