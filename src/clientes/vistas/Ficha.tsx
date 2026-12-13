@@ -1,0 +1,385 @@
+"use client";
+// Ficha de una clienta: una página por pestaña (planificación, información, nutrición, archivos, evolución, seguimiento).
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+import { addD, DL, fd, fdy, ini, MESL, mon, num, pd, today, TT, ds } from "../base";
+import { assignProgram, checkForm, clientForm, completeTask, delCheck, delMetric, metricForm, taskForm } from "../acciones";
+import { R, useKit, type Kit } from "../kit";
+import { ACAT, logros, Pregunta } from "../logros";
+import { Pagina } from "../Marco";
+import { nut, PlanVista } from "../nutricion";
+import { sellForm, payForm, TablaPagos, TarjetaBono } from "../negocio";
+import { Icono, Pestanas, Sel, Who } from "../ui";
+
+export const PESTANAS: [string, string, string, string][] = [
+  ["planificacion", "Planificación", "Entrenos, hábitos, métricas y mensajes en el calendario", "plan"],
+  ["informacion", "Información", "Perfil, formularios, historial, plan y pagos", "info"],
+  ["nutricion", "Nutrición", "Plan nutricional asignado y sus macros", "food"],
+  ["archivos", "Archivos", "Documentos y vídeos que ve tu cliente", "doc"],
+  ["evolucion", "Evolución", "Medidas, panel de progreso, logros y cumplimiento", "chart"],
+  ["seguimiento", "Seguimiento", "Check-ins y notas de cada revisión", "chat"],
+];
+
+// ===== Planificación =====
+function Planificacion({ k, c }: { k: Kit; c: any }) {
+  const { ui, setUi, d } = k;
+  const id = c.id, base = new Date();
+  base.setDate(1); base.setMonth(base.getMonth() + ui.calM);
+  const y = base.getFullYear(), m = base.getMonth();
+  const first = ds(base), last = ds(new Date(y, m + 1, 0));
+  let ts = d.tasksOf(id);
+  if (ui.calF) ts = ts.filter((t) => t.type === ui.calF);
+  const inM = ts.filter((t) => t.date >= first && t.date <= last);
+  const done = inM.filter((t) => t.done).length, pending = inM.filter((t) => !t.done && t.date <= today()).length;
+  const chip = (t: any, extra?: React.CSSProperties) => (
+    <span key={t.id} className={`chip ${t.type} ${t.done ? "done" : ""} ${t.result === "missed" ? "missed" : ""}`} title={t.title} style={extra}
+      onClick={(e) => { e.stopPropagation(); completeTask(k, t); }} role="button" tabIndex={0}>
+      <Icono k={TT[t.type]?.[1]} />{t.title}
+    </span>
+  );
+  const head = <>
+    <div className="row" style={{ marginBottom: 14 }}>
+      <button className="ic" aria-label="Mes anterior" onClick={() => setUi({ calM: ui.calM - 1 })}><Icono k="left" /></button>
+      <button className="ic" aria-label="Mes siguiente" onClick={() => setUi({ calM: ui.calM + 1 })}><Icono k="right" /></button>
+      <button onClick={() => setUi({ calM: 0 })}>Hoy</button>
+      <div className="seg">{([["mes", "Mes"], ["lista", "Lista"]] as [string, string][]).map(([x, l]) => <button key={x} className={ui.calView === x ? "on" : ""} onClick={() => setUi({ calView: x })}>{l}</button>)}</div>
+      <h2 style={{ margin: "0 10px" }}>{MESL[m][0].toUpperCase() + MESL[m].slice(1)} {y}</h2><span className="sp" />
+      <select aria-label="Filtrar tareas" style={{ width: "auto", borderRadius: 999 }} value={ui.calF} onChange={(e) => setUi({ calF: e.target.value })}>
+        <option value="">Todas las tareas</option>{Object.entries(TT).map(([x, [l]]) => <option key={x} value={x}>{l}</option>)}
+      </select>
+      <button onClick={() => assignProgram(k, [id])}><Icono k="grid" />Asignar programa</button>
+      <button className="p" onClick={() => taskForm(k, id, today())}><Icono k="plus" />Tarea</button>
+    </div>
+    <div className="row" style={{ gap: 28, marginBottom: 14 }}>
+      <div className="row"><span className="pill ok"><Icono k="check" style={{ width: 14, height: 14 }} />{done}</span><span className="muted">Tareas completadas</span></div>
+      <div className="row"><span className={"pill " + (pending ? "bad" : "")}>{pending}</span><span className="muted">Sin completar (hasta hoy)</span></div>
+      <div className="row"><span className="pill">{inM.length - done - pending}</span><span className="muted">Futuras</span></div>
+    </div>
+  </>;
+  if (ui.calView === "lista") {
+    const ls = inM.slice().sort((a, b) => (a.date < b.date ? -1 : 1));
+    return <>{head}{ls.length ? <ul className="list">{ls.map((t) => (
+      <li key={t.id}><b style={{ width: 70 }}>{fd(t.date)}</b>{chip(t, { maxWidth: "55%" })}<span className="grow muted">{t.programName || ""}</span>
+        {t.done ? <span className="pill ok">Hecha{t.rpe ? " · RPE " + t.rpe : ""}</span> : <button className="s" onClick={() => completeTask(k, t)}>Abrir</button>}</li>
+    ))}</ul> : <p className="muted">Sin tareas este mes.</p>}</>;
+  }
+  const start = mon(first);
+  const cells = [...Array(42)].map((_, i) => addD(start, i));
+  const by: Record<string, any[]> = {};
+  ts.forEach((t) => (by[t.date] = by[t.date] || []).push(t));
+  return <>
+    {head}
+    <div className="cal">
+      {DL.map((x) => <div key={x} className="dh">{x}</div>)}
+      {cells.map((dd) => {
+        const l = (by[dd] || []).sort((a, b) => (a.type > b.type ? 1 : -1));
+        return (
+          <div key={dd} className={`c ${dd.slice(0, 7) !== first.slice(0, 7) ? "out" : ""} ${dd === today() ? "td" : ""}`} onClick={() => taskForm(k, id, dd)}>
+            <div className="n">{pd(dd).getDate()}</div>
+            {l.slice(0, 4).map((t) => chip(t))}
+            {l.length > 4 && <span className="muted" style={{ fontSize: 12 }}>+{l.length - 4} más</span>}
+          </div>
+        );
+      })}
+    </div>
+    <p className="note">Pulsa un día para añadir una tarea, o una tarea para completarla o editarla.</p>
+  </>;
+}
+
+// ===== Información =====
+function fillForm(k: Kit, c: any) {
+  const fs = k.d.arr("forms");
+  function Cuerpo() {
+    const [fid, setFid] = useState(fs[0].id);
+    return <><Sel n="fid" l="Formulario" v={fid} onChange={setFid} opts={fs.map((f) => [f.id, f.name] as [string, string])} />
+      <div className="f">{(k.S.forms[fid]?.questions || []).map((q: any, i: number) => <Pregunta key={fid + i} q={q} i={i} />)}</div></>;
+  }
+  k.form({
+    titulo: "Rellenar formulario", cuerpo: <Cuerpo />,
+    guardar: (f) => {
+      const fm = k.S.forms[f.fid];
+      k.put("clients", { ...c, forms: [...(c.forms || []), { formId: fm.id, name: fm.name, date: today(), answers: fm.questions.map((q: any, i: number) => ({ q: q.q, a: ([] as string[]).concat(f["a" + i] || "").join(", ") })) }] });
+      k.toast("Respuestas guardadas");
+    },
+  });
+}
+function sendForm(k: Kit, c: any) {
+  const fs = k.d.arr("forms");
+  k.form({
+    titulo: "Enviar formulario a su app", ok: "Enviar",
+    cuerpo: <><Sel n="fid" l="Formulario" v={fs[0].id} opts={fs.map((f) => [f.id, f.name] as [string, string])} /><p className="note">Le aparecerá en Inicio y en Más › Formularios hasta que lo rellene.</p></>,
+    guardar: (f) => { k.put("clients", { ...c, formsReq: [...(c.formsReq || []).filter((r: any) => r.formId !== f.fid), { formId: f.fid, date: today() }] }); k.toast("Formulario enviado a la app"); },
+  });
+}
+
+function Informacion({ k, c }: { k: Kit; c: any }) {
+  const { S, d, ui, setUi } = k;
+  const t = ui.ctab.info || "general";
+  const id = c.id;
+  let b: React.ReactNode = null;
+  if (t === "general") b = (
+    <div className="grid g2">
+      <div className="card"><h2>Datos personales</h2><table><tbody>
+        {([["Email", c.email], ["Teléfono", c.phone], ["Objetivo", c.goal], ["Fecha de nacimiento", c.birth && fdy(c.birth)], ["Edad", c.age && c.age + " años"], ["Altura", c.height && c.height + " cm"],
+          ["Sexo", c.sex === "m" ? "Mujer" : c.sex === "h" ? "Hombre" : ""], ["Alta", c.start && fdy(c.start)], ["Profesional", S.team[c.coachId]?.name || "Yo"],
+          ["Estado", ({ pausado: "Pausado", archivado: "Archivado" } as Record<string, string>)[c.status] || "Activo"]] as [string, any][]).map(([x, v]) => (
+          <tr key={x}><td className="muted" style={{ width: "40%" }}>{x}</td><td>{v || "—"}</td></tr>))}
+      </tbody></table></div>
+      <div className="card"><h2>Salud y observaciones</h2>
+        <p><b>Alergias e intolerancias</b><br />{c.allergies || "Ninguna indicada"}</p>
+        <p><b>Lesiones y datos clínicos</b><br />{c.clinical || "Ninguno indicado"}</p>
+        <p style={{ whiteSpace: "pre-wrap" }}><b>Observaciones</b><br />{c.notes || "—"}</p>
+        <button onClick={() => clientForm(k, c)}><Icono k="edit" />Editar datos</button></div>
+    </div>
+  );
+  if (t === "formularios") {
+    const fa = c.forms || [];
+    const pend = (c.formsReq || []).filter((r: any) => S.forms[r.formId] && !fa.some((f: any) => f.formId === r.formId && f.date >= r.date));
+    const hay = d.arr("forms").length > 0;
+    b = <>
+      {pend.length > 0 && <div className="card" style={{ marginBottom: 12 }}><b>Pendientes de rellenar en su app</b><ul className="list">{pend.map((r: any) => (
+        <li key={r.formId}><b className="grow">{S.forms[r.formId].name}</b><span className="muted">Enviado el {fd(r.date)}</span>
+          <button className="s g" onClick={() => { k.put("clients", { ...c, formsReq: (c.formsReq || []).filter((x: any) => x.formId !== r.formId) }); k.toast("Formulario retirado"); }}>Retirar</button></li>))}</ul></div>}
+      <div className="row" style={{ marginBottom: 12 }}><span className="sp" />
+        <button disabled={!hay} onClick={() => sendForm(k, c)}><Icono k="phone" />Enviar a su app</button>
+        <button className="p" disabled={!hay} onClick={() => fillForm(k, c)}><Icono k="form" />Rellenar formulario</button></div>
+      {!hay && <p className="muted">Crea un formulario en <Link href={R.libreria("formularios")}>Librería › Formularios</Link>.</p>}
+      {fa.length ? fa.slice().reverse().map((f: any, i: number) => (
+        <div key={i} className="card" style={{ marginBottom: 12 }}><div className="row" style={{ justifyContent: "space-between" }}><h3>{f.name}</h3><span className="muted">{fdy(f.date)}</span></div>
+          {(f.answers || []).map((a: any, j: number) => <p key={j} style={{ margin: "8px 0" }}><b>{a.q}</b><br />{a.a || "—"}</p>)}</div>
+      )) : <p className="muted">Sin formularios respondidos.</p>}
+    </>;
+  }
+  if (t === "historial") {
+    const h = d.tasksOf(id).filter((x) => x.done).sort((a, b) => ((a.doneAt || a.date) < (b.doneAt || b.date) ? 1 : -1));
+    b = h.length ? <ul className="list">{h.slice(0, 60).map((x) => (
+      <li key={x.id}><span className={"chip " + x.type} style={{ maxWidth: "50%" }}><Icono k={TT[x.type]?.[1]} />{x.title}</span><span className="grow muted">{x.note || ""}</span>
+        {x.rpe && <span className="pill">RPE {x.rpe}</span>}<span className="muted">{x.doneAt || fd(x.date)}</span></li>))}</ul> : <p className="muted">Aún no ha completado tareas.</p>;
+  }
+  if (t === "plan") {
+    const vs = d.arr("vouchers").filter((v) => v.clientId === id);
+    const ps = d.arr("payments").filter((p) => p.clientId === id).sort((a, b) => (a.date < b.date ? 1 : -1));
+    b = <>
+      <div className="row" style={{ marginBottom: 12 }}><span className="sp" />
+        <button onClick={() => payForm(k, undefined, id)}><Icono k="receipt" />Nuevo comprobante</button>
+        <button className="p" onClick={() => sellForm(k, id)}><Icono k="box" />Asignar producto</button></div>
+      <h2>Bonos</h2>
+      {vs.filter((v) => !v.archived).length ? <div className="grid g3" style={{ marginBottom: 18 }}>{vs.filter((v) => !v.archived).map((v) => <TarjetaBono key={v.id} k={k} v={v} />)}</div> : <p className="muted">Sin bonos.</p>}
+      {vs.some((v) => v.archived) && <><h2>Historial de bonos</h2><div className="grid g3" style={{ marginBottom: 18 }}>{vs.filter((v) => v.archived).map((v) => <TarjetaBono key={v.id} k={k} v={v} />)}</div></>}
+      <h2>Pagos</h2><TablaPagos k={k} ps={ps} conCliente={false} />
+    </>;
+  }
+  return <>
+    <Pestanas on={t} set={(x) => setUi({ ctab: { ...ui.ctab, info: x } })} tabs={[["general", "General"], ["formularios", "Formularios"], ["historial", "Historial"], ["plan", "Plan y productos"]]} />
+    {b}
+  </>;
+}
+
+// ===== Nutrición =====
+function Nutricion({ k, c }: { k: Kit; c: any }) {
+  const { S, d } = k;
+  const N = nut(S);
+  const pl = S.plans[c.nutritionId], g = S.plangroups[c.planGroupId];
+  return <>
+    <div className="card" style={{ marginBottom: 16 }}>
+      <div className="f2">
+        <label>Plan nutricional asignado
+          <select value={c.nutritionId || ""} onChange={(e) => { k.put("clients", { ...c, nutritionId: e.target.value }); k.toast("Plan asignado"); }}>
+            <option value="">Sin plan</option>{d.arr("plans").map((p) => <option key={p.id} value={p.id}>{p.name} · {Math.round(N.planMac(p).kcal)} kcal</option>)}
+          </select></label>
+        <label>Agrupación de planes <small>(tu cliente elige entre ellos)</small>
+          <select value={c.planGroupId || ""} onChange={(e) => { k.put("clients", { ...c, planGroupId: e.target.value }); k.toast("Agrupación asignada"); }}>
+            <option value="">Ninguna</option>{d.arr("plangroups").map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+          </select></label>
+      </div>
+      <div className="row" style={{ marginTop: 10 }}><Link className="s hbtn" href={R.libreria("nutricion") + "?calcular=" + c.id}>Calcular con sus datos</Link></div>
+      {c.allergies && <p className="note" style={{ marginTop: 10 }}>Alergias e intolerancias: {c.allergies}</p>}
+    </div>
+    {pl ? <PlanVista p={pl} S={S} acciones={<Link className="s hbtn" href={R.libreria("nutricion") + "/" + pl.id}><Icono k="edit" />Editar plan</Link>} />
+      : <div className="empty"><h2>Sin plan asignado</h2><p>Asígnale un plan de tu librería o crea uno con la calculadora de macros.</p></div>}
+    {g && <><h2 style={{ marginTop: 18 }}>{g.name}</h2><div className="grid g3">{(g.planIds || []).map((i: string) => S.plans[i]).filter(Boolean).map((p: any) => (
+      <div key={p.id} className="card"><b>{p.name}</b><p className="muted" style={{ margin: "4px 0 8px" }}>{Math.round(N.planMac(p).kcal)} kcal · {p.ptype === "semanal" ? "Semanal" : "Diario"}</p>
+        <button className="s" onClick={() => k.form({ titulo: p.name, ancho: true, ok: "Cerrar", cuerpo: <PlanVista p={p} S={S} /> })}><Icono k="eye" />Ver</button></div>))}</div></>}
+  </>;
+}
+
+// ===== Archivos =====
+const docVisible = (x: any, c: any) => x.vis !== "tags" || (x.tags || []).some((t: string) => (c.tags || []).includes(t));
+function Archivos({ k, c }: { k: Kit; c: any }) {
+  const dcs = k.d.arr("docs").filter((x) => docVisible(x, c)), vs = k.d.arr("videos").filter((v) => docVisible(v, c));
+  const ok = (u: string) => u && /^https:\/\//.test(u);
+  return <>
+    <p className="muted" style={{ marginTop: 0 }}>Lo que tu cliente ve en sus apartados de Documentos y Vídeos, según la visibilidad de cada elemento.</p>
+    <h2>Documentos <sup>{dcs.length}</sup></h2>
+    {dcs.length ? <ul className="list">{dcs.map((x) => <li key={x.id}><Icono k="doc" style={{ width: 22, height: 22, flex: "none" }} /><div className="grow"><b>{x.name}</b><div className="muted" style={{ fontSize: 13 }}>{x.desc || ""}</div></div>
+      {ok(x.url) && <a href={x.url} target="_blank" rel="noopener noreferrer">Abrir</a>}</li>)}</ul> : <p className="muted">Ningún documento visible para este cliente.</p>}
+    <h2>Vídeos <sup>{vs.length}</sup></h2>
+    {vs.length ? <ul className="list">{vs.map((v) => <li key={v.id}><Icono k="video" style={{ width: 22, height: 22, flex: "none" }} /><b className="grow">{v.name}</b>
+      {ok(v.url) && <a href={v.url} target="_blank" rel="noopener noreferrer">Ver</a>}</li>)}</ul> : <p className="muted">Ningún vídeo visible para este cliente.</p>}
+  </>;
+}
+
+// ===== Evolución =====
+function GraficaPeso({ ms }: { ms: any[] }) {
+  const ref = useRef<SVGSVGElement>(null);
+  const [W, setW] = useState(600);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setW(el.clientWidth || 600));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const H = 220, L = 44, Rr = 14, T = 14, B = 28;
+  const ws = ms.map((m) => +m.weight), mn = Math.min(...ws) - 1, mx = Math.max(...ws) + 1;
+  const t0 = pd(ms[0].date).getTime(), t1 = pd(ms[ms.length - 1].date).getTime();
+  const x = (dd: string) => L + ((pd(dd).getTime() - t0) / Math.max(1, t1 - t0)) * (W - L - Rr), y = (w: number) => T + ((mx - w) / (mx - mn)) * (H - T - B);
+  const pts = ms.map((m) => [x(m.date), y(+m.weight)]);
+  const step = Math.max(1, Math.ceil(ms.length / Math.max(2, Math.floor((W - L) / 70))));
+  return (
+    <svg ref={ref} className="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Evolución del peso">
+      {[mn, (mn + mx) / 2, mx].map((v) => Math.round(v * 10) / 10).map((v) => <g key={v}><line x1={L} x2={W - Rr} y1={y(v)} y2={y(v)} stroke="var(--line)" /><text x={L - 8} y={y(v) + 4} textAnchor="end" fontSize="12" fill="var(--mut)">{v}</text></g>)}
+      <path d={`M${pts[0][0]},${H - B}L${pts.map((p) => p.join(",")).join("L")}L${pts[pts.length - 1][0]},${H - B}Z`} fill="var(--y)" opacity=".35" />
+      <path d={`M${pts.map((p) => p.join(",")).join("L")}`} fill="none" stroke="var(--ink)" strokeWidth="2.5" strokeLinejoin="round" />
+      {pts.map((p, i) => <g key={i}><circle cx={p[0]} cy={p[1]} r="4.5" fill="var(--y)" stroke="var(--ink)" strokeWidth="2"><title>{fd(ms[i].date)}: {ms[i].weight} kg</title></circle>
+        {(i % step === 0 || i === pts.length - 1) && <text x={p[0]} y={H - 8} textAnchor={i === 0 ? "start" : i === pts.length - 1 ? "end" : "middle"} fontSize="12" fill="var(--mut)">{fd(ms[i].date)}</text>}</g>)}
+    </svg>
+  );
+}
+
+function Evolucion({ k, c }: { k: Kit; c: any }) {
+  const { d, ui, setUi } = k;
+  const t = ui.ctab.evol || "panel";
+  const id = c.id;
+  const tabs = <Pestanas on={t} set={(x) => setUi({ ctab: { ...ui.ctab, evol: x } })}
+    tabs={[["panel", "Panel de progreso"], ["corporal", "Evolución corporal"], ["fotos", "Imágenes de progreso"], ["cumplimiento", "Cumplimiento"], ["logros", "Logros"]]} />;
+  if (t === "corporal") {
+    const ms = (c.metrics || []).slice().sort((a: any, b: any) => (a.date < b.date ? -1 : 1));
+    return <>{tabs}
+      <div className="card" style={{ marginBottom: 16 }}>
+        <div className="row" style={{ justifyContent: "space-between" }}><h2 style={{ margin: 0 }}>Peso corporal</h2><button className="p" onClick={() => metricForm(k, id)}><Icono k="plus" />Registrar medidas</button></div>
+        {ms.filter((m: any) => m.weight != null).length > 1 ? <GraficaPeso ms={ms.filter((m: any) => m.weight != null)} /> : <p className="muted">Registra al menos dos mediciones para ver la gráfica.</p>}
+      </div>
+      {ms.length > 0 && <div className="scroll"><table className="stack"><thead><tr><th>Fecha</th><th>Peso (kg)</th><th>% grasa</th><th>Cintura (cm)</th><th>Cadera (cm)</th><th></th></tr></thead>
+        <tbody>{ms.slice().reverse().map((m: any) => <tr key={m.date}><td>{fdy(m.date)}</td><td>{m.weight ?? "—"}</td><td>{m.fat ?? "—"}</td><td>{m.waist ?? "—"}</td><td>{m.hip ?? "—"}</td>
+          <td><button className="s g" onClick={() => delMetric(k, id, m.date)}>Borrar</button></td></tr>)}</tbody></table></div>}
+    </>;
+  }
+  if (t === "fotos") {
+    const ph = (c.photos || []).slice().reverse();
+    return <>{tabs}{ph.length ? <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fill,minmax(160px,1fr))", gap: 12 }}>{ph.map((x: any, i: number) => (
+      <figure key={i} style={{ margin: 0 }}><a href={x.src} target="_blank" rel="noopener noreferrer">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={x.src} alt={"Foto de progreso del " + fd(x.date)} style={{ width: "100%", aspectRatio: "3/4", objectFit: "cover", borderRadius: 12, display: "block" }} /></a>
+        <figcaption className="muted" style={{ fontSize: 13 }}>{fdy(x.date)}</figcaption></figure>))}</div>
+      : <p className="muted">Tu cliente aún no ha subido fotos. Programa una tarea de «Foto de progreso» para pedírselas.</p>}</>;
+  }
+  if (t === "cumplimiento") {
+    const wk = [...Array(8)].map((_, i) => {
+      const s = addD(mon(today()), -7 * (7 - i)), e = addD(s, 6);
+      const ts = d.tasksOf(id).filter((x) => x.date >= s && x.date <= e && x.date <= today());
+      return [s, ts.length ? Math.round((ts.filter((x) => x.done).length / ts.length) * 100) : null] as [string, number | null];
+    });
+    const byT = Object.keys(TT).map((x) => {
+      const ts = d.tasksOf(id).filter((y) => y.type === x && y.date <= today() && y.date >= addD(today(), -30));
+      return [TT[x][0], ts.length ? Math.round((ts.filter((y) => y.done).length / ts.length) * 100) : null] as [string, number | null];
+    }).filter((x) => x[1] != null);
+    return <>{tabs}<div className="grid g2">
+      <div className="card"><h2>Por semana</h2>{wk.map(([s, v]) => <div key={s} className="bar"><span>{fd(s)}</span><div><i style={{ width: (v || 0) + "%" }} /></div><b>{v == null ? "—" : v + "%"}</b></div>)}
+        <p className="note">Tareas completadas sobre las programadas hasta hoy.</p></div>
+      <div className="card"><h2>Por tipo de tarea (30 días)</h2>{byT.length ? byT.map(([l, v]) => <div key={l} className="bar"><span>{l}</span><div><i style={{ width: v + "%", background: "var(--ink)" }} /></div><b>{v}%</b></div>)
+        : <p className="muted">Sin tareas en los últimos 30 días.</p>}</div>
+    </div></>;
+  }
+  if (t === "logros") {
+    const Lg = logros(d);
+    const L = Lg.achList().map((x) => ({ ...x, st: Lg.achState(x, c) }));
+    const got = L.filter((x) => x.st.ok).length;
+    return <>{tabs}
+      <p className="muted" style={{ marginTop: 0 }}>{got} de {L.length} logros conseguidos.</p>
+      <div className="grid g3">{L.map((x) => (
+        <div key={x.id} className={"card " + (x.st.ok ? "kpi y" : "")} style={{ display: "flex", gap: 12, alignItems: "center" }}>
+          <span className={"badge " + (x.st.ok ? "on" : "")}><Icono k={ACAT[x.cat]?.[1] || "trophy"} /></span>
+          <div className="grow"><b style={{ fontSize: 15 }}>{x.name}</b><span style={{ display: "block", fontSize: 13 }} className={x.st.ok ? "" : "muted"}>{Lg.achCond(x)}</span>
+            {x.st.ok ? <span style={{ fontSize: 13, fontWeight: 700 }}>Conseguido</span> : <span className="meter" style={{ marginTop: 6 }}><i style={{ width: Math.round(x.st.p * 100) + "%" }} /></span>}</div>
+        </div>))}</div>
+      <p className="note">Los logros se calculan con la actividad del cliente. Créalos o edítalos en <Link href={R.libreria("logros")}>Librería › Logros</Link>.</p>
+    </>;
+  }
+  // Panel de progreso
+  const days = ({ semana: 7, mes: 30, "3m": 90, anio: 365 } as Record<string, number>)[ui.per];
+  const from = addD(today(), -days + 1);
+  const ws = d.tasksOf(id).filter((x) => x.type === "workout" && x.done && x.date >= from && x.date <= today());
+  const rp = ws.map((x) => num(x.rpe)).filter((x) => x) as number[];
+  const rpe = rp.length ? rp.reduce((a, b) => a + b, 0) / rp.length : 0;
+  const vs = ws.flatMap(d.volumeOf);
+  const pr = vs.reduce((a, v) => (v.kg > a.kg ? v : a), { kg: 0 } as any);
+  const byM: Record<string, number> = {};
+  vs.forEach((v) => (byM[v.muscle] = (byM[v.muscle] || 0) + v.vol));
+  const mm = Object.entries(byM).sort((a, b) => b[1] - a[1]), mxm = Math.max(1, ...mm.map((x) => x[1]));
+  const byE: Record<string, number> = {};
+  vs.forEach((v) => (byE[v.ex] = (byE[v.ex] || 0) + v.vol));
+  const ee = Object.entries(byE).sort((a, b) => b[1] - a[1]).slice(0, 6), mxe = Math.max(1, ...ee.map((x) => x[1]));
+  return <>{tabs}
+    <div className="row" style={{ marginBottom: 14 }}>
+      <div className="seg">{([["semana", "Semana"], ["mes", "Mes"], ["3m", "3 meses"], ["anio", "Año"]] as [string, string][]).map(([x, l]) => <button key={x} className={ui.per === x ? "on" : ""} onClick={() => setUi({ per: x })}>{l}</button>)}</div>
+      <span className="muted">{ws.length} entrenos completados en el periodo</span>
+    </div>
+    <div className="grid g2">
+      <div className="card"><div className="who"><Icono k="fire" style={{ width: 26, height: 26 }} /><div><b>RPE medio</b><small>Intensidad media del entrenamiento en el periodo</small></div></div>
+        <div className="big" style={{ marginTop: 14 }}>{rpe.toFixed(1).replace(".", ",")}<small>/ 10</small></div>
+        <div className="squares">{[...Array(10)].map((_, i) => <i key={i} className={i < Math.round(rpe) ? "on" : ""} />)}</div><span className="muted">Esfuerzo percibido medio</span></div>
+      <div className="card"><div className="who"><Icono k="trophy" style={{ width: 26, height: 26 }} /><div><b>Récord personal</b><small>La mayor carga registrada en el periodo</small></div></div>
+        <div className="big" style={{ marginTop: 14 }}>{String(pr.kg || 0).replace(".", ",")}<small>kg</small></div><p className="muted">{pr.ex ? d.exName(pr.ex) : "Sin cargas registradas"}</p></div>
+      <div className="card"><div className="who"><Icono k="dumb" style={{ width: 26, height: 26 }} /><div><b>Volumen por ejercicio</b><small>Series × repeticiones × kg en el periodo</small></div></div>
+        <div style={{ marginTop: 14 }}>{ee.length ? ee.map(([e, v]) => <div key={e} className="bar" style={{ gridTemplateColumns: "minmax(0,11em) minmax(0,1fr) 80px" }}><span>{d.exName(e)}</span><div><i style={{ width: (v / mxe) * 100 + "%" }} /></div><b>{Math.round(v).toLocaleString("es-ES")} kg</b></div>)
+          : <p className="muted">Sin datos de volumen.</p>}</div></div>
+      <div className="card"><div className="who"><Icono k="chart" style={{ width: 26, height: 26 }} /><div><b>Volumen por grupo muscular</b><small>Total levantado por grupo en el periodo</small></div></div>
+        <div style={{ marginTop: 14 }}>{mm.length ? mm.map(([x, v]) => <div key={x} className="bar" style={{ gridTemplateColumns: "minmax(0,7em) minmax(0,1fr) 80px" }}><span>{x}</span><div><i style={{ width: (v / mxm) * 100 + "%", background: "var(--ink)" }} /></div><b>{Math.round(v).toLocaleString("es-ES")} kg</b></div>)
+          : <p className="muted">Sin datos de volumen.</p>}</div></div>
+    </div>
+  </>;
+}
+
+// ===== Seguimiento =====
+function Seguimiento({ k, c }: { k: Kit; c: any }) {
+  const ck = (c.checkins || []).slice().sort((a: any, b: any) => (a.date < b.date ? 1 : -1));
+  return <>
+    <div className="row" style={{ marginBottom: 12 }}><p className="muted grow" style={{ margin: 0 }}>Revisiones con tu cliente: sensaciones, adherencia y ajustes.</p>
+      <button className="p" onClick={() => checkForm(k, c.id)}><Icono k="plus" />Nuevo check-in</button></div>
+    {ck.length ? <ul className="list">{ck.map((x: any) => (
+      <li key={x.id} style={{ alignItems: "flex-start" }}>
+        <div style={{ width: 80, flex: "none" }}><b>{fd(x.date)}</b><div className="muted">{pd(x.date).getFullYear()}</div></div>
+        <div className="grow"><div className="row" style={{ marginBottom: 4 }}><span className="pill y">Energía {x.energy}/5</span><span className="pill">Adherencia {x.adh}%</span></div>
+          <div style={{ whiteSpace: "pre-wrap" }}>{x.text}</div></div>
+        <button className="s g" onClick={() => delCheck(k, c.id, x.id)}>Borrar</button>
+      </li>))}</ul> : <p className="muted">Sin check-ins todavía.</p>}
+  </>;
+}
+
+export default function Ficha({ id, pestana }: { id: string; pestana: string }) {
+  const k = useKit();
+  const c = k.S.clients[id];
+  const tab = PESTANAS.some((p) => p[0] === pestana) ? pestana : "planificacion";
+  const migas = <>
+    <Link href={R.lista}><Icono k="users" style={{ width: 18, height: 18 }} /></Link><Link href={R.lista}>Clientes</Link><span className="sep">/</span>
+    <Link href={R.lista}>Mis clientes</Link><span className="sep">/</span>
+    <span className="who"><span className="av y" style={{ width: 26, height: 26, fontSize: 11 }}>{ini(c?.name)}</span><b>{c?.name || "Cliente"}</b></span>
+  </>;
+  const lateral = PESTANAS.map(([x, l, dd, ic]) => [R.ficha(id, x), l, dd, ic, x === tab] as [string, string, string, string, boolean]);
+  if (!c) return <Pagina migas={migas}><h1>Cliente no encontrado</h1><p><Link href={R.lista}>Volver a clientes</Link></p></Pagina>;
+  const [estado, cls] = k.d.planState(c);
+  const Vista = { planificacion: Planificacion, informacion: Informacion, nutricion: Nutricion, archivos: Archivos, evolucion: Evolucion, seguimiento: Seguimiento }[tab]!;
+  return (
+    <Pagina migas={migas} lateral={lateral}>
+      <div className="head">
+        <div className="who"><span className="av y" style={{ width: 52, height: 52, fontSize: 18 }}>{ini(c.name)}</span>
+          <div><h1>{c.name}</h1><div className="row" style={{ marginTop: 4 }}>{(c.tags || []).map((t: string) => <span key={t} className="pill">{t}</span>)}<span className={"pill " + cls}>{estado}</span><span className="muted">{c.goal || ""}</span></div></div></div>
+        <div className="row"><Link className="s hbtn" href={R.app(id)}><Icono k="phone" />Ver como cliente</Link><button onClick={() => clientForm(k, c)}><Icono k="edit" />Editar</button></div>
+      </div>
+      <Vista k={k} c={c} />
+    </Pagina>
+  );
+}
+export { Who };

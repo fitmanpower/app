@@ -1,5 +1,5 @@
-import { VistaModulo } from "@/clientes/VistaModulo";
+import Inicio from "@/clientes/vistas/Inicio";
 
-export default function PaginaClientes() {
-  return <VistaModulo />;
+export default function Page() {
+  return <Inicio />;
 }

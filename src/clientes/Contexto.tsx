@@ -2,7 +2,7 @@
 // Estado del módulo Clientes: todas las colecciones de la empresa en memoria, guardado en Supabase
 // (tablas mkt_cl_*) con aviso y «Deshacer», y el diálogo de formularios.
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { borrar as borrarBD, cargar, guardar as guardarBD, sembrarEjemplo, type Datos } from "./datos";
 import { COLS, type Col, type Doc } from "./modelo";
@@ -27,6 +27,7 @@ type Ctx = {
   put: (c: Col, d: Doc, quiet?: boolean) => void;
   del: (c: Col, id: string, label?: string) => Doc | undefined;
   refrescar: () => void;
+  pintar: () => void;
   toast: (msg: string, deshacer?: () => void) => void;
   form: (d: DefFormulario) => void;
   cerrarForm: () => void;
@@ -42,11 +43,22 @@ export function useClientes() {
 }
 
 const vacio = () => Object.fromEntries(COLS.map((c) => [c, {}])) as Datos;
+const almacenes = new Map<string, { current: Datos }>();
+function almacen(empresaId: string) {
+  let a = almacenes.get(empresaId);
+  if (!a) { a = { current: vacio() }; almacenes.set(empresaId, a); }
+  return a;
+}
+const fijar = (eid: string, d: Datos) => { almacen(eid).current = d; };
+const poner = (eid: string, c: Col, d: Doc) => { almacen(eid).current[c][d.id] = d; };
+const quitar = (eid: string, c: Col, id: string) => { delete almacen(eid).current[c][id]; };
+const uno = (eid: string, c: Col, id: string) => almacen(eid).current[c][id];
 
 export function ClientesProvider({ children }: { children: React.ReactNode }) {
   const { sesion, editor } = useMarketing();
   const empresaId = sesion.empresaId;
-  const S = useRef<Datos>(vacio());
+  // Las colecciones viven en un almacén por empresa que se modifica al guardar; «v» fuerza el repintado.
+  const S = almacen(empresaId);
   const [v, setV] = useState(0);
   const [estado, setEstado] = useState<"cargando" | "listo" | "error">("cargando");
   const [aviso, setAviso] = useState<{ msg: string; deshacer?: () => void } | null>(null);
@@ -71,7 +83,7 @@ export function ClientesProvider({ children }: { children: React.ReactNode }) {
         d = await cargar(empresaId);
       } catch { /* sin datos de ejemplo: se empieza vacío */ }
     }
-    S.current = d;
+    fijar(empresaId, d);
   }, [empresaId, editor]);
 
   useEffect(() => {
@@ -87,17 +99,17 @@ export function ClientesProvider({ children }: { children: React.ReactNode }) {
 
   const put = useCallback((c: Col, d: Doc, quiet?: boolean) => {
     const o = { ...d };
-    S.current[c][o.id] = o;
+    poner(empresaId, c, o);
     if (!quiet) bump();
     if (!editor) { toast("Solo tienes permiso para ver"); return; }
     const k = c + o.id;
-    cola.current[k] = (cola.current[k] || Promise.resolve()).then(() => guardarBD(empresaId, c, JSON.parse(JSON.stringify(S.current[c][o.id] ?? o)))).catch(fallo);
+    cola.current[k] = (cola.current[k] || Promise.resolve()).then(() => guardarBD(empresaId, c, JSON.parse(JSON.stringify(uno(empresaId, c, o.id) ?? o)))).catch(fallo);
   }, [bump, editor, empresaId, fallo, toast]);
 
   const del = useCallback((c: Col, id: string, label?: string) => {
-    const old = S.current[c][id];
+    const old = uno(empresaId, c, id);
     if (!old) return;
-    delete S.current[c][id];
+    quitar(empresaId, c, id);
     bump();
     if (!editor) { toast("Solo tienes permiso para ver"); return old; }
     const k = c + id;
@@ -106,14 +118,14 @@ export function ClientesProvider({ children }: { children: React.ReactNode }) {
     return old;
   }, [bump, editor, empresaId, fallo, put, toast]);
 
-  const arr = useCallback((c: Col) => Object.values(S.current[c]), []);
+  const arr = useCallback((c: Col) => Object.values(almacen(empresaId).current[c]), [empresaId]);
   const refrescar = useCallback(() => { leer().then(bump, fallo); }, [leer, bump, fallo]);
   const setUi = useCallback((cambios: Record<string, any>) => setUiState((u) => ({ ...u, ...cambios })), []);
 
-  const valor = useMemo<Ctx>(() => ({
-    S: S.current, v, editor, empresaId, arr, put, del, refrescar, toast,
+  const valor: Ctx = {
+    S: S.current, v, editor, empresaId, arr, put, del, refrescar, pintar: bump, toast,
     form: setDlg, cerrarForm: () => setDlg(null), ui, setUi,
-  }), [v, editor, empresaId, arr, put, del, refrescar, toast, ui, setUi]);
+  };
 
   if (estado === "cargando") return <div className="fpm fpm-raiz"><div className="fpm-carga muted">Cargando tus clientes…</div></div>;
   if (estado === "error") return <div className="fpm fpm-raiz"><div className="fpm-carga">No se pudieron cargar los datos. <button onClick={() => location.reload()}>Reintentar</button></div></div>;
