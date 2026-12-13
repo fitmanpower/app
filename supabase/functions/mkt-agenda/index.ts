@@ -132,6 +132,15 @@ async function crearEvento(a: Agenda, closer: Persona, inicio: Date, fin: Date, 
 /** Mueve o borra el evento de una llamada en el Google Calendar de su closer (sin que Google mande su propio email). */
 /** Título tachado (así se ve una llamada cancelada en Google Calendar). */
 const tachar = (t: string) => [...t.replace(/\u0336/g, "")].map((ch) => (ch === " " ? ch : ch + "\u0336")).join("");
+/** Invitados del evento con la respuesta del dueño del calendario cambiada («declined» = Google lo enseña como rechazado). */
+function conRespuesta(ev: any, estado: "declined" | "accepted") {
+  const yo = (ev.organizer?.email ?? "").toLowerCase();
+  const lista = [...(ev.attendees ?? [])];
+  const i = lista.findIndex((a: any) => a.self || (yo && (a.email ?? "").toLowerCase() === yo));
+  if (i >= 0) lista[i] = { ...lista[i], responseStatus: estado };
+  else if (yo) lista.push({ email: yo, organizer: true, responseStatus: estado });
+  return lista;
+}
 async function tocarEvento(eid: string, closer: Persona | null, eventId: string | null, cambio: { inicio: Date; fin: Date } | "borrar" | "cancelar") {
   if (!closer?.google?.conectado || !eventId) return false;
   const t = await tokenGoogle(eid, closer.id);
@@ -142,7 +151,7 @@ async function tocarEvento(eid: string, closer: Persona | null, eventId: string 
     const ev = await fetch(url, { headers: { authorization: `Bearer ${t}` } }).then((x) => x.json()).catch(() => null);
     if (!ev?.id) return false;
     const u = await fetch(url, { method: "PATCH", headers: { authorization: `Bearer ${t}`, "content-type": "application/json" },
-      body: JSON.stringify({ summary: tachar(ev.summary ?? "Llamada"), colorId: estadoDe("cancelada").google, transparency: "transparent" }) });
+      body: JSON.stringify({ summary: tachar(ev.summary ?? "Llamada"), colorId: estadoDe("cancelada").google, transparency: "transparent", attendees: conRespuesta(ev, "declined") }) });
     return u.ok;
   }
   const r = cambio === "borrar"
