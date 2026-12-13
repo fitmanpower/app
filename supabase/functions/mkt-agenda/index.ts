@@ -5,7 +5,7 @@
 //   POST ?accion=reservar   {slug, inicio, respuestas, atribucion, zona}
 // Despliegue con verify_jwt = false (es pública). Escribe con service role.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { ACTIVAS, calcularHuecos, conEnlace, conTelefono, elegirCloser, formPublico, motivosNoCualifica, origenDe, type Agenda, type Formulario, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
+import { ACTIVAS, calcularHuecos, conEnlace, conTelefono, elegirCloser, formPublico, motivosNoCualifica, origenDe, tituloEvento, type Agenda, type Formulario, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type, apikey, x-client-info" };
@@ -105,7 +105,7 @@ async function email(eid: string, para: string, asunto: string, html: string) {
   if (!c?.secreto || !para) return false;
   const r = await fetch("https://api.resend.com/emails", {
     method: "POST", headers: { authorization: `Bearer ${c.secreto}`, "content-type": "application/json" },
-    body: JSON.stringify({ from: (c.datos as any)?.from || "FitManPower <agenda@fitmanpower.com>", to: [para], subject: asunto, html }),
+    body: JSON.stringify({ from: (c.datos as any)?.from || "FitManPower <agenda@avisos.fitmanpower.com>", to: [para], subject: asunto, html }),
   });
   if (!r.ok) { console.error("resend", r.status, (await r.text()).slice(0, 200)); return false; }
   return true;
@@ -227,7 +227,7 @@ Deno.serve(async (req) => {
             const ev = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calDe(closer.google))}/events?conferenceDataVersion=1&sendUpdates=all`, {
               method: "POST", headers: { authorization: `Bearer ${t}`, "content-type": "application/json" },
               body: JSON.stringify({
-                summary: `${fijos.nombre ?? "Lead"} - ${a.nombre}`,
+                summary: tituloEvento(a.titulo_evento, { lead: fijos.nombre, calendario: a.nombre, closer: closer.nombre }),
                 description: [
                   ...[motivos.length ? `⚠️ NO CUALIFICA: ${motivos.join(" · ")}` : "", fijos.telefono && `Teléfono: ${fijos.telefono}`, fijos.email && `Email: ${fijos.email}`, fijos.instagram && `Instagram: ${fijos.instagram}`].filter(Boolean),
                   "",

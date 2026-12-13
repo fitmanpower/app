@@ -58,7 +58,7 @@ const HERRAMIENTAS: Herr[] = [
     trae: ["Email de confirmación al reservar", "Recordatorios antes de la llamada (las horas se eligen en cada calendario)"],
     campos: [
       { k: "secreto", t: "API key de Resend", ph: "re_…", secreto: true, patron: /^re_/ },
-      { k: "from", t: "Remitente", ph: "FitManPower <agenda@fitmanpower.com>" },
+      { k: "from", t: "Remitente", ph: "FitManPower <agenda@avisos.fitmanpower.com>" },
     ],
     abrir: { t: "Crear cuenta en Resend", url: "https://resend.com/signup" },
     pasos: [
@@ -66,7 +66,7 @@ const HERRAMIENTAS: Herr[] = [
       <>Entra en <a href="https://resend.com/domains" target="_blank" rel="noopener noreferrer"><b>Domains → Add domain</b></a> y escribe <code>fitmanpower.com</code> (región Europa).</>,
       <>Resend te enseña 3 registros (MX y TXT). En <a href="https://hpanel.hostinger.com/" target="_blank" rel="noopener noreferrer">Hostinger</a> → Dominios → fitmanpower.com → <b>DNS</b>, añade cada uno tal cual. Vuelve a Resend y pulsa <b>Verify</b> (tarda unos minutos).</>,
       <>En <a href="https://resend.com/api-keys" target="_blank" rel="noopener noreferrer"><b>API Keys → Create API key</b></a> (permiso «Sending access»), copia la clave que empieza por <code>re_</code> y pégala abajo.</>,
-      <>En Remitente pon el nombre y el correo desde el que saldrán, por ejemplo <code>FitManPower &lt;agenda@fitmanpower.com&gt;</code>.</>,
+      <>En Remitente pon el nombre y el correo desde el que saldrán, por ejemplo <code>FitManPower &lt;agenda@avisos.fitmanpower.com&gt;</code>.</>,
     ] },
   { k: "zerochats", t: "Zerochats", grupo: "Captación y ventas", color: "#111111", letra: "Z", tipo: "clave",
     para: "Setter IA de mensajes",

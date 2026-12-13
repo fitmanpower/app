@@ -147,6 +147,7 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 .ge-sub-t{font-size:12px;color:#667085;margin:4px 0 16px;padding-bottom:14px;border-bottom:1px solid #f2f4f7}
 .ge-campo{display:flex;flex-direction:column;gap:6px;font-size:12px;font-weight:500;color:#344054;margin-bottom:14px}
 .ge-campo input,.ge-campo select,.ge-campo textarea{border:1px solid #d0d5dd;border-radius:6px;padding:9px 12px;font:inherit;font-size:12px;font-weight:400;background:var(--bg);color:var(--ink);width:100%}
+.ge-campo small{font-weight:400;color:#667085;font-size:11px}
 .ge-url{display:flex;border:1px solid #d0d5dd;border-radius:6px;overflow:hidden}
 .ge-url span{background:#f9fafb;padding:9px 12px;color:#667085;border-right:1px solid #d0d5dd}
 .ge-url input{border:0!important;border-radius:0!important}

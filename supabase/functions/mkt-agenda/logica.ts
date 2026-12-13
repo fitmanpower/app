@@ -49,7 +49,7 @@ export type Agenda = {
   duracion_min: number; intervalo_min: number; antelacion_h: number; ventana_dias: number; solo_dias_disponibles: boolean;
   por_hueco: number; reparto: "disponibilidad" | "equitativo"; miembros: Miembro[]; formulario_id: string | null;
   setter: string | null; recordatorios: Recordatorio[]; gracias: { titulo?: string; mensaje?: string; url?: string }; pago: { importe?: number; nota?: string };
-  color: string | null; orden: number; enlaces?: Enlace[]; dia_extra?: DiaExtra | null;
+  color: string | null; orden: number; enlaces?: Enlace[]; dia_extra?: DiaExtra | null; titulo_evento?: string | null;
 };
 export type Respuesta = { id: string; titulo: string; valor: string | string[] };
 export type Cita = {
@@ -240,4 +240,11 @@ const ORIGEN: Record<string, string> = {
 };
 export function origenDe(atrib: Record<string, string>): [string, string][] {
   return Object.entries(atrib ?? {}).filter(([k, v]) => v && !["fbclid", "gclid", "_gl", "ttclid"].includes(k)).map(([k, v]) => [ORIGEN[k] ?? k, v]);
+}
+
+/** Nombre del evento en Google Calendar. Variables: {lead}, {calendario}, {closer}. */
+export const TITULO_EVENTO = "Llamada FitManPower · {lead}";
+export function tituloEvento(plantilla: string | null | undefined, v: { lead?: string | null; calendario?: string | null; closer?: string | null }): string {
+  const t = (plantilla || TITULO_EVENTO).replace(/\{(lead|calendario|closer)\}/g, (_, k: "lead" | "calendario" | "closer") => (v[k] ?? "").trim() || (k === "lead" ? "Lead" : ""));
+  return t.replace(/\s+/g, " ").replace(/\s*[·-]\s*$/, "").trim().slice(0, 200) || "Llamada";
 }
