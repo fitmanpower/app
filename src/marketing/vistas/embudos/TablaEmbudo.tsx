@@ -2,9 +2,10 @@
 // Tabla de resultados de un embudo: una fila por métrica (agrupadas) y una columna por edición, con la mediana.
 // En modo «Meter datos» cada celda es un cuadro: lo escrito a mano manda sobre lo automático y sobre la fórmula.
 import Link from "next/link";
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { leerCampanasSendflow, leerConexiones } from "../../embudos/datos";
 import Documento from "./Documento";
+import { Analisis } from "./Analisis";
 import { supabase } from "@/lib/supabase";
 import { aTexto, autoManda, calcular, fmt, grupos, leerNumero, mediana, semaforo, vistasDe, FUENTES, type Edicion, type Embudo, type Metrica, type Valor, type Vista } from "../../embudos/logica";
 
@@ -226,6 +227,10 @@ function Flecha({ v, antes, mejor }: { v: number | null; antes: number | null | 
 function Celda({ m, ms, ed, val, otras, otrasCalc, previa, editor, onCambiar }: { m: Metrica; ms: Map<string, Metrica>; ed: Edicion; val: Calc; otras: number[]; otrasCalc: Calc[]; previa: Calc | null; editor: boolean; onCambiar: Props["onCambiar"] }) {
   const r = val.get(m.k) ?? { v: null, de: null };
   const [editando, setEditando] = useState(false);
+  const [ana, setAna] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const abrirAna = () => { if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(() => setAna(true), 350); };
+  const cerrarAna = () => { if (timer.current) clearTimeout(timer.current); setAna(false); };
   // Qué se escribe al pulsar: el propio dato (si no es un cálculo) y, en una clase, sus duraciones (para el % medio visto).
   const bloqueado = autoManda(m) && typeof ed.valores_auto?.[m.k] === "number";
   const campos = [
@@ -251,11 +256,13 @@ function Celda({ m, ms, ed, val, otras, otrasCalc, previa, editor, onCambiar }: 
   const marca = r.de === "auto" ? "⚡" : r.de === "manual" && m.origen !== "manual" ? "✎" : "";
   const vid = m.clase && m.k.startsWith("asis_") ? ed.cfg?.videos?.[m.clase] : undefined;
   return (
-    <td className={"v " + (m.color === "pct" ? "" : color) + (editable ? " ed" : "")} tabIndex={editable ? 0 : undefined}
+    <td className={"v " + (m.color === "pct" ? "" : color) + (editable ? " ed" : "")} tabIndex={editable ? 0 : undefined} onMouseLeave={cerrarAna}
       onClick={(e) => { if (editable && !(e.target as HTMLElement).closest("a")) setEditando(true); }}
       onKeyDown={(e) => { if (editable && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); setEditando(true); } }}
       title={editable ? "Pulsa para escribir" : undefined}>
-      <b title={m.origen === "formula" && m.f ? `${m.n} = ${m.f.replace(/[a-z][a-z0-9_]*/g, (k) => `${ms.get(k)?.n ?? k} (${fmt(val.get(k)?.v ?? null, ms.get(k)?.fmt ?? "num")})`).replace(/\//g, "÷").replace(/\*/g, "×")}` : undefined}>{fmt(r.v, m.fmt)}</b>{m.color !== "pct" && <Flecha v={r.v} antes={previa?.get(m.k)?.v} mejor={m.mejor} />}{marca && <i title={r.de === "auto" ? (bloqueado ? "Dato automático de GoHighLevel (no se puede cambiar a mano)" : "Dato automático") : "Metido a mano (sustituye al automático)"}>{marca}</i>}
+      {r.v != null && <button type="button" className="ana-btn" aria-label="¿Por qué este número?" title="¿Por qué este número?" onClick={(e) => { e.stopPropagation(); setAna(!ana); }}>🔍</button>}
+      {ana && r.v != null && <Analisis m={m} ms={ms} val={val} otras={otrasCalc} />}
+      <b onMouseEnter={r.v != null ? abrirAna : undefined} title={m.origen === "formula" && m.f ? `${m.n} = ${m.f.replace(/[a-z][a-z0-9_]*/g, (k) => `${ms.get(k)?.n ?? k} (${fmt(val.get(k)?.v ?? null, ms.get(k)?.fmt ?? "num")})`).replace(/\//g, "÷").replace(/\*/g, "×")}` : undefined}>{fmt(r.v, m.fmt)}</b>{m.color !== "pct" && <Flecha v={r.v} antes={previa?.get(m.k)?.v} mejor={m.mejor} />}{marca && <i title={r.de === "auto" ? (bloqueado ? "Dato automático de GoHighLevel (no se puede cambiar a mano)" : "Dato automático") : "Metido a mano (sustituye al automático)"}>{marca}</i>}
       {dif > 0.1 && <i className="aviso" title={`GoHighLevel (${fmt(r.v, "num")}) y el píxel de Meta (${fmt(pixel, "num")}) se diferencian un ${fmt(dif, "pct")}`}>⚠</i>}
       {nota && <i className="nota" title={nota} aria-label={"Nota: " + nota}>📝</i>}
       {r.v != null && m.rel?.map((x, i) => {
