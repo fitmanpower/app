@@ -229,21 +229,31 @@ function Celda({ m, ms, ed, val, otras, editor, onCambiar }: { m: Metrica; ms: M
       onClick={(e) => { if (editable && !(e.target as HTMLElement).closest("a")) setEditando(true); }}
       onKeyDown={(e) => { if (editable && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); setEditando(true); } }}
       title={editable ? "Pulsa para escribir" : undefined}>
-      <b>{fmt(r.v, m.fmt)}</b>{marca && <i title={r.de === "auto" ? "Dato automático" : "Metido a mano (sustituye al automático)"}>{marca}</i>}
+      <b title={m.origen === "formula" && m.f ? `${m.n} = ${m.f.replace(/[a-z][a-z0-9_]*/g, (k) => `${ms.get(k)?.n ?? k} (${fmt(val.get(k)?.v ?? null, ms.get(k)?.fmt ?? "num")})`).replace(/\//g, "÷").replace(/\*/g, "×")}` : undefined}>{fmt(r.v, m.fmt)}</b>{marca && <i title={r.de === "auto" ? "Dato automático" : "Metido a mano (sustituye al automático)"}>{marca}</i>}
       {nota && <i className="nota" title={nota} aria-label={"Nota: " + nota}>📝</i>}
       {r.v != null && m.rel?.map((x, i) => {
+        // Al pasar el ratón por un %, se ve de dónde sale: nombres y números de la cuenta.
+        const nom = (k: string) => ms.get(k)?.n ?? k;
+        const num = (k: string, f: Metrica["fmt"] = ms.get(k)?.fmt ?? "num") => fmt(val.get(k)?.v ?? null, f);
         if (x.modo === "valor") {
           const o = val.get(x.k)?.v;
-          return o == null ? null : <small key={x.k}>{fmt(o, "pct")} {x.t}</small>;
+          const om = ms.get(x.k);
+          const partes = om?.f ? om.f.split(/\s*\/\s*/) : [];
+          const tip = partes.length === 2
+            ? `${nom(x.k)} = ${nom(partes[0])} ÷ ${nom(partes[1])} = ${num(partes[0])} ÷ ${num(partes[1])}`
+            : om?.f ? `${nom(x.k)} = ${om.f}` : nom(x.k);
+          return o == null ? null : <small key={x.k} title={tip}>{fmt(o, "pct")} {x.t}</small>;
         }
         const base = val.get(x.k)?.v;
         if (!base) return null;
         if (x.modo === "caida") {
           const d = r.v! / base - 1;
-          return <small key={x.k} className={d < 0 ? "baja" : ""}>{d > 0 ? "+" : ""}{fmt(d, "pct")} {x.t}</small>;
+          const tip = `(${m.n} ÷ ${nom(x.k)}) − 1 = (${fmt(r.v, m.fmt)} ÷ ${num(x.k)}) − 1`;
+          return <small key={x.k} className={d < 0 ? "baja" : ""} title={tip}>{d > 0 ? "+" : ""}{fmt(d, "pct")} {x.t}</small>;
         }
+        const tip = `${m.n} ÷ ${nom(x.k)} = ${fmt(r.v, m.fmt)} ÷ ${num(x.k)}`;
         const pct = <>{fmt(r.v! / base, "pct")} {x.t}</>;
-        return i === 0 && m.color === "pct" ? <small key={x.k} className={"pc " + color}><b>{pct}</b></small> : <small key={x.k}>{pct}</small>;
+        return i === 0 && m.color === "pct" ? <small key={x.k} className={"pc " + color} title={tip}><b>{pct}</b></small> : <small key={x.k} title={tip}>{pct}</small>;
       })}
       {vid && <a className="vid" href={urlStudio(vid)} target="_blank" rel="noopener noreferrer" title="Abrir en YouTube Studio">▶ YouTube Studio</a>}
     </td>
