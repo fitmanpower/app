@@ -59,6 +59,8 @@ const HERRAMIENTAS: Herr[] = [
     campos: [
       { k: "secreto", t: "API key de Resend", ph: "re_…", secreto: true, patron: /^re_/ },
       { k: "from", t: "Remitente", ph: "FitManPower <agenda@avisos.fitmanpower.com>" },
+      { k: "gmail", t: "Enviar desde este Gmail (recomendado)", ph: "carlos@fitmanpower.com" },
+      { k: "gmail_nombre", t: "Nombre que verá el lead", ph: "FitManPower" },
     ],
     abrir: { t: "Crear cuenta en Resend", url: "https://resend.com/signup" },
     pasos: [
@@ -67,6 +69,7 @@ const HERRAMIENTAS: Herr[] = [
       <>Resend te enseña 3 registros (MX y TXT). En <a href="https://hpanel.hostinger.com/" target="_blank" rel="noopener noreferrer">Hostinger</a> → Dominios → fitmanpower.com → <b>DNS</b>, añade cada uno tal cual. Vuelve a Resend y pulsa <b>Verify</b> (tarda unos minutos).</>,
       <>En <a href="https://resend.com/api-keys" target="_blank" rel="noopener noreferrer"><b>API Keys → Create API key</b></a> (permiso «Sending access»), copia la clave que empieza por <code>re_</code> y pégala abajo.</>,
       <>En Remitente pon el nombre y el correo desde el que saldrán, por ejemplo <code>FitManPower &lt;agenda@avisos.fitmanpower.com&gt;</code>.</>,
+      <>Recomendado: en <b>Enviar desde este Gmail</b> pon el correo de una persona del equipo con su Google conectado (el tuyo). Los emails saldrán desde ese buzón (llegan mejor y las respuestas te llegan a ti); Resend queda de respaldo.</>,
     ] },
   { k: "zerochats", t: "Zerochats", grupo: "Captación y ventas", color: "#111111", letra: "Z", tipo: "clave",
     para: "Setter IA de mensajes",
