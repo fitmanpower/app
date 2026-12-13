@@ -4,6 +4,7 @@
 //   POST ?accion=huecos     {slug}                      horas libres (horario de cada closer + su Google Calendar + citas)
 //   POST ?accion=reservar   {slug, inicio, respuestas, atribucion, zona}
 //   POST ?accion=cita|cita_huecos|cancelar|reagendar {token, motivo, inicio}   el lead cambia o cancela su llamada (/c/<token>)
+//   POST ?accion=invitar {empresa, email} (JWT de admin) · ?accion=acceso {email} (pública)  email para poner la contraseña
 //   POST ?accion=recordatorios (cron, x-sync-key)    recordatorios + avisos por cambios (cola mkt_avisos_cola)
 //   POST ?accion=panel_huecos|panel_mover {empresa, cita, equipo_id, fecha?, inicio, fuera?, motivo?}  (JWT de admin/editor) cambiar hora o closer desde la app
 // Despliegue con verify_jwt = false (es pública). Escribe con service role.
@@ -269,6 +270,38 @@ function emailEquipo(texto: string, meet: string | null) {
   ${meet ? `<p>${boton(meet, "Abrir Google Meet")}</p>` : ""}
   <p><a href="${APP_URL}/ventas/mi-agenda" style="color:#1d2433">Ver en Mi agenda</a></p></div>`;
 }
+// ───── Acceso a la app: email con enlace para poner (o cambiar) la contraseña ─────
+/** Empresa a la que está invitado ese email (invitación o miembro ya enlazado). */
+async function empresaDeAcceso(correo: string, eid?: string) {
+  let q = db.from("mkt_invitaciones").select("empresa_id").ilike("email", correo.replace(/[%_\\]/g, "\\$&"));
+  if (eid) q = q.eq("empresa_id", eid);
+  const { data } = await q.limit(1).maybeSingle();
+  return (data?.empresa_id as string | undefined) ?? null;
+}
+/**
+ * Envía el email de acceso. Si aún no tiene usuario se crea con un enlace de invitación;
+ * si ya lo tiene (p. ej. de la app antigua, que comparte usuarios) va un enlace para poner contraseña nueva.
+ * El enlace abre /bienvenida, que verifica el token al guardar la contraseña (así los antivirus del correo no lo gastan).
+ */
+async function enviarAcceso(eid: string, correo: string, quien: string | null) {
+  let tipo: "invite" | "recovery" = "invite";
+  let r = await db.auth.admin.generateLink({ type: "invite", email: correo });
+  if (r.error) { tipo = "recovery"; r = await db.auth.admin.generateLink({ type: "recovery", email: correo }); }
+  if (r.error || !r.data?.properties?.hashed_token) throw new Error("No se pudo preparar el enlace: " + (r.error?.message ?? "sin token"));
+  const url = `${APP_URL}/bienvenida?t=${encodeURIComponent(r.data.properties.hashed_token)}&tipo=${tipo}&e=${encodeURIComponent(correo)}`;
+  const nuevo = tipo === "invite";
+  const asunto = nuevo ? "Tu acceso a la app de FitManPower" : "Pon tu contraseña de la app de FitManPower";
+  const texto = nuevo
+    ? `¡Hola! ${quien ? quien + " te ha dado" : "Tienes"} acceso a la app del equipo de FitManPower.\n\nPulsa el botón para crear tu contraseña y entrar. El enlace caduca en unas horas; si caduca, en la misma página puedes pedir otro.`
+    : `¡Hola! Para entrar en la app del equipo de FitManPower pulsa el botón y elige tu contraseña.\n\nTu usuario es *${correo}*. Si ya tenías contraseña en la app de coaching, es la misma cuenta: la nueva sirve para las dos.\n\nSi no lo has pedido tú, ignora este email.`;
+  const html = `<div style="font-family:Arial,Helvetica,sans-serif;max-width:520px;margin:0 auto;color:#1d2433">
+  <img src="${LOGO_URL}" alt="FitManPower" width="90" style="display:block;margin:10px 0 18px">
+  <p style="font-size:15px;line-height:1.55">${aHtml(texto)}</p>
+  <p style="margin:22px 0">${boton(url, nuevo ? "Crear mi contraseña" : "Poner mi contraseña")}</p>
+  <p style="font-size:13px;color:#666">Después entrarás siempre en <a href="${APP_URL}/login" style="color:#1d2433">${APP_URL.replace("https://", "")}</a> con tu email y esa contraseña.</p></div>`;
+  if (!(await email(eid, correo, asunto, html))) throw new Error("No se pudo enviar el email (revisa Gmail/Resend en Conexiones)");
+  return tipo;
+}
 const fechaTxt = (d: Date, zona = ZONA) => d.toLocaleString("es-ES", { timeZone: zona, weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
 const zonaTxt = (z: string) => z.replace(/_/g, " ");
 const zonaValida = (z: unknown) => { try { const t = String(z ?? ""); if (!t) return null; new Intl.DateTimeFormat("es", { timeZone: t }); return t.slice(0, 60); } catch { return null; } };
@@ -429,6 +462,29 @@ Deno.serve(async (req) => {
       if (!k?.valor || req.headers.get("x-sync-key") !== k.valor) return json({ error: "No autorizado" }, 401);
       const cola = await procesarCola();
       return json({ ...(await enviarRecordatorios()), ...cola });
+    }
+    // ── Acceso a la app: el admin invita (JWT) o la persona pide su enlace desde /login ──
+    if (accion === "invitar") {
+      const eid = String(body.empresa ?? "");
+      const correo = String(body.email ?? "").trim().toLowerCase();
+      const jwt = req.headers.get("authorization")?.replace(/^Bearer /, "");
+      const { data: u } = jwt ? await db.auth.getUser(jwt) : { data: { user: null } };
+      if (!u?.user) return json({ error: "Sin sesión" }, 401);
+      const { data: m } = await db.from("mkt_miembros").select("rol").eq("empresa_id", eid).eq("user_id", u.user.id).maybeSingle();
+      if (m?.rol !== "admin") return json({ error: "Solo un administrador puede invitar" }, 403);
+      if (!(await empresaDeAcceso(correo, eid))) return json({ error: "Ese email no está en Usuarios" }, 400);
+      const { data: yo } = await db.from("mkt_equipo").select("nombre").eq("empresa_id", eid).eq("user_id", u.user.id).limit(1).maybeSingle();
+      const tipo = await enviarAcceso(eid, correo, (yo?.nombre as string | undefined)?.split(" ")[0] ?? null);
+      return json({ ok: true, tipo });
+    }
+    if (accion === "acceso") {
+      const correo = String(body.email ?? "").trim().toLowerCase();
+      // Siempre la misma respuesta: no se dice si el email existe.
+      if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo)) {
+        const eid = await empresaDeAcceso(correo);
+        if (eid) { try { await enviarAcceso(eid, correo, null); } catch (e) { console.error("acceso", correo, e); } }
+      }
+      return json({ ok: true });
     }
     // ── Enlace del lead (/c/<token>) para cambiar la hora o cancelar, siempre con motivo ──
     if (accion === "cita" || accion === "cita_huecos" || accion === "cancelar" || accion === "reagendar") {

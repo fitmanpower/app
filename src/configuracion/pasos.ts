@@ -58,7 +58,7 @@ export const AREAS: Area[] = [
       {
         id: "equipo_usuario", titulo: "Cada closer ha entrado con su usuario",
         porque: "Así abre y cierra días desde el móvil y ve sus llamadas.",
-        como: ["Envíale team.fitmanpower.com/login", "Que pulse «¿Primera vez? Crea tu cuenta» con el email que pusiste en Disponibilidad", "Al entrar verá «Mi agenda» directamente"],
+        como: ["Añádelo en Configuración › Usuarios con el email que pusiste en Disponibilidad", "Le llega un email para poner su contraseña (o en team.fitmanpower.com/login pulsa «¿Primera vez u olvidaste tu contraseña?»)", "Al entrar verá «Mi agenda» directamente"],
         comprobar: (d) => faltan(closers(d).filter((p) => !p.user_id)),
       },
       {
