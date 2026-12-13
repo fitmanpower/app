@@ -1,5 +1,5 @@
 // API de la app para otras IAs o programas (p. ej. Grok), con una clave creada en Configuración → Claves API.
-// La clave va en la cabecera «Authorization: Bearer fmp_…» (o «x-api-key», o ?clave= solo para lecturas).
+// La clave va en la cabecera «Authorization: Bearer fmp_…» (o «x-api-key», o ?clave= en lecturas y en /mcp, para conectores como Grok).
 //
 //   GET    /                          qué puede hacer esta clave: tablas, columnas, rutas (empieza por aquí)
 //   GET    /tablas/<tabla>            leer filas. ?select=a,b  ?limit=100 (máx 1000)  ?offset=0  ?order=col.desc
@@ -49,7 +49,7 @@ const campoEmpresa = (t: string) => (t === "mkt_empresas" ? "id" : "empresa_id")
 type Clave = { id: string; empresa_id: string; nombre: string; escribir: boolean; codigo: boolean };
 
 async function autenticar(req: Request, url: URL): Promise<Clave> {
-  const h = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || req.headers.get("x-api-key") || (req.method === "GET" ? url.searchParams.get("clave") : null);
+  const h = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || req.headers.get("x-api-key") || (req.method === "GET" || /\/mcp\/?$/.test(url.pathname) ? url.searchParams.get("clave") : null);
   if (!h || !h.startsWith("fmp_")) throw new Fallo(401, "Falta la clave API (cabecera Authorization: Bearer fmp_…)");
   const huella = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(h)))).map((b) => b.toString(16).padStart(2, "0")).join("");
   const { data } = await db.from("mkt_api_claves").select("id,empresa_id,nombre,escribir,codigo,revocada_at").eq("huella", huella).maybeSingle();

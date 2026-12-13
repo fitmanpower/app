@@ -61,7 +61,7 @@ export function VistaClavesApi() {
 Base: ${URL_API}
 Clave: ${k}  (cabecera «Authorization: Bearer <clave>»)
 Empieza con GET ${URL_API}/ : te dice qué tablas hay, sus columnas, qué puedes hacer y el stack técnico.
-Si tu entorno admite servidores MCP, conéctate a ${URL_API}/mcp con esa misma cabecera.
+Para escribir (crear/cambiar datos y proponer código) usa el conector MCP: en grok.com/connectors → New Connector → Custom, URL ${URL_API}/mcp?clave=${k}
 Los cambios de código se proponen con POST /codigo/cambio: crean una PR que reviso yo antes de publicar.`;
 
   return (
@@ -79,6 +79,7 @@ Los cambios de código se proponen con POST /codigo/cambio: crean una PR que rev
           <div className="usr-acc">
             <button type="button" className="btn" onClick={() => copiar(creada)}>Copiar clave</button>
             <button type="button" className="btn primary" onClick={() => copiar(textoGrok(creada))}>Copiar instrucciones para Grok</button>
+            <button type="button" className="btn" onClick={() => copiar(`${URL_API}/mcp?clave=${creada}`)}>Copiar URL del conector MCP</button>
             <span />
             <button type="button" className="btn" onClick={() => setCreada(null)}>Hecho</button>
           </div>
