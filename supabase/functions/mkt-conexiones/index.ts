@@ -238,6 +238,26 @@ async function sincronizarCitas(p: PersonaEq, leer: boolean, soloId?: string) {
   return { ok: true, movidas, canceladas, coloreadas };
 }
 
+// ───── Avisos al instante de Google (push): cada cambio en el calendario del closer llama a ?accion=gcal_aviso ─────
+type Aviso = { id: string; token: string; resource_id: string; cal: string; expira: number; ultimo?: number };
+/** Abre (o renueva antes de que caduque, máx. 7 días) el canal de avisos de Google para el calendario de esa persona. */
+async function vigilar(p: PersonaEq & { gcal_aviso?: Aviso | null }) {
+  const a = p.gcal_aviso, cal = calDe(p.google);
+  if (a && a.cal === cal && a.expira > Date.now() + 864e5) return { ok: true, sigue: true };
+  const t = await tokenPersona(p.empresa_id, p.id);
+  if (!t) return { ok: false, motivo: "No se pudo usar su Google" };
+  const H = { authorization: `Bearer ${t}`, "content-type": "application/json" };
+  if (a?.id && a.resource_id) await fetch("https://www.googleapis.com/calendar/v3/channels/stop", { method: "POST", headers: H, body: JSON.stringify({ id: a.id, resourceId: a.resource_id }) }).catch(() => {});
+  const nuevo = { id: crypto.randomUUID(), token: crypto.randomUUID().replace(/-/g, "") };
+  const r = await fetch(`${eventosDe(p.google)}/watch`, { method: "POST", headers: H,
+    body: JSON.stringify({ id: nuevo.id, type: "web_hook", address: `${YO}?accion=gcal_aviso`, token: nuevo.token, params: { ttl: "604800" } }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.resourceId) { console.error("watch google", r.status, JSON.stringify(j).slice(0, 300)); return { ok: false, motivo: j.error?.message ?? `Google ${r.status}` }; }
+  const aviso: Aviso = { ...nuevo, resource_id: j.resourceId, cal, expira: Number(j.expiration) || Date.now() + 6 * 864e5 };
+  await db.from("mkt_equipo").update({ gcal_aviso: aviso }).eq("id", p.id);
+  return { ok: true, nuevo: true };
+}
+
 // Comprobación de cada herramienta: devuelve el texto que se enseña en la tarjeta.
 
 // ───── WhatsApp: cada número es una credencial «wa_xxxxxxxx» (modo api = WhatsApp oficial de Meta, modo qr = Whapi.Cloud) ─────
@@ -394,6 +414,25 @@ Deno.serve(async (req) => {
     }
   }
 
+  // Google avisa de que algo cambió en el calendario de un closer → se leen sus cambios al momento.
+  if (accion === "gcal_aviso") {
+    const cid = req.headers.get("x-goog-channel-id") ?? "", tk = req.headers.get("x-goog-channel-token") ?? "";
+    if (!cid || req.headers.get("x-goog-resource-state") === "sync") return new Response("ok");
+    const { data: p } = await db.from("mkt_equipo").select("*").eq("gcal_aviso->>id", cid).maybeSingle();
+    if (!p || !tk || p.gcal_aviso?.token !== tk) return new Response("ok");
+    // Varios avisos seguidos (incluidos los de nuestros propios cambios) → una sola lectura cada 15 s.
+    if ((p.gcal_aviso.ultimo ?? 0) > Date.now() - 15e3) return new Response("ok");
+    await db.from("mkt_equipo").update({ gcal_aviso: { ...p.gcal_aviso, ultimo: Date.now() } }).eq("id", p.id);
+    const trabajo = (async () => {
+      await new Promise((r) => setTimeout(r, 2000)); // deja que Google termine de guardar el cambio
+      await sincronizarCitas(p as PersonaEq, true).catch((e) => console.error("aviso citas", e));
+      await sincronizarDisponible(p as PersonaEq, true).catch((e) => console.error("aviso disponible", e));
+    })();
+    // @ts-ignore EdgeRuntime existe en Supabase
+    if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(trabajo); else await trabajo;
+    return new Response("ok");
+  }
+
   let body: any = {};
   try { body = await req.json(); } catch { /* sin cuerpo */ }
 
@@ -476,7 +515,7 @@ Deno.serve(async (req) => {
       conflictos: conflictosDe(g).map((x) => (x === "primary" ? (cals.find((c) => c.principal)?.id ?? x) : x)), email: g.email ?? null });
   }
 
-  // Cron cada 10 min: lee los cambios hechos en Google y renueva los eventos «Disponible» del equipo conectado (x-sync-key).
+  // Cron cada 10 min (respaldo de los avisos al instante, que también renueva): lee los cambios hechos en Google y renueva los eventos «Disponible» del equipo conectado (x-sync-key).
   if (accion === "disponible_todos") {
     const { data: k } = await db.from("mkt_config").select("valor").eq("clave", "sync_key").maybeSingle();
     if (!k?.valor || req.headers.get("x-sync-key") !== k.valor) return json({ error: "No autorizado" }, 401);
@@ -485,6 +524,7 @@ Deno.serve(async (req) => {
     for (const p of (ps ?? []) as PersonaEq[]) res.push({
       id: p.id, ...(await sincronizarDisponible(p, true).catch((e) => ({ ok: false, motivo: String(e) }))),
       citas: await sincronizarCitas(p, true).catch((e) => ({ ok: false, motivo: String(e) })),
+      avisos: await vigilar(p).catch((e) => ({ ok: false, motivo: String(e) })),
     });
     return json({ res });
   }
