@@ -59,6 +59,9 @@ export type Cita = {
   estado: string; cualifica: boolean | null; motivos: string[]; nombre: string | null; email: string | null; telefono: string | null;
   instagram: string | null; respuestas: Respuesta[]; atribucion: Record<string, string>; setter: string | null;
   meet_url: string | null; created_at: string;
+  token?: string; zona?: string | null; enlace?: string | null; google_event_id?: string | null; updated_at?: string;
+  /** Cambios de la llamada: {t, tipo: reagendada|cancelada|cambio_closer, por: lead|equipo, motivo, antes, quien…}. */
+  historial?: { t: string; tipo: string; por?: string; motivo?: string | null; antes?: string; quien?: string | null; closer_antes?: string; closer?: string }[] | null;
 };
 
 /** Grupos de calendarios (= fuente de captación), con los nombres de GHL. */
