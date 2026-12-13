@@ -60,6 +60,22 @@ function revisar(propuestas: Metrica[], antes: Metrica[]): { ms: Metrica[]; avis
   return { ms, avisos };
 }
 
+/** La IA solo manda lo nuevo o cambiado: se junta con la lista actual (las nuevas van al final de su grupo). */
+function juntar(base: Metrica[], cambiadas: Metrica[], quitar: string[]): Metrica[] {
+  const fuera = new Set(quitar);
+  let out = base.filter((m) => !fuera.has(m.k));
+  for (const c of cambiadas) {
+    if (!c?.n) continue;
+    const i = out.findIndex((m) => m.k === c.k);
+    const prev = i >= 0 ? out[i] : null;
+    if (prev && prev.g === c.g) { out[i] = c; continue; }
+    if (prev) out = out.filter((_, j) => j !== i); // cambia de grupo: se mueve al final del nuevo
+    const ult = out.map((m) => m.g).lastIndexOf(c.g);
+    out.splice(ult >= 0 ? ult + 1 : out.length, 0, c);
+  }
+  return out;
+}
+
 export function Asistente({ emb, editor, onAplicar }: { emb: Embudo; editor: boolean; onAplicar: (ms: Metrica[]) => Promise<void> }) {
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [txt, setTxt] = useState("");
@@ -90,10 +106,10 @@ export function Asistente({ emb, editor, onAplicar }: { emb: Embudo; editor: boo
         try { const j = await (error as { context?: Response }).context?.json(); if (j?.error) msg = j.error; } catch { /* sin cuerpo */ }
         throw new Error(msg);
       }
-      const r = data as { respuesta: string; cambios: string[]; metricas: Metrica[] | null };
+      const r = data as { respuesta: string; cambios: string[]; metricas: Metrica[] | null; quitar?: string[] };
       setMsgs((l) => [...l, { rol: "ia", t: r.respuesta, cambios: r.metricas ? r.cambios : undefined }]);
       if (r.metricas) {
-        const { ms, avisos } = revisar(r.metricas, base);
+        const { ms, avisos } = revisar(juntar(base, r.metricas, r.quitar ?? []), base);
         setProp({ ms, cambios: [...(prop?.cambios ?? []), ...r.cambios], avisos });
       }
     } catch (e) {
@@ -117,7 +133,7 @@ export function Asistente({ emb, editor, onAplicar }: { emb: Embudo; editor: boo
               {m.cambios && m.cambios.length > 0 && <ul>{m.cambios.map((c, j) => <li key={j}>{c}</li>)}</ul>}
             </div>
           ))}
-          {pensando && <div className="ia-msg ia"><p className="meta">Pensando…</p></div>}
+          {pensando && <div className="ia-msg ia"><p className="meta">Pensando… (suele tardar unos segundos)</p></div>}
           <div ref={fin} />
         </div>
       )}

@@ -1,13 +1,14 @@
 // Asistente de IA para configurar los pasos y métricas de un embudo hablando en lenguaje normal.
 // La app manda la lista actual de métricas, las fuentes automáticas disponibles y lo que pide el usuario;
-// Gemini devuelve la lista completa nueva + un resumen de cambios. La app lo enseña y solo se guarda si el usuario acepta.
+// Gemini devuelve SOLO las métricas nuevas o cambiadas (+ las claves a quitar) y un resumen; la app lo junta con la lista actual. La app lo enseña y solo se guarda si el usuario acepta.
 // Solo admin o editor de la empresa del embudo. Cuerpo: { embudo, mensaje, historial: [{rol:"yo"|"ia", t}], metricas, fuentes }.
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const GM = "https://generativelanguage.googleapis.com";
 const KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-const MODELOS = ["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.0-flash"];
+// Primero el rápido (responde en segundos); si falla o no hay cupo, los demás.
+const MODELOS = ["gemini-2.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash"];
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -31,7 +32,8 @@ Cada métrica (fila de la tabla) tiene:
 - pide: si el usuario dice que un dato sale de una herramienta que NO está en FUENTES (p. ej. Stripe, Hotmart, ManyChat, Calendly, un Google Sheet…), pon origen "manual" y pide = "Herramienta · qué dato" (p. ej. "Stripe · cobros del mes"); explícale que esa conexión aún no existe y que mientras tanto se escribe a mano.
 
 Reglas:
-- Devuelve SIEMPRE la lista completa de métricas (las que no cambian, igual que estaban, en el mismo orden; las nuevas, donde encajen por grupo).
+- Devuelve en metricas SOLO las métricas nuevas o las que cambias (cada una completa, con todos sus campos). Las que no cambian NO las mandes: se quedan como están.
+- Para mover una métrica a otro grupo, mándala con el g nuevo. Para borrar métricas, pon sus claves en quitar.
 - Si una herramienta está en FUENTES pero conectada=false o listo=false, úsala igual (origen auto) y dile que hay que conectarla en Conexiones / que pronto saldrá sola.
 - Si al borrar una métrica otras fórmulas la usan, avísalo y ajústalas o bórralas también.
 - Si la petición es ambigua o falta algo importante, no cambies nada (metricas = null) y haz UNA pregunta corta.
@@ -59,6 +61,7 @@ const SCHEMA = {
     respuesta: { type: "STRING" },
     cambios: { type: "ARRAY", items: { type: "STRING" } },
     metricas: { type: "ARRAY", items: S_MET, nullable: true },
+    quitar: { type: "ARRAY", items: { type: "STRING" }, nullable: true },
   },
   required: ["respuesta", "cambios"],
 };
@@ -103,14 +106,16 @@ MÉTRICAS ACTUALES: ${JSON.stringify(metricas)}`;
   let out: any = null, ultimo = "", limite = false;
   for (const mo of MODELOS) {
     const r = await fetch(`${GM}/v1beta/models/${mo}:generateContent`, {
-      method: "POST",
+      method: "POST", signal: AbortSignal.timeout(25000),
       headers: { "x-goog-api-key": KEY, "Content-Type": "application/json" },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: REGLAS }] },
         contents,
-        generationConfig: { temperature: 0.2, responseMimeType: "application/json", responseSchema: SCHEMA },
+        // Sin «pensar» largo en los modelos 2.5: responde en segundos en vez de más de un minuto.
+        generationConfig: { temperature: 0.2, responseMimeType: "application/json", responseSchema: SCHEMA, ...(mo.startsWith("gemini-2.5") ? { thinkingConfig: { thinkingBudget: mo.includes("lite") ? 0 : 512 } } : {}) },
       }),
-    });
+    }).catch(() => null);
+    if (!r) { ultimo = "tardó demasiado"; continue; }
     const j = await r.json().catch(() => ({}));
     if (r.ok && !j.error) {
       try { out = JSON.parse(j.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? "").join("") || "{}"); break; }
@@ -122,5 +127,6 @@ MÉTRICAS ACTUALES: ${JSON.stringify(metricas)}`;
   }
   if (!out && limite) return resp({ error: "La IA ha llegado a su límite gratuito; prueba en un rato.", detalle: ultimo.slice(0, 300) }, 429);
   if (!out) return resp({ error: "La IA no respondió: " + ultimo.slice(0, 200) }, 502);
-  return resp({ respuesta: String(out.respuesta ?? ""), cambios: Array.isArray(out.cambios) ? out.cambios.map(String) : [], metricas: Array.isArray(out.metricas) ? out.metricas : null });
+  const cambiadas = Array.isArray(out.metricas) ? out.metricas : [], quitar = Array.isArray(out.quitar) ? out.quitar.map(String) : [];
+  return resp({ respuesta: String(out.respuesta ?? ""), cambios: Array.isArray(out.cambios) ? out.cambios.map(String) : [], metricas: cambiadas.length || quitar.length ? cambiadas : null, quitar });
 });

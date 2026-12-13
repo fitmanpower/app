@@ -277,6 +277,7 @@ export function generar(b: Bloques): Metrica[] {
     if (b.meta) ms.push(M("visitas_landing", "Visitas a la página", G1, { fuente: "meta.visitas_landing" }));
     ms.push(M("leads", "Registros (leads)", G1, { fuente: "ghl.leads", mejor: "alto", ayuda: "Contactos nuevos en GoHighLevel con la etiqueta del embudo." }));
     if (b.meta) ms.push(M("optin", "% que se registra", G1, { f: "leads / visitas_landing", fmt: "pct", mejor: "alto", ayuda: "Registros ÷ visitas a la página." }));
+    if (b.meta) ms.push(M("cpl", "Coste por registro (CPL)", G1, { f: "inversion / leads", fmt: "eur", mejor: "bajo", obj: 0.59 }));
   }
   if (b.whatsapp) {
     ms.push(M("clics_wa", "Clic al WhatsApp", G2, { fuente: "sendflow.clics", rel: b.landing ? [{ k: "leads", t: "de los registros" }] : undefined, color: b.landing ? "pct" : undefined, mejor: "alto" }));
@@ -314,7 +315,6 @@ export function generar(b: Bloques): Metrica[] {
     ms.push(M("cierres", "Cierres", G4, { rel: [{ k: "llamadas", t: "de las llamadas" }], color: "pct", mejor: "alto", obj: 0.5 }));
   }
   if (b.meta) {
-    if (b.landing) ms.push(M("cpl", "Coste por registro (CPL)", G5, { f: "inversion / leads", fmt: "eur", mejor: "bajo", obj: 0.59 }));
     if (b.llamada) {
       ms.push(M("coste_agenda", "Coste por agenda", G5, { f: "inversion / agendas", fmt: "eur", mejor: "bajo" }));
       ms.push(M("coste_llamada", "Coste por llamada hecha", G5, { f: "inversion / llamadas", fmt: "eur", mejor: "bajo" }));
