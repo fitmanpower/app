@@ -222,8 +222,16 @@ async function sincronizarCitas(p: PersonaEq, leer: boolean, soloId?: string) {
     const color = COLOR_GOOGLE[estado] ?? COLOR_GOOGLE.agendada;
     const transp = ACTIVAS.includes(estado) || ["realizada", "realizada_no_cualifica", "cerrada", "no_cerrada"].includes(estado) ? "opaque" : "transparent";
     const titulo = estado === "cancelada" ? tachar(e.summary ?? "Llamada") : destachar(e.summary ?? "");
-    if ((e.colorId ?? "") !== color || (e.transparency ?? "opaque") !== transp || (e.summary ?? "") !== titulo) {
-      const u = await fetch(`${BASE}/${e.id}`, { method: "PATCH", headers: H, body: JSON.stringify({ colorId: color, transparency: transp, ...(titulo ? { summary: titulo } : {}) }) });
+    // Cancelada: el dueño del calendario sale como «rechazado» (Google la enseña así, sin borrarla); si se reactiva, vuelve a aceptada.
+    const yo = (e.organizer?.email ?? "").toLowerCase();
+    const mia = (e.attendees ?? []).find((a: any) => a.self || (yo && (a.email ?? "").toLowerCase() === yo));
+    const resp = estado === "cancelada" ? "declined" : "accepted";
+    const cambiaResp = estado === "cancelada" ? mia?.responseStatus !== "declined" : mia?.responseStatus === "declined";
+    const invitados = !cambiaResp ? null
+      : mia ? (e.attendees ?? []).map((a: any) => (a === mia ? { ...a, responseStatus: resp } : a))
+      : yo ? [...(e.attendees ?? []), { email: yo, organizer: true, responseStatus: resp }] : null;
+    if ((e.colorId ?? "") !== color || (e.transparency ?? "opaque") !== transp || (e.summary ?? "") !== titulo || invitados) {
+      const u = await fetch(`${BASE}/${e.id}?sendUpdates=none`, { method: "PATCH", headers: H, body: JSON.stringify({ colorId: color, transparency: transp, ...(titulo ? { summary: titulo } : {}), ...(invitados ? { attendees: invitados } : {}) }) });
       if (u.ok) coloreadas++;
     }
   }
