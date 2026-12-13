@@ -88,15 +88,16 @@ function Cabecera() {
 }
 
 /** Página del módulo: migas, menú lateral de la sección (si tiene varias subpáginas) y contenido. */
-export function Pagina({ sec, sub, migas, lateral, children }: {
-  sec?: string; sub?: string; migas?: React.ReactNode; lateral?: [href: string, titulo: string, desc: string, icono: string, on: boolean][]; children: React.ReactNode;
+export function Pagina({ sec, sub, migas, mas, lateral, children }: {
+  sec?: string; sub?: string; migas?: React.ReactNode; mas?: string; lateral?: [href: string, titulo: string, desc: string, icono: string, on: boolean][]; children: React.ReactNode;
 }) {
   const { ui, setUi } = useClientes();
   const S2 = sec ? SEC[sec] : null;
   const it = S2?.items.find((x) => x[0] === sub);
   const crumb = migas ?? (S2 && it ? (
     <><Link href={rutaSub(sec!, S2.items[0][0])}><Icono k={S2.i} style={{ width: 18, height: 18 }} /></Link>
-      <Link href={rutaSub(sec!, S2.items[0][0])}>{S2.l}</Link><span className="sep">/</span><b>{it[1]}</b></>
+      <Link href={rutaSub(sec!, S2.items[0][0])}>{S2.l}</Link><span className="sep">/</span>
+      {mas ? <><Link href={rutaSub(sec!, it[0])}>{it[1]}</Link><span className="sep">/</span><b>{mas}</b></> : <b>{it[1]}</b>}</>
   ) : <><Link href="/clientes"><Icono k="home" style={{ width: 18, height: 18 }} /></Link><b>Inicio</b></>);
   const side = lateral ?? (S2 && S2.items.length > 1 ? S2.items.map(([k, l, d, ic]) => [rutaSub(sec!, k), l, d, ic, k === sub] as [string, string, string, string, boolean]) : null);
   return (

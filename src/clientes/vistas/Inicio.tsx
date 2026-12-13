@@ -1,6 +1,8 @@
 "use client";
 // Página de inicio del módulo Clientes: accesos rápidos, cifras, actividad, agenda de hoy y próximas tareas.
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { nuevoPrograma, nuevoWorkout } from "./libreria/Entreno";
+import { nuevoPlan } from "./libreria/Nutricion";
 import Link from "next/link";
 import { addD, DIA, eur, fd, MESL, mon, today, TT, daysBetween } from "../base";
 import { clientForm } from "../acciones";
@@ -38,9 +40,9 @@ export default function Inicio() {
   const t = today();
   const quick: [string, string, () => void][] = [
     ["users", "Añade un cliente", () => clientForm(k)],
-    ["bolt", "Crea un workout", () => k.go(R.libreria("workouts") + "?nuevo=1")],
-    ["grid", "Crea un programa", () => k.go(R.libreria("programas") + "?nuevo=1")],
-    ["bowl", "Crea un plan nutricional", () => k.go(R.libreria("nutricion") + "?nuevo=1")],
+    ["bolt", "Crea un workout", () => nuevoWorkout(k)],
+    ["grid", "Crea un programa", () => nuevoPrograma(k)],
+    ["bowl", "Crea un plan nutricional", () => nuevoPlan(k, "diario")],
     ["cal", "Agenda una sesión", () => k.go(R.agenda("calendario") + "?nuevo=1")],
   ];
   const recent = d.arr("tasks").filter((x) => x.done && x.doneAt).sort((a, b) => (a.doneAt < b.doneAt ? 1 : -1)).slice(0, 8);
