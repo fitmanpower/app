@@ -7,7 +7,6 @@
 .fpm[data-theme=light]{color-scheme:light}
 .fpm[data-theme=dark]{color-scheme:dark}
 .fpm *,.fpm{box-sizing:border-box;min-width:0}
-.fpm{height:100%}
 .fpm{margin:0;background:var(--soft);color:var(--ink);font:15px/1.5 "Plus Jakarta Sans",system-ui,sans-serif;overflow:hidden}
 .fpm button,.fpm input,.fpm select,.fpm textarea{font:inherit;color:inherit}
 .fpm input,.fpm select,.fpm textarea{font-size:16px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 12px;min-height:44px;width:100%}
@@ -269,8 +268,8 @@
 .fpm dialog h2{display:flex;justify-content:space-between;align-items:center;margin:0}
 .fpm .f2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px}
 .fpm .hint{font-size:13px;color:var(--mut);margin:-6px 0 0}
-.fpm #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--blk);color:#fff;padding:8px 10px 8px 18px;border-radius:14px;display:none;gap:12px;align-items:center;z-index:9;box-shadow:0 10px 30px #0005;max-width:calc(100% - 24px)}
-.fpm #toast button{background:var(--y);border-color:var(--y);color:var(--yk);min-height:34px}
+.fpm.fpm-toast{display:flex !important;position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--blk);color:#fff;padding:8px 10px 8px 18px;border-radius:14px;display:none;gap:12px;align-items:center;z-index:9;box-shadow:0 10px 30px #0005;max-width:calc(100% - 24px)}
+.fpm.fpm-toast button{background:var(--y);border-color:var(--y);color:var(--yk);min-height:34px}
 .fpm .macro{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:8px;text-align:center}
 .fpm .macro div{background:var(--soft);border-radius:12px;padding:10px 4px}
 .fpm .macro b{display:block;font-size:20px}
@@ -319,7 +318,14 @@
 .fpm .stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}
 .fpm .stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mut);font-size:13px}
 .fpm .stack td:empty{display:none}
-.fpm #toast{bottom:12px}
+.fpm.fpm-toast{display:flex !important;bottom:12px}
 }@media(prefers-reduced-motion:reduce){.fpm *,.fpm{transition:none!important;animation:none!important}
 }
 
+
+/* Integración en el panel */
+.fpm.fpm-raiz{height:100vh;display:block}
+.fpm .fpm-carga{padding:40px;font-size:15px}
+.fpm.fpm-dlg,.fpm.fpm-toast{height:auto;overflow:visible;background:transparent}
+.fpm.fpm-toast{background:var(--blk)}
+.fpm dialog.ancho{width:min(980px,calc(100% - 24px))}
