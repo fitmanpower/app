@@ -108,7 +108,8 @@ export function TablaEmbudo({ emb, eds, editor, onCambiar, onNueva, onBorrar, on
         {editor && <button className="btn primary" type="button" onClick={async () => { const id = await onNueva(); if (id) setAbierta(id); }}>+ {emb.edicion_nombre}</button>}
         <button className="btn ghost" type="button" onClick={() => plegar(null, nombresGrupos)}>▸ Plegar todo</button>
         <button className="btn ghost" type="button" onClick={() => plegar("", [])}>▾ Desplegar todo</button>
-        {editor && usaAuto && <button className="btn" type="button" onClick={() => onRefrescar()}>↻ Actualizar automáticas</button>}
+        {editor && usaAuto && <button className="btn" type="button" onClick={() => onRefrescar()} title="Pide ahora los datos a Meta Ads y Sendflow">↻ Actualizar ahora</button>}
+        {usaAuto && <Actualizado eds={eds} />}
         <span className="sp" />
         <button className="btn ghost" type="button" aria-pressed={ayuda} onClick={cambiarAyuda} title="Mostrar u ocultar las explicaciones pequeñas">ℹ {ayuda ? "Ocultar explicaciones" : "Ver explicaciones"}</button>
       </div>
@@ -399,5 +400,22 @@ function PanelEdicion({ ed, emb, editor, onCambiar, onBorrar, onRefrescar, onCer
         </div>
       )}
     </section>
+  );
+}
+
+/** Cuándo se leyeron por última vez los datos automáticos (⚡) y cuándo toca la próxima lectura (cada hora, al minuto 17). */
+function Actualizado({ eds }: { eds: Edicion[] }) {
+  const [ahora, setAhora] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setAhora(Date.now()), 60e3); return () => clearInterval(t); }, []);
+  const ult = Math.max(0, ...eds.map((e) => (e.auto_at ? Date.parse(e.auto_at) : 0)));
+  if (!ult) return <span className="meta">⚡ Datos automáticos: aún no se han leído</span>;
+  const min = Math.max(0, Math.round((ahora - ult) / 60e3));
+  const hace = min < 1 ? "ahora mismo" : min < 60 ? `hace ${min} min` : min < 1440 ? `hace ${Math.round(min / 60)} h` : `el ${new Date(ult).toLocaleDateString("es-ES", { day: "numeric", month: "short" })}`;
+  const prox = new Date(ahora); prox.setMinutes(17, 0, 0); if (prox.getTime() <= ahora) prox.setHours(prox.getHours() + 1);
+  const errores = eds.filter((e) => e.auto_error).length;
+  return (
+    <span className="meta" title={`Última lectura: ${new Date(ult).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" })}. Se actualizan solos cada hora (al minuto 17).`}>
+      ⚡ Actualizado {hace} · próxima a las {prox.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })}{errores ? ` · ⚠ ${errores} con error de conexión` : ""}
+    </span>
   );
 }
