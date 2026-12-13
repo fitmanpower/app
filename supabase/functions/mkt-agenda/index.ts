@@ -105,11 +105,14 @@ async function email(eid: string, para: string, asunto: string, html: string) {
   if (!c?.secreto || !para) return false;
   const r = await fetch("https://api.resend.com/emails", {
     method: "POST", headers: { authorization: `Bearer ${c.secreto}`, "content-type": "application/json" },
-    body: JSON.stringify({ from: (c.datos as any)?.from || "FitManPower <agenda@avisos.fitmanpower.com>", to: [para], subject: asunto, html }),
+    body: JSON.stringify({ from: (c.datos as any)?.from || "FitManPower <agenda@avisos.fitmanpower.com>", to: [para], subject: asunto, html, text: aTexto(html), ...((c.datos as any)?.reply_to ? { reply_to: (c.datos as any).reply_to } : {}) }),
   });
   if (!r.ok) { console.error("resend", r.status, (await r.text()).slice(0, 200)); return false; }
   return true;
 }
+/** Versión en texto plano del email (sin ella, Gmail lo manda más a spam). */
+const aTexto = (html: string) => html.replace(/<a [^>]*href="([^"]+)"[^>]*>([^<]*)<\/a>/g, "$2: $1").replace(/<(br|\/p|\/h\d|\/div|\/tr|\/li)[^>]*>/g, "\n").replace(/<[^>]+>/g, "")
+  .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n\n").trim();
 const esc = (t: string) => t.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]!));
 const LOGO_URL = `${Deno.env.get("SUPABASE_URL")}/storage/v1/object/public/mkt-portadas/marca/logo.webp`;
 function plantilla(titulo: string, nombre: string | null, cuando: string, meet: string | null, texto: string) {
