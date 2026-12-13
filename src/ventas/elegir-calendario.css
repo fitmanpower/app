@@ -9,7 +9,10 @@
 .ec-btn{height:36px;padding:0 14px;border:0;border-radius:8px;background:#f9b900;color:#111;font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;align-self:flex-start}
 .ec-btn:disabled{opacity:.55;cursor:default}
 .ec-link{border:0;background:none;padding:0;color:#b07d00;font:inherit;font-size:13px;font-weight:600;cursor:pointer;align-self:flex-start}
-.ec-lista{display:flex;flex-direction:column;gap:6px;max-height:260px;overflow:auto}
-.ec-ck{display:flex;align-items:center;gap:8px;font-size:13.5px;cursor:pointer}
+.ec-lista{display:flex;flex-direction:column;gap:2px;max-height:260px;overflow:auto}
+.ec-ck{display:flex;align-items:center;justify-content:flex-start;gap:10px;margin:0;padding:6px 8px;border-radius:8px;font-size:13.5px;font-weight:400;line-height:1.3;text-align:left;cursor:pointer}
+.ec-ck:hover{background:#f9fafb}
+.ec .ec-ck input[type=checkbox]{flex:none;width:16px;height:16px;min-width:16px;min-height:0;margin:0;padding:0;border:0;appearance:auto;-webkit-appearance:checkbox;accent-color:#f9b900;cursor:pointer}
+.ec-ck span{flex:1;min-width:0}
 .ec-punto{width:10px;height:10px;border-radius:3px;flex:none}
 .ec-pie{display:flex;gap:10px;align-items:center;margin-top:4px}
