@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { borrarAgenda, guardarAgenda, guardarFormulario, leerAgendas, leerEquipo, leerFormularios } from "../datos";
 import { EditorFormulario } from "./VistaFormularios";
-import { FUENTES_AGENDA, PREGUNTA_TELEFONO, slugDe, type Agenda, type DiaExtra, type Enlace, type Formulario, type Persona, type Recordatorio } from "../logica";
+import { FUENTES_AGENDA, PREGUNTA_TELEFONO, slugDe, TITULO_EVENTO, type Agenda, type DiaExtra, type Enlace, type Formulario, type Persona, type Recordatorio } from "../logica";
 
 /** Dirección pública de reserva (agenda.fitmanpower.com cuando esté el DNS; mientras, la de la app). */
 export const urlReserva = (slug: string) => `${typeof window !== "undefined" ? window.location.origin : ""}/r/${slug}`;
@@ -190,6 +190,8 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, onFormNuevo
               <label><input type="radio" checked={x.reparto === "disponibilidad"} disabled={!editor} onChange={() => set("reparto", "disponibilidad")} /> Optimizar para la disponibilidad</label>
               <label><input type="radio" checked={x.reparto === "equitativo"} disabled={!editor} onChange={() => set("reparto", "equitativo")} /> Optimizar para una distribución equitativa</label>
             </div>
+            <label className="ge-campo">Nombre del evento en Google Calendar<input type="text" value={x.titulo_evento ?? ""} disabled={!editor} placeholder={TITULO_EVENTO} onChange={(e) => set("titulo_evento", e.target.value || null)} />
+              <small>Así se llama la llamada en el calendario del closer y del lead. Puedes usar {"{lead}"} (nombre del lead), {"{calendario}"} y {"{closer}"}. Vacío = «{TITULO_EVENTO}».</small></label>
             <p className="ge-lbl">Selecciona personal y asigna ubicación de la conferencia</p>
             <div className="ge-chips">
               {x.miembros.map((m) => { const p = equipo.find((q) => q.id === m.equipo_id); return <span key={m.equipo_id} className="ge-chip">{p?.nombre ?? "?"}{editor && <button type="button" aria-label="Quitar" onClick={() => set("miembros", x.miembros.filter((y) => y.equipo_id !== m.equipo_id))}>×</button>}</span>; })}
