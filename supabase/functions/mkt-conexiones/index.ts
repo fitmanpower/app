@@ -254,7 +254,11 @@ async function vigilar(p: PersonaEq & { gcal_aviso?: Aviso | null }) {
   const j = await r.json().catch(() => ({}));
   if (!r.ok || !j.resourceId) { console.error("watch google", r.status, JSON.stringify(j).slice(0, 300)); return { ok: false, motivo: j.error?.message ?? `Google ${r.status}` }; }
   const aviso: Aviso = { ...nuevo, resource_id: j.resourceId, cal, expira: Number(j.expiration) || Date.now() + 6 * 864e5 };
-  await db.from("mkt_equipo").update({ gcal_aviso: aviso }).eq("id", p.id);
+  const { error } = await db.from("mkt_equipo").update({ gcal_aviso: aviso }).eq("id", p.id);
+  if (error) { // sin dónde guardarlo (falta la columna gcal_aviso): se cierra para no dejar canales sueltos
+    await fetch("https://www.googleapis.com/calendar/v3/channels/stop", { method: "POST", headers: H, body: JSON.stringify({ id: aviso.id, resourceId: aviso.resource_id }) }).catch(() => {});
+    return { ok: false, motivo: error.message };
+  }
   return { ok: true, nuevo: true };
 }
 
