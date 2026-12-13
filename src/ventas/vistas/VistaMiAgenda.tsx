@@ -144,7 +144,7 @@ export function VistaMiAgenda() {
                     {c.meet_url && <a className="btn ghost" href={c.meet_url} target="_blank" rel="noopener noreferrer">Meet</a>}
                     <select value="" onChange={(e) => e.target.value && estadoCita(c, e.target.value)} aria-label="Cambiar estado">
                       <option value="">Cambiar…</option>
-                      {ESTADOS_CITA.filter((e) => e.k !== c.estado && e.k !== "reagendada").map((e) => <option key={e.k} value={e.k}>{e.t}</option>)}
+                      {ESTADOS_CITA.filter((e) => e.k !== c.estado && !e.oculto).map((e) => <option key={e.k} value={e.k}>{e.t}</option>)}
                     </select>
                   </div>
                 </div>

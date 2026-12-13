@@ -2,14 +2,15 @@
 // Citas reservadas: próximas llamadas por día, con closer, si cualifica (y por qué no) y las respuestas del formulario.
 import { useEffect, useMemo, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
-import { cambiarCita, leerAgendas, leerCitas, leerEquipo } from "../datos";
-import { ESTADOS_CITA, type Agenda, type Cita, type Persona } from "../logica";
+import { leerAgendas, leerCitas, leerEquipo } from "../datos";
+import { estadoDe, type Agenda, type Cita, type Persona } from "../logica";
+import { FichaCita, tinte } from "./FichaCita";
 
 const diaTxt = (d: string) => new Date(d).toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long" });
 const horaTxt = (d: string) => new Date(d).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
 
 export function VistaCitas() {
-  const { sesion, editor, aviso } = useMarketing();
+  const { sesion, aviso } = useMarketing();
   const [citas, setCitas] = useState<Cita[] | null>(null);
   const [agendas, setAgendas] = useState<Agenda[]>([]);
   const [equipo, setEquipo] = useState<Persona[]>([]);
@@ -31,10 +32,8 @@ export function VistaCitas() {
     return [...m.values()];
   }, [citas]);
 
-  const estado = async (c: Cita, e: string) => {
-    try { await cambiarCita(c.id, { estado: e }); setCitas((cs) => cs!.map((x) => (x.id === c.id ? { ...x, estado: e } : x))); }
-    catch (err) { aviso("No se pudo cambiar: " + (err as Error).message); }
-  };
+  const sel = (citas ?? []).find((c) => c.id === abierta) ?? null;
+  const cambio = (n: Cita) => setCitas((cs) => cs!.map((x) => (x.id === n.id ? n : x)));
 
   return (
     <>
@@ -49,37 +48,22 @@ export function VistaCitas() {
           <section key={dia[0].inicio} className="ven-dia">
             <h3>{diaTxt(dia[0].inicio)}</h3>
             {dia.map((c) => {
-              const e = ESTADOS_CITA.find((x) => x.k === c.estado);
+              const e = estadoDe(c.estado);
               return (
-                <div key={c.id} className={"ven-cita" + (c.cualifica === false ? " no" : "")}>
-                  <button type="button" className="ven-cita-fila" onClick={() => setAbierta(abierta === c.id ? null : c.id)}>
+                <div key={c.id} className={"ven-cita" + (c.cualifica === false ? " no" : "") + (c.estado === "cancelada" ? " tachada" : "")}>
+                  <button type="button" className="ven-cita-fila" onClick={() => setAbierta(c.id)}>
                     <b className="ven-hora">{horaTxt(c.inicio)}</b>
                     <span className="ven-quien"><b>{c.nombre ?? "Sin nombre"}</b><span className="meta">{agendas.find((a) => a.id === c.agenda_id)?.nombre ?? "—"} · {equipo.find((p) => p.id === c.equipo_id)?.nombre ?? "sin closer"}{c.setter ? ` · setter ${c.setter}` : ""}</span></span>
                     {c.cualifica === false && <span className="pill warn" title={c.motivos.join("\n")}>No cualifica</span>}
-                    <span className="pill" style={{ color: e?.color }}>{e?.t ?? c.estado}</span>
+                    <span className="pill" style={{ color: e.color, background: tinte(e.color), borderColor: e.color, textDecoration: c.estado === "cancelada" ? "line-through" : undefined }}>{e.t}</span>
                   </button>
-                  {abierta === c.id && (
-                    <div className="ven-cita-det">
-                      {c.motivos.length > 0 && <p className="err">Motivos: {c.motivos.join(" · ")}</p>}
-                      <p className="meta">{[c.email, c.telefono, c.instagram && `IG ${c.instagram}`].filter(Boolean).join(" · ")}</p>
-                      {c.meet_url && <p><a href={c.meet_url} target="_blank" rel="noreferrer">Abrir Google Meet ↗</a></p>}
-                      <dl>{c.respuestas.map((r) => <div key={r.id}><dt>{r.titulo}</dt><dd>{Array.isArray(r.valor) ? r.valor.join(", ") : r.valor || "—"}</dd></div>)}</dl>
-                      {Object.keys(c.atribucion ?? {}).length > 0 && <p className="meta">Origen: {Object.entries(c.atribucion).map(([k, v]) => `${k}: ${v}`).join(" · ")}</p>}
-                      {editor && (
-                        <div className="bar">
-                          {ESTADOS_CITA.filter((x) => x.k !== c.estado && x.k !== "reagendada").map((x) => (
-                            <button key={x.k} className="btn" type="button" onClick={() => estado(c, x.k)}>{x.t}</button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
                 </div>
               );
             })}
           </section>
         ))
       )}
+      {sel && <FichaCita key={sel.id} cita={sel} agendas={agendas} equipo={equipo} onCerrar={() => setAbierta(null)} onCambio={cambio} />}
     </>
   );
 }
