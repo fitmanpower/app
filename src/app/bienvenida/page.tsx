@@ -1,13 +1,17 @@
 "use client";
 // Página del email de acceso: la persona elige su contraseña y entra.
 // El token se verifica al guardar (no al abrir), para que los antivirus del correo no gasten el enlace.
-import { use, useState } from "react";
+import { Suspense, use, useState } from "react";
 import { supabase } from "@/lib/supabase";
 
 type Q = { [k: string]: string | string[] | undefined };
 const uno = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
 export default function Bienvenida({ searchParams }: { searchParams: Promise<Q> }) {
+  return <Suspense fallback={<div className="center">Cargando…</div>}><Formulario searchParams={searchParams} /></Suspense>;
+}
+
+function Formulario({ searchParams }: { searchParams: Promise<Q> }) {
   const q = use(searchParams);
   const p = { t: uno(q.t), tipo: uno(q.tipo) === "invite" ? "invite" as const : "recovery" as const, e: uno(q.e) };
   const [pass, setPass] = useState("");
