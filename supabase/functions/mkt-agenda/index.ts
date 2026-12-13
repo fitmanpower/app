@@ -5,9 +5,10 @@
 //   POST ?accion=reservar   {slug, inicio, respuestas, atribucion, zona}
 //   POST ?accion=cita|cita_huecos|cancelar|reagendar {token, motivo, inicio}   el lead cambia o cancela su llamada (/c/<token>)
 //   POST ?accion=recordatorios (cron, x-sync-key)    recordatorios + avisos por cambios (cola mkt_avisos_cola)
+//   POST ?accion=panel_huecos|panel_mover {empresa, cita, equipo_id, fecha?, inicio, fuera?, motivo?}  (JWT de admin/editor) cambiar hora o closer desde la app
 // Despliegue con verify_jwt = false (es pública). Escribe con service role.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { ACTIVAS, aplica, calcularHuecos, conEnlace, conTelefono, elegirCloser, formPublico, motivosNoCualifica, notificacionesDe, origenDe, rellenar, textoDefecto, tituloAviso, tituloEvento, type Agenda, type Formulario, type Momento, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
+import { ACTIVAS, aplica, estadoDe, calcularHuecos, conEnlace, conTelefono, elegirCloser, formPublico, motivosNoCualifica, notificacionesDe, origenDe, rellenar, textoDefecto, tituloAviso, tituloEvento, type Agenda, type Formulario, type Momento, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type, apikey, x-client-info" };
@@ -67,19 +68,21 @@ async function ocupadoGoogle(eid: string, personas: Persona[], desde: Date, hast
   return out;
 }
 
-async function huecosDe(a: Agenda) {
+/** excluir: la llamada que se está moviendo (no cuenta como ocupada, ni ella ni su evento de Google). */
+async function huecosDe(a: Agenda, excluir?: { id: string; inicio: string; fin: string }) {
   const ids = a.miembros.map((m) => m.equipo_id);
   if (!ids.length) return { huecos: [], equipo: [] as Persona[] };
   const ahora = new Date(), hasta = new Date(ahora.getTime() + (a.ventana_dias * 3 + 14 + (a.dia_extra?.activo ? 21 : 0)) * 864e5);
   const { data: eq } = await db.from("mkt_equipo").select("*").in("id", ids).eq("activo", true);
   const equipo = (eq ?? []) as Persona[];
   const [{ data: citas }, google] = await Promise.all([
-    db.from("mkt_citas").select("equipo_id,agenda_id,inicio,fin").in("equipo_id", ids).in("estado", ACTIVAS).gte("fin", ahora.toISOString()).lt("inicio", hasta.toISOString()),
+    db.from("mkt_citas").select("id,equipo_id,agenda_id,inicio,fin").in("equipo_id", ids).in("estado", ACTIVAS).gte("fin", ahora.toISOString()).lt("inicio", hasta.toISOString()),
     ocupadoGoogle(a.empresa_id, equipo, ahora, hasta),
   ]);
   // Una cita de la app ya está en su Google Calendar: se quita el evento de Google con la misma hora para no contarla dos veces.
-  const deApp: Ocupado[] = (citas ?? []).map((c) => ({ equipo_id: c.equipo_id, agenda_id: c.agenda_id, inicio: Date.parse(c.inicio), fin: Date.parse(c.fin) }));
-  const g = google.filter((o) => !deApp.some((c) => c.equipo_id === o.equipo_id && c.inicio === o.inicio && c.fin === o.fin));
+  const todas: Ocupado[] = (citas ?? []).map((c) => ({ equipo_id: c.equipo_id, agenda_id: c.agenda_id, inicio: Date.parse(c.inicio), fin: Date.parse(c.fin) }));
+  const g = google.filter((o) => !todas.some((c) => c.equipo_id === o.equipo_id && c.inicio === o.inicio && c.fin === o.fin));
+  const deApp = todas.filter((_, i) => citas![i].id !== excluir?.id);
   return { huecos: calcularHuecos(a, equipo, [...deApp, ...g], ahora, ZONA), equipo };
 }
 
@@ -96,7 +99,7 @@ function ordenar(preguntas: Pregunta[], r: Record<string, string | string[]>) {
 }
 
 // ───── Evento en el Google Calendar del closer (con Meet) ─────
-type DatosEvento = { citaId: string; nombre?: string | null; email?: string | null; telefono?: string | null; instagram?: string | null; motivos: string[]; respuestas: { titulo: string; valor: string | string[] }[] };
+type DatosEvento = { citaId: string; estado?: string; nombre?: string | null; email?: string | null; telefono?: string | null; instagram?: string | null; motivos: string[]; respuestas: { titulo: string; valor: string | string[] }[] };
 async function crearEvento(a: Agenda, closer: Persona, inicio: Date, fin: Date, x: DatosEvento): Promise<{ id: string; meet: string | null } | null> {
   if (!closer.google?.conectado) return null;
   try {
@@ -117,7 +120,7 @@ async function crearEvento(a: Agenda, closer: Persona, inicio: Date, fin: Date, 
           ...x.respuestas.filter((r) => r.valor && r.valor.length).map((r) => `${r.titulo}: ${Array.isArray(r.valor) ? r.valor.join(", ") : r.valor}`),
         ].join("\n"),
         start: { dateTime: inicio.toISOString() }, end: { dateTime: fin.toISOString() },
-        attendees: invitados, guestsCanInviteOthers: false,
+        attendees: invitados, guestsCanInviteOthers: false, ...(x.estado ? { colorId: estadoDe(x.estado).google } : {}),
         conferenceData: { createRequest: { requestId: x.citaId + "-" + inicio.getTime(), conferenceSolutionKey: { type: "hangoutsMeet" } } },
       }),
     });
@@ -127,11 +130,21 @@ async function crearEvento(a: Agenda, closer: Persona, inicio: Date, fin: Date, 
   } catch (e) { console.error("evento google", e); return null; }
 }
 /** Mueve o borra el evento de una llamada en el Google Calendar de su closer (sin que Google mande su propio email). */
-async function tocarEvento(eid: string, closer: Persona | null, eventId: string | null, cambio: { inicio: Date; fin: Date } | "borrar") {
+/** Título tachado (así se ve una llamada cancelada en Google Calendar). */
+const tachar = (t: string) => [...t.replace(/\u0336/g, "")].map((ch) => (ch === " " ? ch : ch + "\u0336")).join("");
+async function tocarEvento(eid: string, closer: Persona | null, eventId: string | null, cambio: { inicio: Date; fin: Date } | "borrar" | "cancelar") {
   if (!closer?.google?.conectado || !eventId) return false;
   const t = await tokenGoogle(eid, closer.id);
   if (!t) return false;
   const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calDe(closer.google))}/events/${encodeURIComponent(eventId)}?sendUpdates=none`;
+  if (cambio === "cancelar") {
+    // Se deja en el calendario, tachada, gris y sin ocupar la agenda.
+    const ev = await fetch(url, { headers: { authorization: `Bearer ${t}` } }).then((x) => x.json()).catch(() => null);
+    if (!ev?.id) return false;
+    const u = await fetch(url, { method: "PATCH", headers: { authorization: `Bearer ${t}`, "content-type": "application/json" },
+      body: JSON.stringify({ summary: tachar(ev.summary ?? "Llamada"), colorId: estadoDe("cancelada").google, transparency: "transparent" }) });
+    return u.ok;
+  }
   const r = cambio === "borrar"
     ? await fetch(url, { method: "DELETE", headers: { authorization: `Bearer ${t}` } })
     : await fetch(url, { method: "PATCH", headers: { authorization: `Bearer ${t}`, "content-type": "application/json" }, body: JSON.stringify({ start: { dateTime: cambio.inicio.toISOString() }, end: { dateTime: cambio.fin.toISOString() } }) });
@@ -437,7 +450,7 @@ Deno.serve(async (req) => {
       const historial = Array.isArray(cita.historial) ? cita.historial : [];
 
       if (accion === "cancelar") {
-        await tocarEvento(cita.empresa_id, cl as Persona | null, cita.google_event_id, "borrar");
+        await tocarEvento(cita.empresa_id, cl as Persona | null, cita.google_event_id, "cancelar");
         await db.from("mkt_citas").update({ estado: "cancelada", updated_at: new Date().toISOString(),
           historial: [...historial, { t: new Date().toISOString(), tipo: "cancelada", por: "lead", motivo }] }).eq("id", cita.id);
         await procesarCola();
@@ -462,12 +475,58 @@ Deno.serve(async (req) => {
       } else {
         // Otro closer: se quita el evento del anterior y se crea en el calendario del nuevo.
         await tocarEvento(cita.empresa_id, cl as Persona | null, cita.google_event_id, "borrar");
-        const ev = await crearEvento(a, nuevo, inicio, fin, { citaId: cita.id, nombre: cita.nombre, email: cita.email, telefono: cita.telefono, instagram: cita.instagram, motivos: cita.motivos ?? [], respuestas: cita.respuestas ?? [] });
+        const ev = await crearEvento(a, nuevo, inicio, fin, { citaId: cita.id, estado: cita.estado, nombre: cita.nombre, email: cita.email, telefono: cita.telefono, instagram: cita.instagram, motivos: cita.motivos ?? [], respuestas: cita.respuestas ?? [] });
         Object.assign(cambios, { equipo_id: closerId, google_event_id: ev?.id ?? null, meet_url: ev?.meet ?? null });
       }
       await db.from("mkt_citas").update(cambios).eq("id", cita.id);
       await procesarCola();
       return json({ ok: true, inicio: inicio.toISOString(), fin: fin.toISOString(), closer: nuevo.nombre.split(" ")[0] });
+    }
+
+    // ── Desde la app (admin o editor): cambiar la hora y/o el closer de una llamada ──
+    if (accion === "panel_huecos" || accion === "panel_mover") {
+      const eid = String(body.empresa ?? "");
+      const jwt = req.headers.get("authorization")?.replace(/^Bearer /, "");
+      const { data: u } = jwt ? await db.auth.getUser(jwt) : { data: { user: null } };
+      if (!u?.user) return json({ error: "Sin sesión" }, 401);
+      const { data: m } = await db.from("mkt_miembros").select("rol").eq("empresa_id", eid).eq("user_id", u.user.id).maybeSingle();
+      if (!m || !["admin", "editor"].includes(m.rol)) return json({ error: "Sin permiso para cambiar llamadas" }, 403);
+      const { data: c0 } = await db.from("mkt_citas").select("*").eq("empresa_id", eid).eq("id", String(body.cita ?? "")).maybeSingle();
+      if (!c0) return json({ error: "Llamada no encontrada" }, 404);
+      const cita = c0 as CitaFila & { historial: unknown[] };
+      const { data: ag } = cita.agenda_id ? await db.from("mkt_agendas").select("*").eq("id", cita.agenda_id).maybeSingle() : { data: null };
+      if (!ag) return json({ error: "La llamada no tiene calendario" }, 400);
+      const destino = String(body.equipo_id || cita.equipo_id || "");
+      const { data: per } = await db.from("mkt_equipo").select("*").eq("empresa_id", eid).eq("id", destino).maybeSingle();
+      if (!per) return json({ error: "Closer no encontrado" }, 404);
+      // El calendario tal cual, pero solo con ese closer, sin antelación mínima y con dos semanas por delante.
+      const base = conEnlace(ag as Agenda, cita.enlace ?? "");
+      const a: Agenda = { ...base, miembros: [{ equipo_id: destino, prioridad: 1 }], antelacion_h: 0, ventana_dias: 14, solo_dias_disponibles: false, dia_extra: null };
+      const { huecos } = await huecosDe(a, cita);
+      if (accion === "panel_huecos") return json({ huecos: huecos.map((h) => h.inicio), duracion_min: a.duracion_min });
+
+      const inicio = new Date(String(body.inicio));
+      if (isNaN(+inicio)) return json({ error: "Fecha no válida" }, 400);
+      if (!body.fuera && !huecos.some((h) => h.inicio === inicio.toISOString())) return json({ error: "A esa hora el closer no está libre. Elige otra o marca «fuera de su horario».", ocupado: true }, 409);
+      const fin = new Date(inicio.getTime() + a.duracion_min * 60e3);
+      const motivo = String(body.motivo ?? "").trim().slice(0, 500);
+      const historial = Array.isArray(cita.historial) ? cita.historial : [];
+      const mismoCloser = destino === cita.equipo_id;
+      const { data: viejo } = cita.equipo_id && !mismoCloser ? await db.from("mkt_equipo").select("*").eq("id", cita.equipo_id).maybeSingle() : { data: per };
+      const cambios: Record<string, unknown> = { inicio: inicio.toISOString(), fin: fin.toISOString(), updated_at: new Date().toISOString(),
+        historial: [...historial, { t: new Date().toISOString(), tipo: mismoCloser ? "reagendada" : "cambio_closer", por: "equipo", quien: u.user.email ?? null, motivo: motivo || null,
+          antes: cita.inicio, ...(mismoCloser ? {} : { closer_antes: cita.equipo_id, closer: destino }) }] };
+      if (mismoCloser && cita.google_event_id) {
+        await tocarEvento(eid, per as Persona, cita.google_event_id, { inicio, fin });
+      } else {
+        await tocarEvento(eid, viejo as Persona | null, cita.google_event_id, "borrar");
+        const ev = ACTIVAS.includes(cita.estado) ? await crearEvento(a, per as Persona, inicio, fin, { citaId: cita.id, estado: cita.estado, nombre: cita.nombre, email: cita.email, telefono: cita.telefono, instagram: cita.instagram, motivos: cita.motivos ?? [], respuestas: cita.respuestas ?? [] }) : null;
+        Object.assign(cambios, { equipo_id: destino, google_event_id: ev?.id ?? null, meet_url: ev?.meet ?? cita.meet_url ?? null });
+      }
+      const { error } = await db.from("mkt_citas").update(cambios).eq("id", cita.id);
+      if (error) return json({ error: error.message }, 400);
+      await procesarCola();
+      return json({ ok: true, inicio: inicio.toISOString(), fin: fin.toISOString(), equipo_id: destino });
     }
 
     const { a, f } = await agendaDe(body.slug);
@@ -521,7 +580,7 @@ Deno.serve(async (req) => {
       // Evento en el Google Calendar del closer, con Meet (si la cita sigue en pie).
       let meet: string | null = null;
       if (estado !== "cancelada") {
-        const ev = await crearEvento(a, closer, inicio, fin, { citaId: cita.id, ...fijos, motivos, respuestas });
+        const ev = await crearEvento(a, closer, inicio, fin, { citaId: cita.id, estado, ...fijos, motivos, respuestas });
         if (ev) { meet = ev.meet; await db.from("mkt_citas").update({ google_event_id: ev.id, meet_url: meet }).eq("id", cita.id); }
       }
 

@@ -70,16 +70,29 @@ export const FUENTES_AGENDA = [
   { k: "diabetes", t: "Cómete la Diabetes" },
   { k: "otra", t: "No agrupado" },
 ];
-export const ESTADOS_CITA: { k: string; t: string; color: string }[] = [
-  { k: "agendada", t: "Agendada", color: "#2563eb" },
-  { k: "pendiente_setteo", t: "Pendiente de setteo", color: "#d97706" },
-  { k: "confirmada", t: "Confirmada", color: "#16a34a" },
-  { k: "realizada", t: "Realizada", color: "#111" },
-  { k: "no_asiste", t: "No asiste", color: "#dc2626" },
-  { k: "cancelada", t: "Cancelada", color: "#9ca3af" },
-  { k: "reagendada", t: "Reagendada", color: "#9ca3af" },
+/**
+ * Estados de una llamada, en el orden en que suele avanzar. color = color en la app; google = colorId de Google Calendar.
+ * oculto: estados antiguos o internos que ya no se ofrecen para elegir (se siguen pintando si alguna llamada los tiene).
+ */
+export const ESTADOS_CITA: { k: string; t: string; color: string; google: string; ayuda: string; oculto?: boolean }[] = [
+  { k: "agendada", t: "Sin contactar", color: "#3b82f6", google: "9", ayuda: "Reservada; nadie le ha escrito todavía" },
+  { k: "pendiente_setteo", t: "Pendiente de setteo", color: "#f97316", google: "6", ayuda: "No cualifica: el setter tiene que hablar con el lead" },
+  { k: "confirmada", t: "Confirmada por setter", color: "#eab308", google: "5", ayuda: "El setter le escribió y confirmó la llamada" },
+  { k: "contactada", t: "Contactada por closer", color: "#8b5cf6", google: "3", ayuda: "El closer ya le ha contactado" },
+  { k: "cerrada", t: "Cerrada", color: "#16a34a", google: "10", ayuda: "Llamada hecha y venta cerrada" },
+  { k: "no_cerrada", t: "No cerrada", color: "#dc2626", google: "11", ayuda: "Llamada hecha sin venta" },
+  { k: "realizada", t: "Realizada", color: "#0f766e", google: "7", ayuda: "Llamada hecha, falta saber si cierra" },
+  { k: "realizada_no_cualifica", t: "Realizada, no cualifica", color: "#db2777", google: "4", ayuda: "Llamada hecha, pero no cualificaba" },
+  { k: "no_cualifica_pre", t: "No cualifica (prellamada)", color: "#a16207", google: "1", ayuda: "La cancelamos nosotros antes de la llamada porque no cualifica" },
+  { k: "no_asiste", t: "No asiste", color: "#9ca3af", google: "8", ayuda: "No se presentó y no avisó" },
+  { k: "cancelada", t: "Cancelada", color: "#9ca3af", google: "8", ayuda: "La canceló el lead (sale tachada)" },
+  { k: "reagendada", t: "Reagendada", color: "#9ca3af", google: "8", ayuda: "Estado antiguo", oculto: true },
 ];
-export const ACTIVAS = ["agendada", "pendiente_setteo", "confirmada"];
+export const estadoDe = (k: string) => ESTADOS_CITA.find((e) => e.k === k) ?? { k, t: k, color: "#667085", google: "8", ayuda: "", oculto: true };
+/** Estados que se pueden elegir a mano. */
+export const ESTADOS_ELEGIBLES = ESTADOS_CITA.filter((e) => !e.oculto);
+/** Llamadas que siguen en pie (ocupan la agenda y reciben recordatorios). */
+export const ACTIVAS = ["agendada", "pendiente_setteo", "confirmada", "contactada"];
 
 /** Respuestas que hacen que no cualifique, con el motivo («Salud: Embarazo»). */
 export function motivosNoCualifica(preguntas: Pregunta[], respuestas: Record<string, string | string[]>): string[] {

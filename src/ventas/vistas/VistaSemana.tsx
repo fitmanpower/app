@@ -4,13 +4,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useMarketing } from "@/marketing/Contexto";
-import { cambiarCita, leerAgendas, leerCitas, leerEquipo } from "../datos";
-import { ESTADOS_CITA, type Agenda, type Cita, type Persona } from "../logica";
+import { leerAgendas, leerCitas, leerEquipo } from "../datos";
+import { ESTADOS_ELEGIBLES, estadoDe, type Agenda, type Cita, type Persona } from "../logica";
+import { FichaCita } from "./FichaCita";
 
 /** Bloqueo: hora ocupada en el Google Calendar de un closer, o día que ha cerrado. */
 type Bloqueo = { equipo_id: string; inicio: string; fin: string; tipo: "google" | "cerrado" };
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-const est = (k: string) => ESTADOS_CITA.find((e) => e.k === k) ?? { k, t: k, color: "#667085" };
+const est = estadoDe;
 
 type Modo = "dia" | "semana" | "mes";
 const COLORES = ["#f9b900", "#039be5", "#33b679", "#8e24aa", "#e67c73", "#f4511e", "#3f51b5", "#616161"];
@@ -30,7 +31,7 @@ function rango(modo: Modo, ref: Date): [Date, Date] {
 }
 
 export function VistaSemana() {
-  const { sesion, editor, aviso } = useMarketing();
+  const { sesion, aviso } = useMarketing();
   const [modo, setModo] = useState<Modo>("semana");
   const [ref, setRef] = useState(() => new Date());
   const [citas, setCitas] = useState<Cita[] | null>(null);
@@ -52,7 +53,7 @@ export function VistaSemana() {
   }, [sesion.empresaId, desde, hasta, aviso]);
 
   const color = (aid: string | null) => { const i = agendas.findIndex((x) => x.id === aid); return (i >= 0 && agendas[i].color) || COLORES[Math.max(0, i) % COLORES.length]; };
-  const visibles = (citas ?? []).filter((c) => (!quien || c.equipo_id === quien) && c.estado !== "cancelada" && c.estado !== "reagendada");
+  const visibles = (citas ?? []).filter((c) => (!quien || c.equipo_id === quien) && c.estado !== "reagendada");
   const delDia = (d: Date) => visibles.filter((c) => new Date(c.inicio).toDateString() === d.toDateString());
   const nombre = (id: string) => equipo.find((p) => p.id === id)?.nombre.split(" ")[0] ?? "";
   // Bloqueos: lo ocupado en Google que no es una llamada de la app, y los días cerrados (excepción sin horas).
@@ -78,16 +79,14 @@ export function VistaSemana() {
     : cap(ref.toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long", year: "numeric" }));
   const dias = modo === "dia" ? [inicioDia(ref)] : Array.from({ length: 7 }, (_, i) => sumar(desde, i));
 
-  const estado = async (c: Cita, e: string) => {
-    try { await cambiarCita(c.id, { estado: e }); setCitas((cs) => cs!.map((x) => (x.id === c.id ? { ...x, estado: e } : x))); setSel({ ...c, estado: e }); }
-    catch (err) { aviso("No se pudo cambiar: " + (err as Error).message); }
-  };
+  // Cambios hechos en la ficha: si la llamada se mueve fuera del rango visible, deja de verse aquí.
+  const cambio = (n: Cita) => setCitas((cs) => cs!.map((x) => (x.id === n.id ? n : x)));
 
   // Cada llamada se pinta con el color de su estado y lleva su etiqueta; la raya de la izquierda es el color del calendario.
   const evento = (c: Cita, estilo: React.CSSProperties, compacto = false) => {
     const e = est(c.estado);
     return (
-      <button type="button" key={c.id} className={"gc-ev" + (compacto ? " mini" : "")}
+      <button type="button" key={c.id} className={"gc-ev" + (compacto ? " mini" : "") + (c.estado === "cancelada" ? " tachada" : "")}
         style={{ ...estilo, background: e.color, color: claro(e.color) ? "#1d1d1d" : "#fff", borderLeft: compacto ? undefined : `4px solid ${color(c.agenda_id)}` }} onClick={(ev) => { ev.stopPropagation(); setSel(c); }}
         title={`${e.t} · ${c.nombre ?? "Sin nombre"} · ${horaTxt(c.inicio)}`}>
         {compacto ? <><i style={{ background: e.color }} />{horaTxt(c.inicio)} <b>{c.nombre ?? "Sin nombre"}</b><em className="gc-tag" style={{ color: e.color }}>{e.t}</em></>
@@ -119,7 +118,7 @@ export function VistaSemana() {
       </div>
 
       <div className="gc-ley">
-        {ESTADOS_CITA.filter((e) => !["cancelada", "reagendada"].includes(e.k)).map((e) => <span key={e.k}><i style={{ background: e.color }} />{e.t}</span>)}
+        {ESTADOS_ELEGIBLES.map((e) => <span key={e.k} style={{ textDecoration: e.k === "cancelada" ? "line-through" : undefined }}><i style={{ background: e.color }} />{e.t}</span>)}
         <span><i className="gc-ley-bloq" />Bloqueo (ocupado en Google o día cerrado)</span>
       </div>
 
@@ -168,23 +167,7 @@ export function VistaSemana() {
         </div>
       )}
 
-      {sel && (
-        <div className="gc-velo" onClick={() => setSel(null)}>
-          <aside className="gc-ficha" onClick={(e) => e.stopPropagation()}>
-            <button type="button" className="gc-cerrar" aria-label="Cerrar" onClick={() => setSel(null)}>×</button>
-            <div className="gc-ficha-t"><i style={{ background: color(sel.agenda_id) }} /><h3>{sel.nombre ?? "Sin nombre"}</h3></div>
-            <p className="meta">{cap(new Date(sel.inicio).toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long" }))} · {horaTxt(sel.inicio)} – {horaTxt(sel.fin)}</p>
-            <p className="meta">{agendas.find((a) => a.id === sel.agenda_id)?.nombre ?? "—"}</p>
-            <p className="meta">Closer: <b>{equipo.find((p) => p.id === sel.equipo_id)?.nombre ?? "—"}</b>{sel.setter ? ` · Setter: ${sel.setter}` : ""}</p>
-            <p><span className="pill" style={{ color: ESTADOS_CITA.find((x) => x.k === sel.estado)?.color }}>{ESTADOS_CITA.find((x) => x.k === sel.estado)?.t ?? sel.estado}</span></p>
-            {sel.motivos.length > 0 && <p className="err">No cualifica: {sel.motivos.join(" · ")}</p>}
-            <p className="meta">{[sel.email, sel.telefono, sel.instagram && `IG ${sel.instagram}`].filter(Boolean).join(" · ")}</p>
-            {sel.meet_url && <p><a className="btn primary" href={sel.meet_url} target="_blank" rel="noreferrer">Unirse con Google Meet</a></p>}
-            <dl>{sel.respuestas.map((r) => <div key={r.id}><dt>{r.titulo}</dt><dd>{Array.isArray(r.valor) ? r.valor.join(", ") : r.valor || "—"}</dd></div>)}</dl>
-            {editor && <div className="bar">{ESTADOS_CITA.filter((x) => x.k !== sel.estado && x.k !== "reagendada").map((x) => <button key={x.k} type="button" className="btn" onClick={() => estado(sel, x.k)}>{x.t}</button>)}</div>}
-          </aside>
-        </div>
-      )}
+      {sel && <FichaCita key={sel.id} cita={sel} agendas={agendas} equipo={equipo} onCerrar={() => setSel(null)} onCambio={cambio} />}
     </div>
   );
 }

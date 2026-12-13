@@ -76,5 +76,29 @@ export async function cambiarCita(id: string, cambios: Partial<Cita>) {
   if (cambios.estado && data) supabase().functions.invoke("mkt-conexiones?accion=cita", { body: { empresa: (data as { empresa_id: string }).empresa_id, cita: id } }).catch(() => {});
 }
 
+/** Horas libres de un closer para mover una llamada (próximas 2 semanas, sin antelación mínima). */
+export async function huecosParaMover(eid: string, cita: string, equipo_id: string): Promise<string[]> {
+  const { data, error } = await supabase().functions.invoke("mkt-agenda?accion=panel_huecos", { body: { empresa: eid, cita, equipo_id } });
+  if (error || (data as { error?: string })?.error) throw new Error((data as { error?: string })?.error ?? (await errorDe(error)));
+  return (data as { huecos: string[] }).huecos ?? [];
+}
+/** Cambia la hora y/o el closer de una llamada (mueve el evento de Google y avisa al lead si cambia la hora). */
+export async function moverCita(eid: string, cita: string, cambio: { inicio: string; equipo_id: string; fuera?: boolean; motivo?: string }) {
+  const { data, error } = await supabase().functions.invoke("mkt-agenda?accion=panel_mover", { body: { empresa: eid, cita, ...cambio } });
+  if (error || (data as { error?: string })?.error) throw new Error((data as { error?: string })?.error ?? (await errorDe(error)));
+  return data as { inicio: string; fin: string; equipo_id: string };
+}
+/** Texto del error de una función (el cuerpo trae el motivo). */
+async function errorDe(e: unknown) {
+  const ctx = (e as { context?: Response })?.context;
+  try { const j = ctx ? await ctx.json() : null; if (j?.error) return String(j.error); } catch { /* sin cuerpo */ }
+  return (e as Error)?.message ?? "Error";
+}
+export async function leerCita(id: string): Promise<Cita> {
+  const { data, error } = await supabase().from("mkt_citas").select("*").eq("id", id).single();
+  fallo(error);
+  return data as Cita;
+}
+
 /** Enlace para que un closer conecte su Google Calendar (no necesita cuenta en la app). */
 export const enlaceGoogle = (p: Persona) => `${typeof window !== "undefined" ? window.location.origin : ""}/g/${p.token_google}`;

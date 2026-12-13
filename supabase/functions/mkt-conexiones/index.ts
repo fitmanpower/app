@@ -74,8 +74,13 @@ type Franja = [string, string];
 type GoogleCfg = { conectado?: boolean; email?: string | null; calendario?: string; calendario_nombre?: string; conflictos?: string[]; error?: string };
 type PersonaEq = { id: string; empresa_id: string; nombre: string; zona: string; horario: Record<string, Franja[]>; excepciones: { fecha: string; franjas: Franja[] }[]; google: GoogleCfg; user_id: string | null; gcal_sync?: Record<string, Franja[]> | null; gcal_titulo?: string | null };
 /** Color de cada cosa en Google Calendar (colorId de Google, parecido al color de la app). */
-const COLOR_GOOGLE: Record<string, string> = { disponible: "2", agendada: "9", pendiente_setteo: "6", confirmada: "10", realizada: "8", no_asiste: "11", cancelada: "8", reagendada: "8" };
-const ACTIVAS = ["agendada", "pendiente_setteo", "confirmada"];
+/** Igual que ESTADOS_CITA en src/ventas/logica.ts (campo google). */
+const COLOR_GOOGLE: Record<string, string> = { disponible: "2", agendada: "9", pendiente_setteo: "6", confirmada: "5", contactada: "3", cerrada: "10", no_cerrada: "11",
+  realizada: "7", realizada_no_cualifica: "4", no_cualifica_pre: "1", no_asiste: "8", cancelada: "8", reagendada: "8" };
+const ACTIVAS = ["agendada", "pendiente_setteo", "confirmada", "contactada"];
+/** Las canceladas salen tachadas en Google Calendar. */
+const destachar = (t: string) => t.replace(/\u0336/g, "");
+const tachar = (t: string) => [...destachar(t)].map((ch) => (ch === " " ? ch : ch + "\u0336")).join("");
 const TITULO_DISPONIBLE = "🟢 Disponible para llamadas";
 const fechaZona = (d: Date, zona: string) => new Intl.DateTimeFormat("en-CA", { timeZone: zona, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
 const franjasDia = (p: PersonaEq, fecha: string): Franja[] => {
@@ -215,9 +220,10 @@ async function sincronizarCitas(p: PersonaEq, leer: boolean, soloId?: string) {
       }
     }
     const color = COLOR_GOOGLE[estado] ?? COLOR_GOOGLE.agendada;
-    const transp = ACTIVAS.includes(estado) || estado === "realizada" ? "opaque" : "transparent";
-    if ((e.colorId ?? "") !== color || (e.transparency ?? "opaque") !== transp) {
-      const u = await fetch(`${BASE}/${e.id}`, { method: "PATCH", headers: H, body: JSON.stringify({ colorId: color, transparency: transp }) });
+    const transp = ACTIVAS.includes(estado) || ["realizada", "realizada_no_cualifica", "cerrada", "no_cerrada"].includes(estado) ? "opaque" : "transparent";
+    const titulo = estado === "cancelada" ? tachar(e.summary ?? "Llamada") : destachar(e.summary ?? "");
+    if ((e.colorId ?? "") !== color || (e.transparency ?? "opaque") !== transp || (e.summary ?? "") !== titulo) {
+      const u = await fetch(`${BASE}/${e.id}`, { method: "PATCH", headers: H, body: JSON.stringify({ colorId: color, transparency: transp, ...(titulo ? { summary: titulo } : {}) }) });
       if (u.ok) coloreadas++;
     }
   }
