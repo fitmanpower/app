@@ -6,11 +6,107 @@
 --y:#ffd400;--yk:#121212;--blk:#121212;--red:light-dark(#c8282d,#ff6b6f);--ok:light-dark(#1d7a46,#5ad38f)}
 .fpm[data-theme=light]{color-scheme:light}
 .fpm[data-theme=dark]{color-scheme:dark}
+/* Anula dentro de .fpm los estilos globales de otros apartados que comparten nombre de clase o etiqueta */
+.fpm button{font:revert;color:revert}
+.fpm input{font:revert;color:revert}
+.fpm select{font:revert;color:revert}
+.fpm textarea{font:revert;color:revert}
+.fpm .top{position:revert;top:revert;z-index:revert;background:revert;border-bottom:revert;display:revert;flex-wrap:revert;align-items:revert;gap:revert;padding:revert}
+.fpm .tabs{display:revert;gap:revert;flex:revert}
+.fpm .tabs a{padding:revert;border-radius:revert;color:revert;text-decoration:revert;font-weight:revert;font-size:revert;min-height:revert;white-space:revert}
+.fpm .tabs a:hover{color:revert}
+.fpm .tabs a[aria-current=page]{background:revert;color:revert}
+.fpm h1{font-size:revert;line-height:revert;margin:revert;font-weight:revert;letter-spacing:revert}
+.fpm h2{font-size:revert;margin:revert;font-weight:revert;line-height:revert}
+.fpm h2:first-child{margin-top:revert}
+.fpm .bar{display:revert;flex-wrap:revert;align-items:revert;gap:revert;margin:revert}
+.fpm .bar .sp{flex:revert}
+.fpm select{border:revert;background:revert;border-radius:revert;padding:revert;min-height:revert;font-size:revert}
+.fpm input[type=search]{border:revert;background:revert;border-radius:revert;padding:revert;min-height:revert;font-size:revert}
+.fpm input[type=text]{border:revert;background:revert;border-radius:revert;padding:revert;min-height:revert;font-size:revert}
+.fpm input[type=date]{border:revert;background:revert;border-radius:revert;padding:revert;min-height:revert;font-size:revert}
+.fpm input[type=url]{border:revert;background:revert;border-radius:revert;padding:revert;min-height:revert;font-size:revert}
+.fpm input[type=number]{border:revert;background:revert;border-radius:revert;padding:revert;min-height:revert;font-size:revert}
+.fpm textarea{border:revert;background:revert;border-radius:revert;padding:revert;min-height:revert;font-size:revert}
+.fpm .note{margin:revert;padding:revert;border-radius:revert;background:revert;color:revert;font-size:revert}
+.fpm .empty{padding:revert;text-align:revert;color:revert;border:revert;border-radius:revert;font-size:revert}
+.fpm .ok{color:revert;font-weight:revert}
+.fpm .pill{display:revert;align-items:revert;gap:revert;padding:revert;border-radius:revert;background:revert;font-size:revert;font-weight:revert}
+.fpm .pill.bad{background:revert;color:revert}
+.fpm .seg{display:revert;border:revert;border-radius:revert;padding:revert;gap:revert;flex-wrap:revert}
+.fpm .seg button{border:revert;background:revert;border-radius:revert;padding:revert;font-weight:revert;font-size:revert;cursor:revert;color:revert;min-height:revert}
+.fpm .seg button[aria-pressed=true]{background:revert;color:revert}
+.fpm .week{display:revert;grid-template-columns:revert;gap:revert}
+.fpm .cal{display:revert;grid-template-columns:revert}
+.fpm .cal{border-top:revert;border-left:revert}
+.fpm .day{border-right:revert;border-bottom:revert;min-height:revert;padding:revert;display:revert;flex-direction:revert;gap:revert;background:revert}
+.fpm .day.out{background:revert}
+.fpm .day.out .dn{opacity:revert}
+.fpm .dh{display:revert;align-items:revert;justify-content:revert}
+.fpm .dn{font-size:revert;font-weight:revert;padding:revert;border-radius:revert}
+.fpm .chip{display:revert;flex-direction:revert;width:revert;text-align:revert;border:revert;border-left:revert;background:revert;border-radius:revert;padding:revert;font-size:revert;line-height:revert;cursor:revert}
+.fpm .chip:hover{border-color:revert;border-left-color:revert}
+.fpm .chip .k{display:revert;gap:revert;align-items:revert;color:revert;font-weight:revert;flex-wrap:revert}
+.fpm .chip.done .k{color:revert}
+.fpm .col{background:revert;border-radius:revert;padding:revert;display:revert;flex-direction:revert;gap:revert;min-height:revert}
+.fpm .col header{padding:revert}
+.fpm .col header b{font-size:revert;font-weight:revert;display:revert;justify-content:revert}
+.fpm .col header span{font-size:revert;color:revert}
+.fpm .dot{width:revert;height:revert;border-radius:revert;flex:revert;background:revert}
+.fpm .fig{position:revert;min-height:revert}
+.fpm .fig>svg{position:revert;inset:revert;width:revert;height:revert}
+.fpm .fig text{font:revert;fill:revert}
+.fpm .fig circle{cursor:revert;stroke:revert;stroke-width:revert}
+.fpm .fig circle:hover{stroke:revert;stroke-width:revert}
+.fpm .scroll{overflow-x:revert}
+.fpm table{border-collapse:revert;width:revert;font-size:revert}
+.fpm th{padding:revert;border-bottom:revert;text-align:revert;vertical-align:revert}
+.fpm td{padding:revert;border-bottom:revert;text-align:revert;vertical-align:revert}
+.fpm th{font-size:revert;color:revert;font-weight:revert;white-space:revert;position:revert;top:revert;background:revert}
+.fpm th.s{cursor:revert}
+.fpm th.s:hover{color:revert}
+.fpm td.n{text-align:revert;white-space:revert;font-variant-numeric:revert}
+.fpm th.n{text-align:revert;white-space:revert;font-variant-numeric:revert}
+.fpm tbody tr{cursor:revert}
+.fpm tbody tr:hover td{background:revert}
+.fpm textarea{width:revert;min-height:revert;font-family:revert;font-size:revert}
+.fpm code{overflow-wrap:revert;font-size:revert}
+.fpm dialog{border:revert;border-radius:revert;padding:revert;width:revert;max-height:revert;background:revert;color:revert;box-shadow:revert}
+.fpm dialog::backdrop{background:revert}
+.fpm .grid{display:revert;grid-template-columns:revert;gap:revert}
+.fpm .f{display:revert;flex-direction:revert;gap:revert;font-size:revert;color:revert;font-weight:revert}
+.fpm .f input{color:revert;font-weight:revert}
+.fpm .f select{color:revert;font-weight:revert}
+.fpm .f textarea{color:revert;font-weight:revert}
+.fpm fieldset{border:revert;padding:revert;margin:revert}
+.fpm legend{font-weight:revert;font-size:revert;margin-bottom:revert;color:revert}
+.fpm .week{grid-template-columns:revert}
+.fpm .grid{grid-template-columns:revert}
+.fpm table{font-size:revert}
+.fpm .top{position:revert;justify-content:revert}
+.fpm .tabs{order:revert;flex:revert;overflow-x:revert}
+.fpm .tabs a{padding:revert;flex:revert}
+.fpm .cal{display:revert;border:revert}
+.fpm .day{min-height:revert;border:revert;border-bottom:revert;padding:revert}
+.fpm .day.out{display:revert}
+.fpm .chip{font-size:revert;padding:revert}
+.fpm .chip{border:revert;border-left:revert;border-radius:revert;padding:revert;gap:revert;box-shadow:revert}
+.fpm .chip:hover{border-color:revert;border-left-color:revert;background:revert}
+.fpm .chip .k{gap:revert}
+.fpm .shell{display:revert;grid-template-columns:revert;min-height:revert}
+.fpm .shell{grid-template-columns:revert}
+.fpm input{font-size:revert}
+.fpm select{font-size:revert}
+.fpm textarea{font-size:revert}
+.fpm .av{display:revert;flex-direction:revert;gap:revert}
+
 .fpm *,.fpm{box-sizing:border-box;min-width:0}
-.fpm{height:100%}
 .fpm{margin:0;background:var(--soft);color:var(--ink);font:15px/1.5 "Plus Jakarta Sans",system-ui,sans-serif;overflow:hidden}
 .fpm button,.fpm input,.fpm select,.fpm textarea{font:inherit;color:inherit}
 .fpm input,.fpm select,.fpm textarea{font-size:16px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 12px;min-height:44px;width:100%}
+/* Mismo estilo para los campos con tipo (el bloque de neutralización de estilos globales tiene más peso) */
+.fpm input[type=text],.fpm input[type=number],.fpm input[type=date],.fpm input[type=url],.fpm input[type=search],.fpm input[type=email],.fpm input[type=tel],.fpm input[type=time],.fpm input[type=password]{font-size:16px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 12px;min-height:44px}
+
 .fpm textarea{min-height:84px;resize:vertical}
 .fpm :focus-visible{outline:3px solid var(--y);outline-offset:2px}
 .fpm button{cursor:pointer;min-height:42px;border-radius:999px;border:1px solid var(--line);background:var(--card);padding:8px 16px;font-weight:600;display:inline-flex;align-items:center;gap:8px;justify-content:center;white-space:nowrap}
@@ -269,8 +365,8 @@
 .fpm dialog h2{display:flex;justify-content:space-between;align-items:center;margin:0}
 .fpm .f2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px}
 .fpm .hint{font-size:13px;color:var(--mut);margin:-6px 0 0}
-.fpm #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--blk);color:#fff;padding:8px 10px 8px 18px;border-radius:14px;display:none;gap:12px;align-items:center;z-index:9;box-shadow:0 10px 30px #0005;max-width:calc(100% - 24px)}
-.fpm #toast button{background:var(--y);border-color:var(--y);color:var(--yk);min-height:34px}
+.fpm.fpm-toast{display:flex !important;position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--blk);color:#fff;padding:8px 10px 8px 18px;border-radius:14px;display:none;gap:12px;align-items:center;z-index:9;box-shadow:0 10px 30px #0005;max-width:calc(100% - 24px)}
+.fpm.fpm-toast button{background:var(--y);border-color:var(--y);color:var(--yk);min-height:34px}
 .fpm .macro{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:8px;text-align:center}
 .fpm .macro div{background:var(--soft);border-radius:12px;padding:10px 4px}
 .fpm .macro b{display:block;font-size:20px}
@@ -319,7 +415,19 @@
 .fpm .stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}
 .fpm .stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mut);font-size:13px}
 .fpm .stack td:empty{display:none}
-.fpm #toast{bottom:12px}
+.fpm.fpm-toast{display:flex !important;bottom:12px}
 }@media(prefers-reduced-motion:reduce){.fpm *,.fpm{transition:none!important;animation:none!important}
 }
 
+
+/* Integración en el panel */
+.fpm.fpm-raiz{height:100vh;display:block}
+.fpm .fpm-carga{padding:40px;font-size:15px}
+.fpm.fpm-dlg,.fpm.fpm-toast{height:auto;overflow:visible;background:transparent}
+.fpm.fpm-toast{background:var(--blk)}
+.fpm dialog.ancho{width:min(980px,calc(100% - 24px))}
+/* Pestañas que son páginas propias (enlaces) con el mismo aspecto que las de botón */
+.fpm .tabs a.tabl{border-bottom:3px solid transparent;color:var(--mut);padding:8px 12px;flex:none;text-decoration:none;font-weight:600;border-radius:0}
+.fpm .tabs a.tabl.on{color:var(--ink);border-bottom-color:var(--y)}
+.fpm .week .ses{min-width:0;overflow:hidden}
+.fpm .week .ses b,.fpm .week .ses span{overflow-wrap:anywhere;hyphens:auto}

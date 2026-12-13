@@ -153,30 +153,3 @@ export async function sembrarEjemplo(empresaId: string, ejemplo: Partial<Datos>)
     }
   }
 }
-
-/** Puente para el módulo de la ventana interior: misma forma que usa public/fitmanpower/app.js. */
-export function crearPuente(empresaId: string, puedeEditar: boolean) {
-  const cache: Partial<Datos> = {};
-  return {
-    async cargar() {
-      const d = await cargar(empresaId);
-      Object.assign(cache, d);
-      return d;
-    },
-    async put(col: Col, doc: Doc) {
-      if (!puedeEditar) throw new Error("solo-lectura");
-      await guardar(empresaId, col, doc);
-      (cache[col] ??= {})[doc.id] = doc;
-    },
-    async del(col: Col, id: string) {
-      if (!puedeEditar) throw new Error("solo-lectura");
-      const doc = cache[col]?.[id] ?? { id };
-      await borrar(empresaId, col, doc);
-      delete cache[col]?.[id];
-    },
-    async sembrar(ejemplo: Partial<Datos>) {
-      if (!puedeEditar) throw new Error("solo-lectura");
-      await sembrarEjemplo(empresaId, ejemplo);
-    },
-  };
-}
