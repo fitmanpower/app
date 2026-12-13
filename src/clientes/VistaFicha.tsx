@@ -1,45 +1,25 @@
 "use client";
-// Ficha de una clienta, con la misma organización que un panel de entrenador:
-// Planificación, Información (datos, pagos, historial), Nutrición, Archivos, Evolución y Chat.
+// Ficha de una clienta: cabecera con su programa y pestañas (Resumen, Evolución, Pagos, Llamadas y menús, Fotos).
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
-import { guardarCliente, guardarPago, guardarSemana, leerFicha, urlFoto, type Ficha, type Pago, type Semana } from "./datos";
+import { leerFicha, urlFoto, type Ficha, type Semana } from "./datos";
 import { euros, fecha, iniciales, nombreDe } from "./logica";
-import { FormCliente, FormPago, FormSemana, Modal, lunes } from "./Formularios";
 
-const PESTANAS = [
-  ["planificacion", "Planificación", "Entrenos, tareas y programas"],
-  ["informacion", "Información", "Datos, pagos e historial"],
-  ["nutricion", "Nutrición", "Menús y planes"],
-  ["archivos", "Archivos", "Documentos compartidos"],
-  ["evolucion", "Evolución", "Peso, seguimiento y fotos"],
-  ["chat", "Chat", "Mensajes con la clienta"],
-] as const;
+const PESTANAS = [["resumen", "Resumen"], ["evolucion", "Evolución"], ["pagos", "Pagos"], ["llamadas", "Llamadas y menús"], ["fotos", "Fotos"]] as const;
 type Pest = (typeof PESTANAS)[number][0];
 const DIAS = ["L", "M", "X", "J", "V", "S", "D"];
 const si = (b: boolean | null | undefined) => (b == null ? "—" : b ? "Sí" : "No");
 
-type Edicion = { tipo: "cliente" } | { tipo: "semana"; s?: Semana } | { tipo: "pago"; p?: Pago } | null;
-type Acciones = { editor: boolean; editar: (e: Edicion) => void };
-
 export function VistaFicha({ id }: { id: number }) {
-  const { sesion, aviso, editor } = useMarketing();
+  const { sesion, aviso } = useMarketing();
   const [f, setF] = useState<Ficha | null | "error">(null);
-  const [pest, setPest] = useState<Pest>("informacion");
+  const [pest, setPest] = useState<Pest>("resumen");
   const [ahora] = useState(() => Date.now());
-  const [edicion, setEdicion] = useState<Edicion>(null);
-  const [guardando, setGuardando] = useState(false);
 
-  const recargar = useCallback(() => leerFicha(sesion.empresaId, id).then(setF, (e) => { setF("error"); aviso("No se pudo abrir la ficha: " + e.message); }), [sesion.empresaId, id, aviso]);
-  useEffect(() => { recargar(); }, [recargar]);
-
-  const guardar = async (fn: () => Promise<unknown>, ok: string) => {
-    setGuardando(true);
-    try { await fn(); await recargar(); setEdicion(null); aviso(ok); }
-    catch (e) { aviso("No se pudo guardar: " + (e as Error).message); }
-    finally { setGuardando(false); }
-  };
+  useEffect(() => {
+    leerFicha(sesion.empresaId, id).then(setF, (e) => { setF("error"); aviso("No se pudo abrir la ficha: " + e.message); });
+  }, [sesion.empresaId, id, aviso]);
 
   if (f === null) return <div className="empty">Cargando ficha…</div>;
   if (f === "error") return <div className="empty">No se pudo abrir esta clienta. <Link href="/clientes">Volver al listado</Link></div>;
@@ -48,7 +28,6 @@ export function VistaFicha({ id }: { id: number }) {
   const pausas = f.pausas.filter((p) => p.estado === "activa" || p.estado === "finalizada").reduce((s, p) => s + (p.semanas ?? 0), 0);
   const fin = c.inicio && c.semanas ? new Date(new Date(c.inicio + "T12:00").getTime() + (c.semanas + pausas) * 7 * 864e5).toISOString().slice(0, 10) : null;
   const sem = c.inicio && c.semanas ? Math.min(c.semanas, Math.max(0, Math.floor((ahora - new Date(c.inicio + "T12:00").getTime()) / 6048e5) + 1 - pausas)) : null;
-  const acc: Acciones = { editor, editar: setEdicion };
 
   return (
     <>
@@ -61,7 +40,6 @@ export function VistaFicha({ id }: { id: number }) {
         </div>
         <span className={"pill " + (c.estado === "activo" ? "good" : "")}>{c.estado === "activo" ? "Activa" : "Archivada"}</span>
         {f.pausas.some((p) => p.estado === "activa") && <span className="pill warn">En pausa</span>}
-        {editor && <button type="button" className="btn" onClick={() => setEdicion({ tipo: "cliente" })}>Editar datos</button>}
         {sem != null && c.semanas && (
           <div className="cli-ficha-prog">
             <span className="meta">Semana {sem} de {c.semanas} · termina {fecha(fin)}</span>
@@ -70,69 +48,24 @@ export function VistaFicha({ id }: { id: number }) {
         )}
       </header>
 
-      <nav className="cli-secciones" aria-label="Secciones de la ficha">
-        {PESTANAS.map(([k, t, d]) => (
-          <button key={k} type="button" className={"cli-seccion" + (pest === k ? " on" : "")} aria-current={pest === k ? "page" : undefined} onClick={() => setPest(k)}>
-            <b>{t}</b><span>{d}</span>
-          </button>
-        ))}
+      <nav className="ven-tabs" aria-label="Secciones de la ficha">
+        {PESTANAS.map(([k, t]) => <button key={k} type="button" className={"ven-tab cli-tabbtn" + (pest === k ? " on" : "")} onClick={() => setPest(k)}>{t}</button>)}
       </nav>
 
-      {pest === "planificacion" && <Proximamente t="Planificación" d="Calendario de tareas de la clienta: workouts, pasos, fotos de comida, formularios, mensajes y vídeos programados, y programas de varias semanas. Llega en la fase de Librería y planificación." />}
-      {pest === "informacion" && <Informacion f={f} fin={fin} pausas={pausas} ahora={ahora} acc={acc} />}
-      {pest === "nutricion" && <Nutricion f={f} />}
-      {pest === "archivos" && <Proximamente t="Archivos" d="Documentos que compartes con la clienta (contrato, guías, PDF). Llega con la app de la clienta." />}
-      {pest === "evolucion" && <Evolucion f={f} acc={acc} ahora={ahora} />}
-      {pest === "chat" && <Proximamente t="Chat" d="Mensajes directos con la clienta desde la app. Llega con la app de la clienta." />}
-
-      {edicion?.tipo === "cliente" && (
-        <Modal titulo="Editar datos" onCerrar={() => setEdicion(null)}>
-          <FormCliente empresaId={sesion.empresaId} inicial={c} guardando={guardando} onCancelar={() => setEdicion(null)}
-            onGuardar={(d) => guardar(() => guardarCliente(sesion.empresaId, id, d), "Datos guardados")} />
-        </Modal>
-      )}
-      {edicion?.tipo === "semana" && (
-        <Modal titulo={edicion.s ? `Semana del ${fecha(edicion.s.semana)}` : "Apuntar semana"} onCerrar={() => setEdicion(null)}>
-          <FormSemana inicial={edicion.s} semana={edicion.s?.semana ?? lunes(new Date(ahora))} guardando={guardando} onCancelar={() => setEdicion(null)}
-            onGuardar={(s, d) => guardar(() => guardarSemana(sesion.empresaId, id, s, d), "Semana guardada")} />
-        </Modal>
-      )}
-      {edicion?.tipo === "pago" && (
-        <Modal titulo={edicion.p ? "Editar pago" : "Nuevo pago"} onCerrar={() => setEdicion(null)}>
-          <FormPago inicial={edicion.p} guardando={guardando} onCancelar={() => setEdicion(null)}
-            onGuardar={(d) => guardar(() => guardarPago(sesion.empresaId, id, edicion.p?.id ?? null, d), "Pago guardado")}
-            onBorrar={edicion.p ? () => { if (confirm("¿Eliminar este pago?")) guardar(() => guardarPago(sesion.empresaId, id, edicion.p!.id, { borrar: true }), "Pago eliminado"); } : undefined} />
-        </Modal>
-      )}
+      {pest === "resumen" && <Resumen f={f} fin={fin} pausas={pausas} ahora={ahora} />}
+      {pest === "evolucion" && <Evolucion f={f} />}
+      {pest === "pagos" && <Pagos f={f} />}
+      {pest === "llamadas" && <Llamadas f={f} />}
+      {pest === "fotos" && <Fotos f={f} />}
     </>
   );
-}
-
-function Proximamente({ t, d }: { t: string; d: string }) {
-  return <div className="empty cli-prox"><b>{t}</b><br />{d}</div>;
 }
 
 function Dato({ t, v }: { t: string; v: React.ReactNode }) {
   return <div><dt>{t}</dt><dd>{v ?? "—"}</dd></div>;
 }
 
-function Informacion({ f, fin, pausas, ahora, acc }: { f: Ficha; fin: string | null; pausas: number; ahora: number; acc: Acciones }) {
-  const [sub, setSub] = useState<"general" | "pagos" | "historial">("general");
-  return (
-    <>
-      <nav className="ven-subtabs" aria-label="Información">
-        {([["general", "General"], ["pagos", "Pagos"], ["historial", "Historial"]] as const).map(([k, t]) => (
-          <button key={k} type="button" className={"ven-subtab cli-tabbtn" + (sub === k ? " on" : "")} onClick={() => setSub(k)}>{t}</button>
-        ))}
-      </nav>
-      {sub === "general" && <General f={f} fin={fin} pausas={pausas} ahora={ahora} />}
-      {sub === "pagos" && <Pagos f={f} acc={acc} />}
-      {sub === "historial" && <Historial f={f} />}
-    </>
-  );
-}
-
-function General({ f, fin, pausas, ahora }: { f: Ficha; fin: string | null; pausas: number; ahora: number }) {
+function Resumen({ f, fin, pausas, ahora }: { f: Ficha; fin: string | null; pausas: number; ahora: number }) {
   const c = f.cliente, o = f.onboarding;
   const ult = f.seguimiento.find((s) => s.peso != null);
   const ent4 = f.seguimiento.filter((s) => (ahora - new Date(s.semana + "T12:00").getTime()) / 864e5 <= 28).reduce((s, x) => s + x.entrenos, 0);
@@ -201,24 +134,16 @@ function GraficaPeso({ datos, objetivo }: { datos: Semana[]; objetivo: number | 
   );
 }
 
-function Evolucion({ f, acc, ahora }: { f: Ficha; acc: Acciones; ahora: number }) {
-  const actual = lunes(new Date(ahora));
-  const hay = f.seguimiento.some((s) => s.semana === actual);
+function Evolucion({ f }: { f: Ficha }) {
   return (
     <>
-      {acc.editor && (
-        <div className="bar">
-          <button type="button" className="btn primary" onClick={() => acc.editar({ tipo: "semana", s: f.seguimiento.find((s) => s.semana === actual) })}>{hay ? "Editar esta semana" : "Apuntar esta semana"}</button>
-          <button type="button" className="btn" onClick={() => acc.editar({ tipo: "semana" })}>Apuntar otra semana</button>
-        </div>
-      )}
       <section className="cli-caja"><h2>Peso</h2><GraficaPeso datos={f.seguimiento} objetivo={f.cliente.peso_obj} /></section>
       <section className="cli-caja">
         <h2>Seguimiento semanal</h2>
         {!f.seguimiento.length ? <p className="meta">Sin semanas registradas.</p> : (
           <div className="cli-tabla-wrap">
             <table className="cli-tabla">
-              <thead><tr><th>Semana</th><th>Peso</th><th>Pasos</th><th>Entrenos</th><th>Formulario</th><th>Notas</th>{acc.editor && <th />}</tr></thead>
+              <thead><tr><th>Semana</th><th>Peso</th><th>Pasos</th><th>Entrenos</th><th>Formulario</th><th>Notas</th></tr></thead>
               <tbody>
                 {f.seguimiento.map((s) => (
                   <tr key={s.semana}>
@@ -228,7 +153,6 @@ function Evolucion({ f, acc, ahora }: { f: Ficha; acc: Acciones; ahora: number }
                     <td><span className="cli-dias" aria-label={`${s.entrenos} entrenos`}>{s.dias.map((d, i) => <i key={i} className={d ? "on" : ""}>{DIAS[i]}</i>)}</span></td>
                     <td>{s.formulario ? "✓" : "—"}</td>
                     <td className="cli-nota-c">{[s.problemas && `⚠ ${s.problemas}`, s.notas].filter(Boolean).join(" · ") || <span className="meta">—</span>}</td>
-                    {acc.editor && <td><button type="button" className="btn small" onClick={() => acc.editar({ tipo: "semana", s })}>Editar</button></td>}
                   </tr>
                 ))}
               </tbody>
@@ -236,13 +160,11 @@ function Evolucion({ f, acc, ahora }: { f: Ficha; acc: Acciones; ahora: number }
           </div>
         )}
       </section>
-      <h2 className="cli-h2">Imágenes de progreso</h2>
-      <Fotos f={f} />
     </>
   );
 }
 
-function Pagos({ f, acc }: { f: Ficha; acc: Acciones }) {
+function Pagos({ f }: { f: Ficha }) {
   const pagado = f.pagos.filter((p) => p.estado === "pagado").reduce((s, p) => s + (p.importe ?? 0), 0);
   const pend = f.pagos.filter((p) => p.estado === "pendiente");
   return (
@@ -253,11 +175,11 @@ function Pagos({ f, acc }: { f: Ficha; acc: Acciones }) {
         <div className="cli-kpi"><b>{f.renovaciones.filter((r) => r.estado === "renovada").length}</b><span>Renovaciones</span></div>
       </section>
       <section className="cli-caja">
-        <div className="cli-caja-cab"><h2>Pagos</h2>{acc.editor && <button type="button" className="btn primary" onClick={() => acc.editar({ tipo: "pago" })}>Añadir pago</button>}</div>
+        <h2>Pagos</h2>
         {!f.pagos.length ? <p className="meta">Sin pagos registrados.</p> : (
           <div className="cli-tabla-wrap">
             <table className="cli-tabla">
-              <thead><tr><th>Fecha</th><th>Concepto</th><th>Fase</th><th>Importe</th><th>Método</th><th>Estado</th>{acc.editor && <th />}</tr></thead>
+              <thead><tr><th>Fecha</th><th>Concepto</th><th>Fase</th><th>Importe</th><th>Método</th><th>Estado</th></tr></thead>
               <tbody>
                 {f.pagos.map((p) => (
                   <tr key={p.id}>
@@ -267,7 +189,6 @@ function Pagos({ f, acc }: { f: Ficha; acc: Acciones }) {
                     <td>{euros(p.importe)}</td>
                     <td>{p.metodo ?? "—"}</td>
                     <td><span className={"pill " + (p.estado === "pagado" ? "good" : "bad")}>{p.estado === "pagado" ? "Pagado" : "Pendiente"}</span></td>
-                    {acc.editor && <td><button type="button" className="btn small" onClick={() => acc.editar({ tipo: "pago", p })}>Editar</button></td>}
                   </tr>
                 ))}
               </tbody>
@@ -275,13 +196,6 @@ function Pagos({ f, acc }: { f: Ficha; acc: Acciones }) {
           </div>
         )}
       </section>
-    </>
-  );
-}
-
-function Historial({ f }: { f: Ficha }) {
-  return (
-    <>
       <div className="cli-grid">
         <section className="cli-caja">
           <h2>Renovaciones</h2>
@@ -302,7 +216,13 @@ function Historial({ f }: { f: Ficha }) {
           ))}
         </section>
       </div>
-      <div className="cli-grid">
+    </>
+  );
+}
+
+function Llamadas({ f }: { f: Ficha }) {
+  return (
+    <div className="cli-grid">
       <section className="cli-caja">
         <h2>Llamadas de seguimiento</h2>
         {!f.llamadas.length ? <p className="meta">Sin llamadas.</p> : f.llamadas.map((l) => (
@@ -312,14 +232,6 @@ function Historial({ f }: { f: Ficha }) {
           </div>
         ))}
       </section>
-      </div>
-    </>
-  );
-}
-
-function Nutricion({ f }: { f: Ficha }) {
-  return (
-    <div className="cli-grid">
       <section className="cli-caja">
         <h2>Menús</h2>
         {!f.menus.length ? <p className="meta">Sin menús.</p> : f.menus.map((m) => (

@@ -1,25 +1,15 @@
 "use client";
 // Listado de clientas: resumen arriba, filtros y una fila por clienta con programa, peso, cumplimiento, pagos y avisos.
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
-import { guardarCliente, leerClientes, type ClienteFila } from "./datos";
-import { FormCliente, Modal } from "./Formularios";
+import { leerClientes, type ClienteFila } from "./datos";
 import { alertas, cumplimiento, dias, fecha, iniciales, nombreDe, semanaPrograma } from "./logica";
 
 type Pest = "activo" | "inactivo" | "todas";
 
 export function VistaListado() {
-  const { sesion, aviso, editor } = useMarketing();
-  const router = useRouter();
-  const [nueva, setNueva] = useState(false);
-  const [guardando, setGuardando] = useState(false);
-  const crear = async (d: Parameters<typeof guardarCliente>[2]) => {
-    setGuardando(true);
-    try { const id = await guardarCliente(sesion.empresaId, null, d); router.push(`/clientes/${id}`); }
-    catch (e) { aviso("No se pudo crear: " + (e as Error).message); setGuardando(false); }
-  };
+  const { sesion, aviso } = useMarketing();
   const [lista, setLista] = useState<ClienteFila[] | null>(null);
   const [pest, setPest] = useState<Pest>("activo");
   const [q, setQ] = useState("");
@@ -60,10 +50,7 @@ export function VistaListado() {
             <button key={k} type="button" className={"ven-tab cli-tabbtn" + (pest === k ? " on" : "")} onClick={() => setPest(k)}>{t} <span className="cli-n">{lista ? n(k) : "…"}</span></button>
           ))}
         </nav>
-        <span className="sp" />
-        {editor && <button type="button" className="btn primary cli-nueva" onClick={() => setNueva(true)}>+ Añadir clienta</button>}
       </div>
-      {nueva && <Modal titulo="Nueva clienta" onCerrar={() => setNueva(false)}><FormCliente empresaId={sesion.empresaId} guardando={guardando} onGuardar={crear} onCancelar={() => setNueva(false)} /></Modal>}
 
       <div className="cli-kpis">
         <div className="cli-kpi"><b>{resumen.activas}</b><span>Activas</span></div>
