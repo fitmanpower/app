@@ -80,7 +80,17 @@ export function VistaContenidos() {
   const [abierto, setAbierto] = useState<string | null>(null);
   const [abiertoSub, setAbiertoSub] = useState<string | null>(null);
 
-  useEffect(() => { cargarContenidos(sesion.empresaId).then(setD, (e) => setError(String(e.message ?? e))); }, [sesion.empresaId]);
+  // Se recarga sola cada 5 min y al volver a la pestaña: los comentarios y conversaciones nuevos entran cada 5 min.
+  useEffect(() => {
+    let vivo = true;
+    const cargar = (primera: boolean) => cargarContenidos(sesion.empresaId).then((d) => { if (vivo) { setD(d); setError(null); } },
+      (e) => { if (vivo && primera) setError(String(e.message ?? e)); });
+    cargar(true);
+    const t = setInterval(() => { if (document.visibilityState === "visible") cargar(false); }, 5 * 60_000);
+    const v = () => { if (document.visibilityState === "visible") cargar(false); };
+    document.addEventListener("visibilitychange", v);
+    return () => { vivo = false; clearInterval(t); document.removeEventListener("visibilitychange", v); };
+  }, [sesion.empresaId]);
 
   const r = useMemo(() => rango(periodo), [periodo]);
   const fs = useMemo(() => (D ? calcFilas(D, piezas, r.a, r.b) : []), [D, piezas, r]);

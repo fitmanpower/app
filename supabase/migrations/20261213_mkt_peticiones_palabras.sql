@@ -1,0 +1,3 @@
+-- mkt_peticiones: un comentario cuenta como petición del reel si dice la palabra de su CTA o cualquier otra palabra de CTA conocida
+-- (CTE «conocidas»: CTAs de todas las publicaciones, ≥4 letras). Crons a 5 min: mkt-ig-nuevos */5, mkt-conv-hora 1-59/5,
+-- mkt-peticiones 3-59/5. Aplicada en Supabase el 2026-12-13 (migración mkt_peticiones_palabras_conocidas).
