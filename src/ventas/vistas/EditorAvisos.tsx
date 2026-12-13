@@ -96,7 +96,7 @@ function Aviso({ n, equipo, editor, abierta, onAbrir, onCambio, onQuitar }: { n:
           </div>
           {n.canal === "slack" && desde === "otro" && <label className="ge-campo">Webhook del canal de Slack<input type="url" value={n.desde ?? ""} disabled={!editor} placeholder="https://hooks.slack.com/services/…" onChange={(e) => onCambio({ desde: e.target.value })} />
             <small>En Slack: Apps › Incoming Webhooks › Add to Slack › elige el canal y copia la URL.</small></label>}
-          {n.canal === "whatsapp" && <p className="av-nota">WhatsApp todavía no está conectado: el aviso se guarda pero no se envía hasta conectarlo.</p>}
+          {n.canal === "whatsapp" && <p className="av-nota">Sale desde los números conectados en <a href="/configuracion/conexiones?h=whatsapp">Conexiones › WhatsApp</a>. «Número del closer» usa el número de ese closer y, si no tiene, el principal de la empresa.</p>}
           {n.canal === "email" && <label className="ge-campo">Asunto<input type="text" value={n.asunto ?? def.asunto} disabled={!editor} onChange={(e) => onCambio({ asunto: e.target.value })} /></label>}
           <label className="ge-campo">Texto<textarea ref={texto} rows={6} value={n.texto ?? def.texto} disabled={!editor} onChange={(e) => onCambio({ texto: e.target.value })} />
             <small>*negrita* y _cursiva_. Pulsa una variable para meterla donde está el cursor.</small></label>

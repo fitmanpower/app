@@ -225,6 +225,28 @@ async function sincronizarCitas(p: PersonaEq, leer: boolean, soloId?: string) {
 }
 
 // Comprobación de cada herramienta: devuelve el texto que se enseña en la tarjeta.
+
+// ───── WhatsApp: cada número es una credencial «wa_xxxxxxxx» (modo api = WhatsApp oficial de Meta, modo qr = Whapi.Cloud) ─────
+const WHAPI = "https://gate.whapi.cloud";
+/** Datos visibles en la app (sin el token): se copian a mkt_conexiones.cfg. */
+const waPublico = (d: Record<string, any>) => ({ nombre: d.nombre ?? "", numero: d.numero ?? "", modo: d.modo === "api" ? "api" : "qr", equipo_id: d.equipo_id || null,
+  principal: !!d.principal, phone_number_id: d.phone_number_id ?? "", plantilla: d.plantilla ?? "", idioma: d.idioma ?? "es" });
+async function probarWhatsapp(c: { secreto: string; datos: Record<string, any> }) {
+  const d = c.datos ?? {};
+  if (d.modo === "api") {
+    if (!d.phone_number_id) throw new Error("Falta el Phone number ID");
+    const j = await getJ(`${G}/${encodeURIComponent(d.phone_number_id)}?fields=display_phone_number,verified_name,quality_rating&access_token=${encodeURIComponent(c.secreto)}`);
+    return { detalle: `WhatsApp oficial · ${j.verified_name ?? ""} ${j.display_phone_number ?? ""}`.trim(), cfg: { ...waPublico(d), conectado: true } };
+  }
+  const r = await fetch(`${WHAPI}/health?wakeup=true`, { headers: { authorization: `Bearer ${c.secreto}` } });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401 || r.status === 403) throw new Error("El token de Whapi no es válido");
+  const st = String(j?.status?.text ?? j?.status ?? "").toUpperCase();
+  if (st !== "AUTH") return { detalle: "Falta escanear el código QR con el WhatsApp de ese número", cfg: { ...waPublico(d), conectado: false, qr: true } };
+  const tel = String(j?.user?.id ?? "").replace(/\D/g, "");
+  return { detalle: `Vinculado por QR${tel ? ` · +${tel}` : ""}${j?.user?.name ? ` (${j.user.name})` : ""}`, cfg: { ...waPublico(d), conectado: true } };
+}
+
 const PROBAR: Record<string, (eid: string, c: { secreto: string; datos: Record<string, any> }) => Promise<{ detalle: string; cfg?: Record<string, unknown> }>> = {
   async meta(_eid, c) {
     const me = await getJ(`${G}/me?fields=id,name&access_token=${encodeURIComponent(c.secreto)}`);
@@ -541,6 +563,19 @@ Deno.serve(async (req) => {
       return json({ error: "Esta herramienta no se conecta con inicio de sesión" }, 400);
     }
 
+    // WhatsApp por QR: código para vincular el número (WhatsApp › Dispositivos vinculados).
+    if (accion === "wa_qr") {
+      await usuario(req, eid, true);
+      if (!/^wa_[a-z0-9]{4,20}$/.test(h)) return json({ error: "Número no válido" }, 400);
+      const c = await cred(eid, h);
+      if (!c) return json({ error: "Guarda primero el token" }, 400);
+      const r = await fetch(`${WHAPI}/users/login?wakeup=true`, { headers: { authorization: `Bearer ${c.secreto}` } });
+      if (r.status === 409) return json({ ok: true, ya: true });
+      const j = await r.json().catch(() => ({}));
+      const b = String(j.base64 ?? j.qr ?? "");
+      if (!b) return json({ error: j?.error?.message ?? j?.message ?? `Whapi respondió ${r.status}` }, 400);
+      return json({ qr: b.startsWith("data:") ? b : `data:image/png;base64,${b}`, expira: j.expire ?? 20 });
+    }
     if (accion === "probar") {
       await usuario(req, eid, false);
       // Claves que ya estaban como secretos del servidor antes de existir esta pantalla.
@@ -548,6 +583,18 @@ Deno.serve(async (req) => {
       const delServidor = env ? Deno.env.get(env) : undefined;
       const c = (await cred(eid, h)) ?? (delServidor ? { secreto: delServidor, datos: { servidor: true } } : null);
       if (!c) { await estado(eid, h, "pendiente", "Sin conectar"); return json({ ok: false, detalle: "Sin conectar" }); }
+      if (/^wa_[a-z0-9]{4,20}$/.test(h)) {
+        try {
+          const r = await probarWhatsapp(c);
+          const ok = (r.cfg as any).conectado;
+          await estado(eid, h, ok ? "ok" : "error", r.detalle, r.cfg);
+          return json({ ok, detalle: r.detalle, qr: !ok });
+        } catch (err) {
+          const d = String((err as Error).message ?? err).slice(0, 300);
+          await estado(eid, h, "error", d, { ...waPublico(c.datos ?? {}), conectado: false });
+          return json({ ok: false, detalle: d });
+        }
+      }
       const p = PROBAR[h];
       if (!p) { await estado(eid, h, "ok", "Clave guardada. Se usará cuando la app lea datos de esta herramienta."); return json({ ok: true }); }
       try {

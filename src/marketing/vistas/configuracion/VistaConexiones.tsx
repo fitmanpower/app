@@ -3,18 +3,19 @@
 // Las claves se guardan en el servidor (mkt_credenciales) y el navegador no puede volver a leerlas.
 import { useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { siClaude, siGooglegemini, siMeta, siX, siYoutube } from "simple-icons";
+import { siClaude, siGooglegemini, siMeta, siWhatsapp, siX, siYoutube } from "simple-icons";
 import { supabase } from "@/lib/supabase";
 import { useMarketing } from "../../Contexto";
 import { leerConexiones, type Conexion } from "../../embudos/datos";
 import { fallo } from "../../datos/sesion";
+import { WhatsappNumeros } from "./WhatsappNumeros";
 
 type Campo = { k: string; t: string; ph?: string; secreto?: boolean; patron?: RegExp };
 type Herr = {
   k: string; t: string; grupo: string; color: string; icono?: { path: string }; letra?: string;
   /** Una frase: para qué sirve en la app. */
   para: string;
-  trae: string[]; tipo: "oauth" | "clave"; campos?: Campo[];
+  trae: string[]; tipo: "oauth" | "clave" | "panel"; campos?: Campo[];
   /** Pasos para conseguir la clave, en lenguaje sencillo. */
   pasos?: React.ReactNode[]; abrir?: { t: string; url: string };
 };
@@ -42,6 +43,9 @@ const HERRAMIENTAS: Herr[] = [
     trae: ["Clics al grupo de WhatsApp", "Entradas y salidas de los grupos"],
     campos: [{ k: "secreto", t: "Clave API", secreto: true }],
     pasos: [<>En Sendflow, entra en <b>Configuración → API / Integraciones</b>.</>, <>Copia la <b>clave API</b> y pégala abajo.</>] },
+  { k: "whatsapp", t: "WhatsApp", grupo: "Captación y ventas", color: "#25D366", icono: siWhatsapp, tipo: "panel",
+    para: "Avisos de las llamadas por WhatsApp (tuyo o de cada closer)",
+    trae: ["Confirmaciones, recordatorios y cambios de las llamadas por WhatsApp", "Cada número por API oficial de Meta o vinculado por QR"] },
   { k: "slack", t: "Slack", grupo: "Captación y ventas", color: "#4A154B", letra: "#", tipo: "clave",
     para: "Avisos de llamadas agendadas y pendientes de setteo",
     trae: ["Aviso al reservar una llamada", "Aviso si alguien no cualifica (pendiente de setteo)"],
@@ -147,7 +151,13 @@ export function VistaConexiones() {
   };
 
   if (!cs) return <div className="empty">Cargando conexiones…</div>;
-  const estado = (k: string) => cs.find((x) => x.herramienta === k);
+  const estado = (k: string): Conexion | undefined => {
+    if (k !== "whatsapp") return cs.find((x) => x.herramienta === k);
+    const wa = cs.filter((x) => x.herramienta.startsWith("wa_") && x.estado !== "pendiente");
+    if (!wa.length) return undefined;
+    const ok = wa.filter((x) => x.estado === "ok").length;
+    return { herramienta: "whatsapp", estado: ok ? "ok" : "error", detalle: `${ok} de ${wa.length} número${wa.length === 1 ? "" : "s"} conectado${ok === 1 ? "" : "s"}`, updated_at: "" };
+  };
   const q = buscar.trim().toLowerCase();
   const lista = HERRAMIENTAS.filter((h) => !q || `${h.t} ${h.para} ${h.trae.join(" ")}`.toLowerCase().includes(q));
   const conectadas = HERRAMIENTAS.filter((h) => estado(h.k)?.estado === "ok");
@@ -189,7 +199,16 @@ export function VistaConexiones() {
       ))}
       {!lista.length && <div className="empty">No encuentro «{buscar}». Dime qué app quieres conectar y la añado.</div>}
 
-      {h && <Asistente key={h.k} h={h} c={estado(h.k)} admin={admin} empresa={sesion.empresaId} onCerrar={() => { setAbierta(null); if (qs.get("h")) router.replace("/configuracion/conexiones"); }}
+      {h?.tipo === "panel" && (
+        <div className="con-ovl" role="dialog" aria-label="WhatsApp" onMouseDown={(e) => { if (e.target === e.currentTarget) { setAbierta(null); if (qs.get("h")) router.replace("/configuracion/conexiones"); } }}>
+          <div className="con-modal">
+            <button type="button" className="cerrar" onClick={() => { setAbierta(null); if (qs.get("h")) router.replace("/configuracion/conexiones"); }} aria-label="Cerrar">✕</button>
+            <div className="con-modal-cab"><Logo h={h} g /><div><h2>{h.t}</h2><span className="meta">{h.para}</span></div></div>
+            <WhatsappNumeros empresa={sesion.empresaId} admin={admin} onCambio={cargar} />
+          </div>
+        </div>
+      )}
+      {h && h.tipo !== "panel" && <Asistente key={h.k} h={h} c={estado(h.k)} admin={admin} empresa={sesion.empresaId} onCerrar={() => { setAbierta(null); if (qs.get("h")) router.replace("/configuracion/conexiones"); }}
         probar={probar} guardar={guardar} />}
     </>
   );

@@ -151,9 +151,35 @@ async function slack(eid: string, texto: string, webhook?: string) {
   return !!r?.ok;
 }
 
-// ───── WhatsApp (pendiente de elegir proveedor: de momento no se envía) ─────
-async function whatsapp(_eid: string, _desde: string, _para: string, _texto: string) {
-  return false;
+// ───── WhatsApp: números conectados en Conexiones (credenciales «wa_…»): API oficial de Meta o vinculado por QR (Whapi) ─────
+/** desde: "closer" (el número de ese closer; si no tiene, el de la empresa), "empresa" o el id de un número concreto. */
+async function whatsapp(eid: string, desde: string, para: string, texto: string, closer?: Persona | null) {
+  const to = para.replace(/\D/g, "");
+  if (to.length < 8) return false;
+  const { data: nums } = await db.from("mkt_credenciales").select("herramienta,secreto,datos").eq("empresa_id", eid).like("herramienta", "wa\\_%");
+  const lista = (nums ?? []) as { herramienta: string; secreto: string; datos: Record<string, any> }[];
+  const n = (desde.startsWith("wa_") && lista.find((x) => x.herramienta === desde))
+    || (desde === "closer" && closer && lista.find((x) => x.datos?.equipo_id === closer.id))
+    || lista.find((x) => x.datos?.principal) || lista.find((x) => !x.datos?.equipo_id) || lista[0];
+  if (!n) return false;
+  const d = n.datos ?? {};
+  if (d.modo === "api") {
+    // Fuera de las 24 h de conversación, Meta solo deja mandar plantillas aprobadas: el texto va en la variable {{1}}.
+    const cuerpo = d.plantilla
+      ? { type: "template", template: { name: d.plantilla, language: { code: d.idioma || "es" }, components: [{ type: "body", parameters: [{ type: "text", text: texto.replace(/\s*\n+\s*/g, " · ").replace(/ {4,}/g, " ").slice(0, 1000) }] }] } }
+      : { type: "text", text: { body: texto, preview_url: true } };
+    const r = await fetch(`https://graph.facebook.com/v23.0/${encodeURIComponent(d.phone_number_id)}/messages`, {
+      method: "POST", headers: { authorization: `Bearer ${n.secreto}`, "content-type": "application/json" },
+      body: JSON.stringify({ messaging_product: "whatsapp", to, ...cuerpo }),
+    });
+    if (!r.ok) { console.error("whatsapp api", r.status, (await r.text()).slice(0, 200)); return false; }
+    return true;
+  }
+  const r = await fetch("https://gate.whapi.cloud/messages/text", {
+    method: "POST", headers: { authorization: `Bearer ${n.secreto}`, "content-type": "application/json" }, body: JSON.stringify({ to, body: texto }),
+  });
+  if (!r.ok) { console.error("whatsapp qr", r.status, (await r.text()).slice(0, 200)); return false; }
+  return true;
 }
 
 // ───── Emails: desde un Gmail del equipo (el del admin por defecto) y, si no, por Resend ─────
@@ -313,7 +339,7 @@ async function avisar(momento: Momento, citaId: string, extra: { antes?: string;
       } else if (n.canal === "whatsapp") {
         const para = aLead ? cita.telefono : closer?.telefono;
         const conEnlace = n.enlaces && gestionar ? `${texto}\n\nCambiar la hora o cancelar: ${gestionar}` : texto;
-        if (para) ok = await whatsapp(cita.empresa_id, n.desde || "empresa", para, conEnlace.replace(/\*([^*\n]+)\*/g, "*$1*"));
+        if (para) ok = await whatsapp(cita.empresa_id, n.desde || "empresa", para, conEnlace, closer);
       }
     } catch (e) { console.error("aviso", n.id, e); }
     out[n.id] = ok;
