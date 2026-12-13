@@ -52,6 +52,17 @@ async function metaAds(token: string, cuenta: string, filtro: string, desde: str
   } as Record<string, number | null>;
 }
 
+/** Envíos de un formulario de GoHighLevel entre dos fechas (incluidas). */
+async function ghlEnvios(clave: string, loc: string, form: string, desde: string, hasta: string) {
+  const u = new URL("https://services.leadconnectorhq.com/forms/submissions");
+  for (const [k, v] of Object.entries({ locationId: loc, formId: form, startAt: desde, endAt: hasta, limit: "1", page: "1" })) u.searchParams.set(k, v);
+  const r = await fetch(u, { headers: { Authorization: `Bearer ${clave}`, Version: "2021-07-28", Accept: "application/json" } });
+  const t = await r.text();
+  if (!r.ok) throw new Error(r.status === 401 ? "GoHighLevel: falta el permiso de formularios (forms.readonly)" : `GoHighLevel ${r.status}: ${t.slice(0, 200)}`);
+  const j = JSON.parse(t);
+  return Number(j.meta?.total ?? j.total ?? (j.submissions ?? []).length);
+}
+
 const hoy = () => new Date().toISOString().slice(0, 10);
 
 // ───── Sendflow (grupos de WhatsApp): cada edición apunta a una campaña (release) de Sendflow ─────
@@ -135,6 +146,21 @@ Deno.serve(async (req) => {
     } catch (e) { return Response.json({ ok: false, error: String(e) }); }
   }
 
+  // Lista de formularios de GoHighLevel (para elegir en Ajustes del embudo): se refresca en cada vuelta.
+  if (!url.searchParams.get("edicion")) {
+    const { data: crs } = await db.from("mkt_credenciales").select("empresa_id,secreto,datos").eq("herramienta", "ghl");
+    for (const cr of crs ?? []) {
+      const loc = (cr.datos as any)?.location_id;
+      if (!cr.secreto || !loc) continue;
+      try {
+        const r = await fetch(`https://services.leadconnectorhq.com/forms/?locationId=${encodeURIComponent(loc)}&limit=100`, { headers: { Authorization: `Bearer ${cr.secreto}`, Version: "2021-07-28", Accept: "application/json" } });
+        const j = await r.json().catch(() => ({}));
+        const cfgGhl = r.ok ? { formularios: ((j.forms ?? []) as any[]).map((f) => ({ id: f.id, name: f.name })), at: new Date().toISOString() } : { formularios: [], error: `GoHighLevel ${r.status}: ${String(j.message ?? "").slice(0, 120)}` };
+        await db.from("mkt_conexiones").update({ cfg: cfgGhl }).eq("empresa_id", cr.empresa_id).eq("herramienta", "ghl");
+      } catch { /* siguiente vuelta */ }
+    }
+  }
+
   const soloEd = url.searchParams.get("edicion");
   let q = db.from("mkt_embudo_ediciones").select("id,embudo_id,empresa_id,nombre,inicio,fin,fecha_clave,cfg,valores_auto,mkt_embudos(metricas,cfg,archivado)");
   if (soloEd) q = q.eq("id", soloEd);
@@ -173,11 +199,13 @@ Deno.serve(async (req) => {
     const autosMeta = ms.filter((m) => m.origen === "auto" && m.fuente?.startsWith("meta."));
     const autosSf = ms.filter((m) => m.origen === "auto" && m.fuente?.startsWith("sendflow."));
     const autosPag = ms.filter((m) => m.origen === "auto" && m.fuente?.startsWith("pagina."));
-    if (!autosMeta.length && !autosSf.length && !autosPag.length) continue;
+    const autosGhl = ms.filter((m) => m.origen === "auto" && m.fuente === "ghl.leads");
+    if (!autosMeta.length && !autosSf.length && !autosPag.length && !autosGhl.length) continue;
     // Cada hora se releen solo las ediciones recientes o futuras; las antiguas, una vez, si les falta algún dato.
     const reciente = !!soloEd || !ed.fecha_clave || ed.fecha_clave >= corte;
     const faltaSf = !(ed.valores_auto ?? {})._sf_sin_historial && autosSf.some((m) => (ed.valores_auto ?? {})[m.k] == null);
-    if (!reciente && !faltaSf) continue;
+    const faltaGhl = !!emb.cfg?.ghl?.form && autosGhl.some((m) => (ed.valores_auto ?? {})[m.k] == null);
+    if (!reciente && !faltaSf && !faltaGhl) continue;
     const va: Record<string, number> = { ...(ed.valores_auto ?? {}) };
     const errores: string[] = [];
     let leido = false;
@@ -216,6 +244,20 @@ Deno.serve(async (req) => {
           r[fuente] = count ?? null;
         }
         poner(autosPag, r);
+      }
+    }
+
+    // GoHighLevel: envíos del formulario del embudo entre el inicio y el fin de captación.
+    if (autosGhl.length && (reciente || faltaGhl)) {
+      const form = (ed.cfg as any)?.ghl?.form ?? emb.cfg?.ghl?.form;
+      const desde = ed.inicio ?? ed.fecha_clave;
+      const hasta = ed.fin ?? ed.fecha_clave ?? hoy();
+      const { data: cr } = await db.from("mkt_credenciales").select("secreto,datos").eq("empresa_id", ed.empresa_id).eq("herramienta", "ghl").maybeSingle();
+      if (!cr?.secreto) { /* sin conectar */ }
+      else if (!form) errores.push("GoHighLevel: elige el formulario de registro en Ajustes del embudo");
+      else if (desde) {
+        try { poner(autosGhl, { "ghl.leads": await ghlEnvios(cr.secreto, (cr.datos as any)?.location_id ?? "", form, desde, hasta) }); }
+        catch (e) { errores.push(String(e).slice(0, 300)); }
       }
     }
 

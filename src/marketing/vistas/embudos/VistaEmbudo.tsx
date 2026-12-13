@@ -122,8 +122,15 @@ export function VistaEmbudo({ id }: { id: string }) {
 function Ajustes({ emb, editor, onGuardar, onBorrar }: { emb: Embudo; editor: boolean; onGuardar: (c: Partial<Embudo>) => Promise<void>; onBorrar: () => void }) {
   const [f, setF] = useState({
     nombre: emb.nombre, descripcion: emb.descripcion, edicion_nombre: emb.edicion_nombre, fecha_clave_nombre: emb.fecha_clave_nombre,
-    cuenta: emb.cfg?.meta?.cuenta ?? "", filtro: emb.cfg?.meta?.filtro ?? "",
+    cuenta: emb.cfg?.meta?.cuenta ?? "", filtro: emb.cfg?.meta?.filtro ?? "", form: emb.cfg?.ghl?.form ?? "",
   });
+  const [forms, setForms] = useState<{ id: string; name: string }[] | null>(null);
+  useEffect(() => {
+    let vivo = true;
+    supabase().from("mkt_conexiones").select("cfg,detalle").eq("empresa_id", emb.empresa_id).eq("herramienta", "ghl").maybeSingle()
+      .then(({ data }) => { if (vivo) setForms(((data?.cfg as { formularios?: { id: string; name: string }[] } | null)?.formularios) ?? []); });
+    return () => { vivo = false; };
+  }, [emb.empresa_id]);
   const [borrar, setBorrar] = useState(false);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
   const usaMeta = emb.metricas.some((m) => m.origen === "auto" && m.fuente?.startsWith("meta."));
@@ -151,6 +158,17 @@ function Ajustes({ emb, editor, onGuardar, onBorrar }: { emb: Embudo; editor: bo
         <label style={{ flex: 1 }}>El nombre de la campaña contiene<input type="text" value={f.filtro} onChange={set("filtro")} disabled={!editor} placeholder="WEBINAR (vacío = toda la cuenta)" /></label>
       </div>
 
+      <h2>GoHighLevel</h2>
+      <p className="meta">Los registros son los envíos de este formulario entre el inicio y el fin de captación de cada edición (se leen cada hora).</p>
+      <div className="formrow">
+        <label style={{ flex: 1 }}>Formulario de registro
+          <select value={f.form} disabled={!editor} onChange={(e) => setF({ ...f, form: e.target.value })}>
+            <option value="">{forms === null ? "Cargando…" : forms.length ? "Elige el formulario" : "Conecta GoHighLevel (con permiso de formularios) en Configuración › Conexiones"}</option>
+            {(forms ?? []).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+          </select>
+        </label>
+      </div>
+
       <Contador emb={emb} />
 
       {editor && (
@@ -158,7 +176,7 @@ function Ajustes({ emb, editor, onGuardar, onBorrar }: { emb: Embudo; editor: bo
           <button className="btn primary" type="button" onClick={() => onGuardar({
             nombre: f.nombre.trim() || emb.nombre, descripcion: f.descripcion.trim(), edicion_nombre: f.edicion_nombre.trim() || "Edición",
             fecha_clave_nombre: f.fecha_clave_nombre.trim() || "Fecha clave",
-            cfg: { ...emb.cfg, meta: { cuenta: f.cuenta.trim(), filtro: f.filtro.trim() } },
+            cfg: { ...emb.cfg, meta: { cuenta: f.cuenta.trim(), filtro: f.filtro.trim() }, ghl: f.form ? { form: f.form } : undefined },
           })}>Guardar ajustes</button>
           <span className="sp" />
           <button className="btn" type="button" onClick={() => onGuardar({ archivado: !emb.archivado })}>{emb.archivado ? "Recuperar" : "Archivar"}</button>

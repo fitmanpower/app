@@ -26,7 +26,7 @@ export type Bloques = { meta?: boolean; landing?: boolean; whatsapp?: boolean; c
 export type Embudo = {
   id: string; empresa_id: string; nombre: string; descripcion: string;
   edicion_nombre: string; fecha_clave_nombre: string; metricas: Metrica[];
-  cfg: { meta?: { cuenta?: string; filtro?: string }; bloques?: Bloques; extra?: Metrica[]; quitadas?: string[]; avanzado?: boolean; vistas?: Vista[] }; orden: number; archivado: boolean;
+  cfg: { meta?: { cuenta?: string; filtro?: string }; ghl?: { form?: string }; bloques?: Bloques; extra?: Metrica[]; quitadas?: string[]; avanzado?: boolean; vistas?: Vista[] }; orden: number; archivado: boolean;
 };
 export type Edicion = {
   id: string; embudo_id: string; empresa_id: string; nombre: string;
@@ -46,7 +46,7 @@ export const FUENTES: { k: string; t: string; herramienta: string; fmt: Formato;
   { k: "meta.registros", t: "Meta Ads · Registros (píxel)", herramienta: "meta", fmt: "num", listo: true },
   { k: "pagina.visitas", t: "Contador de la página · Visitas", herramienta: "contador", fmt: "num", listo: true },
   { k: "pagina.registros", t: "Contador de la página · Registros (página de gracias)", herramienta: "contador", fmt: "num", listo: true },
-  { k: "ghl.leads", t: "GoHighLevel · Registros", herramienta: "ghl", fmt: "num", listo: false },
+  { k: "ghl.leads", t: "GoHighLevel · Registros (envíos del formulario)", herramienta: "ghl", fmt: "num", listo: true },
   { k: "sendflow.clics", t: "Sendflow · Clics al grupo", herramienta: "sendflow", fmt: "num", listo: true },
   { k: "sendflow.entradas", t: "Sendflow · Entradas al grupo", herramienta: "sendflow", fmt: "num", listo: true },
   { k: "sendflow.salidas", t: "Sendflow · Salidas del grupo", herramienta: "sendflow", fmt: "num", listo: true },
@@ -277,7 +277,7 @@ export function generar(b: Bloques): Metrica[] {
   }
   if (b.landing) {
     ms.push(M("visitas_landing", "Visitas a la página", G1, { fuente: "pagina.visitas", ayuda: "Personas distintas que abren la página (contador de la app, 1 por navegador y día)." }));
-    ms.push(M("leads", "Registros (leads)", G1, { fuente: "pagina.registros", mejor: "alto", ayuda: "Personas que llegan a la página de gracias (contador de la app)." }));
+    ms.push(M("leads", "Registros (leads)", G1, { fuente: "ghl.leads", mejor: "alto", ayuda: "Envíos del formulario de registro en GoHighLevel entre el inicio y el fin de captación." }));
     ms.push(M("optin", "% que se registra", G1, { f: "leads / visitas_landing", fmt: "pct", mejor: "alto", ayuda: "Registros ÷ visitas a la página." }));
     if (b.meta) ms.push(M("cpl", "Coste por registro (CPL)", G1, { f: "inversion / leads", fmt: "eur", mejor: "bajo", obj: 0.59 }));
   }
