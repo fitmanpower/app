@@ -168,6 +168,8 @@ export function aDoc(col: Col, fila: Record<string, unknown>): Doc {
   for (const [k, c, t] of m.campos) {
     const v = deColumna(fila[c], t);
     if (v === undefined) continue;
+    // Un programa sin semanas detalladas usa sus «días»: una lista vacía equivale a no tener plan.
+    if (col === "programs" && k === "plan" && Array.isArray(v) && !v.length) continue;
     if (k === "doneAt" && typeof v === "string") {
       const f = new Date(v);
       const p = (n: number) => String(n).padStart(2, "0");
