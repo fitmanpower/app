@@ -744,3 +744,10 @@ input.mal{border-color:var(--r)}
 .emb-tab td.v small.sm.rojo{color:var(--r)}
 .emb-tab .fl{font-size:9px;margin-left:4px;color:var(--mut);vertical-align:1px}
 .emb-tab .fl.bien{color:var(--g)}.emb-tab .fl.mal{color:var(--r)}.emb-tab .fl.igual{font-size:11px}
+.fh { display: flex; gap: 6px; }
+.fh input[type="time"] { width: 96px; }
+td.v i.aviso { font-style: normal; color: #c0392b; margin-left: 4px; cursor: help; }
+.tbl-dias { border-collapse: collapse; font-size: 13px; margin: 6px 0; }
+.tbl-dias th, .tbl-dias td { padding: 4px 10px; text-align: right; border-bottom: 1px solid #eee; white-space: nowrap; }
+.tbl-dias th:first-child, .tbl-dias td:first-child { text-align: left; }
+.tbl-dias tfoot td { font-weight: 600; }

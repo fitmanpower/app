@@ -5,7 +5,8 @@ import Link from "next/link";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { leerCampanasSendflow, leerConexiones } from "../../embudos/datos";
 import Documento from "./Documento";
-import { aTexto, calcular, fmt, grupos, leerNumero, mediana, semaforo, vistasDe, FUENTES, type Edicion, type Embudo, type Metrica, type Valor, type Vista } from "../../embudos/logica";
+import { supabase } from "@/lib/supabase";
+import { aTexto, autoManda, calcular, fmt, grupos, leerNumero, mediana, semaforo, vistasDe, FUENTES, type Edicion, type Embudo, type Metrica, type Valor, type Vista } from "../../embudos/logica";
 
 type Props = {
   emb: Embudo; eds: Edicion[]; editor: boolean;
@@ -226,12 +227,16 @@ function Celda({ m, ms, ed, val, otras, otrasCalc, previa, editor, onCambiar }: 
   const r = val.get(m.k) ?? { v: null, de: null };
   const [editando, setEditando] = useState(false);
   // Qué se escribe al pulsar: el propio dato (si no es un cálculo) y, en una clase, sus duraciones (para el % medio visto).
+  const bloqueado = autoManda(m) && typeof ed.valores_auto?.[m.k] === "number";
   const campos = [
-    ...(m.origen !== "formula" ? [m] : []),
+    ...(m.origen !== "formula" && !bloqueado ? [m] : []),
     ...(m.clase && m.k.startsWith("asis_") ? [ms.get(`durmed_${m.clase}`), ms.get(`dur_${m.clase}`)].filter((x): x is Metrica => !!x) : []),
   ];
-  const editable = editor;
+  const editable = editor && campos.length > 0;
   const nota = ed.cfg?.notas?.[m.k];
+  // Aviso si GHL y el píxel de Meta se diferencian más de un 10 %.
+  const pixel = m.k === "leads" ? val.get("registros_meta")?.v : null;
+  const dif = pixel != null && r.v ? Math.abs(pixel - r.v) / r.v : 0;
 
   if (editando) {
     return (
@@ -250,7 +255,8 @@ function Celda({ m, ms, ed, val, otras, otrasCalc, previa, editor, onCambiar }: 
       onClick={(e) => { if (editable && !(e.target as HTMLElement).closest("a")) setEditando(true); }}
       onKeyDown={(e) => { if (editable && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); setEditando(true); } }}
       title={editable ? "Pulsa para escribir" : undefined}>
-      <b title={m.origen === "formula" && m.f ? `${m.n} = ${m.f.replace(/[a-z][a-z0-9_]*/g, (k) => `${ms.get(k)?.n ?? k} (${fmt(val.get(k)?.v ?? null, ms.get(k)?.fmt ?? "num")})`).replace(/\//g, "÷").replace(/\*/g, "×")}` : undefined}>{fmt(r.v, m.fmt)}</b>{m.color !== "pct" && <Flecha v={r.v} antes={previa?.get(m.k)?.v} mejor={m.mejor} />}{marca && <i title={r.de === "auto" ? "Dato automático" : "Metido a mano (sustituye al automático)"}>{marca}</i>}
+      <b title={m.origen === "formula" && m.f ? `${m.n} = ${m.f.replace(/[a-z][a-z0-9_]*/g, (k) => `${ms.get(k)?.n ?? k} (${fmt(val.get(k)?.v ?? null, ms.get(k)?.fmt ?? "num")})`).replace(/\//g, "÷").replace(/\*/g, "×")}` : undefined}>{fmt(r.v, m.fmt)}</b>{m.color !== "pct" && <Flecha v={r.v} antes={previa?.get(m.k)?.v} mejor={m.mejor} />}{marca && <i title={r.de === "auto" ? (bloqueado ? "Dato automático de GoHighLevel (no se puede cambiar a mano)" : "Dato automático") : "Metido a mano (sustituye al automático)"}>{marca}</i>}
+      {dif > 0.1 && <i className="aviso" title={`GoHighLevel (${fmt(r.v, "num")}) y el píxel de Meta (${fmt(pixel, "num")}) se diferencian un ${fmt(dif, "pct")}`}>⚠</i>}
       {nota && <i className="nota" title={nota} aria-label={"Nota: " + nota}>📝</i>}
       {r.v != null && m.rel?.map((x, i) => {
         // Al pasar el ratón por un %, se ve de dónde sale: nombres y números de la cuenta.
@@ -357,7 +363,8 @@ function PanelEdicion({ ed, emb, editor, onCambiar, onBorrar, onRefrescar, onCer
 }) {
   const clases = [...new Set(emb.metricas.filter((m) => m.clase).map((m) => m.clase!))];
   const nombreClase = (c: string) => emb.metricas.find((m) => m.k === `asis_${c}`)?.n.replace(/^Asistencia /, "") ?? c;
-  const [f, setF] = useState({ nombre: ed.nombre, inicio: ed.inicio ?? "", fin: ed.fin ?? "", fecha_clave: ed.fecha_clave ?? "", filtro: ed.cfg?.meta?.filtro ?? "" });
+  const [f, setF] = useState({ nombre: ed.nombre, inicio: ed.inicio ?? "", fin: ed.fin ?? "", fecha_clave: ed.fecha_clave ?? "", filtro: ed.cfg?.meta?.filtro ?? "",
+    inicio_hora: ed.inicio_hora?.slice(0, 5) ?? "", fin_hora: ed.fin_hora?.slice(0, 5) ?? "" });
   const [videos, setVideos] = useState<Record<string, string>>(ed.cfg?.videos ?? {});
   const [seguro, setSeguro] = useState(false);
   const [doc, setDoc] = useState(false);
@@ -374,8 +381,8 @@ function PanelEdicion({ ed, emb, editor, onCambiar, onBorrar, onRefrescar, onCer
       <h3>{ed.nombre}<button className="btn ghost" type="button" onClick={onCerrar}>Cerrar</button></h3>
       <div className="formrow">
         <label>Nombre<input type="text" value={f.nombre} onChange={set("nombre")} disabled={!editor} /></label>
-        <label>Empieza la captación<input type="date" value={f.inicio} onChange={set("inicio")} disabled={!editor} /></label>
-        <label>Termina la captación<input type="date" value={f.fin} onChange={set("fin")} disabled={!editor} /></label>
+        <label>Empieza la captación<span className="fh"><input type="date" value={f.inicio} onChange={set("inicio")} disabled={!editor} /><input type="time" value={f.inicio_hora} onChange={set("inicio_hora")} disabled={!editor} aria-label="Hora de inicio" /></span></label>
+        <label>Termina la captación<span className="fh"><input type="date" value={f.fin} onChange={set("fin")} disabled={!editor} /><input type="time" value={f.fin_hora} onChange={set("fin_hora")} disabled={!editor} aria-label="Hora de fin" /></span></label>
         <label>{emb.fecha_clave_nombre}<input type="date" value={f.fecha_clave} onChange={set("fecha_clave")} disabled={!editor} /></label>
       </div>
       {clases.length > 0 && (
@@ -408,6 +415,8 @@ function PanelEdicion({ ed, emb, editor, onCambiar, onBorrar, onRefrescar, onCer
           </label>
         </div>
       )}
+      <p className="meta" style={{ margin: 0 }}>Horas en hora de Madrid. Solo cuentan los registros dentro de esa ventana; sin hora = el día entero.</p>
+      <PorDias ed={ed} />
       <div className="bar"><button className="btn" type="button" onClick={() => setDoc(true)}>📄 Abrir documento de la edición</button></div>
       {doc && <Documento ed={ed} editor={editor} onCambiar={onCambiar} onCerrar={() => setDoc(false)} />}
       {ed.auto_error && <p className="err">⚠ {ed.auto_error}</p>}
@@ -416,6 +425,7 @@ function PanelEdicion({ ed, emb, editor, onCambiar, onBorrar, onRefrescar, onCer
         <div className="bar">
           <button className="btn primary" type="button" disabled={malos.length > 0} onClick={() => onCambiar(ed.id, {
             nombre: f.nombre.trim() || ed.nombre, inicio: f.inicio || null, fin: f.fin || null, fecha_clave: f.fecha_clave || null,
+            inicio_hora: f.inicio_hora || null, fin_hora: f.fin_hora || null,
             cfg: { ...ed.cfg, videos: vidsLimpios, meta: { ...(ed.cfg?.meta ?? {}), filtro: f.filtro.trim() || undefined }, sendflow: sf || undefined },
           }).then(onCerrar)}>Guardar</button>
           {malos.length > 0 && <span className="err">Algún enlace de YouTube no es válido</span>}
@@ -441,7 +451,42 @@ function Actualizado({ eds }: { eds: Edicion[] }) {
   const errores = eds.filter((e) => e.auto_error).length;
   return (
     <span className="meta" title={`Última lectura: ${new Date(ult).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" })}. Se actualizan solos cada hora (al minuto 17).`}>
-      ⚡ Actualizado {hace} · próxima a las {prox.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })}{errores ? ` · ⚠ ${errores} con error de conexión` : ""}
+      {min > 360 && <b className="err">⚠ Dato con más de 6 h · </b>}⚡ Actualizado {hace} · próxima a las {prox.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })}{errores ? ` · ⚠ ${errores} con error de conexión` : ""}
     </span>
+  );
+}
+
+/** Día a día de la edición (hora de Madrid): personas nuevas en GHL, acumulado, registros del píxel y gasto de Meta. */
+function PorDias({ ed }: { ed: Edicion }) {
+  const [filas, setFilas] = useState<{ dia: string; nuevos: number; acumulado: number; registros_pixel: number | null; gasto: number | null }[] | null>(null);
+  const [ver, setVer] = useState(false);
+  useEffect(() => {
+    if (!ver) return;
+    let vivo = true;
+    supabase().rpc("mkt_edicion_diario", { p_edicion: ed.id }).then(({ data }) => { if (vivo) setFilas(data ?? []); });
+    return () => { vivo = false; };
+  }, [ver, ed.id]);
+  if (!ver) return <div className="bar"><button className="btn" type="button" onClick={() => setVer(true)}>📅 Ver día a día</button></div>;
+  if (!filas) return <p className="meta">Cargando…</p>;
+  const tot = filas.reduce((a, f) => ({ n: a.n + f.nuevos, p: a.p + Number(f.registros_pixel ?? 0), g: a.g + Number(f.gasto ?? 0) }), { n: 0, p: 0, g: 0 });
+  return (
+    <div style={{ overflowX: "auto" }}>
+      <table className="tbl-dias">
+        <thead><tr><th>Día</th><th>Nuevos (GHL)</th><th>Acumulado</th><th>Píxel Meta</th><th>Gasto</th><th>CPL</th></tr></thead>
+        <tbody>
+          {filas.map((f) => (
+            <tr key={f.dia}>
+              <td>{new Date(f.dia + "T12:00:00").toLocaleDateString("es-ES", { weekday: "short", day: "numeric", month: "short" })}</td>
+              <td>{fmt(f.nuevos, "num")}</td><td>{fmt(f.acumulado, "num")}</td>
+              <td>{f.registros_pixel == null ? "—" : fmt(Number(f.registros_pixel), "num")}</td>
+              <td>{f.gasto == null ? "—" : fmt(Number(f.gasto), "eur")}</td>
+              <td>{f.gasto != null && f.nuevos ? fmt(Number(f.gasto) / f.nuevos, "eur") : "—"}</td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot><tr><td>Total</td><td>{fmt(tot.n, "num")}</td><td /><td>{fmt(tot.p, "num")}</td><td>{fmt(tot.g, "eur")}</td><td>{tot.n ? fmt(tot.g / tot.n, "eur") : "—"}</td></tr></tfoot>
+      </table>
+      <p className="meta">Nuevos = personas que se registran por primera vez en esta edición ese día. Píxel y gasto de Meta van por el día de la cuenta publicitaria; el primer y el último día pueden incluir horas fuera de la ventana.</p>
+    </div>
   );
 }

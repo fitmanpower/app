@@ -36,6 +36,8 @@ async function metaAds(token: string, cuenta: string, filtro: string, desde: str
     fields: "spend,impressions,inline_link_clicks,inline_link_click_ctr,actions",
     time_range: JSON.stringify({ since: desde, until: hasta }),
     level: "account",
+    // Misma ventana de atribución que el Administrador de anuncios (la configurada en cada conjunto de anuncios).
+    use_unified_attribution_setting: "true",
   };
   if (filtro.trim()) params.filtering = JSON.stringify([{ field: "campaign.name", operator: "CONTAIN", value: filtro.trim() }]);
   const id = cuenta.startsWith("act_") ? cuenta : "act_" + cuenta;
@@ -52,15 +54,19 @@ async function metaAds(token: string, cuenta: string, filtro: string, desde: str
   } as Record<string, number | null>;
 }
 
-/** Envíos de un formulario de GoHighLevel entre dos fechas (incluidas). */
-async function ghlEnvios(clave: string, loc: string, form: string, desde: string, hasta: string) {
-  const u = new URL("https://services.leadconnectorhq.com/forms/submissions");
-  for (const [k, v] of Object.entries({ locationId: loc, formId: form, startAt: desde, endAt: hasta, limit: "1", page: "1" })) u.searchParams.set(k, v);
-  const r = await fetch(u, { headers: { Authorization: `Bearer ${clave}`, Version: "2021-07-28", Accept: "application/json" } });
-  const t = await r.text();
-  if (!r.ok) throw new Error(r.status === 401 ? "GoHighLevel: falta el permiso de formularios (forms.readonly)" : `GoHighLevel ${r.status}: ${t.slice(0, 200)}`);
-  const j = JSON.parse(t);
-  return Number(j.meta?.total ?? j.total ?? (j.submissions ?? []).length);
+/** Gasto y registros del píxel por día (zona horaria de la cuenta publicitaria), misma atribución que el Administrador. */
+async function metaDiario(token: string, cuenta: string, filtro: string, desde: string, hasta: string) {
+  const params: Record<string, string> = {
+    fields: "spend,actions", time_increment: "1", level: "account", limit: "100",
+    time_range: JSON.stringify({ since: desde, until: hasta }), use_unified_attribution_setting: "true",
+  };
+  if (filtro.trim()) params.filtering = JSON.stringify([{ field: "campaign.name", operator: "CONTAIN", value: filtro.trim() }]);
+  const id = cuenta.startsWith("act_") ? cuenta : "act_" + cuenta;
+  const j = await g(`/${id}/insights`, params, token);
+  return ((j.data ?? []) as any[]).map((d) => ({
+    dia: d.date_start as string, gasto: Number(d.spend ?? 0),
+    registros_pixel: accion(d.actions, "complete_registration", "offsite_conversion.fb_pixel_complete_registration", "omni_complete_registration") ?? 0,
+  }));
 }
 
 const hoy = () => new Date().toISOString().slice(0, 10);
@@ -136,6 +142,28 @@ Deno.serve(async (req) => {
         res.push({ empresa: cr.empresa_id, n: lista.length });
       } catch (e) { res.push({ empresa: cr.empresa_id, error: String(e) }); }
     }
+    return Response.json(res);
+  }
+
+  // Diagnóstico: qué devuelve Meta para una edición con y sin la atribución del Administrador.
+  if (url.searchParams.get("modo") === "meta_debug") {
+    const { data: ed } = await db.from("mkt_embudo_ediciones").select("empresa_id,inicio,fin,fecha_clave,cfg,mkt_embudos(cfg)").eq("id", url.searchParams.get("ed") ?? "").maybeSingle();
+    if (!ed) return Response.json({ error: "edición no encontrada" });
+    const emb = (ed as any).mkt_embudos;
+    const cuenta = String(emb?.cfg?.meta?.cuenta ?? ""), filtro = String((ed.cfg as any)?.meta?.filtro ?? emb?.cfg?.meta?.filtro ?? "");
+    const { data: cr } = await db.from("mkt_credenciales").select("secreto").eq("empresa_id", ed.empresa_id).eq("herramienta", "meta").maybeSingle();
+    const tk = cr?.secreto ?? TOKEN_SERVIDOR;
+    const id = cuenta.startsWith("act_") ? cuenta : "act_" + cuenta;
+    const desde = url.searchParams.get("desde") ?? ed.inicio, hasta = url.searchParams.get("hasta") ?? ed.fin ?? hoy();
+    const base: Record<string, string> = { fields: "spend,actions", level: "account", time_range: JSON.stringify({ since: desde, until: hasta }) };
+    if (filtro) base.filtering = JSON.stringify([{ field: "campaign.name", operator: "CONTAIN", value: filtro }]);
+    const tipos = (d: any) => Object.fromEntries(((d?.actions ?? []) as any[]).filter((a) => /regist|lead/.test(a.action_type)).map((a) => [a.action_type, a.value]));
+    const res: Record<string, unknown> = { cuenta, filtro, desde, hasta };
+    for (const [k, extra] of [["por_defecto", {}], ["unificada", { use_unified_attribution_setting: "true" }], ["sin_filtro_unificada", { use_unified_attribution_setting: "true", filtering: "[]" }]] as [string, Record<string, string>][]) {
+      try { const j = await g(`/${id}/insights`, { ...base, ...extra }, tk); res[k] = { gasto: j.data?.[0]?.spend, ...tipos(j.data?.[0]) }; }
+      catch (e) { res[k] = String(e); }
+    }
+    try { res.diario = await metaDiario(tk, cuenta, filtro, desde!, hasta!); } catch (e) { res.diario = String(e); }
     return Response.json(res);
   }
 
@@ -222,6 +250,8 @@ Deno.serve(async (req) => {
       else {
         try {
           poner(autosMeta, await metaAds(await tokenDe(ed.empresa_id), c.meta.cuenta, c.meta.filtro ?? "", desde, hasta));
+          const dias = await metaDiario(await tokenDe(ed.empresa_id), c.meta.cuenta, c.meta.filtro ?? "", desde, hasta);
+          if (dias.length) await db.from("mkt_embudo_diario").upsert(dias.map((d) => ({ edicion_id: ed.id, ...d, at: new Date().toISOString() })));
           estadoMeta.set(ed.empresa_id, { ok: true, detalle: `Cuenta ${c.meta.cuenta} · última lectura correcta` });
         } catch (e) {
           errores.push("Meta Ads: " + String(e).slice(0, 300));
@@ -247,17 +277,19 @@ Deno.serve(async (req) => {
       }
     }
 
-    // GoHighLevel: envíos del formulario del embudo entre el inicio y el fin de captación.
+    // GoHighLevel: personas únicas que envían el formulario del embudo dentro de la ventana de la edición (fecha y hora
+    // de Madrid), sin pruebas. Los envíos los copia mkt-ghl-envios; solo se cuenta cuando su histórico ya cubre la edición.
     if (autosGhl.length && (reciente || faltaGhl)) {
       const form = (ed.cfg as any)?.ghl?.form ?? emb.cfg?.ghl?.form;
       const desde = ed.inicio ?? ed.fecha_clave;
-      const hasta = ed.fin ?? ed.fecha_clave ?? hoy();
-      const { data: cr } = await db.from("mkt_credenciales").select("secreto,datos").eq("empresa_id", ed.empresa_id).eq("herramienta", "ghl").maybeSingle();
-      if (!cr?.secreto) { /* sin conectar */ }
-      else if (!form) errores.push("GoHighLevel: elige el formulario de registro en Ajustes del embudo");
+      if (!form) errores.push("GoHighLevel: elige el formulario de registro en Ajustes del embudo");
       else if (desde) {
-        try { poner(autosGhl, { "ghl.leads": await ghlEnvios(cr.secreto, (cr.datos as any)?.location_id ?? "", form, desde, hasta) }); }
-        catch (e) { errores.push(String(e).slice(0, 300)); }
+        const { data: st } = await db.from("mkt_ghl_sync").select("bf_hasta").eq("form_id", form).maybeSingle();
+        if (!st?.bf_hasta || st.bf_hasta > desde) errores.push("GoHighLevel: aún se están copiando los registros de estas fechas");
+        else {
+          const { data: n, error: e } = await db.rpc("mkt_ghl_leads", { p_edicion: ed.id, p_form: form });
+          if (e) errores.push("GoHighLevel: " + e.message); else poner(autosGhl, { "ghl.leads": Number(n) });
+        }
       }
     }
 

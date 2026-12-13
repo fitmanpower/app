@@ -31,6 +31,8 @@ export type Embudo = {
 export type Edicion = {
   id: string; embudo_id: string; empresa_id: string; nombre: string;
   inicio: string | null; fin: string | null; fecha_clave: string | null;
+  /** Hora de inicio y fin de la captación (hora de Madrid, «08:00»). Vacía = el día entero. */
+  inicio_hora?: string | null; fin_hora?: string | null;
   valores: Record<string, number>; valores_auto: Record<string, number>;
   auto_at: string | null; auto_error: string | null;
   cfg: { meta?: { cuenta?: string; filtro?: string }; videos?: Record<string, string>; notas?: Record<string, string>; sendflow?: string }; notas: string; doc?: string | null;
@@ -153,6 +155,9 @@ export function validarFormula(f: string, existentes: string[], propia?: string)
 export type Valor = { v: number | null; de: "manual" | "auto" | "formula" | null };
 
 /** Calcula todas las métricas de una edición. Detecta ciclos (A usa B y B usa A) y los deja vacíos. */
+/** Métricas cuyo dato automático no se puede pisar a mano (la fuente es la verdad: registros de GHL). */
+export const autoManda = (m: Metrica) => m.origen === "auto" && !!m.fuente?.startsWith("ghl.");
+
 export function calcular(ms: Metrica[], ed: Pick<Edicion, "valores" | "valores_auto">): Map<string, Valor> {
   const def = new Map(ms.map((m) => [m.k, m]));
   const arboles = new Map<string, Nodo | null>();
@@ -167,7 +172,9 @@ export function calcular(ms: Metrica[], ed: Pick<Edicion, "valores" | "valores_a
     enCurso.add(k);
     let r: Valor = { v: null, de: null };
     const man = ed.valores?.[k], aut = ed.valores_auto?.[k];
-    if (typeof man === "number") r = { v: man, de: "manual" };
+    // Los registros de GoHighLevel mandan: si hay dato automático, el valor a mano no se usa.
+    if (autoManda(m) && typeof aut === "number") r = { v: aut, de: "auto" };
+    else if (typeof man === "number") r = { v: man, de: "manual" };
     else if (m.origen === "auto" && typeof aut === "number") r = { v: aut, de: "auto" };
     else if (m.f && arboles.get(k)) r = { v: evaluar(arboles.get(k)!, (x) => val(x).v), de: "formula" };
     enCurso.delete(k);
@@ -277,7 +284,8 @@ export function generar(b: Bloques): Metrica[] {
   }
   if (b.landing) {
     ms.push(M("visitas_landing", "Visitas a la página", G1, { fuente: "pagina.visitas", ayuda: "Personas distintas que abren la página (contador de la app, 1 por navegador y día)." }));
-    ms.push(M("leads", "Registros (leads)", G1, { fuente: "ghl.leads", mejor: "alto", ayuda: "Envíos del formulario de registro en GoHighLevel entre el inicio y el fin de captación." }));
+    ms.push(M("leads", "Registros (leads)", G1, { fuente: "ghl.leads", mejor: "alto", ayuda: "Personas únicas que envían el formulario de registro de GoHighLevel entre el inicio y el fin de captación (fecha y hora de Madrid), sin pruebas." }));
+    if (b.meta) ms.push(M("registros_meta", "Registros según el píxel de Meta", G1, { fuente: "meta.registros", ayuda: "Evento «Registro completado» del píxel, con la misma atribución que el Administrador de anuncios. Sirve para comparar con GHL." }));
     ms.push(M("optin", "% que se registra", G1, { f: "leads / visitas_landing", fmt: "pct", mejor: "alto", ayuda: "Registros ÷ visitas a la página." }));
     if (b.meta) ms.push(M("cpl", "Coste por registro (CPL)", G1, { f: "inversion / leads", fmt: "eur", mejor: "bajo", obj: 0.59 }));
   }

@@ -115,6 +115,10 @@ export const AREAS: Area[] = [
     pasos: [
       { id: "meta", titulo: "Meta (Instagram y anuncios)", porque: "Reels, stories, comentarios, DMs y gasto de anuncios.", ir: { t: "Abrir", href: "/configuracion/conexiones?h=meta" }, comprobar: (d) => conectada(d, "meta") },
       { id: "gemini", titulo: "Gemini (IA)", porque: "Clasifica los reels por idea y gancho y lee capturas.", ir: { t: "Abrir", href: "/configuracion/conexiones?h=gemini" }, comprobar: (d) => conectada(d, "gemini") },
+      { id: "ghl", titulo: "GoHighLevel (registros de los embudos)", porque: "Cuenta los registros de cada edición con los envíos del formulario (integración privada de la subcuenta, no de la agencia, con permiso forms.readonly).",
+        como: ["GHL › Settings › Private Integrations de la subcuenta Fitman Power", "Permisos de lectura: formularios (forms.readonly)", "Pega el token y el Location ID en Conexiones", "En cada embudo, Ajustes › Formulario de registro"],
+        ir: { t: "Abrir", href: "/configuracion/conexiones?h=ghl" },
+        comprobar: (d) => conectada(d, "ghl") },
       { id: "sendflow", titulo: "Sendflow (WhatsApp de webinars)", porque: "Entradas a los grupos de cada edición del webinar.", ir: { t: "Abrir", href: "/configuracion/conexiones?h=sendflow" }, comprobar: (d) => conectada(d, "sendflow") },
       { id: "youtube", titulo: "YouTube", opcional: true, porque: "Retención de las clases del webinar.", ir: { t: "Abrir", href: "/configuracion/conexiones?h=youtube" }, comprobar: (d) => conectada(d, "youtube") },
     ],
