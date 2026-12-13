@@ -193,7 +193,9 @@ const SEC={
  marketing:{l:'Marketing',i:'mega',items:[['leads','Leads','Personas interesadas y su estado de captación','target']]}
 };
 const CSEC=[['plan','Planificación','Entrenos, hábitos, métricas y mensajes en el calendario','plan'],['info','Información','Perfil, formularios, historial, plan y pagos','info'],['nutri','Nutrición','Plan nutricional asignado y sus macros','food'],['archivos','Archivos','Documentos y vídeos que ve tu cliente','doc'],['evol','Evolución','Medidas, panel de progreso, logros y cumplimiento','chart'],['seg','Seguimiento','Check-ins y notas de cada revisión','chat']];
-const route=()=>{const h=(location.hash||'#inicio').slice(1)||'inicio';const p=h.split('-');return p};
+// Pestañas ocultas por ahora (Carlos, 13-dic): no salen en el menú y su enlace lleva a Inicio.
+const OCULTAS=new Set(['negocio']);
+const route=()=>{const h=(location.hash||'#inicio').slice(1)||'inicio';const p=h.split('-');return OCULTAS.has(p[0])?['inicio']:p};
 let ui={t:{},calM:0,week:0,calView:'mes',calF:'',month:today().slice(0,7),draft:null,col:false,ctab:{},per:'mes',cTab:'activos'};
 try{ui.col=localStorage.getItem('fmp-col')==='1'}catch(e){}
 
@@ -204,7 +206,7 @@ function render(){
   pendingRender=false;
   if(mode!=='loading'&&!render.arch){render.arch=1;arr('clients').filter(c=>c.archiveOn&&c.archiveOn<=today()&&c.status!=='archivado').forEach(c=>put('clients',{...c,status:'archivado'},true))}
   const r=route();let sec=r[0];if(sec==='cliente')sec='clientes';if(!SEC[sec])sec='inicio';
-  $('#top').innerHTML=Object.entries(SEC).filter(([k])=>k!=='inicio').map(([k,v])=>`<a href="#${k}" class="${sec===k?'on':''}">${I(v.i)}${v.l}</a>`).join('');
+  $('#top').innerHTML=Object.entries(SEC).filter(([k])=>k!=='inicio'&&!OCULTAS.has(k)).map(([k,v])=>`<a href="#${k}" class="${sec===k?'on':''}">${I(v.i)}${v.l}</a>`).join('');
   const content=$('#frame .content');const st=content?content.scrollTop:0;const phst=$('#phbd')?.scrollTop||0;if(crono&&!$('#phov')?.hidden)ovClose();
   if(mode==='loading'){$('#frame').innerHTML='<div class="crumb"><b>Fitmanpower</b></div><div class="content"><p class="muted">Cargando tus datos…</p></div>';return}
   let crumb='',side=null,html='';
@@ -228,7 +230,7 @@ function render(){
   const nn=notifs().length;const hb=$('#hbn');if(hb){hb.hidden=!nn;hb.textContent=nn>9?'9+':nn;$('#hbell').setAttribute('aria-label',nn?`Notificaciones: ${nn} sin leer`:'Notificaciones')}
   const pb=$('#phbd');if(pb&&!ap.reset)pb.scrollTop=phst;ap.reset=false;
   $('#top').querySelectorAll('a').forEach(a=>a.classList.remove('on'));if(r[0]!=='app')$('#top a[href="#'+sec+'"]')?.classList.add('on');
-  $('#mnav').innerHTML=[['inicio','Inicio','home'],['clientes','Clientes','users'],['biblioteca','Librería','book'],['agenda','Agenda','cal']].map(([k,l,ic])=>`<a href="#${k}" class="${sec===k&&r[0]!=='app'?'on':''}" ${sec===k?'aria-current="page"':''}>${I(ic)}<span>${l}</span></a>`).join('')+`<button type="button" class="${['negocio','marketing','equipo'].includes(sec)||r[0]==='app'?'on':''}" id="mmore">${I('more')}<span>Más</span></button>`;
+  $('#mnav').innerHTML=[['inicio','Inicio','home'],['clientes','Clientes','users'],['biblioteca','Librería','book'],['agenda','Agenda','cal']].map(([k,l,ic])=>`<a href="#${k}" class="${sec===k&&r[0]!=='app'?'on':''}" ${sec===k?'aria-current="page"':''}>${I(ic)}<span>${l}</span></a>`).join('')+`<button type="button" class="${['marketing','equipo'].includes(sec)||r[0]==='app'?'on':''}" id="mmore">${I('more')}<span>Más</span></button>`;
   after.forEach(f=>f());after=[];
 }
 document.addEventListener('focusout',()=>setTimeout(()=>{if(pendingRender)render()},0));
@@ -1357,7 +1359,7 @@ $('#hbell').addEventListener('click',()=>{const L=notifs();
 frame.addEventListener('submit',e=>{if(e.target.id!=='apform')return;e.preventDefault();const c=apC();const fm=S.forms[e.target.dataset.id];const fd0=new FormData(e.target);const o={};for(const[k,v]of fd0){if(k in o)o[k]=[].concat(o[k],v);else o[k]=v}
   put('clients',{...c,forms:[...(c.forms||[]),{formId:fm.id,name:fm.name,date:today(),answers:fm.questions.map((q,i)=>({q:q.q,a:[].concat(o['a'+i]||'').join(', ')})),fromApp:true,seen:false}]});ap.more=null;ap.reset=true;render();toast('Respuestas enviadas a tu entrenador')});
 $('#mnav').addEventListener('click',e=>{if(!e.target.closest('#mmore'))return;
-  const L=[['negocio','Negocio','biz','Pagos, productos, suscripciones y cupones'],['marketing','Marketing','mega','Leads y captación'],['equipo','Equipo','team','Tu equipo y permisos'],['app','App del cliente','phone','Ver la app como la ve tu cliente']].filter(x=>x[0]==='app'||SEC[x[0]]);
+  const L=[['negocio','Negocio','biz','Pagos, productos, suscripciones y cupones'],['marketing','Marketing','mega','Leads y captación'],['equipo','Equipo','team','Tu equipo y permisos'],['app','App del cliente','phone','Ver la app como la ve tu cliente']].filter(x=>x[0]==='app'||SEC[x[0]]&&!OCULTAS.has(x[0]));
   form('Más',`<div class="f">${L.map(([k,l,ic,d])=>`<a class="mitem" href="#${k}" data-close>${I(ic)}<span><b style="display:block">${l}</b><small class="muted">${d}</small></span></a>`).join('')}</div>`,()=>{},{ok:'Cerrar'})});
 frame.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('[role=button][data-act]'))e.target.click()});
 frame.addEventListener('input',e=>{
