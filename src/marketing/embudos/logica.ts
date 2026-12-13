@@ -292,6 +292,7 @@ export function generar(b: Bloques): Metrica[] {
     // Una sola fila por clase: asistencia, % de los registros, % medio visto y caída frente a la clase anterior.
     const rel: Rel[] = [];
     if (b.landing) rel.push({ k: "leads", t: "de los registros" });
+    if (b.whatsapp) rel.push({ k: "entradas_wa", t: "del grupo" });
     rel.push({ k: `ret_${c}`, t: "medio visto", modo: "valor" });
     if (i > 1) rel.push({ k: `asis_c${i - 1}`, t: "vs clase anterior", modo: "caida" });
     ms.push(M(`asis_${c}`, nombre, G3, { fuente: "youtube.pico", clase: c, rel, mejor: "alto", ayuda: "Asistencia = pico de espectadores en el directo." }));
