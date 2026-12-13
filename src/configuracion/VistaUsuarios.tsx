@@ -38,10 +38,21 @@ export function VistaUsuarios() {
     // Si los apartados son los del puesto, se guardan vacíos: así siguen al puesto si un día cambia.
     const iguales = p && [...p.apartados].sort().join() === [...ed.apartados].sort().join();
     const { error } = await supabase().rpc("mkt_guardar_usuario", { p_empresa: sesion.empresaId, p_email: ed.email, p_rol: ed.rol, p_puesto: ed.puesto || null, p_apartados: iguales ? null : ed.apartados });
-    setYendo(false);
-    if (error) return aviso("No se pudo guardar: " + error.message);
-    aviso(ed.nuevo ? "Usuario añadido. Ya puede crear su cuenta con ese email" : "Cambios guardados");
-    setEd(null); leer();
+    if (error) { setYendo(false); return aviso("No se pudo guardar: " + error.message); }
+    if (ed.nuevo) await invitar(ed.email);
+    else aviso("Cambios guardados");
+    setYendo(false); setEd(null); leer();
+  };
+  // Email con el enlace para poner su contraseña (sirve también si ya tenía cuenta en la app antigua).
+  const invitar = async (email: string) => {
+    const { data, error } = await supabase().functions.invoke("mkt-agenda?accion=invitar", { body: { empresa: sesion.empresaId, email: email.trim().toLowerCase() } });
+    const err = (data as { error?: string } | null)?.error;
+    if (error || err) {
+      let detalle = err;
+      if (!detalle && error && "context" in error) detalle = await (error.context as Response).json().then((j: { error?: string }) => j.error, () => undefined);
+      return aviso("No se pudo enviar la invitación: " + (detalle ?? error?.message ?? "error"));
+    }
+    aviso(`Invitación enviada a ${email}: le llega un email para poner su contraseña`);
   };
   const quitar = async (u: Usuario) => {
     if (!window.confirm(`¿Quitar el acceso de ${u.email}? Su cuenta seguirá existiendo, pero no podrá entrar en la app.`)) return;
@@ -57,7 +68,7 @@ export function VistaUsuarios() {
         <div><h2>Usuarios</h2><p className="sub">Cada persona entra con su propia cuenta y ve solo los apartados de su puesto.</p></div>
         <button type="button" className="gl-nuevo" onClick={() => abrir()}>+ Añadir usuario</button>
       </div>
-      <p className="meta">Para dar acceso: añade su email aquí y mándale <b>{enlace}</b>. Entra con «¿Primera vez? Crea tu cuenta» usando ese mismo email.</p>
+      <p className="meta">Para dar acceso: añade su email aquí y le llega un email para poner su contraseña. Después entra siempre en <b>{enlace}</b>. Si no le llega, ábrelo y pulsa «Reenviar invitación».</p>
 
       {!lista ? <div className="empty">Cargando…</div> : (
         <table className="usr-t">
@@ -70,7 +81,7 @@ export function VistaUsuarios() {
                   <td>{u.email}{u.user_id === sesion.userId && <span className="meta"> (tú)</span>}</td>
                   <td>{nombrePuesto(u.puesto)}{u.apartados?.length ? <span className="meta"> · ajustado</span> : null}<div className="meta">{NIVELES.find((n) => n.k === u.rol)?.t}</div></td>
                   <td className="usr-aps">{aps.map((a) => APARTADOS.find((x) => x.k === a)?.t).filter(Boolean).join(" · ")}</td>
-                  <td>{u.estado === "activo" ? <span className="pill good">Activo</span> : <span className="pill">Falta crear cuenta</span>}
+                  <td>{u.estado === "activo" ? <span className="pill good">Activo</span> : <span className="pill">Invitado, sin entrar</span>}
                     {u.ultimo_acceso && <div className="meta">Entró {new Date(u.ultimo_acceso).toLocaleDateString("es-ES", { day: "numeric", month: "short" })}</div>}</td>
                   <td><button type="button" className="ge-mas">Editar</button></td>
                 </tr>
@@ -101,6 +112,7 @@ export function VistaUsuarios() {
             </div>
             <div className="usr-acc">
               {!ed.nuevo && <button type="button" className="btn" onClick={() => { const u = lista?.find((x) => x.email === ed.email); if (u) quitar(u); }}>Quitar acceso</button>}
+              {!ed.nuevo && <button type="button" className="btn" disabled={yendo} onClick={async () => { setYendo(true); await invitar(ed.email); setYendo(false); }}>Reenviar invitación</button>}
               <span />
               <button type="button" className="btn" onClick={() => setEd(null)}>Cancelar</button>
               <button type="button" className="btn primary" disabled={yendo || !ed.email.includes("@")} onClick={guardar}>{yendo ? "Guardando…" : "Guardar"}</button>
