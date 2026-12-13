@@ -136,7 +136,7 @@ Deno.serve(async (req) => {
   }
 
   const soloEd = url.searchParams.get("edicion");
-  let q = db.from("mkt_embudo_ediciones").select("id,empresa_id,nombre,inicio,fin,fecha_clave,cfg,valores_auto,mkt_embudos(metricas,cfg,archivado)");
+  let q = db.from("mkt_embudo_ediciones").select("id,embudo_id,empresa_id,nombre,inicio,fin,fecha_clave,cfg,valores_auto,mkt_embudos(metricas,cfg,archivado)");
   if (soloEd) q = q.eq("id", soloEd);
   const corte = new Date(Date.now() - 45 * 864e5).toISOString().slice(0, 10);
   const { data: eds, error } = await q;
@@ -172,7 +172,8 @@ Deno.serve(async (req) => {
     const ms: Metrica[] = Array.isArray(emb.metricas) ? emb.metricas : [];
     const autosMeta = ms.filter((m) => m.origen === "auto" && m.fuente?.startsWith("meta."));
     const autosSf = ms.filter((m) => m.origen === "auto" && m.fuente?.startsWith("sendflow."));
-    if (!autosMeta.length && !autosSf.length) continue;
+    const autosPag = ms.filter((m) => m.origen === "auto" && m.fuente?.startsWith("pagina."));
+    if (!autosMeta.length && !autosSf.length && !autosPag.length) continue;
     // Cada hora se releen solo las ediciones recientes o futuras; las antiguas, una vez, si les falta algún dato.
     const reciente = !!soloEd || !ed.fecha_clave || ed.fecha_clave >= corte;
     const faltaSf = !(ed.valores_auto ?? {})._sf_sin_historial && autosSf.some((m) => (ed.valores_auto ?? {})[m.k] == null);
@@ -198,6 +199,23 @@ Deno.serve(async (req) => {
           errores.push("Meta Ads: " + String(e).slice(0, 300));
           if (!estadoMeta.get(ed.empresa_id)?.ok) estadoMeta.set(ed.empresa_id, { ok: false, detalle: String(e).slice(0, 300) });
         }
+      }
+    }
+
+    // Contador propio de la página (mkt-contador): solo si el contador ya estaba puesto al empezar la captación,
+    // para no pisar con cifras a medias las de ediciones anteriores.
+    if (autosPag.length && reciente) {
+      const desde = ed.inicio ?? ed.fecha_clave;
+      const hasta = ed.fin ?? ed.fecha_clave ?? hoy();
+      const embId = (ed as any).embudo_id as string;
+      const { data: pri } = await db.from("mkt_pagina_eventos").select("dia").eq("embudo_id", embId).order("dia").limit(1).maybeSingle();
+      if (pri && desde && desde >= pri.dia) {
+        const r: Record<string, number | null> = {};
+        for (const [fuente, tipo] of [["pagina.visitas", "visita"], ["pagina.registros", "registro"]]) {
+          const { count } = await db.from("mkt_pagina_eventos").select("id", { count: "exact", head: true }).eq("embudo_id", embId).eq("tipo", tipo).not("visitante", "like", "prueba%").gte("dia", desde).lte("dia", hasta);
+          r[fuente] = count ?? null;
+        }
+        poner(autosPag, r);
       }
     }
 

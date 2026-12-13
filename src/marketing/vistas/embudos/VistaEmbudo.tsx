@@ -11,6 +11,7 @@ import { EditorMetricas } from "./EditorMetricas";
 import { Constructor } from "./Constructor";
 import { Asistente } from "./Asistente";
 import { avisarEmbudos } from "../../componentes/Lateral";
+import { supabase } from "@/lib/supabase";
 
 type Ver = "resultados" | "metricas" | "ajustes";
 const TXT: Record<Ver, string> = { resultados: "Resultados", metricas: "Pasos y métricas", ajustes: "Ajustes" };
@@ -150,6 +151,8 @@ function Ajustes({ emb, editor, onGuardar, onBorrar }: { emb: Embudo; editor: bo
         <label style={{ flex: 1 }}>El nombre de la campaña contiene<input type="text" value={f.filtro} onChange={set("filtro")} disabled={!editor} placeholder="WEBINAR (vacío = toda la cuenta)" /></label>
       </div>
 
+      <Contador emb={emb} />
+
       {editor && (
         <div className="bar">
           <button className="btn primary" type="button" onClick={() => onGuardar({
@@ -164,5 +167,43 @@ function Ajustes({ emb, editor, onGuardar, onBorrar }: { emb: Embudo; editor: bo
         </div>
       )}
     </section>
+  );
+}
+
+/** Código de una línea para la página del embudo (GHL u otra) que cuenta visitas y registros en la app. */
+const fragmento = (embudo: string, tipo: "visita" | "registro") =>
+  `<script>(function(){try{var k="fmp_v",v=localStorage.getItem(k);if(!v){v=Math.random().toString(36).slice(2)+Date.now().toString(36);localStorage.setItem(k,v)}` +
+  `navigator.sendBeacon("${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/mkt-contador",JSON.stringify({e:"${embudo}",t:"${tipo}",v:v,u:location.href}))}catch(e){}})()</script>`;
+
+function Contador({ emb }: { emb: Embudo }) {
+  const [hoy, setHoy] = useState<{ visita: number; registro: number } | null>(null);
+  const [copiado, setCopiado] = useState("");
+  useEffect(() => {
+    let vivo = true;
+    const dia = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Madrid" });
+    Promise.all((["visita", "registro"] as const).map((t) =>
+      supabase().from("mkt_pagina_eventos").select("id", { count: "exact", head: true }).eq("embudo_id", emb.id).eq("tipo", t).eq("dia", dia).then((r) => r.count ?? 0),
+    )).then(([visita, registro]) => { if (vivo) setHoy({ visita, registro }); });
+    return () => { vivo = false; };
+  }, [emb.id]);
+  const copiar = async (t: "visita" | "registro") => {
+    await navigator.clipboard.writeText(fragmento(emb.id, t));
+    setCopiado(t); setTimeout(() => setCopiado(""), 2000);
+  };
+  return (
+    <>
+      <h2>Contador de la página</h2>
+      <p className="meta">Cuenta las visitas y los registros de tu página (por ejemplo, la del webinar en GoHighLevel) directamente en la app. Una vez por persona y día, sin datos personales.</p>
+      <ol className="meta" style={{ paddingLeft: 18, lineHeight: 1.7 }}>
+        <li>En GHL abre el embudo → la página de <b>registro</b> → Ajustes → <b>Tracking code</b> → «Header» y pega el código 1.</li>
+        <li>Haz lo mismo en la página de <b>gracias</b> (la que sale después de registrarse) con el código 2.</li>
+        <li>Guarda y publica. Las cifras entran solas en las ediciones cuya captación empiece después de pegarlo.</li>
+      </ol>
+      <div className="bar">
+        <button className="btn" type="button" onClick={() => copiar("visita")}>{copiado === "visita" ? "✓ Copiado" : "📋 Copiar código 1 (página de registro)"}</button>
+        <button className="btn" type="button" onClick={() => copiar("registro")}>{copiado === "registro" ? "✓ Copiado" : "📋 Copiar código 2 (página de gracias)"}</button>
+      </div>
+      {hoy && <p className="meta">Hoy: {hoy.visita} visitas · {hoy.registro} registros{hoy.visita + hoy.registro === 0 ? " (aún no ha llegado nada: ¿está pegado el código?)" : ""}</p>}
+    </>
   );
 }

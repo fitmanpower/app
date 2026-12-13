@@ -44,6 +44,8 @@ export const FUENTES: { k: string; t: string; herramienta: string; fmt: Formato;
   { k: "meta.ctr", t: "Meta Ads · CTR (enlace)", herramienta: "meta", fmt: "pct", listo: true },
   { k: "meta.visitas_landing", t: "Meta Ads · Visitas a la landing", herramienta: "meta", fmt: "num", listo: true },
   { k: "meta.registros", t: "Meta Ads · Registros (píxel)", herramienta: "meta", fmt: "num", listo: true },
+  { k: "pagina.visitas", t: "Contador de la página · Visitas", herramienta: "contador", fmt: "num", listo: true },
+  { k: "pagina.registros", t: "Contador de la página · Registros (página de gracias)", herramienta: "contador", fmt: "num", listo: true },
   { k: "ghl.leads", t: "GoHighLevel · Registros", herramienta: "ghl", fmt: "num", listo: false },
   { k: "sendflow.clics", t: "Sendflow · Clics al grupo", herramienta: "sendflow", fmt: "num", listo: true },
   { k: "sendflow.entradas", t: "Sendflow · Entradas al grupo", herramienta: "sendflow", fmt: "num", listo: true },
@@ -274,9 +276,9 @@ export function generar(b: Bloques): Metrica[] {
     ms.push(M("ctr", "CTR", G1, { fuente: "meta.ctr", fmt: "pct", mejor: "alto", ayuda: "Clics en el enlace ÷ impresiones." }));
   }
   if (b.landing) {
-    if (b.meta) ms.push(M("visitas_landing", "Visitas a la página", G1, { fuente: "meta.visitas_landing" }));
-    ms.push(M("leads", "Registros (leads)", G1, { fuente: "ghl.leads", mejor: "alto", ayuda: "Contactos nuevos en GoHighLevel con la etiqueta del embudo." }));
-    if (b.meta) ms.push(M("optin", "% que se registra", G1, { f: "leads / visitas_landing", fmt: "pct", mejor: "alto", ayuda: "Registros ÷ visitas a la página." }));
+    ms.push(M("visitas_landing", "Visitas a la página", G1, { fuente: "pagina.visitas", ayuda: "Personas distintas que abren la página (contador de la app, 1 por navegador y día)." }));
+    ms.push(M("leads", "Registros (leads)", G1, { fuente: "pagina.registros", mejor: "alto", ayuda: "Personas que llegan a la página de gracias (contador de la app)." }));
+    ms.push(M("optin", "% que se registra", G1, { f: "leads / visitas_landing", fmt: "pct", mejor: "alto", ayuda: "Registros ÷ visitas a la página." }));
     if (b.meta) ms.push(M("cpl", "Coste por registro (CPL)", G1, { f: "inversion / leads", fmt: "eur", mejor: "bajo", obj: 0.59 }));
   }
   if (b.whatsapp) {
