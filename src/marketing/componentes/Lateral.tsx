@@ -85,9 +85,6 @@ export function Lateral() {
           {ve("/marketing/embudos") && embudos.map((e) => item(`/marketing/embudos/${e.id}`, e.nombre, ruta === `/marketing/embudos/${e.id}`, <span className="lat-ico" aria-hidden>{iconoEmbudo(e.nombre)}</span>))}
           {ve("/marketing/embudos") && item("/marketing/embudos", "Todos los embudos", ruta === "/marketing/embudos", <span className="lat-ico" aria-hidden>➕</span>)}
 
-          {ve("/clientes") && <div className="lat-sec">Clientes</div>}
-          {item("/clientes", "Clientas", ruta.startsWith("/clientes"), <span className="lat-ico" aria-hidden>🏋️</span>)}
-
           {(ve("/ventas/mi-agenda") || ve("/ventas/calendario")) && <div className="lat-sec">Ventas</div>}
           {item("/ventas/mi-agenda", "Mi agenda", ruta === "/ventas/mi-agenda", <span className="lat-ico" aria-hidden>🙋</span>)}
           {item("/ventas/calendario", "Calendarios", ruta.startsWith("/ventas") && ruta !== "/ventas/mi-agenda", <span className="lat-ico" aria-hidden>📅</span>)}

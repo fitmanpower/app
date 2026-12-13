@@ -8,7 +8,6 @@ export const APARTADOS: Apartado[] = [
   { k: "mi_agenda", t: "Mi agenda", rutas: ["/ventas/mi-agenda"] },
   { k: "calendarios", t: "Calendarios", rutas: ["/ventas"] },
   { k: "conexiones", t: "Conexiones", rutas: ["/configuracion/conexiones"] },
-  { k: "clientes", t: "Clientes", rutas: ["/clientes"] },
 ];
 export type Nivel = "admin" | "editor" | "lector";
 export const NIVELES: { k: Nivel; t: string; d: string }[] = [
@@ -22,7 +21,7 @@ export const PUESTOS: Puesto[] = [
   { k: "closer", t: "Closer", nivel: "lector", apartados: ["mi_agenda"] },
   { k: "setter", t: "Setter", nivel: "editor", apartados: ["calendarios", "mi_agenda"] },
   { k: "marketing", t: "Marketing", nivel: "editor", apartados: ["instagram", "embudos"] },
-  { k: "coach", t: "Coach", nivel: "lector", apartados: ["mi_agenda", "clientes"] },
+  { k: "coach", t: "Coach", nivel: "lector", apartados: ["mi_agenda"] },
 ];
 
 /** Apartados que ve una persona: los suyos; si no tiene, los de su puesto; si no tiene puesto (usuarios antiguos), todos salvo los de solo ver (Mi agenda). */
