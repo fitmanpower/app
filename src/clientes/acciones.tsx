@@ -94,7 +94,7 @@ export function runTagAuto(k: Kit, c: any, added: string[]) {
     }
   });
 }
-const autoTxt = (k: Kit, t: any) => [
+export const autoTxt = (k: Kit, t: any): string[] => [
   t?.programId && k.S.programs[t.programId] && "Programa: " + k.S.programs[t.programId].name,
   t?.planId && k.S.plans[t.planId] && "Plan: " + k.S.plans[t.planId].name,
   t?.groupId && k.S.groups[t.groupId] && "Grupo: " + k.S.groups[t.groupId].name,

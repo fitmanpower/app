@@ -3,6 +3,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { nuevoPrograma, nuevoWorkout } from "./libreria/Entreno";
 import { nuevoPlan } from "./libreria/Nutricion";
+import { sessionForm } from "./Agenda";
 import Link from "next/link";
 import { addD, DIA, eur, fd, MESL, mon, today, TT, daysBetween } from "../base";
 import { clientForm } from "../acciones";
@@ -43,7 +44,7 @@ export default function Inicio() {
     ["bolt", "Crea un workout", () => nuevoWorkout(k)],
     ["grid", "Crea un programa", () => nuevoPrograma(k)],
     ["bowl", "Crea un plan nutricional", () => nuevoPlan(k, "diario")],
-    ["cal", "Agenda una sesión", () => k.go(R.agenda("calendario") + "?nuevo=1")],
+    ["cal", "Agenda una sesión", () => sessionForm(k)],
   ];
   const recent = d.arr("tasks").filter((x) => x.done && x.doneAt).sort((a, b) => (a.doneAt < b.doneAt ? 1 : -1)).slice(0, 8);
   const idle = act.map((c) => ({ c, f: d.tasksOf(c.id).filter((x) => x.date >= t).length, l: d.lastTask(c.id) })).filter((x) => !x.f).sort((a, b) => (a.l < b.l ? -1 : 1)).slice(0, 8);
