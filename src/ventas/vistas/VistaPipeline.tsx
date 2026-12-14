@@ -4,8 +4,8 @@
 import { useEffect, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { cambiarCita, leerAgendas, leerCitas, leerEquipo } from "../datos";
-import { FUENTES_AGENDA, estadoDe, type Agenda, type Cita, type Persona } from "../logica";
-import { FiltroMulti } from "./FiltroMulti";
+import { estadoDe, type Agenda, type Cita, type Persona } from "../logica";
+import { Filtros, pasaFiltros, useFiltros } from "./Filtros";
 import { FichaCita, tinte } from "./FichaCita";
 
 /** Orden de las columnas: primero lo que está en marcha, luego los resultados. */
@@ -20,8 +20,7 @@ export function VistaPipeline() {
   const [citas, setCitas] = useState<Cita[] | null>(null);
   const [agendas, setAgendas] = useState<Agenda[]>([]);
   const [equipo, setEquipo] = useState<Persona[]>([]);
-  const [quien, setQuien] = useState<string[]>([]);
-  const [origen, setOrigen] = useState<string[]>([]);
+  const [f, setF] = useFiltros();
   const [todas, setTodas] = useState(false);
   const [sel, setSel] = useState<Cita | null>(null);
   const [arrastro, setArrastro] = useState<string | null>(null);
@@ -38,8 +37,9 @@ export function VistaPipeline() {
   }, [sesion.empresaId, aviso]);
 
   // Filtros: closers y orígenes elegidos (vacío = todos). El origen es el grupo del calendario (webinar, orgánico…).
-  const pasa = (c: Cita) => (!quien.length || quien.includes(c.equipo_id ?? ""))
-    && (!origen.length || origen.includes(agendas.find((a) => a.id === c.agenda_id)?.fuente ?? "otra"));
+  // El filtro de estado oculta las columnas no elegidas.
+  const pasa = (c: Cita) => pasaFiltros({ ...f, estado: [] }, c, agendas);
+  const columnas = f.estado.length ? COLUMNAS.filter((k) => f.estado.includes(k)) : COLUMNAS;
   const visibles = (citas ?? []).filter((c) => c.estado !== "reagendada" && pasa(c)
     && (todas || !FINALES.includes(c.estado) || Math.max(Date.parse(c.inicio), Date.parse(c.updated_at ?? c.inicio)) >= limite));
   const ocultas = (citas ?? []).filter((c) => pasa(c) && FINALES.includes(c.estado) && Math.max(Date.parse(c.inicio), Date.parse(c.updated_at ?? c.inicio)) < limite).length;
@@ -66,18 +66,13 @@ export function VistaPipeline() {
   return (
     <div className="pl">
       <div className="pl-bar">
-        <div className="gc-filtros">
-          <FiltroMulti todos="Todos los orígenes" etiqueta="Filtrar por origen" valor={origen} onCambio={setOrigen}
-            opciones={FUENTES_AGENDA.filter((f) => agendas.some((a) => a.fuente === f.k)).map((f) => ({ k: f.k, t: f.t.replace(/ \(.*\)$/, "") }))} />
-          <FiltroMulti todos="Todos los closers" etiqueta="Filtrar por closer" valor={quien} onCambio={setQuien}
-            opciones={equipo.filter((p) => p.roles.includes("closer")).map((p) => ({ k: p.id, t: p.nombre }))} />
-        </div>
+        <Filtros f={f} setF={setF} agendas={agendas} equipo={equipo} estados={COLUMNAS} />
         <label className="pl-chk"><input type="checkbox" checked={todas} onChange={(e) => setTodas(e.target.checked)} /> Ver también las terminadas hace más de {DIAS_VISIBLE} días{ocultas ? ` (${ocultas})` : ""}</label>
         {editor && <span className="meta">Arrastra una tarjeta a otra columna para cambiar su estado.</span>}
       </div>
       {!citas ? <div className="empty">Cargando llamadas…</div> : (
         <div className="pl-cols">
-          {COLUMNAS.map((k) => {
+          {columnas.map((k) => {
             const e = estadoDe(k), lista = columna(k);
             return (
               <section key={k} className={"pl-col" + (sobre === k ? " sobre" : "")}

@@ -431,3 +431,12 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 .fm-limpiar{margin-top:4px;border:0;background:none;color:var(--mut);font:inherit;font-size:12.5px;text-align:left;padding:6px 8px;cursor:pointer;text-decoration:underline}
 .gc-filtros{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
 @media (max-width:800px){.gc-filtros{margin-left:0}.fm-menu{left:0;right:auto}}
+/* Disponibilidad de cada closer en el calendario y lista de citas con filtros */
+.gc-disp{display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap}
+.gc-disp.on{border-color:var(--ink);font-weight:600}
+.gc-disp-bl{position:absolute;background:rgba(22,163,74,.10);border-left:2px solid rgba(22,163,74,.55);font-size:10px;color:#15803d;padding:1px 4px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;pointer-events:none;z-index:0;box-sizing:border-box}
+.gc-disp-mes{font-size:10.5px;color:#15803d;background:rgba(22,163,74,.10);border-radius:4px;padding:1px 4px;margin:1px 0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.gc-ley .gc-ley-disp{background:rgba(22,163,74,.18);border-left:2px solid rgba(22,163,74,.6)}
+.ven-lista-bar{flex-wrap:wrap;align-items:center}
+.ven-closer{font-size:13px;color:var(--mut);min-width:110px;text-align:right}
+@media (max-width:700px){.ven-closer{display:none}}

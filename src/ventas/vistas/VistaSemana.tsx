@@ -5,8 +5,8 @@ import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useMarketing } from "@/marketing/Contexto";
 import { leerAgendas, leerCitas, leerEquipo } from "../datos";
-import { ESTADOS_ELEGIBLES, FUENTES_AGENDA, estadoDe, type Agenda, type Cita, type Persona } from "../logica";
-import { FiltroMulti } from "./FiltroMulti";
+import { ESTADOS_ELEGIBLES, aUtc, estadoDe, franjasDia, type Agenda, type Cita, type Persona } from "../logica";
+import { Filtros, pasaFiltros, useFiltros, verBloqueos } from "./Filtros";
 import { FichaCita } from "./FichaCita";
 
 /** Bloqueo: hora ocupada en el Google Calendar de un closer, o día que ha cerrado. */
@@ -38,8 +38,9 @@ export function VistaSemana() {
   const [citas, setCitas] = useState<Cita[] | null>(null);
   const [agendas, setAgendas] = useState<Agenda[]>([]);
   const [equipo, setEquipo] = useState<Persona[]>([]);
-  const [quien, setQuien] = useState<string[]>([]);
-  const [origen, setOrigen] = useState<string[]>([]);
+  const [f, setF] = useFiltros();
+  const quien = f.quien;
+  const [verDisp, setVerDisp] = useState(false);
   const [sel, setSel] = useState<Cita | null>(null);
   const [google, setGoogle] = useState<Bloqueo[]>([]);
   const [ahora, setAhora] = useState(() => new Date());
@@ -56,8 +57,7 @@ export function VistaSemana() {
 
   const color = (aid: string | null) => { const i = agendas.findIndex((x) => x.id === aid); return (i >= 0 && agendas[i].color) || COLORES[Math.max(0, i) % COLORES.length]; };
   // Filtros: closers y orígenes elegidos (vacío = todos). El origen es el grupo del calendario (webinar, orgánico…).
-  const pasa = (c: Cita) => (!quien.length || quien.includes(c.equipo_id ?? ""))
-    && (!origen.length || origen.includes(agendas.find((a) => a.id === c.agenda_id)?.fuente ?? "otra"));
+  const pasa = (c: Cita) => pasaFiltros(f, c, agendas);
   const visibles = (citas ?? []).filter((c) => pasa(c) && c.estado !== "reagendada");
   const delDia = (d: Date) => visibles.filter((c) => new Date(c.inicio).toDateString() === d.toDateString());
   const nombre = (id: string) => equipo.find((p) => p.id === id)?.nombre.split(" ")[0] ?? "";
@@ -65,15 +65,19 @@ export function VistaSemana() {
   const bloqueos: Bloqueo[] = [
     ...google.filter((g) => !(citas ?? []).some((c) => c.equipo_id === g.equipo_id && Date.parse(c.inicio) === Date.parse(g.inicio) && Date.parse(c.fin) === Date.parse(g.fin))),
     ...equipo.filter((p) => p.activo && p.roles.includes("closer")).flatMap((p) => (p.excepciones ?? []).filter((x) => !x.franjas?.length).map((x) => ({ equipo_id: p.id, inicio: x.fecha, fin: x.fecha, tipo: "cerrado" as const }))),
-  ].filter((b) => !quien.length || quien.includes(b.equipo_id));
+  ].filter((b) => verBloqueos(f) && (!quien.length || quien.includes(b.equipo_id)));
   const bloqDia = (d: Date) => bloqueos.filter((b) => (b.tipo === "cerrado" ? b.inicio === iso(d) : new Date(b.inicio).toDateString() === d.toDateString()));
   const hoy = ahora.toDateString();
+  // Disponibilidad: las franjas de trabajo de cada closer activo (horario semanal o día abierto a mano), en la hora de este navegador.
+  const closersDisp = equipo.filter((p) => p.activo && p.roles.includes("closer") && (!quien.length || quien.includes(p.id)));
+  const dispDia = (d: Date) => !verDisp ? [] : closersDisp.flatMap((p, n) => franjasDia(p, iso(d)).map(([a, b]) => ({ p, n, ini: aUtc(iso(d), a, p.zona), fin: aUtc(iso(d), b, p.zona) })));
 
   // Horas visibles: de 8 a 22 como mínimo, ampliadas si hay citas fuera. Se reparten en toda la altura (sin scroll).
   let H0 = 8, H1 = 22;
   {
     let a = 8, b = 22;
-    for (const c of visibles) { const i = new Date(c.inicio), f = new Date(c.fin); a = Math.min(a, i.getHours()); b = Math.max(b, f.getHours() + (f.getMinutes() ? 1 : 0)); }
+    const tramos = [...visibles.map((c) => [new Date(c.inicio), new Date(c.fin)]), ...(modo === "mes" ? [] : (modo === "dia" ? [inicioDia(ref)] : Array.from({ length: 7 }, (_, i) => sumar(desde, i))).flatMap((d) => dispDia(d).map((x) => [x.ini, x.fin])))];
+    for (const [i, fi] of tramos) { a = Math.min(a, i.getHours()); b = Math.max(b, fi.getHours() + (fi.getMinutes() ? 1 : 0)); }
     H0 = a; H1 = Math.min(24, b);
   }
   const pct = (d: Date) => ((d.getHours() + d.getMinutes() / 60 - H0) / (H1 - H0)) * 100;
@@ -113,12 +117,10 @@ export function VistaSemana() {
         <button type="button" className="gc-fl" aria-label="Anterior" onClick={() => mover(-1)}>‹</button>
         <button type="button" className="gc-fl" aria-label="Siguiente" onClick={() => mover(1)}>›</button>
         <h2 className="gc-tit">{titulo}</h2>
-        <div className="gc-filtros">
-          <FiltroMulti todos="Todos los orígenes" etiqueta="Filtrar por origen" valor={origen} onCambio={setOrigen}
-            opciones={FUENTES_AGENDA.filter((f) => agendas.some((a) => a.fuente === f.k)).map((f) => ({ k: f.k, t: f.t.replace(/ \(.*\)$/, "") }))} />
-          <FiltroMulti todos="Todos los closers" etiqueta="Filtrar por closer" valor={quien} onCambio={setQuien}
-            opciones={equipo.filter((p) => p.roles.includes("closer")).map((p) => ({ k: p.id, t: p.nombre }))} />
-        </div>
+        <Filtros f={f} setF={setF} agendas={agendas} equipo={equipo} conBloqueo />
+        <label className={"gc-sel gc-disp" + (verDisp ? " on" : "")} title="Ver las franjas horarias en las que trabaja cada closer">
+          <input type="checkbox" checked={verDisp} onChange={(e) => setVerDisp(e.target.checked)} /> Disponibilidad
+        </label>
         <div className="gc-modos">
           {(["dia", "semana", "mes"] as Modo[]).map((m) => <button type="button" key={m} className={modo === m ? "on" : ""} onClick={() => { setModo(m); setSel(null); }}>{m === "dia" ? "Día" : m === "semana" ? "Semana" : "Mes"}</button>)}
         </div>
@@ -127,6 +129,7 @@ export function VistaSemana() {
       <div className="gc-ley">
         {ESTADOS_ELEGIBLES.map((e) => <span key={e.k} style={{ textDecoration: e.k === "cancelada" ? "line-through" : undefined }}><i style={{ background: e.color }} />{e.t}</span>)}
         <span><i className="gc-ley-bloq" />Bloqueo (ocupado en Google o día cerrado)</span>
+        {verDisp && <span><i className="gc-ley-disp" />Disponible (horario de cada closer)</span>}
       </div>
 
       {modo !== "mes" ? (
@@ -143,6 +146,13 @@ export function VistaSemana() {
           </div>
           {dias.map((d) => (
             <div key={d.toISOString()} className="gc-col" style={{ backgroundSize: `100% ${100 / (H1 - H0)}%` }}>
+              {dispDia(d).map((x, i) => {
+                const top = Math.max(0, pct(x.ini)), bot = Math.min(100, x.ini.toDateString() === x.fin.toDateString() ? pct(x.fin) : 100), w = 100 / closersDisp.length;
+                return bot > top ? (
+                  <div key={"d" + i} className="gc-disp-bl" style={{ top: `${top}%`, height: `${bot - top}%`, left: `${x.n * w}%`, width: `${w}%` }}
+                    title={`${x.p.nombre}: disponible ${horaTxt(x.ini)} – ${horaTxt(x.fin)}`}>{nombre(x.p.id)}</div>
+                ) : null;
+              })}
               {bloqDia(d).map((b, i) => {
                 if (b.tipo === "cerrado") return bloque(b, i, { top: `${i * 24}px`, height: "22px" });
                 const ini = new Date(b.inicio), fin = new Date(b.fin);
@@ -165,6 +175,8 @@ export function VistaSemana() {
             return (
               <div key={d.toISOString()} className={"gc-mes-dia" + (d.getMonth() !== ref.getMonth() ? " fuera" : "")}>
                 <button type="button" className={"gc-mes-n" + (d.toDateString() === hoy ? " hoy" : "")} onClick={() => { setRef(d); setModo("dia"); }}>{d.getDate()}</button>
+                {dispDia(d).length > 0 && <div className="gc-disp-mes" title={dispDia(d).map((x) => `${x.p.nombre}: ${horaTxt(x.ini)} – ${horaTxt(x.fin)}`).join("\n")}>
+                  {closersDisp.filter((p) => dispDia(d).some((x) => x.p.id === p.id)).map((p) => nombre(p.id)).join(", ")} disponible</div>}
                 {lista.slice(0, 3).map((c) => evento(c, {}, true))}
                 {bl.slice(0, Math.max(0, 3 - lista.length)).map((b, i) => bloque(b, i, {}, true))}
                 {lista.length + bl.length > 3 && <button type="button" className="gc-mas" onClick={() => { setRef(d); setModo("dia"); }}>{lista.length + bl.length - 3} más</button>}
