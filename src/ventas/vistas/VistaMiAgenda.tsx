@@ -8,9 +8,8 @@ import { supabase } from "@/lib/supabase";
 import { useMarketing } from "@/marketing/Contexto";
 import { leerAgendas, leerCitas, leerEquipo } from "../datos";
 import { ACTIVAS, ESTADOS_CITA, franjasDia, type Agenda, type Cita, type Franja, type Horario, type Persona } from "../logica";
-import { ElegirCalendario } from "@/ventas/ElegirCalendario";
+import { MisConexiones } from "@/ventas/MisConexiones";
 
-const FN = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/mkt-conexiones`;
 const DIAS = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
 const ORDEN_SEMANA = ["1", "2", "3", "4", "5", "6", "0"] as const;
 const DEF: Franja = ["10:00", "20:00"];
@@ -26,7 +25,6 @@ export function VistaMiAgenda() {
   const [citas, setCitas] = useState<Cita[]>([]);
   const [agendas, setAgendas] = useState<Agenda[]>([]);
   const [semana, setSemana] = useState(false);
-  const [yendo, setYendo] = useState(false);
 
   const cargar = useCallback(() => {
     const e = sesion.empresaId;
@@ -89,13 +87,6 @@ export function VistaMiAgenda() {
     supabase().functions.invoke("mkt-conexiones?accion=disponible", { body: { empresa: sesion.empresaId, persona: yo.id } }).catch(() => {});
   };
 
-  const conectarGoogle = async () => {
-    if (!yo?.token_google) return;
-    setYendo(true);
-    const r = await fetch(`${FN}?accion=gcal_inicio`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: yo.token_google, vuelta: window.location.origin + window.location.pathname }) });
-    const j = await r.json().catch(() => ({}));
-    if (j.url) window.location.assign(j.url); else { aviso(j.error ?? "No se pudo abrir Google"); setYendo(false); }
-  };
 
   if (yo === undefined) return <div className="empty">Cargando…</div>;
   if (!yo) return (
@@ -112,17 +103,17 @@ export function VistaMiAgenda() {
     <div className="mia">
       <div className="mia-cab">
         <div><h2>Hola, {yo.nombre.split(" ")[0]}</h2><p className="meta">Tu disponibilidad y tus llamadas. Los cambios se aplican al momento en todos los enlaces de reserva.</p></div>
-        {yo.google?.conectado
-          ? <span className="pill good" title="La agenda no ofrece horas en las que estés ocupado en Google">✓ Google: {yo.google.email}</span>
-          : <button type="button" className="gl-nuevo" disabled={yendo} onClick={conectarGoogle}>{yendo ? "Abriendo Google…" : "Conectar mi Google Calendar"}</button>}
+        {yo.google?.conectado && <span className="pill good" title="La agenda no ofrece horas en las que estés ocupado en Google">✓ Google: {yo.google.email}</span>}
       </div>
+      {yo.token_google && (yo.google?.conectado
+        ? <details className="gd-card mia-con"><summary><b>Mis conexiones</b> · Google, calendarios y Meet</summary><MisConexiones token={yo.token_google} nombrePersona={yo.nombre} onAviso={aviso} onCambio={cargar} /></details>
+        : <section className="gd-card"><h3>Conecta tu Google</h3><MisConexiones token={yo.token_google} nombrePersona={yo.nombre} onAviso={aviso} onCambio={cargar} /></section>)}
       {yo.google?.conectado && (
         <label className="mia-titulo">Nombre de tu horario en Google Calendar
           <input type="text" maxLength={80} defaultValue={yo.gcal_titulo ?? ""} placeholder="🟢 Disponible para llamadas"
             onBlur={(e) => guardarTitulo(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />
         </label>
       )}
-      {yo.google?.conectado && yo.token_google && <ElegirCalendario token={yo.token_google} nombrePersona={yo.nombre} onAviso={aviso} />}
 
       <section className="gd-card">
         <h3>Mis próximas llamadas</h3>

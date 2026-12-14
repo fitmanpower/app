@@ -71,7 +71,7 @@ async function tokenPersona(eid: string, pid: string): Promise<string | null> {
   return j.access_token ?? null;
 }
 type Franja = [string, string];
-type GoogleCfg = { conectado?: boolean; email?: string | null; calendario?: string; calendario_nombre?: string; conflictos?: string[]; error?: string };
+type GoogleCfg = { conectado?: boolean; email?: string | null; calendario?: string; calendario_nombre?: string; conflictos?: string[]; error?: string; meet?: boolean };
 type PersonaEq = { id: string; empresa_id: string; nombre: string; zona: string; horario: Record<string, Franja[]>; excepciones: { fecha: string; franjas: Franja[] }[]; google: GoogleCfg; user_id: string | null; gcal_sync?: Record<string, Franja[]> | null; gcal_titulo?: string | null };
 /** Color de cada cosa en Google Calendar (colorId de Google, parecido al color de la app). */
 /** Igual que ESTADOS_CITA en src/ventas/logica.ts (campo google). */
@@ -446,7 +446,7 @@ Deno.serve(async (req) => {
     if (!/^[0-9a-f-]{36}$/.test(tk)) return json({ error: "Enlace no válido" }, 400);
     const { data: p } = await db.from("mkt_equipo").select("id,empresa_id,nombre,google").eq("token_google", tk).maybeSingle();
     if (!p) return json({ error: "Este enlace ya no es válido. Pide uno nuevo." }, 404);
-    if (accion === "gcal_estado") return json({ nombre: p.nombre, conectado: !!p.google?.conectado, email: p.google?.email ?? null, error: p.google?.error ?? null });
+    if (accion === "gcal_estado") return json({ nombre: p.nombre, conectado: !!p.google?.conectado, email: p.google?.email ?? null, error: p.google?.error ?? null, meet: p.google?.meet !== false });
     const vuelta = String(body.vuelta ?? "");
     if (!VUELTAS.some((r) => r.test(vuelta))) return json({ error: "Dirección de vuelta no permitida" }, 400);
     const app = await cred(p.empresa_id, "google_app");
@@ -462,6 +462,30 @@ Deno.serve(async (req) => {
 
   // Elegir calendarios de Google (con el enlace personal o desde la app): dónde salen las llamadas, cuáles son de conflictos,
   // y crear un calendario nuevo para la agenda (útil si varios closers comparten la misma cuenta de Google).
+  // Desconectar su Google (como «Quitar cuenta» en GHL): borra sus «Disponible», deja de vigilar, revoca el permiso y olvida la cuenta.
+  if (accion === "gcal_desconectar") {
+    const tk = String(body.token ?? "");
+    if (!/^[0-9a-f-]{36}$/.test(tk)) return json({ error: "Enlace no válido" }, 400);
+    const { data: p } = await db.from("mkt_equipo").select("*").eq("token_google", tk).maybeSingle();
+    if (!p) return json({ error: "Este enlace ya no es válido. Pide uno nuevo." }, 404);
+    const g = (p.google ?? {}) as GoogleCfg;
+    const t = await tokenPersona(p.empresa_id, p.id).catch(() => null);
+    if (t) {
+      const H = { authorization: `Bearer ${t}`, "content-type": "application/json" };
+      const base = eventosDe(g);
+      const q = new URLSearchParams({ privateExtendedProperty: "fmp=disponible", timeMin: new Date().toISOString(), singleEvents: "true", maxResults: "250" });
+      const lj = await (await fetch(`${base}?${q}`, { headers: H })).json().catch(() => ({}));
+      for (const e of lj.items ?? []) await fetch(`${base}/${e.id}`, { method: "DELETE", headers: H }).catch(() => {});
+      const a = p.gcal_aviso as { id?: string; resource_id?: string } | null;
+      if (a?.id && a.resource_id) await fetch("https://www.googleapis.com/calendar/v3/channels/stop", { method: "POST", headers: H, body: JSON.stringify({ id: a.id, resourceId: a.resource_id }) }).catch(() => {});
+    }
+    const c = await cred(p.empresa_id, "gcal:" + p.id);
+    if (c?.secreto) await fetch("https://oauth2.googleapis.com/revoke", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ token: c.secreto }) }).catch(() => {});
+    await db.from("mkt_credenciales").delete().eq("empresa_id", p.empresa_id).eq("herramienta", "gcal:" + p.id);
+    await db.from("mkt_equipo").update({ google: { conectado: false, ...(g.meet === false ? { meet: false } : {}) }, gcal_aviso: null, gcal_sync: null }).eq("id", p.id);
+    return json({ ok: true });
+  }
+
   if (accion === "gcal_calendarios" || accion === "gcal_guardar" || accion === "gcal_crear") {
     const tk = String(body.token ?? "");
     if (!/^[0-9a-f-]{36}$/.test(tk)) return json({ error: "Enlace no válido" }, 400);
@@ -498,7 +522,8 @@ Deno.serve(async (req) => {
       const confl = [...new Set(((body.conflictos ?? []) as unknown[]).map(String).filter(Boolean))].slice(0, 20);
       if (!confl.length) confl.push(cal);
       const nombreCal = body.nombre_cal ?? cals.find((c) => c.id === cal)?.nombre ?? cal;
-      const nuevo: GoogleCfg = { ...g, calendario: cal === "primary" ? undefined : cal, calendario_nombre: cal === "primary" ? undefined : nombreCal, conflictos: confl };
+      const nuevo: GoogleCfg = { ...g, calendario: cal === "primary" ? undefined : cal, calendario_nombre: cal === "primary" ? undefined : nombreCal, conflictos: confl,
+        meet: typeof body.meet === "boolean" ? body.meet : g.meet };
       const cambia = calDe(g) !== calDe(nuevo);
       if (cambia) {
         // Se quitan los «Disponible» del calendario anterior y las llamadas futuras se mueven al nuevo.
@@ -514,8 +539,8 @@ Deno.serve(async (req) => {
       return json({ ok: true, calendario: calDe(nuevo), conflictos: confl });
     }
     const cals = await lista();
-    if (!cals) return json({ falta_permiso: true, calendario: calDe(g), conflictos: conflictosDe(g), email: g.email ?? null });
-    return json({ calendarios: cals, calendario: calDe(g) === "primary" ? (cals.find((c) => c.principal)?.id ?? "primary") : calDe(g),
+    if (!cals) return json({ falta_permiso: true, calendario: calDe(g), conflictos: conflictosDe(g), email: g.email ?? null, meet: g.meet !== false });
+    return json({ calendarios: cals, meet: g.meet !== false, calendario: calDe(g) === "primary" ? (cals.find((c) => c.principal)?.id ?? "primary") : calDe(g),
       conflictos: conflictosDe(g).map((x) => (x === "primary" ? (cals.find((c) => c.principal)?.id ?? x) : x)), email: g.email ?? null });
   }
 
