@@ -11,7 +11,7 @@ export const APARTADOS: Apartado[] = [
   { k: "clientes", t: "Clientes", rutas: ["/clientes"] },
   // CRM: cada puesto ve su parte (la ficha de la persona, /crm/persona, la ve quien tenga cualquiera de las cuatro).
   { k: "crm_todos", t: "CRM · Todos", rutas: ["/crm/todos"] },
-  { k: "crm_setting", t: "CRM · Setting", rutas: ["/crm/setting"] },
+  { k: "crm_setting", t: "CRM · Setting y bandeja", rutas: ["/crm/bandeja", "/crm/setting"] },
   { k: "crm_llamadas", t: "CRM · Llamadas", rutas: ["/crm/llamadas"] },
   { k: "crm_clientes", t: "CRM · Clientes (coach)", rutas: ["/crm/clientes"] },
 ];

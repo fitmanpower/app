@@ -146,3 +146,41 @@ export async function miNombre(eid: string, uid: string): Promise<string | null>
   const { data } = await supabase().from("mkt_equipo").select("nombre").eq("empresa_id", eid).eq("user_id", uid).maybeSingle();
   return (data?.nombre as string) ?? null;
 }
+
+// ───── Bandeja (mensajes de Instagram guardados y en directo) ─────
+export type FiltroBandeja = { q?: string; filtro?: "todas" | "sin_leer" | "sin_responder"; pagina?: number };
+export async function leerBandeja(eid: string, f: FiltroBandeja): Promise<PersonaCrm[]> {
+  let q = supabase().from("mkt_personas").select("*").eq("empresa_id", eid).not("msg_at", "is", null);
+  const t = limpio(f.q ?? "");
+  if (t) q = q.or(`nombre.ilike.%${t}%,instagram.ilike.%${t}%`);
+  if (f.filtro === "sin_leer") q = q.gt("sin_leer", 0);
+  if (f.filtro === "sin_responder") q = q.eq("msg_nos", false);
+  const p = f.pagina ?? 0;
+  const { data, error } = await q.order("msg_at", { ascending: false }).range(p * POR_PAGINA, p * POR_PAGINA + POR_PAGINA - 1);
+  fallo(error);
+  return (data ?? []) as PersonaCrm[];
+}
+export type MensajeGuardado = Mensaje & { mid: string; origen?: string; enviado_por?: string | null; persona_id?: string | null };
+export async function leerMensajes(pid: string): Promise<MensajeGuardado[]> {
+  const { data, error } = await supabase().from("mkt_mensajes").select("mid,at,nos,texto,adjunto,story,origen,enviado_por,persona_id").eq("persona_id", pid).order("at").limit(3000);
+  fallo(error);
+  return (data ?? []) as MensajeGuardado[];
+}
+/** Avisa al momento de cada mensaje nuevo (de una persona o de todas) y de los cambios en la lista. Devuelve cómo dejar de escuchar. */
+export function escucharMensajes(eid: string, pid: string | null, alNuevo: (m: MensajeGuardado) => void, alCambioPersona?: (p: PersonaCrm) => void) {
+  const sb = supabase();
+  let canal = sb.channel(`crm-${pid ?? eid}-${Math.random().toString(36).slice(2)}`)
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: "mkt_mensajes", filter: pid ? `persona_id=eq.${pid}` : `empresa_id=eq.${eid}` }, (x) => alNuevo(x.new as MensajeGuardado));
+  if (alCambioPersona) canal = canal.on("postgres_changes", { event: "UPDATE", schema: "public", table: "mkt_personas", filter: `empresa_id=eq.${eid}` }, (x) => alCambioPersona(x.new as PersonaCrm));
+  canal.subscribe();
+  return () => { sb.removeChannel(canal); };
+}
+export async function enviarMensaje(eid: string, pid: string, texto: string): Promise<MensajeGuardado> {
+  const { data, error } = await supabase().functions.invoke("mkt-crm?accion=enviar", { body: { empresa: eid, persona: pid, texto } });
+  if (error) throw new Error((await error.context?.json?.().catch(() => null))?.error ?? error.message);
+  if (data?.error) throw new Error(data.error);
+  return data.mensaje;
+}
+export async function marcarLeido(pid: string) {
+  await supabase().rpc("mkt_crm_leido", { pid });
+}

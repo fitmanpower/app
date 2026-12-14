@@ -7,12 +7,15 @@ import { useMarketing } from "@/marketing/Contexto";
 import { etapaDe } from "../tipos";
 
 export const VISTAS = [
+  { k: "crm_setting", href: "/crm/bandeja", t: "Bandeja" },
   { k: "crm_todos", href: "/crm/todos", t: "Todas las personas" },
   { k: "crm_setting", href: "/crm/setting", t: "Setting" },
   { k: "crm_llamadas", href: "/crm/llamadas", t: "Llamadas" },
   { k: "crm_clientes", href: "/crm/clientes", t: "Clientes" },
 ];
 export const useVistasCrm = () => { const { sesion } = useMarketing(); return VISTAS.filter((v) => sesion.apartados.includes(v.k)); };
+/** Apartados del CRM que tiene quien ha entrado (sin repetir). */
+export const useApartadosCrm = () => [...new Set(useVistasCrm().map((v) => v.k))];
 
 export function Cabecera({ extra }: { extra?: React.ReactNode }) {
   const ruta = usePathname();

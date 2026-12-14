@@ -6,6 +6,7 @@ export type PersonaCrm = {
   anuncio: string | null; angulo: string | null; campana: string | null; setter: string | null; closer: string | null; coach: string | null;
   llamada_at: string | null; llamada_estado: string | null; venta_at: string | null; importe: number | null;
   cliente_id: string | null; notas: string | null; etiquetas: string[];
+  msg_at?: string | null; msg_texto?: string | null; msg_nos?: boolean | null; msg_lead_at?: string | null; sin_leer?: number;
 };
 
 export type LlamadaCrm = {
@@ -26,7 +27,7 @@ export type ConvCrm = {
   mkt_personas?: Pick<PersonaCrm, "id" | "nombre" | "instagram" | "etapa" | "closer"> | null;
 };
 
-export type Mensaje = { at: string; nos: boolean; texto: string; story?: string | null; adjunto?: string | null };
+export type Mensaje = { mid?: string; at: string; nos: boolean; texto: string; story?: string | null; adjunto?: string | null };
 
 /** Etapas de la persona, en orden del embudo. */
 export const ETAPAS: { k: string; t: string; c: string }[] = [

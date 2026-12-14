@@ -1,6 +1,8 @@
 // CRM: lo que la app necesita del exterior para la ficha de cada persona.
 //   POST ?accion=conversacion  (JWT de un miembro, body {empresa, persona}) lee en directo de Instagram las conversaciones de esa persona.
-//                              No se guarda el texto en la base de datos: se lee cada vez que se abre.
+//                              y los guarda en mkt_mensajes (la bandeja los muestra y recibe los nuevos por el webhook mkt-ig-webhook).
+//   POST ?accion=enviar        (JWT de un miembro que puede editar, body {empresa, persona, texto}) escribe al lead por Instagram.
+//                              Meta solo deja escribir en las 24 h siguientes a su último mensaje (hasta 7 días con la etiqueta HUMAN_AGENT).
 // La importación de la hoja «📞 Llamadas» a mkt_crm_llamadas se hará una sola vez, al pasar la app al equipo
 // (código en la PR 28, commit 3aa3a63: accion=sheet con una credencial «sheets» de Google).
 // Despliegue con verify_jwt = false: la función valida el JWT o la clave del cron.
@@ -12,13 +14,13 @@ const TOKEN = Deno.env.get("META_IG_TOKEN") ?? "";
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type, apikey, x-client-info, x-sync-key" };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...CORS, "content-type": "application/json" } });
 
-async function miembro(req: Request, eid: string) {
+async function miembro(req: Request, eid: string, editar = false) {
   const jwt = req.headers.get("authorization")?.replace(/^Bearer /, "");
   if (!jwt) throw new Error("Sin sesión");
   const { data, error } = await db.auth.getUser(jwt);
   if (error || !data.user) throw new Error("Sesión no válida");
   const { data: m } = await db.from("mkt_miembros").select("rol").eq("empresa_id", eid).eq("user_id", data.user.id).maybeSingle();
-  if (!m) throw new Error("Sin acceso");
+  if (!m || (editar && m.rol === "lector")) throw new Error("Sin acceso");
   return data.user.id;
 }
 // ───── Conversación de Instagram en directo ─────
@@ -31,15 +33,16 @@ async function g(url: string) {
 const paginas = new Map<string, string>();
 async function tokenPagina(igId: string) {
   if (paginas.has(igId)) return paginas.get(igId)!;
+  // (la misma página sirve para leer y para enviar)
   const j = await g(`${G}/me/accounts?fields=id,access_token,instagram_business_account&limit=100&access_token=${TOKEN}`);
   const p = (j.data ?? []).find((x: any) => x.instagram_business_account?.id === igId) ?? (j.data ?? [])[0];
   if (!p) throw new Error("Sin página de Facebook vinculada a Instagram");
   paginas.set(igId, p.access_token);
   return p.access_token as string;
 }
-type Mensaje = { at: string; nos: boolean; texto: string; story?: string | null; adjunto?: string | null };
+type Mensaje = { mid: string; at: string; nos: boolean; texto: string; story?: string | null; adjunto?: string | null };
 async function conversacion(convId: string, pt: string, yo: { id: string; username: string }): Promise<Mensaje[]> {
-  let url: string | null = `${G}/${convId}/messages?fields=created_time,from,message,story,reply_to,attachments{image_data,video_data,file_url}&limit=100&access_token=${pt}`;
+  let url: string | null = `${G}/${convId}/messages?fields=id,created_time,from,message,story,reply_to,attachments{image_data,video_data,file_url}&limit=100&access_token=${pt}`;
   const out: Mensaje[] = [];
   for (let n = 0; url && n < 20; n++) { // hasta 2.000 mensajes
     const d = await g(url);
@@ -47,7 +50,7 @@ async function conversacion(convId: string, pt: string, yo: { id: string; userna
       const s = x.story?.reply_to ?? x.story?.mention ?? x.reply_to?.story ?? null;
       const a = x.attachments?.data?.[0];
       out.push({
-        at: x.created_time, nos: x.from?.id === yo.id || x.from?.username === yo.username, texto: x.message || "",
+        mid: x.id, at: x.created_time, nos: x.from?.id === yo.id || x.from?.username === yo.username, texto: x.message || "",
         story: s ? String(s.link ?? s.url ?? "story") : null,
         adjunto: a ? (a.image_data?.url ?? a.video_data?.url ?? a.file_url ?? "adjunto") : null,
       });
@@ -68,15 +71,49 @@ Deno.serve(async (req) => {
       const { data: leads } = await db.from("mkt_leads").select("canal,conv_id,primer_at").eq("empresa_id", eid).eq("persona_id", pid).order("primer_at");
       const { data: cuentas } = await db.from("mkt_ig_cuentas").select("ig_user_id,username").eq("empresa_id", eid).eq("activa", true);
       const cuenta = cuentas?.[0];
+      const { data: per } = await db.from("mkt_personas").select("ig_id").eq("id", pid).maybeSingle();
       const convs = [];
       for (const l of leads ?? []) {
         if (l.canal !== "IG" || !cuenta) continue;
         try {
           const pt = await tokenPagina(cuenta.ig_user_id);
-          convs.push({ canal: "Instagram", conv_id: l.conv_id, mensajes: await conversacion(l.conv_id, pt, { id: cuenta.ig_user_id, username: cuenta.username }) });
+          const mensajes = await conversacion(l.conv_id, pt, { id: cuenta.ig_user_id, username: cuenta.username });
+          convs.push({ canal: "Instagram", conv_id: l.conv_id, mensajes });
+          // Se guardan para la bandeja (los que ya estaban no se tocan).
+          if (per?.ig_id && mensajes.length) {
+            const filas = mensajes.filter((m) => m.mid).map((m) => ({ mid: m.mid, empresa_id: eid, canal: "IG", contacto: per.ig_id, conv_id: l.conv_id, persona_id: pid, at: m.at, nos: m.nos, texto: m.texto, adjunto: m.adjunto, story: m.story, origen: "sync" }));
+            for (let i = 0; i < filas.length; i += 500) await db.from("mkt_mensajes").upsert(filas.slice(i, i + 500), { onConflict: "mid", ignoreDuplicates: true });
+          }
         } catch (e) { convs.push({ canal: "Instagram", conv_id: l.conv_id, error: String((e as Error).message ?? e), mensajes: [] }); }
       }
       return json({ conversaciones: convs, cuenta: cuenta?.username ?? null });
+    }
+    if (accion === "enviar") {
+      const eid = String(body.empresa ?? ""), pid = String(body.persona ?? ""), texto = String(body.texto ?? "").trim();
+      const uid = await miembro(req, eid, true);
+      if (!texto) return json({ error: "Escribe un mensaje" }, 400);
+      if (texto.length > 1000) return json({ error: "Instagram admite hasta 1.000 caracteres por mensaje" }, 400);
+      const { data: per } = await db.from("mkt_personas").select("ig_id,msg_lead_at").eq("id", pid).eq("empresa_id", eid).maybeSingle();
+      if (!per?.ig_id) return json({ error: "Esta persona no tiene conversación de Instagram" }, 400);
+      const { data: cuentas } = await db.from("mkt_ig_cuentas").select("ig_user_id").eq("empresa_id", eid).eq("activa", true);
+      if (!cuentas?.[0]) return json({ error: "No hay cuenta de Instagram conectada" }, 400);
+      // Ventana de Meta: 24 h desde su último mensaje; hasta 7 días con HUMAN_AGENT (respuesta de una persona del equipo).
+      const { data: ult } = await db.from("mkt_mensajes").select("at").eq("empresa_id", eid).eq("contacto", per.ig_id).eq("nos", false).order("at", { ascending: false }).limit(1);
+      const ultLead = Date.parse(ult?.[0]?.at ?? per.msg_lead_at ?? "") || 0;
+      const horas = (Date.now() - ultLead) / 3600e3;
+      if (ultLead && horas > 24 * 7) return json({ error: "Han pasado más de 7 días desde su último mensaje: Instagram no deja escribirle hasta que vuelva a escribir" }, 400);
+      const pt = await tokenPagina(cuentas[0].ig_user_id);
+      const cuerpo: Record<string, unknown> = { recipient: { id: per.ig_id }, message: { text: texto } };
+      if (ultLead && horas > 24) { cuerpo.messaging_type = "MESSAGE_TAG"; cuerpo.tag = "HUMAN_AGENT"; }
+      const r = await fetch(`${G}/me/messages?access_token=${pt}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(cuerpo) });
+      const j = await r.json().catch(() => ({}));
+      if (j.error) {
+        const fuera = j.error.code === 10 || j.error.error_subcode === 2534022;
+        return json({ error: fuera ? "Fuera de la ventana de Instagram: solo se puede escribir en las 24 h siguientes a su último mensaje" : `Instagram: ${j.error.message}` }, 400);
+      }
+      const fila = { mid: j.message_id, empresa_id: eid, canal: "IG", contacto: per.ig_id, persona_id: pid, at: new Date().toISOString(), nos: true, texto, origen: "app", enviado_por: uid };
+      await db.from("mkt_mensajes").upsert(fila, { onConflict: "mid", ignoreDuplicates: true });
+      return json({ ok: true, mensaje: fila });
     }
     return json({ error: "Acción no válida" }, 400);
   } catch (e) {

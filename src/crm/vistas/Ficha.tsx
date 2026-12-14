@@ -8,7 +8,7 @@ import { useMarketing } from "@/marketing/Contexto";
 import { estadoDe } from "@/ventas/logica";
 import { buscarCliente, guardarPersona, leerPersona, leerTodoPersona, type Reel, type TodoPersona } from "../datos";
 import { cerradaSi, colorEstado, entre, euros, fDia, fHora, fuenteTxt, nombreDe, type LlamadaCrm, type PersonaCrm } from "../tipos";
-import { Chip, Etapa, useVistasCrm } from "./Cabecera";
+import { Chip, Etapa, useApartadosCrm } from "./Cabecera";
 import { Conversacion } from "./Conversacion";
 
 function Dl({ filas }: { filas: [string, React.ReactNode][] }) {
@@ -85,10 +85,10 @@ function historial(p: PersonaCrm, todo: TodoPersona): Evento[] {
 
 export function Ficha({ id }: { id: string }) {
   const { sesion, editor, aviso } = useMarketing();
-  const vistas = useVistasCrm().map((v) => v.k);
+  const vistas = useApartadosCrm();
   const todoVe = vistas.includes("crm_todos");
   const ve = { setting: todoVe || vistas.includes("crm_setting"), llamadas: todoVe || vistas.includes("crm_llamadas"), cliente: todoVe || vistas.includes("crm_clientes") };
-  const volver = vistas[0] ? `/crm/${vistas[0].replace("crm_", "")}` : "/crm";
+  const volver = "/crm";
   const chatArriba = useSearchParams().get("chat") === "1";
   const [p, setP] = useState<PersonaCrm | null | undefined>(undefined);
   const [todo, setTodo] = useState<TodoPersona | null>(null);
