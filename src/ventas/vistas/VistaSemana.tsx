@@ -5,7 +5,8 @@ import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useMarketing } from "@/marketing/Contexto";
 import { leerAgendas, leerCitas, leerEquipo } from "../datos";
-import { ESTADOS_ELEGIBLES, estadoDe, type Agenda, type Cita, type Persona } from "../logica";
+import { ESTADOS_ELEGIBLES, FUENTES_AGENDA, estadoDe, type Agenda, type Cita, type Persona } from "../logica";
+import { FiltroMulti } from "./FiltroMulti";
 import { FichaCita } from "./FichaCita";
 
 /** Bloqueo: hora ocupada en el Google Calendar de un closer, o día que ha cerrado. */
@@ -37,7 +38,8 @@ export function VistaSemana() {
   const [citas, setCitas] = useState<Cita[] | null>(null);
   const [agendas, setAgendas] = useState<Agenda[]>([]);
   const [equipo, setEquipo] = useState<Persona[]>([]);
-  const [quien, setQuien] = useState("");
+  const [quien, setQuien] = useState<string[]>([]);
+  const [origen, setOrigen] = useState<string[]>([]);
   const [sel, setSel] = useState<Cita | null>(null);
   const [google, setGoogle] = useState<Bloqueo[]>([]);
   const [ahora, setAhora] = useState(() => new Date());
@@ -53,14 +55,17 @@ export function VistaSemana() {
   }, [sesion.empresaId, desde, hasta, aviso]);
 
   const color = (aid: string | null) => { const i = agendas.findIndex((x) => x.id === aid); return (i >= 0 && agendas[i].color) || COLORES[Math.max(0, i) % COLORES.length]; };
-  const visibles = (citas ?? []).filter((c) => (!quien || c.equipo_id === quien) && c.estado !== "reagendada");
+  // Filtros: closers y orígenes elegidos (vacío = todos). El origen es el grupo del calendario (webinar, orgánico…).
+  const pasa = (c: Cita) => (!quien.length || quien.includes(c.equipo_id ?? ""))
+    && (!origen.length || origen.includes(agendas.find((a) => a.id === c.agenda_id)?.fuente ?? "otra"));
+  const visibles = (citas ?? []).filter((c) => pasa(c) && c.estado !== "reagendada");
   const delDia = (d: Date) => visibles.filter((c) => new Date(c.inicio).toDateString() === d.toDateString());
   const nombre = (id: string) => equipo.find((p) => p.id === id)?.nombre.split(" ")[0] ?? "";
   // Bloqueos: lo ocupado en Google que no es una llamada de la app, y los días cerrados (excepción sin horas).
   const bloqueos: Bloqueo[] = [
     ...google.filter((g) => !(citas ?? []).some((c) => c.equipo_id === g.equipo_id && Date.parse(c.inicio) === Date.parse(g.inicio) && Date.parse(c.fin) === Date.parse(g.fin))),
     ...equipo.filter((p) => p.activo && p.roles.includes("closer")).flatMap((p) => (p.excepciones ?? []).filter((x) => !x.franjas?.length).map((x) => ({ equipo_id: p.id, inicio: x.fecha, fin: x.fecha, tipo: "cerrado" as const }))),
-  ].filter((b) => !quien || b.equipo_id === quien);
+  ].filter((b) => !quien.length || quien.includes(b.equipo_id));
   const bloqDia = (d: Date) => bloqueos.filter((b) => (b.tipo === "cerrado" ? b.inicio === iso(d) : new Date(b.inicio).toDateString() === d.toDateString()));
   const hoy = ahora.toDateString();
 
@@ -108,10 +113,12 @@ export function VistaSemana() {
         <button type="button" className="gc-fl" aria-label="Anterior" onClick={() => mover(-1)}>‹</button>
         <button type="button" className="gc-fl" aria-label="Siguiente" onClick={() => mover(1)}>›</button>
         <h2 className="gc-tit">{titulo}</h2>
-        <select className="gc-sel" value={quien} onChange={(e) => setQuien(e.target.value)} aria-label="Filtrar por closer">
-          <option value="">Todos los closers</option>
-          {equipo.filter((p) => p.roles.includes("closer")).map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
-        </select>
+        <div className="gc-filtros">
+          <FiltroMulti todos="Todos los orígenes" etiqueta="Filtrar por origen" valor={origen} onCambio={setOrigen}
+            opciones={FUENTES_AGENDA.filter((f) => agendas.some((a) => a.fuente === f.k)).map((f) => ({ k: f.k, t: f.t.replace(/ \(.*\)$/, "") }))} />
+          <FiltroMulti todos="Todos los closers" etiqueta="Filtrar por closer" valor={quien} onCambio={setQuien}
+            opciones={equipo.filter((p) => p.roles.includes("closer")).map((p) => ({ k: p.id, t: p.nombre }))} />
+        </div>
         <div className="gc-modos">
           {(["dia", "semana", "mes"] as Modo[]).map((m) => <button type="button" key={m} className={modo === m ? "on" : ""} onClick={() => { setModo(m); setSel(null); }}>{m === "dia" ? "Día" : m === "semana" ? "Semana" : "Mes"}</button>)}
         </div>
