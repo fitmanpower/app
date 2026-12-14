@@ -17,23 +17,32 @@ type Msg = { t: number; me: boolean; text: string; story: string | null; mid?: s
 const LM_KEYS: [string, string[]][] = [
   ["megaguia", ["megagu", "mega guía", "mega guia"]],
   ["entrenamiento", ["entrenamiento", "guía para saber cómo hacer ejercicio", "enfocar el ejercicio", "guia entrenamiento"]],
-  ["descubre", ["8 errores", "descubre", "comes sano"]],
+  ["descubre", ["8 errores", "descubre", "comes sano", "comas sano"]],
   ["laura", ["laura", "menú y todo el proceso", "menu y todo el proceso", "primeros 9 kilos"]],
   ["firmeza", ["firmeza"]], ["libertad", ["libertad"]],
   ["antiansiedad", ["antiansiedad", "anti ansiedad"]], ["antifracaso", ["antifracaso", "anti fracaso"]],
   ["calculadora", ["calculadora"]], ["chip", ["cambio de chip", "chip"]], ["planazo", ["planazo"]],
-  ["rebote", ["rebote"]], ["reseteo", ["reseteo"]], ["saciedad", ["saciedad"]], ["trampa", ["trampa"]],
+  ["rebote", ["rebote"]], ["reseteo", ["reseteo"]], ["saciedad", ["saciedad", "saciarte"]], ["trampa", ["trampa"]],
   ["metabolismo", ["metabolismo"]],
 ];
 const INB_KW = ["cambio", "quiero", "yo", "transformación", "transformacion"];
 const DIA = 86_400_000;
 
+/** Mensaje de bienvenida: lo abrimos nosotros a un seguidor nuevo (gracias por seguirme, bienvenida al perfil…), sin que haya comentado ni pedido nada. */
 function bienv(t: string) {
   const tl = (t || "").toLowerCase();
-  return (tl.includes("muy buenas") && (tl.includes("siempre que tengo ratito") || tl.includes("bienvenida al perfil") || tl.includes("gracias por seguirme") || tl.includes("me gusta hablar con mis seguidores")))
+  return /muy buenas?\b.{0,80}(siempre que tengo ratito|me gusta pasarme por aqu)/.test(tl) || tl.includes("bienvenida al perfil")
     || tl.includes("darte la bienvenida") || tl.includes("gracias por seg") || tl.includes("me suena")
-    || (tl.includes("espero que hayas tenido un buen día") && tl.includes("seguidores"));
+    || tl.includes("me gusta hablar con mis seguidores")
+    || (/espero que hayas tenido (un )?buen[ao]? (día|semana|finde)/.test(tl) && /seguidor|(parecer|resultar)[aá]? (un poco )?raro/.test(tl));
 }
+// Abrimos nosotros contestando a algo que hizo la persona (comentario, palabra clave, petición): no es bienvenida.
+const REACCION = /comentad|comentario|\bcomentas|me has (escrito|mandado|pedido|puesto)|has (pedido|puesto|escrito|mandado)|me pediste|lo que pediste|que me has pedido|en (mi|el|la) (publicaci[oó]n|post|reel|v[ií]deo)|aqu[ií] tienes|te (la|lo|las|los) dejo|te mando (la|el|las|los)|qu[eé] raz[oó]n|no entiendo por ?qu[eé] me dices|totalmente|tienes (toda la )?raz[oó]n/;
+// Palabra clave de inbound citada en nuestro mensaje: en mayúsculas o entre comillas («me has escrito CAMBIO», «la palabra "YO"»).
+const kwEn = (t: string) => {
+  const ws = [...(t || "").matchAll(/["'«“‘]([^"'»”’\s]{2,20})["'»”’]|\b([A-ZÁÉÍÓÚÑ]{2,})\b/g)].map((x) => sinTilde(x[1] ?? x[2]).toLowerCase());
+  return INB_KW.find((kw) => ws.includes(sinTilde(kw).toLowerCase())) ?? null;
+};
 function isProp(t: string) {
   const tl = (t || "").toLowerCase();
   return /(agendar|videollamada|llamada\b).{0,80}(te parece|te va|te viene|reserv|hueco|agenda)/.test(tl)
@@ -69,16 +78,22 @@ function classifyIg(m: Msg[]): [string, string] {
     if (!f.me && f.story) return ["LM:story", "respuesta story"];
   }
   if (f.me) {
+    // Bienvenida solo si el primer mensaje es el de dar las gracias por seguirnos / bienvenida al perfil.
+    // Si abrimos reaccionando a un comentario o a algo que pidió la persona, no es bienvenida.
     if (bienv(ft)) return ["BIENV", "bienvenida"];
+    if (/clases? de hoy|(las|ver las) \d? ?clases|enlace de la clase/.test(ftl)) return ["RETO", "nuestro msg clases"];
     const lm = lmDe(ft);
     if (lm) return [`LM:${lm}`, "lm abrimos"];
     if (ftl.includes("pulsado el botón")) return ["LM:story", "boton"];
-    if (ftl.includes("comentado") || ftl.includes("comentario")) {
-      for (const kw of INB_KW) if (ftl.includes(kw)) return [`INB:${kw}`, "comentario kw"];
-      return ["BIENV", "?comentario sin kw"];
-    }
     if (ftl.includes("acabo de conocerte")) return ["INB:dm", "acabo de conocerte"];
-    return ["BIENV", "?abrimos genérico"];
+    if (isBoton(ft)) return ["BOTON", "botón ℹ️"];
+    const kw = kwEn(ft);
+    if (kw && REACCION.test(ftl)) return [`INB:${kw}`, /coment/.test(ftl) ? "comentario kw" : "palabra kw"];
+    // «Has puesto 'Brújula' en el post», «has pedido la palabra clave BRUJULA»: palabra de un reel/regalo.
+    const pc = ft.match(/(?:palabra(?: clave)?|has (?:puesto|escrito|comentado)|me has (?:escrito|mandado))\s*(?:la palabra\s*)?["'«“‘]?([A-ZÁÉÍÓÚÑ][A-Za-zÁÉÍÓÚÑáéíóúñ]{2,})/);
+    if (pc && REACCION.test(ftl)) return [`LM:${sinTilde(pc[1]).toLowerCase()}`, /coment|post|publicaci/.test(ftl) ? "comentario kw" : "palabra kw"];
+    if (!ft.trim()) return ["OTROS", "?abrimos sin texto"];
+    return ["COMENT", REACCION.test(ftl) ? "respuesta a comentario" : "?abrimos sin bienvenida"];
   }
   if (ftl.includes("acabo de conocerte")) return ["INB:dm", "acabo de conocerte"];
   const stripped = ftl.replace(/[^a-záéíóúñ]/g, "");
@@ -129,6 +144,7 @@ async function mensajes(convId: string, pt: string, yoId: string, yo: string) {
 function fuenteDe(sistema: string, motivo: string, storyFuente: string | null) {
   if (sistema === "BOTON") return "boton";
   if (sistema === "BIENV") return "bienvenida";
+  if (sistema === "COMENT") return "comentarios";
   if (sistema === "INB:dm") return motivo === "acabo de conocerte" || motivo === "pide info" ? "dm" : "otros";
   if (storyFuente) return storyFuente;
   if (sistema === "LM:story") return "stories";
