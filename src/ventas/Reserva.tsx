@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { FN_AGENDA } from "./datos";
 import { esColor, htmlDe } from "./textoRico";
-import type { Apariencia, Pregunta } from "./logica";
+import { anchoLogo, type Apariencia, type Pregunta } from "./logica";
 
 type Info = { nombre: string; descripcion: string; duracion_min: number; zona: string; logo?: string; apariencia?: Apariencia | null; formulario: { preguntas: Pregunta[]; ajustes: { whatsapp?: string } } | null };
 type Hueco = { inicio: string };
@@ -177,7 +177,7 @@ export function Reserva({ slug }: { slug: string }) {
     return (
       <div className="gh-fondo" style={estilo}>
         <div className="gh-card gh-solo gh-fin">
-          <img className="gh-logo" src={logo} alt="FitManPower" />
+          <img className="gh-logo" src={logo} alt="FitManPower" style={{ width: anchoLogo(ap.logo_ancho) }} />
           {paso.t === "hecho" ? <>
             <div className="gh-check"><svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="#fff" strokeWidth="3"><path d="m5 12 5 5 9-10" /></svg></div>
             <h2>{paso.titulo}</h2>
@@ -216,7 +216,7 @@ export function Reserva({ slug }: { slug: string }) {
       {paso.t === "fecha" && avisoArriba}
       <div className="gh-card">
         <aside className="gh-izq">
-          {paso.t === "fecha" ? <img className="gh-logo" src={logo} alt="FitManPower" />
+          {paso.t === "fecha" ? <img className="gh-logo" src={logo} alt="FitManPower" style={{ width: anchoLogo(ap.logo_ancho) }} />
             : <button type="button" className="gh-volver" aria-label="Volver" onClick={() => { setPaso({ t: "fecha" }); setAviso(null); }}>
                 <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M19 12H5M11 6l-6 6 6 6" /></svg></button>}
           <div className="gh-det"><IcoReloj /><span>{durTxt(info.duracion_min)}</span></div>
