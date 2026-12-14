@@ -56,9 +56,13 @@ export type Agenda = {
   setter: string | null; recordatorios: Recordatorio[]; gracias: { titulo?: string; mensaje?: string; url?: string }; pago: { importe?: number; nota?: string };
   color: string | null; orden: number; enlaces?: Enlace[]; dia_extra?: DiaExtra | null; titulo_evento?: string | null;
   notificaciones?: Notificacion[] | null;
+  /** Cómo se ve la página de reserva: logo, color principal y aviso arriba (vacío = lo de siempre). */
+  apariencia?: Apariencia | null;
   /** Solo lo pone un enlace: limita las horas que se ofrecen. */
   limite_horario?: Horario | null;
 };
+export type Apariencia = { logo?: string; color?: string; aviso?: string; aviso_fondo?: string };
+export const COLOR_MARCA = "#f9b900";
 export type Respuesta = { id: string; titulo: string; valor: string | string[] };
 export type Cita = {
   id: string; empresa_id: string; agenda_id: string | null; equipo_id: string | null; inicio: string; fin: string;

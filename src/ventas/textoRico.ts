@@ -2,12 +2,15 @@
 // Se guarda como HTML pequeño y siempre se limpia antes de mostrarlo: solo estas etiquetas y,
 // en los enlaces, solo href http(s)/mailto/tel. Los textos antiguos (sin etiquetas) siguen funcionando.
 
-const PERMITIDAS = new Set(["P", "DIV", "BR", "B", "STRONG", "I", "EM", "U", "S", "UL", "OL", "LI", "A"]);
+const PERMITIDAS = new Set(["P", "DIV", "BR", "B", "STRONG", "I", "EM", "U", "S", "UL", "OL", "LI", "A", "H2", "H3", "SPAN", "FONT"]);
+const COLOR = /^(#[0-9a-f]{3,8}|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*(,\s*[\d.]+\s*)?\))$/i;
+/** ¿Es un color CSS sencillo (#hex o rgb)? */
+export const esColor = (c: string | null | undefined) => !!c && COLOR.test(c.trim());
 
 const escapar = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
 /** ¿Tiene etiquetas? Si no, es texto plano de antes. */
-export const esHtml = (t: string | null | undefined) => /<\/?(p|div|br|b|strong|i|em|u|s|ul|ol|li|a)\b/i.test(t ?? "");
+export const esHtml = (t: string | null | undefined) => /<\/?(p|div|br|b|strong|i|em|u|s|ul|ol|li|a|h2|h3|span|font)\b/i.test(t ?? "");
 
 /** Texto plano → HTML (cada línea, un párrafo). */
 export const textoAHtml = (t: string) => t.split("\n").map((l) => `<p>${escapar(l) || "<br>"}</p>`).join("");
@@ -21,6 +24,16 @@ export function limpiarHtml(html: string): string {
     for (const h of [...n.children]) {
       if (/^(SCRIPT|STYLE|IFRAME|OBJECT|EMBED|TEMPLATE|NOSCRIPT|TITLE|META|LINK)$/.test(h.tagName)) { h.remove(); continue; }
       if (!PERMITIDAS.has(h.tagName)) { recorrer(h); h.replaceWith(...h.childNodes); continue; }
+      // Color de texto: solo «color» en <span> (un <font color> se convierte en <span>).
+      const color = h.tagName === "FONT" ? h.getAttribute("color") : (h as HTMLElement).style?.color;
+      const fondo = (h as HTMLElement).style?.backgroundColor;
+      if (h.tagName === "SPAN" || h.tagName === "FONT") {
+        recorrer(h);
+        const st = [esColor(color) ? `color:${color}` : "", esColor(fondo) ? `background-color:${fondo}` : ""].filter(Boolean).join(";");
+        if (!st) { h.replaceWith(...h.childNodes); continue; }
+        const sp = doc.createElement("span"); sp.setAttribute("style", st); sp.append(...h.childNodes); h.replaceWith(sp);
+        continue;
+      }
       for (const a of [...h.attributes]) {
         const ok = h.tagName === "A" && a.name === "href" && /^(https?:|mailto:|tel:)/i.test(a.value.trim());
         if (!ok) h.removeAttribute(a.name);
@@ -42,4 +55,4 @@ export function limpiarHtml(html: string): string {
 export const htmlDe = (t: string | null | undefined) => (!t ? "" : esHtml(t) ? limpiarHtml(t) : textoAHtml(t));
 
 /** Solo el texto (para buscar si está vacío, resúmenes…). */
-export const soloTexto = (t: string | null | undefined) => (t ?? "").replace(/<\/(p|div|li)>|<br\s*\/?>/gi, "\n").replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").trim();
+export const soloTexto = (t: string | null | undefined) => (t ?? "").replace(/<\/(p|div|li|h2|h3)>|<br\s*\/?>/gi, "\n").replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").trim();

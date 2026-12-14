@@ -636,7 +636,7 @@ Deno.serve(async (req) => {
     const { a, f } = await agendaDe(body.slug);
 
     if (accion === "info") {
-      return json({ nombre: a.nombre, descripcion: a.descripcion, duracion_min: a.duracion_min, zona: ZONA, formulario: f ? formPublico(f) : null });
+      return json({ nombre: a.nombre, descripcion: a.descripcion, duracion_min: a.duracion_min, zona: ZONA, formulario: f ? formPublico(f) : null, apariencia: a.apariencia ?? null });
     }
 
     if (accion === "comprobar") {

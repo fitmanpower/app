@@ -5,10 +5,10 @@
 // Las reglas de cualificación se comprueban en el servidor (el lead nunca las ve).
 import { useEffect, useMemo, useState } from "react";
 import { FN_AGENDA } from "./datos";
-import { htmlDe } from "./textoRico";
-import type { Pregunta } from "./logica";
+import { esColor, htmlDe } from "./textoRico";
+import type { Apariencia, Pregunta } from "./logica";
 
-type Info = { nombre: string; descripcion: string; duracion_min: number; zona: string; logo?: string; formulario: { preguntas: Pregunta[]; ajustes: { whatsapp?: string } } | null };
+type Info = { nombre: string; descripcion: string; duracion_min: number; zona: string; logo?: string; apariencia?: Apariencia | null; formulario: { preguntas: Pregunta[]; ajustes: { whatsapp?: string } } | null };
 type Hueco = { inicio: string };
 type Paso = { t: "cargando" } | { t: "error"; msg: string } | { t: "fecha" } | { t: "datos" } | { t: "bloqueado"; msg: string } | { t: "hecho"; titulo: string; msg: string; meet?: string; inicio?: string; fin?: string; calendario?: string; closer?: string; whatsapp?: string };
 
@@ -163,6 +163,10 @@ export function Reserva({ slug }: { slug: string }) {
   };
 
   const wa = waUrl(info?.formulario?.ajustes?.whatsapp);
+  const ap = info?.apariencia ?? {};
+  const logo = ap.logo && /^https:\/\//.test(ap.logo) ? ap.logo : info?.logo || LOGO;
+  const estilo = (esColor(ap.color) ? { "--acento": ap.color } : {}) as React.CSSProperties;
+  const avisoArriba = ap.aviso ? <div className="gh-aviso rico" style={{ background: esColor(ap.aviso_fondo) ? ap.aviso_fondo : "#fff7dd" }} dangerouslySetInnerHTML={{ __html: htmlDe(ap.aviso) }} /> : null;
   const finTxt = (iso: string) => horaDe(new Date(new Date(iso).getTime() + (info?.duracion_min ?? 60) * 60e3).toISOString(), zona);
   const rango = hora ? `${horaDe(hora, zona)} - ${finTxt(hora)} , ${fechaLarga(hora, zona)}` : null;
 
@@ -171,9 +175,9 @@ export function Reserva({ slug }: { slug: string }) {
 
   if (paso.t === "hecho" || paso.t === "bloqueado")
     return (
-      <div className="gh-fondo">
+      <div className="gh-fondo" style={estilo}>
         <div className="gh-card gh-solo gh-fin">
-          <img className="gh-logo" src={info.logo || LOGO} alt="FitManPower" />
+          <img className="gh-logo" src={logo} alt="FitManPower" />
           {paso.t === "hecho" ? <>
             <div className="gh-check"><svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="#fff" strokeWidth="3"><path d="m5 12 5 5 9-10" /></svg></div>
             <h2>{paso.titulo}</h2>
@@ -207,10 +211,12 @@ export function Reserva({ slug }: { slug: string }) {
     );
 
   return (
-    <div className="gh-fondo">
+    <div className="gh-fondo" style={estilo}>
+      <div className="gh-pila">
+      {paso.t === "fecha" && avisoArriba}
       <div className="gh-card">
         <aside className="gh-izq">
-          {paso.t === "fecha" ? <img className="gh-logo" src={info.logo || LOGO} alt="FitManPower" />
+          {paso.t === "fecha" ? <img className="gh-logo" src={logo} alt="FitManPower" />
             : <button type="button" className="gh-volver" aria-label="Volver" onClick={() => { setPaso({ t: "fecha" }); setAviso(null); }}>
                 <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M19 12H5M11 6l-6 6 6 6" /></svg></button>}
           <div className="gh-det"><IcoReloj /><span>{durTxt(info.duracion_min)}</span></div>
@@ -306,6 +312,7 @@ export function Reserva({ slug }: { slug: string }) {
             </div>
           </section>
         )}
+      </div>
       </div>
     </div>
   );
