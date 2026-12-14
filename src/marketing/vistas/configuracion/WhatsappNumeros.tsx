@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { fallo } from "../../datos/sesion";
 import { leerEquipo } from "@/ventas/datos";
+import { importarHistorial } from "@/crm/datos";
 import type { Persona } from "@/ventas/logica";
 
 type Numero = {
@@ -85,6 +86,22 @@ function ServidorEvolution({ empresa, servidor, onCambio }: { empresa: string; s
   const [clave, setClave] = useState("");
   const [ocupado, setOcupado] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
+  const [hist, setHist] = useState<string>("");
+  const importar = async () => {
+    setOcupado(true); setMsg(null);
+    let guardados = 0;
+    try {
+      for (let p = 1; p < 2000; p++) {
+        const r = await importarHistorial(empresa, p);
+        guardados += r.guardados;
+        setHist(`Importando… página ${p} de ${r.paginas || "?"} · ${guardados.toLocaleString("es-ES")} mensajes`);
+        if (!r.sigue) break;
+      }
+      setHist("");
+      setMsg({ ok: true, t: `Listo: ${guardados.toLocaleString("es-ES")} mensajes antiguos revisados. Ya están en Conversaciones.` });
+    } catch (e) { setHist(""); setMsg({ ok: false, t: `Importación parada (${guardados} mensajes guardados): ${(e as Error).message}. Puedes volver a pulsar: no se duplican.` }); }
+    setOcupado(false);
+  };
   const guardar = async () => {
     setOcupado(true); setMsg(null);
     try {
@@ -113,7 +130,11 @@ function ServidorEvolution({ empresa, servidor, onCambio }: { empresa: string; s
               <input type="text" readOnly value={servidor.webhook_global} onFocus={(e) => e.target.select()} />
               <small className="meta">En el servidor: WEBHOOK_GLOBAL_ENABLED=true, WEBHOOK_GLOBAL_URL=esta dirección y WEBHOOK_EVENTS_MESSAGES_UPSERT=true.</small></label>
           )}
-          <div className="acciones"><button className="btn primary" type="submit" disabled={ocupado || !url.trim()}>{ocupado ? "Comprobando…" : servidor ? "Guardar y comprobar" : "Conectar"}</button></div>
+          {hist && <p className="meta">{hist}</p>}
+          <div className="acciones">
+            <button className="btn primary" type="submit" disabled={ocupado || !url.trim()}>{ocupado && !hist ? "Comprobando…" : servidor ? "Guardar y comprobar" : "Conectar"}</button>
+            {servidor?.estado === "ok" && <button className="btn ghost" type="button" disabled={ocupado} onClick={importar} title="Trae a Conversaciones los mensajes que el servidor ya tenía guardados">⤓ Importar conversaciones antiguas</button>}
+          </div>
           <p className="meta">🔒 La API key se guarda cifrada en el servidor.</p>
         </form>
       )}

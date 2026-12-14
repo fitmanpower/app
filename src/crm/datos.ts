@@ -200,7 +200,7 @@ export async function leerGrupos(eid: string, q = ""): Promise<GrupoWa[]> {
   return (data ?? []) as GrupoWa[];
 }
 export async function leerMensajesGrupo(eid: string, jid: string): Promise<MensajeGuardado[]> {
-  const { data, error } = await supabase().from("mkt_mensajes").select(CAMPOS_MSG).eq("empresa_id", eid).eq("canal", "WA").eq("contacto", jid).order("at", { ascending: false }).limit(1000);
+  const { data, error } = await supabase().from("mkt_mensajes").select(CAMPOS_MSG).eq("empresa_id", eid).in("canal", ["WA", "NOTA"]).eq("contacto", jid).order("at", { ascending: false }).limit(1000);
   fallo(error);
   return ((data ?? []) as MensajeGuardado[]).reverse();
 }
@@ -216,3 +216,39 @@ export function escucharGrupos(eid: string, alNuevo: (m: MensajeGuardado) => voi
 export async function grupoLeido(eid: string, jid: string) {
   await supabase().rpc("mkt_wa_grupo_leido", { eid, g: jid });
 }
+
+// ───── WhatsApp: archivos, notas internas, resumen con IA e historial (función mkt-wa-webhook) ─────
+async function wa<T>(accion: string, body: Record<string, unknown>): Promise<T> {
+  const { data, error } = await supabase().functions.invoke(`mkt-wa-webhook?accion=${accion}`, { body });
+  if (error) throw new Error((await (error as { context?: Response }).context?.json?.().catch(() => null))?.error ?? error.message);
+  if (data?.error) throw new Error(data.error);
+  return data as T;
+}
+/** Enlace temporal (1 h) para ver un archivo de WhatsApp. */
+export const urlArchivo = (eid: string, mid: string) => wa<{ url: string }>("media", { empresa: eid, mid }).then((r) => r.url);
+/** Sube el archivo a Storage y lo envía por WhatsApp a la persona o al grupo. */
+export async function enviarArchivo(eid: string, destino: { persona?: string; grupo?: string }, archivo: File | Blob, opc: { nombre: string; texto?: string; audio?: boolean }): Promise<MensajeGuardado> {
+  const limpio = opc.nombre.normalize("NFD").replace(/[^\w.-]+/g, "_").slice(-80) || "archivo";
+  const ruta = `${eid}/salida/${crypto.randomUUID()}-${limpio}`;
+  const mime = archivo.type || "application/octet-stream";
+  const { error } = await supabase().storage.from("mkt-wa").upload(ruta, archivo, { contentType: mime, upsert: false });
+  fallo(error);
+  const r = await wa<{ mensaje: MensajeGuardado }>("archivo", { empresa: eid, ...destino, ruta, mime, nombre: opc.nombre, texto: opc.texto ?? "", audio: !!opc.audio });
+  return r.mensaje;
+}
+export async function nuevaNota(eid: string, destino: { persona?: string; grupo?: string }, texto: string): Promise<MensajeGuardado> {
+  const { data, error } = await supabase().rpc("mkt_nota", { eid, pid: destino.persona ?? null, grupo: destino.grupo ?? null, texto });
+  fallo(error);
+  return data as MensajeGuardado;
+}
+export type ResumenIA = { resumen_ia: string | null; resumen_at: string | null; resumen_n: number | null };
+export async function leerResumen(eid: string, destino: { persona?: string; grupo?: string }): Promise<ResumenIA | null> {
+  const q = destino.grupo
+    ? supabase().from("mkt_wa_grupos").select("resumen_ia,resumen_at,resumen_n").eq("empresa_id", eid).eq("jid", destino.grupo)
+    : supabase().from("mkt_personas").select("resumen_ia,resumen_at,resumen_n").eq("id", destino.persona ?? "");
+  const { data } = await q.maybeSingle();
+  return (data as ResumenIA) ?? null;
+}
+export const pedirResumen = (eid: string, destino: { persona?: string; grupo?: string }) => wa<ResumenIA>("resumen", { empresa: eid, ...destino });
+/** Importa una página de mensajes antiguos del servidor de WhatsApp. */
+export const importarHistorial = (eid: string, pagina: number) => wa<{ pagina: number; paginas: number; total: number; guardados: number; sigue: boolean }>("historial", { empresa: eid, pagina });
