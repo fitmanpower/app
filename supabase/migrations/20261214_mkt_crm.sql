@@ -234,10 +234,9 @@ create or replace function public.mkt_crm_resumen(eid uuid, pid uuid) returns vo
     fuente = t.fuente, palabra = t.palabra, reel_id = t.reel_id, anuncio = t.anuncio, angulo = t.angulo, campana = t.campana,
     setter = t.setter, closer = t.closer, coach = t.coach, llamada_at = t.llamada_at, llamada_estado = t.llamada_estado,
     venta_at = t.venta_at, importe = t.importe, updated_at = now()
-  from todo t where p.id = t.id and (p.etapa, p.ultimo_at, p.llamada_estado, p.reel_id, p.closer, p.coach, p.importe)
-    is distinct from (t.etapa, coalesce(t.ultimo_at, t.primer_at), t.llamada_estado, t.reel_id, t.closer, t.coach, t.importe)
-    or p.primer_at is distinct from t.primer_at or p.canal is distinct from t.canal or p.anuncio is distinct from t.anuncio
-    or p.fuente is distinct from t.fuente or p.setter is distinct from t.setter or p.llamada_at is distinct from t.llamada_at;
+  from todo t where p.id = t.id
+    and (p.etapa, p.ultimo_at, p.llamada_estado, p.reel_id, p.closer, p.coach, p.importe, p.primer_at, p.canal, p.anuncio, p.angulo, p.campana, p.fuente, p.palabra, p.setter, p.llamada_at, p.venta_at)
+    is distinct from (t.etapa, coalesce(t.ultimo_at, t.primer_at), t.llamada_estado, t.reel_id, t.closer, t.coach, t.importe, t.primer_at, t.canal, t.anuncio, t.angulo, t.campana, t.fuente, t.palabra, t.setter, t.llamada_at, t.venta_at);
 $$;
 revoke all on function public.mkt_crm_resumen(uuid, uuid) from public, anon, authenticated;
 
