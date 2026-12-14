@@ -1,12 +1,14 @@
 "use client";
-// Configuración › Calendarios, como en GHL: lista con grupos a la izquierda y tabla de calendarios;
+// Configuración › Calendarios: un calendario por origen (webinar, orgánico…) y, debajo, sus enlaces de reserva.
+// Cada enlace es una variante del calendario que puede cambiar closers, setter, horario y reglas;
 // el editor ocupa la pantalla con secciones a la izquierda (Detalles básicos, Personal, Disponibilidad,
 // Reglas de reserva y Configuración avanzada) y «Guardar cambios» arriba.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { borrarAgenda, guardarAgenda, guardarFormulario, leerAgendas, leerEquipo, leerFormularios } from "../datos";
 import { EditorFormulario } from "./VistaFormularios";
-import { FUENTES_AGENDA, notificacionesDe, PREGUNTA_TELEFONO, slugDe, TITULO_EVENTO, type Agenda, type DiaExtra, type Enlace, type Formulario, type Persona, type Recordatorio } from "../logica";
+import { FUENTES_AGENDA, notificacionesDe, PREGUNTA_TELEFONO, slugDe, TITULO_EVENTO, type Agenda, type DiaExtra, type Enlace, type Formulario, type Horario, type Persona, type Recordatorio } from "../logica";
+import { Franjas } from "./VistaEquipo";
 import { EditorAvisos } from "./EditorAvisos";
 
 /** Dirección pública de reserva (agenda.fitmanpower.com cuando esté el DNS; mientras, la de la app). */
@@ -15,7 +17,24 @@ export const urlReserva = (slug: string) => `${typeof window !== "undefined" ? w
 const REC_BASE: Recordatorio[] = [{ canal: "email", antes_min: 1440 }, { canal: "email", antes_min: 360 }, { canal: "email", antes_min: 10 }];
 const durTxt = (m: number) => (m % 60 === 0 ? `${m / 60} hr` : m > 60 ? `${Math.floor(m / 60)} hr ${m % 60} min` : `${m} min`);
 const fechaTxt = (d?: string) => (d ? new Date(d).toLocaleDateString("es-ES", { day: "2-digit", month: "short", year: "numeric" }) : "—");
-const grupoDe = (k: string) => FUENTES_AGENDA.find((f) => f.k === k)?.t ?? k;
+const origenDe = (k: string) => FUENTES_AGENDA.find((f) => f.k === k)?.t.replace(/ \(.*\)$/, "") ?? k;
+/** Aviso mínimo en texto: 0,1667 h → «10 min». */
+const avisoTxt = (h: number) => (h < 1 ? `${Math.round(h * 60)} min` : `${+h.toFixed(2)} h`);
+const DIAS_H: [keyof Horario, string][] = [["1", "Lun"], ["2", "Mar"], ["3", "Mié"], ["4", "Jue"], ["5", "Vie"], ["6", "Sáb"], ["0", "Dom"]];
+/** Lo que un enlace cambia respecto a su calendario, en frases cortas. */
+function cambiosDe(e: Enlace, equipo: Persona[]): string[] {
+  const out: string[] = [];
+  const nom = (id: string) => equipo.find((p) => p.id === id)?.nombre.split(" ")[0] ?? "?";
+  if (e.miembros?.length) out.push("Closers: " + e.miembros.map((m) => nom(m.equipo_id)).join(", "));
+  if (e.setter) out.push("Setter: " + e.setter);
+  if (e.limite_horario && Object.keys(e.limite_horario).length) out.push("Horario propio");
+  if (e.antelacion_h != null) out.push("Aviso " + avisoTxt(e.antelacion_h));
+  if (e.ventana_dias != null) out.push(`${e.ventana_dias} días vista`);
+  if (e.intervalo_min != null) out.push(`Cada ${e.intervalo_min} min`);
+  if (e.por_hueco != null) out.push(`${e.por_hueco} por hueco`);
+  if (e.reparto) out.push(e.reparto === "equitativo" ? "Reparto equitativo" : "Reparto por prioridad");
+  return out;
+}
 
 const IcoLapiz = () => <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4" /></svg>;
 const IcoCompartir = () => <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M14 5l6 6-6 6M20 11H10a6 6 0 0 0-6 6v1" /></svg>;
@@ -26,43 +45,39 @@ export function VistaAgendas() {
   const [agendas, setAgendas] = useState<(Agenda & { updated_at?: string })[] | null>(null);
   const [equipo, setEquipo] = useState<Persona[]>([]);
   const [forms, setForms] = useState<Formulario[]>([]);
-  const [abierta, setAbierta] = useState<string | null>(null);
-  const [grupo, setGrupo] = useState<string | null>(null);
+  const [abierta, setAbierta] = useState<{ id: string; sec?: Seccion; enlace?: string } | null>(null);
+  const [origen, setOrigen] = useState("");
   const [estado, setEstado] = useState("todo");
   const [busca, setBusca] = useState("");
   const leer = () => Promise.all([leerAgendas(sesion.empresaId), leerEquipo(sesion.empresaId), leerFormularios(sesion.empresaId)])
     .then(([a, e, f]) => { setAgendas(a); setEquipo(e); setForms(f); }, (e) => aviso("No se pudieron leer: " + e.message));
   useEffect(() => { leer(); }, [sesion.empresaId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const grupos = useMemo(() => FUENTES_AGENDA.map((f) => ({ ...f, n: (agendas ?? []).filter((a) => a.fuente === f.k).length })).filter((g) => g.n > 0), [agendas]);
-
   const crear = async () => {
     const n = (agendas?.length ?? 0) + 1;
     try {
       // Cada calendario tiene su propio formulario: se crea con las preguntas básicas.
       const fid = await guardarFormulario({ empresa_id: sesion.empresaId, nombre: `Formulario nuevo calendario ${n}`, preguntas: [{ id: "nombre", tipo: "texto", titulo: "Nombre completo", obligatoria: true, campo: "nombre" }, { id: "email", tipo: "email", titulo: "Email", obligatoria: true, campo: "email" }, PREGUNTA_TELEFONO], ajustes: { si_no_cualifica: "avisar" } });
-      const id = await guardarAgenda({ empresa_id: sesion.empresaId, nombre: `Nuevo calendario ${n}`, slug: `calendario-${n}-${Math.random().toString(36).slice(2, 6)}`, fuente: grupo ?? "otra", recordatorios: REC_BASE, orden: n, formulario_id: fid });
-      await leer(); setAbierta(id);
+      const id = await guardarAgenda({ empresa_id: sesion.empresaId, nombre: `Nuevo calendario ${n}`, slug: `calendario-${n}-${Math.random().toString(36).slice(2, 6)}`, fuente: origen || "otra", recordatorios: REC_BASE, orden: n, formulario_id: fid });
+      await leer(); setAbierta({ id });
     } catch (e) { aviso("No se pudo crear: " + (e as Error).message); }
   };
   const copiar = async (slug: string) => { try { await navigator.clipboard.writeText(urlReserva(slug)); aviso("Enlace de reserva copiado"); } catch { window.prompt("Enlace:", urlReserva(slug)); } };
 
   if (!agendas) return <div className="empty">Cargando calendarios…</div>;
-  const a = agendas.find((x) => x.id === abierta);
-  if (a) return <Editor key={a.id} a={a} equipo={equipo} forms={forms} editor={editor} aviso={aviso} onCerrar={() => { setAbierta(null); leer(); }} copiar={copiar} onFormNuevo={leer} />;
+  const a = agendas.find((x) => x.id === abierta?.id);
+  if (a) return <Editor key={a.id} a={a} equipo={equipo} forms={forms} editor={editor} aviso={aviso} onCerrar={() => { setAbierta(null); leer(); }} copiar={copiar} onFormNuevo={leer} seccion={abierta?.sec} enlace={abierta?.enlace} />;
 
-  const filas = agendas.filter((x) => (!grupo || x.fuente === grupo) && (estado === "todo" || (estado === "activo") === x.activo) && (!busca || x.nombre.toLowerCase().includes(busca.toLowerCase())));
+  const origenes = FUENTES_AGENDA.filter((f) => agendas.some((x) => x.fuente === f.k));
+  const filas = agendas.filter((x) => (!origen || x.fuente === origen) && (estado === "todo" || (estado === "activo") === x.activo) && (!busca || x.nombre.toLowerCase().includes(busca.toLowerCase())));
   return (
     <div className="gl">
-      <aside className="gl-grupos">
-        <button type="button" className={"gl-todos" + (!grupo ? " on" : "")} onClick={() => setGrupo(null)}>Todos los calendarios ({agendas.length})</button>
-        <h4>Grupos</h4>
-        {grupos.map((g) => (
-          <button type="button" key={g.k} className={"gl-grupo" + (grupo === g.k ? " on" : "")} onClick={() => setGrupo(g.k)}>{g.t} <span className="gl-n">{String(g.n).padStart(2, "0")}</span></button>
-        ))}
-      </aside>
       <section className="gl-main">
+        <p className="gl-intro">Un calendario por origen. Dentro de cada uno, sus <b>enlaces de reserva</b>: variantes con otros closers, setter, horario o reglas. Lo que cambies en el calendario se aplica a todos sus enlaces, salvo lo que un enlace tenga propio.</p>
         <div className="gl-filtros">
+          <select value={origen} onChange={(e) => setOrigen(e.target.value)} aria-label="Origen">
+            <option value="">Origen: Todos</option>{origenes.map((f) => <option key={f.k} value={f.k}>{origenDe(f.k)}</option>)}
+          </select>
           <select value={estado} onChange={(e) => setEstado(e.target.value)} aria-label="Estado">
             <option value="todo">Estado: Todo</option><option value="activo">Estado: Activo</option><option value="inactivo">Estado: Inactivo</option>
           </select>
@@ -72,23 +87,44 @@ export function VistaAgendas() {
         </div>
         <div className="gl-tabla">
           <table>
-            <thead><tr><th>Nombre del calendario</th><th>Grupo</th><th>Duración</th><th>Tipo</th><th>Estado</th><th>Actualizado</th><th></th></tr></thead>
+            <thead><tr><th>Calendario y enlaces</th><th>Origen</th><th>Closers</th><th>Reglas</th><th>Estado</th><th>Actualizado</th><th></th></tr></thead>
             <tbody>
-              {filas.map((x) => (
-                <tr key={x.id}>
-                  <td><button type="button" className="gl-nom" onClick={() => setAbierta(x.id)}>{x.nombre}</button><span className="gl-id">/r/{x.slug}{x.enlaces?.length ? ` · ${x.enlaces.length + 1} enlaces` : ""}</span></td>
-                  <td>{grupoDe(x.fuente)}</td>
-                  <td>{durTxt(x.duracion_min)}</td>
-                  <td>{x.miembros.length > 1 ? "Asignación rotativa" : "Personal"}</td>
-                  <td><span className={"gl-estado" + (x.activo ? " on" : "")}>{x.activo ? "Activo" : "Inactivo"}</span></td>
-                  <td className="gl-fecha">{fechaTxt(x.updated_at)}</td>
-                  <td className="gl-acc">
-                    <button type="button" title="Editar" aria-label="Editar" onClick={() => setAbierta(x.id)}><IcoLapiz /></button>
-                    <button type="button" title="Copiar enlace de reserva" aria-label="Copiar enlace" onClick={() => copiar(x.slug)}><IcoCompartir /></button>
-                    <a title="Abrir página de reserva" aria-label="Abrir página de reserva" href={`/r/${x.slug}`} target="_blank" rel="noreferrer"><IcoVer /></a>
-                  </td>
-                </tr>
-              ))}
+              {filas.map((x) => {
+                const nombres = (ms: { equipo_id: string }[]) => ms.map((m) => equipo.find((p) => p.id === m.equipo_id)?.nombre.split(" ")[0] ?? "?").join(", ") || "—";
+                return [
+                  <tr key={x.id} className="gl-cal">
+                    <td><button type="button" className="gl-nom" onClick={() => setAbierta({ id: x.id })}>{x.nombre}</button><span className="gl-id">/r/{x.slug} · principal</span></td>
+                    <td>{origenDe(x.fuente)}</td>
+                    <td>{nombres(x.miembros)}</td>
+                    <td className="gl-reglas">{durTxt(x.duracion_min)} · aviso {avisoTxt(Number(x.antelacion_h))} · {x.ventana_dias} días vista{x.setter ? ` · setter ${x.setter}` : ""}</td>
+                    <td><span className={"gl-estado" + (x.activo ? " on" : "")}>{x.activo ? "Activo" : "Inactivo"}</span></td>
+                    <td className="gl-fecha">{fechaTxt(x.updated_at)}</td>
+                    <td className="gl-acc">
+                      <button type="button" title="Editar" aria-label="Editar" onClick={() => setAbierta({ id: x.id })}><IcoLapiz /></button>
+                      <button type="button" title="Copiar enlace de reserva" aria-label="Copiar enlace" onClick={() => copiar(x.slug)}><IcoCompartir /></button>
+                      <a title="Abrir página de reserva" aria-label="Abrir página de reserva" href={`/r/${x.slug}`} target="_blank" rel="noreferrer"><IcoVer /></a>
+                    </td>
+                  </tr>,
+                  ...(x.enlaces ?? []).map((e) => {
+                    const on = x.activo && e.activo !== false, cambios = cambiosDe(e, equipo);
+                    return (
+                      <tr key={x.id + e.slug} className="gl-enl">
+                        <td><button type="button" className="gl-nom" onClick={() => setAbierta({ id: x.id, sec: "enlaces", enlace: e.slug })}>↳ {e.nombre}</button><span className="gl-id">/r/{e.slug}</span></td>
+                        <td />
+                        <td>{e.miembros?.length ? nombres(e.miembros) : <span className="gl-igual">igual</span>}</td>
+                        <td className="gl-reglas">{cambios.filter((c) => !c.startsWith("Closers")).join(" · ") || <span className="gl-igual">igual que el calendario</span>}</td>
+                        <td><span className={"gl-estado" + (on ? " on" : "")}>{on ? "Activo" : "Inactivo"}</span></td>
+                        <td />
+                        <td className="gl-acc">
+                          <button type="button" title="Editar enlace" aria-label="Editar enlace" onClick={() => setAbierta({ id: x.id, sec: "enlaces", enlace: e.slug })}><IcoLapiz /></button>
+                          <button type="button" title="Copiar enlace de reserva" aria-label="Copiar enlace" onClick={() => copiar(e.slug)}><IcoCompartir /></button>
+                          <a title="Abrir página de reserva" aria-label="Abrir página de reserva" href={`/r/${e.slug}`} target="_blank" rel="noreferrer"><IcoVer /></a>
+                        </td>
+                      </tr>
+                    );
+                  }),
+                ];
+              })}
               {!filas.length && <tr><td colSpan={7} className="gl-vacio">No hay calendarios con este filtro.</td></tr>}
             </tbody>
           </table>
@@ -101,7 +137,7 @@ export function VistaAgendas() {
 type Seccion = "basicos" | "enlaces" | "cualifica" | "personal" | "disponibilidad" | "reglas" | "formulario" | "notificaciones";
 const SECCIONES: { k: Seccion; t: string; avanzada?: boolean; consejo: string }[] = [
   { k: "basicos", t: "Detalles básicos", consejo: "Utiliza un nombre de reunión y una descripción claros para que los reservadores sepan exactamente lo que están programando." },
-  { k: "enlaces", t: "Enlaces de reserva", consejo: "Un calendario por fuente; cada enlace puede tener sus closers, sus días vista o su setter. Lo que dejes vacío es igual que en el calendario." },
+  { k: "enlaces", t: "Enlaces de reserva", consejo: "Un calendario por origen; cada enlace es una variante con sus closers, setter, horario o reglas. Lo que dejes igual sigue al calendario: si cambias los closers del calendario, cambian en todos los enlaces que no tengan los suyos." },
   { k: "cualifica", t: "Formulario", consejo: "Marca en cada respuesta si cualifica o no y elige qué pasa: lo normal es mantener la cita y avisar a Slack para settear." },
   { k: "personal", t: "Personal & ubicación", consejo: "Las configuraciones de prioridad influyen en la distribución de las reuniones cuando hay varios closers disponibles." },
   { k: "disponibilidad", t: "Disponibilidad", consejo: "El horario de cada closer se cambia en Configuración › Disponibilidad. Su Google Calendar oculta las horas ocupadas." },
@@ -110,9 +146,9 @@ const SECCIONES: { k: Seccion; t: string; avanzada?: boolean; consejo: string }[
   { k: "notificaciones", t: "Notificaciones", consejo: "Cada aviso se puede activar o desactivar, cambiar de canal, de cuenta y de texto. Las {variables} se rellenan solas." },
 ];
 
-function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, onFormNuevo }: { a: Agenda; equipo: Persona[]; forms: Formulario[]; editor: boolean; aviso: (t: string) => void; onCerrar: () => void; copiar: (s: string) => void; onFormNuevo: () => Promise<unknown> }) {
+function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, onFormNuevo, seccion, enlace }: { a: Agenda; equipo: Persona[]; forms: Formulario[]; editor: boolean; aviso: (t: string) => void; onCerrar: () => void; copiar: (s: string) => void; onFormNuevo: () => Promise<unknown>; seccion?: Seccion; enlace?: string }) {
   const [x, setX] = useState<Agenda>(a);
-  const [sec, setSec] = useState<Seccion>("basicos");
+  const [sec, setSec] = useState<Seccion>(seccion ?? "basicos");
   const [avanzada, setAvanzada] = useState(false);
   const [seguro, setSeguro] = useState(false);
   const set = <K extends keyof Agenda>(k: K, v: Agenda[K]) => setX({ ...x, [k]: v });
@@ -159,13 +195,13 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, onFormNuevo
             <label className="ge-campo">Descripción<textarea rows={7} value={x.descripcion} disabled={!editor} onChange={(e) => set("descripcion", e.target.value)} /></label>
             <label className="ge-campo">URL personalizada<div className="ge-url"><span>/r/</span><input type="text" value={x.slug} disabled={!editor} onChange={(e) => set("slug", e.target.value)} /></div></label>
             <div className="ge-2">
-              <label className="ge-campo">Grupo<select value={x.fuente} disabled={!editor} onChange={(e) => set("fuente", e.target.value)}>{FUENTES_AGENDA.map((f) => <option key={f.k} value={f.k}>{f.t}</option>)}</select></label>
+              <label className="ge-campo">Origen<select value={x.fuente} disabled={!editor} onChange={(e) => set("fuente", e.target.value)}>{FUENTES_AGENDA.map((f) => <option key={f.k} value={f.k}>{f.t}</option>)}</select></label>
               <label className="ge-campo">Setter de este calendario<input type="text" value={x.setter ?? ""} disabled={!editor} placeholder="Ej.: Setter IA" onChange={(e) => set("setter", e.target.value || null)} /></label>
             </div>
             <label className="ge-switch"><input type="checkbox" checked={x.activo} disabled={!editor} onChange={(e) => set("activo", e.target.checked)} /><span />Calendario activo</label>
           </>}
 
-          {sec === "enlaces" && <Enlaces x={x} set={set} equipo={equipo} editor={editor} copiar={copiar} />}
+          {sec === "enlaces" && <Enlaces x={x} set={set} equipo={equipo} editor={editor} copiar={copiar} abierto={enlace} />}
 
           {sec === "cualifica" && <>
             <h3>Formulario</h3><p className="ge-sub-t">Las preguntas que responde el lead después de elegir hora. Cada calendario tiene el suyo. En cada respuesta marcas si cualifica, y abajo eliges qué pasa si no (lo normal: mantener la cita y avisar a Slack para settear).</p>
@@ -194,6 +230,11 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, onFormNuevo
             <label className="ge-campo">Nombre del evento en Google Calendar<input type="text" value={x.titulo_evento ?? ""} disabled={!editor} placeholder={TITULO_EVENTO} onChange={(e) => set("titulo_evento", e.target.value || null)} />
               <small>Así se llama la llamada en el calendario del closer y del lead. Puedes usar {"{lead}"} (nombre del lead), {"{calendario}"} y {"{closer}"}. Vacío = «{TITULO_EVENTO}».</small></label>
             <p className="ge-lbl">Selecciona personal y asigna ubicación de la conferencia</p>
+            {!!x.enlaces?.length && (() => {
+              const igual = x.enlaces.filter((e) => !e.miembros?.length), propios = x.enlaces.filter((e) => e.miembros?.length);
+              return <p className="fc-nota">{igual.length ? <>Estos closers valen también para {igual.length === x.enlaces.length ? "todos los enlaces" : "los enlaces"} <b>{igual.map((e) => e.nombre).join(", ")}</b>.</> : null}
+                {propios.length ? <> {propios.map((e) => e.nombre).join(", ")} {propios.length === 1 ? "tiene" : "tienen"} closers propios (se cambian en «Enlaces de reserva»).</> : null}</p>;
+            })()}
             <div className="ge-chips">
               {x.miembros.map((m) => { const p = equipo.find((q) => q.id === m.equipo_id); return <span key={m.equipo_id} className="ge-chip">{p?.nombre ?? "?"}{editor && <button type="button" aria-label="Quitar" onClick={() => set("miembros", x.miembros.filter((y) => y.equipo_id !== m.equipo_id))}>×</button>}</span>; })}
               {editor && fuera.length > 0 && <select value="" onChange={(e) => e.target.value && set("miembros", [...x.miembros, { equipo_id: e.target.value, prioridad: 0.5 }])}><option value="">+ Añadir</option>{fuera.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}</select>}
@@ -239,7 +280,7 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, onFormNuevo
               <span />
               <label className="ge-campo">Duración de la reunión{num("duracion_min", "Minutos")}</label>
               <span />
-              <label className="ge-campo">Aviso mínimo de programación{num("antelacion_h", "Horas")}</label>
+              <label className="ge-campo">Aviso mínimo de programación<Aviso v={Number(x.antelacion_h)} editor={editor} onChange={(v) => set("antelacion_h", v ?? 0)} /></label>
               <div><label className="ge-campo">Intervalo de fechas{num("ventana_dias", "Días")}</label>
                 <label className="ge-switch"><input type="checkbox" checked={x.solo_dias_disponibles} disabled={!editor} onChange={(e) => set("solo_dias_disponibles", e.target.checked)} /><span />Contar solo los días disponibles</label></div>
               <span />
@@ -278,57 +319,106 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, onFormNuevo
   );
 }
 
-const OPC: { k: keyof Enlace; t: string; u: string }[] = [
-  { k: "ventana_dias", t: "Días vista", u: "días" }, { k: "antelacion_h", t: "Aviso mínimo", u: "horas" },
-  { k: "intervalo_min", t: "Intervalo", u: "min" }, { k: "por_hueco", t: "Citas por hueco", u: "" },
+/** Aviso mínimo en minutos u horas (se guarda en horas). vacio = «igual que el calendario» (enlaces). */
+function Aviso({ v, editor, onChange, vacio }: { v: number | undefined; editor: boolean; onChange: (h: number | undefined) => void; vacio?: number }) {
+  const [unidad, setUnidad] = useState<"min" | "h">(() => ((v ?? vacio ?? 1) < 1 ? "min" : "h"));
+  const val = v == null ? "" : unidad === "min" ? Math.round(v * 60) : +v.toFixed(2);
+  return (
+    <div className="ge-num ge-aviso">
+      <input type="number" min={0} value={val} disabled={!editor} placeholder={vacio != null ? avisoTxt(vacio) : ""}
+        onChange={(e) => onChange(e.target.value === "" ? undefined : Number(e.target.value) / (unidad === "min" ? 60 : 1))} />
+      <select value={unidad} disabled={!editor} onChange={(e) => setUnidad(e.target.value as "min" | "h")}><option value="min">minutos</option><option value="h">horas</option></select>
+    </div>
+  );
+}
+
+const OPC: { k: "ventana_dias" | "intervalo_min" | "por_hueco"; t: string; u: string }[] = [
+  { k: "ventana_dias", t: "Días vista", u: "días" }, { k: "intervalo_min", t: "Intervalo", u: "min" }, { k: "por_hueco", t: "Citas por hueco", u: "" },
 ];
-function Enlaces({ x, set, equipo, editor, copiar }: { x: Agenda; set: <K extends keyof Agenda>(k: K, v: Agenda[K]) => void; equipo: Persona[]; editor: boolean; copiar: (s: string) => void }) {
+function Enlaces({ x, set, equipo, editor, copiar, abierto }: { x: Agenda; set: <K extends keyof Agenda>(k: K, v: Agenda[K]) => void; equipo: Persona[]; editor: boolean; copiar: (s: string) => void; abierto?: string }) {
   const es = x.enlaces ?? [];
+  const [abiertos, setAbiertos] = useState<string[]>(abierto ? [abierto] : es.length === 1 ? [es[0].slug] : []);
   const cambiar = (i: number, c: Partial<Enlace>) => set("enlaces", es.map((e, j) => (j === i ? { ...e, ...c } : e)));
-  const nuevo = () => set("enlaces", [...es, { slug: `${x.slug}-${es.length + 2}`, nombre: `Enlace ${es.length + 2}` }]);
+  const slugLibre = (base: string) => { let n = es.length + 2; while (es.some((e) => e.slug === `${base}-${n}`)) n++; return `${base}-${n}`; };
+  const nuevo = (copia?: Enlace) => {
+    const slug = slugLibre(x.slug);
+    set("enlaces", [...es, copia ? { ...copia, slug, nombre: copia.nombre + " (copia)" } : { slug, nombre: `Enlace ${es.length + 2}` }]);
+    setAbiertos((v) => [...v, slug]);
+  };
+  const closers = equipo.filter((p) => (p.activo && p.roles.includes("closer")) || x.miembros.some((m) => m.equipo_id === p.id));
   const nombreDe = (id: string) => equipo.find((p) => p.id === id)?.nombre ?? "?";
   return <>
     <h3>Enlaces de reserva</h3>
-    <p className="ge-sub-t">Todos usan este calendario (formulario, cualificación, horario). Cada enlace puede cambiar algunos ajustes; lo que dejes vacío es igual que en el calendario.</p>
+    <p className="ge-sub-t">Variantes de este calendario (mismo formulario, cualificación y avisos). Cada enlace puede tener sus closers, setter, horario y reglas; lo que dejes «igual» sigue al calendario y cambia cuando cambies el calendario.</p>
     <div className="gen">
       <div className="gen-fila gen-principal">
         <span className="gen-n"><b>Principal</b><small>/r/{x.slug}</small></span>
-        <span className="meta">Ajustes del calendario · {x.miembros.length} closers{x.setter ? ` · setter ${x.setter}` : ""}</span>
+        <span className="meta">Ajustes del calendario · {x.miembros.map((m) => nombreDe(m.equipo_id)).join(", ") || "sin closers"}{x.setter ? ` · setter ${x.setter}` : ""}</span>
         <button type="button" className="ge-ico" title="Copiar enlace" onClick={() => copiar(x.slug)}><IcoCompartir /></button>
       </div>
       {es.map((e, i) => {
         const propios = e.miembros?.length ? e.miembros : null;
+        const lim = e.limite_horario && Object.keys(e.limite_horario).length ? e.limite_horario : null;
+        const on = e.activo !== false, open = abiertos.includes(e.slug), cambios = cambiosDe(e, equipo);
+        const toggle = () => setAbiertos((v) => (open ? v.filter((s) => s !== e.slug) : [...v, e.slug]));
         return (
-          <div key={i} className="gen-fila">
+          <div key={i} className={"gen-fila" + (on ? "" : " off")}>
             <div className="gen-cab">
+              <button type="button" className="gen-abrir" aria-expanded={open} onClick={toggle}>{open ? "⌄" : "›"}</button>
               <input type="text" className="gen-nombre" value={e.nombre} disabled={!editor} onChange={(v) => cambiar(i, { nombre: v.target.value })} />
               <div className="ge-url gen-url"><span>/r/</span><input type="text" value={e.slug} disabled={!editor} onChange={(v) => cambiar(i, { slug: slugDe(v.target.value) })} /></div>
+              <label className="ge-switch" title="Un enlace desactivado no deja reservar"><input type="checkbox" checked={on} disabled={!editor} onChange={(v) => cambiar(i, { activo: v.target.checked ? undefined : false })} /><span />Activo</label>
               <button type="button" className="ge-ico" title="Copiar enlace" onClick={() => copiar(e.slug)}><IcoCompartir /></button>
+              {editor && <button type="button" className="ge-ico" title="Duplicar enlace" onClick={() => nuevo(e)}>⧉</button>}
               {editor && <button type="button" className="ge-ico" title="Quitar enlace" onClick={() => set("enlaces", es.filter((_, j) => j !== i))}>🗑</button>}
             </div>
-            <div className="gen-opc">
-              <label className="ge-campo">Setter<input type="text" value={e.setter ?? ""} disabled={!editor} placeholder={x.setter ?? "igual"} onChange={(v) => cambiar(i, { setter: v.target.value || undefined })} /></label>
-              {OPC.map((o) => (
-                <label key={o.k} className="ge-campo">{o.t}<input type="number" min={o.k === "antelacion_h" ? 0 : 1} value={(e[o.k] as number | undefined) ?? ""} disabled={!editor}
-                  placeholder={`${x[o.k as keyof Agenda] as number} ${o.u}`.trim()} onChange={(v) => cambiar(i, { [o.k]: v.target.value === "" ? undefined : Number(v.target.value) } as Partial<Enlace>)} /></label>
-              ))}
-              <label className="ge-campo">Reparto<select value={e.reparto ?? ""} disabled={!editor} onChange={(v) => cambiar(i, { reparto: (v.target.value || undefined) as Enlace["reparto"] })}>
-                <option value="">Igual</option><option value="disponibilidad">Por prioridad</option><option value="equitativo">Equitativo</option></select></label>
-            </div>
-            <div className="gen-closers">
-              <span className="meta">Closers:</span>
-              <label className="gd-ck"><input type="checkbox" checked={!propios} disabled={!editor} onChange={(v) => cambiar(i, { miembros: v.target.checked ? undefined : x.miembros.map((m) => ({ ...m })) })} />Los del calendario</label>
-              {propios && x.miembros.map((m) => {
-                const on = propios.some((y) => y.equipo_id === m.equipo_id);
-                return <label key={m.equipo_id} className="gd-ck"><input type="checkbox" checked={on} disabled={!editor}
-                  onChange={(v) => cambiar(i, { miembros: v.target.checked ? [...propios, { ...m }] : propios.filter((y) => y.equipo_id !== m.equipo_id) })} />{nombreDe(m.equipo_id)}</label>;
-              })}
-            </div>
+            {!open && <button type="button" className="gen-resumen" onClick={toggle}>{cambios.length ? cambios.join(" · ") : "Igual que el calendario"}</button>}
+            {open && <>
+              <div className="gen-bloque">
+                <p className="ge-lbl">Closers</p>
+                <div className="ge-radios">
+                  <label><input type="radio" checked={!propios} disabled={!editor} onChange={() => cambiar(i, { miembros: undefined })} /> Los del calendario ({x.miembros.map((m) => nombreDe(m.equipo_id).split(" ")[0]).join(", ") || "ninguno"})</label>
+                  <label><input type="radio" checked={!!propios} disabled={!editor} onChange={() => cambiar(i, { miembros: x.miembros.length ? x.miembros.map((m) => ({ ...m })) : closers.slice(0, 1).map((p) => ({ equipo_id: p.id, prioridad: 0.5 })) })} /> Solo estos:</label>
+                </div>
+                {propios && <div className="gen-closers">{closers.map((p) => {
+                  const m = propios.find((y) => y.equipo_id === p.id);
+                  return <label key={p.id} className="gd-ck"><input type="checkbox" checked={!!m} disabled={!editor}
+                    onChange={(v) => { const n = v.target.checked ? [...propios, { equipo_id: p.id, prioridad: x.miembros.find((y) => y.equipo_id === p.id)?.prioridad ?? 0.5 }] : propios.filter((y) => y.equipo_id !== p.id); cambiar(i, { miembros: n.length ? n : undefined }); }} />{p.nombre}</label>;
+                })}</div>}
+              </div>
+              <div className="gen-opc">
+                <label className="ge-campo">Setter<input type="text" value={e.setter ?? ""} disabled={!editor} placeholder={x.setter ? `igual (${x.setter})` : "igual"} onChange={(v) => cambiar(i, { setter: v.target.value || undefined })} /></label>
+                <label className="ge-campo">Aviso mínimo<Aviso v={e.antelacion_h} vacio={Number(x.antelacion_h)} editor={editor} onChange={(h) => cambiar(i, { antelacion_h: h })} /></label>
+                {OPC.map((o) => (
+                  <label key={o.k} className="ge-campo">{o.t}<input type="number" min={1} value={e[o.k] ?? ""} disabled={!editor}
+                    placeholder={`igual (${x[o.k]}${o.u ? " " + o.u : ""})`} onChange={(v) => cambiar(i, { [o.k]: v.target.value === "" ? undefined : Number(v.target.value) })} /></label>
+                ))}
+                <label className="ge-campo">Reparto<select value={e.reparto ?? ""} disabled={!editor} onChange={(v) => cambiar(i, { reparto: (v.target.value || undefined) as Enlace["reparto"] })}>
+                  <option value="">Igual</option><option value="disponibilidad">Por prioridad</option><option value="equitativo">Equitativo</option></select></label>
+              </div>
+              <div className="gen-bloque">
+                <p className="ge-lbl">Horario</p>
+                <div className="ge-radios">
+                  <label><input type="radio" checked={!lim} disabled={!editor} onChange={() => cambiar(i, { limite_horario: undefined })} /> El horario de cada closer</label>
+                  <label><input type="radio" checked={!!lim} disabled={!editor} onChange={() => cambiar(i, { limite_horario: { "1": [["10:00", "20:00"]], "2": [["10:00", "20:00"]], "3": [["10:00", "20:00"]], "4": [["10:00", "20:00"]], "5": [["10:00", "20:00"]] } })} /> Solo en estas horas (hora de España, dentro del horario de cada closer)</label>
+                </div>
+                {lim && <div className="gen-horario">{DIAS_H.map(([d, t]) => {
+                  const fr = lim[d];
+                  const setDia = (v: [string, string][] | undefined) => { const n = { ...lim }; if (v?.length) n[d] = v; else delete n[d]; cambiar(i, { limite_horario: n }); };
+                  return (
+                    <div key={d} className="gen-dia">
+                      <label className="gd-ck"><input type="checkbox" checked={!!fr?.length} disabled={!editor} onChange={(v) => setDia(v.target.checked ? [["10:00", "20:00"]] : undefined)} />{t}</label>
+                      {fr?.length ? <Franjas v={fr} editor={editor} set={(v) => setDia(v)} /> : <span className="meta">Cerrado</span>}
+                    </div>
+                  );
+                })}</div>}
+              </div>
+            </>}
           </div>
         );
       })}
     </div>
-    {editor && <button type="button" className="ge-mas" onClick={nuevo}>+ Añadir enlace</button>}
+    {editor && <button type="button" className="ge-mas" onClick={() => nuevo()}>+ Añadir enlace</button>}
   </>;
 }
 

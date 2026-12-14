@@ -21,7 +21,8 @@ async function agendaDe(slugIn: string) {
   let { data: a } = await db.from("mkt_agendas").select("*").eq("slug", slug).maybeSingle();
   // Si no es el enlace principal, se busca entre los enlaces de cada calendario.
   if (!a) ({ data: a } = await db.from("mkt_agendas").select("*").contains("enlaces", JSON.stringify([{ slug }])).limit(1).maybeSingle());
-  if (!a || !a.activo) throw new Error("Esta agenda no existe o no está disponible ahora mismo");
+  // Un enlace desactivado tampoco deja reservar (conEnlace lo marca como inactivo).
+  if (!a || !conEnlace(a as Agenda, slug).activo) throw new Error("Esta agenda no existe o no está disponible ahora mismo");
   const { data: f } = a.formulario_id ? await db.from("mkt_formularios").select("*").eq("id", a.formulario_id).maybeSingle() : { data: null };
   const form = (f as Formulario) ?? null;
   // El teléfono siempre es obligatorio.

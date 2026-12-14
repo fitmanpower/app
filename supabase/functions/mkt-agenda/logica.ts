@@ -37,6 +37,10 @@ export type Miembro = { equipo_id: string; prioridad: number };
 export type Enlace = {
   slug: string; nombre: string; setter?: string | null; miembros?: Miembro[];
   ventana_dias?: number; antelacion_h?: number; intervalo_min?: number; por_hueco?: number; reparto?: "disponibilidad" | "equitativo";
+  /** false = enlace desactivado (no deja reservar). */
+  activo?: boolean;
+  /** Horas en las que este enlace ofrece llamadas (hora de la agenda), dentro del horario de cada closer. Vacío = sin límite. */
+  limite_horario?: Horario;
 };
 /** Abrir días extra automáticamente cuando el calendario se queda sin huecos. */
 export type DiaExtra = {
@@ -52,6 +56,8 @@ export type Agenda = {
   setter: string | null; recordatorios: Recordatorio[]; gracias: { titulo?: string; mensaje?: string; url?: string }; pago: { importe?: number; nota?: string };
   color: string | null; orden: number; enlaces?: Enlace[]; dia_extra?: DiaExtra | null; titulo_evento?: string | null;
   notificaciones?: Notificacion[] | null;
+  /** Solo lo pone un enlace: limita las horas que se ofrecen. */
+  limite_horario?: Horario | null;
 };
 export type Respuesta = { id: string; titulo: string; valor: string | string[] };
 export type Cita = {
@@ -180,13 +186,18 @@ export function calcularHuecos(a: Agenda, equipo: Persona[], ocupado: Ocupado[],
   const dur = a.duracion_min * 60e3, paso = Math.max(5, a.intervalo_min) * 60e3;
   const porHueco = Math.max(1, a.por_hueco);
   const huecos = new Map<number, Set<string>>();
+  // Límite de horario del enlace (en la zona de la agenda): la llamada entera tiene que caber dentro de una franja.
+  const limite = a.limite_horario && Object.keys(a.limite_horario).length ? a.limite_horario : null;
   const procesarDia = (dia: string, franjasDe: (p: Persona) => Franja[]) => {
     let alguno = false;
+    const ventanas = limite ? (limite[diaSemana(dia)] ?? []).map(([i, f]) => [aUtc(dia, i, zonaAgenda).getTime(), aUtc(dia, f, zonaAgenda).getTime()]) : null;
+    if (ventanas && !ventanas.length) return false;
     for (const p of miembros) {
       for (const [ini, fin] of franjasDe(p)) {
         const desde = aUtc(dia, ini, p.zona).getTime(), hasta = aUtc(dia, fin, p.zona).getTime();
         for (let t = desde; t + dur <= hasta; t += paso) {
           if (t < minimo) continue;
+          if (ventanas && !ventanas.some(([i, f]) => t >= i && t + dur <= f)) continue;
           const choques = ocupado.filter((o) => o.equipo_id === p.id && o.inicio < t + dur && o.fin > t);
           const mismaHora = choques.filter((o) => o.agenda_id === a.id && o.inicio === t).length;
           const otros = choques.length - mismaHora;
@@ -244,9 +255,10 @@ export const idPregunta = () => "q" + Math.random().toString(36).slice(2, 9);
 export function conEnlace(a: Agenda, slug: string): Agenda & { enlace: string | null } {
   const e = (a.enlaces ?? []).find((x) => x.slug === slug);
   if (!e) return { ...a, enlace: null };
-  const { slug: _s, nombre: _n, ...cambios } = e;
-  const limpio = Object.fromEntries(Object.entries(cambios).filter(([, v]) => v !== undefined && v !== null && v !== "" && !(Array.isArray(v) && !v.length)));
-  return { ...a, ...limpio, enlace: e.slug };
+  const { slug: _s, nombre: _n, activo, ...cambios } = e;
+  const limpio = Object.fromEntries(Object.entries(cambios).filter(([, v]) => v !== undefined && v !== null && v !== "" && !(Array.isArray(v) && !v.length)
+    && !(typeof v === "object" && !Array.isArray(v) && !Object.keys(v).length)));
+  return { ...a, ...limpio, activo: a.activo && activo !== false, enlace: e.slug };
 }
 
 /** El teléfono siempre es obligatorio: si el formulario no lo pregunta, se añade. */

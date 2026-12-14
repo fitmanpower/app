@@ -13,7 +13,7 @@ const ZONAS = ["Europe/Madrid", "Atlantic/Canary", "Europe/Lisbon", "Europe/Lond
 const desfase = (z: string) => { try { return new Intl.DateTimeFormat("en-US", { timeZone: z, timeZoneName: "shortOffset" }).formatToParts(new Date()).find((x) => x.type === "timeZoneName")?.value ?? ""; } catch { return ""; } };
 const fechaTxt = (f: string) => new Date(f + "T12:00:00").toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" });
 
-function Franjas({ v, set, editor }: { v: Franja[]; set: (f: Franja[]) => void; editor: boolean }) {
+export function Franjas({ v, set, editor }: { v: Franja[]; set: (f: Franja[]) => void; editor: boolean }) {
   return (
     <div className="gd-franjas">
       {v.map(([a, b], i) => (
