@@ -253,14 +253,3 @@ grant execute on function public.mkt_crm_actualizar(uuid) to authenticated;
 select cron.unschedule('mkt-crm-enlazar') where exists (select 1 from cron.job where jobname = 'mkt-crm-enlazar');
 select cron.schedule('mkt-crm-enlazar', '35 * * * *', $$select public.mkt_crm_enlazar(id) from public.mkt_empresas$$);
 
--- Cada hora (minuto 30): importar la hoja «📞 Llamadas» (si Google Sheets está conectado); la importación ya enlaza.
-create or replace function public.mkt_crm_lanzar_sheet() returns bigint
-language sql security definer set search_path = public, extensions as $$
-  select net.http_post(
-    url := 'https://zhbgdyavnmvwxlptvmgv.supabase.co/functions/v1/mkt-crm?accion=sheet',
-    headers := jsonb_build_object('Content-Type','application/json','x-sync-key',(select valor from public.mkt_config where clave='sync_key')),
-    body := '{}'::jsonb, timeout_milliseconds := 150000);
-$$;
-revoke execute on function public.mkt_crm_lanzar_sheet() from public, anon, authenticated;
-select cron.unschedule('mkt-crm-sheet') where exists (select 1 from cron.job where jobname = 'mkt-crm-sheet');
-select cron.schedule('mkt-crm-sheet', '30 * * * *', $$select public.mkt_crm_lanzar_sheet() where exists (select 1 from public.mkt_credenciales where herramienta = 'sheets')$$);

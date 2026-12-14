@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
-import { actualizarCrm, importarHoja, leerPersonas, POR_PAGINA } from "../datos";
+import { actualizarCrm, leerPersonas, POR_PAGINA } from "../datos";
 import { ETAPAS, euros, fCorta, fuenteTxt, nombreDe, type PersonaCrm } from "../tipos";
 import { Cabecera, Etapa, Paginas, useRetraso } from "./Cabecera";
 
@@ -36,7 +36,6 @@ export function VistaTodos() {
     <>
       <Cabecera extra={admin && (
         <>
-          <button className="btn" disabled={!!ocupado} onClick={() => accion("hoja", () => importarHoja(sesion.empresaId), (r) => `Hoja de llamadas: ${r.filas} filas importadas`)}>{ocupado === "hoja" ? "Importando…" : "Importar hoja de llamadas"}</button>
           <button className="btn" disabled={!!ocupado} onClick={() => accion("enl", () => actualizarCrm(sesion.empresaId), (r) => `Actualizado: ${r.conversaciones} conversaciones, ${r.llamadas} llamadas y ${r.citas} citas nuevas enlazadas`)}>{ocupado === "enl" ? "Actualizando…" : "Actualizar"}</button>
         </>
       )} />

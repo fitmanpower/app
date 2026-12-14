@@ -2,7 +2,8 @@
 //   POST ?accion=conversacion  (JWT de un miembro, body {empresa, persona}) lee en directo de Instagram las conversaciones de esa persona.
 //                              No se guarda el texto en la base de datos: se lee cada vez que se abre.
 //   POST ?accion=sheet         (cabecera x-sync-key o JWT de admin, body {empresa?}) importa la hoja «📞 Llamadas» del Dashboard
-//                              a mkt_crm_llamadas (con la conexión «Google Sheets») y enlaza cada llamada con su persona.
+//                              a mkt_crm_llamadas y enlaza cada llamada con su persona. Se usará una vez, al pasar la app al equipo
+//                              (Carlos lo pedirá); necesita una credencial «sheets» de Google con permiso spreadsheets.readonly.
 // Despliegue con verify_jwt = false: la función valida el JWT o la clave del cron.
 import { createClient } from "npm:@supabase/supabase-js@2";
 

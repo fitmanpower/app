@@ -111,14 +111,6 @@ export const AREAS: Area[] = [
     ],
   },
   {
-    id: "crm", titulo: "🗂️ CRM",
-    pasos: [
-      { id: "sheets", titulo: "Google Sheets (hoja 📞 Llamadas)", porque: "Trae al CRM cada llamada de la hoja del Dashboard (closer, estado, cierre, pago, coach, anuncio y ángulo). Se actualiza sola cada hora.",
-        como: ["Conexiones › Google Sheets › Continuar con Google", "Entra con la cuenta de Google que tiene la hoja «FITMANPOWER DASHBOARD - MARKETING Y VENTAS»", "En CRM › Todas las personas pulsa «Importar hoja de llamadas» para no esperar a la hora"],
-        ir: { t: "Conectar", href: "/configuracion/conexiones?h=sheets" }, comprobar: (d) => conectada(d, "sheets") },
-    ],
-  },
-  {
     id: "marketing", titulo: "📈 Marketing",
     pasos: [
       { id: "meta", titulo: "Meta (Instagram y anuncios)", porque: "Reels, stories, comentarios, DMs y gasto de anuncios.", ir: { t: "Abrir", href: "/configuracion/conexiones?h=meta" }, comprobar: (d) => conectada(d, "meta") },

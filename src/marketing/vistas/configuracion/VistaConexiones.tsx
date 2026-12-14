@@ -3,7 +3,7 @@
 // Las claves se guardan en el servidor (mkt_credenciales) y el navegador no puede volver a leerlas.
 import { useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { siClaude, siGooglegemini, siGooglesheets, siMeta, siWhatsapp, siX, siYoutube } from "simple-icons";
+import { siClaude, siGooglegemini, siMeta, siWhatsapp, siX, siYoutube } from "simple-icons";
 import { supabase } from "@/lib/supabase";
 import { useMarketing } from "../../Contexto";
 import { leerConexiones, type Conexion } from "../../embudos/datos";
@@ -27,9 +27,6 @@ const HERRAMIENTAS: Herr[] = [
   { k: "youtube", t: "YouTube", grupo: "Redes y anuncios", color: "#FF0000", icono: siYoutube, tipo: "oauth",
     para: "Asistencia y retención de las clases en directo",
     trae: ["Asistencia a cada clase en directo", "Visualizaciones y duración media vista"] },
-  { k: "sheets", t: "Google Sheets", grupo: "Captación y ventas", color: "#34A853", icono: siGooglesheets, tipo: "oauth",
-    para: "Histórico de llamadas para el CRM (hoja 📞 Llamadas del Dashboard)",
-    trae: ["Cada llamada de la hoja: agenda, closer, estado, cierre, pago y coach", "Cualificación y atribución (anuncio, ángulo, campaña)"] },
   { k: "ghl", t: "GoHighLevel", grupo: "Captación y ventas", color: "#188BF6", letra: "HL", tipo: "clave",
     para: "Registros de los embudos",
     trae: ["Registros (envíos del formulario de cada embudo)", "Calendarios"],
@@ -293,10 +290,10 @@ function Asistente({ h, c, admin, empresa, onCerrar, probar, guardar }: {
             catch (e) { setRes({ ok: false, detalle: (e as Error).message }); }
           }} /> : (
             <>
-              <p>Pulsa el botón, inicia sesión con tu cuenta de {h.k === "youtube" ? "Google y elige el canal" : h.k === "sheets" ? "Google (la que tiene la hoja del Dashboard)" : h.t} y acepta los permisos. Vuelves aquí solo.</p>
+              <p>Pulsa el botón, inicia sesión con tu cuenta de {h.k === "youtube" ? "Google y elige el canal" : h.t} y acepta los permisos. Vuelves aquí solo.</p>
               <ul className="con-trae">{h.trae.map((t) => <li key={t}>{t}</li>)}</ul>
               <button className="btn marca grande" style={{ background: h.color }} type="button" disabled={ocupado} onClick={oauth}>
-                {ocupado ? "Abriendo…" : `Continuar con ${h.k === "youtube" || h.k === "sheets" ? "Google" : h.t}`}
+                {ocupado ? "Abriendo…" : `Continuar con ${h.k === "youtube" ? "Google" : h.t}`}
               </button>
             </>
           )
