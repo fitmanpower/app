@@ -379,7 +379,7 @@ const PROBAR: Record<string, (eid: string, c: { secreto: string; datos: Record<s
     return { detalle: `${lista.length} campañas · los datos de cada edición se leen solos cada hora`, cfg: { campanas: lista, at: new Date().toISOString() } };
   },
   async evolution(eid, c) {
-    if (!/^https:\/\/[a-z0-9.-]+(:\d+)?\/?$/i.test(String(c.datos?.url ?? ""))) throw new Error("La dirección debe ser https://… (por ejemplo https://wa.fitmanpower.com)");
+    if (!/^https:\/\/[a-z0-9.-]+(:\d+)?(\/[\w.-]+)*\/?$/i.test(String(c.datos?.url ?? ""))) throw new Error("La dirección debe ser https://… (por ejemplo https://wa.fitmanpower.com o https://chat.fitmanpower.com/evolution)");
     const l = await evoInstancias(eid);
     const ok = l.filter((x) => x.estado === "open").length;
     // Con una API key nueva se rehace el token del webhook: se vuelve a apuntar cada número que ya usa la app.

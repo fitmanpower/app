@@ -104,7 +104,7 @@ function ServidorEvolution({ empresa, servidor, onCambio }: { empresa: string; s
       </button>
       {abierto && (
         <form className="con-pasos" autoComplete="off" onSubmit={(e) => { e.preventDefault(); void guardar(); }}>
-          <label>Dirección del servidor<input type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://wa.fitmanpower.com" /></label>
+          <label>Dirección del servidor<input type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://chat.fitmanpower.com/evolution" /></label>
           <label>{servidor ? "API key (déjala vacía para mantener la actual)" : "API key (AUTHENTICATION_API_KEY del servidor)"}
             <input type="text" className="oculto-txt" name="evo-key" autoComplete="off" data-lpignore="true" data-1p-ignore="true" spellCheck={false} value={clave} onChange={(e) => setClave(e.target.value)} /></label>
           {msg && <p className={msg.ok ? "con-ok" : "con-mal"}>{msg.ok ? "✓ " : ""}{msg.t}</p>}
