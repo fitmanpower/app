@@ -141,13 +141,6 @@ export async function actualizarCrm(eid: string) {
   fallo(error);
   return data as { conversaciones: number; llamadas: number; citas: number };
 }
-/** Importa la hoja 📞 Llamadas (admin). Se usará una sola vez, al pasar la app al equipo; hasta entonces se trabaja en la hoja. */
-export async function importarHoja(eid: string): Promise<{ filas: number; quitadas: number }> {
-  const { data, error } = await supabase().functions.invoke("mkt-crm?accion=sheet", { body: { empresa: eid } });
-  if (error) throw new Error((await error.context?.json?.().catch(() => null))?.error ?? error.message);
-  if (data?.error) throw new Error(data.error);
-  return data;
-}
 /** Nombre de la persona del equipo que ha entrado (para preseleccionar «mis llamadas»). */
 export async function miNombre(eid: string, uid: string): Promise<string | null> {
   const { data } = await supabase().from("mkt_equipo").select("nombre").eq("empresa_id", eid).eq("user_id", uid).maybeSingle();
