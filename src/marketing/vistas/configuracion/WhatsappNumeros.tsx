@@ -13,7 +13,7 @@ type Numero = {
   cfg: { nombre?: string; numero?: string; modo?: "api" | "qr" | "evo"; instancia?: string; equipo_id?: string | null; principal?: boolean; phone_number_id?: string; plantilla?: string; idioma?: string; conectado?: boolean };
 };
 type Instancia = { nombre: string; numero: string; perfil: string; estado: string };
-type Servidor = { estado: string; detalle: string; url: string; instancias: Instancia[] } | null;
+type Servidor = { estado: string; detalle: string; url: string; instancias: Instancia[]; webhook_global?: string } | null;
 const nuevoId = () => "wa_" + Math.random().toString(36).slice(2, 10).replace(/[^a-z0-9]/g, "x");
 
 async function llamar(accion: string, h: string, empresa: string, extra: Record<string, string> = {}) {
@@ -32,7 +32,7 @@ export function WhatsappNumeros({ empresa, admin, onCambio }: { empresa: string;
   const [editando, setEditando] = useState<Numero | null>(null);
   const [servidor, setServidor] = useState<Servidor>(null);
   const leerServidor = useCallback(() => supabase().from("mkt_conexiones").select("estado,detalle,cfg").eq("empresa_id", empresa).eq("herramienta", "evolution").maybeSingle()
-    .then(({ data }) => setServidor(data && data.estado !== "pendiente" ? { estado: data.estado, detalle: data.detalle, url: data.cfg?.url ?? "", instancias: data.cfg?.instancias ?? [] } : null)), [empresa]);
+    .then(({ data }) => setServidor(data && data.estado !== "pendiente" ? { estado: data.estado, detalle: data.detalle, url: data.cfg?.url ?? "", instancias: data.cfg?.instancias ?? [], webhook_global: data.cfg?.webhook_global } : null)), [empresa]);
 
   const leer = useCallback(() => supabase().from("mkt_conexiones").select("herramienta,estado,detalle,cfg").eq("empresa_id", empresa).like("herramienta", "wa\\_%")
     .then(({ data }) => ((data ?? []) as { herramienta: string; estado: string; detalle: string; cfg: Numero["cfg"] }[])
@@ -108,6 +108,11 @@ function ServidorEvolution({ empresa, servidor, onCambio }: { empresa: string; s
           <label>{servidor ? "API key (déjala vacía para mantener la actual)" : "API key (AUTHENTICATION_API_KEY del servidor)"}
             <input type="text" className="oculto-txt" name="evo-key" autoComplete="off" data-lpignore="true" data-1p-ignore="true" spellCheck={false} value={clave} onChange={(e) => setClave(e.target.value)} /></label>
           {msg && <p className={msg.ok ? "con-ok" : "con-mal"}>{msg.ok ? "✓ " : ""}{msg.t}</p>}
+          {servidor?.webhook_global && (
+            <label>Webhook global del servidor (para números que ya usan su webhook para otra cosa)
+              <input type="text" readOnly value={servidor.webhook_global} onFocus={(e) => e.target.select()} />
+              <small className="meta">En el servidor: WEBHOOK_GLOBAL_ENABLED=true, WEBHOOK_GLOBAL_URL=esta dirección y WEBHOOK_EVENTS_MESSAGES_UPSERT=true.</small></label>
+          )}
           <div className="acciones"><button className="btn primary" type="submit" disabled={ocupado || !url.trim()}>{ocupado ? "Comprobando…" : servidor ? "Guardar y comprobar" : "Conectar"}</button></div>
           <p className="meta">🔒 La API key se guarda cifrada en el servidor.</p>
         </form>
