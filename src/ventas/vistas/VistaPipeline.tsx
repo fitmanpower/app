@@ -9,7 +9,7 @@ import { FiltroMulti } from "./FiltroMulti";
 import { FichaCita, tinte } from "./FichaCita";
 
 /** Orden de las columnas: primero lo que está en marcha, luego los resultados. */
-const COLUMNAS = ["agendada", "pendiente_setteo", "confirmada", "contactada", "realizada", "cerrada", "no_cerrada", "realizada_no_cualifica", "no_cualifica_pre", "no_asiste", "cancelada"];
+const COLUMNAS = ["agendada", "pendiente_setteo", "confirmada", "contactada", "pendiente_reagenda", "realizada", "cerrada", "no_cerrada", "realizada_no_cualifica", "no_cualifica_pre", "no_asiste", "cancelada"];
 /** Estados en los que ya no hay nada que hacer: se ocultan pasados DIAS_VISIBLE días desde la llamada. */
 const FINALES = ["cerrada", "no_cerrada", "realizada_no_cualifica", "no_cualifica_pre", "no_asiste", "cancelada"];
 const DIAS_VISIBLE = 7;

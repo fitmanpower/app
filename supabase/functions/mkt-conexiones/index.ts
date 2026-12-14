@@ -75,7 +75,7 @@ type GoogleCfg = { conectado?: boolean; email?: string | null; calendario?: stri
 type PersonaEq = { id: string; empresa_id: string; nombre: string; zona: string; horario: Record<string, Franja[]>; excepciones: { fecha: string; franjas: Franja[] }[]; google: GoogleCfg; user_id: string | null; gcal_sync?: Record<string, Franja[]> | null; gcal_titulo?: string | null };
 /** Color de cada cosa en Google Calendar (colorId de Google, parecido al color de la app). */
 /** Igual que ESTADOS_CITA en src/ventas/logica.ts (campo google). */
-const COLOR_GOOGLE: Record<string, string> = { disponible: "2", agendada: "9", pendiente_setteo: "6", confirmada: "5", contactada: "3", cerrada: "10", no_cerrada: "11",
+const COLOR_GOOGLE: Record<string, string> = { disponible: "2", agendada: "9", pendiente_setteo: "6", confirmada: "5", contactada: "3", pendiente_reagenda: "7", cerrada: "10", no_cerrada: "11",
   realizada: "7", realizada_no_cualifica: "4", no_cualifica_pre: "1", no_asiste: "8", cancelada: "8", reagendada: "8" };
 const ACTIVAS = ["agendada", "pendiente_setteo", "confirmada", "contactada"];
 /** Las canceladas salen tachadas en Google Calendar. */
