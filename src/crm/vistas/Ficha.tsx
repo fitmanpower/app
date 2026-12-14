@@ -17,16 +17,56 @@ function Dl({ filas }: { filas: [string, React.ReactNode][] }) {
   return <dl className="crm-dl">{f.map(([k, v]) => <div key={k} style={{ display: "contents" }}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
 }
 
-function ReelFila({ r, ult, cta, at }: { r: Reel | undefined; ult: boolean; cta: string | null; at: string }) {
+/** Enlace para ver la publicación dentro de la app (el reproductor de Instagram). */
+const embedDe = (permalink: string | null) => {
+  const m = permalink?.match(/instagram\.com\/(?:[\w.]+\/)?(reel|p|tv)\/([\w-]+)/);
+  return m ? `https://www.instagram.com/${m[1] === "tv" ? "p" : m[1]}/${m[2]}/embed/captioned/` : null;
+};
+
+/** El reel en grande: el vídeo (reproductor de Instagram) y al lado su idea, gancho y texto. */
+function VerReel({ r, onCerrar }: { r: Reel; onCerrar: () => void }) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") onCerrar(); };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [onCerrar]);
+  const emb = embedDe(r.permalink);
+  return (
+    <div className="crm-modal" role="dialog" aria-modal="true" aria-label="Reel" onClick={onCerrar}>
+      <div className="crm-modal-caja" onClick={(e) => e.stopPropagation()}>
+        <button className="crm-modal-x" onClick={onCerrar} aria-label="Cerrar">✕</button>
+        <div className="crm-verreel">
+          {emb ? <iframe src={emb} title="Reel" allow="autoplay; encrypted-media; picture-in-picture" allowFullScreen /> : <img src={r.portada ?? r.thumbnail_url ?? ""} alt="" />}
+          <div>
+            <dl className="crm-dl">
+              <dt>Idea</dt><dd>{r.idea ?? "Sin idea asignada"}</dd>
+              <dt>Gancho</dt><dd>{r.gancho ?? "—"}</dd>
+              {r.publicado && <><dt>Publicado</dt><dd>{fDia(r.publicado)}</dd></>}
+              {r.alcance != null && <><dt>Alcance</dt><dd>{r.alcance.toLocaleString("es-ES")}</dd></>}
+            </dl>
+            {r.caption && <p className="crm-obs" style={{ maxHeight: 320 }}>{r.caption}</p>}
+            {r.permalink && <a className="btn ghost" style={{ marginTop: 10 }} href={r.permalink} target="_blank" rel="noreferrer">Abrir en Instagram ↗</a>}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ReelFila({ r, ult, cta, at, onVer }: { r: Reel | undefined; ult: boolean; cta: string | null; at: string; onVer: (r: Reel) => void }) {
   return (
     <div className={"crm-reel" + (ult ? " ult" : "")}>
-      {r?.portada || r?.thumbnail_url ? <img src={r.portada ?? r.thumbnail_url ?? ""} alt="" loading="lazy" /> : <img alt="" />}
+      <button className="crm-reel-img" onClick={() => r && onVer(r)} disabled={!r} aria-label="Ver el reel">
+        {r?.portada || r?.thumbnail_url ? <img src={r.portada ?? r.thumbnail_url ?? ""} alt="" loading="lazy" /> : <img alt="" />}
+        {r && <span aria-hidden>▶</span>}
+      </button>
       <div>
         {ult && <div className="m" style={{ fontWeight: 700, color: "var(--ink)" }}>Se le atribuye la venta / agenda</div>}
+        {r?.idea && <div style={{ fontWeight: 700, fontSize: 13 }}>💡 {r.idea}</div>}
         <div className="t">{r?.caption ?? "Publicación sin texto"}</div>
         <div className="m">
-          {[r?.idea && `Idea: ${r.idea}`, r?.gancho && `Gancho: ${r.gancho}`, cta && `Palabra: ${cta}`, `Escribió el ${fDia(at)}`].filter(Boolean).join(" · ")}
-          {r?.permalink && <> · <a href={r.permalink} target="_blank" rel="noreferrer">Ver en Instagram ↗</a></>}
+          {[r?.gancho && `Gancho: ${r.gancho}`, cta && `Palabra: ${cta}`, `Escribió el ${fDia(at)}`].filter(Boolean).join(" · ")}
+          {r && <> · <button className="crm-mas" style={{ marginTop: 0 }} onClick={() => onVer(r)}>Ver el reel</button></>}
         </div>
       </div>
     </div>
@@ -94,10 +134,13 @@ export function Ficha({ id }: { id: string }) {
   const [todo, setTodo] = useState<TodoPersona | null>(null);
   const [notas, setNotas] = useState("");
   const [clientePorEmail, setClientePorEmail] = useState<{ id: string; nombre: string } | null>(null);
+  const [reelVer, setReelVer] = useState<Reel | null>(null);
 
   useEffect(() => {
-    leerPersona(id).then((x) => { setP(x); setNotas(x?.notas ?? ""); }, (e) => aviso(e.message));
-    leerTodoPersona(sesion.empresaId, id).then(setTodo, (e) => aviso("No se pudo leer todo: " + e.message));
+    leerPersona(id).then((x) => {
+      setP(x); setNotas(x?.notas ?? "");
+      return leerTodoPersona(sesion.empresaId, id, x?.reel_id).then(setTodo, (e) => aviso("No se pudo leer todo: " + e.message));
+    }, (e) => aviso(e.message));
   }, [id, sesion.empresaId, aviso]);
   // Su ficha en Clientes: la enlazada o, si no, la que tenga su email.
   useEffect(() => {
@@ -116,6 +159,7 @@ export function Ficha({ id }: { id: string }) {
   const cuali = llamadas.find((l) => Object.keys(l.cualificacion ?? {}).length)?.cualificacion ?? {};
   const respuestasApp = todo?.citas.find((c) => c.respuestas?.length)?.respuestas ?? [];
   const toques = todo?.toques ?? [];
+  const reelAtr = p.reel_id ? todo?.reels[p.reel_id] ?? null : null;
   const docs = llamadas.filter((l) => l.conversacion_url).map((l) => ({ url: l.conversacion_url!, t: `Documento (llamada ${fDia(l.llamada_at)})` }));
   const venta = llamadas.find((l) => cerradaSi(l));
 
@@ -126,6 +170,7 @@ export function Ficha({ id }: { id: string }) {
   const chat = <Conversacion personaId={p.id} tieneIg={!!todo?.convs.length} docs={docs} />;
   return (
     <>
+      {reelVer && <VerReel r={reelVer} onCerrar={() => setReelVer(null)} />}
       <Link href={volver} className="crm-volver">‹ CRM</Link>
       <div className="crm-per">
         <h1>{nombreDe(p)}</h1>
@@ -143,7 +188,12 @@ export function Ficha({ id }: { id: string }) {
           <section className="crm-sec">
             <h2>📍 De dónde viene</h2>
             <Dl filas={[
-              ["Canal", p.canal], ["Entró por", p.fuente ? fuenteTxt(p.fuente) : null], ["Palabra / lead magnet", p.palabra],
+              ["Canal", p.canal], ["Entró por", p.fuente ? fuenteTxt(p.fuente) : null],
+              ["Reel", reelAtr ? <button className="crm-reel-mini" onClick={() => setReelVer(reelAtr)}>
+                {(reelAtr.portada || reelAtr.thumbnail_url) && <img src={reelAtr.portada ?? reelAtr.thumbnail_url ?? ""} alt="" />}
+                <span><b>{reelAtr.idea ?? "Sin idea asignada"}</b><small>{(reelAtr.caption ?? "").slice(0, 70) || "Ver el reel"} ▶</small></span>
+              </button> : null],
+              ["Idea del reel", reelAtr?.idea ?? null], ["Palabra / lead magnet", p.palabra],
               ["Anuncio", atr.Anuncio ?? p.anuncio], ["Ángulo", atr["Ángulo anuncio"] ?? atr["Ángulo"] ?? p.angulo], ["Campaña", atr["Campaña"] ?? p.campana],
               ["Conjunto", atr["Audiencia (conjunto)"]], ["Frío / templado", atr["Frío/Templado"]], ["Protagonista", atr.Protagonista],
               ["Atribución", atr["Tipo de atribución"]], ["Detalle", atr["Anuncio origen"]],
@@ -153,7 +203,7 @@ export function Ficha({ id }: { id: string }) {
             {!!toques.length && (
               <>
                 <h3 style={{ fontSize: 13, margin: "14px 0 4px" }}>Publicaciones por las que escribió</h3>
-                {[...toques].reverse().map((t) => <ReelFila key={t.conv_id + t.ig_media_id + t.at} r={todo?.reels[t.ig_media_id]} ult={t.ig_media_id === p.reel_id} cta={t.cta} at={t.at} />)}
+                {[...toques].reverse().map((t) => <ReelFila key={t.conv_id + t.ig_media_id + t.at} r={todo?.reels[t.ig_media_id]} ult={t.ig_media_id === p.reel_id} cta={t.cta} at={t.at} onVer={setReelVer} />)}
               </>
             )}
           </section>
