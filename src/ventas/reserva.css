@@ -42,7 +42,7 @@
 .gh-izq{flex:0 0 250px;border-right:1px solid #eef0f3;padding:28px 20px 24px;display:flex;flex-direction:column;gap:12px;min-width:0}
 .gh-logo{width:100px;height:auto;margin:0 0 28px 0}
 .gh-solo .gh-logo{margin:0 0 18px}
-.gh-volver{width:32px;height:32px;border-radius:50%;border:1px solid #fde6a3;background:#fff;color:#f9b900;display:flex;align-items:center;justify-content:center;cursor:pointer;margin-bottom:18px;padding:0}
+.gh-volver{width:32px;height:32px;border-radius:50%;border:1px solid var(--acento-2,#fde6a3);background:#fff;color:var(--acento,#f9b900);display:flex;align-items:center;justify-content:center;cursor:pointer;margin-bottom:18px;padding:0}
 .gh-det{display:flex;gap:10px;align-items:flex-start;font-size:12px;font-weight:600;color:#5b6474;line-height:1.6}
 .gh-det svg{flex:0 0 18px;color:#1d2433;margin-top:1px}
 .gh-desc{margin-top:16px;font-size:12px;line-height:1.55;color:#111;white-space:pre-line;max-height:230px;overflow-y:auto;padding-right:8px}
@@ -52,26 +52,26 @@
 .gh-cal{flex:0 0 260px}
 .gh-mes{display:flex;align-items:center;justify-content:center;gap:34px;font-size:13px;font-weight:500;margin-bottom:22px}
 .gh-flecha{width:32px;height:32px;border-radius:50%;border:0;background:transparent;font-size:24px;line-height:1;color:#555;cursor:pointer;padding:0 0 3px}
-.gh-flecha-on{background:#fff7dd;color:#f9b900}
+.gh-flecha-on{background:var(--acento-1,#fff7dd);color:var(--acento,#f9b900)}
 .gh-flecha:disabled{opacity:.35;cursor:default;background:transparent;color:#999}
 .gh-rejilla{display:grid;grid-template-columns:repeat(7,1fr);row-gap:8px;text-align:center}
 .gh-dsem{font-size:10px;font-weight:500;color:#1d2433;margin-bottom:6px}
 .gh-dia{width:34px;height:34px;margin:0 auto;border-radius:50%;border:0;background:transparent;font:inherit;font-size:12px;color:#1d2433;font-weight:600;cursor:pointer;position:relative}
-.gh-dia:hover:not(:disabled){background:#fff7dd}
+.gh-dia:hover:not(:disabled){background:var(--acento-1,#fff7dd)}
 .gh-dia:disabled{color:#b8bdc6;font-weight:400;cursor:default}
-.gh-dia.on{background:#f9b900;color:#fff}
-.gh-dia.hoy::after{content:"";position:absolute;left:50%;bottom:3px;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:#f9b900}
+.gh-dia.on{background:var(--acento,#f9b900);color:#fff}
+.gh-dia.hoy::after{content:"";position:absolute;left:50%;bottom:3px;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:var(--acento,#f9b900)}
 .gh-dia.on.hoy::after{background:#fff}
 .gh-zona-t{display:block;font-size:12px;font-weight:500;margin:26px 0 8px}
 .gh-zona{display:flex;align-items:center;gap:6px;font-size:11px;color:#1d2433;padding:0 0 0 12px}
 .gh-zona svg{flex:0 0 14px;width:14px}
-.gh-zona select{flex:1;border:0;background:transparent;font:inherit;font-size:11px;color:#1d2433;cursor:pointer;outline:none;accent-color:#f9b900;max-width:240px}
+.gh-zona select{flex:1;border:0;background:transparent;font:inherit;font-size:11px;color:#1d2433;cursor:pointer;outline:none;accent-color:var(--acento,#f9b900);max-width:240px}
 .gh-horas{flex:1;display:flex;flex-direction:column;gap:14px;max-height:400px;overflow-y:auto;padding-right:6px;min-width:150px}
-.gh-hora{height:40px;border:1px solid #f9b900;border-radius:4px;background:#fff;color:#f9b900;font:inherit;font-size:12px;font-weight:500;cursor:pointer;flex:0 0 auto}
-.gh-hora:hover{background:#fffaf0}
+.gh-hora{height:40px;border:1px solid var(--acento,#f9b900);border-radius:4px;background:#fff;color:var(--acento,#f9b900);font:inherit;font-size:12px;font-weight:500;cursor:pointer;flex:0 0 auto}
+.gh-hora:hover{background:var(--acento-0,#fffaf0)}
 .gh-hora-sel{display:flex;gap:8px;flex:0 0 40px}
 .gh-hora-sel span{flex:1;display:flex;align-items:center;justify-content:center;border-radius:4px;background:#6b7280;color:#fff;font-size:12px;font-weight:500}
-.gh-hora-sel button{flex:1;border:0;border-radius:4px;background:#f9b900;color:#fff;font:inherit;font-size:11px;font-weight:600;cursor:pointer}
+.gh-hora-sel button{flex:1;border:0;border-radius:4px;background:var(--acento,#f9b900);color:#fff;font:inherit;font-size:11px;font-weight:600;cursor:pointer}
 .gh-meta{font-size:12px;color:#6b7280;margin:14px 0 0}
 .gh-err{color:#d92d20;font-size:13px;font-weight:500;margin:10px 0 0}
 .gh-form{padding-right:6px}
@@ -83,20 +83,20 @@
 .gh-input svg{color:#667085;flex:0 0 14px;width:14px}
 .gh-input input{flex:1;border:0;outline:none;font:inherit;font-size:11px;height:100%;background:transparent;color:#1d2433;min-width:0}
 .gh-campo select,.gh-campo textarea{width:100%;border:1px solid #d0d5dd;border-radius:4px;padding:6px 10px;font:inherit;font-size:12px;background:#fff;color:#1d2433;min-height:32px;outline:none}
-.gh-input:focus-within,.gh-campo select:focus,.gh-campo textarea:focus{border-color:#f9b900;box-shadow:0 0 0 3px #fff3cc}
+.gh-input:focus-within,.gh-campo select:focus,.gh-campo textarea:focus{border-color:var(--acento,#f9b900);box-shadow:0 0 0 3px var(--acento-1,#fff3cc)}
 .gh-campo.mal .gh-input,.gh-campo.mal select,.gh-campo.mal textarea{border-color:#d92d20}
 .gh-err-c{color:#d92d20;font-size:11px;margin:4px 0 0}
 .gh-checks{display:flex;flex-direction:column;gap:6px}
 .gh-check-op{display:flex;gap:8px;align-items:flex-start;font-size:12px;line-height:1.4;cursor:pointer}
-.gh-check-op input{accent-color:#f9b900;margin-top:2px}
+.gh-check-op input{accent-color:var(--acento,#f9b900);margin-top:2px}
 .gh-pie{display:flex;flex-direction:column;align-items:flex-end;gap:8px;padding-top:16px}
-.gh-btn{display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:6px;background:#f9b900;color:#fff;font:inherit;font-size:13px;font-weight:600;padding:0 14px;height:34px;cursor:pointer;text-decoration:none}
+.gh-btn{display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:6px;background:var(--acento,#f9b900);color:#fff;font:inherit;font-size:13px;font-weight:600;padding:0 14px;height:34px;cursor:pointer;text-decoration:none}
 .gh-btn:disabled{opacity:.6;cursor:default}
 .gh-fin h2{font-size:20px;font-weight:600;margin:8px 0 14px}
-.gh-check{width:64px;height:64px;border-radius:50%;background:#f9b900;display:flex;align-items:center;justify-content:center}
+.gh-check{width:64px;height:64px;border-radius:50%;background:var(--acento,#f9b900);display:flex;align-items:center;justify-content:center}
 .gh-fin-det{display:flex;gap:8px;align-items:center;font-size:13px;color:#5b6474;margin:4px 0}
 .gh-fin-msg{font-size:14px;color:#1d2433;white-space:pre-line;max-width:460px;line-height:1.5;margin:14px 0 10px}
-.gh-spin{width:28px;height:28px;border-radius:50%;border:3px solid #fde6a3;border-top-color:#f9b900;animation:gh-gira .8s linear infinite}
+.gh-spin{width:28px;height:28px;border-radius:50%;border:3px solid var(--acento-2,#fde6a3);border-top-color:var(--acento,#f9b900);animation:gh-gira .8s linear infinite}
 @keyframes gh-gira{to{transform:rotate(360deg)}}
 @media (max-width:720px){
   .gh-fondo{padding:0}
@@ -109,15 +109,15 @@
   .gh-horas{max-height:none}
   .gh-campos{max-height:none;border:0;padding:4px 0}
 }
-.gh-conf{background:#fffaf0;border:1px solid #fde6a3;border-radius:8px;padding:12px 18px;margin:4px 0 6px;text-align:left}
+.gh-conf{background:var(--acento-0,#fffaf0);border:1px solid var(--acento-2,#fde6a3);border-radius:8px;padding:12px 18px;margin:4px 0 6px;text-align:left}
 .gh-conf .gh-fin-det{margin:6px 0}
 .gh-conf-btns{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:8px}
 .gh-btn-2{background:#fff;color:#1d2433;border:1px solid #d0d5dd}
 
 /* Página de gracias: bloque destacado para guardar la llamada en el calendario */
-.gh-addcal{width:100%;max-width:440px;margin:16px auto 6px;padding:16px;border:2px solid #f9b900;border-radius:12px;background:#fffaf0;display:flex;flex-direction:column;gap:10px;align-items:stretch}
+.gh-addcal{width:100%;max-width:440px;margin:16px auto 6px;padding:16px;border:2px solid var(--acento,#f9b900);border-radius:12px;background:var(--acento-0,#fffaf0);display:flex;flex-direction:column;gap:10px;align-items:stretch}
 .gh-addcal-t{margin:0;font-size:14px;color:#1d2433;line-height:1.4}
-.gh-addcal-btn{display:flex;align-items:center;justify-content:center;gap:10px;height:52px;border-radius:10px;background:#f9b900;color:#111;font-size:16px;font-weight:700;text-decoration:none;box-shadow:0 4px 14px rgba(249,185,0,.45);animation:gh-pulso 2s ease-in-out 3}
+.gh-addcal-btn{display:flex;align-items:center;justify-content:center;gap:10px;height:52px;border-radius:10px;background:var(--acento,#f9b900);color:#111;font-size:16px;font-weight:700;text-decoration:none;box-shadow:0 4px 14px rgba(249,185,0,.45);animation:gh-pulso 2s ease-in-out 3}
 .gh-addcal-btn:hover{filter:brightness(.96)}
 .gh-addcal-2{height:40px;border-radius:10px;border:1px solid #d0d5dd;background:#fff;color:#1d2433;font:inherit;font-size:14px;font-weight:600;cursor:pointer}
 .gh-addcal-n{margin:0;font-size:12px;color:#667085}
@@ -129,3 +129,11 @@
 .rico ul,.rico ol{margin:0 0 6px;padding-left:20px}
 .rico li{margin:2px 0}
 .rico a{color:#0b63c5;text-decoration:underline}
+
+/* Apariencia propia de cada calendario (color principal, aviso arriba) */
+.gh-fondo{--acento-0:color-mix(in srgb,var(--acento,#f9b900) 6%,#fff);--acento-1:color-mix(in srgb,var(--acento,#f9b900) 15%,#fff);--acento-2:color-mix(in srgb,var(--acento,#f9b900) 40%,#fff)}
+.gh-pila{width:min(760px,100%);display:flex;flex-direction:column;gap:12px}
+.gh-aviso{border-radius:8px;padding:12px 16px;font-size:13px;line-height:1.5;color:#1d2433;border:1px solid rgba(0,0,0,.06)}
+.rico h2{font-size:17px;margin:0 0 6px;line-height:1.3}
+.rico h3{font-size:14px;margin:0 0 6px;line-height:1.3}
+.rico > :last-child{margin-bottom:0}

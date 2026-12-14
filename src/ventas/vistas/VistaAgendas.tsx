@@ -207,7 +207,8 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, onFormNuevo
             <h3>Detalles básicos</h3><p className="ge-sub-t">Información básica para identificar este calendario.</p>
             <label className="ge-campo">Nombre del calendario<input type="text" value={x.nombre} disabled={!editor} onChange={(e) => set("nombre", e.target.value)} />
               <small>Nombre interno: el lead no lo ve en la página de reserva. Solo le llega si lo pones con {"{calendario}"} en el nombre del evento o en un aviso.</small></label>
-            <EditorDescripcion valor={x.descripcion ?? ""} onCambio={(h) => set("descripcion", h)} editor={editor} duracion={x.duracion_min} slug={a.slug} />
+            <EditorDescripcion valor={x.descripcion ?? ""} onCambio={(h) => set("descripcion", h)} apariencia={x.apariencia ?? {}} onApariencia={(v) => set("apariencia", v)}
+              editor={editor} duracion={x.duracion_min} slug={a.slug} empresa={a.empresa_id} agenda={a.id} />
             <label className="ge-campo">URL personalizada<div className="ge-url"><span>/r/</span><input type="text" value={x.slug} disabled={!editor} onChange={(e) => set("slug", e.target.value)} /></div></label>
             <div className="ge-2">
               <label className="ge-campo">Origen<select value={x.fuente} disabled={!editor} onChange={(e) => set("fuente", e.target.value)}>{FUENTES_AGENDA.map((f) => <option key={f.k} value={f.k}>{f.t}</option>)}</select></label>
