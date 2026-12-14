@@ -460,8 +460,6 @@ Deno.serve(async (req) => {
     return json({ url: u.toString() });
   }
 
-  // Elegir calendarios de Google (con el enlace personal o desde la app): dónde salen las llamadas, cuáles son de conflictos,
-  // y crear un calendario nuevo para la agenda (útil si varios closers comparten la misma cuenta de Google).
   // Desconectar su Google (como «Quitar cuenta» en GHL): borra sus «Disponible», deja de vigilar, revoca el permiso y olvida la cuenta.
   if (accion === "gcal_desconectar") {
     const tk = String(body.token ?? "");
@@ -486,6 +484,8 @@ Deno.serve(async (req) => {
     return json({ ok: true });
   }
 
+  // Elegir calendarios de Google (con el enlace personal o desde la app): dónde salen las llamadas, cuáles son de conflictos,
+  // y crear un calendario nuevo para la agenda (útil si varios closers comparten la misma cuenta de Google).
   if (accion === "gcal_calendarios" || accion === "gcal_guardar" || accion === "gcal_crear") {
     const tk = String(body.token ?? "");
     if (!/^[0-9a-f-]{36}$/.test(tk)) return json({ error: "Enlace no válido" }, 400);
