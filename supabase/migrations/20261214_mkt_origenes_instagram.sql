@@ -64,4 +64,5 @@ language sql stable security definer set search_path to 'public' as $$
   select e.hist_desde, e.ultima_sync from mkt_conv_estado e join mkt_ig_cuentas c on c.ig_user_id = e.ig_user_id
   where c.empresa_id = eid and public.mkt_es_miembro(eid) limit 1;
 $$;
+revoke all on function public.mkt_reclasificar_estado(uuid) from public, anon;
 grant execute on function public.mkt_reclasificar_estado(uuid) to authenticated;
