@@ -123,3 +123,17 @@
 .crm-verreel iframe{width:100%;height:min(720px,calc(100vh - 80px));border:0;border-radius:10px;background:#fff}
 .crm-verreel>img{width:100%;border-radius:10px}
 @media (max-width:760px){.crm-verreel{grid-template-columns:1fr}}
+.crm-msg.nota{align-self:center;background:#fff8db;border:1px dashed #e0b400;color:#5c4a00;max-width:90%}
+.crm-msg audio.crm-adj-audio{max-width:240px;height:36px;display:block}
+.crm-msg video.crm-adj-video{max-width:260px;border-radius:8px;display:block}
+.crm-adj-doc{all:unset;cursor:pointer;display:inline-block;text-decoration:underline;margin-top:4px}
+.crm-adj-error{color:#b42318;font-size:12px}
+.crm-adj-cargando{color:var(--mut);font-size:12px}
+.crm-escribir-extra{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center}
+.crm-escribir-extra .btn.on{background:#fff8db;border-color:#e0b400}
+.crm-escribir-fila.nota textarea{background:#fffdf0;border-color:#e0b400}
+.crm-grabando{background:#fee4e2;border-color:#f04438;color:#b42318}
+.crm-resumen{border-bottom:1px solid var(--line);padding:6px 12px;display:flex;flex-direction:column;gap:6px;background:var(--soft)}
+.crm-resumen-cab{all:unset;cursor:pointer;display:flex;justify-content:space-between;font-weight:600;font-size:13px}
+.crm-resumen-txt{white-space:pre-wrap;font-size:13px;line-height:1.45}
+.crm-resumen .btn{align-self:flex-start}

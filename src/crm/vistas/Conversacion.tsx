@@ -4,7 +4,8 @@
 // Con «grupo» enseña un grupo de WhatsApp. Si la llamada viene de la hoja, también el documento con la conversación.
 import { useEffect, useRef, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
-import { enviarMensaje, escucharGrupos, escucharMensajes, grupoLeido, leerConversaciones, leerMensajes, leerMensajesGrupo, marcarLeido, type MensajeGuardado } from "../datos";
+import { AdjuntoWa, esAdjuntoWa, Grabadora, ResumenChat } from "./WaExtras";
+import { enviarArchivo, enviarMensaje, escucharGrupos, nuevaNota, escucharMensajes, grupoLeido, leerConversaciones, leerMensajes, leerMensajesGrupo, marcarLeido, type MensajeGuardado } from "../datos";
 
 type Fuente = { k: string; t: string; tipo: "ig" } | { k: string; t: string; tipo: "doc"; url: string };
 const diaTxt = (d: string) => new Date(d).toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
@@ -41,6 +42,8 @@ export function Conversacion({ personaId, tieneIg, tieneWa, grupo, docs, alto }:
   const [texto, setTexto] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [via, setVia] = useState<"IG" | "WA" | null>(null);
+  const [nota, setNota] = useState(false);
+  const archivoRef = useRef<HTMLInputElement>(null);
   const abajo = useRef<HTMLDivElement>(null);
   const f = fuentes.find((x) => x.k === sel) ?? fuentes[0];
 
@@ -73,12 +76,23 @@ export function Conversacion({ personaId, tieneIg, tieneWa, grupo, docs, alto }:
   const mezcla = !grupo && (msgs ?? []).some((m) => m.canal === "WA") && (msgs ?? []).some((m) => (m.canal ?? "IG") !== "WA");
   const ultLead = [...(msgs ?? [])].reverse().find((m) => !m.nos && (m.canal ?? "IG") === "IG")?.at ?? null;
   const v = canal === "WA" ? { puede: true, txt: "" } : ventana(ultLead);
+  const destino = grupo ? { grupo: grupo.jid } : { persona: personaId };
+  const subir = async (f: File | Blob, nombre: string, audio = false) => {
+    if (enviando) return;
+    setEnviando(true);
+    try {
+      const m = await enviarArchivo(sesion.empresaId, destino, f, { nombre, texto: audio ? "" : texto.trim(), audio });
+      setMsgs((x) => unir(x ?? [], [m]));
+      if (!audio) setTexto("");
+    } catch (e) { aviso((e as Error).message); }
+    setEnviando(false);
+  };
   const enviar = async () => {
     const t = texto.trim();
     if (!t || enviando) return;
     setEnviando(true);
     try {
-      const m = await enviarMensaje(sesion.empresaId, personaId, t, canal, grupo?.jid);
+      const m = nota ? await nuevaNota(sesion.empresaId, destino, t) : await enviarMensaje(sesion.empresaId, personaId, t, canal, grupo?.jid);
       setMsgs((x) => unir(x ?? [], [m]));
       setTexto("");
     } catch (e) { aviso((e as Error).message); }
@@ -97,6 +111,8 @@ export function Conversacion({ personaId, tieneIg, tieneWa, grupo, docs, alto }:
       </div>
       {f.tipo === "doc" ? <iframe className="crm-doc" src={vistaDoc(f.url)} title={f.t} /> : (
         <>
+          <ResumenChat key={grupo?.jid ?? personaId} empresa={sesion.empresaId} persona={grupo ? undefined : personaId} grupo={grupo?.jid}
+            mensajes={msgs ? msgs.filter((m) => m.canal !== "NOTA").length : null} />
           <div className="crm-chat-cuerpo">
             {!msgs?.length && (error ? <p className="crm-vacio">No se pudo leer la conversación: {error}</p> : !msgs ? <p className="crm-vacio">Cargando la conversación…</p> : <p className="crm-vacio">{tieneIg ? "Instagram no devuelve mensajes de esta conversación." : "Aún no hay mensajes. Puedes escribirle por WhatsApp."}</p>)}
             {msgs?.map((m) => {
@@ -105,12 +121,13 @@ export function Conversacion({ personaId, tieneIg, tieneWa, grupo, docs, alto }:
               return (
                 <div key={clave(m)} style={{ display: "contents" }}>
                   {nuevoDia && <div className="crm-dia">{d}</div>}
-                  <div className={"crm-msg" + (m.nos ? " nos" : "")}>
+                  <div className={"crm-msg" + (m.canal === "NOTA" ? " nota" : m.nos ? " nos" : "")}>
+                    {m.canal === "NOTA" && <span className="x">🔒 Nota interna</span>}
                     {grupo && !m.nos && <span className="x">{m.autor || (m.autor_tel ? "+" + m.autor_tel : "")}</span>}
                     {m.story && <span className="x">↩︎ Responde a una story</span>}
                     {m.texto || (m.adjunto ? "" : <i>(sin texto)</i>)}
-                    {m.adjunto && (/\.(jpe?g|png|webp|gif)|fbcdn|cdninstagram|lookaside/.test(m.adjunto) ? <img src={m.adjunto} alt="Adjunto" loading="lazy" /> : <a href={m.adjunto} target="_blank" rel="noreferrer">Adjunto ↗</a>)}
-                    <span className="h">{mezcla ? ((m.canal ?? "IG") === "WA" ? "WhatsApp · " : "Instagram · ") : ""}{m.origen === "app" ? "Desde la app · " : ""}{hora(m.at)}</span>
+                    {m.adjunto && esAdjuntoWa(m.adjunto) ? <AdjuntoWa empresa={sesion.empresaId} mid={m.mid} adjunto={m.adjunto} /> : m.adjunto && (/\.(jpe?g|png|webp|gif)|fbcdn|cdninstagram|lookaside/.test(m.adjunto) ? <img src={m.adjunto} alt="Adjunto" loading="lazy" /> : <a href={m.adjunto} target="_blank" rel="noreferrer">Adjunto ↗</a>)}
+                    <span className="h">{mezcla && m.canal !== "NOTA" ? ((m.canal ?? "IG") === "WA" ? "WhatsApp · " : "Instagram · ") : ""}{m.origen === "app" ? "Desde la app · " : ""}{hora(m.at)}</span>
                   </div>
                 </div>
               );
@@ -124,12 +141,21 @@ export function Conversacion({ personaId, tieneIg, tieneWa, grupo, docs, alto }:
                   {(["IG", "WA"] as const).map((k) => <button key={k} type="button" className={"crm-bd-chip" + (canal === k ? " on" : "")} onClick={() => setVia(k)}>{k === "IG" ? "Instagram" : "WhatsApp"}</button>)}
                 </div>
               )}
-              {v.txt && <div className={"crm-ventana" + (v.puede ? "" : " no")}>{v.txt}</div>}
-              <div className="crm-escribir-fila">
-                <textarea value={texto} onChange={(e) => setTexto(e.target.value)} placeholder={v.puede ? "Escribe un mensaje… (Intro para enviar, Mayús+Intro para salto de línea)" : "No se puede escribir ahora"}
-                  disabled={!v.puede || enviando} rows={2} maxLength={canal === "WA" ? 4000 : 1000}
+              {!nota && v.txt && <div className={"crm-ventana" + (v.puede ? "" : " no")}>{v.txt}</div>}
+              <div className={"crm-escribir-fila" + (nota ? " nota" : "")}>
+                <textarea value={texto} onChange={(e) => setTexto(e.target.value)}
+                  placeholder={nota ? "Nota interna: solo la ve el equipo (Intro para guardar)" : v.puede ? "Escribe un mensaje… (Intro para enviar, Mayús+Intro para salto de línea)" : "No se puede escribir ahora"}
+                  disabled={(!v.puede && !nota) || enviando} rows={2} maxLength={nota || canal === "WA" ? 4000 : 1000}
                   onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviar(); } }} />
-                <button className="btn primary" onClick={enviar} disabled={!v.puede || enviando || !texto.trim()}>{enviando ? "Enviando…" : "Enviar"}</button>
+                <button className="btn primary" onClick={enviar} disabled={(!v.puede && !nota) || enviando || !texto.trim()}>{enviando ? "Enviando…" : nota ? "Guardar nota" : "Enviar"}</button>
+              </div>
+              <div className="crm-escribir-extra">
+                <button type="button" className={"btn ghost" + (nota ? " on" : "")} onClick={() => setNota(!nota)} title="Nota interna (no se envía)">🔒 {nota ? "Escribiendo nota" : "Nota interna"}</button>
+                {canal === "WA" && !nota && <>
+                  <button type="button" className="btn ghost" disabled={enviando} onClick={() => archivoRef.current?.click()} title="Enviar foto, vídeo o documento">📎 Archivo</button>
+                  <input ref={archivoRef} type="file" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void subir(f, f.name); }} />
+                  <Grabadora disabled={enviando} alTerminar={(b) => void subir(b, `audio.${b.type.includes("ogg") ? "ogg" : b.type.includes("mp4") ? "m4a" : "webm"}`, true)} />
+                </>}
               </div>
             </div>
           )}
