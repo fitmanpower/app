@@ -3,7 +3,7 @@
 // Modos: ?modo=hora (cada hora: conversaciones con actividad desde la última vez)
 //        ?modo=historico (carga inicial por tandas; la lanza el cron mientras quede pendiente)
 //        ?modo=iniciar&dias=N (programa la carga histórica de N días)
-// Solo guarda fechas y marcas por mensaje (mkt_conv_msgs: quién, cuándo y qué paso), nunca el texto.
+// Guarda fechas y marcas por mensaje (mkt_conv_msgs) y, para la bandeja del CRM, el texto en mkt_mensajes (no el de clientas ni excluidos).
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const G = "https://graph.facebook.com/v23.0";
@@ -11,7 +11,7 @@ const TOKEN = Deno.env.get("META_IG_TOKEN")!;
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const PRESUPUESTO_MS = 110_000;
 
-type Msg = { t: number; me: boolean; text: string; story: string | null };
+type Msg = { t: number; me: boolean; text: string; story: string | null; mid?: string; adjunto?: string | null };
 
 // ---------------- reglas (rules.py) ----------------
 const LM_KEYS: [string, string[]][] = [
@@ -110,13 +110,15 @@ async function tokenPagina(igId: string) {
 }
 
 async function mensajes(convId: string, pt: string, yoId: string, yo: string) {
-  let url: string | null = `${G}/${convId}/messages?fields=created_time,from,message,story,reply_to&limit=100&access_token=${pt}`;
+  let url: string | null = `${G}/${convId}/messages?fields=id,created_time,from,message,story,reply_to,attachments{image_data,video_data,file_url}&limit=100&access_token=${pt}`;
   const out: Msg[] = [];
   for (let n = 0; url && n < 40; n++) { // conversación entera (hasta 4.000 mensajes)
     const d = await g(url);
     for (const x of d.data ?? []) {
       const s = x.story?.reply_to ?? x.story?.mention ?? x.reply_to?.story ?? null;
-      out.push({ t: Date.parse(x.created_time), me: x.from?.id === yoId || x.from?.username === yo, text: x.message || "", story: s ? String(s.id ?? s.link ?? "story") : null });
+      const a = x.attachments?.data?.[0];
+      out.push({ t: Date.parse(x.created_time), me: x.from?.id === yoId || x.from?.username === yo, text: x.message || "", story: s ? String(s.id ?? s.link ?? "story") : null,
+        mid: x.id, adjunto: a ? (a.image_data?.url ?? a.video_data?.url ?? a.file_url ?? "adjunto") : null });
     }
     url = d.paging?.next ?? null;
   }
@@ -207,6 +209,9 @@ async function analizar(empresa: string, conv: any, m: Msg[], excl: Excl, storie
     ultimo_at: iso(m[m.length - 1].t), actualizado: new Date().toISOString(),
     // Mensajes (sin texto) para medir cada petición por separado; no se guardan los de clientas ni excluidos.
     _msgs: excluido ? [] : m.map((x) => ({ empresa_id: empresa, conv_id: conv.id, at: new Date(x.t).toISOString(), nos: x.me, marcas: marcasDe(x, excl.ctas) })),
+    // Texto de los mensajes para la bandeja del CRM (mkt_mensajes); tampoco el de clientas ni excluidos.
+    _texto: excluido || !otro?.id ? [] : m.filter((x) => x.mid).map((x) => ({ mid: x.mid, empresa_id: empresa, canal: "IG", contacto: otro.id, conv_id: conv.id,
+      at: new Date(x.t).toISOString(), nos: x.me, texto: x.text, adjunto: x.adjunto ?? null, story: x.story, origen: "sync" })),
   };
 }
 
@@ -273,8 +278,14 @@ async function guardar(filas: any[]) {
     const k = `${x.conv_id}|${x.at}|${x.nos}`, y = msgs.get(k);
     if (y) y.marcas = [...new Set([...y.marcas, ...x.marcas])]; else msgs.set(k, x);
   }
-  const { error } = await db.from("mkt_leads").upsert(filas.map(({ _msgs, ...f }) => f), { onConflict: "empresa_id,canal,conv_id" });
+  const { error } = await db.from("mkt_leads").upsert(filas.map(({ _msgs, _texto, ...f }) => f), { onConflict: "empresa_id,canal,conv_id" });
   if (error) throw new Error(error.message);
+  // Bandeja del CRM: texto de los mensajes (los que ya estaban, p. ej. llegados por el webhook, no se tocan).
+  const textos = filas.flatMap((f) => f._texto ?? []);
+  for (let i = 0; i < textos.length; i += 500) {
+    const { error: e3 } = await db.from("mkt_mensajes").upsert(textos.slice(i, i + 500), { onConflict: "mid", ignoreDuplicates: true });
+    if (e3) console.error("mkt_mensajes", e3.message);
+  }
   const ms = [...msgs.values()];
   for (let i = 0; i < ms.length; i += 1000) {
     const { error: e2 } = await db.from("mkt_conv_msgs").upsert(ms.slice(i, i + 1000), { onConflict: "conv_id,at,nos" });

@@ -9,7 +9,13 @@ export const APARTADOS: Apartado[] = [
   { k: "calendarios", t: "Calendarios", rutas: ["/ventas"] },
   { k: "conexiones", t: "Conexiones", rutas: ["/configuracion/conexiones"] },
   { k: "clientes", t: "Clientes", rutas: ["/clientes"] },
+  // CRM: cada puesto ve su parte (la ficha de la persona, /crm/persona, la ve quien tenga cualquiera de las cuatro).
+  { k: "crm_todos", t: "CRM · Todos", rutas: ["/crm/todos"] },
+  { k: "crm_setting", t: "CRM · Setting y bandeja", rutas: ["/crm/bandeja", "/crm/setting"] },
+  { k: "crm_llamadas", t: "CRM · Llamadas", rutas: ["/crm/llamadas"] },
+  { k: "crm_clientes", t: "CRM · Clientes (coach)", rutas: ["/crm/clientes"] },
 ];
+export const CRM_APARTADOS = ["crm_todos", "crm_setting", "crm_llamadas", "crm_clientes"];
 export type Nivel = "admin" | "editor" | "lector";
 export const NIVELES: { k: Nivel; t: string; d: string }[] = [
   { k: "admin", t: "Administrador", d: "Ve y cambia todo, también usuarios y conexiones" },
@@ -19,10 +25,10 @@ export const NIVELES: { k: Nivel; t: string; d: string }[] = [
 export type Puesto = { k: string; t: string; nivel: Nivel; apartados: string[] };
 export const PUESTOS: Puesto[] = [
   { k: "admin", t: "Administrador", nivel: "admin", apartados: APARTADOS.map((a) => a.k) },
-  { k: "closer", t: "Closer", nivel: "lector", apartados: ["mi_agenda"] },
-  { k: "setter", t: "Setter", nivel: "editor", apartados: ["calendarios", "mi_agenda"] },
+  { k: "closer", t: "Closer", nivel: "lector", apartados: ["mi_agenda", "crm_llamadas"] },
+  { k: "setter", t: "Setter", nivel: "editor", apartados: ["calendarios", "mi_agenda", "crm_setting"] },
   { k: "marketing", t: "Marketing", nivel: "editor", apartados: ["instagram", "embudos"] },
-  { k: "coach", t: "Coach", nivel: "lector", apartados: ["mi_agenda", "clientes"] },
+  { k: "coach", t: "Coach", nivel: "lector", apartados: ["mi_agenda", "clientes", "crm_clientes"] },
 ];
 
 /** Apartados que ve una persona: los suyos; si no tiene, los de su puesto; si no tiene puesto (usuarios antiguos), todos salvo los de solo ver (Mi agenda). */
@@ -35,6 +41,7 @@ export function apartadosDe(rol: string, puesto: string | null | undefined, apar
 }
 /** Apartado al que pertenece una ruta (el más concreto). */
 export function apartadoDeRuta(ruta: string): string | null {
+  if (ruta === "/crm" || ruta.startsWith("/crm/persona")) return "crm"; // cualquiera de los apartados del CRM
   let mejor: { k: string; n: number } | null = null;
   for (const a of APARTADOS) for (const r of a.rutas) if ((ruta === r || ruta.startsWith(r + "/")) && (!mejor || r.length > mejor.n)) mejor = { k: a.k, n: r.length };
   return mejor?.k ?? null;

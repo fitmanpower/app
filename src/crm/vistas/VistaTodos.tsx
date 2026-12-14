@@ -1,0 +1,80 @@
+"use client";
+// CRM › Todas las personas: cada persona que nos ha escrito o ha reservado, con su etapa, origen y quién la lleva.
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { useMarketing } from "@/marketing/Contexto";
+import { actualizarCrm, leerPersonas, POR_PAGINA } from "../datos";
+import { ETAPAS, euros, fCorta, fuenteTxt, nombreDe, type PersonaCrm } from "../tipos";
+import { Cabecera, Etapa, Paginas, useRetraso } from "./Cabecera";
+
+export function VistaTodos() {
+  const { sesion, admin, aviso } = useMarketing();
+  const router = useRouter();
+  const [q, setQ] = useState("");
+  const [etapa, setEtapa] = useState("");
+  const [canal, setCanal] = useState("");
+  const [pagina, setPagina] = useState(0);
+  const [res, setRes] = useState<{ filas: PersonaCrm[]; total: number } | null>(null);
+  const [ocupado, setOcupado] = useState("");
+  const qd = useRetraso(q);
+
+  useEffect(() => {
+    let vivo = true;
+    leerPersonas(sesion.empresaId, { q: qd, etapas: etapa ? [etapa] : [], canal: canal || undefined, pagina })
+      .then((r) => vivo && setRes(r), (e) => aviso("No se pudo leer el CRM: " + e.message));
+    return () => { vivo = false; };
+  }, [sesion.empresaId, qd, etapa, canal, pagina, aviso, ocupado]);
+
+  const accion = async (k: string, f: () => Promise<unknown>, ok: (r: any) => string) => { // eslint-disable-line @typescript-eslint/no-explicit-any
+    setOcupado(k);
+    try { aviso(ok(await f())); } catch (e) { aviso((e as Error).message); }
+    setOcupado("");
+  };
+
+  return (
+    <>
+      <Cabecera extra={admin && (
+        <>
+          <button className="btn" disabled={!!ocupado} onClick={() => accion("enl", () => actualizarCrm(sesion.empresaId), (r) => `Actualizado: ${r.conversaciones} conversaciones, ${r.llamadas} llamadas y ${r.citas} citas nuevas enlazadas`)}>{ocupado === "enl" ? "Actualizando…" : "Actualizar"}</button>
+        </>
+      )} />
+      <div className="crm-bar">
+        <input type="search" placeholder="Buscar por nombre, @instagram, email o teléfono" value={q} onChange={(e) => { setPagina(0); setQ(e.target.value); }} />
+        <select value={etapa} onChange={(e) => { setPagina(0); setEtapa(e.target.value); }} aria-label="Etapa">
+          <option value="">Todas las etapas</option>
+          {ETAPAS.map((e) => <option key={e.k} value={e.k}>{e.t}</option>)}
+        </select>
+        <select value={canal} onChange={(e) => { setPagina(0); setCanal(e.target.value); }} aria-label="Canal">
+          <option value="">Todos los canales</option>
+          {["Instagram", "Anuncio webinar", "WEBINAR", "INBOUND", "WHATSAPP LANDING", "NEWSLETTER", "LEAD MAGNET"].map((c) => <option key={c}>{c}</option>)}
+        </select>
+        <span className="sp" />
+        {res && <span className="crm-tot">{res.total.toLocaleString("es-ES")} personas</span>}
+      </div>
+      {!res ? <p className="crm-vacio">Cargando…</p> : !res.filas.length ? <p className="crm-vacio">No hay nadie con esos filtros.</p> : (
+        <div className="crm-scroll">
+          <table className="crm-tabla">
+            <thead><tr><th>Persona</th><th>Etapa</th><th>Origen</th><th>Anuncio · ángulo</th><th>Primer contacto</th><th>Último movimiento</th><th>Closer</th><th className="num">Importe</th></tr></thead>
+            <tbody>
+              {res.filas.map((p) => (
+                <tr key={p.id} className="clic" onClick={() => router.push(`/crm/persona/${p.id}`)}>
+                  <td><Link href={`/crm/persona/${p.id}`} className="n" onClick={(e) => e.stopPropagation()} style={{ color: "inherit", textDecoration: "none" }}>{nombreDe(p)}</Link>
+                    {p.instagram && p.nombre !== p.instagram && <div className="m">@{p.instagram}</div>}</td>
+                  <td><Etapa k={p.etapa} /></td>
+                  <td>{p.canal ?? "—"}<div className="m">{[fuenteTxt(p.fuente), p.palabra].filter((x) => x && x !== "—").join(" · ")}</div></td>
+                  <td>{p.angulo ?? "—"}{p.anuncio && <div className="m" title={p.anuncio}>{p.anuncio.length > 40 ? p.anuncio.slice(0, 40) + "…" : p.anuncio}</div>}</td>
+                  <td>{fCorta(p.primer_at)}</td>
+                  <td>{fCorta(p.ultimo_at)}</td>
+                  <td>{p.closer ?? "—"}</td>
+                  <td className="num">{p.importe ? euros(p.importe) : "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {res && <Paginas pagina={pagina} total={res.total} por={POR_PAGINA} ir={setPagina} />}
+    </>
+  );
+}

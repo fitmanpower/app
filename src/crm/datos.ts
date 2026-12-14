@@ -1,0 +1,186 @@
+// Lectura y guardado del CRM (Supabase, protegido por RLS).
+import { supabase } from "@/lib/supabase";
+import { fallo } from "@/marketing/datos/sesion";
+import type { Cita } from "@/ventas/logica";
+import type { ConvCrm, LlamadaCrm, Mensaje, PersonaCrm } from "./tipos";
+
+export const POR_PAGINA = 50;
+const limpio = (q: string) => q.replace(/[%,()*]/g, " ").trim();
+
+export type FiltroPersonas = { q?: string; etapas?: string[]; canal?: string; closer?: string; coach?: string; soloClientes?: boolean; orden?: "ultimo" | "primer" | "venta"; pagina?: number };
+export async function leerPersonas(eid: string, f: FiltroPersonas): Promise<{ filas: PersonaCrm[]; total: number }> {
+  let q = supabase().from("mkt_personas").select("*", { count: "estimated" }).eq("empresa_id", eid);
+  const t = limpio(f.q ?? "");
+  if (t) q = q.or(`nombre.ilike.%${t}%,instagram.ilike.%${t}%,email.ilike.%${t}%,telefono.ilike.%${t}%`);
+  if (f.etapas?.length) q = q.in("etapa", f.etapas);
+  if (f.soloClientes) q = q.eq("etapa", "cliente");
+  if (f.canal) q = q.eq("canal", f.canal);
+  if (f.closer) q = q.eq("closer", f.closer);
+  if (f.coach) q = q.eq("coach", f.coach);
+  const col = f.orden === "primer" ? "primer_at" : f.orden === "venta" ? "venta_at" : "ultimo_at";
+  const p = f.pagina ?? 0;
+  const { data, error, count } = await q.order(col, { ascending: false, nullsFirst: false }).range(p * POR_PAGINA, p * POR_PAGINA + POR_PAGINA - 1);
+  fallo(error);
+  return { filas: (data ?? []) as PersonaCrm[], total: count ?? 0 };
+}
+
+export type FiltroSetting = { q?: string; paso?: string; fuente?: string; desde?: string; pagina?: number };
+/** Conversaciones de Instagram con cada paso del setting (una fila por conversación). */
+export async function leerSetting(eid: string, f: FiltroSetting): Promise<{ filas: ConvCrm[]; total: number }> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- encadenar muchos filtros desborda los tipos de supabase-js
+  let q: any = supabase().from("mkt_leads").select("*, mkt_personas(id,nombre,instagram,etapa,closer)", { count: "estimated" })
+    .eq("empresa_id", eid).is("excluido", null).not("persona_id", "is", null);
+  const t = limpio(f.q ?? "");
+  if (t) q = q.ilike("usuario", `%${t}%`);
+  if (f.fuente) q = q.eq("fuente", f.fuente);
+  if (f.desde) q = q.gte("primer_at", f.desde);
+  if (f.paso === "respuesta") q = q.not("respuesta_at", "is", null).is("propuesta_at", null);
+  if (f.paso === "propuesta") q = q.not("propuesta_at", "is", null).is("enlace_at", null);
+  if (f.paso === "enlace") q = q.not("enlace_at", "is", null).is("agenda_at", null).is("agenda_aviso_at", null);
+  if (f.paso === "agenda") q = q.or("agenda_at.not.is.null,agenda_aviso_at.not.is.null");
+  if (f.paso === "sin_respuesta") q = q.is("respuesta_at", null);
+  const p = f.pagina ?? 0;
+  const { data, error, count } = await q.order("ultimo_at", { ascending: false, nullsFirst: false }).range(p * POR_PAGINA, p * POR_PAGINA + POR_PAGINA - 1);
+  fallo(error);
+  return { filas: (data ?? []) as ConvCrm[], total: count ?? 0 };
+}
+
+export type FiltroLlamadas = { q?: string; closer?: string; estado?: string; periodo?: "proximas" | "30" | "90" | "todas"; pagina?: number };
+export async function leerLlamadas(eid: string, f: FiltroLlamadas): Promise<{ filas: LlamadaCrm[]; total: number }> {
+  let q = supabase().from("mkt_crm_llamadas").select("*", { count: "exact" }).eq("empresa_id", eid);
+  const t = limpio(f.q ?? "");
+  if (t) q = q.or(`nombre.ilike.%${t}%,instagram.ilike.%${t}%,email.ilike.%${t}%,telefono.ilike.%${t}%`);
+  if (f.closer) q = q.eq("closer", f.closer);
+  if (f.estado) q = q.eq("estado", f.estado);
+  const ahora = new Date();
+  if (f.periodo === "proximas") q = q.gte("llamada_at", new Date(ahora.getTime() - 3 * 3600e3).toISOString());
+  else if (f.periodo === "30" || f.periodo === "90") q = q.gte("llamada_at", new Date(ahora.getTime() - Number(f.periodo) * 864e5).toISOString());
+  const p = f.pagina ?? 0;
+  const { data, error, count } = await q.order("llamada_at", { ascending: f.periodo === "proximas", nullsFirst: false }).range(p * POR_PAGINA, p * POR_PAGINA + POR_PAGINA - 1);
+  fallo(error);
+  return { filas: (data ?? []) as LlamadaCrm[], total: count ?? 0 };
+}
+/** Closers, coaches y estados que aparecen en el histórico (para los filtros). */
+export async function leerValores(eid: string): Promise<{ closers: string[]; coaches: string[]; estados: string[] }> {
+  const { data, error } = await supabase().from("mkt_crm_llamadas").select("closer,coach,estado").eq("empresa_id", eid).limit(5000);
+  fallo(error);
+  const u = (k: "closer" | "coach" | "estado") => [...new Set((data ?? []).map((x) => (x[k] as string | null)?.trim()).filter(Boolean) as string[])].sort((a, b) => a.localeCompare(b, "es"));
+  return { closers: u("closer"), coaches: u("coach"), estados: u("estado") };
+}
+
+export async function leerPersona(id: string): Promise<PersonaCrm | null> {
+  const { data, error } = await supabase().from("mkt_personas").select("*").eq("id", id).maybeSingle();
+  fallo(error);
+  return data as PersonaCrm | null;
+}
+export async function guardarPersona(id: string, cambios: Partial<Pick<PersonaCrm, "notas" | "cliente_id" | "etiquetas" | "nombre" | "email" | "telefono">>) {
+  const { error } = await supabase().from("mkt_personas").update({ ...cambios, updated_at: new Date().toISOString() }).eq("id", id);
+  fallo(error);
+}
+
+export type Reel = { ig_media_id: string; permalink: string | null; portada: string | null; thumbnail_url: string | null; caption: string | null; publicado: string | null; tipo: string | null; idea: string | null; gancho: string | null; alcance: number | null };
+export type Toque = { conv_id: string; ig_media_id: string; cta: string | null; via: string; at: string };
+export type TodoPersona = { convs: ConvCrm[]; llamadas: LlamadaCrm[]; citas: Cita[]; toques: Toque[]; reels: Record<string, Reel> };
+
+/** Todo lo de una persona: conversaciones, llamadas (histórico y app), publicaciones por las que escribió. */
+export async function leerTodoPersona(eid: string, pid: string): Promise<TodoPersona> {
+  const sb = supabase();
+  const [c, l, ci] = await Promise.all([
+    sb.from("mkt_leads").select("*").eq("persona_id", pid).order("primer_at"),
+    sb.from("mkt_crm_llamadas").select("*").eq("persona_id", pid).order("llamada_at", { ascending: false, nullsFirst: false }),
+    sb.from("mkt_citas").select("*").eq("persona_id", pid).order("inicio", { ascending: false }),
+  ]);
+  fallo(c.error); fallo(l.error); fallo(ci.error);
+  const convs = (c.data ?? []) as ConvCrm[];
+  let toques: Toque[] = [];
+  if (convs.length) {
+    const t = await sb.from("mkt_peticiones_t").select("conv_id,ig_media_id,cta,via,at").eq("empresa_id", eid).in("conv_id", convs.map((x) => x.conv_id)).order("at");
+    fallo(t.error);
+    toques = (t.data ?? []) as Toque[];
+  }
+  const ids = [...new Set(toques.map((x) => x.ig_media_id))];
+  return { convs, llamadas: (l.data ?? []) as LlamadaCrm[], citas: (ci.data ?? []) as Cita[], toques, reels: await leerReels(eid, ids) };
+}
+export async function leerReels(eid: string, ids: string[]): Promise<Record<string, Reel>> {
+  if (!ids.length) return {};
+  const sb = supabase();
+  const { data, error } = await sb.from("mkt_ig_media").select("ig_media_id,permalink,portada,thumbnail_url,caption,publicado,tipo,ia_idea,ia_gancho,alcance,pieza_id").eq("empresa_id", eid).in("ig_media_id", ids);
+  fallo(error);
+  const piezas = (data ?? []).map((m) => m.pieza_id).filter(Boolean) as string[];
+  const ideas: Record<string, { tema: string | null; estilo: string | null }> = {};
+  if (piezas.length) {
+    const p = await sb.from("mkt_piezas").select("id,tema,estilo").eq("empresa_id", eid).in("id", piezas);
+    for (const x of p.data ?? []) ideas[x.id] = x;
+  }
+  return Object.fromEntries((data ?? []).map((m) => [m.ig_media_id, {
+    ig_media_id: m.ig_media_id, permalink: m.permalink, portada: m.portada, thumbnail_url: m.thumbnail_url, caption: m.caption, publicado: m.publicado, tipo: m.tipo,
+    idea: ideas[m.pieza_id]?.tema || m.ia_idea || null, gancho: ideas[m.pieza_id]?.estilo || m.ia_gancho || null, alcance: m.alcance,
+  }]));
+}
+
+/** Conversaciones de Instagram de la persona, leídas en directo (no se guardan). */
+export async function leerConversaciones(eid: string, pid: string): Promise<{ conversaciones: { canal: string; conv_id: string; error?: string; mensajes: Mensaje[] }[]; cuenta: string | null }> {
+  const { data, error } = await supabase().functions.invoke("mkt-crm?accion=conversacion", { body: { empresa: eid, persona: pid } });
+  if (error) throw new Error((await error.context?.json?.().catch(() => null))?.error ?? error.message);
+  if (data?.error) throw new Error(data.error);
+  return data;
+}
+
+/** Ficha en Clientes con ese email (para enlazar la persona con su ficha de cliente). */
+export async function buscarCliente(eid: string, email: string | null, nombre: string | null): Promise<{ id: string; nombre: string } | null> {
+  if (!email && !nombre) return null;
+  let q = supabase().from("mkt_cl_clientes").select("id,nombre").eq("empresa_id", eid).limit(1);
+  q = email ? q.ilike("email", email) : q.ilike("nombre", nombre!);
+  const { data } = await q;
+  return (data?.[0] as { id: string; nombre: string }) ?? null;
+}
+
+/** Vuelve a enlazar conversaciones, llamadas y citas con su persona (lo hace solo cada hora). */
+export async function actualizarCrm(eid: string) {
+  const { data, error } = await supabase().rpc("mkt_crm_actualizar", { eid });
+  fallo(error);
+  return data as { conversaciones: number; llamadas: number; citas: number };
+}
+/** Nombre de la persona del equipo que ha entrado (para preseleccionar «mis llamadas»). */
+export async function miNombre(eid: string, uid: string): Promise<string | null> {
+  const { data } = await supabase().from("mkt_equipo").select("nombre").eq("empresa_id", eid).eq("user_id", uid).maybeSingle();
+  return (data?.nombre as string) ?? null;
+}
+
+// ───── Bandeja (mensajes de Instagram guardados y en directo) ─────
+export type FiltroBandeja = { q?: string; filtro?: "todas" | "sin_leer" | "sin_responder"; pagina?: number };
+export async function leerBandeja(eid: string, f: FiltroBandeja): Promise<PersonaCrm[]> {
+  let q = supabase().from("mkt_personas").select("*").eq("empresa_id", eid).not("msg_at", "is", null);
+  const t = limpio(f.q ?? "");
+  if (t) q = q.or(`nombre.ilike.%${t}%,instagram.ilike.%${t}%`);
+  if (f.filtro === "sin_leer") q = q.gt("sin_leer", 0);
+  if (f.filtro === "sin_responder") q = q.eq("msg_nos", false);
+  const p = f.pagina ?? 0;
+  const { data, error } = await q.order("msg_at", { ascending: false }).range(p * POR_PAGINA, p * POR_PAGINA + POR_PAGINA - 1);
+  fallo(error);
+  return (data ?? []) as PersonaCrm[];
+}
+export type MensajeGuardado = Mensaje & { mid: string; origen?: string; enviado_por?: string | null; persona_id?: string | null };
+export async function leerMensajes(pid: string): Promise<MensajeGuardado[]> {
+  const { data, error } = await supabase().from("mkt_mensajes").select("mid,at,nos,texto,adjunto,story,origen,enviado_por,persona_id").eq("persona_id", pid).order("at").limit(3000);
+  fallo(error);
+  return (data ?? []) as MensajeGuardado[];
+}
+/** Avisa al momento de cada mensaje nuevo (de una persona o de todas) y de los cambios en la lista. Devuelve cómo dejar de escuchar. */
+export function escucharMensajes(eid: string, pid: string | null, alNuevo: (m: MensajeGuardado) => void, alCambioPersona?: (p: PersonaCrm) => void) {
+  const sb = supabase();
+  let canal = sb.channel(`crm-${pid ?? eid}-${Math.random().toString(36).slice(2)}`)
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: "mkt_mensajes", filter: pid ? `persona_id=eq.${pid}` : `empresa_id=eq.${eid}` }, (x) => alNuevo(x.new as MensajeGuardado));
+  if (alCambioPersona) canal = canal.on("postgres_changes", { event: "UPDATE", schema: "public", table: "mkt_personas", filter: `empresa_id=eq.${eid}` }, (x) => alCambioPersona(x.new as PersonaCrm));
+  canal.subscribe();
+  return () => { sb.removeChannel(canal); };
+}
+export async function enviarMensaje(eid: string, pid: string, texto: string): Promise<MensajeGuardado> {
+  const { data, error } = await supabase().functions.invoke("mkt-crm?accion=enviar", { body: { empresa: eid, persona: pid, texto } });
+  if (error) throw new Error((await error.context?.json?.().catch(() => null))?.error ?? error.message);
+  if (data?.error) throw new Error(data.error);
+  return data.mensaje;
+}
+export async function marcarLeido(pid: string) {
+  await supabase().rpc("mkt_crm_leido", { pid });
+}
