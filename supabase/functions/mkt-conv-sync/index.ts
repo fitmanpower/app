@@ -30,14 +30,15 @@ const DIA = 86_400_000;
 
 /** Mensaje de bienvenida: lo abrimos nosotros a un seguidor nuevo (gracias por seguirme, bienvenida al perfil…), sin que haya comentado ni pedido nada. */
 function bienv(t: string) {
-  const tl = (t || "").toLowerCase();
-  return /muy buenas?\b.{0,80}(siempre que tengo ratito|me gusta pasarme por aqu)/.test(tl) || tl.includes("bienvenida al perfil")
+  const tl = (t || "").toLowerCase().replace(/\s+/g, " ");
+  return /muy buenas?\b.{0,120}(siempre que tengo (un )?ratito|cuando tengo (algo de )?tiempo|me gusta pasarme por aqu)/.test(tl) || tl.includes("bienvenida al perfil")
     || tl.includes("darte la bienvenida") || tl.includes("gracias por seg") || tl.includes("me suena")
-    || tl.includes("me gusta hablar con mis seguidores")
-    || (/espero que hayas tenido (un )?buen[ao]? (día|semana|finde)/.test(tl) && /seguidor|(parecer|resultar)[aá]? (un poco )?raro/.test(tl));
+    || tl.includes("me gusta hablar con mis seguidores") || tl.includes("mensaje de bienvenida") || tl.includes("gente que me sigue")
+    || /(te parecer[aá]|te va a (parecer|resultar)|te parece) (un poco )?raro/.test(tl)
+    || (/espero que hayas (tenido|pasado) (un )?(muy )?buen[ao]? (día|semana|finde)/.test(tl) && /seguidor|siempre que tengo/.test(tl));
 }
 // Abrimos nosotros contestando a algo que hizo la persona (comentario, palabra clave, petición): no es bienvenida.
-const REACCION = /comentad|comentario|\bcomentas|me has (escrito|mandado|pedido|puesto)|has (pedido|puesto|escrito|mandado)|me pediste|lo que pediste|que me has pedido|en (mi|el|la) (publicaci[oó]n|post|reel|v[ií]deo)|aqu[ií] tienes|te (la|lo|las|los) dejo|te mando (la|el|las|los)|qu[eé] raz[oó]n|no entiendo por ?qu[eé] me dices|totalmente|tienes (toda la )?raz[oó]n/;
+const REACCION = /comentad|comentario|comentab|te escribo por|por tu mensaje|te paso por aqu[ií]|\bcomentas|me has (escrito|mandado|pedido|puesto)|has (pedido|puesto|escrito|mandado)|me pediste|lo que pediste|que me has pedido|en (mi|el|la) (publicaci[oó]n|post|reel|v[ií]deo)|aqu[ií] tienes|te (la|lo|las|los) dejo|te mando (la|el|las|los)|qu[eé] raz[oó]n|no entiendo por ?qu[eé] me dices|totalmente|tienes (toda la )?raz[oó]n/;
 // Palabra clave de inbound citada en nuestro mensaje: en mayúsculas o entre comillas («me has escrito CAMBIO», «la palabra "YO"»).
 const kwEn = (t: string) => {
   const ws = [...(t || "").matchAll(/["'«“‘]([^"'»”’\s]{2,20})["'»”’]|\b([A-ZÁÉÍÓÚÑ]{2,})\b/g)].map((x) => sinTilde(x[1] ?? x[2]).toLowerCase());
