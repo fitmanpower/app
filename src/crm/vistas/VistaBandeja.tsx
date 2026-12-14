@@ -1,5 +1,5 @@
 "use client";
-// CRM › Bandeja: como FunnelChat. A la izquierda las conversaciones ordenadas por el último mensaje (se mueven solas cuando
+// Conversaciones (apartado propio del menú): como FunnelChat. A la izquierda las conversaciones ordenadas por el último mensaje (se mueven solas cuando
 // alguien escribe), en el centro el chat para leer y escribir, y a la derecha lo esencial de la persona con enlace a su ficha.
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { escucharMensajes, leerBandeja, type FiltroBandeja } from "../datos";
 import { fHora, fuenteTxt, nombreDe, type PersonaCrm } from "../tipos";
-import { Cabecera, Etapa, useRetraso } from "./Cabecera";
+import { Etapa, useRetraso } from "./Cabecera";
 import { Conversacion } from "./Conversacion";
 
 const FILTROS: { k: NonNullable<FiltroBandeja["filtro"]>; t: string }[] = [
@@ -54,11 +54,11 @@ export function VistaBandeja() {
   }), [sesion.empresaId, filtro, qd]);
 
   const persona = lista?.find((p) => p.id === sel) ?? null;
-  const abrir = (id: string) => router.replace(`/crm/bandeja?p=${id}`, { scroll: false });
+  const abrir = (id: string) => router.replace(`/conversaciones?p=${id}`, { scroll: false });
 
   return (
     <>
-      <Cabecera />
+      <div className="crm-cab"><h1>Conversaciones</h1></div>
       <div className={"crm-bandeja" + (sel ? " con" : "")}>
         <section className="crm-bd-lista" aria-label="Conversaciones">
           <div className="crm-bd-filtros">
@@ -86,7 +86,7 @@ export function VistaBandeja() {
 
         <section className="crm-bd-chat">
           {sel ? <>
-            <button className="crm-bd-volver btn ghost" onClick={() => router.replace("/crm/bandeja", { scroll: false })}>← Conversaciones</button>
+            <button className="crm-bd-volver btn ghost" onClick={() => router.replace("/conversaciones", { scroll: false })}>← Conversaciones</button>
             <Conversacion key={sel} personaId={sel} tieneIg docs={[]} alto />
           </> : <p className="crm-vacio">Elige una conversación.</p>}
         </section>
