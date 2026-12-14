@@ -1,6 +1,6 @@
 // Conexiones de la app con herramientas externas, todo desde la pantalla Configuración → Conexiones.
 //   POST ?accion=probar&h=<herramienta>   (JWT del usuario) comprueba la credencial guardada y actualiza mkt_conexiones
-//   POST ?accion=oauth&h=meta|youtube     (JWT de admin, body {vuelta}) devuelve la URL de inicio de sesión de Meta/Google
+//   POST ?accion=oauth&h=meta|youtube|sheets     (JWT de admin, body {vuelta}) devuelve la URL de inicio de sesión de Meta/Google
 //   GET  /callback                        vuelta de Meta/Google: guarda el token y redirige a la app
 // Las credenciales viven en mkt_credenciales (solo service role). Despliegue con verify_jwt = false: la función valida el JWT.
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -12,6 +12,10 @@ const G = "https://graph.facebook.com/v23.0";
 const META_APP_ID = "27329286640103038"; // app «GROK BOT» del Business de FitMan Power (se puede cambiar en la app)
 const META_SCOPES = ["ads_read", "business_management", "pages_show_list", "pages_read_engagement", "instagram_basic", "instagram_manage_insights", "instagram_manage_comments", "instagram_manage_messages", "pages_manage_metadata"];
 const GOOGLE_SCOPES = ["https://www.googleapis.com/auth/youtube.readonly", "https://www.googleapis.com/auth/yt-analytics.readonly"];
+// Google Sheets: leer la hoja de llamadas del Dashboard de marketing y ventas para el CRM (solo lectura).
+const SHEETS_SCOPES = ["openid", "email", "https://www.googleapis.com/auth/spreadsheets.readonly"];
+/** Hoja de llamadas por defecto (FITMANPOWER DASHBOARD - MARKETING Y VENTAS › 📞 Llamadas); se cambia en mkt_credenciales(sheets).datos. */
+const SHEET_LLAMADAS = { id: "15uDoW6IdBB2nb8GmxsJawlLh5AcRYqXdCtFG4RnnDYs", pestana: "📞 Llamadas" };
 // calendarlist.readonly: ver sus calendarios para elegir dónde salen las llamadas y cuáles cuentan como ocupado.
 // calendar.app.created: crear un calendario propio para la agenda (p. ej. una cuenta compartida por varios closers).
 const GCAL_SCOPES = ["openid", "email", "https://www.googleapis.com/auth/calendar.events", "https://www.googleapis.com/auth/calendar.freebusy",
@@ -49,9 +53,9 @@ async function getJ(url: string, init?: RequestInit) {
 }
 
 /** Token de acceso de Google vigente (refresca con el refresh_token guardado). */
-async function tokenGoogle(eid: string) {
-  const c = await cred(eid, "youtube"), app = await cred(eid, "google_app");
-  if (!c || !app) throw new Error("YouTube no está conectado");
+async function tokenGoogle(eid: string, h = "youtube") {
+  const c = await cred(eid, h), app = await cred(eid, "google_app");
+  if (!c || !app) throw new Error(h === "sheets" ? "Google Sheets no está conectado" : "YouTube no está conectado");
   const j = await getJ("https://oauth2.googleapis.com/token", {
     method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ client_id: app.datos.client_id, client_secret: app.secreto, refresh_token: c.secreto, grant_type: "refresh_token" }),
@@ -308,6 +312,14 @@ const PROBAR: Record<string, (eid: string, c: { secreto: string; datos: Record<s
     if (!ch) throw new Error("La cuenta de Google no tiene canal de YouTube");
     return { detalle: `Canal ${ch.snippet.title} · ${Number(ch.statistics.subscriberCount).toLocaleString("es-ES")} suscriptores`, cfg: { canal: ch.id } };
   },
+  async sheets(eid, c) {
+    const t = await tokenGoogle(eid, "sheets");
+    const id = c.datos?.hoja ?? SHEET_LLAMADAS.id, pestana = c.datos?.pestana ?? SHEET_LLAMADAS.pestana;
+    const j = await getJ(`https://sheets.googleapis.com/v4/spreadsheets/${id}?fields=properties.title,sheets.properties.title`, { headers: { authorization: `Bearer ${t}` } });
+    const hay = (j.sheets ?? []).some((x: any) => x.properties?.title === pestana);
+    if (!hay) throw new Error(`La hoja «${j.properties?.title}» no tiene la pestaña ${pestana}`);
+    return { detalle: `Hoja «${j.properties?.title}» › ${pestana}`, cfg: { hoja: id, pestana } };
+  },
   async gemini(_eid, c) {
     const j = await getJ(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(c.secreto)}`);
     return { detalle: `Clave válida · ${j.models?.length ?? 0} modelos disponibles` };
@@ -406,7 +418,8 @@ Deno.serve(async (req) => {
           body: new URLSearchParams({ client_id: app.datos.client_id, client_secret: app.secreto, code, redirect_uri: CALLBACK, grant_type: "authorization_code" }),
         });
         if (!j.refresh_token) throw new Error("Google no devolvió permiso permanente: quita el acceso de la app en tu cuenta de Google y vuelve a conectar");
-        await db.from("mkt_credenciales").upsert({ empresa_id: e.empresa_id, herramienta: "youtube", secreto: j.refresh_token, datos: { por: e.user_id }, updated_at: new Date().toISOString() });
+        const antes = await cred(e.empresa_id, e.herramienta);
+        await db.from("mkt_credenciales").upsert({ empresa_id: e.empresa_id, herramienta: e.herramienta, secreto: j.refresh_token, datos: { ...(antes?.datos ?? {}), por: e.user_id }, updated_at: new Date().toISOString() });
       }
       const c = (await cred(e.empresa_id, e.herramienta))!;
       const r = await PROBAR[e.herramienta](e.empresa_id, c);
@@ -608,13 +621,13 @@ Deno.serve(async (req) => {
         u.searchParams.set("state", st); u.searchParams.set("scope", META_SCOPES.join(",")); u.searchParams.set("response_type", "code");
         return json({ url: u.toString() });
       }
-      if (h === "youtube") {
+      if (h === "youtube" || h === "sheets") {
         const app = await cred(eid, "google_app");
         if (!app) return json({ falta_app: true, redirect_uri: CALLBACK });
-        await db.from("mkt_oauth_estados").insert({ estado: st, empresa_id: eid, herramienta: "youtube", user_id: uid, vuelta });
+        await db.from("mkt_oauth_estados").insert({ estado: st, empresa_id: eid, herramienta: h, user_id: uid, vuelta });
         const u = new URL("https://accounts.google.com/o/oauth2/v2/auth");
         u.searchParams.set("client_id", app.datos.client_id); u.searchParams.set("redirect_uri", CALLBACK);
-        u.searchParams.set("state", st); u.searchParams.set("scope", GOOGLE_SCOPES.join(" ")); u.searchParams.set("response_type", "code");
+        u.searchParams.set("state", st); u.searchParams.set("scope", (h === "sheets" ? SHEETS_SCOPES : GOOGLE_SCOPES).join(" ")); u.searchParams.set("response_type", "code");
         u.searchParams.set("access_type", "offline"); u.searchParams.set("prompt", "consent");
         return json({ url: u.toString() });
       }

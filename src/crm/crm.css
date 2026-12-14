@@ -1,0 +1,75 @@
+/* CRM: listas por puesto, ficha de la persona y conversación. Prefijo crm-. */
+.crm-cab{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 22px;margin:0 0 16px}
+.crm-tabs{display:flex;gap:4px;flex-wrap:wrap}
+.crm-tab{padding:9px 16px;border-radius:8px;color:var(--mut);text-decoration:none;font-weight:700;font-size:13px;white-space:nowrap}
+.crm-tab:hover{color:var(--ink)}.crm-tab.on{background:var(--ink);color:var(--bg)}
+.crm-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px}
+.crm-bar .sp{flex:1}
+.crm-bar input[type=search]{min-width:220px}
+.crm-tot{color:var(--mut);font-size:13px}
+.crm-tabla{width:100%;border-collapse:collapse;font-size:13px}
+.crm-tabla th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);font-weight:700;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap;position:sticky;top:0;background:var(--bg)}
+.crm-tabla td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+.crm-tabla tr.clic{cursor:pointer}.crm-tabla tr.clic:hover td{background:var(--soft)}
+.crm-tabla .n{font-weight:700}.crm-tabla .m{color:var(--mut);font-size:12px}
+.crm-tabla .num{text-align:right;white-space:nowrap}
+.crm-scroll{overflow-x:auto;border:1px solid var(--line);border-radius:10px}
+.crm-chip{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:99px;font-size:12px;font-weight:700;white-space:nowrap}
+.crm-chip i{width:7px;height:7px;border-radius:50%;background:currentColor}
+.crm-pasos{display:flex;gap:3px;align-items:center}
+.crm-paso{width:22px;height:6px;border-radius:3px;background:var(--line)}
+.crm-paso.on{background:var(--y)}
+.crm-pag{display:flex;gap:8px;align-items:center;justify-content:flex-end;margin:12px 0}
+.crm-vacio{padding:40px 10px;text-align:center;color:var(--mut)}
+.crm-aviso{background:var(--ab);border-radius:10px;padding:10px 14px;margin:0 0 14px;font-size:13px}
+
+/* Ficha */
+.crm-ficha{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,420px);gap:20px;align-items:start}
+@media (max-width:1050px){.crm-ficha{grid-template-columns:1fr}}
+.crm-volver{color:var(--mut);text-decoration:none;font-size:13px;font-weight:700}
+.crm-per{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:8px 0 18px}
+.crm-per h1{margin-right:4px}
+.crm-datos{display:flex;flex-wrap:wrap;gap:6px 16px;color:var(--mut);font-size:13px;width:100%}
+.crm-datos a{color:inherit}
+.crm-sec{border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:0 0 14px}
+.crm-sec>h2{font-size:15px;margin:0 0 10px;display:flex;align-items:center;gap:8px}
+.crm-sec>h2 .sp{flex:1}
+.crm-dl{display:grid;grid-template-columns:minmax(120px,max-content) 1fr;gap:6px 14px;font-size:13px;margin:0}
+.crm-dl dt{color:var(--mut)}.crm-dl dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+.crm-reel{display:flex;gap:12px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line)}
+.crm-reel:first-of-type{border-top:0}
+.crm-reel img{width:64px;height:84px;object-fit:cover;border-radius:8px;background:var(--soft);flex:none}
+.crm-reel .t{font-size:13px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.crm-reel .m{color:var(--mut);font-size:12px;margin-top:4px}
+.crm-reel.ult{background:light-dark(#fff8e0,#2a230c);border-radius:10px;padding:8px}
+.crm-linea{list-style:none;margin:0;padding:0;font-size:13px}
+.crm-linea li{display:grid;grid-template-columns:16px 1fr auto;gap:10px;align-items:start;padding:5px 0}
+.crm-linea li b{font-weight:700}
+.crm-linea .pt{width:10px;height:10px;border-radius:50%;margin-top:5px;background:var(--line)}
+.crm-linea li.on .pt{background:var(--y)}
+.crm-linea .cu{color:var(--mut);font-size:12px;white-space:nowrap}
+.crm-llam{border-top:1px solid var(--line);padding:10px 0}
+.crm-llam:first-of-type{border-top:0;padding-top:0}
+.crm-llam-cab{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;font-size:13px}
+.crm-obs{white-space:pre-wrap;font-size:13px;background:var(--soft);border-radius:8px;padding:10px 12px;margin:8px 0 0;max-height:260px;overflow:auto}
+.crm-mas{background:none;border:0;padding:0;color:var(--mut);font-weight:700;cursor:pointer;font-size:12px;margin-top:6px}
+.crm-hist{list-style:none;margin:0;padding:0;font-size:13px;border-left:2px solid var(--line);margin-left:5px}
+.crm-hist li{position:relative;padding:4px 0 8px 16px}
+.crm-hist li::before{content:"";position:absolute;left:-6px;top:9px;width:10px;height:10px;border-radius:50%;background:var(--c,var(--line))}
+.crm-hist .cu{color:var(--mut);font-size:12px}
+.crm-pronto{color:var(--mut);font-size:13px;margin:6px 0 0}
+.crm-notas{width:100%;min-height:90px}
+
+/* Conversación */
+.crm-chat{border:1px solid var(--line);border-radius:12px;position:sticky;top:12px;display:flex;flex-direction:column;max-height:calc(100vh - 40px);min-height:300px}
+.crm-chat-cab{padding:12px 14px;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.crm-chat-cab b{flex:1}
+.crm-chat-cuerpo{overflow:auto;padding:12px;display:flex;flex-direction:column;gap:6px;flex:1;background:var(--soft);border-radius:0 0 12px 12px}
+.crm-dia{align-self:center;font-size:11px;color:var(--mut);font-weight:700;margin:8px 0 2px}
+.crm-msg{max-width:82%;padding:7px 11px;border-radius:14px;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border:1px solid var(--line);align-self:flex-start}
+.crm-msg.nos{align-self:flex-end;background:var(--y);color:var(--yk);border-color:var(--y)}
+.crm-msg .h{display:block;font-size:10px;opacity:.65;margin-top:2px;text-align:right}
+.crm-msg .x{font-size:11px;opacity:.75;display:block}
+.crm-msg img{max-width:180px;border-radius:8px;display:block;margin-top:4px}
+.crm-doc{width:100%;flex:1;min-height:60vh;border:0;border-radius:0 0 12px 12px;background:#fff}
+.crm-conv-sep{align-self:stretch;text-align:center;font-size:11px;color:var(--mut);border-top:1px dashed var(--line);padding-top:6px;margin-top:6px}

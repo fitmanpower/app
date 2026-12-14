@@ -9,7 +9,7 @@ import type { Embudo } from "../embudos/logica";
 import { siInstagram } from "simple-icons";
 import { leerDatosPM } from "@/configuracion/VistaPuestaEnMarcha";
 import { resumen } from "@/configuracion/pasos";
-import { apartadoDeRuta, inicioDe } from "@/configuracion/permisos";
+import { apartadoDeRuta, CRM_APARTADOS, inicioDe } from "@/configuracion/permisos";
 
 /** Avisa al menú de que la lista de embudos ha cambiado (crear, renombrar, archivar, borrar). */
 export const avisarEmbudos = () => window.dispatchEvent(new Event("fmp-embudos"));
@@ -64,7 +64,7 @@ export function Lateral() {
   }, [sesion.empresaId]);
 
   // Cada uno solo ve los apartados de su puesto; si entra por enlace a otro, se le lleva al suyo.
-  const ve = (href: string) => { const a = apartadoDeRuta(href); return !a || sesion.apartados.includes(a); };
+  const ve = (href: string) => { const a = apartadoDeRuta(href); return !a || (a === "crm" ? CRM_APARTADOS.some((k) => sesion.apartados.includes(k)) : sesion.apartados.includes(a)); };
   useEffect(() => { if (!ve(ruta) || (ruta.startsWith("/configuracion/") && ruta !== "/configuracion/conexiones" && !admin)) window.location.replace(inicioDe(sesion.apartados)); });
   const item = (href: string, t: string, activo: boolean, extra?: React.ReactNode, fin?: React.ReactNode) => !ve(href) ? null : (
     <Link href={href} className="lat-i" aria-current={activo ? "page" : undefined}>{extra}{t}{fin}</Link>
@@ -84,6 +84,9 @@ export function Lateral() {
           {item("/marketing/hoy", "Instagram", IG.includes(ruta), <span className="lat-ico" aria-hidden><LogoIg /></span>)}
           {ve("/marketing/embudos") && embudos.map((e) => item(`/marketing/embudos/${e.id}`, e.nombre, ruta === `/marketing/embudos/${e.id}`, <span className="lat-ico" aria-hidden>{iconoEmbudo(e.nombre)}</span>))}
           {ve("/marketing/embudos") && item("/marketing/embudos", "Todos los embudos", ruta === "/marketing/embudos", <span className="lat-ico" aria-hidden>➕</span>)}
+
+          {ve("/crm") && <div className="lat-sec">CRM</div>}
+          {item("/crm", "Personas", ruta.startsWith("/crm"), <span className="lat-ico" aria-hidden>🗂️</span>)}
 
           {ve("/clientes") && <div className="lat-sec">Clientes</div>}
           {item("/clientes", "Clientes", ruta.startsWith("/clientes"), <span className="lat-ico" aria-hidden>🏋️</span>)}
