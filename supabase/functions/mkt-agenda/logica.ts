@@ -77,11 +77,12 @@ export const FUENTES_AGENDA = [
  * Estados de una llamada, en el orden en que suele avanzar. color = color en la app; google = colorId de Google Calendar.
  * oculto: estados antiguos o internos que ya no se ofrecen para elegir (se siguen pintando si alguna llamada los tiene).
  */
-export const ESTADOS_CITA: { k: string; t: string; color: string; google: string; ayuda: string; oculto?: boolean }[] = [
+export const ESTADOS_CITA: { k: string; t: string; color: string; google: string; ayuda: string; oculto?: boolean; metrica?: string }[] = [
   { k: "agendada", t: "Sin contactar", color: "#3b82f6", google: "9", ayuda: "Reservada; nadie le ha escrito todavía" },
   { k: "pendiente_setteo", t: "Pendiente de setteo", color: "#f97316", google: "6", ayuda: "No cualifica: el setter tiene que hablar con el lead" },
   { k: "confirmada", t: "Confirmada por setter", color: "#eab308", google: "5", ayuda: "El setter le escribió y confirmó la llamada" },
   { k: "contactada", t: "Contactada por closer", color: "#8b5cf6", google: "3", ayuda: "El closer ya le ha contactado" },
+  { k: "pendiente_reagenda", t: "Pendiente de reagenda", color: "#06b6d4", google: "7", ayuda: "Hay que buscarle otra hora. Mientras no se reagende, en las métricas cuenta como cancelada", metrica: "cancelada" },
   { k: "cerrada", t: "Cerrada", color: "#16a34a", google: "10", ayuda: "Llamada hecha y venta cerrada" },
   { k: "no_cerrada", t: "No cerrada", color: "#dc2626", google: "11", ayuda: "Llamada hecha sin venta" },
   { k: "realizada", t: "Realizada", color: "#0f766e", google: "7", ayuda: "Llamada hecha, falta saber si cierra" },
@@ -92,6 +93,10 @@ export const ESTADOS_CITA: { k: string; t: string; color: string; google: string
   { k: "reagendada", t: "Reagendada", color: "#9ca3af", google: "8", ayuda: "Estado antiguo", oculto: true },
 ];
 export const estadoDe = (k: string) => ESTADOS_CITA.find((e) => e.k === k) ?? { k, t: k, color: "#667085", google: "8", ayuda: "", oculto: true };
+/** Estado con el que cuenta una llamada en las métricas (pendiente de reagenda sin reagendar = cancelada). */
+export const estadoMetrica = (k: string) => estadoDe(k).metrica ?? k;
+/** Llamada que hay que volver a agendar: no ocupa la agenda ni recibe recordatorios; al ponerle hora nueva vuelve a «Sin contactar». */
+export const POR_REAGENDAR = "pendiente_reagenda";
 /** Estados que se pueden elegir a mano. */
 export const ESTADOS_ELEGIBLES = ESTADOS_CITA.filter((e) => !e.oculto);
 /** Llamadas que siguen en pie (ocupan la agenda y reciben recordatorios). */

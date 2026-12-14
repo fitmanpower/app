@@ -9,7 +9,7 @@
 //   POST ?accion=panel_huecos|panel_mover {empresa, cita, equipo_id, fecha?, inicio, fuera?, motivo?}  (JWT de admin/editor) cambiar hora o closer desde la app
 // Despliegue con verify_jwt = false (es pública). Escribe con service role.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { ACTIVAS, aplica, estadoDe, calcularHuecos, conEnlace, conTelefono, elegirCloser, formPublico, motivosNoCualifica, notificacionesDe, origenDe, rellenar, textoDefecto, tituloAviso, tituloEvento, type Agenda, type Formulario, type Momento, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
+import { ACTIVAS, POR_REAGENDAR, aplica, estadoDe, calcularHuecos, conEnlace, conTelefono, elegirCloser, formPublico, motivosNoCualifica, notificacionesDe, origenDe, rellenar, textoDefecto, tituloAviso, tituloEvento, type Agenda, type Formulario, type Momento, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type, apikey, x-client-info" };
@@ -504,7 +504,9 @@ Deno.serve(async (req) => {
       const cita = c0 as CitaFila & { historial: unknown[] };
       const { data: ag } = cita.agenda_id ? await db.from("mkt_agendas").select("*").eq("id", cita.agenda_id).maybeSingle() : { data: null };
       const { data: cl } = cita.equipo_id ? await db.from("mkt_equipo").select("*").eq("id", cita.equipo_id).maybeSingle() : { data: null };
-      const puede = ACTIVAS.includes(cita.estado) && Date.parse(cita.inicio) > Date.now() && !!ag;
+      // Pendiente de reagenda: el lead puede elegir hora nueva con su enlace aunque la antigua ya haya pasado (no puede cancelarla otra vez).
+      const reagenda = cita.estado === POR_REAGENDAR;
+      const puede = (reagenda || (ACTIVAS.includes(cita.estado) && Date.parse(cita.inicio) > Date.now())) && !!ag;
       if (accion === "cita") {
         return json({ nombre: (cita.nombre ?? "").split(" ")[0], inicio: cita.inicio, fin: cita.fin, estado: cita.estado, calendario: ag?.nombre ?? "", closer: (cl?.nombre ?? "").split(" ")[0],
           zona: cita.zona || ZONA, meet_url: ACTIVAS.includes(cita.estado) ? cita.meet_url : null, puede, duracion_min: ag?.duracion_min ?? 60 });
@@ -515,6 +517,7 @@ Deno.serve(async (req) => {
       const historial = Array.isArray(cita.historial) ? cita.historial : [];
 
       if (accion === "cancelar") {
+        if (reagenda) return json({ error: "Esta llamada está pendiente de nueva hora: elige una o escríbenos por WhatsApp." }, 400);
         await tocarEvento(cita.empresa_id, cl as Persona | null, cita.google_event_id, "cancelar");
         await db.from("mkt_citas").update({ estado: "cancelada", updated_at: new Date().toISOString(),
           historial: [...historial, { t: new Date().toISOString(), tipo: "cancelada", por: "lead", motivo }] }).eq("id", cita.id);
@@ -534,7 +537,8 @@ Deno.serve(async (req) => {
       const closerId = mismo ? cita.equipo_id! : elegirCloser(a, h.libres, {})!;
       const nuevo = equipo.find((p) => p.id === closerId)!;
       const cambios: Record<string, unknown> = { inicio: inicio.toISOString(), fin: fin.toISOString(), updated_at: new Date().toISOString(),
-        historial: [...historial, { t: new Date().toISOString(), tipo: "reagendada", por: "lead", motivo, antes: cita.inicio }] };
+        historial: [...historial, { t: new Date().toISOString(), tipo: "reagendada", por: "lead", motivo, antes: cita.inicio }], ...(reagenda ? { estado: "agendada" } : {}) };
+      if (reagenda) cita.estado = "agendada";
       if (mismo && cita.google_event_id) {
         await tocarEvento(cita.empresa_id, cl as Persona | null, cita.google_event_id, { inicio, fin });
       } else {
@@ -577,10 +581,13 @@ Deno.serve(async (req) => {
       const motivo = String(body.motivo ?? "").trim().slice(0, 500);
       const historial = Array.isArray(cita.historial) ? cita.historial : [];
       const mismoCloser = destino === cita.equipo_id;
+      // Pendiente de reagenda: con la hora nueva vuelve a «Sin contactar».
+      const reagenda = cita.estado === POR_REAGENDAR;
+      if (reagenda) cita.estado = "agendada";
       const { data: viejo } = cita.equipo_id && !mismoCloser ? await db.from("mkt_equipo").select("*").eq("id", cita.equipo_id).maybeSingle() : { data: per };
       const cambios: Record<string, unknown> = { inicio: inicio.toISOString(), fin: fin.toISOString(), updated_at: new Date().toISOString(),
         historial: [...historial, { t: new Date().toISOString(), tipo: mismoCloser ? "reagendada" : "cambio_closer", por: "equipo", quien: u.user.email ?? null, motivo: motivo || null,
-          antes: cita.inicio, ...(mismoCloser ? {} : { closer_antes: cita.equipo_id, closer: destino }) }] };
+          antes: cita.inicio, ...(mismoCloser ? {} : { closer_antes: cita.equipo_id, closer: destino }) }], ...(reagenda ? { estado: "agendada" } : {}) };
       if (mismoCloser && cita.google_event_id) {
         await tocarEvento(eid, per as Persona, cita.google_event_id, { inicio, fin });
       } else {

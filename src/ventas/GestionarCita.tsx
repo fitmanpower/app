@@ -73,15 +73,15 @@ export function GestionarCita({ token }: { token: string }) {
           <>
             <h1>{info.nombre ? `${info.nombre}, tu llamada` : "Tu llamada"}</h1>
             <p className="rs-desc">
-              {info.estado === "cancelada" ? "Esta llamada está cancelada." : <>📅 <b>{fecha(info.inicio, zona)}</b>{info.closer ? ` con ${info.closer}` : ""}</>}
+              {info.estado === "cancelada" ? "Esta llamada está cancelada." : info.estado === "pendiente_reagenda" ? "Tenemos que buscarte otra hora: elige la que mejor te venga." : <>📅 <b>{fecha(info.inicio, zona)}</b>{info.closer ? ` con ${info.closer}` : ""}</>}
             </p>
             {!info.puede && info.estado !== "cancelada" && <p className="rs-meta">Esta llamada ya no se puede cambiar desde aquí. Si lo necesitas, escríbenos por WhatsApp.</p>}
 
             {info.puede && paso === "inicio" && (
               <div className="rs-ops">
                 {info.meet_url && <a className="rs-ok" href={info.meet_url}>Entrar a la videollamada</a>}
-                <button type="button" className="rs-op" onClick={() => setPaso("cambiar")}><span className="rs-k">↺</span>Cambiar la hora</button>
-                <button type="button" className="rs-op" onClick={() => setPaso("cancelar")}><span className="rs-k">✕</span>Cancelar la llamada</button>
+                <button type="button" className="rs-op" onClick={() => setPaso("cambiar")}><span className="rs-k">↺</span>{info.estado === "pendiente_reagenda" ? "Elegir nueva hora" : "Cambiar la hora"}</button>
+                {info.estado !== "pendiente_reagenda" && <button type="button" className="rs-op" onClick={() => setPaso("cancelar")}><span className="rs-k">✕</span>Cancelar la llamada</button>}
               </div>
             )}
 

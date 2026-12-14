@@ -89,6 +89,7 @@ export function FichaCita({ cita: inicial, agendas, equipo, onCerrar, onCambio }
   const resumen = !pend ? null : pend.tipo === "estado" ? (
     <>¿Cambiar el estado de <b>{est.t}</b> a <b style={{ color: estadoDe(pend.estado).color }}>{estadoDe(pend.estado).t}</b>?
       {pend.estado === "cancelada" && <span className="fc-nota">Se avisará según los avisos del calendario y la llamada saldrá tachada en Google Calendar.</span>}
+      {pend.estado === "pendiente_reagenda" && <span className="fc-nota">Deja de ocupar la agenda y no recibe recordatorios. Cuando le pongas hora nueva (aquí o el lead con su enlace) vuelve a «Sin contactar». Mientras tanto, en las métricas cuenta como cancelada.</span>}
       {pend.estado === "no_asiste" && <span className="fc-nota">Se mandará el aviso de «No se presenta» si está activo en el calendario.</span>}</>
   ) : (
     <>¿Mover la llamada?
