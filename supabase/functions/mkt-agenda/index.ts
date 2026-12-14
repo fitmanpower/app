@@ -6,10 +6,11 @@
 //   POST ?accion=cita|cita_huecos|cancelar|reagendar {token, motivo, inicio}   el lead cambia o cancela su llamada (/c/<token>)
 //   POST ?accion=invitar {empresa, email} (JWT de admin) · ?accion=acceso {email} (pública)  email para poner la contraseña
 //   POST ?accion=recordatorios (cron, x-sync-key)    recordatorios + avisos por cambios (cola mkt_avisos_cola)
+//   POST ?accion=revisar {empresa, agenda, enlace?, dias?}  (JWT de admin/editor) «Revisar calendario»: cada hora libre o por qué no
 //   POST ?accion=panel_huecos|panel_mover {empresa, cita, equipo_id, fecha?, inicio, fuera?, motivo?}  (JWT de admin/editor) cambiar hora o closer desde la app
 // Despliegue con verify_jwt = false (es pública). Escribe con service role.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { ACTIVAS, POR_REAGENDAR, aplica, estadoDe, calcularHuecos, conEnlace, conTelefono, elegirCloser, formPublico, motivosNoCualifica, notificacionesDe, origenDe, rellenar, textoDefecto, tituloAviso, tituloEvento, type Agenda, type Formulario, type Momento, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
+import { ACTIVAS, POR_REAGENDAR, aplica, estadoDe, calcularHuecos, revisarHuecos, conEnlace, conTelefono, elegirCloser, formPublico, motivosNoCualifica, notificacionesDe, origenDe, rellenar, textoDefecto, tituloAviso, tituloEvento, type Agenda, type Formulario, type Momento, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type, apikey, x-client-info" };
@@ -70,22 +71,29 @@ async function ocupadoGoogle(eid: string, personas: Persona[], desde: Date, hast
   return out;
 }
 
-/** excluir: la llamada que se está moviendo (no cuenta como ocupada, ni ella ni su evento de Google). */
-async function huecosDe(a: Agenda, excluir?: { id: string; inicio: string; fin: string }) {
+/** Lo que tiene ocupado cada closer del calendario (llamadas de la app y su Google Calendar). excluir: la llamada que se está moviendo. */
+async function ocupadoDe(a: Agenda, excluir?: { id: string } | null, dias?: number, conInactivos = false) {
   const ids = a.miembros.map((m) => m.equipo_id);
-  if (!ids.length) return { huecos: [], equipo: [] as Persona[] };
-  const ahora = new Date(), hasta = new Date(ahora.getTime() + (a.ventana_dias * 3 + 14 + (a.dia_extra?.activo ? 21 : 0)) * 864e5);
-  const { data: eq } = await db.from("mkt_equipo").select("*").in("id", ids).eq("activo", true);
+  if (!ids.length) return { equipo: [] as Persona[], ocupado: [] as Ocupado[] };
+  const ahora = new Date(), hasta = new Date(ahora.getTime() + (dias ?? (a.ventana_dias * 3 + 14 + (a.dia_extra?.activo ? 21 : 0))) * 864e5);
+  let q = db.from("mkt_equipo").select("*").in("id", ids);
+  if (!conInactivos) q = q.eq("activo", true);
+  const { data: eq } = await q;
   const equipo = (eq ?? []) as Persona[];
   const [{ data: citas }, google] = await Promise.all([
-    db.from("mkt_citas").select("id,equipo_id,agenda_id,inicio,fin").in("equipo_id", ids).in("estado", ACTIVAS).gte("fin", ahora.toISOString()).lt("inicio", hasta.toISOString()),
-    ocupadoGoogle(a.empresa_id, equipo, ahora, hasta),
+    db.from("mkt_citas").select("id,equipo_id,agenda_id,inicio,fin,nombre").in("equipo_id", ids).in("estado", ACTIVAS).gte("fin", ahora.toISOString()).lt("inicio", hasta.toISOString()),
+    ocupadoGoogle(a.empresa_id, equipo.filter((p) => p.activo), ahora, hasta),
   ]);
   // Una cita de la app ya está en su Google Calendar: se quita el evento de Google con la misma hora para no contarla dos veces.
-  const todas: Ocupado[] = (citas ?? []).map((c) => ({ equipo_id: c.equipo_id, agenda_id: c.agenda_id, inicio: Date.parse(c.inicio), fin: Date.parse(c.fin) }));
-  const g = google.filter((o) => !todas.some((c) => c.equipo_id === o.equipo_id && c.inicio === o.inicio && c.fin === o.fin));
+  const todas: Ocupado[] = (citas ?? []).map((c) => ({ equipo_id: c.equipo_id, agenda_id: c.agenda_id, inicio: Date.parse(c.inicio), fin: Date.parse(c.fin), t: `Llamada con ${c.nombre ?? "un lead"}` }));
+  const g = google.filter((o) => !todas.some((c) => c.equipo_id === o.equipo_id && c.inicio === o.inicio && c.fin === o.fin)).map((o) => ({ ...o, t: "Ocupado en Google Calendar" }));
   const deApp = todas.filter((_, i) => citas![i].id !== excluir?.id);
-  return { huecos: calcularHuecos(a, equipo, [...deApp, ...g], ahora, ZONA), equipo };
+  return { equipo, ocupado: [...deApp, ...g] };
+}
+async function huecosDe(a: Agenda, excluir?: { id: string; inicio: string; fin: string }) {
+  const { equipo, ocupado } = await ocupadoDe(a, excluir);
+  if (!equipo.length) return { huecos: [], equipo };
+  return { huecos: calcularHuecos(a, equipo, ocupado, new Date(), ZONA), equipo };
 }
 
 /** Respuestas legibles (título + valor) y datos fijos del lead. */
@@ -551,6 +559,29 @@ Deno.serve(async (req) => {
       await db.from("mkt_citas").update(cambios).eq("id", cita.id);
       await procesarCola();
       return json({ ok: true, inicio: inicio.toISOString(), fin: fin.toISOString(), closer: nuevo.nombre.split(" ")[0] });
+    }
+
+    // ── «Revisar calendario» (admin o editor): cada hora de los próximos días, libre o con el motivo ──
+    if (accion === "revisar") {
+      const eid = String(body.empresa ?? "");
+      const jwt = req.headers.get("authorization")?.replace(/^Bearer /, "");
+      const { data: u } = jwt ? await db.auth.getUser(jwt) : { data: { user: null } };
+      if (!u?.user) return json({ error: "Sin sesión" }, 401);
+      const { data: m } = await db.from("mkt_miembros").select("rol").eq("empresa_id", eid).eq("user_id", u.user.id).maybeSingle();
+      if (!m || !["admin", "editor"].includes(m.rol)) return json({ error: "Sin permiso" }, 403);
+      const { data: ag } = await db.from("mkt_agendas").select("*").eq("empresa_id", eid).eq("id", String(body.agenda ?? "")).maybeSingle();
+      if (!ag) return json({ error: "Calendario no encontrado" }, 404);
+      const a = conEnlace(ag as Agenda, String(body.enlace ?? ""));
+      const dias = Math.min(21, Math.max(1, Number(body.dias) || 7));
+      const { equipo, ocupado } = await ocupadoDe(a, null, Math.max(dias, a.ventana_dias * 3 + 14) + 1, true);
+      const avisos: string[] = [];
+      if (!a.activo) avisos.push(a.enlace ? "Este enlace (o su calendario) está desactivado: no deja reservar." : "El calendario está desactivado: no deja reservar.");
+      for (const p of equipo) {
+        if (!p.activo) avisos.push(`${p.nombre} está desactivado.`);
+        else if (!p.google?.conectado) avisos.push(`${p.nombre} no tiene Google Calendar conectado: no se ve lo que tiene ocupado ni se crea la llamada en su calendario.`);
+      }
+      return json({ dias: revisarHuecos(a, equipo, ocupado, new Date(), ZONA, dias), closers: equipo.map((p) => ({ id: p.id, nombre: p.nombre })), avisos, zona: ZONA,
+        reglas: { duracion_min: a.duracion_min, intervalo_min: a.intervalo_min, antelacion_h: a.antelacion_h, ventana_dias: a.ventana_dias, por_hueco: a.por_hueco } });
     }
 
     // ── Desde la app (admin o editor): cambiar la hora y/o el closer de una llamada ──

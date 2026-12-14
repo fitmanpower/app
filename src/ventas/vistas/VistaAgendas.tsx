@@ -9,7 +9,9 @@ import { borrarAgenda, guardarAgenda, guardarFormulario, leerAgendas, leerEquipo
 import { EditorFormulario } from "./VistaFormularios";
 import { FUENTES_AGENDA, notificacionesDe, PREGUNTA_TELEFONO, slugDe, TITULO_EVENTO, type Agenda, type DiaExtra, type Enlace, type Formulario, type Horario, type Persona, type Recordatorio } from "../logica";
 import { Franjas } from "./VistaEquipo";
+import { RevisarCalendario } from "./RevisarCalendario";
 import { EditorAvisos } from "./EditorAvisos";
+import { EditorDescripcion } from "./EditorDescripcion";
 
 /** Dirección pública de reserva (agenda.fitmanpower.com cuando esté el DNS; mientras, la de la app). */
 export const urlReserva = (slug: string) => `${typeof window !== "undefined" ? window.location.origin : ""}/r/${slug}`;
@@ -36,6 +38,7 @@ function cambiosDe(e: Enlace, equipo: Persona[]): string[] {
   return out;
 }
 
+const IcoCaja = () => <span aria-hidden style={{ fontSize: 15, lineHeight: 1 }}>🧰</span>;
 const IcoLapiz = () => <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4" /></svg>;
 const IcoCompartir = () => <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M14 5l6 6-6 6M20 11H10a6 6 0 0 0-6 6v1" /></svg>;
 const IcoVer = () => <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg>;
@@ -47,6 +50,8 @@ export function VistaAgendas() {
   const [forms, setForms] = useState<Formulario[]>([]);
   const [abierta, setAbierta] = useState<{ id: string; sec?: Seccion; enlace?: string } | null>(null);
   const [origen, setOrigen] = useState("");
+  const [abiertos, setAbiertos] = useState<string[]>([]);
+  const [revisar, setRevisar] = useState<{ a: Agenda; enlace: string | null } | null>(null);
   const [estado, setEstado] = useState("todo");
   const [busca, setBusca] = useState("");
   const leer = () => Promise.all([leerAgendas(sesion.empresaId), leerEquipo(sesion.empresaId), leerFormularios(sesion.empresaId)])
@@ -91,21 +96,28 @@ export function VistaAgendas() {
             <tbody>
               {filas.map((x) => {
                 const nombres = (ms: { equipo_id: string }[]) => ms.map((m) => equipo.find((p) => p.id === m.equipo_id)?.nombre.split(" ")[0] ?? "?").join(", ") || "—";
+                const nEnl = x.enlaces?.length ?? 0, abierto = abiertos.includes(x.id);
                 return [
                   <tr key={x.id} className="gl-cal">
-                    <td><button type="button" className="gl-nom" onClick={() => setAbierta({ id: x.id })}>{x.nombre}</button><span className="gl-id">/r/{x.slug} · principal</span></td>
+                    <td><div className="gl-cal-nom">
+                      {nEnl > 0 ? <button type="button" className="gl-plegar" aria-expanded={abierto} title={abierto ? "Ocultar enlaces" : "Ver enlaces"}
+                        onClick={() => setAbiertos((v) => (abierto ? v.filter((k) => k !== x.id) : [...v, x.id]))}>{abierto ? "⌄" : "›"}</button> : <span className="gl-plegar" />}
+                      <span><button type="button" className="gl-nom" onClick={() => setAbierta({ id: x.id })}>{x.nombre}</button>
+                        <span className="gl-id">/r/{x.slug} · principal{nEnl ? <> · <button type="button" className="gl-nenl" onClick={() => setAbiertos((v) => (abierto ? v.filter((k) => k !== x.id) : [...v, x.id]))}>{nEnl} {nEnl === 1 ? "enlace" : "enlaces"}</button></> : null}</span></span>
+                    </div></td>
                     <td>{origenDe(x.fuente)}</td>
                     <td>{nombres(x.miembros)}</td>
                     <td className="gl-reglas">{durTxt(x.duracion_min)} · aviso {avisoTxt(Number(x.antelacion_h))} · {x.ventana_dias} días vista{x.setter ? ` · setter ${x.setter}` : ""}</td>
                     <td><span className={"gl-estado" + (x.activo ? " on" : "")}>{x.activo ? "Activo" : "Inactivo"}</span></td>
                     <td className="gl-fecha">{fechaTxt(x.updated_at)}</td>
                     <td className="gl-acc">
+                      <button type="button" title="Revisar calendario: horas libres y por qué no" aria-label="Revisar calendario" onClick={() => setRevisar({ a: x, enlace: null })}><IcoCaja /></button>
                       <button type="button" title="Editar" aria-label="Editar" onClick={() => setAbierta({ id: x.id })}><IcoLapiz /></button>
                       <button type="button" title="Copiar enlace de reserva" aria-label="Copiar enlace" onClick={() => copiar(x.slug)}><IcoCompartir /></button>
                       <a title="Abrir página de reserva" aria-label="Abrir página de reserva" href={`/r/${x.slug}`} target="_blank" rel="noreferrer"><IcoVer /></a>
                     </td>
                   </tr>,
-                  ...(x.enlaces ?? []).map((e) => {
+                  ...(abierto ? x.enlaces ?? [] : []).map((e) => {
                     const on = x.activo && e.activo !== false, cambios = cambiosDe(e, equipo);
                     return (
                       <tr key={x.id + e.slug} className="gl-enl">
@@ -116,6 +128,7 @@ export function VistaAgendas() {
                         <td><span className={"gl-estado" + (on ? " on" : "")}>{on ? "Activo" : "Inactivo"}</span></td>
                         <td />
                         <td className="gl-acc">
+                          <button type="button" title="Revisar este enlace: horas libres y por qué no" aria-label="Revisar enlace" onClick={() => setRevisar({ a: x, enlace: e.slug })}><IcoCaja /></button>
                           <button type="button" title="Editar enlace" aria-label="Editar enlace" onClick={() => setAbierta({ id: x.id, sec: "enlaces", enlace: e.slug })}><IcoLapiz /></button>
                           <button type="button" title="Copiar enlace de reserva" aria-label="Copiar enlace" onClick={() => copiar(e.slug)}><IcoCompartir /></button>
                           <a title="Abrir página de reserva" aria-label="Abrir página de reserva" href={`/r/${e.slug}`} target="_blank" rel="noreferrer"><IcoVer /></a>
@@ -130,6 +143,7 @@ export function VistaAgendas() {
           </table>
         </div>
       </section>
+      {revisar && <RevisarCalendario eid={sesion.empresaId} agenda={revisar.a} enlace={revisar.enlace} onCerrar={() => setRevisar(null)} />}
     </div>
   );
 }
@@ -191,8 +205,9 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, onFormNuevo
         <section className="ge-card">
           {sec === "basicos" && <>
             <h3>Detalles básicos</h3><p className="ge-sub-t">Información básica para identificar este calendario.</p>
-            <label className="ge-campo">Nombre del calendario<input type="text" value={x.nombre} disabled={!editor} onChange={(e) => set("nombre", e.target.value)} /></label>
-            <label className="ge-campo">Descripción<textarea rows={7} value={x.descripcion} disabled={!editor} onChange={(e) => set("descripcion", e.target.value)} /></label>
+            <label className="ge-campo">Nombre del calendario<input type="text" value={x.nombre} disabled={!editor} onChange={(e) => set("nombre", e.target.value)} />
+              <small>Nombre interno: el lead no lo ve en la página de reserva. Solo le llega si lo pones con {"{calendario}"} en el nombre del evento o en un aviso.</small></label>
+            <EditorDescripcion valor={x.descripcion ?? ""} onCambio={(h) => set("descripcion", h)} editor={editor} duracion={x.duracion_min} slug={a.slug} />
             <label className="ge-campo">URL personalizada<div className="ge-url"><span>/r/</span><input type="text" value={x.slug} disabled={!editor} onChange={(e) => set("slug", e.target.value)} /></div></label>
             <div className="ge-2">
               <label className="ge-campo">Origen<select value={x.fuente} disabled={!editor} onChange={(e) => set("fuente", e.target.value)}>{FUENTES_AGENDA.map((f) => <option key={f.k} value={f.k}>{f.t}</option>)}</select></label>

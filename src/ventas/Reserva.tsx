@@ -5,6 +5,7 @@
 // Las reglas de cualificación se comprueban en el servidor (el lead nunca las ve).
 import { useEffect, useMemo, useState } from "react";
 import { FN_AGENDA } from "./datos";
+import { htmlDe } from "./textoRico";
 import type { Pregunta } from "./logica";
 
 type Info = { nombre: string; descripcion: string; duracion_min: number; zona: string; logo?: string; formulario: { preguntas: Pregunta[]; ajustes: { whatsapp?: string } } | null };
@@ -215,7 +216,7 @@ export function Reserva({ slug }: { slug: string }) {
           <div className="gh-det"><IcoReloj /><span>{durTxt(info.duracion_min)}</span></div>
           <div className="gh-det"><IcoCal /><span>{rango ?? (marcada ? `${horaDe(marcada, zona)} - ${finTxt(marcada)} , ${fechaLarga(marcada, zona)}` : diaSel ? fechaLarga(diaSel + "T12:00:00Z", "UTC") : "")}</span></div>
           {paso.t === "datos" && <div className="gh-det"><IcoMundo /><span>{zona} ({desfase(zona).replace(":00", "").replace(/([+-])0/, "$1")})</span></div>}
-          {paso.t === "fecha" && info.descripcion && <div className="gh-desc">{info.descripcion}</div>}
+          {paso.t === "fecha" && info.descripcion && <div className="gh-desc rico" dangerouslySetInnerHTML={{ __html: htmlDe(info.descripcion) }} />}
         </aside>
 
         {paso.t === "fecha" && (
