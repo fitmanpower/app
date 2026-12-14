@@ -538,3 +538,20 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 .rico a{color:#0b63c5;text-decoration:underline}
 .rico > :last-child{margin-bottom:0}
 @media (max-width:700px){.ed-der{display:none}.ed-izq{flex:1;border-right:0}}
+
+/* Vista de calendario: «Ver huecos de» un calendario, con el estado de cada closer */
+.gc-huecos-sel{margin-left:0;max-width:220px}
+.gc-huecos-sel.on{border-color:#16a34a;font-weight:600}
+.gc-hu{position:absolute;left:2px;right:6px;border-radius:6px;padding:2px 6px;font-size:10.5px;line-height:1.35;overflow:hidden;z-index:0;box-sizing:border-box;
+  background:repeating-linear-gradient(135deg,#f7f8fa 0 4px,#eef0f3 4px 8px);border:1px dashed #c9ced6;color:#667085;display:flex;flex-wrap:wrap;gap:0 8px;align-content:flex-start}
+.gc-hu.libre{background:rgba(22,163,74,.12);border:1px solid rgba(22,163,74,.55);color:#14532d}
+.gc-hu-h{width:100%;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gc-hu-h em{font-style:normal;font-weight:400}
+.gc-hu-p{display:inline-flex;align-items:center;gap:3px;white-space:nowrap}
+.gc-hu-c{display:inline-flex;align-items:center;justify-content:center;width:13px;height:13px;border-radius:50%;font-size:9px;color:#fff;font-weight:700}
+.gc-hu-c.libre{background:#16a34a}.gc-hu-c.ocupado{background:#dc2626}.gc-hu-c.cerrado{background:#98a2b3}
+.gc-ley-hu{display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap}
+.gc-ley .gc-ley-libre{background:rgba(22,163,74,.2);border:1px solid rgba(22,163,74,.6)}
+.gc-ley .gc-ley-nolibre{background:repeating-linear-gradient(135deg,#f7f8fa 0 3px,#e4e7ec 3px 6px);border:1px dashed #c9ced6}
+.gc-hu-mes{display:block;width:100%;text-align:left;border:0;border-radius:4px;padding:1px 4px;margin:1px 0;font:inherit;font-size:10.5px;cursor:pointer;background:rgba(22,163,74,.14);color:#14532d}
+.gc-hu-mes.no{background:#f2f4f7;color:#667085}

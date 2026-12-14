@@ -93,8 +93,8 @@ export type Revision = {
   reglas: { duracion_min: number; intervalo_min: number; antelacion_h: number; ventana_dias: number; por_hueco: number };
 };
 /** «Revisar calendario»: horas de los próximos días, libres o con el motivo de que no se ofrezcan. */
-export async function revisarCalendario(eid: string, agenda: string, enlace: string | null, dias = 7): Promise<Revision> {
-  const { data, error } = await supabase().functions.invoke("mkt-agenda?accion=revisar", { body: { empresa: eid, agenda, enlace, dias } });
+export async function revisarCalendario(eid: string, agenda: string, enlace: string | null, dias = 7, desde?: string): Promise<Revision> {
+  const { data, error } = await supabase().functions.invoke("mkt-agenda?accion=revisar", { body: { empresa: eid, agenda, enlace, dias, desde } });
   if (error || (data as { error?: string })?.error) throw new Error((data as { error?: string })?.error ?? (await errorDe(error)));
   return data as Revision;
 }
