@@ -480,3 +480,33 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 .rv-det ul{padding-left:18px;margin:6px 0}
 .rv-ok{color:#067647}.rv-no{color:#b42318;font-weight:600}
 @media (max-width:800px){.rv-cuerpo{flex-direction:column}.rv-det{width:auto;border-left:0;border-top:1px solid #eaecf0;padding:10px 0 0}}
+
+/* Descripción del calendario editada sobre la vista de la página de reserva */
+.ed-desc{margin-bottom:16px}
+.ed-desc-cab{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:12px;font-weight:500;color:#344054;margin-bottom:6px}
+.ed-desc-cab small{font-weight:400;color:#667085;font-size:11px}
+.ed-desc-cab a{font-size:11px;color:#0b63c5;white-space:nowrap}
+.ed-barra{display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:6px;border:1px solid #d0d5dd;border-bottom:0;border-radius:6px 6px 0 0;background:#fafafa}
+.ed-barra button{border:1px solid #e5e5e5;background:#fff;border-radius:5px;padding:3px 9px;font:inherit;font-size:12px;cursor:pointer;color:#1d2433}
+.ed-barra button:hover{background:#fff7d6;border-color:#f9b900}
+.ed-barra button.on{background:#fff0b3;border-color:#f9b900}
+.ed-barra i{width:1px;height:18px;background:#e5e5e5;margin:0 3px}
+.ed-enlace{display:flex;gap:6px;padding:6px;border:1px solid #d0d5dd;border-bottom:0;background:#fffbea}
+.ed-enlace input{flex:1;border:1px solid #d0d5dd;border-radius:6px;padding:6px 10px;font:inherit;font-size:12px}
+.ed-vista{display:flex;border:1px solid #d0d5dd;border-radius:0 0 6px 6px;background:#fff;color:#1d2433;font-family:Inter,Montserrat,system-ui,sans-serif;min-height:300px;overflow:hidden}
+.ed-vista.sola{border-radius:6px}
+.ed-izq{flex:0 0 250px;border-right:1px solid #eef0f3;padding:22px 20px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.ed-logo{width:90px;height:auto;margin:0 0 14px}
+.ed-det{display:flex;gap:10px;align-items:flex-start;font-size:12px;font-weight:600;color:#5b6474;line-height:1.6}
+.ed-det svg{flex:0 0 18px;color:#1d2433;margin-top:1px}
+.ed-texto{margin-top:10px;font-size:12px;line-height:1.55;color:#111;min-height:120px;outline:none;border-radius:6px;padding:6px;margin-left:-6px;margin-right:-6px;cursor:text}
+.ed-texto[contenteditable=true]{background:#fffdf3;box-shadow:inset 0 0 0 1px #fde6a3}
+.ed-texto[contenteditable=true]:focus{box-shadow:inset 0 0 0 2px #f9b900}
+.ed-texto:empty::before{content:attr(data-vacio);color:#aaa}
+.ed-der{flex:1;padding:22px 18px;font-size:14px;color:#1d2433;opacity:.45;min-width:0}
+.ed-cal{margin-top:16px;height:200px;border-radius:8px;background:repeating-linear-gradient(90deg,#f3f4f6 0 30px,#fff 30px 38px)}
+.rico p,.rico div{margin:0 0 6px}
+.rico ul,.rico ol{margin:0 0 6px;padding-left:20px}
+.rico li{margin:2px 0}
+.rico a{color:#0b63c5;text-decoration:underline}
+@media (max-width:700px){.ed-der{display:none}.ed-izq{flex:1;border-right:0}}
