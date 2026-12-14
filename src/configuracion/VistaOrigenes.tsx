@@ -196,7 +196,7 @@ function ReglaReels({ cfg, pon }: { cfg: OrigenesCfg; pon: (c: Partial<OrigenesC
     <>
       <label className="ge-campo">Palabras clave que piden info del programa
         <CampoLista key={cfg.inbound ? "propias" : "serie"} valor={inbound} onChange={(v) => pon({ inbound: v.map((x) => x.toUpperCase()) })} />
-        <small className="meta">Separadas por comas. Si alguien escribe o comenta una de estas, es un Reel de «pide info». {cfg.inbound && <button type="button" className="org-link" onClick={() => pon({ inbound: undefined })}>Volver a las de serie</button>}</small>
+        <small className="meta">Separadas por comas. Son siempre de información, nunca de regalo. Añade aquí los nombres que uses como palabra en testimonios (p. ej. ANA). Las palabras de reels que en Lead magnets están como «No hace falta» también cuentan como información. {cfg.inbound && <button type="button" className="org-link" onClick={() => pon({ inbound: undefined })}>Volver a las de serie</button>}</small>
       </label>
       <div className="ge-campo">Regalos (lead magnets) y cómo reconocerlos
         <small className="meta">Si el mensaje contiene alguna de las palabras o frases, la conversación es de ese regalo.</small>

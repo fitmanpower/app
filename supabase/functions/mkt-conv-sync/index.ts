@@ -26,7 +26,11 @@ const LM_SERIE: [string, string[]][] = [
   ["rebote", ["rebote"]], ["reseteo", ["reseteo"]], ["saciedad", ["saciedad", "saciarte"]], ["trampa", ["trampa"]],
   ["metabolismo", ["metabolismo"]],
 ];
-const INB_SERIE = ["cambio", "quiero", "yo", "transformación", "transformacion"];
+const INB_SERIE = ["cambio", "quiero", "yo", "transformación", "transformacion", "prioridad", "lista"];
+// Palabras corrientes que solo cuentan si el mensaje es exactamente la palabra («Lista», no «ya estoy lista»).
+const KW_EXACTA = new Set(["lista"]);
+// CTAs de reels que piden info del programa y no un regalo (Lead magnets con estado «No hace falta»). Se cargan por cuenta.
+let CTAS_INFO = new Set<string>();
 let LM_KEYS = LM_SERIE, INB_KW = INB_SERIE;
 let BIENV_EXTRA: string[] = [], DM_FRASES = ["acabo de conocerte"], DESTACADA_MS = 86_400_000;
 const limpia = (v: unknown, max = 60) => (Array.isArray(v) ? v : []).map((x) => String(x ?? "").trim().toLowerCase().slice(0, max)).filter((x) => x.length >= 2);
@@ -76,52 +80,95 @@ const JOB_US = /gracias por la propuesta|contentos con c[oó]mo estamos trabajan
 const BOTON_RE = /pulsado el (bot[oó]n|ℹ)/i;
 // Marca de toque en un botón de story: el mensaje que mandamos (a mano o automático) habla de haber pulsado/tocado el botón o sticker.
 const TOQUE_RE = /(puls|toc|diste|dado|clic|click).{0,25}(bot[oó]n|ℹ|sticker)|bot[oó]n.{0,15}(ℹ|info)/i;
-const PIDE_INFO = /\binfo\b|informaci[oó]n|inf[oó]rm[ae]|programa|asesor|precio|cu[aá]nto cuesta|c[oó]mo funciona|trabajar contigo|me interesa|quiero empezar|ayuda|ay[uú]dame/;
 const isBoton = (t: string) => BOTON_RE.test(t || "") && ((t || "").includes("ℹ") || /info|programa/i.test(t || ""));
 const lmDe = (t: string) => { const tl = (t || "").toLowerCase(); for (const [n, ks] of LM_KEYS) if (ks.some((k) => tl.includes(k))) return n; return null; };
 
-function classifyIg(m: Msg[]): [string, string] {
+// Petición de información del programa sin palabra clave (DM INFO) y petición de ayuda genérica (Inbound reel).
+const INFO_PROGRAMA = /\binfo\b|informaci[oó]n|inf[oó]rm[ae]|programa|asesor|precio|cu[aá]nto cuesta|c[oó]mo funciona|trabajar contigo|me interesa|quiero empezar/;
+const PIDE_AYUDA = /ayuda|ay[uú]dame|necesito (que me )?ayud|me puedes ayudar/;
+/** Todos los regalos que pide la persona (su primer mensaje y sus mensajes cortos), en orden. */
+function lmsPedidos(m: Msg[]) {
+  const out: string[] = [];
+  const add = (t: string) => { const tl = (t || "").toLowerCase(); for (const [n, ks] of LM_KEYS) if (!out.includes(n) && ks.some((k) => tl.includes(k))) out.push(n); };
+  m.forEach((x, i) => { if (i === 0 || (!x.me && x.text.length <= 40)) add(x.text); });
+  return out;
+}
+const lmCat = (m: Msg[], extra?: string | null) => { const ls = lmsPedidos(m); if (extra && !ls.includes(extra)) ls.unshift(extra); return ls.length ? `LM:${ls.join(", ")}` : null; };
+/** Palabra clave de información en un mensaje de la persona (CAMBIO, QUIERO, YO…): el mensaje es la palabra o un mensaje de hasta 3 palabras que la contiene. */
+function inbDe(ftl: string) {
+  const stripped = ftl.replace(/[^a-záéíóúñ]/g, "");
+  for (const kw of INB_KW) if (stripped === kw || ftl.trim() === kw || (!KW_EXACTA.has(kw) && ftl.length < 30 && ftl.trim().split(/\s+/).length <= 3 && new RegExp(`(^|[^a-záéíóúñ])${kw}([^a-záéíóúñ]|$)`).test(ftl))) return kw;
+  return null;
+}
+
+// Clasificación según las reglas de Carlos (14-dic): el origen lo marca CÓMO EMPIEZA la conversación.
+// Orden: webinar → botón INFO → stories → abrimos nosotros (bienvenida / comentario) → escribe la persona.
+function classifyIg(m: Msg[], ctas: Set<string>): [string, string] {
   const tl_ = m.filter((x) => !x.me).map((x) => x.text), tn = m.filter((x) => x.me).map((x) => x.text);
-  const allL = tl_.join(" ").toLowerCase();
-  if (tl_.some((t) => /^\W*(11|clase\s*1)\W*$/.test(t.trim().toLowerCase())) || /\breto\b|curso\s+gratuito|grupo de whatsapp/.test(allL)) return ["RETO", "lead reto/11/clase"];
+  const allL = tl_.slice(0, 4).join(" ").toLowerCase();
+  // 1. Webinar / reto (fuera del setting): «11», «Clase 1», «RETO», «curso gratuito» en sus primeros mensajes.
+  if (tl_.slice(0, 4).some((t) => /^\W*(11|clase\s*1|reto)\W*$/.test(t.trim().toLowerCase())) || /\breto\b|curso\s+gratuito|grupo de whatsapp|\bwebinar\b/.test(allL)) return ["RETO", "lead reto/11/clase"];
   if (tn.slice(0, 12).some((t) => /con el reto|en el reto|al reto|el reto empieza|webinar-organico/.test(t.toLowerCase())) && !tn.slice(0, 1).some(bienv)) return ["RETO", "nuestro msg reto"];
   if (tn.length && tn.slice(0, 2).some((t) => /\breto\b|clase 1|curso gratuito|webinar/.test(t.toLowerCase())) && !bienv(tn[0])
     && ["reto", "clase", "webinar"].some((k) => tn[0].toLowerCase().includes(k))) return ["RETO", "primer msg reto"];
+  // Botón INFO (ℹ️) de una story: su propio origen.
   const btn = m.filter((x) => x.me && isBoton(x.text));
   if (btn.length && m[m.length - 1].t - btn[btn.length - 1].t <= 7 * DIA + DIA - 1) return ["BOTON", "botón ℹ️"];
   const f = m[0], ft = f.text, ftl = ft.toLowerCase();
+  const primeros = tl_.slice(0, 3).join(" ").toLowerCase();
+  // Respuesta a una story: palabra de información → Inbound stories; palabra de regalo → Lead magnet stories.
   if (f.story || m.slice(0, 3).some((x) => x.story)) {
-    const lm = lmDe(ft) || lmDe(tn.join(" ").toLowerCase().slice(0, 200));
-    if (lm) return [`LM:${lm}`, "story+lm"];
+    const sr = m.slice(0, 3).find((x) => !x.me && x.story);
+    const kw = sr ? inbDe(sr.text.toLowerCase()) : null;
+    if (kw) return [`INB:${kw}`, "story kw info"];
+    const lm = lmCat(m) ?? (lmDe(tn.join(" ").toLowerCase().slice(0, 200)) ? `LM:${lmDe(tn.join(" ").toLowerCase().slice(0, 200))}` : null);
+    if (lm) return [lm, "story+lm"];
     if (f.me && (ftl.includes("pulsado el botón") || ftl.includes("botón"))) return ["LM:story", "boton"];
-    if (!f.me && f.story) return ["LM:story", "respuesta story"];
+    if (sr) {
+      if (INFO_PROGRAMA.test(primeros) || PIDE_AYUDA.test(primeros)) return ["INB:pide info", "story pide info"];
+      return ["BIENV", "story sin palabra ni petición"];
+    }
   }
   if (f.me) {
-    // Bienvenida solo si el primer mensaje es el de dar las gracias por seguirnos / bienvenida al perfil.
-    // Si abrimos reaccionando a un comentario o a algo que pidió la persona, no es bienvenida.
+    // 2. Bienvenida: abrimos nosotros sin que haya escrito ni comentado (gracias por seguirme, bienvenida al perfil…).
     if (bienv(ft)) return ["BIENV", "bienvenida"];
     if (/clases? de hoy|(las|ver las) \d? ?clases|enlace de la clase/.test(ftl)) return ["RETO", "nuestro msg clases"];
-    const lm = lmDe(ft);
-    if (lm) return [`LM:${lm}`, "lm abrimos"];
+    const lm = lmCat(m, lmDe(ft));
+    if (lm && lmDe(ft)) return [lm, "lm abrimos"];
     if (ftl.includes("pulsado el botón")) return ["LM:story", "boton"];
     if (esDm(ftl)) return ["INB:dm", "acabo de conocerte"];
     if (isBoton(ft)) return ["BOTON", "botón ℹ️"];
+    // Abrimos respondiendo a un comentario: con palabra clave → reel de esa palabra.
     const kw = kwEn(ft);
     if (kw && REACCION.test(ftl)) return [`INB:${kw}`, /coment/.test(ftl) ? "comentario kw" : "palabra kw"];
-    // «Has puesto 'Brújula' en el post», «has pedido la palabra clave BRUJULA»: palabra de un reel/regalo.
     const pc = ft.match(/(?:palabra(?: clave)?|has (?:puesto|escrito|comentado)|me has (?:escrito|mandado))\s*(?:la palabra\s*)?["'«“‘]?([A-ZÁÉÍÓÚÑ][A-Za-zÁÉÍÓÚÑáéíóúñ]{2,})/);
-    if (pc && REACCION.test(ftl)) return [`LM:${sinTilde(pc[1]).toLowerCase()}`, /coment|post|publicaci/.test(ftl) ? "comentario kw" : "palabra kw"];
-    if (!ft.trim()) return ["OTROS", "?abrimos sin texto"];
-    return ["COMENT", REACCION.test(ftl) ? "respuesta a comentario" : "?abrimos sin bienvenida"];
+    if (pc && REACCION.test(ftl)) {
+      const w = sinTilde(pc[1]).toLowerCase();
+      if (INB_KW.includes(w) || CTAS_INFO.has(w.toUpperCase())) return [`INB:${w}`, "comentario kw"];
+      return [`LM:${w}`, /coment|post|publicaci/.test(ftl) ? "comentario kw" : "palabra kw"];
+    }
+    // Comentario sin palabra clave: si pide información o ayuda es Inbound reel; si no, se trata como Bienvenida.
+    if (INFO_PROGRAMA.test(primeros) || PIDE_AYUDA.test(primeros)) return ["INB:comentario", "comentario pide info"];
+    if (!ft.trim() && !tl_.length) return ["OTROS", "REVISAR: abrimos sin texto y no responde"];
+    return ["BIENV", REACCION.test(ftl) ? "comentario sin palabra" : "abrimos sin bienvenida ni palabra"];
   }
+  // Escribe primero la persona.
   if (esDm(ftl)) return ["INB:dm", "acabo de conocerte"];
-  const stripped = ftl.replace(/[^a-záéíóúñ]/g, "");
-  for (const kw of INB_KW) if (stripped === kw || ftl.trim() === kw || (ftl.length < 30 && ftl.includes(kw))) return [`INB:${kw}`, "kw"];
-  const lm = lmDe(ft);
-  if (lm) return [`LM:${lm}`, "lm lead"];
-  // DM info: escriben sin palabra clave pidiendo info del programa (primeros mensajes de la persona).
-  if (PIDE_INFO.test(tl_.slice(0, 3).join(" ").toLowerCase())) return ["INB:dm", "pide info"];
-  return ["INB:dm", "?dm sin kw"];
+  const kw = inbDe(ftl);
+  if (kw) return [`INB:${kw}`, "kw"];
+  const lm = lmCat(m);
+  if (lm && lmDe(ft)) return [lm, "lm lead"];
+  if (lm) return [lm, "lm lead"];
+  // Mensaje que es solo la palabra clave de un reel: regalo, salvo que en Lead magnets esté como «No hace falta»
+  // (p. ej. el nombre de un testimonio, «ANA», que equivale a CAMBIO). «Hola, soy Ana» no cuenta.
+  const solo = sinTilde(ft).replace(/[^A-Z0-9Ñ ]/g, " ").replace(/\s+/g, " ").trim();
+  if (solo && !solo.includes(" ") && ctas.has(solo)) return CTAS_INFO.has(solo) ? [`INB:${solo.toLowerCase()}`, "cta reel info"] : [`LM:${solo.toLowerCase()}`, "cta reel regalo"];
+  // DM INFO: texto libre pidiendo información del programa, sin palabra clave.
+  if (INFO_PROGRAMA.test(primeros)) return ["INB:dm", "pide info"];
+  if (PIDE_AYUDA.test(primeros)) return ["INB:ayuda", "pide ayuda"];
+  // DM sin palabra clave que no pide información ni ayuda: como Bienvenida.
+  if (tl_.length) return ["BIENV", "dm sin palabra ni petición"];
+  return ["OTROS", "REVISAR: sin mensajes de la persona"];
 }
 
 // ---------------- Graph ----------------
@@ -196,12 +243,21 @@ function marcasDe(x: Msg, ctas: Set<string>) {
 
 async function analizar(empresa: string, conv: any, m: Msg[], excl: Excl, stories: Map<string, number>, igUser: string, pt?: string) {
   if (!m.length) return null;
-  let [cat, motivo] = classifyIg(m);
-  // Regla 7 días: un inbound que responde a una bienvenida nuestra de hace ≤ 7 días cuenta como Bienvenida.
-  if (cat.startsWith("INB")) {
-    const b = m.find((x) => x.me && bienv(x.text));
+  // Si abrimos con una bienvenida y la persona no contesta hasta pasados 7 días, es una conversación nueva:
+  // se clasifica y se mide desde su mensaje (mc = parte de la conversación que cuenta).
+  let mc = m;
+  if (m[0].me && bienv(m[0].text)) {
+    const r = m.findIndex((x) => !x.me);
+    if (r > 0 && m[r].t - m[0].t > 7 * DIA) mc = m.slice(r);
+  }
+  let [cat, motivo] = classifyIg(mc, excl.ctas);
+  if (mc !== m) motivo += " (tras bienvenida de hace más de 7 días)";
+  // Regla 7 días: si pide información o un regalo en los 7 días siguientes a nuestra bienvenida, sigue siendo Bienvenida.
+  if (cat.startsWith("INB") || cat.startsWith("LM")) {
+    const i0 = mc.findIndex((x) => !x.me);
+    const b = mc.slice(0, i0 < 0 ? mc.length : i0).find((x) => x.me && bienv(x.text));
     if (b) {
-      const ref = m.find((y) => !y.me && y.t > b.t);
+      const ref = i0 >= 0 ? mc[i0] : undefined;
       if (!ref || ref.t - b.t < 8 * DIA) { cat = "BIENV"; motivo = "regla 7 días"; }
     }
   }
@@ -213,7 +269,7 @@ async function analizar(empresa: string, conv: any, m: Msg[], excl: Excl, storie
   else if ((usuario && excl.ig.has(usuario.toLowerCase())) || excl.conv.has(conv.id)) excluido = "clienta";
   else if ((leadFirst && JOB.test(leadFirst.text)) || m.some((x) => x.me && JOB_US.test(x.text))) excluido = "candidato/proveedor";
   // Stories: si la story respondida se publicó hace más de 24 h, venía de destacadas.
-  const sr = m.find((x) => !x.me && x.story);
+  const sr = mc.slice(0, 3).find((x) => !x.me && x.story);
   let storyFuente: string | null = null;
   if (sr && sr.story) {
     let pub = stories.get(sr.story), anuncio = false;
@@ -230,17 +286,20 @@ async function analizar(empresa: string, conv: any, m: Msg[], excl: Excl, storie
     storyFuente = anuncio || pub == null ? "stories" : (sr.t - pub > DESTACADA_MS ? "destacadas" : "stories");
   }
   const [sistema, subtipo] = cat === "INB:dm" ? ["DM", ""] : cat.includes(":") ? [cat.split(":")[0], cat.split(":")[1]] : [cat, ""];
-  const fm = m.findIndex((x) => x.me);
-  const resp = fm >= 0 ? m.slice(fm + 1).find((x) => !x.me) : undefined;
-  const ours = m.filter((x) => x.me);
+  const fm = mc.findIndex((x) => x.me);
+  const resp = fm >= 0 ? mc.slice(fm + 1).find((x) => !x.me) : undefined;
+  const ours = mc.filter((x) => x.me);
   const iso = (t?: number) => (t ? new Date(t).toISOString() : null);
+  // Si se manda el enlace sin haber propuesto antes la llamada, cuenta como propuesta Y enlace.
+  const tEnlace = ours.find((x) => LINK_RE.test(x.text))?.t, tProp0 = ours.find((x) => isProp(x.text))?.t;
+  const tProp = tEnlace && (!tProp0 || tEnlace < tProp0) ? tEnlace : tProp0;
   return {
     empresa_id: empresa, canal: "IG", conv_id: conv.id, usuario, usuario_id: otro?.id ?? null,
     fuente: fuenteDe(cat, motivo, storyFuente), sistema, subtipo: subtipo.toUpperCase(), motivo, excluido,
-    escribio_primero: !m[0].me, story_id: sr?.story ?? null,
-    primer_at: iso(m[0].t), respuesta_at: iso(resp?.t),
-    propuesta_at: iso(ours.find((x) => isProp(x.text))?.t), enlace_at: iso(ours.find((x) => LINK_RE.test(x.text))?.t),
-    agenda_aviso_at: iso(m.find((x) => (!x.me && BOOKED_LEAD.test(x.text)) || (x.me && BOOKED_US.test(x.text)))?.t),
+    escribio_primero: !mc[0].me, story_id: sr?.story ?? null,
+    primer_at: iso(mc[0].t), respuesta_at: iso(resp?.t),
+    propuesta_at: iso(tProp), enlace_at: iso(tEnlace),
+    agenda_aviso_at: iso(mc.find((x) => (!x.me && BOOKED_LEAD.test(x.text)) || (x.me && BOOKED_US.test(x.text)))?.t),
     ultimo_at: iso(m[m.length - 1].t), actualizado: new Date().toISOString(),
     // Mensajes (sin texto) para medir cada petición por separado; no se guardan los de clientas ni excluidos.
     _msgs: excluido ? [] : m.map((x) => ({ empresa_id: empresa, conv_id: conv.id, at: new Date(x.t).toISOString(), nos: x.me, marcas: marcasDe(x, excl.ctas) })),
@@ -259,6 +318,9 @@ async function procesar(c: any, modo: string, t0: number) {
   const { data: ex } = await db.from("mkt_excluidos").select("tipo,valor").eq("empresa_id", c.empresa_id);
   const { data: emp } = await db.from("mkt_empresas").select("perfil_cfg").eq("id", c.empresa_id).maybeSingle();
   reglasDe(emp?.perfil_cfg);
+  const { data: lmsT } = await db.from("mkt_lead_magnets").select("cta,estado").eq("empresa_id", c.empresa_id);
+  CTAS_INFO = new Set((lmsT ?? []).filter((x: any) => x.estado === "No hace falta").map((x: any) => sinTilde(String(x.cta))));
+  for (const k of INB_KW) CTAS_INFO.add(sinTilde(k));
   const { data: cm } = await db.from("mkt_ig_media").select("cta").eq("ig_user_id", c.ig_user_id).not("cta", "is", null);
   const ctas = new Set<string>([...(cm ?? []).map((x: any) => sinTilde(x.cta)), ...INB_KW.map(sinTilde), ...LM_KEYS.map(([n]) => sinTilde(n))]);
   const excl: Excl = { ctas, yo: c.username, ig: new Set((ex ?? []).filter((x) => x.tipo === "ig").map((x) => x.valor.toLowerCase())), conv: new Set((ex ?? []).filter((x) => x.tipo === "conv_id").map((x) => x.valor)) };

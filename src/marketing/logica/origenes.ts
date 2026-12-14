@@ -30,31 +30,30 @@ export type Origen = {
   derivado?: string;
 };
 
+// Definiciones de Carlos (14-dic): el origen lo marca CÓMO EMPIEZA la conversación. Webinar/reto queda fuera del setting.
 export const ORIGENES: Origen[] = [
   { k: "reels", nombre: "Reel", icono: "🎬", cuenta: true, perfil: false, regla: "inbound",
-    como: "Escribe o comenta la palabra clave de un reel (CAMBIO, QUIERO…) o la de un regalo. Se asigna al reel más reciente con esa palabra." },
+    como: "Inbound: escribe o comenta una palabra de información (CAMBIO, YO, QUIERO, TRANSFORMACIÓN…) en un reel o por DM, o pide información o ayuda sin palabra clave tras un comentario. Lead magnet: palabra de un regalo en un reel o por DM (no en una story); se guardan todos los regalos que pida." },
   { k: "anclados", nombre: "Reel anclado", icono: "📌", cuenta: true, perfil: true, regla: "anclados", derivado: "reels",
-    como: "Persona que comentó en uno de los reels anclados del perfil (entre 3 días antes y 1 hora después de escribir)." },
+    como: "Lo mismo que Reel, pero la persona comentó en uno de los reels anclados del perfil." },
   { k: "dm", nombre: "DM info", icono: "✉️", cuenta: true, perfil: true, regla: "dmInfo",
-    como: "Escribe por DM sin palabra clave pidiendo información del programa («Acabo de conocerte…», info, precio, cómo funciona…)." },
+    como: "DM privado en texto libre pidiendo información del programa sin ninguna palabra clave («Acabo de conocerte…», precio, cómo funciona…)." },
   { k: "destacadas", nombre: "Destacadas", icono: "⭐", cuenta: true, perfil: true, regla: "destacadas",
-    como: "Responde a una story publicada hace más de las horas indicadas: la ha visto en una historia destacada." },
+    como: "Responde con palabra de información o de regalo a una story publicada hace más de las horas indicadas (la vio en una destacada)." },
   { k: "stories", nombre: "Stories", icono: "⭕", cuenta: true, perfil: false,
-    como: "Responde a una story del día (o a un anuncio en stories) o pide el regalo de una story." },
+    como: "Responde a una story del día con su palabra clave: de información (Inbound stories) o de regalo (Lead magnet stories). Una respuesta sin palabra ni petición es Bienvenida." },
   { k: "boton", nombre: "Botón info", icono: "ℹ️", cuenta: true, perfil: false,
-    como: "Pulsa el botón ℹ️ INFO de una story: llega la respuesta automática del botón." },
+    como: "Toca el botón ℹ️ INFO de una story. Cuenta el toque, no los mensajes automáticos de después." },
   { k: "enlace", nombre: "Enlace de la bio", icono: "🔗", cuenta: true, perfil: true, regla: "enlace",
-    como: "Entra por el enlace de la bio a la web y escribe por WhatsApp con «He visto tu web»." },
-  { k: "comentarios", nombre: "Respuesta a comentario", icono: "💬", cuenta: true, perfil: false,
-    como: "Abrimos nosotros la conversación respondiendo a algo que comentó (sin palabra clave)." },
+    como: "WhatsApp landing: entra por el enlace de la bio a la web y escribe «He visto tu web y me gustaría que me informaras sobre el programa»." },
   { k: "bienvenida", nombre: "Bienvenida", icono: "👋", cuenta: false, perfil: false, regla: "bienvenida",
-    como: "Abrimos nosotros dando las gracias por seguirnos. Si en menos de 7 días pide info o un regalo, sigue contando como Bienvenida." },
-  { k: "otros", nombre: "Otros", icono: "❔", cuenta: true, perfil: false,
-    como: "Conversaciones que no encajan en ningún origen. Si ves muchas, revisa los ejemplos y añade palabras o frases." },
+    como: "La empezamos nosotros sin que haya escrito ni comentado (gracias por seguirme…). Si en los 7 días siguientes pide info o un regalo, sigue siendo Bienvenida; si pasan más, es una conversación nueva. Un comentario o DM sin palabra clave que no pide información ni ayuda también cuenta como Bienvenida." },
+  { k: "otros", nombre: "Revisar", icono: "❔", cuenta: true, perfil: false,
+    como: "No encaja con seguridad en ninguna regla. Revisa los ejemplos y añade palabras o frases." },
 ];
 
 /** Palabras y frases de serie (las mismas que usa el script si no se cambian). */
-export const INBOUND_SERIE = ["CAMBIO", "QUIERO", "YO", "TRANSFORMACIÓN"];
+export const INBOUND_SERIE = ["CAMBIO", "QUIERO", "YO", "TRANSFORMACIÓN", "PRIORIDAD", "LISTA"];
 export const REGALOS_SERIE: Regalo[] = [
   { k: "megaguia", frases: ["megagu", "mega guía", "mega guia"] },
   { k: "entrenamiento", frases: ["entrenamiento", "guía para saber cómo hacer ejercicio", "enfocar el ejercicio", "guia entrenamiento"] },
