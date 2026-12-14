@@ -398,4 +398,23 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 /* Canceladas: tachadas y en gris en el calendario */
 .gc-ev.tachada{text-decoration:line-through;opacity:.75}
 .ven-cita.tachada .ven-quien b{text-decoration:line-through;color:var(--mut)}
+
+/* ───── Pipeline de llamadas ───── */
+.pl{display:flex;flex-direction:column;gap:12px;min-height:0}
+.pl-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+.pl-chk{display:flex;align-items:center;gap:6px;font-size:13px}
+.pl-cols{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(220px,1fr);gap:10px;overflow-x:auto;padding-bottom:8px;align-items:start}
+.pl-col{background:var(--soft);border-radius:12px;padding:8px;display:flex;flex-direction:column;gap:8px;min-height:120px;border:2px solid transparent}
+.pl-col.sobre{border-color:var(--y);background:#fffbeb}
+.pl-col h3{margin:0;display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:12.5px;border:1.5px solid;border-radius:8px;padding:6px 10px}
+.pl-lista{display:flex;flex-direction:column;gap:6px;max-height:calc(100vh - 290px);overflow-y:auto}
+.pl-card{display:flex;flex-direction:column;gap:2px;text-align:left;font:inherit;font-size:12.5px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-left:4px solid;border-radius:8px;padding:8px 10px;cursor:pointer}
+.pl-card[draggable=true]{cursor:grab}
+.pl-card:hover{border-color:var(--ink)}
+.pl-card b{font-size:13.5px}
+.pl-card.tachada b{text-decoration:line-through;color:var(--mut)}
+.pl-card .pill{align-self:flex-start;font-style:normal;margin-top:2px}
+.pl-vacia{margin:0;text-align:center;color:var(--mut);font-size:12px}
+.pl-conf{background:var(--bg);border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.25);padding:18px 20px;width:min(420px,100%)}
+.pl-conf p{margin:0 0 10px;font-size:14.5px}
 .fp-marco{display:block;width:100%;height:100vh;border:0}

@@ -1,11 +1,12 @@
 "use client";
-// Cabecera única del apartado «Calendarios» (como en GHL): vista de calendario, lista de citas y configuración.
+// Cabecera única del apartado «Calendarios» (como en GHL): vista de calendario, lista de citas, pipeline y configuración.
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 const ARRIBA = [
   { href: "/ventas/calendario", t: "Vista de calendario" },
   { href: "/ventas/citas", t: "Lista de citas" },
+  { href: "/ventas/pipeline", t: "Pipeline" },
   { href: "/ventas/agendas", t: "Configuración de calendario", grupo: ["/ventas/agendas", "/ventas/formularios", "/ventas/equipo", "/ventas/conexiones"] },
 ];
 const AJUSTES = [
