@@ -1,6 +1,7 @@
 // Conexiones de la app con herramientas externas, todo desde la pantalla Configuración → Conexiones.
 //   POST ?accion=probar&h=<herramienta>   (JWT del usuario) comprueba la credencial guardada y actualiza mkt_conexiones
 //   POST ?accion=oauth&h=meta|youtube     (JWT de admin, body {vuelta}) devuelve la URL de inicio de sesión de Meta/Google
+//   POST ?accion=wa_qr&h=wa_…  QR para vincular un número · POST ?accion=evo_crear {instancia} crea instancia en Evolution
 //   GET  /callback                        vuelta de Meta/Google: guarda el token y redirige a la app
 // Las credenciales viven en mkt_credenciales (solo service role). Despliegue con verify_jwt = false: la función valida el JWT.
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -264,13 +265,44 @@ async function vigilar(p: PersonaEq & { gcal_aviso?: Aviso | null }) {
 
 // Comprobación de cada herramienta: devuelve el texto que se enseña en la tarjeta.
 
-// ───── WhatsApp: cada número es una credencial «wa_xxxxxxxx» (modo api = WhatsApp oficial de Meta, modo qr = Whapi.Cloud) ─────
+// ───── WhatsApp: cada número es una credencial «wa_xxxxxxxx» (modo api = WhatsApp oficial de Meta, modo qr = Whapi.Cloud,
+//       modo evo = una instancia de nuestro propio servidor Evolution API, credencial «evolution»: secreto = API key global, datos.url) ─────
 const WHAPI = "https://gate.whapi.cloud";
+async function evoServidor(eid: string) {
+  const c = await cred(eid, "evolution");
+  if (!c?.secreto || !c.datos?.url) throw new Error("Conecta primero el servidor propio (Evolution) arriba");
+  return { url: String(c.datos.url).replace(/\/+$/, ""), key: c.secreto };
+}
+async function evo(eid: string, ruta: string, init: RequestInit = {}) {
+  const s = await evoServidor(eid);
+  const r = await fetch(s.url + ruta, { ...init, headers: { apikey: s.key, "content-type": "application/json", ...(init.headers ?? {}) } });
+  const t = await r.text();
+  let j: any = null; try { j = JSON.parse(t); } catch { /* texto */ }
+  if (r.status === 401 || r.status === 403) throw new Error("La API key del servidor Evolution no es válida");
+  if (!r.ok) throw new Error(`Evolution ${r.status}: ${String(j?.response?.message ?? j?.message ?? t).slice(0, 200)}`);
+  return j;
+}
+/** Instancias del servidor Evolution con su número y estado (open = vinculada). */
+async function evoInstancias(eid: string) {
+  const j = await evo(eid, "/instance/fetchInstances");
+  return (Array.isArray(j) ? j : []).map((x: any) => {
+    const i = x.instance ?? x; // v1 envuelve en {instance}, v2 no
+    return { nombre: String(i.name ?? i.instanceName ?? ""), numero: String(i.ownerJid ?? i.owner ?? i.number ?? "").split("@")[0].replace(/\D/g, ""),
+      perfil: String(i.profileName ?? ""), estado: String(i.connectionStatus ?? i.status ?? "") };
+  }).filter((x: any) => x.nombre);
+}
 /** Datos visibles en la app (sin el token): se copian a mkt_conexiones.cfg. */
-const waPublico = (d: Record<string, any>) => ({ nombre: d.nombre ?? "", numero: d.numero ?? "", modo: d.modo === "api" ? "api" : "qr", equipo_id: d.equipo_id || null,
+const waPublico = (d: Record<string, any>) => ({ nombre: d.nombre ?? "", numero: d.numero ?? "", modo: d.modo === "api" || d.modo === "evo" ? d.modo : "qr", instancia: d.instancia ?? "", equipo_id: d.equipo_id || null,
   principal: !!d.principal, phone_number_id: d.phone_number_id ?? "", plantilla: d.plantilla ?? "", idioma: d.idioma ?? "es" });
-async function probarWhatsapp(c: { secreto: string; datos: Record<string, any> }) {
+async function probarWhatsapp(eid: string, c: { secreto: string; datos: Record<string, any> }) {
   const d = c.datos ?? {};
+  if (d.modo === "evo") {
+    if (!d.instancia) throw new Error("Falta elegir la instancia del servidor");
+    const i = (await evoInstancias(eid)).find((x) => x.nombre === d.instancia);
+    if (!i) throw new Error(`La instancia «${d.instancia}» ya no existe en el servidor`);
+    if (i.estado !== "open") return { detalle: "Falta escanear el código QR con el WhatsApp de ese número", cfg: { ...waPublico(d), conectado: false, qr: true } };
+    return { detalle: `Servidor propio · ${i.numero ? "+" + i.numero : i.nombre}${i.perfil ? ` (${i.perfil})` : ""}`, cfg: { ...waPublico(d), conectado: true } };
+  }
   if (d.modo === "api") {
     if (!d.phone_number_id) throw new Error("Falta el Phone number ID");
     const j = await getJ(`${G}/${encodeURIComponent(d.phone_number_id)}?fields=display_phone_number,verified_name,quality_rating&access_token=${encodeURIComponent(c.secreto)}`);
@@ -323,6 +355,12 @@ const PROBAR: Record<string, (eid: string, c: { secreto: string; datos: Record<s
     if (!r.ok) throw new Error(`Sendflow ${r.status}: ${j?.message ?? "clave no válida"}`);
     const lista = (Array.isArray(j) ? j : j?.data ?? []).map((x: any) => ({ id: x.id, name: x.name, archived: !!x.archived, slug: x.slug ?? null }));
     return { detalle: `${lista.length} campañas · los datos de cada edición se leen solos cada hora`, cfg: { campanas: lista, at: new Date().toISOString() } };
+  },
+  async evolution(eid, c) {
+    if (!/^https:\/\/[a-z0-9.-]+(:\d+)?\/?$/i.test(String(c.datos?.url ?? ""))) throw new Error("La dirección debe ser https://… (por ejemplo https://wa.fitmanpower.com)");
+    const l = await evoInstancias(eid);
+    const ok = l.filter((x) => x.estado === "open").length;
+    return { detalle: `Servidor propio conectado · ${l.length} número${l.length === 1 ? "" : "s"} (${ok} vinculado${ok === 1 ? "" : "s"})`, cfg: { url: c.datos.url, instancias: l, at: new Date().toISOString() } };
   },
   async slack(_eid, c) {
     if (!/^https:\/\/hooks\.slack\.com\/services\//.test(c.secreto)) throw new Error("La dirección debe empezar por https://hooks.slack.com/services/");
@@ -652,12 +690,30 @@ Deno.serve(async (req) => {
       if (!/^wa_[a-z0-9]{4,20}$/.test(h)) return json({ error: "Número no válido" }, 400);
       const c = await cred(eid, h);
       if (!c) return json({ error: "Guarda primero el token" }, 400);
+      if (c.datos?.modo === "evo") {
+        const inst = encodeURIComponent(String(c.datos.instancia ?? ""));
+        const st = await evo(eid, `/instance/connectionState/${inst}`).catch(() => null);
+        if ((st?.instance?.state ?? st?.state) === "open") return json({ ok: true, ya: true });
+        const j = await evo(eid, `/instance/connect/${inst}`);
+        const b = String(j?.base64 ?? j?.qrcode?.base64 ?? "");
+        if (!b) return json({ error: "El servidor no ha dado el QR. Prueba otra vez en unos segundos." }, 400);
+        return json({ qr: b.startsWith("data:") ? b : `data:image/png;base64,${b}`, expira: 40 });
+      }
       const r = await fetch(`${WHAPI}/users/login?wakeup=true`, { headers: { authorization: `Bearer ${c.secreto}` } });
       if (r.status === 409) return json({ ok: true, ya: true });
       const j = await r.json().catch(() => ({}));
       const b = String(j.base64 ?? j.qr ?? "");
       if (!b) return json({ error: j?.error?.message ?? j?.message ?? `Whapi respondió ${r.status}` }, 400);
       return json({ qr: b.startsWith("data:") ? b : `data:image/png;base64,${b}`, expira: j.expire ?? 20 });
+    }
+    // Servidor propio (Evolution): crear una instancia nueva para un número que aún no está vinculado.
+    if (accion === "evo_crear") {
+      await usuario(req, eid, true);
+      const nombre = String(body.instancia ?? "").trim();
+      if (!/^[A-Za-z0-9_-]{3,40}$/.test(nombre)) return json({ error: "Nombre de instancia no válido (letras, números, - o _)" }, 400);
+      if ((await evoInstancias(eid)).some((x) => x.nombre === nombre)) return json({ ok: true, ya: true });
+      await evo(eid, "/instance/create", { method: "POST", body: JSON.stringify({ instanceName: nombre, integration: "WHATSAPP-BAILEYS", qrcode: true }) });
+      return json({ ok: true });
     }
     if (accion === "probar") {
       await usuario(req, eid, false);
@@ -668,7 +724,7 @@ Deno.serve(async (req) => {
       if (!c) { await estado(eid, h, "pendiente", "Sin conectar"); return json({ ok: false, detalle: "Sin conectar" }); }
       if (/^wa_[a-z0-9]{4,20}$/.test(h)) {
         try {
-          const r = await probarWhatsapp(c);
+          const r = await probarWhatsapp(eid, c);
           const ok = (r.cfg as any).conectado;
           await estado(eid, h, ok ? "ok" : "error", r.detalle, r.cfg);
           return json({ ok, detalle: r.detalle, qr: !ok });

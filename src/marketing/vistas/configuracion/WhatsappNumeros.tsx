@@ -1,5 +1,6 @@
 "use client";
-// Conexiones › WhatsApp: varios números, cada uno conectado por la API oficial de Meta o vinculado por QR (Whapi.Cloud).
+// Conexiones › WhatsApp: varios números, cada uno conectado por la API oficial de Meta, vinculado por QR (Whapi.Cloud)
+// o vinculado por QR en nuestro propio servidor Evolution API (credencial «evolution»: dirección + API key).
 // Cada número es una credencial «wa_xxxxxxxx»; lo visible (nombre, número, modo, de quién…) queda en mkt_conexiones.cfg.
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
@@ -9,12 +10,14 @@ import type { Persona } from "@/ventas/logica";
 
 type Numero = {
   id: string; estado: string; detalle: string;
-  cfg: { nombre?: string; numero?: string; modo?: "api" | "qr"; equipo_id?: string | null; principal?: boolean; phone_number_id?: string; plantilla?: string; idioma?: string; conectado?: boolean };
+  cfg: { nombre?: string; numero?: string; modo?: "api" | "qr" | "evo"; instancia?: string; equipo_id?: string | null; principal?: boolean; phone_number_id?: string; plantilla?: string; idioma?: string; conectado?: boolean };
 };
+type Instancia = { nombre: string; numero: string; perfil: string; estado: string };
+type Servidor = { estado: string; detalle: string; url: string; instancias: Instancia[] } | null;
 const nuevoId = () => "wa_" + Math.random().toString(36).slice(2, 10).replace(/[^a-z0-9]/g, "x");
 
-async function llamar(accion: string, h: string, empresa: string) {
-  const { data, error } = await supabase().functions.invoke(`mkt-conexiones?accion=${accion}&h=${h}`, { body: { empresa } });
+async function llamar(accion: string, h: string, empresa: string, extra: Record<string, string> = {}) {
+  const { data, error } = await supabase().functions.invoke(`mkt-conexiones?accion=${accion}&h=${h}`, { body: { empresa, ...extra } });
   if (error) {
     let msg = error.message;
     try { const j = await (error as { context?: Response }).context?.json(); if (j?.error) msg = j.error; } catch { /* sin cuerpo */ }
@@ -27,6 +30,9 @@ export function WhatsappNumeros({ empresa, admin, onCambio }: { empresa: string;
   const [lista, setLista] = useState<Numero[] | null>(null);
   const [equipo, setEquipo] = useState<Persona[]>([]);
   const [editando, setEditando] = useState<Numero | null>(null);
+  const [servidor, setServidor] = useState<Servidor>(null);
+  const leerServidor = useCallback(() => supabase().from("mkt_conexiones").select("estado,detalle,cfg").eq("empresa_id", empresa).eq("herramienta", "evolution").maybeSingle()
+    .then(({ data }) => setServidor(data && data.estado !== "pendiente" ? { estado: data.estado, detalle: data.detalle, url: data.cfg?.url ?? "", instancias: data.cfg?.instancias ?? [] } : null)), [empresa]);
 
   const leer = useCallback(() => supabase().from("mkt_conexiones").select("herramienta,estado,detalle,cfg").eq("empresa_id", empresa).like("herramienta", "wa\\_%")
     .then(({ data }) => ((data ?? []) as { herramienta: string; estado: string; detalle: string; cfg: Numero["cfg"] }[])
@@ -34,11 +40,14 @@ export function WhatsappNumeros({ empresa, admin, onCambio }: { empresa: string;
   const cargar = useCallback(() => { leer().then((l) => { setLista(l); onCambio(); }); }, [leer, onCambio]);
   useEffect(() => {
     leer().then(setLista);
+    leerServidor();
     leerEquipo(empresa).then(setEquipo, () => {});
-  }, [leer, empresa]);
+  }, [leer, leerServidor, empresa]);
 
   if (!lista) return <p className="meta">Cargando números…</p>;
-  if (editando) return <EditarNumero n={editando} empresa={empresa} equipo={equipo} onVolver={() => { setEditando(null); cargar(); }} />;
+  if (editando) return <EditarNumero n={editando} empresa={empresa} equipo={equipo} servidor={servidor} onVolver={() => { setEditando(null); cargar(); leerServidor(); }} />;
+  const usadas = new Set(lista.filter((n) => n.cfg.modo === "evo").map((n) => n.cfg.instancia));
+  const libres = (servidor?.instancias ?? []).filter((i) => !usadas.has(i.nombre));
   const quien = (n: Numero) => (n.cfg.equipo_id ? equipo.find((p) => p.id === n.cfg.equipo_id)?.nombre ?? "Persona del equipo" : "Empresa");
   return (
     <div className="wa">
@@ -48,16 +57,66 @@ export function WhatsappNumeros({ empresa, admin, onCambio }: { empresa: string;
         <button key={n.id} type="button" className="wa-num" onClick={() => admin && setEditando(n)}>
           <span className={"wa-punto " + (n.estado === "ok" ? "ok" : "mal")} />
           <span className="wa-txt"><b>{n.cfg.nombre || n.cfg.numero || "Número"}</b>
-            <small>{n.cfg.numero} · {quien(n)}{n.cfg.principal ? " · principal" : ""} · {n.cfg.modo === "api" ? "API oficial" : "QR"}</small>
+            <small>{n.cfg.numero} · {quien(n)}{n.cfg.principal ? " · principal" : ""} · {n.cfg.modo === "api" ? "API oficial" : n.cfg.modo === "evo" ? "Servidor propio" : "QR (Whapi)"}</small>
             <small>{n.detalle}</small></span>
         </button>
       ))}
-      {admin && <button type="button" className="btn primary" onClick={() => setEditando({ id: nuevoId(), estado: "nuevo", detalle: "", cfg: { modo: "qr", principal: !lista.length, idioma: "es" } })}>+ Añadir número</button>}
+      {admin && libres.length > 0 && (
+        <div className="wa-libres">
+          <p className="meta" style={{ margin: 0 }}>En tu servidor hay números que la app aún no usa:</p>
+          {libres.map((i) => (
+            <button key={i.nombre} type="button" className="btn ghost" onClick={() => setEditando({ id: nuevoId(), estado: "nuevo", detalle: "",
+              cfg: { modo: "evo", instancia: i.nombre, nombre: i.perfil || i.nombre, numero: i.numero ? "+" + i.numero : "", principal: !lista.length, idioma: "es" } })}>
+              + {i.perfil || i.nombre}{i.numero ? ` · +${i.numero}` : ""}{i.estado === "open" ? "" : " (sin vincular)"}
+            </button>
+          ))}
+        </div>
+      )}
+      {admin && <button type="button" className="btn primary" onClick={() => setEditando({ id: nuevoId(), estado: "nuevo", detalle: "", cfg: { modo: servidor?.estado === "ok" ? "evo" : "qr", principal: !lista.length, idioma: "es" } })}>+ Añadir número</button>}
+      {admin && <ServidorEvolution empresa={empresa} servidor={servidor} onCambio={leerServidor} />}
     </div>
   );
 }
 
-function EditarNumero({ n, empresa, equipo, onVolver }: { n: Numero; empresa: string; equipo: Persona[]; onVolver: () => void }) {
+/** Nuestro servidor Evolution API: dirección + API key global. Lista los números (instancias) que tiene. */
+function ServidorEvolution({ empresa, servidor, onCambio }: { empresa: string; servidor: Servidor; onCambio: () => void }) {
+  const [abierto, setAbierto] = useState(false);
+  const [url, setUrl] = useState(servidor?.url || "https://wa.fitmanpower.com");
+  const [clave, setClave] = useState("");
+  const [ocupado, setOcupado] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
+  const guardar = async () => {
+    setOcupado(true); setMsg(null);
+    try {
+      const datos = { url: url.trim().replace(/\/+$/, "") };
+      if (clave.trim()) { const { error } = await supabase().rpc("mkt_guardar_credencial", { eid: empresa, herr: "evolution", secreto: clave.trim(), datos }); fallo(error); }
+      else if (!servidor) throw new Error("Pega la API key");
+      const r = await llamar("probar", "evolution", empresa);
+      setMsg({ ok: !!r.ok, t: r.detalle ?? "" }); setClave(""); onCambio();
+    } catch (e) { setMsg({ ok: false, t: (e as Error).message }); }
+    setOcupado(false);
+  };
+  return (
+    <div className="wa-servidor">
+      <button type="button" className="wa-num" onClick={() => setAbierto(!abierto)}>
+        <span className={"wa-punto " + (servidor?.estado === "ok" ? "ok" : "mal")} />
+        <span className="wa-txt"><b>Servidor propio (Evolution)</b><small>{servidor ? servidor.detalle : "Sin conectar · para vincular números por QR en nuestro servidor, sin pagar por número"}</small></span>
+      </button>
+      {abierto && (
+        <form className="con-pasos" autoComplete="off" onSubmit={(e) => { e.preventDefault(); void guardar(); }}>
+          <label>Dirección del servidor<input type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://wa.fitmanpower.com" /></label>
+          <label>{servidor ? "API key (déjala vacía para mantener la actual)" : "API key (AUTHENTICATION_API_KEY del servidor)"}
+            <input type="text" className="oculto-txt" name="evo-key" autoComplete="off" data-lpignore="true" data-1p-ignore="true" spellCheck={false} value={clave} onChange={(e) => setClave(e.target.value)} /></label>
+          {msg && <p className={msg.ok ? "con-ok" : "con-mal"}>{msg.ok ? "✓ " : ""}{msg.t}</p>}
+          <div className="acciones"><button className="btn primary" type="submit" disabled={ocupado || !url.trim()}>{ocupado ? "Comprobando…" : servidor ? "Guardar y comprobar" : "Conectar"}</button></div>
+          <p className="meta">🔒 La API key se guarda cifrada en el servidor.</p>
+        </form>
+      )}
+    </div>
+  );
+}
+
+function EditarNumero({ n, empresa, equipo, servidor, onVolver }: { n: Numero; empresa: string; equipo: Persona[]; servidor: Servidor; onVolver: () => void }) {
   const [c, setC] = useState(n.cfg);
   const [token, setToken] = useState("");
   const [ocupado, setOcupado] = useState(false);
@@ -65,6 +124,8 @@ function EditarNumero({ n, empresa, equipo, onVolver }: { n: Numero; empresa: st
   const [qr, setQr] = useState<string | null>(null);
   const nuevo = n.estado === "nuevo";
   const api = c.modo === "api";
+  const evo = c.modo === "evo";
+  const [nuevaInst, setNuevaInst] = useState("");
 
   // Mientras se ve el QR: comprobar cada 4 s si ya se escaneó.
   useEffect(() => {
@@ -78,11 +139,19 @@ function EditarNumero({ n, empresa, equipo, onVolver }: { n: Numero; empresa: st
   const guardar = async () => {
     setOcupado(true); setMsg(null); setQr(null);
     try {
-      const datos = { nombre: c.nombre?.trim() ?? "", numero: c.numero?.trim() ?? "", modo: c.modo ?? "qr", equipo_id: c.equipo_id || "", principal: c.principal ? "1" : "",
+      let instancia = c.instancia ?? "";
+      if (evo && !instancia) {
+        // Número nuevo en nuestro servidor: se crea su instancia y luego se escanea el QR.
+        instancia = nuevaInst.trim() || (c.nombre ?? "").normalize("NFD").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 30) || n.id;
+        await llamar("evo_crear", n.id, empresa, { instancia });
+        setC({ ...c, instancia });
+      }
+      const datos = { nombre: c.nombre?.trim() ?? "", numero: c.numero?.trim() ?? "", modo: c.modo ?? "qr", instancia: evo ? instancia : "", equipo_id: c.equipo_id || "", principal: c.principal ? "1" : "",
         phone_number_id: c.phone_number_id?.trim() ?? "", plantilla: c.plantilla?.trim() ?? "", idioma: c.idioma?.trim() || "es" };
-      if (!token.trim() && nuevo) throw new Error("Pega el token");
-      if (token.trim()) {
-        const { error } = await supabase().rpc("mkt_guardar_credencial", { eid: empresa, herr: n.id, secreto: token.trim(), datos });
+      if (!token.trim() && nuevo && !evo) throw new Error("Pega el token");
+      if (token.trim() || (evo && nuevo)) {
+        // En el servidor propio el número no tiene token propio: la API key es la del servidor.
+        const { error } = await supabase().rpc("mkt_guardar_credencial", { eid: empresa, herr: n.id, secreto: evo ? "evolution" : token.trim(), datos });
         fallo(error);
       } else {
         // Sin token nuevo: se guardan los datos conservando el token (lo hace el servidor).
@@ -114,7 +183,8 @@ function EditarNumero({ n, empresa, equipo, onVolver }: { n: Numero; empresa: st
     <form className="con-pasos" autoComplete="off" onSubmit={(e) => { e.preventDefault(); void guardar(); }}>
       <h3 style={{ margin: 0 }}>{nuevo ? "Añadir número" : c.nombre || "Número"} <button type="button" className="btn ghost" onClick={onVolver}>Volver</button></h3>
       <div className="wa-modos">
-        <label className={!api ? "on" : ""}><input type="radio" checked={!api} onChange={() => setC({ ...c, modo: "qr" })} /><b>Vincular por QR</b><small>Cualquier número, también el del closer. Escribes lo que quieras. No es oficial: con envíos masivos Meta puede bloquear el número.</small></label>
+        <label className={evo ? "on" : ""}><input type="radio" checked={evo} disabled={servidor?.estado !== "ok"} onChange={() => setC({ ...c, modo: "evo" })} /><b>QR en nuestro servidor</b><small>{servidor?.estado === "ok" ? "Como el QR de abajo, pero en nuestro servidor Evolution: sin pagar por número, también grupos." : "Conecta antes el servidor propio (Evolution) en la lista de números."}</small></label>
+        <label className={!api && !evo ? "on" : ""}><input type="radio" checked={!api && !evo} onChange={() => setC({ ...c, modo: "qr" })} /><b>Vincular por QR (Whapi)</b><small>Cualquier número, también el del closer. Escribes lo que quieras. No es oficial: con envíos masivos Meta puede bloquear el número.</small></label>
         <label className={api ? "on" : ""}><input type="radio" checked={api} onChange={() => setC({ ...c, modo: "api" })} /><b>API oficial de Meta</b><small>Sin riesgo de bloqueo. Fuera de una conversación abierta solo deja mandar plantillas aprobadas. Se paga por mensaje.</small></label>
       </div>
       <div className="wa-2">
@@ -137,6 +207,22 @@ function EditarNumero({ n, empresa, equipo, onVolver }: { n: Numero; empresa: st
             <label>Idioma de la plantilla<input type="text" value={c.idioma ?? "es"} onChange={(e) => setC({ ...c, idioma: e.target.value })} /></label>
           </div>
         </>
+      ) : evo ? (
+        <>
+          <label>Número en el servidor
+            <select value={c.instancia ?? ""} disabled={!nuevo} onChange={(e) => {
+              const i = servidor?.instancias.find((x) => x.nombre === e.target.value);
+              setC({ ...c, instancia: e.target.value, numero: c.numero || (i?.numero ? "+" + i.numero : ""), nombre: c.nombre || i?.perfil || "" });
+            }}>
+              <option value="">Uno nuevo (se vincula con QR)</option>
+              {(servidor?.instancias ?? []).map((i) => <option key={i.nombre} value={i.nombre}>{i.perfil || i.nombre}{i.numero ? ` · +${i.numero}` : ""}{i.estado === "open" ? "" : " (sin vincular)"}</option>)}
+            </select></label>
+          {nuevo && !c.instancia && <label>Nombre interno en el servidor (opcional)<input type="text" value={nuevaInst} placeholder="Ej.: closer-ana" onChange={(e) => setNuevaInst(e.target.value)} /></label>}
+          <ol className="pasos">
+            <li>Pulsa Guardar. Si el número aún no está vinculado, saldrá un QR.</li>
+            <li>En el móvil de ese número abre WhatsApp › <b>Dispositivos vinculados</b> › Vincular un dispositivo y escanéalo.</li>
+          </ol>
+        </>
       ) : (
         <ol className="pasos">
           <li>Crea una cuenta en <a href="https://panel.whapi.cloud/register" target="_blank" rel="noopener noreferrer">Whapi.Cloud ↗</a> y un <b>canal</b> para este número.</li>
@@ -144,8 +230,8 @@ function EditarNumero({ n, empresa, equipo, onVolver }: { n: Numero; empresa: st
           <li>Pulsa Guardar: saldrá un QR. En el móvil de ese número abre WhatsApp › <b>Dispositivos vinculados</b> › Vincular un dispositivo y escanéalo.</li>
         </ol>
       )}
-      <label>{nuevo ? "Token" : "Token (déjalo vacío para mantener el actual)"}
-        <input type="text" className="oculto-txt" name={`wa-token-${n.id}`} autoComplete="off" data-lpignore="true" data-1p-ignore="true" spellCheck={false} value={token} onChange={(e) => setToken(e.target.value)} /></label>
+      {!evo && <label>{nuevo ? "Token" : "Token (déjalo vacío para mantener el actual)"}
+        <input type="text" className="oculto-txt" name={`wa-token-${n.id}`} autoComplete="off" data-lpignore="true" data-1p-ignore="true" spellCheck={false} value={token} onChange={(e) => setToken(e.target.value)} /></label>}
       {qr && <div className="wa-qr"><img src={qr} alt="Código QR para vincular WhatsApp" /><p className="meta">Escanéalo desde WhatsApp › Dispositivos vinculados. Se comprueba solo cada pocos segundos. <button type="button" className="btn ghost" onClick={verQr}>Nuevo QR</button></p></div>}
       {msg && <p className={msg.ok ? "con-ok" : "con-mal"}>{msg.ok ? "✓ " : ""}{msg.t}</p>}
       <div className="acciones">
@@ -153,7 +239,7 @@ function EditarNumero({ n, empresa, equipo, onVolver }: { n: Numero; empresa: st
         {!nuevo && !api && <button className="btn ghost" type="button" onClick={verQr}>Mostrar QR</button>}
         {!nuevo && <button className="btn ghost danger" type="button" disabled={ocupado} onClick={quitar}>Quitar número</button>}
       </div>
-      <p className="meta">🔒 El token se guarda cifrado en el servidor.</p>
+      {!evo && <p className="meta">🔒 El token se guarda cifrado en el servidor.</p>}
     </form>
   );
 }
