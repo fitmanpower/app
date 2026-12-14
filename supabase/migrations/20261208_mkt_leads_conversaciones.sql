@@ -6,7 +6,7 @@ create table if not exists public.mkt_leads (
   conv_id text not null,
   usuario text,                        -- @usuario de Instagram o nombre de WhatsApp
   usuario_id text,
-  fuente text not null,                -- zona del perfil: dm, boton, destacadas, stories, reels, enlace, bienvenida, whatsapp, otros
+  fuente text not null,                -- zona del perfil: dm, boton, destacadas, stories, reels, enlace, bienvenida, comentarios, whatsapp, otros
   sistema text not null,               -- BIENV, INB, LM, BOTON, WA:landing…
   subtipo text not null default '',    -- palabra clave o lead magnet
   motivo text,

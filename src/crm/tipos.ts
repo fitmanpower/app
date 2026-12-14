@@ -45,7 +45,7 @@ export const etapaDe = (k: string) => ETAPAS.find((e) => e.k === k) ?? { k, t: k
 /** Zona del perfil / sistema por el que entró (mkt_leads.fuente). */
 export const FUENTES: Record<string, string> = {
   dm: "DM info", boton: "Botón info", destacadas: "Destacadas", stories: "Stories", reels: "Reel", anclados: "Reel anclado",
-  bienvenida: "Bienvenida", enlace: "Enlace de la bio", whatsapp: "WhatsApp", otros: "Otros",
+  bienvenida: "Bienvenida", comentarios: "Respuesta a comentario", enlace: "Enlace de la bio", whatsapp: "WhatsApp", otros: "Otros",
 };
 export const fuenteTxt = (f: string | null) => (f ? FUENTES[f] ?? f.charAt(0) + f.slice(1).toLowerCase() : "—");
 
