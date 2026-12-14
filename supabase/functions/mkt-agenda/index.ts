@@ -184,7 +184,7 @@ async function slack(eid: string, texto: string, webhook?: string) {
   return !!r?.ok;
 }
 
-// ───── WhatsApp: números conectados en Conexiones (credenciales «wa_…»): API oficial de Meta o vinculado por QR (Whapi) ─────
+// ───── WhatsApp: números conectados en Conexiones (credenciales «wa_…»): API oficial de Meta, vinculado por QR (Whapi) o servidor propio (Evolution) ─────
 /** desde: "closer" (el número de ese closer; si no tiene, el de la empresa), "empresa" o el id de un número concreto. */
 async function whatsapp(eid: string, desde: string, para: string, texto: string, closer?: Persona | null) {
   const to = para.replace(/\D/g, "");
@@ -206,6 +206,16 @@ async function whatsapp(eid: string, desde: string, para: string, texto: string,
       body: JSON.stringify({ messaging_product: "whatsapp", to, ...cuerpo }),
     });
     if (!r.ok) { console.error("whatsapp api", r.status, (await r.text()).slice(0, 200)); return false; }
+    return true;
+  }
+  if (d.modo === "evo") {
+    // Nuestro servidor Evolution: la credencial «evolution» guarda la dirección y la API key.
+    const { data: sv } = await db.from("mkt_credenciales").select("secreto,datos").eq("empresa_id", eid).eq("herramienta", "evolution").maybeSingle();
+    if (!sv?.secreto || !sv.datos?.url || !d.instancia) return false;
+    const r = await fetch(`${String(sv.datos.url).replace(/\/+$/, "")}/message/sendText/${encodeURIComponent(d.instancia)}`, {
+      method: "POST", headers: { apikey: sv.secreto, "content-type": "application/json" }, body: JSON.stringify({ number: to, text: texto }),
+    });
+    if (!r.ok) { console.error("whatsapp evo", r.status, (await r.text()).slice(0, 200)); return false; }
     return true;
   }
   const r = await fetch("https://gate.whapi.cloud/messages/text", {

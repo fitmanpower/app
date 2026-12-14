@@ -1,9 +1,10 @@
 "use client";
 // Conversación de la persona dentro de la app, como en Instagram: los mensajes guardados salen al instante, los nuevos llegan
-// solos (webhook de Meta) y se puede escribir desde aquí. Si la llamada viene de la hoja, también el documento con la conversación.
+// solos (webhook de Meta o de nuestro servidor de WhatsApp) y se puede escribir desde aquí, por Instagram o por WhatsApp.
+// Con «grupo» enseña un grupo de WhatsApp. Si la llamada viene de la hoja, también el documento con la conversación.
 import { useEffect, useRef, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
-import { enviarMensaje, escucharMensajes, leerConversaciones, leerMensajes, marcarLeido, type MensajeGuardado } from "../datos";
+import { enviarMensaje, escucharGrupos, escucharMensajes, grupoLeido, leerConversaciones, leerMensajes, leerMensajesGrupo, marcarLeido, type MensajeGuardado } from "../datos";
 
 type Fuente = { k: string; t: string; tipo: "ig" } | { k: string; t: string; tipo: "doc"; url: string };
 const diaTxt = (d: string) => new Date(d).toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
@@ -27,10 +28,11 @@ function ventana(ultLead: string | null) {
   return { puede: false, txt: "Han pasado más de 7 días desde su último mensaje: Instagram no deja escribirle hasta que vuelva a escribir" };
 }
 
-export function Conversacion({ personaId, tieneIg, docs, alto }: { personaId: string; tieneIg: boolean; docs: { url: string; t: string }[]; alto?: boolean }) {
+export function Conversacion({ personaId, tieneIg, tieneWa, grupo, docs, alto }: { personaId: string; tieneIg: boolean; tieneWa?: boolean; grupo?: { jid: string; nombre: string }; docs: { url: string; t: string }[]; alto?: boolean }) {
   const { sesion, editor, aviso } = useMarketing();
+  const hayChat = tieneIg || !!tieneWa || !!grupo;
   const fuentes: Fuente[] = [
-    ...(tieneIg ? [{ k: "ig", t: "Instagram", tipo: "ig" as const }] : []),
+    ...(hayChat ? [{ k: "ig", t: grupo ? grupo.nombre : tieneIg && tieneWa ? "Instagram y WhatsApp" : tieneIg ? "Instagram" : "WhatsApp", tipo: "ig" as const }] : []),
     ...docs.map((d, i) => ({ k: "doc" + i, t: d.t, tipo: "doc" as const, url: d.url })),
   ];
   const [sel, setSel] = useState(fuentes[0]?.k ?? "");
@@ -38,31 +40,45 @@ export function Conversacion({ personaId, tieneIg, docs, alto }: { personaId: st
   const [error, setError] = useState("");
   const [texto, setTexto] = useState("");
   const [enviando, setEnviando] = useState(false);
+  const [via, setVia] = useState<"IG" | "WA" | null>(null);
   const abajo = useRef<HTMLDivElement>(null);
   const f = fuentes.find((x) => x.k === sel) ?? fuentes[0];
 
   // 1) lo guardado (al instante), 2) lo de Instagram ahora mismo (por si falta algo), 3) lo que llegue mientras está abierto.
   useEffect(() => {
-    if (!tieneIg) return;
+    if (!grupo) return;
+    let vivo = true;
+    leerMensajesGrupo(sesion.empresaId, grupo.jid).then((m) => vivo && setMsgs((x) => unir(x ?? [], m)), (e) => vivo && setError(e.message));
+    grupoLeido(sesion.empresaId, grupo.jid).catch(() => {});
+    const parar = escucharGrupos(sesion.empresaId, (m) => { if (m.contacto !== grupo.jid) return; setMsgs((x) => unir(x ?? [], [m])); if (!m.nos) grupoLeido(sesion.empresaId, grupo.jid).catch(() => {}); });
+    return () => { vivo = false; parar(); };
+  }, [sesion.empresaId, grupo]);
+  useEffect(() => {
+    if (grupo || (!tieneIg && !tieneWa)) return;
     let vivo = true;
     leerMensajes(personaId).then((m) => vivo && setMsgs((x) => unir(x ?? [], m)), () => {});
-    leerConversaciones(sesion.empresaId, personaId).then(
+    if (!tieneIg) Promise.resolve().then(() => vivo && setMsgs((x) => x ?? []));
+    else leerConversaciones(sesion.empresaId, personaId).then(
       (r) => vivo && setMsgs((x) => unir(x ?? [], r.conversaciones.flatMap((c) => c.mensajes as MensajeGuardado[]))),
       (e) => vivo && setError(e.message));
     marcarLeido(personaId).catch(() => {});
     const parar = escucharMensajes(sesion.empresaId, personaId, (m) => { setMsgs((x) => unir(x ?? [], [m])); if (!m.nos) marcarLeido(personaId).catch(() => {}); });
     return () => { vivo = false; parar(); };
-  }, [sesion.empresaId, personaId, tieneIg]);
+  }, [sesion.empresaId, personaId, tieneIg, tieneWa, grupo]);
   useEffect(() => { abajo.current?.scrollIntoView({ block: "end" }); }, [msgs, sel]);
 
-  const ultLead = [...(msgs ?? [])].reverse().find((m) => !m.nos)?.at ?? null;
-  const v = ventana(ultLead);
+  // Por dónde se contesta: lo elegido, si no el canal de su último mensaje, si no el que haya.
+  const ultimoLead = [...(msgs ?? [])].reverse().find((m) => !m.nos);
+  const canal: "IG" | "WA" = grupo ? "WA" : via ?? (ultimoLead?.canal === "WA" && tieneWa ? "WA" : tieneIg ? "IG" : "WA");
+  const mezcla = !grupo && (msgs ?? []).some((m) => m.canal === "WA") && (msgs ?? []).some((m) => (m.canal ?? "IG") !== "WA");
+  const ultLead = [...(msgs ?? [])].reverse().find((m) => !m.nos && (m.canal ?? "IG") === "IG")?.at ?? null;
+  const v = canal === "WA" ? { puede: true, txt: "" } : ventana(ultLead);
   const enviar = async () => {
     const t = texto.trim();
     if (!t || enviando) return;
     setEnviando(true);
     try {
-      const m = await enviarMensaje(sesion.empresaId, personaId, t);
+      const m = await enviarMensaje(sesion.empresaId, personaId, t, canal, grupo?.jid);
       setMsgs((x) => unir(x ?? [], [m]));
       setTexto("");
     } catch (e) { aviso((e as Error).message); }
@@ -82,7 +98,7 @@ export function Conversacion({ personaId, tieneIg, docs, alto }: { personaId: st
       {f.tipo === "doc" ? <iframe className="crm-doc" src={vistaDoc(f.url)} title={f.t} /> : (
         <>
           <div className="crm-chat-cuerpo">
-            {!msgs?.length && (error ? <p className="crm-vacio">No se pudo leer de Instagram: {error}</p> : !msgs ? <p className="crm-vacio">Cargando la conversación…</p> : <p className="crm-vacio">Instagram no devuelve mensajes de esta conversación.</p>)}
+            {!msgs?.length && (error ? <p className="crm-vacio">No se pudo leer la conversación: {error}</p> : !msgs ? <p className="crm-vacio">Cargando la conversación…</p> : <p className="crm-vacio">{tieneIg ? "Instagram no devuelve mensajes de esta conversación." : "Aún no hay mensajes. Puedes escribirle por WhatsApp."}</p>)}
             {msgs?.map((m) => {
               const d = diaTxt(m.at), nuevoDia = d !== ultDia;
               ultDia = d;
@@ -90,10 +106,11 @@ export function Conversacion({ personaId, tieneIg, docs, alto }: { personaId: st
                 <div key={clave(m)} style={{ display: "contents" }}>
                   {nuevoDia && <div className="crm-dia">{d}</div>}
                   <div className={"crm-msg" + (m.nos ? " nos" : "")}>
+                    {grupo && !m.nos && <span className="x">{m.autor || (m.autor_tel ? "+" + m.autor_tel : "")}</span>}
                     {m.story && <span className="x">↩︎ Responde a una story</span>}
                     {m.texto || (m.adjunto ? "" : <i>(sin texto)</i>)}
                     {m.adjunto && (/\.(jpe?g|png|webp|gif)|fbcdn|cdninstagram|lookaside/.test(m.adjunto) ? <img src={m.adjunto} alt="Adjunto" loading="lazy" /> : <a href={m.adjunto} target="_blank" rel="noreferrer">Adjunto ↗</a>)}
-                    <span className="h">{m.origen === "app" ? "Desde la app · " : ""}{hora(m.at)}</span>
+                    <span className="h">{mezcla ? ((m.canal ?? "IG") === "WA" ? "WhatsApp · " : "Instagram · ") : ""}{m.origen === "app" ? "Desde la app · " : ""}{hora(m.at)}</span>
                   </div>
                 </div>
               );
@@ -102,10 +119,15 @@ export function Conversacion({ personaId, tieneIg, docs, alto }: { personaId: st
           </div>
           {editor && (
             <div className="crm-escribir">
+              {!grupo && tieneIg && tieneWa && (
+                <div className="crm-via" role="radiogroup" aria-label="Responder por">
+                  {(["IG", "WA"] as const).map((k) => <button key={k} type="button" className={"crm-bd-chip" + (canal === k ? " on" : "")} onClick={() => setVia(k)}>{k === "IG" ? "Instagram" : "WhatsApp"}</button>)}
+                </div>
+              )}
               {v.txt && <div className={"crm-ventana" + (v.puede ? "" : " no")}>{v.txt}</div>}
               <div className="crm-escribir-fila">
                 <textarea value={texto} onChange={(e) => setTexto(e.target.value)} placeholder={v.puede ? "Escribe un mensaje… (Intro para enviar, Mayús+Intro para salto de línea)" : "No se puede escribir ahora"}
-                  disabled={!v.puede || enviando} rows={2} maxLength={1000}
+                  disabled={!v.puede || enviando} rows={2} maxLength={canal === "WA" ? 4000 : 1000}
                   onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviar(); } }} />
                 <button className="btn primary" onClick={enviar} disabled={!v.puede || enviando || !texto.trim()}>{enviando ? "Enviando…" : "Enviar"}</button>
               </div>

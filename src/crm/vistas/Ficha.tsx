@@ -167,7 +167,7 @@ export function Ficha({ id }: { id: string }) {
     try { await guardarPersona(p.id, { notas }); aviso("Notas guardadas"); } catch (e) { aviso((e as Error).message); }
   };
 
-  const chat = <Conversacion personaId={p.id} tieneIg={!!todo?.convs.length} docs={docs} />;
+  const chat = <Conversacion personaId={p.id} tieneIg={!!todo?.convs.length} tieneWa={!!p.telefono} docs={docs} />;
   return (
     <>
       {reelVer && <VerReel r={reelVer} onCerrar={() => setReelVer(null)} />}

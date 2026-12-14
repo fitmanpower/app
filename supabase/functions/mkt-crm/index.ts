@@ -2,6 +2,7 @@
 //   POST ?accion=conversacion  (JWT de un miembro, body {empresa, persona}) lee en directo de Instagram las conversaciones de esa persona.
 //                              y los guarda en mkt_mensajes (la bandeja los muestra y recibe los nuevos por el webhook mkt-ig-webhook).
 //   POST ?accion=enviar        (JWT de un miembro que puede editar, body {empresa, persona, texto}) escribe al lead por Instagram.
+//                              Con canal 'WA' (y persona o grupo) escribe por WhatsApp desde nuestro servidor Evolution.
 //                              Meta solo deja escribir en las 24 h siguientes a su último mensaje (hasta 7 días con la etiqueta HUMAN_AGENT).
 // La importación de la hoja «📞 Llamadas» a mkt_crm_llamadas se hará una sola vez, al pasar la app al equipo
 // (código en la PR 28, commit 3aa3a63: accion=sheet con una credencial «sheets» de Google).
@@ -87,6 +88,42 @@ Deno.serve(async (req) => {
         } catch (e) { convs.push({ canal: "Instagram", conv_id: l.conv_id, error: String((e as Error).message ?? e), mensajes: [] }); }
       }
       return json({ conversaciones: convs, cuenta: cuenta?.username ?? null });
+    }
+    if (accion === "enviar" && body.canal === "WA") {
+      // WhatsApp por nuestro servidor (Evolution): a una persona (por su teléfono) o a un grupo.
+      const eid = String(body.empresa ?? ""), pid = String(body.persona ?? ""), grupo = String(body.grupo ?? ""), texto = String(body.texto ?? "").trim();
+      const uid = await miembro(req, eid, true);
+      if (!texto) return json({ error: "Escribe un mensaje" }, 400);
+      if (texto.length > 4000) return json({ error: "Mensaje demasiado largo" }, 400);
+      let contacto = "", persona: string | null = null;
+      if (grupo) {
+        if (!/^[0-9-]+@g\.us$/.test(grupo)) return json({ error: "Grupo no válido" }, 400);
+        contacto = grupo;
+      } else {
+        const { data: per } = await db.from("mkt_personas").select("id,telefono").eq("id", pid).eq("empresa_id", eid).maybeSingle();
+        if (!per) return json({ error: "Persona no encontrada" }, 400);
+        persona = per.id;
+        const { data: u } = await db.from("mkt_mensajes").select("contacto").eq("persona_id", pid).eq("canal", "WA").order("at", { ascending: false }).limit(1);
+        contacto = u?.[0]?.contacto ?? String(per.telefono ?? "").replace(/\D/g, "");
+        if (contacto.length < 8) return json({ error: "Esta persona no tiene teléfono" }, 400);
+      }
+      // Por el mismo número por el que hablamos la última vez; si no, el principal.
+      const { data: ult } = await db.from("mkt_mensajes").select("numero").eq("empresa_id", eid).eq("canal", "WA").eq("contacto", contacto).not("numero", "is", null).order("at", { ascending: false }).limit(1);
+      const { data: nums } = await db.from("mkt_credenciales").select("herramienta,datos").eq("empresa_id", eid).like("herramienta", "wa\\_%");
+      const evos = (nums ?? []).filter((n: any) => n.datos?.modo === "evo" && n.datos?.instancia);
+      const n = evos.find((x: any) => x.herramienta === ult?.[0]?.numero) ?? evos.find((x: any) => x.datos?.principal) ?? evos[0];
+      if (!n) return json({ error: "No hay ningún número de WhatsApp en el servidor propio (Conexiones › WhatsApp)" }, 400);
+      const { data: sv } = await db.from("mkt_credenciales").select("secreto,datos").eq("empresa_id", eid).eq("herramienta", "evolution").maybeSingle();
+      if (!sv?.datos?.url) return json({ error: "Servidor de WhatsApp sin conectar" }, 400);
+      const r = await fetch(`${String(sv.datos.url).replace(/\/+$/, "")}/message/sendText/${encodeURIComponent(n.datos.instancia)}`, {
+        method: "POST", headers: { apikey: sv.secreto, "content-type": "application/json" }, body: JSON.stringify({ number: contacto, text: texto }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) return json({ error: `WhatsApp: ${String(j?.response?.message ?? j?.message ?? r.status).slice(0, 200)}` }, 400);
+      const fila = { mid: `wa:${j?.key?.id ?? crypto.randomUUID()}`, empresa_id: eid, canal: "WA", contacto, numero: n.herramienta, conv_id: n.datos.instancia,
+        persona_id: persona, at: new Date().toISOString(), nos: true, texto, origen: "app", enviado_por: uid };
+      await db.from("mkt_mensajes").upsert(fila, { onConflict: "mid", ignoreDuplicates: true });
+      return json({ ok: true, mensaje: fila });
     }
     if (accion === "enviar") {
       const eid = String(body.empresa ?? ""), pid = String(body.persona ?? ""), texto = String(body.texto ?? "").trim();
