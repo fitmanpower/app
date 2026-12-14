@@ -3,7 +3,7 @@
 // se cambian sobre una copia de la página tal como la verá el lead.
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { COLOR_MARCA, type Apariencia } from "../logica";
+import { COLOR_MARCA, LOGO_ANCHO, anchoLogo, type Apariencia } from "../logica";
 import { esColor, htmlDe, limpiarHtml, soloTexto, textoAHtml } from "../textoRico";
 
 const LOGO = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/mkt-portadas/marca/logo.webp`;
@@ -192,7 +192,20 @@ export function EditorDescripcion({ valor, onCambio, apariencia, onApariencia, e
         <div className="ed-vista">
           <div className="ed-izq">
             <div className="ed-logo-z">
-              <img className="ed-logo" src={ap.logo || LOGO} alt="" />
+              <div className="ed-logo-caja" style={{ width: anchoLogo(ap.logo_ancho) }}>
+                <img className="ed-logo" src={ap.logo || LOGO} alt="" />
+                {editor && <span className="ed-logo-tir" title="Arrastra para cambiar el tamaño" onPointerDown={(e) => {
+                  e.preventDefault();
+                  const x0 = e.clientX, w0 = anchoLogo(ap.logo_ancho), el = e.currentTarget;
+                  el.setPointerCapture(e.pointerId);
+                  const mover = (ev: PointerEvent) => setAp({ logo_ancho: anchoLogo(w0 + ev.clientX - x0) });
+                  const soltar = () => { el.removeEventListener("pointermove", mover); el.removeEventListener("pointerup", soltar); };
+                  el.addEventListener("pointermove", mover); el.addEventListener("pointerup", soltar);
+                }} />}
+              </div>
+              {editor && <label className="ed-logo-tam">Tamaño
+                <input type="range" min={LOGO_ANCHO.min} max={LOGO_ANCHO.max} value={anchoLogo(ap.logo_ancho)} onChange={(e) => setAp({ logo_ancho: Number(e.target.value) })} />
+                <span>{anchoLogo(ap.logo_ancho)} px</span></label>}
               {editor && <div className="ed-logo-op">
                 <button type="button" className="ed-link" disabled={subiendo} onClick={() => archivo.current?.click()}>{subiendo ? "Subiendo…" : "Cambiar logo"}</button>
                 {ap.logo && <button type="button" className="ed-link" onClick={() => { const n = { ...ap }; delete n.logo; onApariencia(n); }}>Usar el de FitManPower</button>}
