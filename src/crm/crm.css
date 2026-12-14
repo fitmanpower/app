@@ -105,3 +105,4 @@
 .crm-bd-persona .crm-dl{grid-template-columns:max-content 1fr}
 @media (max-width:1200px){.crm-bandeja{grid-template-columns:300px minmax(0,1fr)}.crm-bd-persona{display:none}}
 @media (max-width:760px){.crm-bandeja{grid-template-columns:1fr}.crm-bandeja.con .crm-bd-lista{display:none}.crm-bandeja:not(.con) .crm-bd-chat{display:none}.crm-bd-volver{display:inline-flex}}
+.crm-via{display:flex;gap:6px;margin-bottom:6px}

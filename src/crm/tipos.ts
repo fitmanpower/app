@@ -73,4 +73,4 @@ export const entre = (a: string | null, b: string | null) => {
   if (m < 0) return "";
   return m < 60 ? `${Math.round(m)} min` : m < 48 * 60 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`;
 };
-export const nombreDe = (p: Pick<PersonaCrm, "nombre" | "instagram" | "email">) => p.nombre || (p.instagram ? "@" + p.instagram : p.email) || "Sin nombre";
+export const nombreDe = (p: Pick<PersonaCrm, "nombre" | "instagram" | "email"> & { telefono?: string | null }) => p.nombre || (p.instagram ? "@" + p.instagram : p.email) || p.telefono || "Sin nombre";

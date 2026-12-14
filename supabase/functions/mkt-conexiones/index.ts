@@ -282,6 +282,27 @@ async function evo(eid: string, ruta: string, init: RequestInit = {}) {
   if (!r.ok) throw new Error(`Evolution ${r.status}: ${String(j?.response?.message ?? j?.message ?? t).slice(0, 200)}`);
   return j;
 }
+/** Que la instancia avise a la app de cada mensaje (mkt-wa-webhook). Si ya avisa a otra dirección, no se toca (puede ser de otra herramienta). */
+async function evoWebhook(eid: string, inst: string): Promise<{ ok: boolean; motivo?: string }> {
+  const c = await cred(eid, "evolution");
+  if (!c) return { ok: false, motivo: "Sin servidor" };
+  let tk = String(c.datos?.webhook_token ?? "");
+  if (tk.length < 20) {
+    tk = crypto.randomUUID().replace(/-/g, "") + crypto.randomUUID().replace(/-/g, "");
+    await db.from("mkt_credenciales").update({ datos: { ...c.datos, webhook_token: tk } }).eq("empresa_id", eid).eq("herramienta", "evolution");
+  }
+  const url = `${Deno.env.get("SUPABASE_URL")}/functions/v1/mkt-wa-webhook?e=${eid}&k=${tk}`;
+  const i = encodeURIComponent(inst);
+  const ya = await evo(eid, `/webhook/find/${i}`).catch(() => null);
+  const actual = String(ya?.url ?? ya?.webhook?.url ?? "");
+  if (actual === url && (ya?.enabled ?? ya?.webhook?.enabled)) return { ok: true };
+  if (actual && (ya?.enabled ?? ya?.webhook?.enabled) && !actual.includes("/mkt-wa-webhook")) {
+    let host = actual; try { host = new URL(actual).host; } catch { /* tal cual */ }
+    return { ok: false, motivo: `la instancia ya manda sus mensajes a ${host}` };
+  }
+  await evo(eid, `/webhook/set/${i}`, { method: "POST", body: JSON.stringify({ webhook: { enabled: true, url, byEvents: false, base64: false, events: ["MESSAGES_UPSERT"] } }) });
+  return { ok: true };
+}
 /** Instancias del servidor Evolution con su número y estado (open = vinculada). */
 async function evoInstancias(eid: string) {
   const j = await evo(eid, "/instance/fetchInstances");
@@ -301,7 +322,8 @@ async function probarWhatsapp(eid: string, c: { secreto: string; datos: Record<s
     const i = (await evoInstancias(eid)).find((x) => x.nombre === d.instancia);
     if (!i) throw new Error(`La instancia «${d.instancia}» ya no existe en el servidor`);
     if (i.estado !== "open") return { detalle: "Falta escanear el código QR con el WhatsApp de ese número", cfg: { ...waPublico(d), conectado: false, qr: true } };
-    return { detalle: `Servidor propio · ${i.numero ? "+" + i.numero : i.nombre}${i.perfil ? ` (${i.perfil})` : ""}`, cfg: { ...waPublico(d), conectado: true } };
+    const w = await evoWebhook(eid, i.nombre).catch((e) => ({ ok: false, motivo: String((e as Error).message ?? e) }));
+    return { detalle: `Servidor propio · ${i.numero ? "+" + i.numero : i.nombre}${i.perfil ? ` (${i.perfil})` : ""}${w.ok ? " · mensajes en Conversaciones" : ` · sin mensajes en la app: ${w.motivo}`}`, cfg: { ...waPublico(d), conectado: true, bandeja: w.ok } };
   }
   if (d.modo === "api") {
     if (!d.phone_number_id) throw new Error("Falta el Phone number ID");
@@ -360,6 +382,9 @@ const PROBAR: Record<string, (eid: string, c: { secreto: string; datos: Record<s
     if (!/^https:\/\/[a-z0-9.-]+(:\d+)?\/?$/i.test(String(c.datos?.url ?? ""))) throw new Error("La dirección debe ser https://… (por ejemplo https://wa.fitmanpower.com)");
     const l = await evoInstancias(eid);
     const ok = l.filter((x) => x.estado === "open").length;
+    // Con una API key nueva se rehace el token del webhook: se vuelve a apuntar cada número que ya usa la app.
+    const { data: nums } = await db.from("mkt_credenciales").select("datos").eq("empresa_id", eid).like("herramienta", "wa\\_%");
+    for (const n of nums ?? []) if (n.datos?.modo === "evo" && l.some((x) => x.nombre === n.datos.instancia)) await evoWebhook(eid, n.datos.instancia).catch(() => {});
     return { detalle: `Servidor propio conectado · ${l.length} número${l.length === 1 ? "" : "s"} (${ok} vinculado${ok === 1 ? "" : "s"})`, cfg: { url: c.datos.url, instancias: l, at: new Date().toISOString() } };
   },
   async slack(_eid, c) {

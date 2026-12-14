@@ -148,11 +148,14 @@ export async function miNombre(eid: string, uid: string): Promise<string | null>
 }
 
 // ───── Bandeja (mensajes de Instagram guardados y en directo) ─────
-export type FiltroBandeja = { q?: string; filtro?: "todas" | "sin_leer" | "sin_responder"; pagina?: number };
+export type FiltroBandeja = { q?: string; filtro?: "todas" | "sin_leer" | "sin_responder" | "instagram" | "whatsapp"; pagina?: number };
 export async function leerBandeja(eid: string, f: FiltroBandeja): Promise<PersonaCrm[]> {
-  let q = supabase().from("mkt_personas").select("*").eq("empresa_id", eid).not("msg_at", "is", null);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let q: any = supabase().from("mkt_personas").select("*").eq("empresa_id", eid).not("msg_at", "is", null);
   const t = limpio(f.q ?? "");
-  if (t) q = q.or(`nombre.ilike.%${t}%,instagram.ilike.%${t}%`);
+  if (t) q = q.or(`nombre.ilike.%${t}%,instagram.ilike.%${t}%,telefono.ilike.%${t}%`);
+  if (f.filtro === "instagram") q = q.not("ig_id", "is", null);
+  if (f.filtro === "whatsapp") q = q.not("telefono", "is", null);
   if (f.filtro === "sin_leer") q = q.gt("sin_leer", 0);
   if (f.filtro === "sin_responder") q = q.eq("msg_nos", false);
   const p = f.pagina ?? 0;
@@ -160,9 +163,10 @@ export async function leerBandeja(eid: string, f: FiltroBandeja): Promise<Person
   fallo(error);
   return (data ?? []) as PersonaCrm[];
 }
-export type MensajeGuardado = Mensaje & { mid: string; origen?: string; enviado_por?: string | null; persona_id?: string | null };
+export type MensajeGuardado = Mensaje & { mid: string; origen?: string; enviado_por?: string | null; persona_id?: string | null; canal?: string; contacto?: string; autor?: string | null; autor_tel?: string | null };
+const CAMPOS_MSG = "mid,at,nos,texto,adjunto,story,origen,enviado_por,persona_id,canal,contacto,autor,autor_tel";
 export async function leerMensajes(pid: string): Promise<MensajeGuardado[]> {
-  const { data, error } = await supabase().from("mkt_mensajes").select("mid,at,nos,texto,adjunto,story,origen,enviado_por,persona_id").eq("persona_id", pid).order("at").limit(3000);
+  const { data, error } = await supabase().from("mkt_mensajes").select(CAMPOS_MSG).eq("persona_id", pid).order("at").limit(3000);
   fallo(error);
   return (data ?? []) as MensajeGuardado[];
 }
@@ -175,12 +179,40 @@ export function escucharMensajes(eid: string, pid: string | null, alNuevo: (m: M
   canal.subscribe();
   return () => { sb.removeChannel(canal); };
 }
-export async function enviarMensaje(eid: string, pid: string, texto: string): Promise<MensajeGuardado> {
-  const { data, error } = await supabase().functions.invoke("mkt-crm?accion=enviar", { body: { empresa: eid, persona: pid, texto } });
+export async function enviarMensaje(eid: string, pid: string, texto: string, canal: "IG" | "WA" = "IG", grupo?: string): Promise<MensajeGuardado> {
+  const { data, error } = await supabase().functions.invoke("mkt-crm?accion=enviar", { body: { empresa: eid, persona: pid, texto, canal, grupo } });
   if (error) throw new Error((await error.context?.json?.().catch(() => null))?.error ?? error.message);
   if (data?.error) throw new Error(data.error);
   return data.mensaje;
 }
 export async function marcarLeido(pid: string) {
   await supabase().rpc("mkt_crm_leido", { pid });
+}
+
+// ───── Grupos de WhatsApp (servidor propio) ─────
+export type GrupoWa = { jid: string; numero: string | null; nombre: string | null; msg_at: string | null; msg_texto: string | null; msg_nos: boolean | null; sin_leer: number };
+export async function leerGrupos(eid: string, q = ""): Promise<GrupoWa[]> {
+  let c = supabase().from("mkt_wa_grupos").select("jid,numero,nombre,msg_at,msg_texto,msg_nos,sin_leer").eq("empresa_id", eid).eq("oculto", false);
+  const t = limpio(q);
+  if (t) c = c.ilike("nombre", `%${t}%`);
+  const { data, error } = await c.order("msg_at", { ascending: false, nullsFirst: false }).limit(200);
+  fallo(error);
+  return (data ?? []) as GrupoWa[];
+}
+export async function leerMensajesGrupo(eid: string, jid: string): Promise<MensajeGuardado[]> {
+  const { data, error } = await supabase().from("mkt_mensajes").select(CAMPOS_MSG).eq("empresa_id", eid).eq("canal", "WA").eq("contacto", jid).order("at", { ascending: false }).limit(1000);
+  fallo(error);
+  return ((data ?? []) as MensajeGuardado[]).reverse();
+}
+/** Mensajes nuevos de un grupo y cambios en la lista de grupos. */
+export function escucharGrupos(eid: string, alNuevo: (m: MensajeGuardado) => void, alCambioGrupo?: (g: GrupoWa) => void) {
+  const sb = supabase();
+  let canal = sb.channel(`wa-${eid}-${Math.random().toString(36).slice(2)}`)
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: "mkt_mensajes", filter: `empresa_id=eq.${eid}` }, (x) => { const m = x.new as MensajeGuardado; if (m.contacto?.endsWith("@g.us")) alNuevo(m); });
+  if (alCambioGrupo) canal = canal.on("postgres_changes", { event: "*", schema: "public", table: "mkt_wa_grupos", filter: `empresa_id=eq.${eid}` }, (x) => alCambioGrupo(x.new as GrupoWa));
+  canal.subscribe();
+  return () => { sb.removeChannel(canal); };
+}
+export async function grupoLeido(eid: string, jid: string) {
+  await supabase().rpc("mkt_wa_grupo_leido", { eid, g: jid });
 }
