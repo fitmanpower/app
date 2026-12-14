@@ -4,7 +4,8 @@
 import { useEffect, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { cambiarCita, leerAgendas, leerCitas, leerEquipo } from "../datos";
-import { estadoDe, type Agenda, type Cita, type Persona } from "../logica";
+import { FUENTES_AGENDA, estadoDe, type Agenda, type Cita, type Persona } from "../logica";
+import { FiltroMulti } from "./FiltroMulti";
 import { FichaCita, tinte } from "./FichaCita";
 
 /** Orden de las columnas: primero lo que está en marcha, luego los resultados. */
@@ -19,7 +20,8 @@ export function VistaPipeline() {
   const [citas, setCitas] = useState<Cita[] | null>(null);
   const [agendas, setAgendas] = useState<Agenda[]>([]);
   const [equipo, setEquipo] = useState<Persona[]>([]);
-  const [quien, setQuien] = useState("");
+  const [quien, setQuien] = useState<string[]>([]);
+  const [origen, setOrigen] = useState<string[]>([]);
   const [todas, setTodas] = useState(false);
   const [sel, setSel] = useState<Cita | null>(null);
   const [arrastro, setArrastro] = useState<string | null>(null);
@@ -35,9 +37,12 @@ export function VistaPipeline() {
       .then(([c, a, e]) => { setCitas(c); setAgendas(a); setEquipo(e); }, (e) => aviso("No se pudieron leer las llamadas: " + e.message));
   }, [sesion.empresaId, aviso]);
 
-  const visibles = (citas ?? []).filter((c) => c.estado !== "reagendada" && (!quien || c.equipo_id === quien)
+  // Filtros: closers y orígenes elegidos (vacío = todos). El origen es el grupo del calendario (webinar, orgánico…).
+  const pasa = (c: Cita) => (!quien.length || quien.includes(c.equipo_id ?? ""))
+    && (!origen.length || origen.includes(agendas.find((a) => a.id === c.agenda_id)?.fuente ?? "otra"));
+  const visibles = (citas ?? []).filter((c) => c.estado !== "reagendada" && pasa(c)
     && (todas || !FINALES.includes(c.estado) || Math.max(Date.parse(c.inicio), Date.parse(c.updated_at ?? c.inicio)) >= limite));
-  const ocultas = (citas ?? []).filter((c) => (!quien || c.equipo_id === quien) && FINALES.includes(c.estado) && Math.max(Date.parse(c.inicio), Date.parse(c.updated_at ?? c.inicio)) < limite).length;
+  const ocultas = (citas ?? []).filter((c) => pasa(c) && FINALES.includes(c.estado) && Math.max(Date.parse(c.inicio), Date.parse(c.updated_at ?? c.inicio)) < limite).length;
   const columna = (k: string) => visibles.filter((c) => c.estado === k).sort((a, b) => a.inicio.localeCompare(b.inicio));
   const cambio = (n: Cita) => setCitas((cs) => cs!.map((x) => (x.id === n.id ? n : x)));
 
@@ -61,10 +66,12 @@ export function VistaPipeline() {
   return (
     <div className="pl">
       <div className="pl-bar">
-        <select className="gc-sel" value={quien} onChange={(e) => setQuien(e.target.value)} aria-label="Filtrar por closer">
-          <option value="">Todos los closers</option>
-          {equipo.filter((p) => p.roles.includes("closer")).map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
-        </select>
+        <div className="gc-filtros">
+          <FiltroMulti todos="Todos los orígenes" etiqueta="Filtrar por origen" valor={origen} onCambio={setOrigen}
+            opciones={FUENTES_AGENDA.filter((f) => agendas.some((a) => a.fuente === f.k)).map((f) => ({ k: f.k, t: f.t.replace(/ \(.*\)$/, "") }))} />
+          <FiltroMulti todos="Todos los closers" etiqueta="Filtrar por closer" valor={quien} onCambio={setQuien}
+            opciones={equipo.filter((p) => p.roles.includes("closer")).map((p) => ({ k: p.id, t: p.nombre }))} />
+        </div>
         <label className="pl-chk"><input type="checkbox" checked={todas} onChange={(e) => setTodas(e.target.checked)} /> Ver también las terminadas hace más de {DIAS_VISIBLE} días{ocultas ? ` (${ocultas})` : ""}</label>
         {editor && <span className="meta">Arrastra una tarjeta a otra columna para cambiar su estado.</span>}
       </div>
