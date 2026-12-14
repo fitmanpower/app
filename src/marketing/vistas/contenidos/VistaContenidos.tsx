@@ -9,6 +9,7 @@ import { rango, type Periodo } from "../../logica/perfil";
 import { SelectorPeriodo, guardarPeriodo, periodoGuardado } from "../../componentes/SelectorPeriodo";
 import { TablaStories } from "../stories/VistaStories";
 import { diaCorto, euros, fPct, igNum, urlSegura } from "../../logica/formato";
+import { nombreOrigen } from "../../logica/origenes";
 
 type Decision = "conversion" | "seguidores" | "atencion";
 type Por = "idea" | "reel" | "cta" | "personas";
@@ -301,7 +302,7 @@ function Personas({ D, fs, cs }: { D: DatosContenidos; fs: Fila[]; cs: Contacto[
     </th>
   );
   const n = (p: Paso) => filas.filter((x) => fechaPaso(x, p) != null).length;
-  const ORIGEN: Record<string, string> = { reels: "Comentó en reel", "dm-palabra": "Palabra por DM", dm: "DM info", destacadas: "Destacada", stories: "Story", boton: "Botón", otros: "Otros" };
+  const ORIGEN: Record<string, string> = { reels: "Comentó en reel", "dm-palabra": "Palabra por DM" };
   const pub = (c: Contacto) => {
     const hasta = Date.parse(c.at) + 60_000;
     const rs = (recorrido.get(c.conv_id) ?? []).filter((x) => x.at <= hasta);
@@ -335,7 +336,7 @@ function Personas({ D, fs, cs }: { D: DatosContenidos; fs: Fila[]; cs: Contacto[
           <tbody>{ord.slice(0, max).map((c) => (
             <tr key={c.k}>
               <td className="cn">{c.usuario ? <a href={`https://www.instagram.com/${encodeURIComponent(c.usuario)}/`} target="_blank" rel="noreferrer"><b>@{c.usuario}</b></a> : "—"}</td>
-              <td>{ORIGEN[c.origen] ?? c.origen}{c.cta ? <small>{c.cta}</small> : null}</td>
+              <td>{(c.origen === "reels" || c.origen === "dm-palabra" ? ORIGEN[c.origen] : nombreOrigen(c.origen))}{c.cta ? <small>{c.cta}</small> : null}</td>
               <td>{pub(c)}</td>
               {PASOS.map((p) => { const v = fechaPaso(c, p); return <td key={p}>{v ? diaCorto(new Date(v).toISOString()) : ""}</td>; })}
             </tr>

@@ -107,6 +107,7 @@ export function Lateral() {
           {(admin || ve("/configuracion/conexiones")) && <div className="lat-sec">Configuración</div>}
           {admin && item("/configuracion/usuarios", "Usuarios", ruta === "/configuracion/usuarios", <span className="lat-ico" aria-hidden>👥</span>)}
           {admin && item("/configuracion/puesta-en-marcha", "Puesta en marcha", ruta === "/configuracion/puesta-en-marcha", <span className="lat-ico" aria-hidden>🚀</span>, pm && pm.hechos < pm.total ? <span className="lat-cont">{pm.hechos}/{pm.total}</span> : null)}
+          {admin && item("/configuracion/origenes", "Orígenes de Instagram", ruta === "/configuracion/origenes", <span className="lat-ico" aria-hidden>🧭</span>)}
           {admin && item("/configuracion/claves-api", "Claves API", ruta === "/configuracion/claves-api", <span className="lat-ico" aria-hidden>🔑</span>)}
           {item("/configuracion/conexiones", "Conexiones", ruta.startsWith("/configuracion/conexiones"), <span className="lat-ico" aria-hidden>🔌</span>)}
         </nav>

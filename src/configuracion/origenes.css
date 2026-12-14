@@ -1,0 +1,28 @@
+/* Configuración → Orígenes de Instagram */
+.org .usr-cab{flex-wrap:wrap}
+.org-t td.n,.org-t th.n{text-align:right;white-space:nowrap}
+.org-t td{vertical-align:top}
+.org-t td .meta{font-size:12px;max-width:520px;margin-top:2px}
+.org-t tr.sel{background:var(--soft)}
+.org-t tr.fuera td{opacity:.55}
+.org-t tr.fuera td:last-child,.org-t tr.fuera td:nth-last-child(2){opacity:1}
+.org-t tfoot td{border-top:2px solid var(--line);padding:10px 8px}
+.org-ico{display:inline-block;width:24px}
+.org-sw{display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:13px}
+.org-sw input{width:18px;height:18px;cursor:pointer}
+.org-t tr.org-det,.org-t tr.org-det:hover{background:var(--soft);cursor:default}
+.org-card{display:flex;flex-direction:column;gap:4px;padding:6px 4px 2px}
+.org-cols{display:grid;grid-template-columns:minmax(200px,280px) 1fr;gap:16px}
+@media (max-width:700px){.org-cols{grid-template-columns:1fr}}
+.org-como{margin:0;font-weight:400;color:var(--ink);font-size:13px;line-height:1.45}
+.org-regalos{display:flex;flex-direction:column;gap:6px}
+.org-regalo{display:grid;grid-template-columns:160px 1fr auto;gap:6px;align-items:center}
+.org-horas span{display:flex;align-items:center;gap:6px}.org-horas input{width:100px}
+.org-link{border:0;background:none;color:#155eef;cursor:pointer;font:inherit;padding:0 4px;text-decoration:underline}
+.org-ej{width:100%;border-collapse:collapse;font-size:12px;background:var(--bg);border:1px solid var(--line);border-radius:8px}
+.org-ej td{padding:6px 8px;border-bottom:1px solid var(--line)}
+.org-ej .pill{font-size:11px;padding:2px 8px}
+.org-recarga{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:18px}
+.org-recarga p{margin:4px 0 0}
+.org-barra{position:sticky;bottom:12px;margin-top:16px;display:flex;align-items:center;gap:10px;justify-content:flex-end;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 14px;box-shadow:0 4px 16px rgba(0,0,0,.08)}
+.org-barra span{margin-right:auto;font-weight:700;font-size:13px}

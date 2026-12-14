@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { leerSetting, POR_PAGINA } from "../datos";
-import { entre, fHora, FUENTES, fuenteTxt, type ConvCrm } from "../tipos";
+import { entre, fHora, fuenteTxt, fuentesLista, type ConvCrm } from "../tipos";
 import { Cabecera, Etapa, Paginas, useRetraso } from "./Cabecera";
 
 const PASOS = [
@@ -52,7 +52,7 @@ export function VistaSetting() {
         <select value={paso} onChange={(e) => { setPagina(0); setPaso(e.target.value); }} aria-label="Paso">{PASOS.map((p) => <option key={p.k} value={p.k}>{p.t}</option>)}</select>
         <select value={fuente} onChange={(e) => { setPagina(0); setFuente(e.target.value); }} aria-label="Origen">
           <option value="">Todos los orígenes</option>
-          {Object.entries(FUENTES).map(([k, t]) => <option key={k} value={k}>{t}</option>)}
+          {fuentesLista().map(([k, t]) => <option key={k} value={k}>{t}</option>)}
         </select>
         <select value={periodo} onChange={(e) => { setPagina(0); setPeriodo(e.target.value); }} aria-label="Periodo">{PERIODOS.map((p) => <option key={p.k} value={p.k}>{p.t}</option>)}</select>
         <span className="sp" />

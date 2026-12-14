@@ -1,4 +1,5 @@
 // CRM: tipos y etiquetas comunes (persona, llamada del histórico, conversación).
+import { nombreOrigen, ORIGENES } from "@/marketing/logica/origenes";
 
 export type PersonaCrm = {
   id: string; empresa_id: string; nombre: string | null; email: string | null; telefono: string | null; instagram: string | null; ig_id: string | null;
@@ -47,7 +48,10 @@ export const FUENTES: Record<string, string> = {
   dm: "DM info", boton: "Botón info", destacadas: "Destacadas", stories: "Stories", reels: "Reel", anclados: "Reel anclado",
   bienvenida: "Bienvenida", comentarios: "Respuesta a comentario", enlace: "Enlace de la bio", whatsapp: "WhatsApp", otros: "Otros",
 };
-export const fuenteTxt = (f: string | null) => (f ? FUENTES[f] ?? f.charAt(0) + f.slice(1).toLowerCase() : "—");
+/** Nombre del origen: el que haya puesto la empresa en Configuración → Orígenes de Instagram, o el de serie. */
+export const fuenteTxt = (f: string | null) => (!f ? "—" : ORIGENES.some((o) => o.k === f) ? nombreOrigen(f) : FUENTES[f] ?? f.charAt(0) + f.slice(1).toLowerCase());
+/** Lista de orígenes para filtros [clave, nombre]. */
+export const fuentesLista = () => Object.keys(FUENTES).map((k) => [k, fuenteTxt(k)] as const);
 
 /** Color del estado de una llamada del histórico. */
 export const colorEstado = (e: string | null) => {

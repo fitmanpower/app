@@ -14,7 +14,8 @@ const PRESUPUESTO_MS = 110_000;
 type Msg = { t: number; me: boolean; text: string; story: string | null; mid?: string; adjunto?: string | null };
 
 // ---------------- reglas (rules.py) ----------------
-const LM_KEYS: [string, string[]][] = [
+// Reglas de serie. Cada empresa las puede cambiar en Configuración → Orígenes de Instagram (perfil_cfg.origenes): ver reglasDe().
+const LM_SERIE: [string, string[]][] = [
   ["megaguia", ["megagu", "mega guía", "mega guia"]],
   ["entrenamiento", ["entrenamiento", "guía para saber cómo hacer ejercicio", "enfocar el ejercicio", "guia entrenamiento"]],
   ["descubre", ["8 errores", "descubre", "comes sano", "comas sano"]],
@@ -25,13 +26,30 @@ const LM_KEYS: [string, string[]][] = [
   ["rebote", ["rebote"]], ["reseteo", ["reseteo"]], ["saciedad", ["saciedad", "saciarte"]], ["trampa", ["trampa"]],
   ["metabolismo", ["metabolismo"]],
 ];
-const INB_KW = ["cambio", "quiero", "yo", "transformación", "transformacion"];
+const INB_SERIE = ["cambio", "quiero", "yo", "transformación", "transformacion"];
+let LM_KEYS = LM_SERIE, INB_KW = INB_SERIE;
+let BIENV_EXTRA: string[] = [], DM_FRASES = ["acabo de conocerte"], DESTACADA_MS = 86_400_000;
+const limpia = (v: unknown, max = 60) => (Array.isArray(v) ? v : []).map((x) => String(x ?? "").trim().toLowerCase().slice(0, max)).filter((x) => x.length >= 2);
+/** Aplica las reglas de la empresa (o las de serie si no ha cambiado nada). */
+function reglasDe(cfg: any) {
+  const o = cfg?.origenes ?? {};
+  const inb = limpia(o.inbound, 30);
+  INB_KW = inb.length ? [...new Set(inb.flatMap((k) => [k, sinTilde(k).toLowerCase()]))] : INB_SERIE;
+  const lm = (Array.isArray(o.regalos) ? o.regalos : []).map((x: any) => [sinTilde(String(x?.k ?? "")).toLowerCase().replace(/[^a-z0-9ñ]/g, ""), limpia(x?.frases)] as [string, string[]])
+    .filter(([k, fs]: [string, string[]]) => k && fs.length);
+  LM_KEYS = lm.length ? lm : LM_SERIE;
+  BIENV_EXTRA = limpia(o.bienvenida, 120);
+  DM_FRASES = ["acabo de conocerte", ...limpia(o.dmInfo, 120)];
+  const h = Number(o.destacadasHoras);
+  DESTACADA_MS = h >= 1 && h <= 24 * 30 ? h * 3_600_000 : 86_400_000;
+}
+const esDm = (tl: string) => DM_FRASES.some((f) => tl.includes(f));
 const DIA = 86_400_000;
 
 /** Mensaje de bienvenida: lo abrimos nosotros a un seguidor nuevo (gracias por seguirme, bienvenida al perfil…), sin que haya comentado ni pedido nada. */
 function bienv(t: string) {
   const tl = (t || "").toLowerCase();
-  return /muy buenas?\b.{0,80}(siempre que tengo ratito|me gusta pasarme por aqu)/.test(tl) || tl.includes("bienvenida al perfil")
+  return BIENV_EXTRA.some((f) => tl.includes(f)) || /muy buenas?\b.{0,80}(siempre que tengo ratito|me gusta pasarme por aqu)/.test(tl) || tl.includes("bienvenida al perfil")
     || tl.includes("darte la bienvenida") || tl.includes("gracias por seg") || tl.includes("me suena")
     || tl.includes("me gusta hablar con mis seguidores")
     || (/espero que hayas tenido (un )?buen[ao]? (día|semana|finde)/.test(tl) && /seguidor|(parecer|resultar)[aá]? (un poco )?raro/.test(tl));
@@ -85,7 +103,7 @@ function classifyIg(m: Msg[]): [string, string] {
     const lm = lmDe(ft);
     if (lm) return [`LM:${lm}`, "lm abrimos"];
     if (ftl.includes("pulsado el botón")) return ["LM:story", "boton"];
-    if (ftl.includes("acabo de conocerte")) return ["INB:dm", "acabo de conocerte"];
+    if (esDm(ftl)) return ["INB:dm", "acabo de conocerte"];
     if (isBoton(ft)) return ["BOTON", "botón ℹ️"];
     const kw = kwEn(ft);
     if (kw && REACCION.test(ftl)) return [`INB:${kw}`, /coment/.test(ftl) ? "comentario kw" : "palabra kw"];
@@ -95,7 +113,7 @@ function classifyIg(m: Msg[]): [string, string] {
     if (!ft.trim()) return ["OTROS", "?abrimos sin texto"];
     return ["COMENT", REACCION.test(ftl) ? "respuesta a comentario" : "?abrimos sin bienvenida"];
   }
-  if (ftl.includes("acabo de conocerte")) return ["INB:dm", "acabo de conocerte"];
+  if (esDm(ftl)) return ["INB:dm", "acabo de conocerte"];
   const stripped = ftl.replace(/[^a-záéíóúñ]/g, "");
   for (const kw of INB_KW) if (stripped === kw || ftl.trim() === kw || (ftl.length < 30 && ftl.includes(kw))) return [`INB:${kw}`, "kw"];
   const lm = lmDe(ft);
@@ -208,7 +226,7 @@ async function analizar(empresa: string, conv: any, m: Msg[], excl: Excl, storie
         else if (j.timestamp) { pub = Date.parse(j.timestamp); stories.set(sr.story, pub); }
       } catch (_) { if (stories.size && sr.t - Math.min(...stories.values()) > DIA) pub = 0; }
     }
-    storyFuente = anuncio || pub == null ? "stories" : (sr.t - pub > DIA ? "destacadas" : "stories");
+    storyFuente = anuncio || pub == null ? "stories" : (sr.t - pub > DESTACADA_MS ? "destacadas" : "stories");
   }
   const [sistema, subtipo] = cat === "INB:dm" ? ["DM", ""] : cat.includes(":") ? [cat.split(":")[0], cat.split(":")[1]] : [cat, ""];
   const fm = m.findIndex((x) => x.me);
@@ -238,6 +256,8 @@ async function procesar(c: any, modo: string, t0: number) {
   if (modo === "historico" && !est?.hist_desde) return { cuenta: c.username, nada: true };
   const pt = await tokenPagina(c.ig_user_id);
   const { data: ex } = await db.from("mkt_excluidos").select("tipo,valor").eq("empresa_id", c.empresa_id);
+  const { data: emp } = await db.from("mkt_empresas").select("perfil_cfg").eq("id", c.empresa_id).maybeSingle();
+  reglasDe(emp?.perfil_cfg);
   const { data: cm } = await db.from("mkt_ig_media").select("cta").eq("ig_user_id", c.ig_user_id).not("cta", "is", null);
   const ctas = new Set<string>([...(cm ?? []).map((x: any) => sinTilde(x.cta)), ...INB_KW.map(sinTilde), ...LM_KEYS.map(([n]) => sinTilde(n))]);
   const excl: Excl = { ctas, yo: c.username, ig: new Set((ex ?? []).filter((x) => x.tipo === "ig").map((x) => x.valor.toLowerCase())), conv: new Set((ex ?? []).filter((x) => x.tipo === "conv_id").map((x) => x.valor)) };

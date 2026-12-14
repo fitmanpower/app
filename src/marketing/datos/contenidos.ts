@@ -2,6 +2,8 @@
 // con los pasos medidos en su conversación DESPUÉS de comentar) y leads del resto de orígenes.
 import { supabase } from "@/lib/supabase";
 import { fallo } from "./sesion";
+import { leerOrigenes } from "./origenes";
+import { listaIn, origenesFuera } from "../logica/origenes";
 
 export type MediaC = {
   ig_media_id: string; tipo: string; media_type: string | null; permalink: string | null; caption: string | null; portada: string | null;
@@ -36,6 +38,7 @@ async function todo<T>(q: (a: number, b: number) => PromiseLike<{ data: unknown[
 
 export async function cargarContenidos(empresaId: string): Promise<DatosContenidos> {
   const sb = supabase(); // todo el histórico: el periodo se filtra en la vista
+  const fuera = ["reels", "anclados", ...origenesFuera(await leerOrigenes(empresaId).catch(() => ({})))];
   const [media, peticiones, leads] = await Promise.all([
     todo<MediaC>((a, b) => sb.from("mkt_ig_media")
       .select("ig_media_id,tipo,media_type,permalink,caption,portada,publicado,alcance,visualizaciones,comentarios,compartidos,guardados,pieza_id,cta,seg_reel,alcance_no_seg,tasa_salto,tiempo_medio_ms,duracion_s")
@@ -46,7 +49,8 @@ export async function cargarContenidos(empresaId: string): Promise<DatosContenid
       .select("conv_id,usuario,fuente,subtipo,primer_at,respuesta_at,propuesta_at,enlace_at,agenda_at,agenda_aviso_at,venta_at,importe")
       .eq("empresa_id", empresaId).is("excluido", null)
       // Solo los orígenes que no van por un reel (DM info, botón, destacadas, stories…): los de reels ya vienen en las peticiones.
-      .not("fuente", "in", "(reels,anclados,bienvenida)").order("primer_at").range(a, b)),
+      // Los que no cuentan como captación (Configuración → Orígenes de Instagram) se quedan fuera.
+      .not("fuente", "in", listaIn(fuera)).order("primer_at").range(a, b)),
   ]);
   return { media, peticiones, leads };
 }
