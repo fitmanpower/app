@@ -83,7 +83,7 @@ export type Toque = { conv_id: string; ig_media_id: string; cta: string | null; 
 export type TodoPersona = { convs: ConvCrm[]; llamadas: LlamadaCrm[]; citas: Cita[]; toques: Toque[]; reels: Record<string, Reel> };
 
 /** Todo lo de una persona: conversaciones, llamadas (histórico y app), publicaciones por las que escribió. */
-export async function leerTodoPersona(eid: string, pid: string): Promise<TodoPersona> {
+export async function leerTodoPersona(eid: string, pid: string, reelId?: string | null): Promise<TodoPersona> {
   const sb = supabase();
   const [c, l, ci] = await Promise.all([
     sb.from("mkt_leads").select("*").eq("persona_id", pid).order("primer_at"),
@@ -98,7 +98,7 @@ export async function leerTodoPersona(eid: string, pid: string): Promise<TodoPer
     fallo(t.error);
     toques = (t.data ?? []) as Toque[];
   }
-  const ids = [...new Set(toques.map((x) => x.ig_media_id))];
+  const ids = [...new Set([...toques.map((x) => x.ig_media_id), ...(reelId ? [reelId] : [])])];
   return { convs, llamadas: (l.data ?? []) as LlamadaCrm[], citas: (ci.data ?? []) as Cita[], toques, reels: await leerReels(eid, ids) };
 }
 export async function leerReels(eid: string, ids: string[]): Promise<Record<string, Reel>> {
