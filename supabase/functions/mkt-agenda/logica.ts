@@ -172,7 +172,7 @@ export function franjasDia(p: Persona, fecha: string): Franja[] {
   return p.horario?.[diaSemana(fecha)] ?? [];
 }
 
-export type Ocupado = { equipo_id: string; inicio: number; fin: number; agenda_id?: string | null };
+export type Ocupado = { equipo_id: string; inicio: number; fin: number; agenda_id?: string | null; /** Qué es (para «Revisar calendario»). */ t?: string };
 export type Hueco = { inicio: string; libres: string[] };
 
 /**
@@ -195,7 +195,11 @@ export function calcularHuecos(a: Agenda, equipo: Persona[], ocupado: Ocupado[],
     for (const p of miembros) {
       for (const [ini, fin] of franjasDe(p)) {
         const desde = aUtc(dia, ini, p.zona).getTime(), hasta = aUtc(dia, fin, p.zona).getTime();
-        for (let t = desde; t + dur <= hasta; t += paso) {
+        // Con horario de enlace, las horas empiezan al inicio de cada franja del enlace (si no, al inicio del horario del closer).
+        const inicios = ventanas ? ventanas.map(([i]) => i) : [desde];
+        const candidatas = new Set<number>();
+        for (const i0 of inicios) for (let t = i0; t + dur <= hasta; t += paso) if (t >= desde) candidatas.add(t);
+        for (const t of [...candidatas].sort((x, y) => x - y)) {
           if (t < minimo) continue;
           if (ventanas && !ventanas.some(([i, f]) => t >= i && t + dur <= f)) continue;
           const choques = ocupado.filter((o) => o.equipo_id === p.id && o.inicio < t + dur && o.fin > t);
@@ -236,6 +240,78 @@ export function calcularHuecos(a: Agenda, equipo: Persona[], ocupado: Ocupado[],
     }
   }
   return [...huecos.entries()].sort((x, y) => x[0] - y[0]).map(([t, s]) => ({ inicio: new Date(t).toISOString(), libres: [...s] }));
+}
+
+/** Una hora revisada: libre (con qué closers) o el porqué de que no se ofrezca. */
+export type HuecoRevisado = { inicio: string; libre: boolean; libres: string[]; motivo: string; detalle: { equipo_id: string; motivo: string }[] };
+
+/**
+ * «Revisar calendario»: todas las horas de los próximos días con el motivo de cada una.
+ * Libre = la ofrece calcularHuecos. Si no, se explica: aviso mínimo, horario del enlace, días vista o qué tiene cada closer.
+ */
+export function revisarHuecos(a: Agenda, equipo: Persona[], ocupado: Ocupado[], ahora: Date, zonaAgenda = "Europe/Madrid", nDias = 7): { fecha: string; horas: HuecoRevisado[] }[] {
+  const ofrecidos = new Map(calcularHuecos(a, equipo, ocupado, ahora, zonaAgenda).map((h) => [Date.parse(h.inicio), h.libres]));
+  const minimo = ahora.getTime() + a.antelacion_h * 3600e3;
+  const dur = a.duracion_min * 60e3, paso = Math.max(5, a.intervalo_min) * 60e3, porHueco = Math.max(1, a.por_hueco);
+  const limite = a.limite_horario && Object.keys(a.limite_horario).length ? a.limite_horario : null;
+  const hm = (t: number, z: string) => { const o = partes(new Date(t), z); return `${o.hour}:${o.minute}`; };
+  const out: { fecha: string; horas: HuecoRevisado[] }[] = [];
+  let dia = fechaEn(ahora, zonaAgenda);
+  for (let d = 0; d < Math.max(1, nDias); d++, dia = sumarDias(dia, 1)) {
+    // Horas a revisar: las que salen del horario de cada closer (cada intervalo) y, para explicar los huecos,
+    // las horas en punto de 8:00 a 22:00 (hora de la agenda) en las que no trabaja ningún closer.
+    const ts = new Set<number>(), tramos: [number, number][] = [];
+    for (const m of a.miembros) {
+      const p = equipo.find((x) => x.id === m.equipo_id);
+      if (!p) continue;
+      for (const [ini, fin] of franjasDia(p, dia)) {
+        const t0 = aUtc(dia, ini, p.zona).getTime(), h = aUtc(dia, fin, p.zona).getTime();
+        tramos.push([t0, h]);
+        const inicios = limite ? (limite[diaSemana(dia)] ?? []).map(([i]) => aUtc(dia, i, zonaAgenda).getTime()) : [];
+        for (const i0 of inicios.length ? inicios : [t0]) for (let t = i0; t + dur <= h; t += paso) if (t >= t0) ts.add(t);
+      }
+    }
+    for (let t = aUtc(dia, "08:00", zonaAgenda).getTime(), f = aUtc(dia, "22:00", zonaAgenda).getTime(); t + dur <= f; t += 3600e3)
+      if (!tramos.some(([i, h]) => t < h && t + dur > i)) ts.add(t);
+    const horas: HuecoRevisado[] = [...ts].filter((x) => fechaEn(new Date(x), zonaAgenda) === dia).sort((x, y) => x - y).map((t) => {
+      const libres = ofrecidos.get(t);
+      const r = (motivo: string, detalle: HuecoRevisado["detalle"] = []): HuecoRevisado => ({ inicio: new Date(t).toISOString(), libre: false, libres: [], motivo, detalle });
+      if (libres) return { inicio: new Date(t).toISOString(), libre: true, libres, motivo: "Libre", detalle: [] };
+      if (t + dur <= ahora.getTime()) return r("Ya ha pasado");
+      if (t < minimo) return r(`Dentro del aviso mínimo (${a.antelacion_h < 1 ? Math.round(a.antelacion_h * 60) + " min" : +a.antelacion_h.toFixed(2) + " h"})`);
+      if (limite) {
+        const v = (limite[diaSemana(dia)] ?? []).map(([i, f]) => [aUtc(dia, i, zonaAgenda).getTime(), aUtc(dia, f, zonaAgenda).getTime()]);
+        if (!v.some(([i, f]) => t >= i && t + dur <= f)) return r("Fuera del horario de este enlace");
+      }
+      if (!a.miembros.length) return r("El calendario no tiene closers");
+      const detalle = a.miembros.map((m) => {
+        const p = equipo.find((x) => x.id === m.equipo_id);
+        if (!p || !p.activo) return { equipo_id: m.equipo_id, motivo: "Closer desactivado" };
+        const ex = p.excepciones?.find((e) => e.fecha === fechaEn(new Date(t), p.zona));
+        if (ex && !(ex.franjas ?? []).length) return { equipo_id: p.id, motivo: "Ha cerrado ese día" };
+        const fp = fechaEn(new Date(t), p.zona);
+        const dentro = franjasDia(p, fp).some(([i, f]) => t >= aUtc(fp, i, p.zona).getTime() && t + dur <= aUtc(fp, f, p.zona).getTime());
+        if (!dentro) {
+          const fr = franjasDia(p, fp);
+          return { equipo_id: p.id, motivo: fr.length ? `No trabaja a esa hora (su horario: ${fr.map(([i, f]) => `${i}–${f}`).join(", ")}, ${p.zona.replace(/_/g, " ")})` : "No trabaja ese día" };
+        }
+        const choques = ocupado.filter((o) => o.equipo_id === p.id && o.inicio < t + dur && o.fin > t);
+        const mismaHora = choques.filter((o) => o.agenda_id === a.id && o.inicio === t);
+        const otros = choques.filter((o) => !mismaHora.includes(o));
+        if (otros.length) return { equipo_id: p.id, motivo: otros.map((o) => `${o.t ?? (o.agenda_id === "google" ? "Ocupado en Google Calendar" : "Otra llamada")} (${hm(o.inicio, zonaAgenda)}–${hm(o.fin, zonaAgenda)})`).join(" · ") };
+        if (mismaHora.length >= porHueco) return { equipo_id: p.id, motivo: `Hueco lleno (${mismaHora.length} de ${porHueco})` };
+        const anclas = limite ? (limite[diaSemana(dia)] ?? []).map(([i]) => aUtc(dia, i, zonaAgenda).getTime())
+          : [aUtc(fp, franjasDia(p, fp).find(([i, f]) => t >= aUtc(fp, i, p.zona).getTime() && t + dur <= aUtc(fp, f, p.zona).getTime())![0], p.zona).getTime()];
+        if (!anclas.some((x) => t >= x && Number.isInteger((t - x) / paso)))
+          return { equipo_id: p.id, motivo: `No cuadra con el intervalo de ${a.intervalo_min} min desde el inicio del horario` };
+        return { equipo_id: p.id, motivo: "Libre, pero el día está fuera de los días vista" };
+      });
+      const todosVista = detalle.every((x) => x.motivo.startsWith("Libre"));
+      return r(todosVista ? `Fuera de los días vista (${a.ventana_dias}${a.solo_dias_disponibles ? " días con horas libres" : " días"})` : detalle.length === 1 ? detalle[0].motivo : "Ningún closer libre", detalle);
+    });
+    out.push({ fecha: dia, horas });
+  }
+  return out;
 }
 
 /** Elige el closer para una hora: por prioridad (alta primero) o repartiendo por igual; a igualdad, el que menos citas lleva. */

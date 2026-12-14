@@ -88,6 +88,16 @@ export async function moverCita(eid: string, cita: string, cambio: { inicio: str
   if (error || (data as { error?: string })?.error) throw new Error((data as { error?: string })?.error ?? (await errorDe(error)));
   return data as { inicio: string; fin: string; equipo_id: string };
 }
+export type Revision = {
+  dias: { fecha: string; horas: import("./logica").HuecoRevisado[] }[]; closers: { id: string; nombre: string }[]; avisos: string[]; zona: string;
+  reglas: { duracion_min: number; intervalo_min: number; antelacion_h: number; ventana_dias: number; por_hueco: number };
+};
+/** «Revisar calendario»: horas de los próximos días, libres o con el motivo de que no se ofrezcan. */
+export async function revisarCalendario(eid: string, agenda: string, enlace: string | null, dias = 7): Promise<Revision> {
+  const { data, error } = await supabase().functions.invoke("mkt-agenda?accion=revisar", { body: { empresa: eid, agenda, enlace, dias } });
+  if (error || (data as { error?: string })?.error) throw new Error((data as { error?: string })?.error ?? (await errorDe(error)));
+  return data as Revision;
+}
 /** Texto del error de una función (el cuerpo trae el motivo). */
 async function errorDe(e: unknown) {
   const ctx = (e as { context?: Response })?.context;
