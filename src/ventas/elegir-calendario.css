@@ -16,3 +16,31 @@
 .ec-ck span{flex:1;min-width:0}
 .ec-punto{width:10px;height:10px;border-radius:3px;flex:none}
 .ec-pie{display:flex;gap:10px;align-items:center;margin-top:4px}
+
+/* Mis conexiones (MisConexiones.tsx): pasos numerados como en GHL */
+.mc{display:flex;flex-direction:column;gap:14px;text-align:left;width:100%;max-width:620px;margin:8px 0;color:#1d2433}
+.mc h4{margin:0 0 4px;font-size:14.5px}
+.mc-paso{display:flex;gap:12px;align-items:flex-start}
+.mc-num{flex:none;width:24px;height:24px;border-radius:50%;background:#fff4cc;color:#8a6100;font-size:12.5px;font-weight:700;display:grid;place-items:center;margin-top:1px}
+.mc-cuerpo{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
+.mc-sangria{margin-left:36px}
+.mc-g{width:20px;height:20px;flex:none}
+.mc-google{display:inline-flex;align-items:center;gap:10px;align-self:flex-start;height:42px;padding:0 18px 0 14px;border:1px solid #dadce0;border-radius:21px;background:#fff;color:#1f1f1f;font:inherit;font-size:14.5px;font-weight:600;cursor:pointer;box-shadow:0 1px 2px rgba(16,24,40,.06)}
+.mc-google:hover{background:#f8fafd;border-color:#c6cad1}
+.mc-google:disabled{opacity:.6;cursor:default}
+.mc-cuenta,.mc-meet{display:flex;align-items:center;gap:12px;padding:10px 14px;border:1px solid #e4e7ec;border-radius:10px;background:#fff}
+.mc-email{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.3}
+.mc-email b{font-size:14px;overflow:hidden;text-overflow:ellipsis}
+.mc-email small{font-size:12px;color:#667085}
+.mc-ok{flex:none;font-size:12px;font-weight:600;color:#067647;background:#ecfdf3;border-radius:999px;padding:3px 9px}
+.mc-acc{display:flex;gap:16px}
+.mc-gris{color:#667085!important}
+.mc-quitar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;font-size:13px;color:#475467}
+.ec-btn.mc-rojo{background:#d92d20;color:#fff}
+.mc-meet{cursor:pointer}
+.mc-switch{position:relative;flex:none;width:38px;height:22px}
+.mc .mc-switch input{position:absolute;inset:0;opacity:0;margin:0;width:100%;height:100%;cursor:pointer;min-height:0}
+.mc-switch i{position:absolute;inset:0;border-radius:11px;background:#d0d5dd;transition:background .15s;pointer-events:none}
+.mc-switch i::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.2);transition:transform .15s}
+.mc-switch input:checked+i{background:#16a34a}
+.mc-switch input:checked+i::after{transform:translateX(16px)}

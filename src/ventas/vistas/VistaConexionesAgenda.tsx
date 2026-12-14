@@ -1,7 +1,7 @@
 "use client";
 // Calendarios › Configuración › Conexiones.
 //  1) Paso único (admin): la «app de Google» de la empresa (ID de cliente + secreto). No es YouTube.
-//  2) Cada persona entra con SU usuario y conecta SU correo de Google («Conectar mi Google Calendar»).
+//  2) Cada persona entra con SU usuario e inicia sesión con SU Google (MisConexiones: cuenta, calendarios, conflictos y Meet).
 //  3) Estado del equipo y Slack.
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
@@ -9,6 +9,7 @@ import { supabase } from "@/lib/supabase";
 import { useMarketing } from "@/marketing/Contexto";
 import { fallo } from "@/marketing/datos/sesion";
 import { enlaceGoogle, leerEquipo } from "../datos";
+import { MisConexiones } from "../MisConexiones";
 import type { Persona } from "../logica";
 
 type Yo = { email: string; persona: { id: string; nombre: string; token: string; google: { conectado?: boolean; email?: string } } | null };
@@ -21,7 +22,6 @@ async function llamar<T>(accion: string, body: Record<string, unknown>): Promise
   }
   return data as T;
 }
-const FN = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/mkt-conexiones`;
 
 export function VistaConexionesAgenda() {
   const { sesion, admin, aviso } = useMarketing();
@@ -29,7 +29,6 @@ export function VistaConexionesAgenda() {
   const [app, setApp] = useState<{ configurada: boolean; redirect_uri: string; client_id: string | null } | null>(null);
   const [yo, setYo] = useState<Yo | null>(null);
   const [cambiarApp, setCambiarApp] = useState(false);
-  const [yendo, setYendo] = useState(false);
 
   const cargar = useCallback(() => {
     const e = sesion.empresaId;
@@ -47,13 +46,6 @@ export function VistaConexionesAgenda() {
     if (q.get("conectado") || q.get("error")) window.history.replaceState(null, "", window.location.pathname);
   }, [aviso]);
 
-  const conectarMio = async () => {
-    if (!yo?.persona) return;
-    setYendo(true);
-    const r = await fetch(`${FN}?accion=gcal_inicio`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: yo.persona.token, vuelta: window.location.origin + window.location.pathname }) });
-    const j = await r.json().catch(() => ({}));
-    if (j.url) window.location.assign(j.url); else { aviso(j.error ?? "No se pudo iniciar la conexión"); setYendo(false); }
-  };
   const copiar = async (p: Persona) => {
     try { await navigator.clipboard.writeText(enlaceGoogle(p)); aviso(`Enlace copiado: envíaselo a ${p.nombre}`); }
     catch { window.prompt("Copia este enlace y envíaselo:", enlaceGoogle(p)); }
@@ -72,15 +64,10 @@ export function VistaConexionesAgenda() {
 
       {app?.configurada && (
         <div className="gd-card">
-          <h3>Mi Google Calendar</h3>
-          <p className="ge-sub-t">Conecta el correo de Google donde tienes tus citas. La agenda no ofrecerá horas en las que estés ocupado y cada llamada entrará en tu calendario con Google Meet. Solo se lee si estás ocupado, no el contenido de tus eventos.</p>
+          <h3>Mis conexiones</h3>
+          <p className="ge-sub-t">Como en GHL: inicia sesión con tu Google, elige dónde se apuntan tus llamadas, qué cuenta como ocupado y si llevan Google Meet.</p>
           {!yo ? <p className="meta">Cargando…</p> : yo.persona ? (
-            <div className="gc-con-fila">
-              <span className="ge-ini">{yo.persona.nombre.split(" ").map((w) => w[0]).slice(0, 2).join("")}</span>
-              <span className="gc-con-n"><b>{yo.persona.nombre}</b><small>{yo.email}</small></span>
-              {yo.persona.google?.conectado ? <span className="pill good">✓ Conectado: {yo.persona.google.email}</span> : <span className="pill warn">Sin conectar</span>}
-              <button type="button" className="gl-nuevo" disabled={yendo} onClick={conectarMio}>{yendo ? "Abriendo Google…" : yo.persona.google?.conectado ? "Cambiar de correo" : "Conectar mi Google Calendar"}</button>
-            </div>
+            <MisConexiones token={yo.persona.token} nombrePersona={yo.persona.nombre} onAviso={aviso} onCambio={cargar} />
           ) : (
             <p className="meta">Tu usuario ({yo.email || "sin email"}) no está en el equipo de ventas. {admin ? "Añádete en Disponibilidad con ese mismo email." : "Pide a un administrador que te añada en Disponibilidad con ese email."}</p>
           )}
@@ -90,18 +77,19 @@ export function VistaConexionesAgenda() {
       {admin && lista && (
         <div className="gd-card">
           <h3>Equipo</h3>
-          <p className="ge-sub-t">Cada persona entra con su usuario (el email que pones en Disponibilidad) y conecta su Google desde esta misma pantalla. Si alguien no tiene usuario, puedes enviarle su enlace.</p>
+          <p className="ge-sub-t">Cada persona entra con su usuario y pulsa «Iniciar sesión con Google» en esta misma pantalla (o en Mi agenda). Si alguien no tiene usuario, envíale su enlace: abre una página donde solo tiene que iniciar sesión con Google.</p>
           <div className="gc-con">
             {lista.filter((p) => p.activo).map((p) => (
               <div key={p.id} className="gc-con-fila">
                 <span className="ge-ini">{p.nombre.split(" ").map((w) => w[0]).slice(0, 2).join("")}</span>
                 <span className="gc-con-n"><b>{p.nombre}</b><small>{p.email || "sin email: añádelo en Disponibilidad"}{p.user_id ? " · tiene usuario" : ""}</small></span>
                 {p.google?.conectado ? <span className="pill good">✓ {p.google.email}</span> : <span className="pill warn">Sin conectar</span>}
-                <button type="button" className="btn ghost" onClick={() => copiar(p)}>🔗 Enlace</button>
+                {!p.google?.conectado && <button type="button" className="btn ghost" onClick={() => copiar(p)}>🔗 Copiar enlace</button>}
               </div>
             ))}
           </div>
-          {app?.configurada && <p className="meta" style={{ marginTop: 14 }}>App de Google de la empresa: {app.client_id} · <button type="button" className="ge-mas" onClick={() => setCambiarApp(true)}>cambiar</button></p>}
+          {app?.configurada && !cambiarApp && <details className="gcx-avanzado"><summary>Ajustes técnicos (solo administrador)</summary>
+            <p className="meta">La app de Google de la empresa ya está creada ({app.client_id}). Es lo que permite el «Iniciar sesión con Google» de todos: nadie más tiene que tocar claves. Solo cámbiala si creas otra app en Google Cloud. <button type="button" className="ge-mas" onClick={() => setCambiarApp(true)}>Cambiar</button></p></details>}
         </div>
       )}
 

@@ -131,7 +131,8 @@ async function crearEvento(a: Agenda, closer: Persona, inicio: Date, fin: Date, 
         ].join("\n"),
         start: { dateTime: inicio.toISOString() }, end: { dateTime: fin.toISOString() },
         attendees: invitados, guestsCanInviteOthers: false, ...(x.estado ? { colorId: estadoDe(x.estado).google } : {}),
-        conferenceData: { createRequest: { requestId: x.citaId + "-" + inicio.getTime(), conferenceSolutionKey: { type: "hangoutsMeet" } } },
+        // Google Meet automático salvo que la persona lo haya apagado en sus conexiones.
+        ...(closer.google?.meet === false ? {} : { conferenceData: { createRequest: { requestId: x.citaId + "-" + inicio.getTime(), conferenceSolutionKey: { type: "hangoutsMeet" } } } }),
       }),
     });
     const j = await ev.json();
