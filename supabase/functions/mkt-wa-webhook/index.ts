@@ -1,12 +1,109 @@
 // Webhook de nuestro servidor WhatsApp (Evolution API): cada mensaje nuevo, de un chat o de un grupo, nuestro o del otro,
 // entra al momento en mkt_mensajes (canal 'WA') y la bandeja de Conversaciones lo muestra en directo.
 //   POST ?e=<empresa>&k=<token>   (Evolution) evento «messages.upsert»; el token está en la credencial «evolution» (datos.webhook_token)
+//   POST ?accion=historial  (JWT admin, body {empresa, pagina}) importa los mensajes antiguos que guarda el servidor (por páginas)
+//   POST ?accion=media      (JWT miembro, body {empresa, mid}) enlace temporal a la foto/audio/documento de un mensaje (lo copia a Storage)
+//   POST ?accion=archivo    (JWT editor, body {empresa, persona|grupo, ruta, mime, nombre, texto, audio}) envía un archivo subido a mkt-wa/<empresa>/salida/
+//   POST ?accion=resumen    (JWT miembro, body {empresa, persona|grupo}) resumen de la conversación con IA (Gemini)
 // La dirección la da de alta mkt-conexiones en cada instancia al comprobar el número. No toca la integración con Chatwoot.
 // Despliegue con verify_jwt = false: Evolution no manda JWT; la función comprueba el token.
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const ok = () => new Response("ok");
+const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type, apikey, x-client-info" };
+const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...CORS, "content-type": "application/json" } });
+const BUCKET = "mkt-wa";
+
+async function miembro(req: Request, eid: string, rol: "ver" | "editar" | "admin" = "ver") {
+  const jwt = req.headers.get("authorization")?.replace(/^Bearer /, "");
+  if (!jwt) throw new Error("Sin sesión");
+  const { data, error } = await db.auth.getUser(jwt);
+  if (error || !data.user) throw new Error("Sesión no válida");
+  const { data: m } = await db.from("mkt_miembros").select("rol").eq("empresa_id", eid).eq("user_id", data.user.id).maybeSingle();
+  if (!m || (rol === "editar" && m.rol === "lector") || (rol === "admin" && m.rol !== "admin")) throw new Error("Sin acceso");
+  return data.user.id;
+}
+async function servidor(eid: string) {
+  const { data: sv } = await db.from("mkt_credenciales").select("secreto,datos").eq("empresa_id", eid).eq("herramienta", "evolution").maybeSingle();
+  if (!sv?.secreto || !sv.datos?.url) throw new Error("Servidor de WhatsApp sin conectar");
+  return { url: String(sv.datos.url).replace(/\/+$/, ""), key: sv.secreto as string, datos: sv.datos };
+}
+async function evo(s: { url: string; key: string }, ruta: string, cuerpo?: unknown) {
+  const r = await fetch(s.url + ruta, { method: cuerpo === undefined ? "GET" : "POST", headers: { apikey: s.key, "content-type": "application/json" }, body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo) });
+  const t = await r.text();
+  let j: any = null; try { j = JSON.parse(t); } catch { /* texto */ }
+  if (!r.ok) throw new Error(`WhatsApp ${r.status}: ${String(j?.response?.message ?? j?.message ?? t).slice(0, 200)}`);
+  return j;
+}
+/** Números de la app en el servidor: instancia → credencial «wa_…». */
+async function numeros(eid: string) {
+  const { data } = await db.from("mkt_credenciales").select("herramienta,datos").eq("empresa_id", eid).like("herramienta", "wa\\_%");
+  return (data ?? []).filter((n: any) => n.datos?.modo === "evo" && n.datos?.instancia) as { herramienta: string; datos: Record<string, any> }[];
+}
+/** Mensaje de Evolution → fila de mkt_mensajes (null si no se guarda). */
+function fila(eid: string, inst: string, numero: string, d: any, origen: string) {
+  const key = d?.key ?? {};
+  if (!key.id || String(key.remoteJid ?? "").endsWith("@broadcast")) return null;
+  const contacto = jid(key.remoteJid, key.remoteJidAlt ?? key.senderPn ?? d.senderPn);
+  if (!contacto) return null;
+  const m = d.message ?? {};
+  const texto = textoDe(m);
+  if (!texto) return null; // avisos internos de WhatsApp (claves, ediciones…)
+  const media = m.imageMessage ?? m.videoMessage ?? m.audioMessage ?? m.documentMessage ?? m.documentWithCaptionMessage?.message?.documentMessage ?? m.stickerMessage;
+  const grupo = contacto.endsWith("@g.us");
+  const ts = Number(d.messageTimestamp ?? 0);
+  return {
+    mid: `wa:${key.id}`, empresa_id: eid, canal: "WA", contacto, numero, conv_id: inst,
+    at: new Date(ts > 0 ? ts * 1000 : Date.now()).toISOString(), nos: !!key.fromMe, texto, origen,
+    // Los archivos se piden al servidor cuando alguien los abre (accion=media): evo:<instancia>|<tipo>|<nombre>
+    adjunto: media ? `evo:${inst}|${media.mimetype ?? ""}|${String(media.fileName ?? "").replace(/\|/g, " ")}` : null,
+    autor: key.fromMe ? null : (d.pushName || null),
+    autor_tel: grupo && !key.fromMe ? jid(key.participant, key.participantAlt ?? key.participantPn) || null : null,
+  };
+}
+/** Pone nombre a los grupos que aún no lo tienen. */
+async function nombrarGrupos(eid: string, inst: string, jids?: string[]) {
+  const s = await servidor(eid);
+  const q = db.from("mkt_wa_grupos").select("jid,nombre").eq("empresa_id", eid).is("nombre", null);
+  const { data: faltan } = jids ? await q.in("jid", jids) : await q;
+  if (!faltan?.length) return;
+  if (faltan.length > 3) {
+    const todos = await evo(s, `/group/fetchAllGroups/${encodeURIComponent(inst)}?getParticipants=false`).catch(() => []);
+    for (const g of Array.isArray(todos) ? todos : []) if (g?.id && g?.subject && faltan.some((x: any) => x.jid === g.id))
+      await db.from("mkt_wa_grupos").update({ nombre: g.subject }).eq("empresa_id", eid).eq("jid", g.id);
+    return;
+  }
+  for (const g of faltan) {
+    const j = await evo(s, `/group/findGroupInfos/${encodeURIComponent(inst)}?groupJid=${encodeURIComponent(g.jid)}`).catch(() => null);
+    if (j?.subject) await db.from("mkt_wa_grupos").update({ nombre: j.subject }).eq("empresa_id", eid).eq("jid", g.jid);
+  }
+}
+const GM = "https://generativelanguage.googleapis.com";
+const MODELOS = ["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-flash-lite", "gemini-2.0-flash"];
+async function resumirIA(texto: string, grupo: boolean) {
+  const KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
+  if (!KEY) throw new Error("Falta la clave de Gemini en el servidor");
+  const reglas = grupo
+    ? "Eres asistente de un equipo de ventas de coaching fitness. Resume en español este grupo de WhatsApp en 3-6 viñetas cortas: de qué se habla, dudas o quejas repetidas, personas que muestran interés en comprar y cualquier cosa pendiente de responder. Sin inventar nada."
+    : "Eres asistente de un equipo de ventas de coaching fitness. Resume en español esta conversación con un lead o cliente en 3-6 viñetas cortas: quién es y su situación, objetivo y problema, objeciones, en qué punto de la venta está, compromisos o próximos pasos y lo pendiente de responder. Sin inventar nada.";
+  let ultimo = "";
+  for (const mo of MODELOS) {
+    const r = await fetch(`${GM}/v1beta/models/${mo}:generateContent`, {
+      method: "POST", signal: AbortSignal.timeout(30000), headers: { "x-goog-api-key": KEY, "content-type": "application/json" },
+      body: JSON.stringify({ systemInstruction: { parts: [{ text: reglas }] }, contents: [{ role: "user", parts: [{ text: texto }] }],
+        generationConfig: { temperature: 0.2, ...(mo.startsWith("gemini-2.5") ? { thinkingConfig: { thinkingBudget: 0 } } : {}) } }),
+    }).catch(() => null);
+    if (!r) { ultimo = "tardó demasiado"; continue; }
+    const j = await r.json().catch(() => ({}));
+    const t = j.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? "").join("").trim();
+    if (r.ok && t) return t as string;
+    ultimo = j.error?.message ?? `HTTP ${r.status}`;
+    if (![404, 429, 500, 503].includes(r.status)) break;
+  }
+  throw new Error("La IA no respondió: " + ultimo.slice(0, 200));
+}
+const tipoDe = (mime: string) => (mime.startsWith("image/") ? "image" : mime.startsWith("video/") ? "video" : mime.startsWith("audio/") ? "audio" : "document");
 
 /** Teléfono (solo dígitos) o id de grupo de un «jid» de WhatsApp. Los «@lid» (ids ocultos) se cambian por su número si viene. */
 function jid(j: string | undefined, alt?: string) {
@@ -34,8 +131,16 @@ function textoDe(m: Record<string, any> = {}) {
 }
 
 Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
   if (req.method !== "POST") return ok();
   const u = new URL(req.url);
+  const accion = u.searchParams.get("accion");
+  if (accion) {
+    const body = await req.json().catch(() => ({}));
+    const eid = String(body.empresa ?? "");
+    try { return await acciones(req, accion, eid, body); }
+    catch (e) { return json({ error: String((e as Error).message ?? e) }, 400); }
+  }
   const eid = u.searchParams.get("e") ?? "", k = u.searchParams.get("k") ?? "";
   if (!/^[0-9a-f-]{36}$/.test(eid) || k.length < 20) return new Response("no", { status: 403 });
   const { data: sv } = await db.from("mkt_credenciales").select("secreto,datos").eq("empresa_id", eid).eq("herramienta", "evolution").maybeSingle();
@@ -50,41 +155,127 @@ Deno.serve(async (req) => {
   if (!numero) return ok(); // instancia que la app no usa
 
   const lista = Array.isArray(b.data) ? b.data : b.data?.messages ?? [b.data];
-  const filas = [];
-  const grupos = new Set<string>();
-  for (const d of lista) {
-    const key = d?.key ?? {};
-    if (!key.id || String(key.remoteJid ?? "").endsWith("@broadcast")) continue;
-    const contacto = jid(key.remoteJid, key.remoteJidAlt ?? key.senderPn ?? d.senderPn);
-    if (!contacto) continue;
-    const texto = textoDe(d.message ?? {});
-    if (!texto) continue; // avisos internos de WhatsApp (claves, ediciones…)
-    const grupo = contacto.endsWith("@g.us");
-    if (grupo) grupos.add(contacto);
-    const ts = Number(d.messageTimestamp ?? 0);
-    filas.push({
-      mid: `wa:${key.id}`, empresa_id: eid, canal: "WA", contacto, numero, conv_id: inst,
-      at: new Date(ts > 0 ? ts * 1000 : Date.now()).toISOString(), nos: !!key.fromMe, texto, origen: "webhook",
-      autor: key.fromMe ? null : (d.pushName || null),
-      autor_tel: grupo && !key.fromMe ? jid(key.participant, key.participantAlt ?? key.participantPn) || null : null,
-    });
-  }
+  const filas = lista.map((d: any) => fila(eid, inst, numero, d, "webhook")).filter(Boolean) as NonNullable<ReturnType<typeof fila>>[];
+  const grupos = new Set<string>(filas.filter((f) => f.contacto.endsWith("@g.us")).map((f) => f.contacto));
   if (filas.length) {
     const { error } = await db.from("mkt_mensajes").upsert(filas, { onConflict: "mid", ignoreDuplicates: true });
     if (error) console.error("wa guardar", error.message);
   }
   // Nombre de los grupos nuevos (una vez).
-  if (grupos.size && sv.datos?.url) {
-    const t = (async () => {
-      const { data: ya } = await db.from("mkt_wa_grupos").select("jid,nombre").eq("empresa_id", eid).in("jid", [...grupos]);
-      for (const g of grupos) {
-        if (ya?.find((x: any) => x.jid === g)?.nombre) continue;
-        const r = await fetch(`${String(sv.datos.url).replace(/\/+$/, "")}/group/findGroupInfos/${encodeURIComponent(inst)}?groupJid=${encodeURIComponent(g)}`, { headers: { apikey: sv.secreto } }).catch(() => null);
-        const j = r?.ok ? await r.json().catch(() => null) : null;
-        if (j?.subject) await db.from("mkt_wa_grupos").update({ nombre: j.subject }).eq("empresa_id", eid).eq("jid", g);
-      }
-    })().catch((e) => console.error("wa grupo", e));
+  if (grupos.size) {
+    const t = nombrarGrupos(eid, inst, [...grupos]).catch((e) => console.error("wa grupo", e));
     (globalThis as any).EdgeRuntime?.waitUntil?.(t);
   }
   return ok();
 });
+
+async function acciones(req: Request, accion: string, eid: string, body: any): Promise<Response> {
+  if (!/^[0-9a-f-]{36}$/.test(eid)) return json({ error: "Falta la empresa" }, 400);
+
+  // Mensajes antiguos que guarda el servidor: una página por llamada (la app va pidiendo la siguiente).
+  if (accion === "historial") {
+    await miembro(req, eid, "admin");
+    const s = await servidor(eid);
+    const nums = await numeros(eid);
+    const pagina = Math.max(1, Number(body.pagina) || 1);
+    let paginas = 0, guardados = 0, total = 0;
+    for (const n of nums) {
+      const j = await evo(s, `/chat/findMessages/${encodeURIComponent(n.datos.instancia)}`, { where: {}, page: pagina, offset: 250 });
+      const m = j?.messages ?? j;
+      const recs = (m?.records ?? (Array.isArray(m) ? m : [])) as any[];
+      paginas = Math.max(paginas, Number(m?.pages ?? (recs.length ? pagina : 0)));
+      total += Number(m?.total ?? recs.length);
+      const filas = recs.map((d) => fila(eid, n.datos.instancia, n.herramienta, d, "sync")).filter(Boolean) as any[];
+      for (let i = 0; i < filas.length; i += 250) {
+        const { error } = await db.from("mkt_mensajes").upsert(filas.slice(i, i + 250), { onConflict: "mid", ignoreDuplicates: true });
+        if (error) throw new Error(error.message);
+      }
+      guardados += filas.length;
+      if (pagina >= Number(m?.pages ?? 1)) await nombrarGrupos(eid, n.datos.instancia).catch(() => {});
+    }
+    return json({ pagina, paginas, total, guardados, sigue: pagina < paginas });
+  }
+
+  // Foto, audio, vídeo o documento de un mensaje: se copia a Storage la primera vez y se da un enlace de 1 hora.
+  if (accion === "media") {
+    await miembro(req, eid);
+    const mid = String(body.mid ?? "");
+    const { data: m } = await db.from("mkt_mensajes").select("mid,adjunto").eq("empresa_id", eid).eq("mid", mid).maybeSingle();
+    const adj = String(m?.adjunto ?? "");
+    if (!adj) return json({ error: "Este mensaje no tiene archivo" }, 404);
+    let ruta = "";
+    if (adj.startsWith("st:")) ruta = adj.slice(3).split("|")[0];
+    else if (adj.startsWith("evo:")) {
+      const [inst, mime] = adj.slice(4).split("|");
+      ruta = `${eid}/wa/${mid.replace(/[^\w-]/g, "_")}`;
+      const { data: ya } = await db.storage.from(BUCKET).list(`${eid}/wa`, { search: ruta.split("/").pop() });
+      if (!ya?.length) {
+        const s = await servidor(eid);
+        const j = await evo(s, `/chat/getBase64FromMediaMessage/${encodeURIComponent(inst)}`, { message: { key: { id: mid.slice(3) } }, convertToMp4: false });
+        const b64 = String(j?.base64 ?? "");
+        if (!b64) return json({ error: "El servidor ya no tiene este archivo" }, 404);
+        const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+        const { error } = await db.storage.from(BUCKET).upload(ruta, bytes, { contentType: j?.mimetype || mime || "application/octet-stream", upsert: true });
+        if (error) throw new Error(error.message);
+      }
+    } else return json({ url: adj }); // enlace normal (Instagram)
+    const { data: f, error } = await db.storage.from(BUCKET).createSignedUrl(ruta, 3600);
+    if (error) throw new Error(error.message);
+    return json({ url: f.signedUrl });
+  }
+
+  // Enviar un archivo (o una nota de voz) que la app ya subió a mkt-wa/<empresa>/salida/.
+  if (accion === "archivo") {
+    const uid = await miembro(req, eid, "editar");
+    const ruta = String(body.ruta ?? ""), mime = String(body.mime ?? "application/octet-stream"), nombre = String(body.nombre ?? "archivo").slice(0, 120);
+    const texto = String(body.texto ?? "").trim().slice(0, 1000), grupo = String(body.grupo ?? ""), pid = String(body.persona ?? "");
+    if (!ruta.startsWith(`${eid}/salida/`)) return json({ error: "Archivo no válido" }, 400);
+    let contacto = "", persona: string | null = null;
+    if (grupo) {
+      if (!/^[0-9-]+@g\.us$/.test(grupo)) return json({ error: "Grupo no válido" }, 400);
+      contacto = grupo;
+    } else {
+      const { data: per } = await db.from("mkt_personas").select("id,telefono").eq("id", pid).eq("empresa_id", eid).maybeSingle();
+      if (!per) return json({ error: "Persona no encontrada" }, 400);
+      persona = per.id;
+      const { data: u } = await db.from("mkt_mensajes").select("contacto").eq("persona_id", pid).eq("canal", "WA").order("at", { ascending: false }).limit(1);
+      contacto = u?.[0]?.contacto ?? String(per.telefono ?? "").replace(/\D/g, "");
+      if (contacto.length < 8) return json({ error: "Esta persona no tiene teléfono" }, 400);
+    }
+    const { data: ult } = await db.from("mkt_mensajes").select("numero").eq("empresa_id", eid).eq("canal", "WA").eq("contacto", contacto).not("numero", "is", null).order("at", { ascending: false }).limit(1);
+    const evos = await numeros(eid);
+    const n = evos.find((x) => x.herramienta === ult?.[0]?.numero) ?? evos.find((x) => x.datos?.principal) ?? evos[0];
+    if (!n) return json({ error: "No hay ningún número de WhatsApp en el servidor propio" }, 400);
+    const { data: f, error: e1 } = await db.storage.from(BUCKET).createSignedUrl(ruta, 3600);
+    if (e1) throw new Error(e1.message);
+    const s = await servidor(eid);
+    const inst = encodeURIComponent(n.datos.instancia);
+    const j = body.audio
+      ? await evo(s, `/message/sendWhatsAppAudio/${inst}`, { number: contacto, audio: f.signedUrl })
+      : await evo(s, `/message/sendMedia/${inst}`, { number: contacto, mediatype: tipoDe(mime), mimetype: mime, media: f.signedUrl, fileName: nombre, caption: texto || undefined });
+    const etiqueta = body.audio ? "🎤 Audio" : tipoDe(mime) === "image" ? "📷 Foto" : tipoDe(mime) === "video" ? "🎥 Vídeo" : `📄 ${nombre}`;
+    const nueva = { mid: `wa:${j?.key?.id ?? crypto.randomUUID()}`, empresa_id: eid, canal: "WA", contacto, numero: n.herramienta, conv_id: n.datos.instancia,
+      persona_id: persona, at: new Date().toISOString(), nos: true, texto: texto || etiqueta, adjunto: `st:${ruta}|${mime}|${nombre.replace(/\|/g, " ")}`, origen: "app", enviado_por: uid };
+    await db.from("mkt_mensajes").upsert(nueva, { onConflict: "mid", ignoreDuplicates: true });
+    return json({ ok: true, mensaje: nueva });
+  }
+
+  // Resumen con IA de la conversación (persona: WhatsApp + Instagram; o un grupo).
+  if (accion === "resumen") {
+    await miembro(req, eid);
+    const grupo = String(body.grupo ?? ""), pid = String(body.persona ?? "");
+    let q = db.from("mkt_mensajes").select("at,nos,texto,canal,autor").eq("empresa_id", eid).order("at", { ascending: false }).limit(400);
+    q = grupo ? q.eq("contacto", grupo) : q.eq("persona_id", pid);
+    const { data: msgs } = await q;
+    const lista = (msgs ?? []).reverse();
+    const reales = lista.filter((m: any) => m.canal !== "NOTA");
+    if (reales.length < 4) return json({ error: "Aún hay muy pocos mensajes para resumir" }, 400);
+    const txt = lista.map((m: any) => `[${String(m.at).slice(0, 16).replace("T", " ")}] ${m.canal === "NOTA" ? "NOTA INTERNA DEL EQUIPO" : m.nos ? "Equipo" : (m.autor || "Lead")}: ${String(m.texto ?? "").slice(0, 600)}`).join("\n").slice(-60000);
+    const resumen = await resumirIA(txt, !!grupo);
+    const cambios = { resumen_ia: resumen, resumen_at: new Date().toISOString(), resumen_n: reales.length };
+    if (grupo) await db.from("mkt_wa_grupos").update(cambios).eq("empresa_id", eid).eq("jid", grupo);
+    else await db.from("mkt_personas").update(cambios).eq("id", pid).eq("empresa_id", eid);
+    return json({ ok: true, ...cambios });
+  }
+  return json({ error: "Acción no válida" }, 400);
+}
