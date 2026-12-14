@@ -6,7 +6,7 @@
 //   POST ?accion=cita|cita_huecos|cancelar|reagendar {token, motivo, inicio}   el lead cambia o cancela su llamada (/c/<token>)
 //   POST ?accion=invitar {empresa, email} (JWT de admin) · ?accion=acceso {email} (pública)  email para poner la contraseña
 //   POST ?accion=recordatorios (cron, x-sync-key)    recordatorios + avisos por cambios (cola mkt_avisos_cola)
-//   POST ?accion=revisar {empresa, agenda, enlace?, dias?}  (JWT de admin/editor) «Revisar calendario»: cada hora libre o por qué no
+//   POST ?accion=revisar {empresa, agenda, enlace?, dias?, desde?}  (JWT de admin/editor) «Revisar calendario»: cada hora libre o por qué no
 //   POST ?accion=panel_huecos|panel_mover {empresa, cita, equipo_id, fecha?, inicio, fuera?, motivo?}  (JWT de admin/editor) cambiar hora o closer desde la app
 // Despliegue con verify_jwt = false (es pública). Escribe con service role.
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -572,15 +572,18 @@ Deno.serve(async (req) => {
       const { data: ag } = await db.from("mkt_agendas").select("*").eq("empresa_id", eid).eq("id", String(body.agenda ?? "")).maybeSingle();
       if (!ag) return json({ error: "Calendario no encontrado" }, 404);
       const a = conEnlace(ag as Agenda, String(body.enlace ?? ""));
-      const dias = Math.min(21, Math.max(1, Number(body.dias) || 7));
-      const { equipo, ocupado } = await ocupadoDe(a, null, Math.max(dias, a.ventana_dias * 3 + 14) + 1, true);
+      const dias = Math.min(42, Math.max(1, Number(body.dias) || 7));
+      // desde (AAAA-MM-DD): primer día a revisar (la vista de calendario pide su semana o su mes). Vacío = hoy.
+      const desde = /^\d{4}-\d{2}-\d{2}$/.test(String(body.desde ?? "")) ? String(body.desde) : undefined;
+      const hastaDias = Math.ceil(((desde ? Date.parse(desde + "T00:00:00Z") : Date.now()) - Date.now()) / 864e5) + dias + 1;
+      const { equipo, ocupado } = await ocupadoDe(a, null, Math.max(hastaDias, a.ventana_dias * 3 + 14) + 1, true);
       const avisos: string[] = [];
       if (!a.activo) avisos.push(a.enlace ? "Este enlace (o su calendario) está desactivado: no deja reservar." : "El calendario está desactivado: no deja reservar.");
       for (const p of equipo) {
         if (!p.activo) avisos.push(`${p.nombre} está desactivado.`);
         else if (!p.google?.conectado) avisos.push(`${p.nombre} no tiene Google Calendar conectado: no se ve lo que tiene ocupado ni se crea la llamada en su calendario.`);
       }
-      return json({ dias: revisarHuecos(a, equipo, ocupado, new Date(), ZONA, dias), closers: equipo.map((p) => ({ id: p.id, nombre: p.nombre })), avisos, zona: ZONA,
+      return json({ dias: revisarHuecos(a, equipo, ocupado, new Date(), ZONA, dias, desde), closers: equipo.map((p) => ({ id: p.id, nombre: p.nombre })), avisos, zona: ZONA,
         reglas: { duracion_min: a.duracion_min, intervalo_min: a.intervalo_min, antelacion_h: a.antelacion_h, ventana_dias: a.ventana_dias, por_hueco: a.por_hueco } });
     }
 

@@ -4,8 +4,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useMarketing } from "@/marketing/Contexto";
-import { leerAgendas, leerCitas, leerEquipo } from "../datos";
-import { ESTADOS_ELEGIBLES, aUtc, estadoDe, franjasDia, type Agenda, type Cita, type Persona } from "../logica";
+import { leerAgendas, leerCitas, leerEquipo, revisarCalendario, type Revision } from "../datos";
+import { ESTADOS_ELEGIBLES, aUtc, estadoDe, franjasDia, type Agenda, type Cita, type HuecoRevisado, type Persona } from "../logica";
 import { Filtros, pasaFiltros, useFiltros, verBloqueos } from "./Filtros";
 import { FichaCita } from "./FichaCita";
 
@@ -45,6 +45,10 @@ export function VistaSemana() {
   const [google, setGoogle] = useState<Bloqueo[]>([]);
   const [ahora, setAhora] = useState(() => new Date());
   const [desde, hasta] = useMemo(() => rango(modo, ref), [modo, ref]);
+  // «Ver huecos de»: un calendario (o uno de sus enlaces) y, en cada hora, qué closer está libre, ocupado o sin abrir.
+  const [verHuecos, setVerHuecos] = useState("");
+  const [rev, setRev] = useState<{ k: string; r: Revision | null; error?: string } | null>(null);
+  const claveRev = verHuecos ? `${verHuecos}|${iso(desde)}|${iso(hasta)}` : "";
 
   useEffect(() => { const t = setInterval(() => setAhora(new Date()), 60e3); return () => clearInterval(t); }, []);
   useEffect(() => {
@@ -54,6 +58,22 @@ export function VistaSemana() {
     supabase().functions.invoke("mkt-conexiones?accion=ocupado", { body: { empresa: sesion.empresaId, desde: desde.toISOString(), hasta: hasta.toISOString() } })
       .then(({ data }) => setGoogle(((data as { ocupado?: Omit<Bloqueo, "tipo">[] } | null)?.ocupado ?? []).map((o) => ({ ...o, tipo: "google" as const }))), () => setGoogle([]));
   }, [sesion.empresaId, desde, hasta, aviso]);
+
+  useEffect(() => {
+    if (!claveRev) return;
+    const [aid, enl] = verHuecos.split("|");
+    const dias = Math.min(42, Math.round((hasta.getTime() - desde.getTime()) / 864e5) + 1);
+    let vivo = true;
+    revisarCalendario(sesion.empresaId, aid, enl || null, dias, iso(desde))
+      .then((r) => { if (vivo) setRev({ k: claveRev, r }); }, (e) => { if (vivo) setRev({ k: claveRev, r: null, error: (e as Error).message }); });
+    return () => { vivo = false; };
+  }, [claveRev, verHuecos, desde, hasta, sesion.empresaId]);
+  const revision = rev && rev.k === claveRev ? rev : null;
+  const cargandoHuecos = !!claveRev && !revision;
+  // Horas que se ven: las que algún closer tiene abiertas (las demás no aportan) y que no han pasado.
+  const huecosDia = (d: Date): HuecoRevisado[] => !revision?.r ? [] : revision.r.dias.flatMap((x) => x.horas)
+    .filter((h) => new Date(h.inicio).toDateString() === d.toDateString() && h.motivo !== "Ya ha pasado" && (h.libre || h.detalle.some((x) => x.estado !== "cerrado")));
+  const durHueco = revision?.r?.reglas.duracion_min ?? 60;
 
   const color = (aid: string | null) => { const i = agendas.findIndex((x) => x.id === aid); return (i >= 0 && agendas[i].color) || COLORES[Math.max(0, i) % COLORES.length]; };
   // Filtros: closers y orígenes elegidos (vacío = todos). El origen es el grupo del calendario (webinar, orgánico…).
@@ -76,7 +96,7 @@ export function VistaSemana() {
   let H0 = 8, H1 = 22;
   {
     let a = 8, b = 22;
-    const tramos = [...visibles.map((c) => [new Date(c.inicio), new Date(c.fin)]), ...(modo === "mes" ? [] : (modo === "dia" ? [inicioDia(ref)] : Array.from({ length: 7 }, (_, i) => sumar(desde, i))).flatMap((d) => dispDia(d).map((x) => [x.ini, x.fin])))];
+    const tramos = [...visibles.map((c) => [new Date(c.inicio), new Date(c.fin)]), ...(modo === "mes" ? [] : (modo === "dia" ? [inicioDia(ref)] : Array.from({ length: 7 }, (_, i) => sumar(desde, i))).flatMap((d) => [...dispDia(d).map((x) => [x.ini, x.fin]), ...huecosDia(d).map((h) => [new Date(h.inicio), new Date(Date.parse(h.inicio) + durHueco * 60e3)])]))];
     for (const [i, fi] of tramos) { a = Math.min(a, i.getHours()); b = Math.max(b, fi.getHours() + (fi.getMinutes() ? 1 : 0)); }
     H0 = a; H1 = Math.min(24, b);
   }
@@ -110,6 +130,21 @@ export function VistaSemana() {
     </div>
   );
 
+  // Un hueco del calendario elegido: verde si se puede reservar; dentro, cada closer con su estado.
+  const hueco = (h: HuecoRevisado, estilo: React.CSSProperties) => {
+    const per = h.detalle.length ? h.detalle : h.libres.map((id) => ({ equipo_id: id, motivo: "Libre", estado: "libre" as const }));
+    const titulo = `${horaTxt(h.inicio)} · ${h.libre ? "Se puede reservar" : "No se ofrece: " + h.motivo}\n` + per.map((x) => `${nombre(x.equipo_id) || "Closer"}: ${x.estado === "libre" ? (h.libre && h.libres.includes(x.equipo_id) ? "libre" : x.motivo) : x.motivo}`).join("\n");
+    return (
+      <div key={"h" + h.inicio} className={"gc-hu" + (h.libre ? " libre" : "")} style={estilo} title={titulo}>
+        <span className="gc-hu-h">{horaTxt(h.inicio)}{!h.libre && <em> · {h.motivo}</em>}</span>
+        {per.map((x) => {
+          const e = x.estado === "libre" && h.libre && h.libres.includes(x.equipo_id) ? "libre" : x.estado === "libre" ? "cerrado" : x.estado ?? "cerrado";
+          return <span key={x.equipo_id} className="gc-hu-p"><b className={"gc-hu-c " + e}>{e === "libre" ? "✓" : e === "ocupado" ? "●" : "–"}</b>{nombre(x.equipo_id) || "?"}</span>;
+        })}
+      </div>
+    );
+  };
+
   return (
     <div className="gc">
       <div className="gc-bar">
@@ -121,6 +156,14 @@ export function VistaSemana() {
         <label className={"gc-sel gc-disp" + (verDisp ? " on" : "")} title="Ver las franjas horarias en las que trabaja cada closer">
           <input type="checkbox" checked={verDisp} onChange={(e) => setVerDisp(e.target.checked)} /> Disponibilidad
         </label>
+        <select className={"gc-sel gc-huecos-sel" + (verHuecos ? " on" : "")} value={verHuecos} onChange={(e) => setVerHuecos(e.target.value)}
+          title="Elige un calendario para ver sus huecos y qué closer está libre, ocupado o sin abrir en cada uno">
+          <option value="">Ver huecos de…</option>
+          {agendas.filter((a) => a.activo).map((a) => [
+            <option key={a.id} value={a.id}>{a.nombre}</option>,
+            ...(a.enlaces ?? []).filter((e) => e.activo !== false).map((e) => <option key={a.id + e.slug} value={`${a.id}|${e.slug}`}>{"\u00a0\u00a0"}{a.nombre} · {e.nombre}</option>),
+          ])}
+        </select>
         <div className="gc-modos">
           {(["dia", "semana", "mes"] as Modo[]).map((m) => <button type="button" key={m} className={modo === m ? "on" : ""} onClick={() => { setModo(m); setSel(null); }}>{m === "dia" ? "Día" : m === "semana" ? "Semana" : "Mes"}</button>)}
         </div>
@@ -130,6 +173,11 @@ export function VistaSemana() {
         {ESTADOS_ELEGIBLES.map((e) => <span key={e.k} style={{ textDecoration: e.k === "cancelada" ? "line-through" : undefined }}><i style={{ background: e.color }} />{e.t}</span>)}
         <span><i className="gc-ley-bloq" />Bloqueo (ocupado en Google o día cerrado)</span>
         {verDisp && <span><i className="gc-ley-disp" />Disponible (horario de cada closer)</span>}
+        {verHuecos && <span className="gc-ley-hu">
+          {cargandoHuecos ? "Buscando huecos…" : revision?.error ? `No se pudieron leer los huecos: ${revision.error}` : <>
+            <i className="gc-ley-libre" />Hueco que se puede reservar <i className="gc-ley-nolibre" />Hora que no se ofrece
+            <b className="gc-hu-c libre">✓</b>libre <b className="gc-hu-c ocupado">●</b>ocupado <b className="gc-hu-c cerrado">–</b>sin abrir</>}
+        </span>}
       </div>
 
       {modo !== "mes" ? (
@@ -152,6 +200,11 @@ export function VistaSemana() {
                   <div key={"d" + i} className="gc-disp-bl" style={{ top: `${top}%`, height: `${bot - top}%`, left: `${x.n * w}%`, width: `${w}%` }}
                     title={`${x.p.nombre}: disponible ${horaTxt(x.ini)} – ${horaTxt(x.fin)}`}>{nombre(x.p.id)}</div>
                 ) : null;
+              })}
+              {huecosDia(d).map((h) => {
+                const i = new Date(h.inicio), f = new Date(i.getTime() + durHueco * 60e3);
+                const top = Math.max(0, pct(i)), bot = Math.min(100, pct(f));
+                return bot > top ? hueco(h, { top: `${top}%`, height: `calc(${bot - top}% - 2px)` }) : null;
               })}
               {bloqDia(d).map((b, i) => {
                 if (b.tipo === "cerrado") return bloque(b, i, { top: `${i * 24}px`, height: "22px" });
@@ -177,6 +230,11 @@ export function VistaSemana() {
                 <button type="button" className={"gc-mes-n" + (d.toDateString() === hoy ? " hoy" : "")} onClick={() => { setRef(d); setModo("dia"); }}>{d.getDate()}</button>
                 {dispDia(d).length > 0 && <div className="gc-disp-mes" title={dispDia(d).map((x) => `${x.p.nombre}: ${horaTxt(x.ini)} – ${horaTxt(x.fin)}`).join("\n")}>
                   {closersDisp.filter((p) => dispDia(d).some((x) => x.p.id === p.id)).map((p) => nombre(p.id)).join(", ")} disponible</div>}
+                {verHuecos && revision?.r && (() => {
+                  const hs = huecosDia(d), n = hs.filter((h) => h.libre).length;
+                  return hs.length ? <button type="button" className={"gc-hu-mes" + (n ? "" : " no")} onClick={() => { setRef(d); setModo("dia"); }}
+                    title={hs.map((h) => `${horaTxt(h.inicio)} ${h.libre ? "libre" : "· " + h.motivo}`).join("\n")}>{n ? `${n} hueco${n === 1 ? "" : "s"} libre${n === 1 ? "" : "s"}` : "Sin huecos"}</button> : null;
+                })()}
                 {lista.slice(0, 3).map((c) => evento(c, {}, true))}
                 {bl.slice(0, Math.max(0, 3 - lista.length)).map((b, i) => bloque(b, i, {}, true))}
                 {lista.length + bl.length > 3 && <button type="button" className="gc-mas" onClick={() => { setRef(d); setModo("dia"); }}>{lista.length + bl.length - 3} más</button>}
