@@ -2,7 +2,7 @@
 // y la bandeja del CRM lo muestra en directo.
 //   GET  ?hub.mode=subscribe&hub.verify_token=…&hub.challenge=…   verificación de Meta (token en mkt_config 'ig_webhook_token')
 //   POST (Meta)                                                     eventos «messages» (firma X-Hub-Signature-256 con el secreto de la app)
-//   POST ?accion=activar (JWT de admin, body {empresa})             da de alta el webhook en la app de Meta y suscribe la página
+//   POST ?accion=activar (JWT de admin o x-sync-key, body {empresa})             da de alta el webhook en la app de Meta y suscribe la página
 // Despliegue con verify_jwt = false: Meta no manda JWT; la función comprueba la firma.
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -130,10 +130,14 @@ Deno.serve(async (req) => {
     try {
       const body = await req.json().catch(() => ({}));
       const eid = String(body.empresa ?? "");
-      const jwt = req.headers.get("authorization")?.replace(/^Bearer /, "");
-      const { data } = await db.auth.getUser(jwt ?? "");
-      const { data: m } = await db.from("mkt_miembros").select("rol").eq("empresa_id", eid).eq("user_id", data.user?.id ?? "").maybeSingle();
-      if (m?.rol !== "admin") return json({ error: "Solo un administrador" }, 403);
+      const clave = req.headers.get("x-sync-key");
+      const porClave = !!clave && clave === (await config("sync_key"));
+      if (!porClave) {
+        const jwt = req.headers.get("authorization")?.replace(/^Bearer /, "");
+        const { data } = await db.auth.getUser(jwt ?? "");
+        const { data: m } = await db.from("mkt_miembros").select("rol").eq("empresa_id", eid).eq("user_id", data.user?.id ?? "").maybeSingle();
+        if (m?.rol !== "admin") return json({ error: "Solo un administrador" }, 403);
+      }
       return json(await activar(eid));
     } catch (e) { return json({ error: String((e as Error).message ?? e) }, 400); }
   }
