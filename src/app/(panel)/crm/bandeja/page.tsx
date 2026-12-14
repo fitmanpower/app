@@ -1,4 +1,4 @@
-import { Suspense } from "react";
-import { VistaBandeja } from "@/crm/vistas/VistaBandeja";
+import { redirect } from "next/navigation";
 
-export default function Pagina() { return <Suspense><VistaBandeja /></Suspense>; }
+// La bandeja pasó a su propio apartado del menú.
+export default function Pagina() { redirect("/conversaciones"); }

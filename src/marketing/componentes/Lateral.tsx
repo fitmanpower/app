@@ -64,7 +64,13 @@ export function Lateral() {
   }, [sesion.empresaId]);
 
   // Cada uno solo ve los apartados de su puesto; si entra por enlace a otro, se le lleva al suyo.
-  const ve = (href: string) => { const a = apartadoDeRuta(href); return !a || (a === "crm" ? CRM_APARTADOS.some((k) => sesion.apartados.includes(k)) : sesion.apartados.includes(a)); };
+  const ve = (href: string) => {
+    const a = apartadoDeRuta(href);
+    if (!a) return true;
+    if (a === "crm") return CRM_APARTADOS.some((k) => sesion.apartados.includes(k));
+    if (a === "conversaciones") return sesion.apartados.includes(a) || sesion.apartados.includes("crm_setting"); // setters con apartados propios de antes
+    return sesion.apartados.includes(a);
+  };
   useEffect(() => { if (!ve(ruta) || (ruta.startsWith("/configuracion/") && ruta !== "/configuracion/conexiones" && !admin)) window.location.replace(inicioDe(sesion.apartados)); });
   const item = (href: string, t: string, activo: boolean, extra?: React.ReactNode, fin?: React.ReactNode) => !ve(href) ? null : (
     <Link href={href} className="lat-i" aria-current={activo ? "page" : undefined}>{extra}{t}{fin}</Link>
@@ -84,6 +90,9 @@ export function Lateral() {
           {item("/marketing/hoy", "Instagram", IG.includes(ruta), <span className="lat-ico" aria-hidden><LogoIg /></span>)}
           {ve("/marketing/embudos") && embudos.map((e) => item(`/marketing/embudos/${e.id}`, e.nombre, ruta === `/marketing/embudos/${e.id}`, <span className="lat-ico" aria-hidden>{iconoEmbudo(e.nombre)}</span>))}
           {ve("/marketing/embudos") && item("/marketing/embudos", "Todos los embudos", ruta === "/marketing/embudos", <span className="lat-ico" aria-hidden>➕</span>)}
+
+          {ve("/conversaciones") && <div className="lat-sec">Conversaciones</div>}
+          {item("/conversaciones", "Conversaciones", ruta.startsWith("/conversaciones"), <span className="lat-ico" aria-hidden>💬</span>)}
 
           {ve("/crm") && <div className="lat-sec">CRM</div>}
           {item("/crm", "Personas", ruta.startsWith("/crm"), <span className="lat-ico" aria-hidden>🗂️</span>)}

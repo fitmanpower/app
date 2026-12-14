@@ -7,7 +7,6 @@ import { useMarketing } from "@/marketing/Contexto";
 import { etapaDe } from "../tipos";
 
 export const VISTAS = [
-  { k: "crm_setting", href: "/crm/bandeja", t: "Bandeja" },
   { k: "crm_todos", href: "/crm/todos", t: "Todas las personas" },
   { k: "crm_setting", href: "/crm/setting", t: "Setting" },
   { k: "crm_llamadas", href: "/crm/llamadas", t: "Llamadas" },
