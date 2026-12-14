@@ -2,7 +2,7 @@
 import { supabase } from "@/lib/supabase";
 import { fallo } from "@/marketing/datos/sesion";
 import type { Cita } from "@/ventas/logica";
-import type { ConvCrm, LlamadaCrm, Mensaje, PersonaCrm } from "./tipos";
+import type { ConvCrm, LlamadaCrm, Mensaje, PersonaCrm, Via } from "./tipos";
 
 export const POR_PAGINA = 50;
 const limpio = (q: string) => q.replace(/[%,()*]/g, " ").trim();
@@ -80,7 +80,8 @@ export async function guardarPersona(id: string, cambios: Partial<Pick<PersonaCr
 
 export type Reel = { ig_media_id: string; permalink: string | null; portada: string | null; thumbnail_url: string | null; caption: string | null; publicado: string | null; tipo: string | null; idea: string | null; gancho: string | null; alcance: number | null };
 export type Toque = { conv_id: string; ig_media_id: string; cta: string | null; via: string; at: string };
-export type TodoPersona = { convs: ConvCrm[]; llamadas: LlamadaCrm[]; citas: Cita[]; toques: Toque[]; reels: Record<string, Reel> };
+export type CitaCrm = Cita & { via?: { tipo: string; detalle: string | null; ref?: string | null; at?: string } | null };
+export type TodoPersona = { convs: ConvCrm[]; llamadas: LlamadaCrm[]; citas: CitaCrm[]; toques: Toque[]; reels: Record<string, Reel>; vias: Via[] };
 
 /** Todo lo de una persona: conversaciones, llamadas (histórico y app), publicaciones por las que escribió. */
 export async function leerTodoPersona(eid: string, pid: string, reelId?: string | null): Promise<TodoPersona> {
@@ -98,8 +99,11 @@ export async function leerTodoPersona(eid: string, pid: string, reelId?: string 
     fallo(t.error);
     toques = (t.data ?? []) as Toque[];
   }
-  const ids = [...new Set([...toques.map((x) => x.ig_media_id), ...(reelId ? [reelId] : [])])];
-  return { convs, llamadas: (l.data ?? []) as LlamadaCrm[], citas: (ci.data ?? []) as Cita[], toques, reels: await leerReels(eid, ids) };
+  // Vías de contacto: si la función aún no existe en la base de datos, la ficha sigue sin ellas.
+  const vr = await sb.rpc("mkt_crm_vias", { pid });
+  const vias = (vr.error ? [] : vr.data ?? []) as Via[];
+  const ids = [...new Set([...toques.map((x) => x.ig_media_id), ...vias.filter((v) => v.tipo === "reel" && v.ref).map((v) => v.ref!), ...(reelId ? [reelId] : [])])];
+  return { convs, llamadas: (l.data ?? []) as LlamadaCrm[], citas: (ci.data ?? []) as CitaCrm[], toques, reels: await leerReels(eid, ids), vias };
 }
 export async function leerReels(eid: string, ids: string[]): Promise<Record<string, Reel>> {
   if (!ids.length) return {};

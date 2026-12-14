@@ -123,6 +123,14 @@
 .crm-verreel iframe{width:100%;height:min(720px,calc(100vh - 80px));border:0;border-radius:10px;background:#fff}
 .crm-verreel>img{width:100%;border-radius:10px}
 @media (max-width:760px){.crm-verreel{grid-template-columns:1fr}}
+
+/* Vías de contacto */
+.crm-vias{list-style:none;margin:0;padding:0;font-size:13px}
+.crm-vias li{display:grid;grid-template-columns:22px 1fr auto;gap:8px;align-items:start;padding:6px 0;border-top:1px solid var(--line)}
+.crm-vias li:first-child{border-top:0}
+.crm-vias li.cal{background:light-dark(#fff3e8,#2a1b0c);border-radius:8px;padding:6px 8px;margin:2px -8px}
+.crm-vias .m{color:var(--mut)}
+.crm-vias .cu{color:var(--mut);font-size:12px;white-space:nowrap}
 .crm-msg.nota{align-self:center;background:#fff8db;border:1px dashed #e0b400;color:#5c4a00;max-width:90%}
 .crm-msg audio.crm-adj-audio{max-width:240px;height:36px;display:block}
 .crm-msg video.crm-adj-video{max-width:260px;border-radius:8px;display:block}

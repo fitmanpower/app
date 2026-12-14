@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { estadoDe } from "@/ventas/logica";
 import { buscarCliente, guardarPersona, leerPersona, leerTodoPersona, type Reel, type TodoPersona } from "../datos";
-import { cerradaSi, colorEstado, entre, euros, fDia, fHora, fuenteTxt, nombreDe, type LlamadaCrm, type PersonaCrm } from "../tipos";
+import { cerradaSi, colorEstado, entre, euros, fDia, fHora, fuenteTxt, nombreDe, viaDe, viaTxt, type LlamadaCrm, type PersonaCrm, type Via } from "../tipos";
 import { Chip, Etapa, useApartadosCrm } from "./Cabecera";
 import { Conversacion } from "./Conversacion";
 
@@ -73,6 +73,27 @@ function ReelFila({ r, ult, cta, at, onVer }: { r: Reel | undefined; ult: boolea
   );
 }
 
+/** Todas las vías por las que nos ha contactado, de la más reciente a la primera. Las de un reel se abren dentro de la app. */
+function Vias({ vias, reels, onVer }: { vias: Via[]; reels: Record<string, Reel>; onVer: (r: Reel) => void }) {
+  return (
+    <ul className="crm-vias">
+      {[...vias].reverse().map((v, i) => {
+        const d = viaDe(v.tipo), r = v.tipo === "reel" && v.ref ? reels[v.ref] : undefined;
+        return (
+          <li key={i} className={v.tipo === "calendario" ? "cal" : ""}>
+            <span className="i" aria-hidden>{d.i}</span>
+            <div>
+              <b>{d.t}</b>
+              {r ? <> · <button className="crm-mas" style={{ marginTop: 0 }} onClick={() => onVer(r)}>{r.idea ? `💡 ${r.idea}` : "Ver el reel"}{v.detalle ? ` (${v.detalle})` : ""}</button></> : v.detalle && <span className="m"> · {v.detalle}</span>}
+            </div>
+            <span className="cu">{fHora(v.at)}</span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 function Llamada({ l, veNotas }: { l: LlamadaCrm; veNotas: boolean }) {
   const [abierta, setAbierta] = useState(false);
   return (
@@ -116,7 +137,7 @@ function historial(p: PersonaCrm, todo: TodoPersona): Evento[] {
     if (l.inicio_programa) ev.push({ at: l.inicio_programa + "T12:00:00", t: "Empieza el programa", d: l.coach ?? undefined, c: "#1d8a4b" });
   }
   for (const c of todo.citas) {
-    ev.push({ at: c.created_at, t: "Reserva llamada en la app", d: c.enlace ?? undefined, c: "#f47230" });
+    ev.push({ at: c.created_at, t: "Reserva llamada en la app", d: [viaTxt(c.via) && `por ${viaTxt(c.via)}`, c.enlace].filter(Boolean).join(" · ") || undefined, c: "#f47230" });
     ev.push({ at: c.inicio, t: `Llamada: ${estadoDe(c.estado).t}`, c: estadoDe(c.estado).color ?? "#8a8a8a" });
   }
   void p;
@@ -208,6 +229,14 @@ export function Ficha({ id }: { id: string }) {
             )}
           </section>
 
+          {!!todo?.vias.length && (
+            <section className="crm-sec">
+              <h2>🧭 Vías de contacto <span className="m" style={{ fontWeight: 500 }}>({todo.vias.length})</span></h2>
+              {p.ciclo_at && <p className="crm-pronto" style={{ marginTop: 0 }}>Canceló o no vino y volvió a entrar el {fDia(p.ciclo_at)}: la fase empieza de nuevo desde ahí.</p>}
+              <Vias vias={todo.vias} reels={todo.reels} onVer={setReelVer} />
+            </section>
+          )}
+
           {ve.setting && !!todo?.convs.length && (
             <section className="crm-sec">
               <h2>💬 Setting</h2>
@@ -229,7 +258,7 @@ export function Ficha({ id }: { id: string }) {
               {todo?.citas.map((c) => (
                 <div key={c.id} className="crm-llam">
                   <div className="crm-llam-cab"><b>{fHora(c.inicio)}</b><Chip t={estadoDe(c.estado).t} c={estadoDe(c.estado).color ?? "#8a8a8a"} /><span className="m">Reservada en la app</span></div>
-                  <Dl filas={[["Reservó", fHora(c.created_at)], ["Setter", c.setter], ["Enlace", c.enlace]]} />
+                  <Dl filas={[["Reservó", fHora(c.created_at)], ["Agendó por", viaTxt(c.via) ?? "—"], ["Setter", c.setter], ["Enlace", c.enlace]]} />
                 </div>
               ))}
               {llamadas.map((l) => <Llamada key={l.id} l={l} veNotas />)}
