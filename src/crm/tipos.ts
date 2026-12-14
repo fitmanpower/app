@@ -8,6 +8,24 @@ export type PersonaCrm = {
   llamada_at: string | null; llamada_estado: string | null; venta_at: string | null; importe: number | null;
   cliente_id: string | null; notas: string | null; etiquetas: string[];
   msg_at?: string | null; msg_texto?: string | null; msg_nos?: boolean | null; msg_lead_at?: string | null; sin_leer?: number;
+  agenda_via?: string | null; ciclo_at?: string | null;
+};
+
+/** Una vía por la que la persona nos contactó (mkt_crm_vias). */
+export type Via = { at: string; tipo: string; detalle: string | null; ref: string | null };
+export const VIAS: Record<string, { t: string; i: string }> = {
+  reel: { t: "Pide algo de un reel", i: "🎬" }, reels: { t: "Escribe por un reel", i: "🎬" }, anclados: { t: "Escribe por un reel anclado", i: "📌" },
+  dm: { t: "Escribe por DM pidiendo info", i: "✉️" }, boton: { t: "Pulsa el botón de info", i: "ℹ️" }, stories: { t: "Responde a una story", i: "⭕" },
+  story: { t: "Responde a una story", i: "⭕" }, destacadas: { t: "Responde a una destacada", i: "⭐" }, bienvenida: { t: "Responde a la bienvenida", i: "👋" },
+  enlace: { t: "Entra por el enlace de la bio", i: "🔗" }, whatsapp: { t: "Escribe por WhatsApp", i: "🟢" }, anuncio: { t: "Viene de un anuncio", i: "📣" },
+  comentarios: { t: "Comenta en una publicación", i: "💬" }, calendario: { t: "Reserva llamada en el calendario", i: "📅" }, otros: { t: "Escribe por Instagram", i: "💬" },
+};
+export const viaDe = (tipo: string | null | undefined) => VIAS[tipo ?? ""] ?? { t: tipo ? tipo.charAt(0).toUpperCase() + tipo.slice(1) : "—", i: "•" };
+/** «Reel (PALABRA)», «Anuncio · campaña»… para una vía guardada en una cita. */
+export const viaTxt = (v: { tipo?: string | null; detalle?: string | null } | null | undefined) => {
+  if (!v?.tipo) return null;
+  const corto: Record<string, string> = { reel: "Reel", reels: "Reel", anclados: "Reel anclado", dm: "DM info", boton: "Botón info", stories: "Story", story: "Story", destacadas: "Destacada", bienvenida: "Bienvenida", comentarios: "Comentario", enlace: "Enlace de la bio", whatsapp: "WhatsApp", anuncio: "Anuncio", otros: "Instagram" };
+  return [corto[v.tipo] ?? v.tipo, v.detalle].filter(Boolean).join(" · ");
 };
 
 export type LlamadaCrm = {
@@ -46,7 +64,7 @@ export const etapaDe = (k: string) => ETAPAS.find((e) => e.k === k) ?? { k, t: k
 /** Zona del perfil / sistema por el que entró (mkt_leads.fuente). */
 export const FUENTES: Record<string, string> = {
   dm: "DM info", boton: "Botón info", destacadas: "Destacadas", stories: "Stories", reels: "Reel", anclados: "Reel anclado",
-  bienvenida: "Bienvenida", comentarios: "Respuesta a comentario", enlace: "Enlace de la bio", whatsapp: "WhatsApp", otros: "Otros",
+  bienvenida: "Bienvenida", comentarios: "Respuesta a comentario", enlace: "Enlace de la bio", whatsapp: "WhatsApp", otros: "Revisar",
 };
 /** Nombre del origen: el que haya puesto la empresa en Configuración → Orígenes de Instagram, o el de serie. */
 export const fuenteTxt = (f: string | null) => (!f ? "—" : ORIGENES.some((o) => o.k === f) ? nombreOrigen(f) : FUENTES[f] ?? f.charAt(0) + f.slice(1).toLowerCase());

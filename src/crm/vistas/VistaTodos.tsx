@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { actualizarCrm, leerPersonas, POR_PAGINA } from "../datos";
-import { ETAPAS, euros, fCorta, fuenteTxt, nombreDe, type PersonaCrm } from "../tipos";
+import { ETAPAS, euros, fCorta, fuenteTxt, nombreDe, viaTxt, type PersonaCrm } from "../tipos";
 import { Cabecera, Etapa, Paginas, useRetraso } from "./Cabecera";
 
 export function VistaTodos() {
@@ -62,7 +62,7 @@ export function VistaTodos() {
                   <td><Link href={`/crm/persona/${p.id}`} className="n" onClick={(e) => e.stopPropagation()} style={{ color: "inherit", textDecoration: "none" }}>{nombreDe(p)}</Link>
                     {p.instagram && p.nombre !== p.instagram && <div className="m">@{p.instagram}</div>}</td>
                   <td><Etapa k={p.etapa} /></td>
-                  <td>{p.canal ?? "—"}<div className="m">{[fuenteTxt(p.fuente), p.palabra].filter((x) => x && x !== "—").join(" · ")}</div></td>
+                  <td>{p.canal ?? "—"}<div className="m">{[fuenteTxt(p.fuente), p.palabra].filter((x) => x && x !== "—").join(" · ")}</div>{p.agenda_via && <div className="m">Agendó por: {viaTxt({ tipo: p.agenda_via.split(": ")[0], detalle: p.agenda_via.split(": ").slice(1).join(": ") || null })}</div>}</td>
                   <td>{p.angulo ?? "—"}{p.anuncio && <div className="m" title={p.anuncio}>{p.anuncio.length > 40 ? p.anuncio.slice(0, 40) + "…" : p.anuncio}</div>}</td>
                   <td>{fCorta(p.primer_at)}</td>
                   <td>{fCorta(p.ultimo_at)}</td>
