@@ -156,20 +156,69 @@ async function modelos(KEY: string): Promise<string[]> {
   return cacheModelos.l;
 }
 const pensar = (mo: string) => (mo.startsWith("gemini-2.5") ? { thinkingConfig: { thinkingBudget: 0 } } : {});
-async function resumirIA(texto: string, grupo: boolean) {
+// ───── Vídeos enlazados en la conversación (YouTube y Loom públicos) para que el resumen sepa qué se dice en ellos ─────
+const RE_YT = /(?:youtube\.com\/(?:watch\?(?:[^\s#]*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([\w-]{11})/gi;
+const RE_LOOM = /loom\.com\/(?:share|embed)\/([0-9a-f]{20,})/gi;
+/** Transcripción de un Loom público (la misma que enseña Loom debajo del vídeo). */
+async function transcripcionLoom(id: string): Promise<{ titulo: string; texto: string } | null> {
+  const gql = async (operationName: string, query: string, variables: Record<string, unknown>) => {
+    const r = await fetch("https://www.loom.com/graphql", {
+      method: "POST", signal: AbortSignal.timeout(10000),
+      headers: { "content-type": "application/json", accept: "application/json", "apollographql-client-name": "web", "apollographql-client-version": "0a1856c", "x-loom-request-source": "loom_web_0a1856c" },
+      body: JSON.stringify({ operationName, query, variables }),
+    }).catch(() => null);
+    return r?.ok ? await r.json().catch(() => null) : null;
+  };
+  const [meta, tr] = await Promise.all([
+    gql("GetVideoSSR", "query GetVideoSSR($id: ID!, $password: String) { getVideo(id: $id, password: $password) { ... on RegularUserVideo { id name } } }", { id, password: null }),
+    gql("FetchVideoTranscript", "query FetchVideoTranscript($videoId: ID!, $password: String) { fetchVideoTranscript(videoId: $videoId, password: $password) { ... on VideoTranscriptDetails { id video_id source_url captions_source_url } ... on GenericError { message } } }", { videoId: id, password: null }),
+  ]);
+  const t = tr?.data?.fetchVideoTranscript ?? {};
+  let texto = "";
+  if (t.captions_source_url) {
+    const vtt = await fetch(t.captions_source_url, { signal: AbortSignal.timeout(10000) }).then((r) => (r.ok ? r.text() : "")).catch(() => "");
+    texto = vtt.split(/\r?\n/).filter((l) => l && !/^WEBVTT|-->|^\d+$|^NOTE/.test(l)).join(" ");
+  }
+  if (!texto && t.source_url) {
+    const j = await fetch(t.source_url, { signal: AbortSignal.timeout(10000) }).then((r) => r.json()).catch(() => null);
+    const frases = (j?.phrases ?? j?.segments ?? (Array.isArray(j) ? j : [])) as any[];
+    texto = frases.map((f) => f?.value ?? f?.text ?? "").join(" ");
+  }
+  texto = texto.replace(/\s+/g, " ").trim();
+  return texto ? { titulo: String(meta?.data?.getVideo?.name ?? "Loom"), texto } : null;
+}
+/** Enlaces de vídeo más recientes de la conversación: hasta 3 de YouTube (los ve la IA) y 3 de Loom (por su transcripción). */
+async function videosDe(lista: { at: string; texto?: string | null }[]) {
+  const yt = new Set<string>(), loom = new Map<string, string>();
+  for (const m of [...lista].reverse()) {
+    const t = String(m.texto ?? "");
+    for (const x of t.matchAll(RE_YT)) if (yt.size < 3) yt.add(x[1]);
+    for (const x of t.matchAll(RE_LOOM)) if (loom.size < 3 && !loom.has(x[1])) loom.set(x[1], String(m.at).slice(0, 16).replace("T", " "));
+  }
+  const looms = (await Promise.all([...loom].map(async ([id, at]) => {
+    const r = await transcripcionLoom(id).catch(() => null);
+    return r ? `[${at}] Loom «${r.titulo}»: ${r.texto.slice(0, 12000)}` : null;
+  }))).filter(Boolean) as string[];
+  return { youtube: [...yt].map((id) => `https://www.youtube.com/watch?v=${id}`), looms };
+}
+
+async function resumirIA(texto: string, grupo: boolean, youtube: string[] = []) {
   const KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
   if (!KEY) throw new Error("Falta la clave de Gemini en el servidor");
-  const formato = " Formato muy escaneable en Markdown: secciones con el título en negrita en su propia línea (**Así**), debajo viñetas con «- » de una línea cada una, y en negrita lo clave (nombres, cifras, fechas, objeciones, lo pendiente). Sin introducción ni despedida, sin tablas ni títulos con #. Si un apartado no tiene datos, omítelo. Sin inventar nada.";
+  const formato = " Formato muy escaneable en Markdown: secciones con el título en negrita en su propia línea (**Así**), debajo viñetas con «- » de una línea cada una, y en negrita lo clave (nombres, cifras, fechas, objeciones, lo pendiente). Sin introducción ni despedida, sin tablas ni títulos con #. Si un apartado no tiene datos, omítelo. Sin inventar nada. Si hay vídeos (YouTube adjuntos o transcripciones de Loom), añade el apartado **Vídeos enviados** con lo esencial de cada uno (quién lo envió y qué explica) y tenlo en cuenta en el resto.";
   const reglas = (grupo
     ? "Eres asistente de un equipo de ventas de coaching fitness. Resume en español este grupo de WhatsApp con estos apartados: **De qué se habla**, **Dudas o quejas repetidas**, **Interesadas en comprar**, **Pendiente de responder**."
     : "Eres asistente de un equipo de ventas de coaching fitness. Resume en español esta conversación con un lead o cliente con estos apartados: **Quién es**, **Objetivo y problema**, **Objeciones**, **Punto de la venta**, **Próximos pasos**, **Pendiente de responder**.") + formato;
   const fallos: string[] = [];
+  let videos = youtube.map((u) => ({ file_data: { file_uri: u } }));
   for (const mo of await modelos(KEY)) {
     const r = await fetch(`${GM}/v1beta/models/${mo}:generateContent`, {
-      method: "POST", signal: AbortSignal.timeout(30000), headers: { "x-goog-api-key": KEY, "content-type": "application/json" },
-      body: JSON.stringify({ systemInstruction: { parts: [{ text: reglas }] }, contents: [{ role: "user", parts: [{ text: texto }] }],
-        generationConfig: { temperature: 0.2, ...pensar(mo) } }),
+      method: "POST", signal: AbortSignal.timeout(videos.length ? 90000 : 30000), headers: { "x-goog-api-key": KEY, "content-type": "application/json" },
+      body: JSON.stringify({ systemInstruction: { parts: [{ text: reglas }] }, contents: [{ role: "user", parts: [...videos, { text: texto }] }],
+        generationConfig: { temperature: 0.2, ...pensar(mo), ...(videos.length ? { mediaResolution: "MEDIA_RESOLUTION_LOW" } : {}) } }),
     }).catch(() => null);
+    // Si el vídeo de YouTube no se puede ver (privado, demasiado largo…), se resume sin él.
+    if (videos.length && (!r || r.status === 400)) { fallos.push(`${mo}: no pudo ver el vídeo`); videos = []; continue; }
     if (!r) { fallos.push(`${mo}: tardó demasiado`); continue; }
     const j = await r.json().catch(() => ({}));
     const t = j.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? "").join("").trim();
@@ -480,7 +529,9 @@ async function hacerResumen(eid: string, d: { grupo?: string; pid?: string }, ui
   const reales = lista.filter((m: any) => m.canal !== "NOTA");
   if (!reales.length) return null;
   const txt = lista.map((m: any) => `[${String(m.at).slice(0, 16).replace("T", " ")}] ${m.canal === "NOTA" ? "NOTA INTERNA DEL EQUIPO" : m.nos ? "Equipo" : (m.autor || "Lead")}: ${String(m.transcripcion ? `(audio) ${m.transcripcion}` : m.texto ?? "").slice(0, 600)}`).join("\n").slice(-60000);
-  const resumen = (await resumirIA(txt, !!grupo)).replace(/^```(?:markdown)?\s*|\s*```$/g, "").trim();
+  const v = await videosDe(lista).catch(() => ({ youtube: [] as string[], looms: [] as string[] }));
+  const conVideos = v.looms.length ? `${txt}\n\nTRANSCRIPCIONES DE LOOM ENVIADOS EN LA CONVERSACIÓN:\n${v.looms.join("\n")}` : txt;
+  const resumen = (await resumirIA(conVideos, !!grupo, v.youtube)).replace(/^```(?:markdown)?\s*|\s*```$/g, "").trim();
   const ahora = new Date().toISOString();
   const cambios = { resumen_ia: resumen, resumen_at: ahora, resumen_n: reales.length };
   if (grupo) await db.from("mkt_wa_grupos").update(cambios).eq("empresa_id", eid).eq("jid", grupo);
