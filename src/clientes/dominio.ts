@@ -54,7 +54,7 @@ export function dom(S: Datos) {
     const pend = arr("payments").some((p) => p.clientId === c.id && !p.paid);
     return pend ? ["Pago pendiente", "bad"] : lp && daysBetween(lp.date, today()) <= 35 ? ["Al día", "ok"] : v.length ? ["Bono activo", "ok"] : ["Sin plan", ""];
   };
-  const CFG = () => ({ cancelHours: 24, recovery: false, recoveryDays: 30, bookAhead: 7, viewAhead: 0, initialFormId: "", welcome: "", welcomeVideo: "", appName: "Fitmanpower", ...(S.settings.app || {}) });
+  const CFG = () => ({ cancelHours: 24, recovery: false, recoveryDays: 30, bookAhead: 7, viewAhead: 0, initialFormId: "", welcome: "", welcomeVideo: "", altaVideo: "https://youtu.be/HATddnR_1g0", appName: "Fitmanpower", ...(S.settings.app || {}) });
   const tagNames = () => [...new Set([...arr("tags").map((t) => t.name), ...arr("clients").flatMap((c) => c.tags || [])])].sort();
   const tagRec = (n: string) => arr("tags").find((t) => t.name === n);
   const clientOpts = (): [string, string][] => arr("clients").filter((c) => c.status !== "archivado").sort((a, b) => a.name.localeCompare(b.name)).map((c) => [c.id, c.name]);

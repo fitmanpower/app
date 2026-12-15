@@ -10,11 +10,10 @@ import type { Kit } from "../kit";
 import type { Doc } from "../modelo";
 import M from "./motor";
 import { clon, desbloqueado, hoyISO, ingTxt, meses, menusDe, nutriDe, cambiarIngrediente, type Mes, type Nutri } from "./estado";
-import { RellenarEvaluacion } from "./Evaluacion";
 import { Equivalencias, Ingredientes } from "./piezas";
 
 type Vista =
-  | { t: "inicio" } | { t: "eval" } | { t: "menu"; mn: number } | { t: "plato"; mn: number; d: number; meal: string }
+  | { t: "inicio" } | { t: "menu"; mn: number } | { t: "plato"; mn: number; d: number; meal: string }
   | { t: "swap"; mn: number; d: number; meal: string; i: number } | { t: "compra" } | { t: "ideas" };
 
 const hoyDia = () => (new Date().getDay() + 6) % 7;
@@ -56,17 +55,6 @@ export function NutricionApp({ k, c }: { k: Kit; c: any }) {
         <span className="txt"><small>{M.MN[meal]}</small><b>{r.name}</b><span className="meta">⏱ {mins(r)} min · {racs(r)} raciones{r.mod ? " · cambiado" : ""}</span></span>
       </button>
       <button type="button" className={"mm-chk" + (hecho(mn, d, meal) ? " on" : "")} aria-pressed={hecho(mn, d, meal)} aria-label={"Marcar " + M.MN[meal] + " como hecha"} onClick={() => marcar(mn, d, meal)}>✓</button>
-    </div>
-  );
-
-  // ===== Evaluación inicial (la primera vez) =====
-  if (v.t === "eval") return <div className="nu napp">{atras()}<RellenarEvaluacion k={k} c={c} n={n} listo={() => setV({ t: "inicio" })} /></div>;
-  if (!n.eval && !n.meals.length) return (
-    <div className="nu napp">
-      <p className="mm-hello">Hola, <b>{nombre}</b> 👋</p>
-      <div className="mm-wait"><span className="plate">📝</span><b>Antes de empezar, cuéntanos cómo comes</b>
-        <p>Son 6 pasos cortos. Con tus respuestas tu entrenador ajusta tus raciones y prepara tu Menú 1.</p>
-        <button type="button" className="mm-btn" onClick={() => setV({ t: "eval" })}>Rellenar mi evaluación</button></div>
     </div>
   );
 
@@ -186,7 +174,6 @@ export function NutricionApp({ k, c }: { k: Kit; c: any }) {
       <p className="mm-h2">Mientras tanto</p>
       <div className="mm-list">
         {n.meals.length > 0 && <button type="button" className="mm-row mm-rowb" onClick={() => setV({ t: "ideas" })}><span className="plate sm">🍳</span><span className="txt"><b>Prueba el generador de recetas</b><span className="meta">Ideas sencillas con tus raciones</span></span><span className="chev">›</span></button>}
-        {!n.eval && <button type="button" className="mm-row mm-rowb" onClick={() => setV({ t: "eval" })}><span className="plate sm">📝</span><span className="txt"><b>Rellena tu evaluación inicial</b><span className="meta">6 pasos cortos</span></span><span className="chev">›</span></button>}
       </div>
     </div>
   );

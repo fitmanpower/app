@@ -3,6 +3,7 @@
 // todas sus respuestas. Y el formulario de 6 pasos para rellenarla (la clienta desde su enlace o el entrenador).
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useState } from "react";
+import { today } from "../base";
 import type { Kit } from "../kit";
 import { conEvaluacion, SECCIONES_EV, type Nutri } from "./estado";
 import M from "./motor";
@@ -86,14 +87,26 @@ function Alimentos({ grupo, val, cambiar }: { grupo: string; val: string[]; camb
 }
 
 /** Formulario de evaluación inicial (6 pasos), con las mismas preguntas que la clienta. */
-export function RellenarEvaluacion({ k, c, n, listo }: { k: Kit; c: any; n: Nutri; listo: () => void }) {
+export function RellenarEvaluacion({ k, c, n, listo, alta }: { k: Kit; c: any; n: Nutri; listo: () => void; alta?: boolean }) {
   const [a, setA] = useState<Record<string, any>>(() => ({ nombre: c.name || "", email: c.email || "", tel: c.phone || "", ...(n.eval?.a || {}) }));
   const [paso, setPaso] = useState(0);
+  const [falta, setFalta] = useState<string[]>([]);
   const s = SECCIONES_EV[paso];
-  const set = (id: string, val: any) => setA((x) => ({ ...x, [id]: val }));
+  const set = (id: string, val: any) => { setA((x) => ({ ...x, [id]: val })); setFalta((f) => f.filter((y) => y !== id)); };
+  const vacia = (v: any) => v == null || (Array.isArray(v) ? v.length === 0 : String(v).trim() === "");
+  /* En el alta de la clienta, las preguntas obligatorias de un paso hay que contestarlas antes de seguir. */
+  const pendientes = (i: number) => (alta ? SECCIONES_EV[i].preguntas.filter((q: any) => q.obligatoria && vacia(a[q.id])).map((q: any) => q.id) : []);
+  const irA = (i: number) => {
+    for (let j = 0; j < Math.min(i, SECCIONES_EV.length); j++) {
+      const f = pendientes(j);
+      if (f.length) { setPaso(j); setFalta(f); k.toast("Contesta las preguntas marcadas con * para seguir"); return false; }
+    }
+    setPaso(i); setFalta([]); return true;
+  };
   const guardar = () => {
-    k.put("clients", { ...c, nutri: conEvaluacion(n, a) });
-    k.toast("Evaluación inicial guardada. Revisa la calculadora y aplica sus raciones.");
+    if (alta && !irA(SECCIONES_EV.length)) return;
+    k.put("clients", alta ? { ...datosIniciales(c, a), nutri: conEvaluacion(n, a) } : { ...c, nutri: conEvaluacion(n, a) });
+    k.toast(alta ? "¡Listo! Ya estás dada de alta" : "Evaluación inicial guardada. Revisa la calculadora y aplica sus raciones.");
     listo();
   };
   return (
@@ -101,9 +114,9 @@ export function RellenarEvaluacion({ k, c, n, listo }: { k: Kit; c: any; n: Nutr
       <p className="eyebrow">Paso {paso + 1} de {SECCIONES_EV.length}</p>
       <h3 style={{ fontSize: 18, textTransform: "none", letterSpacing: 0 }}>{s.titulo}</h3>
       {s.intro && <p className="muted" style={{ fontSize: 13 }}>{s.intro}</p>}
-      <div className="row" style={{ margin: "0 0 14px" }}>{SECCIONES_EV.map((x, i) => <button key={x.titulo} className="chip" type="button" aria-pressed={i === paso} onClick={() => setPaso(i)}>{i + 1}. {x.titulo}</button>)}</div>
+      <div className="row" style={{ margin: "0 0 14px" }}>{SECCIONES_EV.map((x, i) => <button key={x.titulo} className="chip" type="button" aria-pressed={i === paso} onClick={() => irA(i)}>{i + 1}. {x.titulo}</button>)}</div>
       {s.preguntas.map((q: any) => (
-        <div key={q.id} className="q"><b>{q.texto}{q.obligatoria ? " *" : ""}</b>
+        <div key={q.id} className={"q" + (falta.includes(q.id) ? " falta" : "")}><b>{q.texto}{q.obligatoria ? " *" : ""}</b>
           {q.ayuda && <p className="ayuda">{q.ayuda}</p>}
           {q.tipo === "radio" ? <div className="ops">{q.opciones.map((o: string) => <label key={o}><input type="radio" name={q.id} checked={a[q.id] === o} onChange={() => set(q.id, o)} />{o}</label>)}</div>
             : q.tipo === "check" ? <div className="ops">{q.opciones.map((o: string) => { const arr: string[] = a[q.id] || []; return <label key={o}><input type="checkbox" checked={arr.includes(o)} onChange={(e) => set(q.id, e.target.checked ? [...arr, o] : arr.filter((y) => y !== o))} />{o}</label>; })}</div>
@@ -112,13 +125,28 @@ export function RellenarEvaluacion({ k, c, n, listo }: { k: Kit; c: any; n: Nutr
                   : <input type={q.tipo === "number" ? "number" : q.tipo === "date" ? "date" : "text"} value={a[q.id] || ""} onChange={(e) => set(q.id, e.target.value)} />}
         </div>))}
       <div className="row" style={{ justifyContent: "space-between" }}>
-        <button className="btn" type="button" disabled={paso === 0} onClick={() => setPaso(paso - 1)}>← Anterior</button>
+        <button className="btn" type="button" disabled={paso === 0} onClick={() => { setPaso(paso - 1); setFalta([]); }}>← Anterior</button>
         <div className="row">
-          <button className="btn" type="button" onClick={guardar}>Guardar ahora</button>
-          {paso < SECCIONES_EV.length - 1 ? <button className="btn k" type="button" onClick={() => setPaso(paso + 1)}>Siguiente →</button>
-            : <button className="btn k" type="button" onClick={guardar}>Guardar evaluación</button>}
+          {!alta && <button className="btn" type="button" onClick={guardar}>Guardar ahora</button>}
+          {paso < SECCIONES_EV.length - 1 ? <button className="btn k" type="button" onClick={() => irA(paso + 1)}>Siguiente →</button>
+            : <button className="btn k" type="button" onClick={guardar}>{alta ? "Terminar mi alta" : "Guardar evaluación"}</button>}
         </div>
       </div>
     </div>
   );
+}
+
+/** En el alta, sus datos iniciales pasan a su ficha (solo lo que aún esté vacío) y el peso, a su primera medida. */
+export function datosIniciales(c: any, a: Record<string, any>) {
+  const v = (x: any) => (x == null ? "" : String(x).trim());
+  const num = (x: any) => { const f = parseFloat(v(x).replace(",", ".")); return Number.isFinite(f) && f > 0 ? f : null; };
+  const d: any = { ...c };
+  const pon = (campo: string, val: any) => { if (val != null && val !== "" && (d[campo] == null || d[campo] === "")) d[campo] = val; };
+  pon("name", v(a.nombre)); pon("email", v(a.email)); pon("phone", v(a.tel));
+  pon("sex", a.sexo === "Femenino" ? "m" : a.sexo === "Masculino" ? "h" : "");
+  pon("birth", v(a.nac)); pon("age", num(a.edad)); pon("height", num(a.altura));
+  pon("goal", v(a.objetivo)); pon("allergies", v(a.alergia));
+  const peso = num(a.peso);
+  if (peso && !(c.metrics || []).length) d.metrics = [{ date: today(), weight: peso }];
+  return d;
 }

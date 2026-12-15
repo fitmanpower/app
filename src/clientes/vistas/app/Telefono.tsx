@@ -8,6 +8,9 @@ import { R, useKit } from "../../kit";
 import { Pagina } from "../../Marco";
 import { Icono } from "../../ui";
 import { Miniatura } from "../../Miniatura";
+import { nutriDe } from "../../nutri/estado";
+import { RellenarEvaluacion } from "../../nutri/Evaluacion";
+import { VideoAlta, idYoutube } from "./VideoAlta";
 
 export const APT: [slug: string, titulo: string, icono: string][] = [["inicio", "Inicio", "home"], ["nutricion", "Nutrición", "bowl"], ["reservas", "Reservas", "cal"], ["evolucion", "Evolución", "chart"], ["mas", "Más", "more"]];
 export const RA = {
@@ -31,28 +34,32 @@ export function Telefono({ cid, sec, titulo, atras, children }: { cid: string; s
   const ctx: Capa = { abrir: (t, b) => setCapa({ titulo: t, cuerpo: b }), cerrar: () => setCapa(null) };
   const migas = <><Link href={R.lista}><Icono k="users" style={{ width: 18, height: 18 }} /></Link><Link href={R.lista}>Clientes</Link><span className="sep">/</span><b>App del cliente</b></>;
   if (!c) return <Pagina migas={migas}><div className="empty"><h2>Sin clientes</h2><p>Añade un cliente para ver su app.</p></div></Pagina>;
+  /* Alta: nada más entrar en la app, la clienta rellena el formulario inicial; hasta terminarlo no ve nada más. */
+  const vid = videoAlta(k);
+  const alta = !nutriDe(c).eval || (!!vid && !c.altaVideo);
   return (
     <CapaCtx.Provider value={ctx}>
       <Pagina migas={migas}>
         <div className="appwrap">
           <div><div className="phone" role="region" aria-label={"App de " + c.name} style={{ position: "relative" }}>
             <div className="ph-hd">
-              {atras ? <Link className="ic s g hbtn" href={atras} aria-label="Volver"><Icono k="left" /></Link>
+              {atras && !alta ? <Link className="ic s g hbtn" href={atras} aria-label="Volver"><Icono k="left" /></Link>
                 : <span className="lg"><svg viewBox="0 0 24 24"><path d="M13.5 2 5 13.5h6L9.5 22 19 9.5h-6.2z" fill="#ffd400" /></svg></span>}
-              <h2>{titulo}</h2>
+              <h2>{alta ? "Tu alta" : titulo}</h2>
               <span className="av y" style={{ width: 32, height: 32, fontSize: 12 }}>{ini(c.name)}</span>
             </div>
-            <div className="ph-bd">{children}</div>
-            <nav className="ph-nav" aria-label="Menú de la app">{APT.map(([s, l, ic]) => (
+            <div className="ph-bd">{alta ? <Alta cid={cid} /> : children}</div>
+            {!alta && <nav className="ph-nav" aria-label="Menú de la app">{APT.map(([s, l, ic]) => (
               <button key={s} className={sec === s ? "on" : ""} aria-current={sec === s ? "page" : undefined} onClick={() => k.go(RA.sec(cid, s))}><Icono k={ic} />{l}</button>
-            ))}</nav>
-            {capa && <div className="ph-ov">
+            ))}</nav>}
+            {capa && !alta && <div className="ph-ov">
               <div className="ph-hd"><button className="ic s g" onClick={() => setCapa(null)} aria-label="Cerrar"><Icono k="left" /></button><h2>{capa.titulo}</h2></div>
               <div className="ph-bd">{capa.cuerpo}</div>
             </div>}
           </div></div>
           <div className="appside">
             <h1 className="apx" style={{ marginTop: 0 }}>App del cliente</h1>
+            {alta && <div className="card apx" style={{ marginBottom: 12 }}><b>Aún no ha hecho su alta.</b> Lo primero que ve al entrar en la app es el formulario inicial; hasta que lo termine no puede usar nada más. También puedes rellenarlo tú desde su ficha, en Nutrición › Evaluación inicial.{nutriDe(c).eval && <> Ya lo ha rellenado: le falta ver el vídeo. <button className="hbtn" type="button" onClick={() => k.put("clients", { ...c, altaVideo: "coach" })}>Darlo por visto</button></>}</div>}
             <p className="muted apx">Así ve tu cliente su app en el móvil, con tus colores y tu logo. Todo lo que marques aquí queda guardado como si lo hubiera hecho él: completar entrenos con sus kilos, registrar medidas, reservar sesiones o escribir en la comunidad.</p>
             <label>Ver como<select value={c.id} onChange={(e) => k.go(RA.sec(e.target.value, sec || "inicio"))}>{cs.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
             <div className="row apx" style={{ marginTop: 12 }}><Link className="hbtn" href={R.ficha(c.id)}><Icono k="users" />Ver su ficha</Link></div>
@@ -77,5 +84,32 @@ function Bienvenida({ cid }: { cid: string }) {
       <Miniatura url={cf.welcomeVideo} alt="Vídeo de bienvenida" sinVideo={null} alto={170} />
       <button className="p" onClick={() => { capa.cerrar(); const c = k.S.clients[cid]; if (c) k.put("clients", { ...c, welcomed: true }); }}>Empezar</button>
     </>
+  );
+}
+
+/** Vídeo obligatorio tras el alta (Ajustes de la app); vacío = sin vídeo. */
+function videoAlta(k: ReturnType<typeof useKit>): string {
+  const u = String(k.d.CFG().altaVideo || "");
+  return idYoutube(u) ? u : "";
+}
+
+function Alta({ cid }: { cid: string }) {
+  const k = useKit();
+  const c = k.S.clients[cid];
+  const n = nutriDe(c);
+  const vid = videoAlta(k);
+  const nombre = String(c.name || "").split(" ")[0];
+  if (n.eval && vid) return (
+    <div className="nu napp alta">
+      <p className="mm-hello">¡Ya casi está, <b>{nombre}</b>!</p>
+      <VideoAlta url={vid} visto={() => { k.put("clients", { ...c, altaVideo: new Date().toISOString() }); k.toast("¡Bienvenida! Ya puedes usar tu app"); }} />
+    </div>
+  );
+  return (
+    <div className="nu napp alta">
+      <p className="mm-hello">¡Hola, <b>{nombre}</b>! 👋</p>
+      <p className="alta-intro">Antes de empezar, completa tu alta. Son 6 pasos cortos sobre ti, tu día a día y cómo comes; con tus respuestas tu entrenador prepara tu plan.</p>
+      <RellenarEvaluacion k={k} c={c} n={n} alta listo={() => {}} />
+    </div>
   );
 }
