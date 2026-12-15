@@ -709,3 +709,10 @@
   .fpm .eh-hist{margin-left:16px}
   .fpm .eh-cab label{width:calc(50% - 6px)}
 }
+/* Entreno hecho: filas cerradas y sin caja, como Harbiz */
+.fpm .eh-lista{gap:2px}
+.fpm .eh-ej{border:0;border-radius:10px;background:none}
+.fpm .eh-ej.abierto{background:var(--soft)}
+.fpm .eh-ej:not(.abierto):hover{background:color-mix(in srgb,var(--soft) 60%,transparent)}
+.fpm .eh-hbtn{border:1px solid var(--line)!important;border-radius:50%!important}
+.fpm .eh-ej.abierto .eh-num{background:var(--card)}
