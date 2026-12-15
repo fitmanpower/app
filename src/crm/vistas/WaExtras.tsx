@@ -1,7 +1,7 @@
 "use client";
 // Piezas de la conversación de WhatsApp: archivos (fotos, audios, vídeos, documentos), resumen con IA y nota de voz.
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { IcoChispa, IcoMicro, IcoParar, IcoPausa, IcoPersona, IcoPlay } from "./Iconos";
+import { IcoChispa, IcoMicro, IcoPapelera, IcoParar, IcoPausa, IcoPersona, IcoPlay } from "./Iconos";
 import { leerResumen, pedirResumen, transcribirAudio, urlArchivo, type MensajeGuardado, type ResumenIA } from "../datos";
 
 /** adjunto = «evo:<instancia>|<tipo>|<nombre>|<segundos>» (llegó por WhatsApp) o «st:<ruta>|<tipo>|<nombre>» (enviado desde la app). */
@@ -89,8 +89,9 @@ function AudioWa({ empresa, mid, segundos, nos, transcripcion }: { empresa: stri
   );
 }
 
-/** Texto de la nota de voz debajo del audio. Si aún no está, se pide cuando el audio aparece en pantalla. */
-function Transcripcion({ empresa, mid, inicial }: { empresa: string; mid: string; inicial?: string | null }) {
+/** Texto de la nota de voz debajo del audio (o la frase que resume un vídeo de YouTube/Loom enlazado).
+ *  Si aún no está, se pide cuando aparece en pantalla. */
+export function Transcripcion({ empresa, mid, inicial, video }: { empresa: string; mid: string; inicial?: string | null; video?: boolean }) {
   const [hecho, setTxt] = useState("");
   const txt = inicial || hecho;
   const [estado, setEstado] = useState<"espera" | "haciendo" | "error">("espera");
@@ -111,13 +112,13 @@ function Transcripcion({ empresa, mid, inicial }: { empresa: string; mid: string
   if (txt) {
     const largo = txt.length > 280;
     return (
-      <div className="wa-transcripcion">
+      <div className={"wa-transcripcion" + (video ? " video" : "")}>
         {largo && !abierta ? txt.slice(0, 260) + "… " : txt}
         {largo && <button type="button" onClick={() => setAbierta(!abierta)}>{abierta ? "Ver menos" : "Leer más"}</button>}
       </div>
     );
   }
-  return <div ref={ref} className="wa-transcripcion vacia">{estado === "error" ? "No se pudo transcribir" : "Transcribiendo…"}</div>;
+  return <div ref={ref} className={"wa-transcripcion vacia" + (video ? " video" : "")}>{estado === "error" ? (video ? "No se pudo resumir el vídeo" : "No se pudo transcribir") : (video ? "Resumiendo el vídeo…" : "Transcribiendo…")}</div>;
 }
 
 /** Foto a pantalla completa (clic fuera o Esc para cerrar). */
@@ -240,6 +241,7 @@ export function TextoNota({ t }: { t: string }) {
 export function Grabadora({ alTerminar, disabled }: { alTerminar: (b: Blob) => void; disabled?: boolean }) {
   const [rec, setRec] = useState<MediaRecorder | null>(null);
   const [seg, setSeg] = useState(0);
+  const cancelado = useRef(false);
   useEffect(() => {
     if (!rec) return;
     const t = setInterval(() => setSeg((x) => x + 1), 1000);
@@ -252,12 +254,16 @@ export function Grabadora({ alTerminar, disabled }: { alTerminar: (b: Blob) => v
       const r = new MediaRecorder(stream, tipo ? { mimeType: tipo } : undefined);
       const trozos: Blob[] = [];
       r.ondataavailable = (e) => e.data.size && trozos.push(e.data);
-      r.onstop = () => { stream.getTracks().forEach((t) => t.stop()); alTerminar(new Blob(trozos, { type: (r.mimeType || "audio/webm").split(";")[0] })); };
-      r.start(); setSeg(0); setRec(r);
+      r.onstop = () => { stream.getTracks().forEach((t) => t.stop()); if (!cancelado.current) alTerminar(new Blob(trozos, { type: (r.mimeType || "audio/webm").split(";")[0] })); };
+      cancelado.current = false; r.start(); setSeg(0); setRec(r);
     } catch { alert("No se pudo usar el micrófono. Revisa los permisos del navegador."); }
   };
   const parar = () => { rec?.stop(); setRec(null); };
+  const cancelar = () => { cancelado.current = true; rec?.stop(); setRec(null); };
   return rec
-    ? <button type="button" className="wa-redondo grabando" onClick={parar} title="Parar y enviar"><span className="wa-rec-t">{Math.floor(seg / 60)}:{String(seg % 60).padStart(2, "0")}</span><IcoParar /></button>
+    ? <>
+        <button type="button" className="wa-redondo wa-cancelar" onClick={cancelar} title="Cancelar: no se envía" aria-label="Cancelar la nota de voz"><IcoPapelera t={22} /></button>
+        <button type="button" className="wa-redondo grabando" onClick={parar} title="Parar y enviar"><span className="wa-rec-t">{Math.floor(seg / 60)}:{String(seg % 60).padStart(2, "0")}</span><IcoParar /></button>
+      </>
     : <button type="button" className="wa-redondo" onClick={empezar} disabled={disabled} title="Grabar nota de voz" aria-label="Grabar nota de voz"><IcoMicro t={24} /></button>;
 }
