@@ -135,7 +135,7 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
         <b>{grupo?.nombre ?? titulo ?? "Conversación"}</b>
         {fuentes.length > 1 && <select value={f.k} onChange={(e) => setSel(e.target.value)} aria-label="Qué conversación">{fuentes.map((x) => <option key={x.k} value={x.k}>{x.t}</option>)}</select>}
         {f.tipo === "doc" && <a className="btn ghost" href={f.url} target="_blank" rel="noreferrer">Abrir aparte ↗</a>}
-        {f.tipo !== "doc" && (msgs?.length ?? 0) >= 4 && <button type="button" className="btn ghost" onClick={() => setResumir((n) => n + 1)} title="Resumen de la conversación con IA"><IcoChispa t={16} /> Resumir conversación</button>}
+        {f.tipo !== "doc" && (msgs?.length ?? 0) >= 1 && <button type="button" className="btn ghost" onClick={() => setResumir((n) => n + 1)} title="Resumen de la conversación con IA"><IcoChispa t={16} /> Resumir conversación</button>}
       </div>
       {f.tipo === "doc" ? <iframe className="crm-doc" src={vistaDoc(f.url)} title={f.t} /> : (
         <>

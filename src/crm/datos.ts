@@ -78,6 +78,19 @@ export async function guardarPersona(id: string, cambios: Partial<Pick<PersonaCr
   fallo(error);
 }
 
+/** El setter marca a mano por dónde entró (manda sobre lo detectado; '' lo quita). Devuelve el origen que queda. */
+export async function marcarOrigen(eid: string, pid: string, fuente: string): Promise<string | null> {
+  const { data, error } = await supabase().rpc("mkt_persona_origen", { eid, pid, f: fuente || null });
+  fallo(error);
+  return (data as string | null) ?? null;
+}
+
+/** Fecha de seguimiento (follow-up) de una persona o grupo; null = hecho. */
+export async function marcarSeguimiento(eid: string, destino: { persona?: string; grupo?: string }, at: string | null, nota: string) {
+  const { error } = await supabase().rpc("mkt_seguimiento", { eid, pid: destino.persona ?? null, g: destino.grupo ?? null, at, nota });
+  fallo(error);
+}
+
 export type Reel = { ig_media_id: string; permalink: string | null; portada: string | null; thumbnail_url: string | null; caption: string | null; publicado: string | null; tipo: string | null; idea: string | null; gancho: string | null; alcance: number | null };
 export type Toque = { conv_id: string; ig_media_id: string; cta: string | null; via: string; at: string };
 export type CitaCrm = Cita & { via?: { tipo: string; detalle: string | null; ref?: string | null; at?: string } | null };
@@ -152,7 +165,7 @@ export async function miNombre(eid: string, uid: string): Promise<string | null>
 }
 
 // ───── Bandeja (mensajes de Instagram guardados y en directo) ─────
-export type FiltroBandeja = { q?: string; filtro?: "todas" | "sin_leer" | "sin_responder" | "instagram" | "whatsapp"; pagina?: number; etiqueta?: string };
+export type FiltroBandeja = { q?: string; filtro?: "todas" | "sin_leer" | "sin_responder" | "instagram" | "whatsapp" | "seguimiento"; pagina?: number; etiqueta?: string };
 export async function leerBandeja(eid: string, f: FiltroBandeja): Promise<PersonaCrm[]> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let q: any = supabase().from("mkt_personas").select("*").eq("empresa_id", eid).not("msg_at", "is", null);
@@ -163,8 +176,9 @@ export async function leerBandeja(eid: string, f: FiltroBandeja): Promise<Person
   if (f.filtro === "sin_leer") q = q.gt("sin_leer", 0);
   if (f.filtro === "sin_responder") q = q.eq("msg_nos", false);
   if (f.etiqueta) q = q.contains("etiquetas", [f.etiqueta]);
+  if (f.filtro === "seguimiento") q = q.not("seguimiento_at", "is", null);
   const p = f.pagina ?? 0;
-  const { data, error } = await q.order("msg_at", { ascending: false }).range(p * POR_PAGINA, p * POR_PAGINA + POR_PAGINA - 1);
+  const { data, error } = await (f.filtro === "seguimiento" ? q.order("seguimiento_at") : q.order("msg_at", { ascending: false })).range(p * POR_PAGINA, p * POR_PAGINA + POR_PAGINA - 1);
   fallo(error);
   return (data ?? []) as PersonaCrm[];
 }
@@ -195,9 +209,9 @@ export async function marcarLeido(pid: string) {
 }
 
 // ───── Grupos de WhatsApp (servidor propio) ─────
-export type GrupoWa = { jid: string; numero: string | null; nombre: string | null; msg_at: string | null; msg_texto: string | null; msg_nos: boolean | null; sin_leer: number; notas?: string | null; etiquetas?: string[]; foto?: string | null; foto_at?: string | null };
+export type GrupoWa = { jid: string; numero: string | null; nombre: string | null; msg_at: string | null; msg_texto: string | null; msg_nos: boolean | null; sin_leer: number; notas?: string | null; etiquetas?: string[]; foto?: string | null; foto_at?: string | null; seguimiento_at?: string | null; seguimiento_nota?: string | null };
 export async function leerGrupos(eid: string, q = "", etiqueta = ""): Promise<GrupoWa[]> {
-  let c = supabase().from("mkt_wa_grupos").select("jid,numero,nombre,msg_at,msg_texto,msg_nos,sin_leer,notas,etiquetas,foto,foto_at").eq("empresa_id", eid).eq("oculto", false);
+  let c = supabase().from("mkt_wa_grupos").select("jid,numero,nombre,msg_at,msg_texto,msg_nos,sin_leer,notas,etiquetas,foto,foto_at,seguimiento_at,seguimiento_nota").eq("empresa_id", eid).eq("oculto", false);
   const t = limpio(q);
   if (t) c = c.ilike("nombre", `%${t}%`);
   if (etiqueta) c = c.contains("etiquetas", [etiqueta]);

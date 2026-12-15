@@ -292,4 +292,9 @@ main.cv-main{padding:0;max-width:none;margin:0}
 .wa-barra textarea:focus{border-color:var(--y)}
 .wa-icono{color:var(--mut)}
 .wa-icono.on{color:var(--wa-acento)}
+.cv-origen{width:100%}
+.cv-seg-in{width:100%;box-sizing:border-box}
+.crm-bd-item .cv-seg{grid-column:2/-1;display:inline-flex;align-items:center;gap:4px;justify-self:start;font-size:11px;font-weight:700;padding:1px 7px;border-radius:9px;background:var(--soft);color:var(--mut);margin-top:3px}
+.crm-bd-item .cv-seg.hoy{background:color-mix(in srgb,var(--y) 30%,transparent);color:var(--ink)}
+.crm-bd-item .cv-seg.vencido{background:color-mix(in srgb,#e5484d 16%,transparent);color:light-dark(#c62a2f,#ff8589)}
 .wa-fondo .crm-msg .t a{color:light-dark(#0b64c0,#53bdeb);text-decoration:underline;overflow-wrap:anywhere}

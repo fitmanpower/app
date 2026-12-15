@@ -8,18 +8,26 @@ import { escucharGrupos, escucharMensajes, leerBandeja, leerEtiquetas, leerGrupo
 import { nombreDe, type PersonaCrm } from "../tipos";
 import { useRetraso } from "./Cabecera";
 import { Conversacion } from "./Conversacion";
-import { IcoMicro } from "./Iconos";
+import { IcoMicro, IcoReloj } from "./Iconos";
 import { Avatar, Etiqueta, PanelChat, colorEtiqueta } from "./PanelChat";
 
 type Filtro = NonNullable<FiltroBandeja["filtro"]> | "grupos";
 const FILTROS: { k: Filtro; t: string }[] = [
   { k: "todas", t: "Todas" }, { k: "sin_leer", t: "Sin leer" }, { k: "sin_responder", t: "Sin responder" },
-  { k: "instagram", t: "Instagram" }, { k: "whatsapp", t: "WhatsApp" }, { k: "grupos", t: "Grupos" },
+  { k: "instagram", t: "Instagram" }, { k: "whatsapp", t: "WhatsApp" }, { k: "grupos", t: "Grupos" }, { k: "seguimiento", t: "Seguimientos" },
 ];
 /** Último mensaje en la lista: las notas de voz con el micro de WhatsApp, no con emoji. */
 const previa = (t: string | null | undefined) => {
   const x = t || "";
   return /^🎤 /.test(x) ? <><IcoMicro t={15} /> Nota de voz</> : x;
+};
+/** Aviso de seguimiento en la lista: vencido (rojo), hoy (amarillo) o el día. */
+const chipSeguimiento = (at?: string | null) => {
+  if (!at) return null;
+  const f = new Date(at), hoy = new Date(), fin = new Date(hoy); fin.setHours(23, 59, 59, 999);
+  const cls = f < hoy ? " vencido" : f <= fin ? " hoy" : "";
+  const txt = f < hoy && f.toDateString() !== hoy.toDateString() ? "Seguimiento vencido" : f <= fin ? "Seguimiento hoy " + f.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }) : "Seguimiento " + f.toLocaleDateString("es-ES", { weekday: "short", day: "numeric", month: "short" });
+  return <span className={"cv-seg" + cls}><IcoReloj t={12} /> {txt}</span>;
 };
 /** Hora si es de hoy, si no el día. */
 const cuando = (d: string | null | undefined) => {
@@ -80,7 +88,7 @@ export function VistaBandeja() {
       if (!x) return x;
       const resto = x.filter((y) => y.id !== p.id);
       const ok = (filtro !== "sin_leer" || (p.sin_leer ?? 0) > 0) && (filtro !== "sin_responder" || p.msg_nos === false)
-        && (filtro !== "instagram" || !!p.ig_id) && (filtro !== "whatsapp" || !!p.telefono) && filtro !== "grupos" && !qd && (!etq || (p.etiquetas ?? []).includes(etq));
+        && filtro !== "seguimiento" && (filtro !== "instagram" || !!p.ig_id) && (filtro !== "whatsapp" || !!p.telefono) && filtro !== "grupos" && !qd && (!etq || (p.etiquetas ?? []).includes(etq));
       return ok || x.some((y) => y.id === p.id) ? [p, ...resto].sort((a, b) => (b.msg_at ?? "").localeCompare(a.msg_at ?? "")) : x;
     });
   }), [sesion.empresaId, filtro, qd, etq]);
@@ -103,16 +111,16 @@ export function VistaBandeja() {
     [...ps, ...gs].forEach((k) => pedidas.current.add(k));
     const ahora = new Date().toISOString();
     pedirFotos(sesion.empresaId, ps, gs).then((r) => {
-      if (ps.length) setLista((x) => x?.map((p) => (p.id in r.personas ? { ...p, foto: r.personas[p.id], foto_at: ahora } : p)) ?? x);
-      if (gs.length) setGrupos((x) => x?.map((g) => (g.jid in r.grupos ? { ...g, foto: r.grupos[g.jid], foto_at: ahora } : g)) ?? x);
+      if (ps.length) setLista((x) => x?.map((p) => (p.id in (r.personas ?? {}) ? { ...p, foto: r.personas[p.id], foto_at: ahora } : p)) ?? x);
+      if (gs.length) setGrupos((x) => x?.map((g) => (g.jid in (r.grupos ?? {}) ? { ...g, foto: r.grupos[g.jid], foto_at: ahora } : g)) ?? x);
     }, () => {});
   }, [sesion.empresaId, filtro, lista, grupos]);
 
   // Al cambiar notas o etiquetas en el panel, la lista se actualiza sin recargar.
-  const cambiado = (c: { etiquetas: string[]; notas: string | null }) => {
+  const cambiado = (c: { etiquetas?: string[]; notas?: string | null; fuente?: string | null; fuente_manual?: string | null; seguimiento_at?: string | null; seguimiento_nota?: string | null }) => {
     if (selG) setGrupos((x) => x?.map((g) => (g.jid === selG ? { ...g, ...c } : g)) ?? x);
-    else if (sel) setLista((x) => x?.map((p) => (p.id === sel ? { ...p, ...c, notas: c.notas } : p)) ?? x);
-    setTodas((t) => [...t, ...c.etiquetas.filter((e) => !t.includes(e))]);
+    else if (sel) setLista((x) => x?.map((p) => (p.id === sel ? { ...p, ...c } : p)) ?? x);
+    setTodas((t) => [...t, ...(c.etiquetas ?? []).filter((e) => !t.includes(e))]);
   };
   const chipsEtq = (l?: string[]) => (l?.length ? <span className="e">{l.slice(0, 3).map((t) => <i key={t} style={{ ["--c" as string]: colorEtiqueta(t) }}>{t}</i>)}{l.length > 3 ? <i>+{l.length - 3}</i> : null}</span> : null);
 
@@ -143,6 +151,7 @@ export function VistaBandeja() {
                 <span className="t">{g.msg_nos ? "Tú: " : ""}{previa(g.msg_texto)}</span>
                 {g.sin_leer > 0 ? <span className="b">{g.sin_leer}</span> : <span />}
                 {chipsEtq(g.etiquetas)}
+                {chipSeguimiento(g.seguimiento_at)}
               </button>
             </li>
           ))}
@@ -157,6 +166,7 @@ export function VistaBandeja() {
                 <span className="t">{p.msg_nos ? "Tú: " : ""}{p.msg_texto ? previa(p.msg_texto) : "(adjunto)"}</span>
                 {(p.sin_leer ?? 0) > 0 ? <span className="b">{p.sin_leer}</span> : <span />}
                 {chipsEtq(p.etiquetas)}
+                {chipSeguimiento(p.seguimiento_at)}
               </button>
             </li>
           ))}

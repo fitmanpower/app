@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
-import { guardarGrupo, guardarPersona, type GrupoWa } from "../datos";
-import { fHora, fuenteTxt, nombreDe, type PersonaCrm } from "../tipos";
+import { guardarGrupo, guardarPersona, marcarOrigen, marcarSeguimiento, type GrupoWa } from "../datos";
+import { fHora, FUENTES, fuenteTxt, nombreDe, type PersonaCrm } from "../tipos";
 import { Etapa } from "./Cabecera";
 import { IcoGrupo } from "./Iconos";
 
@@ -25,9 +25,14 @@ export const Etiqueta = ({ t, quitar }: { t: string; quitar?: () => void }) => (
   <span className="cv-etq" style={{ ["--c" as string]: colorEtiqueta(t) }}>{t}{quitar && <button type="button" onClick={quitar} aria-label={`Quitar ${t}`}>×</button>}</span>
 );
 
+/** Fecha para <input type="datetime-local"> en la hora local. */
+const aLocal = (iso: string) => { const d = new Date(iso); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
+/** Dentro de n días a las 10:00. */
+const enDias = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); d.setHours(10, 0, 0, 0); return d.toISOString(); };
+
 export function PanelChat({ persona, grupo, todas, alCambiar }: {
   persona?: PersonaCrm | null; grupo?: GrupoWa | null; todas: string[];
-  alCambiar: (c: { etiquetas: string[]; notas: string | null }) => void;
+  alCambiar: (c: { etiquetas?: string[]; notas?: string | null; fuente?: string | null; fuente_manual?: string | null; seguimiento_at?: string | null; seguimiento_nota?: string | null }) => void;
 }) {
   const { sesion, editor, aviso } = useMarketing();
   const etiquetas = (persona ? persona.etiquetas : grupo?.etiquetas) ?? [];
@@ -36,6 +41,12 @@ export function PanelChat({ persona, grupo, todas, alCambiar }: {
   const [nueva, setNueva] = useState("");
   const [borrador, setBorrador] = useState<{ k: string; t: string } | null>(null);
   const [estado, setEstado] = useState("");
+  const [estadoO, setEstadoO] = useState("");
+  const [estadoS, setEstadoS] = useState("");
+  const segAt = (persona ? persona.seguimiento_at : grupo?.seguimiento_at) ?? null;
+  const segNotaGuardada = (persona ? persona.seguimiento_nota : grupo?.seguimiento_nota) ?? "";
+  const [segNota, setSegNota] = useState<{ k: string; t: string } | null>(null);
+  const notaSeg = segNota?.k === clave ? segNota.t : segNotaGuardada;
   const notas = borrador?.k === clave ? borrador.t : notasGuardadas;
 
   const guardar = async (c: { etiquetas?: string[]; notas?: string }) => {
@@ -47,6 +58,24 @@ export function PanelChat({ persona, grupo, todas, alCambiar }: {
       alCambiar(todo);
       setEstado("Guardado");
     } catch (e) { aviso((e as Error).message); setEstado(""); }
+  };
+  const origen = async (f: string) => {
+    if (!persona) return;
+    setEstadoO("Guardando…");
+    try {
+      const queda = await marcarOrigen(sesion.empresaId, persona.id, f);
+      alCambiar({ fuente: queda, fuente_manual: f || null });
+      setEstadoO(f ? "Guardado" : "Quitado: vuelve a lo detectado");
+    } catch (e) { aviso((e as Error).message); setEstadoO(""); }
+  };
+  const seguimiento = async (at: string | null, nota = notaSeg) => {
+    setEstadoS("Guardando…");
+    try {
+      await marcarSeguimiento(sesion.empresaId, persona ? { persona: persona.id } : { grupo: grupo?.jid }, at, nota);
+      alCambiar({ seguimiento_at: at, seguimiento_nota: at ? nota.trim() || null : null });
+      if (!at) setSegNota({ k: clave, t: "" });
+      setEstadoS(at ? "Guardado" : "Hecho");
+    } catch (e) { aviso((e as Error).message); setEstadoS(""); }
   };
   const anadir = (t: string) => {
     const x = t.trim().replace(/\s+/g, " ").slice(0, 40);
@@ -83,6 +112,35 @@ export function PanelChat({ persona, grupo, todas, alCambiar }: {
       </section>
 
       <section className="cv-sec">
+        <h3>Seguimiento <small>{estadoS}</small></h3>
+        {editor ? <>
+          <input type="datetime-local" className="cv-seg-in" value={segAt ? aLocal(segAt) : ""} aria-label="Fecha de seguimiento"
+            onChange={(e) => { if (e.target.value) void seguimiento(new Date(e.target.value).toISOString()); }} />
+          <div className="cv-etqs sug">
+            {[["Mañana", 1], ["En 3 días", 3], ["En 1 semana", 7]].map(([t, n]) => <button key={t} type="button" className="cv-etq-sug" onClick={() => void seguimiento(enDias(n as number))}>{t}</button>)}
+          </div>
+          <input className="cv-seg-in" value={notaSeg} maxLength={300} placeholder="Qué hay que hacer (opcional)"
+            onChange={(e) => setSegNota({ k: clave, t: e.target.value })}
+            onBlur={() => { if (segAt && notaSeg !== segNotaGuardada) void seguimiento(segAt, notaSeg); }} />
+          {segAt && <button type="button" className="btn" onClick={() => void seguimiento(null)}>✓ Hecho, quitar seguimiento</button>}
+          <p className="cv-sub">{segAt ? "Sale en la lista con su fecha y en el filtro «Seguimientos»." : "Elige una fecha y saldrá en el filtro «Seguimientos»."}</p>
+        </> : <p>{segAt ? new Date(segAt).toLocaleString("es-ES", { dateStyle: "medium", timeStyle: "short" }) : "Sin seguimiento"}{segNotaGuardada ? ` · ${segNotaGuardada}` : ""}</p>}
+      </section>
+
+      {persona && (
+        <section className="cv-sec">
+          <h3>Origen <small>{estadoO}</small></h3>
+          {editor ? (
+            <select className="cv-origen" value={persona.fuente_manual ?? ""} onChange={(e) => void origen(e.target.value)} aria-label="Origen del lead">
+              <option value="">{persona.fuente_manual ? "Volver a lo detectado" : `Detectado: ${fuenteTxt(persona.fuente)}`}</option>
+              {Object.entries(FUENTES).map(([k, t]) => <option key={k} value={k}>{t}</option>)}
+            </select>
+          ) : <p>{fuenteTxt(persona.fuente)}</p>}
+          <p className="cv-sub">{persona.fuente_manual ? "Marcado a mano: cuenta así en el CRM y en las métricas." : "Si no se ha detectado bien, elige el correcto."}{persona.palabra ? ` Palabra: ${persona.palabra}.` : ""}</p>
+        </section>
+      )}
+
+      <section className="cv-sec">
         <h3>Notas del equipo <small>{estado}</small></h3>
         <textarea className="cv-notas" value={notas} disabled={!editor} placeholder={editor ? "Apunta aquí lo importante: objeciones, situación, próximos pasos…" : "Sin notas"}
           onChange={(e) => { setBorrador({ k: clave, t: e.target.value }); setEstado(""); }}
@@ -95,7 +153,6 @@ export function PanelChat({ persona, grupo, todas, alCambiar }: {
           <h3>Datos</h3>
           <dl className="crm-dl">
             <dt>Etapa</dt><dd><Etapa k={persona.etapa} /></dd>
-            <dt>Origen</dt><dd>{fuenteTxt(persona.fuente)}{persona.palabra ? ` · ${persona.palabra}` : ""}</dd>
             <dt>Primer contacto</dt><dd>{persona.primer_at ? fHora(persona.primer_at) : "—"}</dd>
             {persona.llamada_at && <><dt>Llamada</dt><dd>{fHora(persona.llamada_at)}{persona.llamada_estado ? ` · ${persona.llamada_estado}` : ""}</dd></>}
             {persona.setter && <><dt>Setter</dt><dd>{persona.setter}</dd></>}
