@@ -10,6 +10,7 @@ export type Rac = { P: number; C: number; G: number };
 export type Nutri = {
   meals: string[]; rac: Record<string, Rac>; excl?: string[]; noQty?: boolean; pasos?: number | null; deficit?: "std" | "alt";
   eval?: { a: Record<string, any>; secs?: any[]; at?: string } | null; inicio?: string | null; done?: Record<string, number>;
+  compra?: Record<string, Record<string, boolean>>;
 };
 
 export const SECCIONES_EV: { titulo: string; intro?: string; preguntas: any[] }[] = PREGUNTAS as any;
@@ -29,7 +30,7 @@ export function nutriDe(c: any): Nutri {
   for (const [m, r] of Object.entries(n.rac || {})) rac[m] = { ...rac[m], ...(r as Rac) };
   const ev = n.eval || null;
   return {
-    meals: n.meals || [], rac, noQty: n.noQty ?? (ev ? !!M.flags(ev.a).atracones : false), pasos: n.pasos ?? null, deficit: n.deficit || "std", eval: ev, inicio: n.inicio || null, done: n.done || {},
+    meals: n.meals || [], rac, noQty: n.noQty ?? (ev ? !!M.flags(ev.a).atracones : false), pasos: n.pasos ?? null, deficit: n.deficit || "std", eval: ev, inicio: n.inicio || null, done: n.done || {}, compra: n.compra || {},
     // Lo que no quiere comer y sus intolerancias se sacan de la evaluación la primera vez.
     excl: n.excl ?? (ev ? M.exclFrom(ev.a) : []),
   };

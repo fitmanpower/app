@@ -11,12 +11,12 @@ import { placeProgram } from "../../acciones";
 import { useKit, type Kit } from "../../kit";
 import { ACAT, logros, Pregunta } from "../../logros";
 import { freqTxt, vLog } from "../../negocio";
-import { nut, PlanVista } from "../../nutricion";
+import { PlanVista } from "../../nutricion";
+import { NutricionApp } from "../../nutri/App";
 import { Icono } from "../../ui";
 import { Miniatura } from "../../Miniatura";
 import { huecos } from "../Agenda";
 import { docVisible } from "../libreria/Contenido";
-import { listaCompra } from "../libreria/Nutricion";
 import { APT, RA, Telefono, useCapa } from "./Telefono";
 import { EntrenoApp } from "./EntrenoApp";
 import { EntrenoVista } from "../../Entreno";
@@ -80,7 +80,7 @@ export function AppSeccion({ cid, sec }: { cid: string; sec: string }) {
   if (c && fi) return <AppFormulario cid={cid} fid={fi} />;
   return (
     <Telefono cid={cid} sec={s} titulo={APT.find((x) => x[0] === s)![1]}>
-      {c && (s === "inicio" ? <Inicio k={k} c={c} /> : s === "nutricion" ? <Nutricion k={k} c={c} /> : s === "reservas" ? <Reservas k={k} c={c} /> : s === "evolucion" ? <Evolucion k={k} c={c} /> : <Mas k={k} c={c} />)}
+      {c && (s === "inicio" ? <Inicio k={k} c={c} /> : s === "nutricion" ? <NutricionApp k={k} c={c} /> : s === "reservas" ? <Reservas k={k} c={c} /> : s === "evolucion" ? <Evolucion k={k} c={c} /> : <Mas k={k} c={c} />)}
     </Telefono>
   );
 }
@@ -143,59 +143,6 @@ function Inicio({ k, c }: { k: Kit; c: any }) {
       ))}
       {ses && <><b>Próxima sesión</b><div className="ses" style={{ borderLeftColor: k.d.sesColor(ses) }}><b>{fd(ses.date)} · {ses.time} · {k.d.sesName(ses)}</b><span className="muted">{ses.mode || "Presencial"} · {ses.dur} min</span></div></>}
       {nextP.length > 0 && <><b>Próximos planes</b>{nextP.map((n) => <div key={n} className="card" style={{ padding: 10 }}><Icono k="grid" style={ico16} /> {n}</div>)}</>}
-    </>
-  );
-}
-
-function Nutricion({ k, c }: { k: Kit; c: any }) {
-  const N = nut(k.S);
-  const [pday, setPday] = useState(0);
-  const p = k.S.plans[c.nutritionId];
-  const g = k.S.plangroups[c.planGroupId];
-  if (!p) return (
-    <>
-      <div className="empty"><h2>Sin plan nutricional</h2><p>Tu entrenador aún no te ha asignado un plan.</p></div>
-      {g && <><b>{g.name}</b>{(g.planIds || []).map((i: string) => k.S.plans[i]).filter(Boolean).map((x: any) => (
-        <button key={x.id} className="tcard" onClick={() => { k.put("clients", { ...c, nutritionId: x.id }); k.toast("Plan elegido"); }}>
-          <span className="ti"><Icono k="bowl" /></span><b className="grow">{x.name}</b><span className="muted">{Math.round(N.planMac(x).kcal)} kcal</span></button>
-      ))}</>}
-    </>
-  );
-  const ds = N.planDays(p);
-  const di = Math.min(pday, ds.length - 1);
-  const d = ds[di];
-  const key = today();
-  const done: string[] = (c.mealsDone || {})[key] || [];
-  const m = N.planMac(p);
-  const marcar = (mi: number) => {
-    const kk = di + "." + mi;
-    const md = { ...(c.mealsDone || {}) };
-    const l: string[] = md[key] || [];
-    md[key] = l.includes(kk) ? l.filter((x) => x !== kk) : [...l, kk];
-    Object.keys(md).filter((x) => x < addD(today(), -30)).forEach((x) => { delete md[x]; });
-    k.put("clients", { ...c, mealsDone: md });
-  };
-  return (
-    <>
-      <div className="card" style={{ padding: 12 }}><b>{p.name}</b>
-        <div className="row" style={{ marginTop: 6, gap: 6 }}><span className="pill y">{Math.round(m.kcal)} kcal</span><span className="pill">P {Math.round(m.p)} g</span><span className="pill">C {Math.round(m.c)} g</span><span className="pill">G {Math.round(m.f)} g</span></div></div>
-      {ds.length > 1 && <div className="tabs" style={{ margin: 0 }}>{ds.map((x: any, i: number) => <button key={i} className={i === di ? "on" : ""} onClick={() => setPday(i)}>{x.name.slice(0, 3)}</button>)}</div>}
-      {d.meals.map((ml: any, mi: number) => {
-        const mm = N.mealMac(ml);
-        const ok = done.includes(di + "." + mi);
-        return (
-          <div key={mi} className="card" style={{ padding: 12 }}>
-            <div className="row" style={{ flexWrap: "nowrap" }}><b className="grow">{ml.name}</b><span className="muted" style={{ fontSize: 13 }}>{Math.round(mm.kcal)} kcal</span>
-              <button className={"s " + (ok ? "y" : "")} onClick={() => marcar(mi)} aria-pressed={ok}>{ok ? "Hecha" : "Marcar"}</button></div>
-            <ul style={{ margin: "6px 0 0", paddingInlineStart: 18, fontSize: 14 }}>
-              {(ml.foods || []).map((it: any, i: number) => { const f = N.foodById(it.fid); return <li key={i}>{it.qty} {f?.unit === "ud" ? "ud" : f?.unit || "g"} {f?.name || ""}</li>; })}
-              {(ml.recipes || []).map((r: any, i: number) => <li key={"r" + i}>{k.S.recipes[r.rid]?.name || ""} ({r.rations || 1} rac.)</li>)}
-            </ul>
-            {ml.text && <div className="muted" style={{ fontSize: 13, whiteSpace: "pre-wrap" }}>{ml.text}</div>}
-          </div>
-        );
-      })}
-      <button onClick={() => listaCompra(k, p)}>Lista de la compra</button>
     </>
   );
 }

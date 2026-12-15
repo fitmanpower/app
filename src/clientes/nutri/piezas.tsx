@@ -71,7 +71,7 @@ const GRN: Record<string, string> = { P: "proteína", C: "hidratos", G: "grasa" 
  * Cambiar un ingrediente por otro equivalente (toda la base de datos, mismo grupo, gramos calculados y dentro de
  * rango). Si cuenta en dos grupos, primero se elige el modo: «otro que cuente igual» o «uno de cada grupo».
  */
-export function Equivalencias({ r, i, elegir, cerrar, aviso }: { r: any; i: number; elegir: (items: [string, number][]) => void; cerrar: () => void; aviso?: string }) {
+export function Equivalencias({ r, i, elegir, cerrar, aviso, sinCantidades }: { r: any; i: number; elegir: (items: [string, number][]) => void; cerrar: () => void; aviso?: string; sinCantidades?: boolean }) {
   const [id, n] = r.items[i];
   const f = M.byId(id);
   const [modo, setModo] = useState<null | "same" | "split">(null);
@@ -90,17 +90,17 @@ export function Equivalencias({ r, i, elegir, cerrar, aviso }: { r: any; i: numb
     const a = os.filter((o) => !o.split), b = os.filter((o) => o.split);
     return <>
       {a.length ? <><p className="lbl">Mismo grupo</p>{a.map((o, j) => (
-        <button key={j} className="opt" type="button" onClick={() => elegirOpcion(o)}><span>{o.label}{o.casa && <small className="mac">{o.casa}</small>}</span><b>{o.q}</b></button>))}</>
+        <button key={j} className="opt" type="button" onClick={() => elegirOpcion(o)}><span>{o.label}{o.casa && !sinCantidades && <small className="mac">{o.casa}</small>}</span><b>{sinCantidades ? "" : o.q}</b></button>))}</>
         : <p className="sub">Sin resultados</p>}
       {b.length > 0 && <><p className="lbl">Cambiar por dos alimentos</p>{b.map((o, j) => (
-        <button key={j} className="opt" type="button" onClick={() => elegirOpcion(o)}><span>{o.label}</span><b>{o.q}</b></button>))}</>}
+        <button key={j} className="opt" type="button" onClick={() => elegirOpcion(o)}><span>{o.label}</span><b>{sinCantidades ? "" : o.q}</b></button>))}</>}
     </>;
   };
   const buscador = (ph: string) => <input className="search" type="search" placeholder={ph} value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" autoFocus />;
   let cuerpo: React.ReactNode;
   if (ks.length > 1 && !modo) {
     cuerpo = <>
-      <p className="eyebrow">Cambiar ingrediente</p><h4>{f.n} · {M.amt(f, n)}</h4>
+      <p className="eyebrow">Cambiar ingrediente</p><h4>{f.n} · {sinCantidades ? M.fmt(n) + " rac." : M.amt(f, n)}</h4>
       <p className="sub">Cuenta como {ks.map((k) => GRN[k]).join(" + ")}. ¿Por qué lo cambias?</p>
       <button className="opt" type="button" onClick={() => setModo("same")}><span>Otro alimento que cuente igual ({ks.map((k) => GRN[k]).join(" + ")})</span><b>›</b></button>
       <button className="opt" type="button" onClick={() => setModo("split")}><span>Un alimento de {GRN[ks[0]]} y otro de {GRN[ks[1]]}</span><b>›</b></button>
@@ -115,8 +115,8 @@ export function Equivalencias({ r, i, elegir, cerrar, aviso }: { r: any; i: numb
   } else {
     const os = M.eqList(id, n, q).filter((o: any) => modo !== "same" || !o.split);
     cuerpo = <>
-      <p className="eyebrow">Cambiar ingrediente</p><h4>{f.n} · {M.amt(f, n)}</h4>
-      <p className="sub">{M.MACN[f.m]}: {M.fmt(n)} rac. Mismo valor en raciones, gramos calculados con la base de datos.</p>
+      <p className="eyebrow">Cambiar ingrediente</p><h4>{f.n} · {sinCantidades ? M.fmt(n) + " rac." : M.amt(f, n)}</h4>
+      <p className="sub">{M.MACN[f.m]}: {M.fmt(n)} rac. {sinCantidades ? "Cualquiera de estos cuenta igual." : "Mismo valor en raciones, gramos calculados con la base de datos."}</p>
       {buscador(`Buscar en ${M.F.filter((x: any) => x.m === f.m).length} alimentos…`)}{lista(os)}
       {aviso && <p className="sub" style={{ marginTop: 8 }}>{aviso}</p>}
     </>;
