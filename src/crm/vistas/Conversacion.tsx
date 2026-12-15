@@ -34,6 +34,15 @@ function ventana(ultLead: string | null) {
   return { puede: false, txt: "Han pasado más de 7 días desde su último mensaje: Instagram no deja escribirle hasta que vuelva a escribir" };
 }
 
+/** Enlaces clicables dentro del texto (http(s)://… o www.…), como en WhatsApp. */
+const RE_URL = /((?:https?:\/\/|www\.)[^\s<>"]+[^\s<>".,;:!?)\]'»])/gi;
+function conEnlaces(t: string) {
+  const partes = t.split(RE_URL);
+  return partes.length === 1 ? t : partes.map((x, i) => (i % 2
+    ? <a key={i} href={/^www\./i.test(x) ? "https://" + x : x} target="_blank" rel="noreferrer noopener">{x}</a>
+    : x));
+}
+
 export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo, docs, alto }: { personaId: string; titulo?: string; foto?: string | null; tieneIg: boolean; tieneWa?: boolean; grupo?: { jid: string; nombre: string }; docs: { url: string; t: string }[]; alto?: boolean }) {
   const { sesion, editor, aviso } = useMarketing();
   const hayChat = tieneIg || !!tieneWa || !!grupo;
@@ -167,7 +176,7 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
                     {nombre && !seguido && <span className="autor">{nombre}{m.autor && m.autor_tel ? <small> +{m.autor_tel}</small> : null}</span>}
                     {m.story && <span className="x">↩︎ Responde a una story</span>}
                     {media && m.adjunto ? <AdjuntoWa empresa={sesion.empresaId} mid={m.mid} adjunto={m.adjunto} nos={m.nos} transcripcion={m.transcripcion} /> : m.adjunto && (/\.(jpe?g|png|webp|gif)|fbcdn|cdninstagram|lookaside/.test(m.adjunto) ? <img src={m.adjunto} alt="Adjunto" loading="lazy" /> : <a href={m.adjunto} target="_blank" rel="noreferrer">Adjunto ↗</a>)}
-                    {texto ? <span className="t">{texto}</span> : !m.adjunto && <i>(sin texto)</i>}
+                    {texto ? <span className="t">{conEnlaces(texto)}</span> : !m.adjunto && <i>(sin texto)</i>}
                     <span className="h">{mezcla && m.canal !== "NOTA" ? ((m.canal ?? "IG") === "WA" ? "WhatsApp · " : "Instagram · ") : ""}{m.origen === "app" ? "Desde la app · " : ""}{hora(m.at)}</span>
                   </div>
                 </div>

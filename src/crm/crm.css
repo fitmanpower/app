@@ -292,3 +292,4 @@ main.cv-main{padding:0;max-width:none;margin:0}
 .wa-barra textarea:focus{border-color:var(--y)}
 .wa-icono{color:var(--mut)}
 .wa-icono.on{color:var(--wa-acento)}
+.wa-fondo .crm-msg .t a{color:light-dark(#0b64c0,#53bdeb);text-decoration:underline;overflow-wrap:anywhere}
