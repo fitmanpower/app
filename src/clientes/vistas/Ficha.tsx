@@ -8,14 +8,14 @@ import { assignProgram, checkForm, clientForm, completeTask, delCheck, delMetric
 import { R, useKit, type Kit } from "../kit";
 import { ACAT, logros, Pregunta } from "../logros";
 import { Pagina } from "../Marco";
-import { nut, PlanVista } from "../nutricion";
+import { FichaNutricion } from "../nutri/Ficha";
 import { sellForm, payForm, TablaPagos, TarjetaBono } from "../negocio";
 import { Icono, Pestanas, Sel, Who } from "../ui";
 
 export const PESTANAS: [string, string, string, string][] = [
   ["planificacion", "Planificación", "Entrenos, hábitos, métricas y mensajes en el calendario", "plan"],
   ["informacion", "Información", "Perfil, formularios, historial, plan y pagos", "info"],
-  ["nutricion", "Nutrición", "Plan nutricional asignado y sus macros", "food"],
+  ["nutricion", "Nutrición", "Evaluación inicial, comidas y raciones, y sus menús", "food"],
   ["archivos", "Archivos", "Documentos y vídeos que ve tu cliente", "doc"],
   ["evolucion", "Evolución", "Medidas, panel de progreso, logros y cumplimiento", "chart"],
   ["seguimiento", "Seguimiento", "Check-ins y notas de cada revisión", "chat"],
@@ -176,33 +176,6 @@ function Informacion({ k, c }: { k: Kit; c: any }) {
   </>;
 }
 
-// ===== Nutrición =====
-function Nutricion({ k, c }: { k: Kit; c: any }) {
-  const { S, d } = k;
-  const N = nut(S);
-  const pl = S.plans[c.nutritionId], g = S.plangroups[c.planGroupId];
-  return <>
-    <div className="card" style={{ marginBottom: 16 }}>
-      <div className="f2">
-        <label>Plan nutricional asignado
-          <select value={c.nutritionId || ""} onChange={(e) => { k.put("clients", { ...c, nutritionId: e.target.value }); k.toast("Plan asignado"); }}>
-            <option value="">Sin plan</option>{d.arr("plans").map((p) => <option key={p.id} value={p.id}>{p.name} · {Math.round(N.planMac(p).kcal)} kcal</option>)}
-          </select></label>
-        <label>Agrupación de planes <small>(tu cliente elige entre ellos)</small>
-          <select value={c.planGroupId || ""} onChange={(e) => { k.put("clients", { ...c, planGroupId: e.target.value }); k.toast("Agrupación asignada"); }}>
-            <option value="">Ninguna</option>{d.arr("plangroups").map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-          </select></label>
-      </div>
-      <div className="row" style={{ marginTop: 10 }}><Link className="s hbtn" href={R.libreria("nutricion") + "?calcular=" + c.id}>Calcular con sus datos</Link></div>
-      {c.allergies && <p className="note" style={{ marginTop: 10 }}>Alergias e intolerancias: {c.allergies}</p>}
-    </div>
-    {pl ? <PlanVista p={pl} S={S} acciones={<Link className="s hbtn" href={R.libreria("nutricion") + "/" + pl.id}><Icono k="edit" />Editar plan</Link>} />
-      : <div className="empty"><h2>Sin plan asignado</h2><p>Asígnale un plan de tu librería o crea uno con la calculadora de macros.</p></div>}
-    {g && <><h2 style={{ marginTop: 18 }}>{g.name}</h2><div className="grid g3">{(g.planIds || []).map((i: string) => S.plans[i]).filter(Boolean).map((p: any) => (
-      <div key={p.id} className="card"><b>{p.name}</b><p className="muted" style={{ margin: "4px 0 8px" }}>{Math.round(N.planMac(p).kcal)} kcal · {p.ptype === "semanal" ? "Semanal" : "Diario"}</p>
-        <button className="s" onClick={() => k.form({ titulo: p.name, ancho: true, ok: "Cerrar", cuerpo: <PlanVista p={p} S={S} /> })}><Icono k="eye" />Ver</button></div>))}</div></>}
-  </>;
-}
 
 // ===== Archivos =====
 const docVisible = (x: any, c: any) => x.vis !== "tags" || (x.tags || []).some((t: string) => (c.tags || []).includes(t));
@@ -370,7 +343,7 @@ export default function Ficha({ id, pestana }: { id: string; pestana: string }) 
   const lateral = PESTANAS.map(([x, l, dd, ic]) => [R.ficha(id, x), l, dd, ic, x === tab] as [string, string, string, string, boolean]);
   if (!c) return <Pagina migas={migas}><h1>Cliente no encontrado</h1><p><Link href={R.lista}>Volver a clientes</Link></p></Pagina>;
   const [estado, cls] = k.d.planState(c);
-  const Vista = { planificacion: Planificacion, informacion: Informacion, nutricion: Nutricion, archivos: Archivos, evolucion: Evolucion, seguimiento: Seguimiento }[tab]!;
+  const Vista = { planificacion: Planificacion, informacion: Informacion, nutricion: FichaNutricion, archivos: Archivos, evolucion: Evolucion, seguimiento: Seguimiento }[tab]!;
   return (
     <Pagina migas={migas} lateral={lateral}>
       <div className="head">

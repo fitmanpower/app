@@ -28,15 +28,23 @@ export const SEC: Record<string, Seccion> = {
       ["workouts", "Workouts", "Rutinas por bloques con descansos y superseries", "bolt"],
       ["habitos", "Cardio y hábitos", "Pasos, cardio y rutinas diarias para asignar", "step"],
       ["programas", "Programas", "Semanas de tareas listas para asignar", "grid"],
-      ["nutricion", "Planes nutricionales", "Planes diarios o semanales con alimentos y macros", "bowl"],
-      ["recetas", "Recetas", "Recetas con alimentos y macros para tus planes", "food"],
-      ["alimentos", "Alimentos", "Medidas y valores nutricionales para tus planes", "apple"],
-      ["agrupaciones", "Agrupaciones de planes", "Conjuntos de planes nutricionales para asignar", "layers"],
       ["videos", "Vídeos", "Vídeos con etiquetas para tus clientes", "video"],
       ["documentos", "Documentos", "Archivos y guías con su visibilidad", "doc"],
       ["formularios", "Formularios", "Cuestionario inicial y formularios de seguimiento", "form"],
       ["plantillas", "Plantillas", "Rutinas listas para duplicar por nivel y lugar", "copy"],
       ["logros", "Logros", "Insignias que tus clientes desbloquean", "trophy"],
+    ],
+  },
+  // Nutrición como el prototipo FITMANPOWER Nutrition (Carlos, 15-dic). Los planes antiguos de la librería siguen en
+  // /clientes/libreria/nutricion, recetas, alimentos y agrupaciones, pero ya no salen en el menú.
+  nutricion: {
+    l: "Nutrición", i: "food", ruta: "/clientes/nutricion",
+    items: [
+      ["clientas", "Clientas", "Evaluación inicial, comidas y raciones, y sus menús", "users"],
+      ["recetario", "Recetario", "Recetas del equipo, plantillas y guardadas", "book"],
+      ["generador", "Generador", "Platos que cuadran con las raciones", "bolt"],
+      ["alimentos", "Alimentos", "Base de datos con ración y medida casera", "apple"],
+      ["plantillas", "Plantillas de menú", "Semanas guardadas por el equipo", "copy"],
     ],
   },
   agenda: {

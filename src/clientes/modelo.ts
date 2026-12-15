@@ -7,12 +7,12 @@ export type Doc = { id: string; [k: string]: any };
 export type Col =
   | "clients" | "programs" | "sessions" | "payments" | "plans" | "exercises" | "tasks" | "stypes" | "products"
   | "vouchers" | "leads" | "workouts" | "forms" | "team" | "recipes" | "foods" | "achievements" | "docs" | "videos"
-  | "groups" | "coupons" | "schedules" | "plangroups" | "tags" | "settings";
+  | "groups" | "coupons" | "schedules" | "plangroups" | "tags" | "settings" | "menus" | "mplantillas";
 
 export const COLS: Col[] = [
   "clients", "programs", "sessions", "payments", "plans", "exercises", "tasks", "stypes", "products", "vouchers",
   "leads", "workouts", "forms", "team", "recipes", "foods", "achievements", "docs", "videos", "groups", "coupons",
-  "schedules", "plangroups", "tags", "settings",
+  "schedules", "plangroups", "tags", "settings", "menus", "mplantillas",
 ];
 
 type Campo = [clave: string, columna: string, tipo?: "fecha" | "num" | "int" | "uuid" | "uuids"];
@@ -53,6 +53,16 @@ export const MAPAS: Record<Col, Mapa> = {
   videos: {
     tabla: "mkt_cl_documentos", fijo: { tipo: "video" }, filtro: ["tipo", "video"],
     campos: [["name", "nombre"], ["desc", "descripcion"], ["url", "url"], ["cats", "categorias"], ["vis", "visible_para"], ["tags", "etiquetas"]],
+  },
+  // Nutrición: Menú 1…6 de cada clienta y plantillas de menú del equipo (misma tabla, distinto tipo).
+  menus: {
+    tabla: "mkt_cl_menus", fijo: { tipo: "menu" }, filtro: ["tipo", "menu"],
+    campos: [["clientId", "cliente_id", "uuid"], ["n", "numero", "int"], ["mes", "mes", "fecha"], ["status", "estado"], ["meals", "comidas"],
+      ["week", "semana"], ["changes", "cambios"]],
+  },
+  mplantillas: {
+    tabla: "mkt_cl_menus", fijo: { tipo: "plantilla" }, filtro: ["tipo", "plantilla"],
+    campos: [["name", "nombre"], ["meals", "comidas"], ["week", "semana"]],
   },
   achievements: {
     tabla: "mkt_cl_logros",
@@ -147,7 +157,7 @@ export function aFila(col: Col, empresaId: string, d: Doc): Record<string, unkno
     const v = aColumna(d[k], t);
     if (c === "creado" && v == null) continue;
     if (k === "doneAt") fila[c] = v ? new Date(String(v).replace(" ", "T")).toISOString() : null;
-    else if (c === "items" || c === "cargas" || c === "historial" || c === "dias" || c === "comidas" || c === "plan" || c === "preguntas" || c === "programas")
+    else if (c === "items" || c === "cargas" || c === "historial" || c === "dias" || c === "comidas" || c === "plan" || c === "preguntas" || c === "programas" || c === "semana" || c === "cambios")
       fila[c] = v ?? [];
     else if (c === "franjas") fila[c] = v ?? {};
     else if (c === "etiquetas" && col !== "recipes") fila[c] = Array.isArray(v) ? v : [];
