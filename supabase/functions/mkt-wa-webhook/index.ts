@@ -3,6 +3,7 @@
 //   POST ?e=<empresa>&k=<token>   (Evolution) evento «messages.upsert»; el token está en la credencial «evolution» (datos.webhook_token)
 //   POST ?accion=historial  (JWT admin, body {empresa, pagina}) importa los mensajes antiguos que guarda el servidor (por páginas)
 //   POST ?accion=media      (JWT miembro, body {empresa, mid}) enlace temporal a la foto/audio/documento de un mensaje (lo copia a Storage)
+//   POST ?accion=subida     (JWT editor, body {empresa, nombre}) dirección firmada para subir un archivo a mkt-wa/<empresa>/salida/
 //   POST ?accion=archivo    (JWT editor, body {empresa, persona|grupo, ruta, mime, nombre, texto, audio}) envía un archivo subido a mkt-wa/<empresa>/salida/
 //   POST ?accion=resumen    (JWT miembro, body {empresa, persona|grupo}) resumen de la conversación con IA (Gemini)
 // La dirección la da de alta mkt-conexiones en cada instancia al comprobar el número. No toca la integración con Chatwoot.
@@ -14,6 +15,27 @@ const ok = () => new Response("ok");
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type, apikey, x-client-info" };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...CORS, "content-type": "application/json" } });
 const BUCKET = "mkt-wa";
+/** Crea el almacén privado de archivos si aún no existe (así no depende de ninguna migración). */
+let hayBucket = false;
+async function asegurarBucket() {
+  if (hayBucket) return;
+  const { data } = await db.storage.getBucket(BUCKET);
+  if (!data) {
+    const { error } = await db.storage.createBucket(BUCKET, { public: false });
+    if (error && !/exist/i.test(error.message)) throw new Error("Almacén de archivos: " + error.message);
+  }
+  hayBucket = true;
+}
+/** Quita los envoltorios de WhatsApp (mensajes temporales, «ver una vez», documento con texto…). */
+function desenvolver(m: Record<string, any> = {}): Record<string, any> {
+  for (let i = 0; i < 4; i++) {
+    const dentro = m.ephemeralMessage?.message ?? m.viewOnceMessage?.message ?? m.viewOnceMessageV2?.message ?? m.viewOnceMessageV2Extension?.message
+      ?? m.documentWithCaptionMessage?.message ?? m.editedMessage?.message;
+    if (!dentro) break;
+    m = dentro;
+  }
+  return m;
+}
 
 async function miembro(req: Request, eid: string, rol: "ver" | "editar" | "admin" = "ver") {
   const jwt = req.headers.get("authorization")?.replace(/^Bearer /, "");
@@ -47,17 +69,17 @@ function fila(eid: string, inst: string, numero: string, d: any, origen: string)
   if (!key.id || String(key.remoteJid ?? "").endsWith("@broadcast")) return null;
   const contacto = jid(key.remoteJid, key.remoteJidAlt ?? key.senderPn ?? d.senderPn);
   if (!contacto) return null;
-  const m = d.message ?? {};
+  const m = desenvolver(d.message ?? {});
   const texto = textoDe(m);
   if (!texto) return null; // avisos internos de WhatsApp (claves, ediciones…)
-  const media = m.imageMessage ?? m.videoMessage ?? m.audioMessage ?? m.documentMessage ?? m.documentWithCaptionMessage?.message?.documentMessage ?? m.stickerMessage;
+  const media = m.imageMessage ?? m.videoMessage ?? m.ptvMessage ?? m.audioMessage ?? m.documentMessage ?? m.stickerMessage;
   const grupo = contacto.endsWith("@g.us");
   const ts = Number(d.messageTimestamp ?? 0);
   return {
     mid: `wa:${key.id}`, empresa_id: eid, canal: "WA", contacto, numero, conv_id: inst,
     at: new Date(ts > 0 ? ts * 1000 : Date.now()).toISOString(), nos: !!key.fromMe, texto, origen,
-    // Los archivos se piden al servidor cuando alguien los abre (accion=media): evo:<instancia>|<tipo>|<nombre>
-    adjunto: media ? `evo:${inst}|${media.mimetype ?? ""}|${String(media.fileName ?? "").replace(/\|/g, " ")}` : null,
+    // Los archivos se piden al servidor cuando alguien los abre (accion=media): evo:<instancia>|<tipo>|<nombre>|<segundos>
+    adjunto: media ? `evo:${inst}|${media.mimetype ?? ""}|${String(media.fileName ?? "").replace(/\|/g, " ")}|${Number(media.seconds ?? 0) || ""}` : null,
     autor: key.fromMe ? null : (d.pushName || null),
     autor_tel: grupo && !key.fromMe ? jid(key.participant, key.participantAlt ?? key.participantPn) || null : null,
   };
@@ -119,7 +141,7 @@ function textoDe(m: Record<string, any> = {}) {
     ?? m.ephemeralMessage?.message?.conversation ?? m.ephemeralMessage?.message?.extendedTextMessage?.text;
   if (t) return String(t);
   if (m.imageMessage) return "📷 Foto";
-  if (m.videoMessage) return "🎥 Vídeo";
+  if (m.videoMessage || m.ptvMessage) return "🎥 Vídeo";
   if (m.audioMessage) return m.audioMessage.ptt ? "🎤 Audio" : "🎵 Audio";
   if (m.documentMessage || m.documentWithCaptionMessage) return `📄 ${m.documentMessage?.fileName ?? "Documento"}`;
   if (m.stickerMessage) return "Sticker";
@@ -204,24 +226,41 @@ async function acciones(req: Request, accion: string, eid: string, body: any): P
     const adj = String(m?.adjunto ?? "");
     if (!adj) return json({ error: "Este mensaje no tiene archivo" }, 404);
     let ruta = "";
+    await asegurarBucket();
     if (adj.startsWith("st:")) ruta = adj.slice(3).split("|")[0];
     else if (adj.startsWith("evo:")) {
       const [inst, mime] = adj.slice(4).split("|");
-      ruta = `${eid}/wa/${mid.replace(/[^\w-]/g, "_")}`;
+      // Las notas de voz llegan en OGG/Opus, que Safari e iPhone no reproducen: el servidor las pasa a MP4 (AAC), que se oye en todos.
+      const audio = mime.startsWith("audio/");
+      ruta = `${eid}/wa/${mid.replace(/[^\w-]/g, "_")}${audio ? ".m4a" : ""}`;
       const { data: ya } = await db.storage.from(BUCKET).list(`${eid}/wa`, { search: ruta.split("/").pop() });
       if (!ya?.length) {
         const s = await servidor(eid);
-        const j = await evo(s, `/chat/getBase64FromMediaMessage/${encodeURIComponent(inst)}`, { message: { key: { id: mid.slice(3) } }, convertToMp4: false });
+        const pedir = (mp4: boolean) => evo(s, `/chat/getBase64FromMediaMessage/${encodeURIComponent(inst)}`, { message: { key: { id: mid.slice(3) } }, convertToMp4: mp4 });
+        let j = await pedir(audio).catch((e) => (audio ? null : Promise.reject(e)));
+        if (audio && !j?.base64) { j = await pedir(false); ruta = ruta.replace(/\.m4a$/, ""); }
         const b64 = String(j?.base64 ?? "");
         if (!b64) return json({ error: "El servidor ya no tiene este archivo" }, 404);
         const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-        const { error } = await db.storage.from(BUCKET).upload(ruta, bytes, { contentType: j?.mimetype || mime || "application/octet-stream", upsert: true });
+        const tipo = audio && ruta.endsWith(".m4a") ? "audio/mp4" : (j?.mimetype || mime || "application/octet-stream");
+        const { error } = await db.storage.from(BUCKET).upload(ruta, bytes, { contentType: tipo, upsert: true });
         if (error) throw new Error(error.message);
       }
     } else return json({ url: adj }); // enlace normal (Instagram)
     const { data: f, error } = await db.storage.from(BUCKET).createSignedUrl(ruta, 3600);
     if (error) throw new Error(error.message);
     return json({ url: f.signedUrl });
+  }
+
+  // Dirección firmada para que la app suba el archivo a enviar (no depende de permisos del almacén).
+  if (accion === "subida") {
+    await miembro(req, eid, "editar");
+    await asegurarBucket();
+    const limpio = String(body.nombre ?? "archivo").normalize("NFD").replace(/[^\w.-]+/g, "_").slice(-80) || "archivo";
+    const ruta = `${eid}/salida/${crypto.randomUUID()}-${limpio}`;
+    const { data, error } = await db.storage.from(BUCKET).createSignedUploadUrl(ruta);
+    if (error) throw new Error(error.message);
+    return json({ ruta, token: data.token });
   }
 
   // Enviar un archivo (o una nota de voz) que la app ya subió a mkt-wa/<empresa>/salida/.

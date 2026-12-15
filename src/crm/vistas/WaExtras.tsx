@@ -1,43 +1,148 @@
 "use client";
 // Piezas de la conversación de WhatsApp: archivos (fotos, audios, vídeos, documentos), resumen con IA y nota de voz.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { leerResumen, pedirResumen, urlArchivo, type ResumenIA } from "../datos";
 
-/** adjunto = «evo:<instancia>|<tipo>|<nombre>» (llegó por WhatsApp) o «st:<ruta>|<tipo>|<nombre>» (enviado desde la app). */
+/** adjunto = «evo:<instancia>|<tipo>|<nombre>|<segundos>» (llegó por WhatsApp) o «st:<ruta>|<tipo>|<nombre>» (enviado desde la app). */
 export const esAdjuntoWa = (a?: string | null) => !!a && (a.startsWith("evo:") || a.startsWith("st:"));
+/** Textos que pone el servidor cuando el mensaje es solo un archivo: con el archivo a la vista sobran. */
+export const esEtiquetaArchivo = (t?: string | null) => !!t && /^(📷 Foto|🎥 Vídeo|🎤 Audio|🎵 Audio|📄 .*|Sticker)$/.test(t);
 
-export function AdjuntoWa({ empresa, mid, adjunto }: { empresa: string; mid: string; adjunto: string }) {
-  const [, mime = "", nombre = ""] = adjunto.replace(/^(evo|st):/, "").split("|");
-  const tipo = mime.startsWith("image/") ? "img" : mime.startsWith("audio/") ? "audio" : mime.startsWith("video/") ? "video" : "doc";
+const mmss = (s: number) => (Number.isFinite(s) && s > 0 ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}` : "0:00");
+const Play = () => <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M8 5.5v13a1 1 0 0 0 1.5.86l10.4-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z" /></svg>;
+const Pausa = () => <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor" /><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor" /></svg>;
+/** Barras fijas (como la onda de WhatsApp) sacadas del id del mensaje, para que cada audio tenga la suya. */
+function onda(mid: string, n = 34) {
+  let h = 0;
+  for (const c of mid) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return Array.from({ length: n }, () => { h = (h * 1103515245 + 12345) >>> 0; return 0.25 + ((h >>> 8) % 1000) / 1333; });
+}
+
+/** Pide el enlace del archivo solo cuando hace falta (y una vez). */
+function useArchivo(empresa: string, mid: string, solo: boolean) {
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [cargando, setCargando] = useState(false);
-  const cargar = async () => {
-    if (cargando) return;
-    setCargando(true); setError("");
-    try { setUrl(await urlArchivo(empresa, mid)); } catch (e) { setError((e as Error).message); }
-    setCargando(false);
+  const pedido = useRef<Promise<string> | null>(null);
+  const cargar = () => {
+    if (!pedido.current) {
+      setCargando(true); setError("");
+      pedido.current = urlArchivo(empresa, mid).then(
+        (u) => { setUrl(u); setCargando(false); return u; },
+        (e) => { setError((e as Error).message); setCargando(false); pedido.current = null; throw e; });
+    }
+    return pedido.current;
   };
-  // Fotos y audios se cargan solos; vídeos y documentos al pulsar.
-  useEffect(() => {
-    if (tipo !== "img" && tipo !== "audio") return;
-    let vivo = true;
-    urlArchivo(empresa, mid).then((u) => vivo && setUrl(u), (e) => vivo && setError(e.message));
-    return () => { vivo = false; };
-  }, [empresa, mid, tipo]);
+  useEffect(() => { if (solo) cargar().catch(() => {}); }, [solo]); // eslint-disable-line react-hooks/exhaustive-deps
+  return { url, error, cargando, cargar };
+}
 
-  if (error) return <span className="crm-adj-error">No se pudo abrir el archivo: {error}</span>;
-  if (url && tipo === "img") return <a href={url} target="_blank" rel="noreferrer"><img src={url} alt={nombre || "Foto"} loading="lazy" /></a>;
-  if (url && tipo === "audio") return <audio controls preload="none" src={url} className="crm-adj-audio" />;
-  if (url && tipo === "video") return <video controls preload="metadata" src={url} className="crm-adj-video" />;
-  if (url) return <a className="crm-adj-doc" href={url} target="_blank" rel="noreferrer">📄 {nombre || "Documento"} ↗</a>;
-  if (tipo === "img" || tipo === "audio") return <span className="crm-adj-cargando">Cargando…</span>;
-  return <button type="button" className="crm-adj-doc" onClick={cargar}>{tipo === "video" ? "🎥 Ver vídeo" : `📄 ${nombre || "Abrir documento"}`}{cargando ? " …" : ""}</button>;
+/** Nota de voz o audio con el aspecto de WhatsApp: botón redondo, onda, tiempo y velocidad. */
+function AudioWa({ empresa, mid, segundos, nos }: { empresa: string; mid: string; segundos: number; nos?: boolean }) {
+  const a = useArchivo(empresa, mid, false);
+  const ref = useRef<HTMLAudioElement>(null);
+  const [sonando, setSonando] = useState(false);
+  const [t, setT] = useState(0);
+  const [dur, setDur] = useState(segundos);
+  const [vel, setVel] = useState(1);
+  const barras = onda(mid);
+  const pulsar = async () => {
+    const el = ref.current;
+    if (!el) return;
+    if (sonando) { el.pause(); return; }
+    try {
+      if (!a.url) { el.src = await a.cargar(); }
+      el.playbackRate = vel;
+      await el.play();
+    } catch { /* el error se enseña abajo */ }
+  };
+  const saltar = (e: MouseEvent<HTMLDivElement>) => {
+    const el = ref.current, r = e.currentTarget.getBoundingClientRect();
+    if (!el || !a.url || !dur) return;
+    el.currentTime = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * dur;
+  };
+  const p = dur ? Math.min(1, t / dur) : 0;
+  return (
+    <div className={"wa-audio" + (nos ? " nos" : "")}>
+      <div className="wa-audio-ava" aria-hidden="true">🎤</div>
+      <button type="button" className="wa-audio-play" onClick={pulsar} aria-label={sonando ? "Pausar" : "Escuchar"} disabled={a.cargando}>
+        {a.cargando ? <span className="wa-spin" /> : sonando ? <Pausa /> : <Play />}
+      </button>
+      <div className="wa-audio-centro">
+        <div className="wa-onda" onClick={saltar} role="slider" aria-label="Posición" aria-valuemin={0} aria-valuemax={Math.round(dur)} aria-valuenow={Math.round(t)} tabIndex={-1}>
+          {barras.map((h, i) => <i key={i} style={{ height: `${Math.round(h * 100)}%` }} className={i / barras.length < p ? "on" : ""} />)}
+          <b style={{ left: `${p * 100}%` }} />
+        </div>
+        <div className="wa-audio-pie">
+          <span>{mmss(sonando || t ? t : dur)}</span>
+          {(sonando || t > 0) && <button type="button" className="wa-vel" onClick={() => { const v = vel === 1 ? 1.5 : vel === 1.5 ? 2 : 1; setVel(v); if (ref.current) ref.current.playbackRate = v; }}>{vel}×</button>}
+        </div>
+        {a.error && <span className="crm-adj-error">No se pudo cargar el audio: {a.error}</span>}
+      </div>
+      <audio ref={ref} preload="none" onPlay={() => setSonando(true)} onPause={() => setSonando(false)}
+        onEnded={() => { setSonando(false); setT(0); }} onTimeUpdate={(e) => setT(e.currentTarget.currentTime)}
+        onLoadedMetadata={(e) => Number.isFinite(e.currentTarget.duration) && setDur(e.currentTarget.duration)} />
+    </div>
+  );
+}
+
+/** Foto a pantalla completa (clic fuera o Esc para cerrar). */
+function VerFoto({ url, alCerrar }: { url: string; alCerrar: () => void }) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === "Escape" && alCerrar();
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [alCerrar]);
+  return (
+    <div className="wa-visor" onClick={alCerrar} role="dialog" aria-label="Foto">
+      <img src={url} alt="Foto" onClick={(e) => e.stopPropagation()} />
+      <a className="wa-visor-bajar" href={url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>Abrir original ↗</a>
+    </div>
+  );
+}
+
+export function AdjuntoWa({ empresa, mid, adjunto, nos }: { empresa: string; mid: string; adjunto: string; nos?: boolean }) {
+  const [, mime = "", nombre = "", seg = ""] = adjunto.replace(/^(evo|st):/, "").split("|");
+  const tipo = mime === "image/webp" && !nombre ? "sticker" : mime.startsWith("image/") ? "img" : mime.startsWith("audio/") ? "audio" : mime.startsWith("video/") ? "video" : "doc";
+  if (tipo === "audio") return <AudioWa empresa={empresa} mid={mid} segundos={Number(seg) || 0} nos={nos} />;
+  return <ArchivoWa empresa={empresa} mid={mid} tipo={tipo} nombre={nombre} mime={mime} segundos={Number(seg) || 0} />;
+}
+
+function ArchivoWa({ empresa, mid, tipo, nombre, mime, segundos }: { empresa: string; mid: string; tipo: string; nombre: string; mime: string; segundos: number }) {
+  // Fotos y stickers se cargan solos; vídeos y documentos al pulsar.
+  const a = useArchivo(empresa, mid, tipo === "img" || tipo === "sticker");
+  const [grande, setGrande] = useState(false);
+  const [verVideo, setVerVideo] = useState(false);
+  if (tipo === "img" || tipo === "sticker") {
+    if (a.error) return <div className="wa-foto vacia"><span className="crm-adj-error">No se pudo cargar la foto: {a.error}</span></div>;
+    if (!a.url) return <div className={"wa-foto vacia" + (tipo === "sticker" ? " sticker" : "")}><span className="wa-spin" /></div>;
+    return <>
+      <button type="button" className={"wa-foto" + (tipo === "sticker" ? " sticker" : "")} onClick={() => setGrande(true)}><img src={a.url} alt={nombre || "Foto"} loading="lazy" /></button>
+      {grande && <VerFoto url={a.url} alCerrar={() => setGrande(false)} />}
+    </>;
+  }
+  if (tipo === "video") {
+    if (verVideo && a.url) return <video className="wa-video" controls autoPlay playsInline src={a.url} />;
+    return (
+      <button type="button" className="wa-video vacio" onClick={() => a.cargar().then(() => setVerVideo(true), () => {})} disabled={a.cargando}>
+        <span className="wa-video-play">{a.cargando ? <span className="wa-spin claro" /> : <Play />}</span>
+        <span className="wa-video-pie">🎥 {segundos ? mmss(segundos) : "Vídeo"}</span>
+        {a.error && <span className="crm-adj-error">No se pudo cargar el vídeo: {a.error}</span>}
+      </button>
+    );
+  }
+  const ext = (nombre.split(".").pop() || mime.split("/").pop() || "doc").slice(0, 4).toUpperCase();
+  return (
+    <button type="button" className="wa-doc" disabled={a.cargando} onClick={() => a.cargar().then((u) => window.open(u, "_blank", "noopener"), () => {})}>
+      <span className="wa-doc-ico">{ext}</span>
+      <span className="wa-doc-txt"><b>{nombre || "Documento"}</b><small>{a.cargando ? "Abriendo…" : a.error ? `No se pudo abrir: ${a.error}` : "Pulsa para abrir"}</small></span>
+    </button>
+  );
 }
 
 const MIN_MENSAJES = 20, CADA = 20;
 /** Resumen con IA arriba del chat. Se hace solo cuando hay bastantes mensajes y se rehace cuando hay bastantes nuevos. */
-export function ResumenChat({ empresa, persona, grupo, mensajes }: { empresa: string; persona?: string; grupo?: string; mensajes: number | null }) {
+export function ResumenChat({ empresa, persona, grupo, mensajes, orden = 0 }: { empresa: string; persona?: string; grupo?: string; mensajes: number | null; orden?: number }) {
   const [r, setR] = useState<ResumenIA | null>(null);
   const [leido, setLeido] = useState(false);
   const [abierto, setAbierto] = useState(false);
@@ -54,23 +159,28 @@ export function ResumenChat({ empresa, persona, grupo, mensajes }: { empresa: st
     try { setR(await pedirResumen(empresa, { persona, grupo })); setAbierto(true); } catch (e) { setError((e as Error).message); }
     setHaciendo(false);
   };
+  // Botón «Resumir conversación» de la cabecera: rehace el resumen y lo abre.
+  useEffect(() => {
+    if (!orden) return;
+    pedido.current = true;
+    Promise.resolve().then(() => { setAbierto(true); return hacer(); });
+  }, [orden]); // eslint-disable-line react-hooks/exhaustive-deps
   // Automático: con 20 mensajes o más, si no hay resumen o hay 20 nuevos desde el último.
   useEffect(() => {
     if (!leido || pedido.current || mensajes == null || mensajes < MIN_MENSAJES) return;
     if (r?.resumen_ia && mensajes - (r.resumen_n ?? 0) < CADA) return;
     pedido.current = true;
     Promise.resolve().then(hacer);
-  }); // eslint-disable-line react-hooks/exhaustive-deps
+  });  
 
-  if (!r?.resumen_ia && !haciendo && !error) {
-    return (mensajes ?? 0) >= 4 ? <div className="crm-resumen"><button type="button" className="btn ghost" onClick={hacer}>✨ Resumir con IA</button></div> : null;
-  }
+  if (!r?.resumen_ia && !haciendo && !error) return null;
   return (
     <div className={"crm-resumen" + (abierto ? " abierto" : "")}>
       <button type="button" className="crm-resumen-cab" onClick={() => setAbierto(!abierto)}>
         ✨ Resumen IA{r?.resumen_at ? ` · ${new Date(r.resumen_at).toLocaleDateString("es-ES", { day: "numeric", month: "short" })}` : ""}{haciendo ? " · actualizando…" : ""}
         <span>{abierto ? "▲" : "▼"}</span>
       </button>
+      {abierto && haciendo && !r?.resumen_ia && <div className="crm-resumen-txt">Leyendo la conversación y resumiendo…</div>}
       {abierto && r?.resumen_ia && <div className="crm-resumen-txt">{r.resumen_ia}</div>}
       {abierto && <button type="button" className="btn ghost" disabled={haciendo} onClick={hacer}>{haciendo ? "Resumiendo…" : "Actualizar resumen"}</button>}
       {error && <p className="crm-adj-error">{error}</p>}

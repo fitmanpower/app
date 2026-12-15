@@ -2,9 +2,9 @@
 // Conversación de la persona dentro de la app, como en Instagram: los mensajes guardados salen al instante, los nuevos llegan
 // solos (webhook de Meta o de nuestro servidor de WhatsApp) y se puede escribir desde aquí, por Instagram o por WhatsApp.
 // Con «grupo» enseña un grupo de WhatsApp. Si la llamada viene de la hoja, también el documento con la conversación.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useMarketing } from "@/marketing/Contexto";
-import { AdjuntoWa, esAdjuntoWa, Grabadora, ResumenChat } from "./WaExtras";
+import { AdjuntoWa, esAdjuntoWa, esEtiquetaArchivo, Grabadora, ResumenChat } from "./WaExtras";
 import { enviarArchivo, enviarMensaje, escucharGrupos, nuevaNota, escucharMensajes, grupoLeido, leerConversaciones, leerMensajes, leerMensajesGrupo, marcarLeido, type MensajeGuardado } from "../datos";
 
 type Fuente = { k: string; t: string; tipo: "ig" } | { k: string; t: string; tipo: "doc"; url: string };
@@ -12,6 +12,9 @@ const diaTxt = (d: string) => new Date(d).toLocaleDateString("es-ES", { weekday:
 const hora = (d: string) => new Date(d).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
 /** Documento de Google en modo vista (se ve dentro de la app si el navegador tiene sesión con acceso). */
 const vistaDoc = (u: string) => { const m = u.match(/docs\.google\.com\/document\/d\/([\w-]+)/); return m ? `https://docs.google.com/document/d/${m[1]}/preview` : u; };
+/** Un color por persona (como los nombres de los grupos de WhatsApp): el mismo autor sale siempre del mismo color. */
+const COLORES = ["#e5484d", "#d6409f", "#8e4ec6", "#3e63dd", "#0090ff", "#12a594", "#30a46c", "#f76b15", "#a07553", "#e54666", "#6e56cf", "#0d74ce", "#5bb98b", "#d97706"];
+const colorDe = (k: string) => { let h = 7; for (const c of k) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORES[h % COLORES.length]; };
 const clave = (m: MensajeGuardado) => m.mid || `${m.at}|${m.nos}|${m.texto}`;
 /** Une mensajes sin repetir, en orden. */
 const unir = (a: MensajeGuardado[], b: MensajeGuardado[]) => {
@@ -43,6 +46,7 @@ export function Conversacion({ personaId, tieneIg, tieneWa, grupo, docs, alto }:
   const [enviando, setEnviando] = useState(false);
   const [via, setVia] = useState<"IG" | "WA" | null>(null);
   const [nota, setNota] = useState(false);
+  const [resumir, setResumir] = useState(0);
   const archivoRef = useRef<HTMLInputElement>(null);
   const abajo = useRef<HTMLDivElement>(null);
   const f = fuentes.find((x) => x.k === sel) ?? fuentes[0];
@@ -108,25 +112,35 @@ export function Conversacion({ personaId, tieneIg, tieneWa, grupo, docs, alto }:
         <b>Conversación</b>
         {fuentes.length > 1 && <select value={f.k} onChange={(e) => setSel(e.target.value)} aria-label="Qué conversación">{fuentes.map((x) => <option key={x.k} value={x.k}>{x.t}</option>)}</select>}
         {f.tipo === "doc" && <a className="btn ghost" href={f.url} target="_blank" rel="noreferrer">Abrir aparte ↗</a>}
+        {f.tipo !== "doc" && (msgs?.length ?? 0) >= 4 && <button type="button" className="btn ghost" onClick={() => setResumir((n) => n + 1)} title="Resumen de la conversación con IA">✨ Resumir conversación</button>}
       </div>
       {f.tipo === "doc" ? <iframe className="crm-doc" src={vistaDoc(f.url)} title={f.t} /> : (
         <>
           <ResumenChat key={grupo?.jid ?? personaId} empresa={sesion.empresaId} persona={grupo ? undefined : personaId} grupo={grupo?.jid}
-            mensajes={msgs ? msgs.filter((m) => m.canal !== "NOTA").length : null} />
-          <div className="crm-chat-cuerpo">
+            mensajes={msgs ? msgs.filter((m) => m.canal !== "NOTA").length : null} orden={resumir} />
+          <div className="crm-chat-cuerpo wa-fondo">
             {!msgs?.length && (error ? <p className="crm-vacio">No se pudo leer la conversación: {error}</p> : !msgs ? <p className="crm-vacio">Cargando la conversación…</p> : <p className="crm-vacio">{tieneIg ? "Instagram no devuelve mensajes de esta conversación." : "Aún no hay mensajes. Puedes escribirle por WhatsApp."}</p>)}
-            {msgs?.map((m) => {
+            {msgs?.map((m, i) => {
               const d = diaTxt(m.at), nuevoDia = d !== ultDia;
               ultDia = d;
+              const prev = i > 0 ? msgs[i - 1] : null;
+              const quien = m.canal === "NOTA" ? "nota" : m.nos ? "nos" : (m.autor_tel || m.autor || m.contacto || "lead");
+              const quienPrev = !prev || nuevoDia ? "" : prev.canal === "NOTA" ? "nota" : prev.nos ? "nos" : (prev.autor_tel || prev.autor || prev.contacto || "lead");
+              const seguido = quien === quienPrev; // mismo autor que el anterior: sin nombre ni pico, como en WhatsApp
+              const color = !m.nos && m.canal !== "NOTA" ? colorDe(quien) : undefined;
+              const media = !!m.adjunto && esAdjuntoWa(m.adjunto);
+              const texto = media && esEtiquetaArchivo(m.texto) ? "" : m.texto;
+              const nombre = grupo && !m.nos && m.canal !== "NOTA" ? (m.autor || (m.autor_tel ? "+" + m.autor_tel : "")) : "";
               return (
                 <div key={clave(m)} style={{ display: "contents" }}>
                   {nuevoDia && <div className="crm-dia">{d}</div>}
-                  <div className={"crm-msg" + (m.canal === "NOTA" ? " nota" : m.nos ? " nos" : "")}>
+                  <div className={"crm-msg" + (m.canal === "NOTA" ? " nota" : m.nos ? " nos" : "") + (seguido ? " seguido" : "") + (media ? " con-media" : "")}
+                    style={color ? ({ "--c": color } as CSSProperties) : undefined}>
                     {m.canal === "NOTA" && <span className="x">🔒 Nota interna</span>}
-                    {grupo && !m.nos && <span className="x">{m.autor || (m.autor_tel ? "+" + m.autor_tel : "")}</span>}
+                    {nombre && !seguido && <span className="autor">{nombre}{m.autor && m.autor_tel ? <small> +{m.autor_tel}</small> : null}</span>}
                     {m.story && <span className="x">↩︎ Responde a una story</span>}
-                    {m.texto || (m.adjunto ? "" : <i>(sin texto)</i>)}
-                    {m.adjunto && esAdjuntoWa(m.adjunto) ? <AdjuntoWa empresa={sesion.empresaId} mid={m.mid} adjunto={m.adjunto} /> : m.adjunto && (/\.(jpe?g|png|webp|gif)|fbcdn|cdninstagram|lookaside/.test(m.adjunto) ? <img src={m.adjunto} alt="Adjunto" loading="lazy" /> : <a href={m.adjunto} target="_blank" rel="noreferrer">Adjunto ↗</a>)}
+                    {media && m.adjunto ? <AdjuntoWa empresa={sesion.empresaId} mid={m.mid} adjunto={m.adjunto} nos={m.nos} /> : m.adjunto && (/\.(jpe?g|png|webp|gif)|fbcdn|cdninstagram|lookaside/.test(m.adjunto) ? <img src={m.adjunto} alt="Adjunto" loading="lazy" /> : <a href={m.adjunto} target="_blank" rel="noreferrer">Adjunto ↗</a>)}
+                    {texto ? <span className="t">{texto}</span> : !m.adjunto && <i>(sin texto)</i>}
                     <span className="h">{mezcla && m.canal !== "NOTA" ? ((m.canal ?? "IG") === "WA" ? "WhatsApp · " : "Instagram · ") : ""}{m.origen === "app" ? "Desde la app · " : ""}{hora(m.at)}</span>
                   </div>
                 </div>

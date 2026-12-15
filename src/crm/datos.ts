@@ -232,10 +232,9 @@ async function wa<T>(accion: string, body: Record<string, unknown>): Promise<T> 
 export const urlArchivo = (eid: string, mid: string) => wa<{ url: string }>("media", { empresa: eid, mid }).then((r) => r.url);
 /** Sube el archivo a Storage y lo envía por WhatsApp a la persona o al grupo. */
 export async function enviarArchivo(eid: string, destino: { persona?: string; grupo?: string }, archivo: File | Blob, opc: { nombre: string; texto?: string; audio?: boolean }): Promise<MensajeGuardado> {
-  const limpio = opc.nombre.normalize("NFD").replace(/[^\w.-]+/g, "_").slice(-80) || "archivo";
-  const ruta = `${eid}/salida/${crypto.randomUUID()}-${limpio}`;
   const mime = archivo.type || "application/octet-stream";
-  const { error } = await supabase().storage.from("mkt-wa").upload(ruta, archivo, { contentType: mime, upsert: false });
+  const { ruta, token } = await wa<{ ruta: string; token: string }>("subida", { empresa: eid, nombre: opc.nombre });
+  const { error } = await supabase().storage.from("mkt-wa").uploadToSignedUrl(ruta, token, archivo, { contentType: mime });
   fallo(error);
   const r = await wa<{ mensaje: MensajeGuardado }>("archivo", { empresa: eid, ...destino, ruta, mime, nombre: opc.nombre, texto: opc.texto ?? "", audio: !!opc.audio });
   return r.mensaje;
