@@ -213,6 +213,11 @@ export async function enviarMensaje(eid: string, pid: string, texto: string, can
 export async function marcarLeido(pid: string) {
   await supabase().rpc("mkt_crm_leido", { pid });
 }
+/** «Marcar como no leído»: vuelve a salir con el contador en la lista. */
+export async function marcarNoLeido(pid: string) {
+  const { error } = await supabase().rpc("mkt_crm_no_leido", { pid });
+  fallo(error);
+}
 
 // ───── Grupos de WhatsApp (servidor propio) ─────
 export type GrupoWa = { jid: string; numero: string | null; nombre: string | null; msg_at: string | null; msg_texto: string | null; msg_nos: boolean | null; sin_leer: number; notas?: string | null; etiquetas?: string[]; foto?: string | null; foto_at?: string | null; seguimiento_at?: string | null; seguimiento_nota?: string | null };
@@ -241,6 +246,10 @@ export function escucharGrupos(eid: string, alNuevo: (m: MensajeGuardado) => voi
 }
 export async function grupoLeido(eid: string, jid: string) {
   await supabase().rpc("mkt_wa_grupo_leido", { eid, g: jid });
+}
+export async function grupoNoLeido(eid: string, jid: string) {
+  const { error } = await supabase().rpc("mkt_wa_grupo_no_leido", { eid, g: jid });
+  fallo(error);
 }
 
 // ───── WhatsApp: archivos, notas internas, resumen con IA e historial (función mkt-wa-webhook) ─────
