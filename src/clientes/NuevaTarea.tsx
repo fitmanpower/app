@@ -13,6 +13,7 @@ export const SECCIONES: [k: string, titulo: string, color: string][] = [
   ["documento", "Documento", "#2140a8"], ["evolucion", "Registrar evolución", "#6cc3f0"], ["sesion", "Sesión presencial / online", "#9b9be8"],
   ["programa", "Asignar programa", "#6b6b6b"], ["mensaje", "Programar mensaje", "#9b4fd1"], ["formulario", "Formulario", "#1f5a43"],
 ];
+export const BORRADOR = "fpm-borrador-workout";
 const DIAS = ["L", "M", "X", "J", "V", "S", "D"];
 
 /** Fechas de la tarea según la repetición elegida (máximo 200). */
@@ -44,7 +45,7 @@ function Lista({ items, nombre = "ref", vacio }: { items: { id: string; name: st
   );
 }
 
-function Seccion({ id, abierta, setAbierta, children }: { id: string; abierta: string; setAbierta: (s: string) => void; children: React.ReactNode }) {
+function Seccion({ id, abierta, setAbierta, extra, children }: { id: string; abierta: string; setAbierta: (s: string) => void; extra?: React.ReactNode; children: React.ReactNode }) {
   const [, titulo, color] = SECCIONES.find((s) => s[0] === id)!;
   const on = abierta === id;
   return (
@@ -52,12 +53,12 @@ function Seccion({ id, abierta, setAbierta, children }: { id: string; abierta: s
       <button type="button" className="nt-cab" aria-expanded={on} onClick={() => setAbierta(on ? "" : id)}>
         <i style={{ background: color }} />{titulo}<span className="sp" /><Icono k="left" className="nt-chev" />
       </button>
-      {on && <div className="nt-cuerpo">{children}<div className="nt-pie"><button type="submit" className="p">Guardar</button></div></div>}
+      {on && <div className="nt-cuerpo">{children}<div className="nt-pie">{extra}<button type="submit" className="p">Guardar</button></div></div>}
     </div>
   );
 }
 
-export function NuevaTarea({ k, fecha }: { k: Kit; fecha: string }) {
+export function NuevaTarea({ k, cid, fecha }: { k: Kit; cid: string; fecha: string }) {
   const [abierta, setAbierta] = useState("");
   const [rep, setRep] = useState(false);
   const [date, setDate] = useState(fecha);
@@ -65,7 +66,17 @@ export function NuevaTarea({ k, fecha }: { k: Kit; fecha: string }) {
   const [fin, setFin] = useState("durante");
   const ir = (h: string) => { k.cerrarForm(); k.go(h); };
   const nuevo = (h: string) => <button type="button" className="s" onClick={() => ir(h)}><Icono k="plus" />Nuevo</button>;
-  const sp = (id: string, ch: React.ReactNode) => <Seccion id={id} abierta={abierta} setAbierta={setAbierta}>{ch}</Seccion>;
+  const sp = (id: string, ch: React.ReactNode, extra?: React.ReactNode) => <Seccion id={id} abierta={abierta} setAbierta={setAbierta} extra={extra}>{ch}</Seccion>;
+  // «Modificar y añadir»: guarda la elección y abre el editor con una copia solo para esta clienta.
+  const modificar = (e: React.MouseEvent<HTMLButtonElement>) => {
+    const fd = new FormData(e.currentTarget.form!);
+    const f: Record<string, any> = {};
+    for (const [a] of fd) { const v = fd.getAll(a); f[a] = v.length > 1 ? v : v[0]; }
+    if (!f.ref || !k.S.workouts[String(f.ref)]) { k.toast("Elige primero un workout"); return; }
+    try { sessionStorage.setItem(BORRADOR, JSON.stringify({ cid, wid: f.ref, fechas: fechasRepeticion(f) })); } catch { /* nada */ }
+    ir(R.ficha(cid, "workout") + "/nuevo");
+  };
+
   return (
     <div className="nt">
       <input type="hidden" name="sec" value={abierta} />
@@ -90,7 +101,7 @@ export function NuevaTarea({ k, fecha }: { k: Kit; fecha: string }) {
         {sp("workout", <>
           <div className="nt-fila"><b>Selecciona el workout</b>{nuevo(R.libreria("workouts"))}</div>
           <Lista items={k.d.arr("workouts").map((w) => ({ id: w.id, name: w.name, sub: (w.items || []).length ? (w.items || []).filter((x: any) => !x.kind || x.kind === "ex").length + " ejercicios" : "" }))} vacio="Aún no tienes workouts." />
-        </>)}
+        </>, <button type="button" onClick={modificar}><Icono k="edit" />Modificar y añadir</button>)}
         {sp("cardio", <div className="nt-2">
           <div><div className="nt-fila"><b>Selecciona un cardio</b>{nuevo(R.libreria("habitos"))}</div>
             <Lista items={[{ id: "__libre", name: "Cardio libre (distancia y tiempo)" }, ...k.d.allHab().map((h) => ({ id: h.id, name: h.name }))]} vacio="" /></div>

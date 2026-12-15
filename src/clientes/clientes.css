@@ -839,3 +839,4 @@
 .fpm .nt-opts small{color:var(--mut);font-size:12.5px}
 .fpm .nt-checks{display:grid;gap:10px}
 @media (max-width:700px){.fpm .nt-2{grid-template-columns:1fr}}
+.fpm .nt-pie{gap:10px}
