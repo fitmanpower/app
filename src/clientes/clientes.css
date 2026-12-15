@@ -619,3 +619,19 @@
 .fpm .weditor .wlib-it .wmini{height:84px}
 .fpm .weditor .wcab{padding-left:16px}
 @media (min-width:1700px){.fpm .weditor{grid-template-columns:minmax(0,1fr) 400px}}
+/* Estilo «limpio» en todo Planificador clientes (15-dic): letra más fina y tamaños tipo Harbiz, colores propios */
+.fpm h1{font-size:22px;font-weight:600;letter-spacing:0;line-height:1.2}
+.fpm h2{font-size:17px;font-weight:600}
+.fpm h3{font-size:15px;font-weight:600}
+.fpm .head{margin-bottom:14px}
+.fpm button{min-height:36px;font-size:14px;font-weight:500;padding:6px 14px}
+.fpm button.p{font-weight:600}
+.fpm input,.fpm select,.fpm textarea{font-size:15px;min-height:38px;border-radius:8px;padding:7px 11px}
+.fpm input[type=text],.fpm input[type=number],.fpm input[type=date],.fpm input[type=url],.fpm input[type=search],.fpm input[type=email],.fpm input[type=tel],.fpm input[type=time],.fpm input[type=password]{font-size:15px;min-height:38px;border-radius:8px}
+@media (pointer:coarse){.fpm input,.fpm select,.fpm textarea,.fpm input[type=text],.fpm input[type=number],.fpm input[type=search]{font-size:16px}}
+.fpm .card{border-radius:12px;padding:16px}
+.fpm .kpi b{font-size:26px;font-weight:700}
+.fpm .pill{font-weight:500;font-size:12px}
+.fpm th{font-weight:600;font-size:12px}
+.fpm b,.fpm strong{font-weight:600}
+.fpm button.ic{width:36px}

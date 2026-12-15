@@ -98,7 +98,7 @@ export function Lateral() {
           {item("/crm", "Personas", ruta.startsWith("/crm"), <span className="lat-ico" aria-hidden>🗂️</span>)}
 
           {ve("/clientes") && <div className="lat-sec">Clientes</div>}
-          {item("/clientes", "Clientes", ruta.startsWith("/clientes"), <span className="lat-ico" aria-hidden>🏋️</span>)}
+          {item("/clientes", "Planificador clientes", ruta.startsWith("/clientes"), <span className="lat-ico" aria-hidden>🏋️</span>)}
 
           {(ve("/ventas/mi-agenda") || ve("/ventas/calendario")) && <div className="lat-sec">Ventas</div>}
           {item("/ventas/mi-agenda", "Mi agenda", ruta === "/ventas/mi-agenda", <span className="lat-ico" aria-hidden>🙋</span>)}
