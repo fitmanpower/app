@@ -609,7 +609,7 @@ function Crono({ modo0 = "crono", preset, auto }: { modo0?: string; preset?: num
   );
 }
 
-function CalculadoraRM() {
+export function CalculadoraRM() {
   const [w, setW] = useState("");
   const [r, setR] = useState("");
   const pw = num(w), pr = num(r);
@@ -737,7 +737,7 @@ function Tarea({ k, c, t }: { k: Kit; c: any; t: any }) {
       {head}
       <div className="row">{herramientas}<button className="s" onClick={() => capa.abrir("Calculadora de RM", <CalculadoraRM />)}><Icono k="calc" />Calculadora RM</button>{grpBtn}</div>
       {(t.items || []).map((it: any, i: number) => {
-        if (it.kind === "block") return <div key={i} className="pblk" style={{ background: "#121212", color: "#fff", fontWeight: 700, borderRadius: 10, padding: "8px 12px" }}>{it.title || "Bloque"}</div>;
+        if (it.kind === "block") return <div key={i} className="pblk" style={{ background: "#121212", color: "#fff", fontWeight: 700, borderRadius: 10, padding: "8px 12px" }}>{it.title || "Bloque"}{it.desc && <small style={{ display: "block", fontWeight: 400, opacity: .8 }}>{it.desc}</small>}</div>;
         if (it.kind === "rest") return <button key={i} className="rst" style={{ justifyContent: "flex-start", width: "100%", minHeight: 44 }} onClick={() => capa.abrir("Cronómetro", <Crono modo0="timer" preset={secsOf(it.secs)} auto />)}><Icono k="clock" /><span style={{ textAlign: "start" }}>Descansa durante {it.secs}</span><Icono k="play" /></button>;
         n++;
         const e = k.d.exById(it.ex);
@@ -747,6 +747,7 @@ function Tarea({ k, c, t }: { k: Kit; c: any; t: any }) {
             <div className="row" style={{ flexWrap: "nowrap" }}><span className="num" style={{ display: "inline-grid", placeItems: "center", width: 28, height: 28, borderRadius: 8, background: "var(--soft)", fontWeight: 700, fontSize: 13, flex: "none" }}>{n}</span><b className="grow">{k.d.exName(it.ex)}</b>{it.ss && <span className="pill y">Superserie</span>}</div>
             {e?.video && <div style={{ marginTop: 8 }}><Miniatura url={e.video} alt={k.d.exName(it.ex)} sinVideo={null} alto={150} /></div>}
             <div className="muted" style={{ fontSize: 13, marginTop: 4 }}>{it.sets} series × {it.reps}{it.rest ? " · " + it.rest + " de descanso" : ""}</div>
+            {it.note && <div style={{ fontSize: 13, marginTop: 4, fontWeight: 600 }}>{it.note}</div>}
             {e?.cues && <details style={{ fontSize: 13 }}><summary className="muted" style={{ cursor: "pointer" }}>Instrucciones</summary>{e.cues}</details>}
             <div className="setrow muted" style={{ fontSize: 12, fontWeight: 600 }}><span>Serie</span><span>Kg</span><span>Reps</span><span /></div>
             {[...Array(ns)].map((_, si) => {

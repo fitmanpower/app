@@ -21,10 +21,11 @@ export function dom(S: Datos) {
   const sesColor = (s: any) => stOf(s)?.color || "#121212";
   // Un ejercicio propio con «of» = id de base lo personaliza (p. ej. su vídeo) sin cambiar su id.
   const propios = () => arr("exercises").filter((e) => e.kind !== "habito");
+  // Los 40 ejercicios de serie empiezan ocultos (Carlos usa su propia librería); se pueden volver a mostrar.
   // «oculto»: ejercicio quitado de la librería; sigue existiendo para los workouts que ya lo usan.
   const exTodos = () => {
     const ps = propios(), cambios = new Map(ps.filter((e) => e.of).map((e) => [e.of, e]));
-    return [...BASE.map((b) => { const c = cambios.get(b.id); return c ? { ...b, ...c, id: b.id, base: true, own: c.id } : b; }), ...ps.filter((e) => !e.of)];
+    return [...BASE.map((b) => { const c = cambios.get(b.id); return c ? { ...b, oculto: true, ...c, id: b.id, base: true, own: c.id } : { ...b, oculto: true }; }), ...ps.filter((e) => !e.of)];
   };
   const allEx = (conOcultos = false) => exTodos().filter((e) => conOcultos || !e.oculto);
   const allHab = () => [...HAB_BASE, ...arr("exercises").filter((e) => e.kind === "habito")];

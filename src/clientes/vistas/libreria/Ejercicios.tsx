@@ -33,7 +33,7 @@ function valores(e: any, n: string): string[] {
   if (n === "equipamiento") return e.equip ? String(e.equip).split(",").map((x) => x.trim().toLowerCase()).filter(Boolean) : [];
   return [];
 }
-const etiquetasDe = (e: any) => [...CATS.flatMap(([n]) => valores(e, n)), ...lista(e.etiquetas)];
+export const etiquetasDe = (e: any) => [...CATS.flatMap(([n]) => valores(e, n)), ...lista(e.etiquetas)];
 
 /** Guarda cambios en un ejercicio; los de la librería base se guardan como personalización propia («of»). */
 function guardarEj(k: Kit, e: any, cambios: any) {
@@ -123,7 +123,7 @@ function CuerpoEj({ e, misEtiquetas }: { e: any; misEtiquetas: string[] }) {
   </>;
 }
 
-const Corazon = ({ on }: { on?: boolean }) => (
+export const Corazon = ({ on }: { on?: boolean }) => (
   <svg viewBox="0 0 24 24" width="22" height="22" fill={on ? "#f9b900" : "none"} stroke={on ? "#f9b900" : "currentColor"} strokeWidth={2} aria-hidden="true">
     <path d="M12 21s-7.5-4.6-9.5-9.2C1 8.3 3.2 5 6.6 5c2 0 3.4 1.1 4.1 2.3h.6C12 6.1 13.4 5 15.4 5 18.8 5 21 8.3 19.5 11.8 17.5 16.4 12 21 12 21z" />
   </svg>
@@ -160,7 +160,7 @@ function Tarjeta({ k, e }: { k: Kit; e: any }) {
     <div className="exc" role="button" tabIndex={0} onClick={abrir} onKeyDown={(x) => { if (x.key === "Enter") abrir(); }} aria-label={"Editar " + e.name}>
       <div className="exc-fondo">{tienePortada(e) ? <Portada url={e.video} imagen={e.imagen} alt={e.name} /> : <Figura m={e.muscle} />}</div>
       <div className="exc-capa" />
-      <span className="exc-autor">{e.base ? "Librería FitManPower" : "Creado por ti"}{esVideo(e.video) && <> · <Icono k="play" style={{ width: 12, height: 12 }} /> vídeo</>}</span>
+      <span className="exc-autor">{e.autor || (e.base ? "Librería FitManPower" : "Creado por ti")}{esVideo(e.video) && <> · <Icono k="play" style={{ width: 12, height: 12 }} /> vídeo</>}</span>
       <button type="button" className="exc-fav" aria-label={e.fav ? "Quitar de favoritos" : "Marcar como favorito"} aria-pressed={!!e.fav}
         onClick={(x) => { x.stopPropagation(); guardarEj(k, e, { fav: !e.fav }); }}><Corazon on={e.fav} /></button>
       {e.oculto && <span className="exc-oculto">Oculto</span>}
@@ -177,7 +177,8 @@ export function Ejercicios() {
   const [m, setM] = useState("");
   const [q, setQ] = useState("");
   const [ocultos, setOcultos] = useState(false);
-  const todos = k.d.allEx();
+  const [ver, setVer] = useState(60);
+  const todos = [...k.d.allEx()].sort((a: any, b: any) => a.name.localeCompare(b.name, "es"));
   const nOcultos = k.d.allEx(true).length - todos.length;
   const base = ocultos ? k.d.allEx(true).filter((e: any) => e.oculto) : todos;
   const f = base.filter((e: any) => (!m || (m === "fav" ? e.fav : e.muscle === m)) && (!q || (e.name + " " + etiquetasDe(e).join(" ")).toLowerCase().includes(q.toLowerCase())));
@@ -185,14 +186,15 @@ export function Ejercicios() {
     <Pagina sec="libreria" sub="ejercicios">
       <div className="head"><h1>Ejercicios <sup>{todos.length}</sup></h1><button className="p" onClick={() => exForm(k)}><Icono k="plus" />Crear un ejercicio</button></div>
       <div className="tbar">
-        <div className="search"><Icono k="search" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Busca por nombre, músculo, material o etiqueta…" aria-label="Buscar ejercicio" /></div>
+        <div className="search"><Icono k="search" /><input value={q} onChange={(e) => { setQ(e.target.value); setVer(60); }} placeholder="Busca por nombre, músculo, material o etiqueta…" aria-label="Buscar ejercicio" /></div>
         {nOcultos > 0 && <button className={"s" + (ocultos ? " p" : "")} onClick={() => setOcultos(!ocultos)}>{ocultos ? "Volver a la librería" : `Ocultos (${nOcultos})`}</button>}
       </div>
-      <div className="tabs">{["", "fav", ...MUS].map((x) => <button key={x} className={m === x ? "on" : ""} onClick={() => setM(x)}>{x === "fav" ? "Favoritos" : x || "Todos"}</button>)}</div>
+      <div className="tabs">{["", "fav", ...MUS].map((x) => <button key={x} className={m === x ? "on" : ""} onClick={() => { setM(x); setVer(60); }}>{x === "fav" ? "Favoritos" : x || "Todos"}</button>)}</div>
       {ocultos && <p className="muted">Ejercicios quitados de la librería. Pulsa «Mostrar en la librería» para recuperar uno.</p>}
-      <div className="exgrid">{f.map((e: any) => ocultos
+      <div className="exgrid">{f.slice(0, ver).map((e: any) => ocultos
         ? <div key={e.id} className="exc-wrap"><Tarjeta k={k} e={e} /><button className="s" onClick={() => guardarEj(k, e, { oculto: false })}>Mostrar en la librería</button></div>
         : <Tarjeta key={e.id} k={k} e={e} />)}</div>
+      {f.length > ver && <div className="row" style={{ justifyContent: "center", marginTop: 16 }}><button onClick={() => setVer(ver + 60)}>Ver más ({f.length - ver} restantes)</button></div>}
       {!f.length && <p className="muted">{m === "fav" ? "Aún no tienes favoritos: pulsa el corazón de un ejercicio." : "Sin resultados."}</p>}
     </Pagina>
   );

@@ -1,4 +1,4 @@
-import { EditorWorkout } from "@/clientes/vistas/libreria/Entreno";
+import { EditorWorkout } from "@/clientes/vistas/libreria/EditorWorkout";
 
 export default async function Page({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;

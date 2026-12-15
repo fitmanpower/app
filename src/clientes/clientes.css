@@ -474,3 +474,74 @@
 .fpm .chipb{border:1px solid #d6d6d6;background:#fff;color:#121212;border-radius:999px;padding:6px 14px;font-size:14px;min-height:0;cursor:pointer}
 .fpm .chipb:hover{border-color:#121212}
 .fpm .chipb.on{background:#f9b900;border-color:#f9b900;font-weight:600}
+/* Editor de workouts: tabla + librería lateral */
+.fpm .weditor{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:18px;align-items:start}
+.fpm .wprin{min-width:0}
+.fpm .wnombre{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:12px;flex-wrap:wrap}
+.fpm .wnombre h2{margin:0;font-size:18px}
+.fpm .wnombre input{min-height:40px}
+.fpm .wnombre input.grow{flex:1 1 220px}
+.fpm .wbarra{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.fpm .wmenu{position:relative}
+.fpm .wmenu-lista{position:absolute;right:0;top:calc(100% + 6px);z-index:20;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.15);padding:6px;display:flex;flex-direction:column;min-width:250px}
+.fpm .wmenu-lista button{justify-content:flex-start;border:0;background:none;width:100%}
+.fpm .wmenu-lista button:hover{background:var(--soft)}
+.fpm .wtabla{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.fpm .wcab,.fpm .wfila.wex{display:grid;grid-template-columns:18px minmax(190px,2.2fr) 64px minmax(90px,1fr) 104px 70px minmax(120px,1.6fr) auto;gap:8px;align-items:center}
+.fpm .wcab{background:var(--blk);color:#fff;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:12px 12px}
+.fpm .wfila{padding:8px 12px;border-top:1px solid var(--line);position:relative}
+.fpm .wfila.sobre{box-shadow:inset 0 3px 0 var(--y)}
+.fpm .wfila input,.fpm .wfila select{min-height:38px;font-size:14px;padding:6px 10px;width:100%;min-width:0}
+.fpm .wasa{cursor:grab;color:var(--mut);font-size:12px;letter-spacing:-2px;user-select:none}
+.fpm .wblk,.fpm .wrst{display:flex;gap:10px;align-items:center}
+.fpm .wblk{background:var(--soft)}
+.fpm .wblk .wtit{font-weight:700;flex:0 1 260px}
+.fpm .wblk .wdesc{flex:1 1 auto}
+.fpm .wrst{background:color-mix(in srgb,var(--ok) 9%,var(--card))}
+.fpm .wrst select{width:150px;flex:none}
+.fpm .wrst .wdl{font-weight:600}
+.fpm .wico{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;background:var(--card);border:1px solid var(--line);flex:none}
+.fpm .wrst .wico{color:var(--ok)}
+.fpm .wico svg{width:18px;height:18px}
+.fpm .wej{display:flex;align-items:center;gap:10px;background:none;border:0;padding:0;min-height:0;text-align:left;cursor:pointer;font-weight:600;font-size:14px;line-height:1.25;min-width:0;justify-content:flex-start}
+.fpm .wej span:last-child{display:flex;flex-direction:column;min-width:0;overflow:hidden}
+.fpm .wej small{color:var(--mut);font-weight:500;font-size:11px}
+.fpm .wmini{width:72px;height:48px;border-radius:8px;overflow:hidden;background:var(--soft);flex:none;display:grid;place-items:center}
+.fpm .wmini img,.fpm .wmini video{width:100%;height:100%;object-fit:cover;max-width:none;display:block}
+.fpm .wmini .fig{height:100%;width:100%;border-radius:0;background:transparent}
+.fpm .wmini .fig svg{height:30px}
+.fpm .wacc{display:flex;gap:2px;align-items:center;justify-content:flex-end}
+.fpm .wacc .ssb{min-height:32px;width:36px;font-size:12px}
+.fpm .wfin{padding:16px;border-top:1px dashed var(--line);color:var(--mut);text-align:center;font-size:14px}
+.fpm .wfin.sobre{background:color-mix(in srgb,var(--y) 18%,var(--card));color:var(--ink)}
+.fpm .wpie{position:sticky;bottom:0;display:flex;justify-content:flex-end;gap:10px;padding:14px 0;background:linear-gradient(transparent,var(--soft) 30%);margin-top:8px}
+.fpm .wlib{position:sticky;top:12px;background:var(--card);border:1px solid var(--line);border-radius:14px;display:flex;flex-direction:column;max-height:calc(100vh - 140px);overflow:hidden}
+.fpm .wlib-cab{padding:14px;display:flex;flex-direction:column;gap:10px;border-bottom:1px solid var(--line)}
+.fpm .wlib-cab h2{margin:0;font-size:17px}
+.fpm .wlib-cab .search{max-width:none;flex:none}
+.fpm .wlib-cab select{min-height:34px;font-size:13px;padding:4px 8px;flex:1 1 120px;width:auto}
+.fpm .interr{display:flex;flex-direction:row;align-items:center;gap:10px;font-weight:500;cursor:pointer}
+.fpm .interr input{position:absolute;opacity:0;width:1px;height:1px}
+.fpm .interr span{width:38px;height:22px;border-radius:999px;background:var(--line);position:relative;transition:background .15s;flex:none}
+.fpm .interr span::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s;box-shadow:0 1px 2px rgba(0,0,0,.2)}
+.fpm .interr input:checked+span{background:var(--blk)}
+.fpm .interr input:checked+span::after{left:19px}
+.fpm .interr input:focus-visible+span{outline:2px solid var(--y);outline-offset:2px}
+.fpm .wlib-lista{overflow:auto;padding:8px;display:flex;flex-direction:column;gap:8px}
+.fpm .wlib-it{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:6px;cursor:pointer;background:var(--card)}
+.fpm .wlib-it:hover{border-color:var(--ink)}
+.fpm .wlib-it .wmini{width:96px;height:64px}
+.fpm .wlib-it .grow{min-width:0;display:flex;flex-direction:column;gap:2px;font-size:14px;line-height:1.25}
+.fpm .wlib-it .grow .muted{font-size:12px}
+.fpm .wlib-it .grow svg{width:14px;height:14px}
+@media (max-width:1100px){.fpm .weditor{grid-template-columns:1fr}.fpm .wlib{position:static;max-height:480px}}
+.fpm .wprin{container-type:inline-size}
+.fpm .wc{display:block;font-weight:400;min-width:0}
+.fpm .wc small{display:none}
+@container (max-width:860px){
+.fpm .wcab{display:none}
+.fpm .wfila.wex{grid-template-columns:18px repeat(4,minmax(0,1fr));grid-template-areas:"g e e e a" ". s r d c" ". n n n n";row-gap:6px}
+.fpm .wfila.wex .wasa{grid-area:g}.fpm .wc-e{grid-area:e}.fpm .wc-a{grid-area:a}.fpm .wc-s{grid-area:s}.fpm .wc-r{grid-area:r}.fpm .wc-d{grid-area:d}.fpm .wc-c{grid-area:c}.fpm .wc-n{grid-area:n}
+.fpm .wc small{display:block;font-size:11px;color:var(--mut);font-weight:600;margin-bottom:2px}
+.fpm .wblk{flex-wrap:wrap}.fpm .wblk .wtit{flex:1 1 150px}.fpm .wblk .wdesc{flex:1 1 100%;order:5}
+}

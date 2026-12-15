@@ -74,7 +74,7 @@ gear:'<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 
 trophy:'<path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H4.5c0 3 1.5 4.5 3.5 4.5M16 6h3.5c0 3-1.5 4.5-3.5 4.5M12 13v4M8.5 20h7l-1-3h-5z"/>',
 fire:'<path d="M12 21c-4 0-6.5-2.6-6.5-6 0-4 3.5-5.5 3.5-9.5 3 1.5 4 4 4 6 1-1 1.5-2 1.5-3.5 2 1.5 4 4 4 7 0 3.4-2.5 6-6.5 6z"/>'
 };
-export const MUS=['Pecho','Espalda','Piernas','Glúteo','Hombro','Brazos','Core','Cardio'];
+export const MUS=['Pecho','Espalda','Piernas','Glúteo','Hombro','Brazos','Core','Cardio','Rutinas','Otros'];
 export const BASE: any[]=[
 ['Press de banca','Pecho','Barra','Escápulas retraídas, pies firmes, barra al esternón.'],
 ['Press inclinado con mancuernas','Pecho','Mancuernas','Banco a 30°, codos a 45° del torso.'],

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 
 const YT = /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([\w-]{11})/;
-const VIMEO = /vimeo\.com\/(?:video\/)?(\d+)/;
+const VIMEO = /vimeo\.com\/(?:video\/)?(\d+)(?:\/([0-9a-f]{6,}))?/;
 const DRIVE = /drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:.*&)?id=)([\w-]+)/;
 const ARCHIVO = /\.(mp4|mov|webm|m4v)(\?|#|$)/i;
 
@@ -13,7 +13,7 @@ export const esVideo = (u?: string) => !!u && /^https:\/\//.test(u);
 export function embebido(u?: string): string | null {
   if (!esVideo(u)) return null;
   const y = u!.match(YT); if (y) return `https://www.youtube-nocookie.com/embed/${y[1]}?rel=0`;
-  const v = u!.match(VIMEO); if (v) return `https://player.vimeo.com/video/${v[1]}`;
+  const v = u!.match(VIMEO); if (v) return `https://player.vimeo.com/video/${v[1]}${v[2] ? "?h=" + v[2] : ""}`;
   const d = u!.match(DRIVE); if (d) return `https://drive.google.com/file/d/${d[1]}/preview`;
   return null;
 }
