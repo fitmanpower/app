@@ -182,8 +182,9 @@ export async function leerBandeja(eid: string, f: FiltroBandeja): Promise<Person
   fallo(error);
   return (data ?? []) as PersonaCrm[];
 }
-export type MensajeGuardado = Mensaje & { mid: string; origen?: string; enviado_por?: string | null; persona_id?: string | null; canal?: string; contacto?: string; autor?: string | null; autor_tel?: string | null; transcripcion?: string | null; anclado_at?: string | null };
-const CAMPOS_MSG = "mid,at,nos,texto,adjunto,story,origen,enviado_por,persona_id,canal,contacto,autor,autor_tel,transcripcion,anclado_at";
+export type MensajeGuardado = Mensaje & { mid: string; origen?: string; enviado_por?: string | null; persona_id?: string | null; canal?: string; contacto?: string; autor?: string | null; autor_tel?: string | null; transcripcion?: string | null; anclado_at?: string | null;
+  reacciones?: Record<string, { e: string; n?: string | null }> | null; cita?: { mid: string; texto: string; autor?: string | null; nos?: boolean } | null };
+const CAMPOS_MSG = "mid,at,nos,texto,adjunto,story,origen,enviado_por,persona_id,canal,contacto,autor,autor_tel,transcripcion,anclado_at,reacciones,cita";
 export async function leerMensajes(pid: string): Promise<MensajeGuardado[]> {
   const { data, error } = await supabase().from("mkt_mensajes").select(CAMPOS_MSG).eq("persona_id", pid).order("at").limit(3000);
   fallo(error);
@@ -194,12 +195,14 @@ export function escucharMensajes(eid: string, pid: string | null, alNuevo: (m: M
   const sb = supabase();
   let canal = sb.channel(`crm-${pid ?? eid}-${Math.random().toString(36).slice(2)}`)
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "mkt_mensajes", filter: pid ? `persona_id=eq.${pid}` : `empresa_id=eq.${eid}` }, (x) => alNuevo(x.new as MensajeGuardado));
+  // Reacciones y anclados nuevos de un mensaje que ya está en pantalla.
+  if (pid) canal = canal.on("postgres_changes", { event: "UPDATE", schema: "public", table: "mkt_mensajes", filter: `persona_id=eq.${pid}` }, (x) => alNuevo(x.new as MensajeGuardado));
   if (alCambioPersona) canal = canal.on("postgres_changes", { event: "UPDATE", schema: "public", table: "mkt_personas", filter: `empresa_id=eq.${eid}` }, (x) => alCambioPersona(x.new as PersonaCrm));
   canal.subscribe();
   return () => { sb.removeChannel(canal); };
 }
-export async function enviarMensaje(eid: string, pid: string, texto: string, canal: "IG" | "WA" = "IG", grupo?: string): Promise<MensajeGuardado> {
-  const { data, error } = await supabase().functions.invoke("mkt-crm?accion=enviar", { body: { empresa: eid, persona: pid, texto, canal, grupo } });
+export async function enviarMensaje(eid: string, pid: string, texto: string, canal: "IG" | "WA" = "IG", grupo?: string, cita?: string): Promise<MensajeGuardado> {
+  const { data, error } = await supabase().functions.invoke("mkt-crm?accion=enviar", { body: { empresa: eid, persona: pid, texto, canal, grupo, cita } });
   if (error) throw new Error((await error.context?.json?.().catch(() => null))?.error ?? error.message);
   if (data?.error) throw new Error(data.error);
   return data.mensaje;
@@ -228,7 +231,7 @@ export async function leerMensajesGrupo(eid: string, jid: string): Promise<Mensa
 export function escucharGrupos(eid: string, alNuevo: (m: MensajeGuardado) => void, alCambioGrupo?: (g: GrupoWa) => void) {
   const sb = supabase();
   let canal = sb.channel(`wa-${eid}-${Math.random().toString(36).slice(2)}`)
-    .on("postgres_changes", { event: "INSERT", schema: "public", table: "mkt_mensajes", filter: `empresa_id=eq.${eid}` }, (x) => { const m = x.new as MensajeGuardado; if (m.contacto?.endsWith("@g.us")) alNuevo(m); });
+    .on("postgres_changes", { event: "*", schema: "public", table: "mkt_mensajes", filter: `empresa_id=eq.${eid}` }, (x) => { const m = x.new as MensajeGuardado; if (m?.contacto?.endsWith("@g.us")) alNuevo(m); });
   if (alCambioGrupo) canal = canal.on("postgres_changes", { event: "*", schema: "public", table: "mkt_wa_grupos", filter: `empresa_id=eq.${eid}` }, (x) => alCambioGrupo(x.new as GrupoWa));
   canal.subscribe();
   return () => { sb.removeChannel(canal); };
@@ -277,7 +280,7 @@ export async function leerResumen(eid: string, destino: { persona?: string; grup
   const { data } = await q.maybeSingle();
   return (data as ResumenIA) ?? null;
 }
-export const pedirResumen = (eid: string, destino: { persona?: string; grupo?: string }) => wa<ResumenIA>("resumen", { empresa: eid, ...destino });
+export const pedirResumen = (eid: string, destino: { persona?: string; grupo?: string }) => wa<ResumenIA & { nota?: MensajeGuardado }>("resumen", { empresa: eid, ...destino });
 /** Importa una página de mensajes antiguos del servidor de WhatsApp. */
 export const importarHistorial = (eid: string, pagina: number) => wa<{ pagina: number; paginas: number; total: number; guardados: number; sigue: boolean }>("historial", { empresa: eid, pagina });
 

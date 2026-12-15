@@ -175,13 +175,20 @@ Deno.serve(async (req) => {
       if (!n) return json({ error: "No hay ningún número de WhatsApp en el servidor propio (Conexiones › WhatsApp)" }, 400);
       const { data: sv } = await db.from("mkt_credenciales").select("secreto,datos").eq("empresa_id", eid).eq("herramienta", "evolution").maybeSingle();
       if (!sv?.datos?.url) return json({ error: "Servidor de WhatsApp sin conectar" }, 400);
+      // Respuesta citando un mensaje concreto (como «Responder» en WhatsApp).
+      const citaMid = String(body.cita ?? "");
+      const { data: cm } = citaMid.startsWith("wa:")
+        ? await db.from("mkt_mensajes").select("mid,texto,nos,autor,autor_tel,contacto,transcripcion").eq("empresa_id", eid).eq("mid", citaMid).maybeSingle()
+        : { data: null };
+      const quoted = cm ? { key: { id: cm.mid.slice(3), fromMe: !!cm.nos, remoteJid: contacto.includes("@") ? contacto : `${contacto}@s.whatsapp.net`, ...(cm.autor_tel ? { participant: `${cm.autor_tel}@s.whatsapp.net` } : {}) }, message: { conversation: String(cm.texto ?? "") } } : undefined;
       const r = await fetch(`${String(sv.datos.url).replace(/\/+$/, "")}/message/sendText/${encodeURIComponent(n.datos.instancia)}`, {
-        method: "POST", headers: { apikey: sv.secreto, "content-type": "application/json" }, body: JSON.stringify({ number: contacto, text: texto }),
+        method: "POST", headers: { apikey: sv.secreto, "content-type": "application/json" }, body: JSON.stringify({ number: contacto, text: texto, ...(quoted ? { quoted } : {}) }),
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) return json({ error: `WhatsApp: ${String(j?.response?.message ?? j?.message ?? r.status).slice(0, 200)}` }, 400);
       const fila = { mid: `wa:${j?.key?.id ?? crypto.randomUUID()}`, empresa_id: eid, canal: "WA", contacto, numero: n.herramienta, conv_id: n.datos.instancia,
-        persona_id: persona, at: new Date().toISOString(), nos: true, texto, origen: "app", enviado_por: uid };
+        persona_id: persona, at: new Date().toISOString(), nos: true, texto, origen: "app", enviado_por: uid,
+        cita: cm ? { mid: cm.mid, texto: String(cm.transcripcion || cm.texto || "Mensaje").slice(0, 300), autor: cm.nos ? null : (cm.autor_tel || null), nos: !!cm.nos } : null };
       await db.from("mkt_mensajes").upsert(fila, { onConflict: "mid", ignoreDuplicates: true });
       return json({ ok: true, mensaje: fila });
     }

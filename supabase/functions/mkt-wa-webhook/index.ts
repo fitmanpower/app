@@ -6,7 +6,8 @@
 //   POST ?accion=subida     (JWT editor, body {empresa, nombre}) dirección firmada para subir un archivo a mkt-wa/<empresa>/salida/
 //   POST ?accion=archivo    (JWT editor, body {empresa, persona|grupo, ruta, mime, nombre, texto, audio}) envía un archivo subido a mkt-wa/<empresa>/salida/
 //   POST ?accion=transcribir (JWT miembro, body {empresa, mid}) transcribe con IA una nota de voz y la guarda (una vez)
-//   POST ?accion=resumen    (JWT miembro, body {empresa, persona|grupo}) resumen de la conversación con IA (Gemini)
+//   POST ?accion=resumen    (JWT miembro, body {empresa, persona|grupo}) resumen con IA (Gemini) que queda como nota interna fijada
+//   POST ?accion=resumen_noche (cron, x-sync-key) resume las conversaciones con mensajes nuevos desde su último resumen
 // La dirección la da de alta mkt-conexiones en cada instancia al comprobar el número. No toca la integración con Chatwoot.
 // Despliegue con verify_jwt = false: Evolution no manda JWT; la función comprueba el token.
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -71,6 +72,7 @@ function fila(eid: string, inst: string, numero: string, d: any, origen: string)
   const contacto = jid(key.remoteJid, key.remoteJidAlt ?? key.senderPn ?? d.senderPn);
   if (!contacto) return null;
   const m = desenvolver(d.message ?? {});
+  if (m.reactionMessage) return null; // las reacciones van sobre el mensaje al que reaccionan (reaccionDe)
   const texto = textoDe(m);
   if (!texto) return null; // avisos internos de WhatsApp (claves, ediciones…)
   const media = m.imageMessage ?? m.videoMessage ?? m.ptvMessage ?? m.audioMessage ?? m.documentMessage ?? m.stickerMessage;
@@ -83,7 +85,29 @@ function fila(eid: string, inst: string, numero: string, d: any, origen: string)
     adjunto: media ? `evo:${inst}|${media.mimetype ?? ""}|${String(media.fileName ?? "").replace(/\|/g, " ")}|${Number(media.seconds ?? 0) || ""}` : null,
     autor: key.fromMe ? null : (d.pushName || null),
     autor_tel: grupo && !key.fromMe ? jid(key.participant, key.participantAlt ?? key.participantPn) || null : null,
+    cita: citaDe(m, d),
   };
+}
+/** Mensaje al que responde (cita), como lo muestra WhatsApp encima del texto. */
+function citaDe(m: Record<string, any>, d: any) {
+  const ctx = d?.contextInfo ?? Object.values(m).find((x: any) => x && typeof x === "object" && x.contextInfo?.stanzaId)?.contextInfo;
+  if (!ctx?.stanzaId) return null;
+  const q = desenvolver(ctx.quotedMessage ?? {});
+  return { mid: `wa:${ctx.stanzaId}`, texto: (textoDe(q) || "Mensaje").slice(0, 300), autor: jid(ctx.participant, ctx.participantAlt) || null };
+}
+/** Reacción (emoji) a un mensaje: se guarda en el mensaje reaccionado, no como mensaje suelto. */
+function reaccionDe(d: any) {
+  const r = desenvolver(d?.message ?? {}).reactionMessage;
+  if (!r?.key?.id) return null;
+  const key = d.key ?? {};
+  const quien = key.fromMe ? "nos" : (jid(key.participant, key.participantAlt ?? key.participantPn) || jid(key.remoteJid, key.remoteJidAlt ?? key.senderPn) || "lead");
+  return { mid: `wa:${r.key.id}`, quien, e: String(r.text ?? ""), n: key.fromMe ? null : (d.pushName || null) };
+}
+async function guardarReacciones(lista: any[]) {
+  for (const d of lista) {
+    const r = reaccionDe(d);
+    if (r) await db.rpc("mkt_wa_reaccion", { m: r.mid, quien: r.quien, emoji: r.e, nombre: r.n }).then(({ error }) => error && console.error("wa reacción", error.message));
+  }
 }
 /** Pone nombre a los grupos que aún no lo tienen. */
 async function nombrarGrupos(eid: string, inst: string, jids?: string[]) {
@@ -123,9 +147,10 @@ const pensar = (mo: string) => (mo.startsWith("gemini-2.5") ? { thinkingConfig: 
 async function resumirIA(texto: string, grupo: boolean) {
   const KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
   if (!KEY) throw new Error("Falta la clave de Gemini en el servidor");
-  const reglas = grupo
-    ? "Eres asistente de un equipo de ventas de coaching fitness. Resume en español este grupo de WhatsApp en 3-6 viñetas cortas: de qué se habla, dudas o quejas repetidas, personas que muestran interés en comprar y cualquier cosa pendiente de responder. Sin inventar nada."
-    : "Eres asistente de un equipo de ventas de coaching fitness. Resume en español esta conversación con un lead o cliente en 3-6 viñetas cortas: quién es y su situación, objetivo y problema, objeciones, en qué punto de la venta está, compromisos o próximos pasos y lo pendiente de responder. Sin inventar nada.";
+  const formato = " Formato muy escaneable en Markdown: secciones con el título en negrita en su propia línea (**Así**), debajo viñetas con «- » de una línea cada una, y en negrita lo clave (nombres, cifras, fechas, objeciones, lo pendiente). Sin introducción ni despedida, sin tablas ni títulos con #. Si un apartado no tiene datos, omítelo. Sin inventar nada.";
+  const reglas = (grupo
+    ? "Eres asistente de un equipo de ventas de coaching fitness. Resume en español este grupo de WhatsApp con estos apartados: **De qué se habla**, **Dudas o quejas repetidas**, **Interesadas en comprar**, **Pendiente de responder**."
+    : "Eres asistente de un equipo de ventas de coaching fitness. Resume en español esta conversación con un lead o cliente con estos apartados: **Quién es**, **Objetivo y problema**, **Objeciones**, **Punto de la venta**, **Próximos pasos**, **Pendiente de responder**.") + formato;
   const fallos: string[] = [];
   for (const mo of await modelos(KEY)) {
     const r = await fetch(`${GM}/v1beta/models/${mo}:generateContent`, {
@@ -180,6 +205,51 @@ async function transcribirMensaje(eid: string, mid: string, adj: string) {
   await db.from("mkt_mensajes").update({ transcripcion: texto }).eq("empresa_id", eid).eq("mid", mid);
   return texto;
 }
+/** Pide a Evolution el archivo de un mensaje y lo sube a Storage sin cargarlo entero en memoria:
+ *  lee la respuesta JSON por trozos, decodifica el campo "base64" sobre la marcha y lo envía en streaming. */
+async function evoAStorage(s: { url: string; key: string }, inst: string, mid: string, mp4: boolean, ruta: string, tipo: string): Promise<boolean> {
+  const r = await fetch(`${s.url}/chat/getBase64FromMediaMessage/${encodeURIComponent(inst)}`, {
+    method: "POST", headers: { apikey: s.key, "content-type": "application/json" },
+    body: JSON.stringify({ message: { key: { id: mid.slice(3) } }, convertToMp4: mp4 }),
+  });
+  if (!r.ok || !r.body) { await r.body?.cancel().catch(() => {}); throw new Error(`WhatsApp ${r.status}`); }
+  const MARCA = '"base64":"';
+  const dec = new TextDecoder();
+  const lector = r.body.getReader();
+  let previo = "", dentro = false, resto = "", fin = false, alguno = false;
+  const bytes = (b64: string) => { const bin = atob(b64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; };
+  const flujo = new ReadableStream<Uint8Array>({
+    async pull(ctl) {
+      while (true) {
+        if (fin) { if (resto) ctl.enqueue(bytes(resto)); resto = ""; ctl.close(); await lector.cancel().catch(() => {}); return; }
+        const { value, done } = await lector.read();
+        if (done) { if (!dentro) { ctl.error(new Error("sin archivo")); return; } fin = true; continue; }
+        let t = dec.decode(value, { stream: true });
+        if (!dentro) {
+          t = previo + t;
+          const i = t.indexOf(MARCA);
+          if (i < 0) { previo = t.slice(-MARCA.length); continue; }
+          dentro = true; t = t.slice(i + MARCA.length);
+        }
+        const q = t.indexOf('"');
+        if (q >= 0) { t = t.slice(0, q); fin = true; }
+        t = resto + t.replace(/\\\//g, "/").replace(/[^A-Za-z0-9+/=]/g, "");
+        const corte = fin ? t.length : t.length - (t.length % 4);
+        resto = t.slice(corte);
+        if (corte) { alguno = true; ctl.enqueue(bytes(t.slice(0, corte))); return; }
+      }
+    },
+    cancel() { lector.cancel().catch(() => {}); },
+  });
+  const sb = Deno.env.get("SUPABASE_URL")!, k = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+  const up = await fetch(`${sb}/storage/v1/object/${BUCKET}/${ruta.split("/").map(encodeURIComponent).join("/")}`, {
+    method: "POST", body: flujo, duplex: "half",
+    headers: { authorization: `Bearer ${k}`, apikey: k, "content-type": tipo, "x-upsert": "true", "cache-control": "max-age=3600" },
+  } as RequestInit);
+  const txt = await up.text();
+  if (!up.ok) { if (!alguno) return false; throw new Error(`Almacén ${up.status}: ${txt.slice(0, 160)}`); }
+  return alguno;
+}
 const tipoDe = (mime: string) => (mime.startsWith("image/") ? "image" : mime.startsWith("video/") ? "video" : mime.startsWith("audio/") ? "audio" : "document");
 
 /** Teléfono (solo dígitos) o id de grupo de un «jid» de WhatsApp. Los «@lid» (ids ocultos) se cambian por su número si viene. */
@@ -215,6 +285,11 @@ Deno.serve(async (req) => {
   if (accion) {
     const body = await req.json().catch(() => ({}));
     const eid = String(body.empresa ?? "");
+    if (accion === "resumen_noche") {
+      const { data: k } = await db.from("mkt_config").select("valor").eq("clave", "sync_key").maybeSingle();
+      if (!k?.valor || req.headers.get("x-sync-key") !== k.valor) return json({ error: "No autorizado" }, 401);
+      return json(await resumenNoche());
+    }
     try { return await acciones(req, accion, eid, body); }
     catch (e) { return json({ error: String((e as Error).message ?? e) }, 400); }
   }
@@ -238,6 +313,7 @@ Deno.serve(async (req) => {
     const { error } = await db.from("mkt_mensajes").upsert(filas, { onConflict: "mid", ignoreDuplicates: true });
     if (error) console.error("wa guardar", error.message);
   }
+  await guardarReacciones(lista);
   // Notas de voz nuevas: se transcriben solas al llegar (el texto aparece debajo del audio).
   const audios = filas.filter((f) => f.adjunto?.split("|")[1]?.startsWith("audio/"));
   if (audios.length) {
@@ -273,6 +349,7 @@ async function acciones(req: Request, accion: string, eid: string, body: any): P
         const { error } = await db.from("mkt_mensajes").upsert(filas.slice(i, i + 250), { onConflict: "mid", ignoreDuplicates: true });
         if (error) throw new Error(error.message);
       }
+      await guardarReacciones(recs);
       guardados += filas.length;
       if (pagina >= Number(m?.pages ?? 1)) await nombrarGrupos(eid, n.datos.instancia).catch(() => {});
     }
@@ -297,15 +374,10 @@ async function acciones(req: Request, accion: string, eid: string, body: any): P
       const { data: ya } = await db.storage.from(BUCKET).list(`${eid}/wa`, { search: ruta.split("/").pop() });
       if (!ya?.length) {
         const s = await servidor(eid);
-        const pedir = (mp4: boolean) => evo(s, `/chat/getBase64FromMediaMessage/${encodeURIComponent(inst)}`, { message: { key: { id: mid.slice(3) } }, convertToMp4: mp4 });
-        let j = await pedir(audio).catch((e) => (audio ? null : Promise.reject(e)));
-        if (audio && !j?.base64) { j = await pedir(false); ruta = ruta.replace(/\.m4a$/, ""); }
-        const b64 = String(j?.base64 ?? "");
-        if (!b64) return json({ error: "El servidor ya no tiene este archivo" }, 404);
-        const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-        const tipo = audio && ruta.endsWith(".m4a") ? "audio/mp4" : (j?.mimetype || mime || "application/octet-stream");
-        const { error } = await db.storage.from(BUCKET).upload(ruta, bytes, { contentType: tipo, upsert: true });
-        if (error) throw new Error(error.message);
+        // Por trozos: un vídeo de clienta en base64 no cabe en la memoria de la función si se carga entero.
+        let hecho = await evoAStorage(s, inst, mid, audio, ruta, audio ? "audio/mp4" : (mime || "application/octet-stream")).catch(() => false);
+        if (!hecho && audio) { ruta = ruta.replace(/\.m4a$/, ""); hecho = await evoAStorage(s, inst, mid, false, ruta, mime || "audio/ogg"); }
+        if (!hecho) return json({ error: "El servidor ya no tiene este archivo" }, 404);
       }
     } else return json({ url: adj }); // enlace normal (Instagram)
     const { data: f, error } = await db.storage.from(BUCKET).createSignedUrl(ruta, 3600);
@@ -374,20 +446,67 @@ async function acciones(req: Request, accion: string, eid: string, body: any): P
 
   // Resumen con IA de la conversación (persona: WhatsApp + Instagram; o un grupo).
   if (accion === "resumen") {
-    await miembro(req, eid);
-    const grupo = String(body.grupo ?? ""), pid = String(body.persona ?? "");
-    let q = db.from("mkt_mensajes").select("at,nos,texto,canal,autor,transcripcion").eq("empresa_id", eid).order("at", { ascending: false }).limit(400);
-    q = grupo ? q.eq("contacto", grupo) : q.eq("persona_id", pid);
-    const { data: msgs } = await q;
-    const lista = (msgs ?? []).reverse();
-    const reales = lista.filter((m: any) => m.canal !== "NOTA");
-    if (!reales.length) return json({ error: "Aún no hay mensajes para resumir" }, 400);
-    const txt = lista.map((m: any) => `[${String(m.at).slice(0, 16).replace("T", " ")}] ${m.canal === "NOTA" ? "NOTA INTERNA DEL EQUIPO" : m.nos ? "Equipo" : (m.autor || "Lead")}: ${String(m.transcripcion ? `(audio) ${m.transcripcion}` : m.texto ?? "").slice(0, 600)}`).join("\n").slice(-60000);
-    const resumen = await resumirIA(txt, !!grupo);
-    const cambios = { resumen_ia: resumen, resumen_at: new Date().toISOString(), resumen_n: reales.length };
-    if (grupo) await db.from("mkt_wa_grupos").update(cambios).eq("empresa_id", eid).eq("jid", grupo);
-    else await db.from("mkt_personas").update(cambios).eq("id", pid).eq("empresa_id", eid);
-    return json({ ok: true, ...cambios });
+    const uid = await miembro(req, eid);
+    const r = await hacerResumen(eid, { grupo: String(body.grupo ?? ""), pid: String(body.persona ?? "") }, uid);
+    if (!r) return json({ error: "Aún no hay mensajes para resumir" }, 400);
+    return json({ ok: true, ...r });
   }
+
   return json({ error: "Acción no válida" }, 400);
+}
+
+/** Resume la conversación con IA y lo deja como nota interna fijada (la anterior del resumen se desfija). null si no hay mensajes. */
+async function hacerResumen(eid: string, d: { grupo?: string; pid?: string }, uid: string | null) {
+  const grupo = d.grupo ?? "", pid = d.pid ?? "";
+  if (!grupo && !pid) return null;
+  let q = db.from("mkt_mensajes").select("at,nos,texto,canal,autor,transcripcion,origen").eq("empresa_id", eid).order("at", { ascending: false }).limit(400);
+  q = grupo ? q.eq("contacto", grupo) : q.eq("persona_id", pid);
+  const { data: msgs } = await q;
+  const lista = (msgs ?? []).reverse().filter((m: any) => m.origen !== "ia");
+  const reales = lista.filter((m: any) => m.canal !== "NOTA");
+  if (!reales.length) return null;
+  const txt = lista.map((m: any) => `[${String(m.at).slice(0, 16).replace("T", " ")}] ${m.canal === "NOTA" ? "NOTA INTERNA DEL EQUIPO" : m.nos ? "Equipo" : (m.autor || "Lead")}: ${String(m.transcripcion ? `(audio) ${m.transcripcion}` : m.texto ?? "").slice(0, 600)}`).join("\n").slice(-60000);
+  const resumen = (await resumirIA(txt, !!grupo)).replace(/^```(?:markdown)?\s*|\s*```$/g, "").trim();
+  const ahora = new Date().toISOString();
+  const cambios = { resumen_ia: resumen, resumen_at: ahora, resumen_n: reales.length };
+  if (grupo) await db.from("mkt_wa_grupos").update(cambios).eq("empresa_id", eid).eq("jid", grupo);
+  else await db.from("mkt_personas").update(cambios).eq("id", pid).eq("empresa_id", eid);
+  // Nota interna fijada: la ve todo el equipo arriba del chat.
+  let viejas = db.from("mkt_mensajes").update({ anclado_at: null, anclado_por: null }).eq("empresa_id", eid).eq("canal", "NOTA").eq("origen", "ia").not("anclado_at", "is", null);
+  viejas = grupo ? viejas.eq("contacto", grupo) : viejas.eq("persona_id", pid);
+  await viejas;
+  const nota = { mid: `nota:${crypto.randomUUID()}`, empresa_id: eid, canal: "NOTA", contacto: grupo || pid, persona_id: grupo ? null : pid, at: ahora, nos: true,
+    texto: resumen.slice(0, 4000), origen: "ia", enviado_por: uid, anclado_at: ahora, anclado_por: uid };
+  const { error } = await db.from("mkt_mensajes").insert(nota);
+  if (error) throw new Error(error.message);
+  return { ...cambios, nota };
+}
+
+/** Resumen nocturno (cron): las conversaciones con mensajes nuevos desde su último resumen, unas pocas por llamada. */
+async function resumenNoche(): Promise<Record<string, number>> {
+  const t0 = Date.now(), desde = new Date(Date.now() - 3 * 864e5).toISOString();
+  let hechos = 0, saltados = 0, fallos = 0;
+  const pendientes = async () => {
+    const [{ data: ps }, { data: gs }] = await Promise.all([
+      db.from("mkt_personas").select("id,empresa_id,msg_at,resumen_at").gte("msg_at", desde).order("msg_at", { ascending: false }).limit(400),
+      db.from("mkt_wa_grupos").select("jid,empresa_id,msg_at,resumen_at").gte("msg_at", desde).order("msg_at", { ascending: false }).limit(200),
+    ]);
+    const viejo = (x: any) => !x.resumen_at || x.msg_at > x.resumen_at;
+    return [...(gs ?? []).filter(viejo).map((g: any) => ({ eid: g.empresa_id, grupo: g.jid })), ...(ps ?? []).filter(viejo).map((p: any) => ({ eid: p.empresa_id, pid: p.id }))];
+  };
+  const cola = await pendientes();
+  for (const c of cola) {
+    if (Date.now() - t0 > 40000) break;
+    try {
+      const r = await hacerResumen(c.eid, c, null);
+      if (r) hechos++;
+      else {
+        saltados++;
+        const ahora = new Date().toISOString();
+        if (c.grupo) await db.from("mkt_wa_grupos").update({ resumen_at: ahora }).eq("empresa_id", c.eid).eq("jid", c.grupo);
+        else await db.from("mkt_personas").update({ resumen_at: ahora }).eq("id", c.pid);
+      }
+    } catch (e) { fallos++; console.error("resumen noche", (e as Error).message); if (/IA no respondió/.test((e as Error).message)) break; }
+  }
+  return { pendientes: cola.length, hechos, saltados, fallos };
 }
