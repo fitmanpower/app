@@ -485,7 +485,13 @@ function fromPlantilla(meal, i, rac){ const k = PLKEY[meal]; let idx = i % 7;
 const MN = {desayuno:'Desayuno', media:'Media mañana', comida:'Comida', merienda:'Merienda', cena:'Cena'};
 const ALLM = ['desayuno','media','comida','merienda','cena'];
 const DAYS = ['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
-function weekFrom(c, how){ GENEXCL = c.excl || []; const out = weekFrom0(c, how); GENEXCL = []; return out; }
+function weekFrom(c, how){ GENEXCL = c.excl || []; const out = sinRepetir(weekFrom0(c, how), c); GENEXCL = []; return out; }
+// Ningún plato se repite en la misma comida dentro de la semana (las meriendas de plantilla u hoja tienen pocas opciones):
+// si sale repetido, se cambia por una receta del generador con las mismas raciones.
+function sinRepetir(w, c){ c.meals.forEach(m => { const vistos = new Set(), tids = [];
+  w.forEach(day => { const r = day[m]; if(!r) return; if(r.tid) tids.push(r.tid);
+    if(vistos.has(r.name)){ for(let k=0; k<12; k++){ const x = genRecipe(m, c.rac[m], tids); if(x && !vistos.has(x.name)){ day[m] = x; if(x.tid) tids.push(x.tid); break; } } }
+    vistos.add(day[m].name); }); }); return w; }
 // Reparte las raciones de la clienta entre los ingredientes de una receta del recetario
 function allocTo(items, t){ const q = x => Math.max(.25, Math.round(x*4)/4); const ids = items.map(([id]) => id); const tp = {}; ids.forEach(id => tp[id] = [...byId(id).m].filter(k => 'PCG'.includes(k)));
   const rac = {}; const mixed = ids.filter(id => tp[id].length > 1); const pureOf = k => ids.filter(id => tp[id].length===1 && tp[id][0]===k);
