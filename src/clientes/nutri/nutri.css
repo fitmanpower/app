@@ -243,3 +243,68 @@
 .fpm .nu .st{justify-content:flex-start;gap:8px}.fpm .nu .st .k{flex:none;width:14px}.fpm .nu .st output{min-width:30px}
 .fpm .nu .gen .row:has(.gst){flex-direction:column;align-items:stretch}.fpm .nu .gst{justify-content:space-between}
 .fpm .nu table.mac{width:100%;display:table}.fpm .nu table.mac td,.fpm .nu table.mac th{font-size:12.5px}
+
+/* ===== App de la clienta (Nutrición dentro del teléfono) ===== */
+.fpm .nu.napp{display:flex;flex-direction:column;gap:10px;font-size:14px}
+.fpm .nu.napp .mm-hello{margin:0;font-size:20px}
+.fpm .nu.napp .mm-sub{margin:-8px 0 0;color:#6b6b6b}
+.fpm .nu.napp .mm-h2{margin:6px 0 0;font-weight:800;font-size:15px}
+.fpm .nu.napp .mm-h2.row2{display:flex;justify-content:space-between;align-items:center}
+.fpm .nu.napp .mm-count{font-size:12px;color:#6b6b6b;font-weight:600}
+.fpm .nu.napp .plate{display:grid;place-items:center;width:56px;height:56px;border-radius:50%;background:var(--cr);font-size:30px;flex:none}
+.fpm .nu.napp .plate.sm{width:40px;height:40px;font-size:21px}
+.fpm .nu.napp .mm-wait{background:#fff;border-radius:16px;padding:18px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;box-shadow:0 1px 3px #0000000f}
+.fpm .nu.napp .mm-wait p{margin:0;color:#555;font-size:13px}
+.fpm .nu.napp .mm-hero{display:flex;gap:12px;align-items:center;text-align:left;background:var(--ink);color:#fff;border:0;border-radius:16px;padding:14px;cursor:pointer;width:100%}
+.fpm .nu.napp .mm-hero .plate{background:var(--y)}
+.fpm .nu.napp .mm-hero-body{display:flex;flex-direction:column;gap:2px;min-width:0}
+.fpm .nu.napp .mm-hero-body b{font-size:15px}
+.fpm .nu.napp .mm-hero .meta{color:#ddd;font-size:12px}
+.fpm .nu.napp .tagp{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:var(--y)}
+.fpm .nu.napp .mm-dish .tagp{color:#8a5a00}
+.fpm .nu.napp .mm-list{display:flex;flex-direction:column;gap:6px}
+.fpm .nu.napp .mm-row{display:flex;align-items:center;gap:8px;background:#fff;border-radius:12px;padding:6px 8px;box-shadow:0 1px 3px #0000000f}
+.fpm .nu.napp .mm-row.empty{color:#888;font-size:13px;padding:10px 12px}
+.fpm .nu.napp .mm-rowb{display:flex;align-items:center;gap:10px;flex:1;min-width:0;background:none;border:0;padding:2px;text-align:left;cursor:pointer;font:inherit;color:inherit}
+.fpm .nu.napp button.mm-row.mm-rowb{background:#fff;padding:8px 10px}
+.fpm .nu.napp .txt{display:flex;flex-direction:column;min-width:0;flex:1}
+.fpm .nu.napp .txt small{font-size:11px;color:#8a5a00;font-weight:700;text-transform:uppercase}
+.fpm .nu.napp .txt b{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fpm .nu.napp .meta{font-size:12px;color:#777}
+.fpm .nu.napp .chev{font-size:20px;color:#aaa}
+.fpm .nu.napp .mm-chk{width:30px;height:30px;min-height:0;border-radius:50%;border:2px solid #ddd;background:#fff;color:transparent;font-weight:900;padding:0;flex:none;cursor:pointer}
+.fpm .nu.napp .mm-chk.on{background:var(--y);border-color:var(--y);color:var(--ink)}
+.fpm .nu.napp .mm-acc{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.fpm .nu.napp .mm-acc button{background:#fff;border:1px solid #eee;border-radius:12px;padding:10px 6px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.fpm .nu.napp .mm-track{height:6px;background:#eee;border-radius:9px;overflow:hidden}
+.fpm .nu.napp .mm-track div{height:100%;background:var(--y)}
+.fpm .nu.napp .mm-menus{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.fpm .nu.napp .mm-menu{display:flex;flex-direction:column;align-items:center;gap:2px;background:#fff;border:1px solid #eee;border-radius:12px;padding:8px 4px;font:inherit;text-align:center;cursor:pointer}
+.fpm .nu.napp .mm-menu .num{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--y);font-weight:800;font-size:13px}
+.fpm .nu.napp .mm-menu b{font-size:13px}
+.fpm .nu.napp .mm-menu span:last-child{font-size:10.5px;color:#777;line-height:1.2}
+.fpm .nu.napp .mm-menu.locked{opacity:.6;cursor:default}
+.fpm .nu.napp .mm-menu.locked .num{background:#eee}
+.fpm .nu.napp .mm-back{align-self:flex-start;background:none;border:0;padding:0;font:inherit;font-weight:700;color:#555;cursor:pointer}
+.fpm .nu.napp .mm-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.fpm .nu.napp .mm-days{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.fpm .nu.napp .mm-days button{display:flex;flex-direction:column;align-items:center;background:#fff;border:1px solid #eee;border-radius:10px;padding:5px 0;font:inherit;cursor:pointer}
+.fpm .nu.napp .mm-days button small{font-size:10px;color:#777;text-transform:uppercase}
+.fpm .nu.napp .mm-days button[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.fpm .nu.napp .mm-days button[aria-pressed=true] small{color:var(--y)}
+.fpm .nu.napp .mm-dish{background:#fff;border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:4px}
+.fpm .nu.napp .mm-dish h3{margin:2px 0 4px;font-size:17px}
+.fpm .nu.napp .mm-btn{background:var(--y);color:var(--ink);border:0;border-radius:12px;padding:11px 14px;font:inherit;font-weight:800;cursor:pointer;margin-top:6px}
+.fpm .nu.napp .mm-btn.on{background:var(--ink);color:var(--y)}
+.fpm .nu.napp .shop-group{background:#fff;border-radius:12px;padding:8px 12px}
+.fpm .nu.napp .shop-group h4{margin:2px 0 4px;font-size:13px;color:#8a5a00;text-transform:uppercase}
+.fpm .nu.napp .shop-group label{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;padding:5px 0;border-bottom:1px dashed #eee;font-size:13px;cursor:pointer}
+.fpm .nu.napp .shop-group label:last-child{border-bottom:0}
+.fpm .nu.napp .shop-group label.done span{text-decoration:line-through;color:#aaa}
+.fpm .nu.napp .shop-group .q{font-weight:700;white-space:nowrap}
+.fpm .nu.napp .shop-group input[type=checkbox]{width:18px;height:18px;min-height:0;margin:0}
+.fpm .nu.napp .panel{padding:10px}
+.fpm .nu.napp .ev-form{padding:12px}
+.fpm .nu.napp .back{position:static;inset:auto;background:none;padding:0;display:block;z-index:auto}
+.fpm .nu.napp .sheet{width:100%;max-height:none;border-radius:16px;border-top-width:6px;padding:12px;position:relative}
+.fpm .nu.napp .sheet .x{position:absolute;top:6px;right:8px}
