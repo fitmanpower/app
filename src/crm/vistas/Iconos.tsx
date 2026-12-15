@@ -14,4 +14,5 @@ export const IcoChispa = ({ t }: { t?: number }) => <I t={t} d="M12 2.5 13.9 9 2
 export const IcoChincheta = ({ t }: { t?: number }) => <I t={t} d="M16 3v2h-1v5.5l2.5 3.5v2h-4.6v5L12 22l-.9-1v-5H6.5v-2L9 10.5V5H8V3h8Z" />;
 export const IcoReloj = ({ t }: { t?: number }) => <I t={t} d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2ZM12 20a8 8 0 1 1 0-16 8 8 0 0 1 0 16Zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67V7Z" />;
 export const IcoNota = ({ t }: { t?: number }) => <I t={t} d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10l6-6V5a2 2 0 0 0-2-2ZM7 8h10v2H7V8Zm5 6H7v-2h5v2Zm2 5.5V14h5.5L14 19.5Z" />;
+export const IcoCarita = ({ t }: { t?: number }) => <I t={t} d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16Zm-3.5-9a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Zm7 0a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3ZM12 17.5c2.3 0 4.3-1.4 5.1-3.5H6.9c.8 2.1 2.8 3.5 5.1 3.5Z" />;
 export const IcoResponder = ({ t }: { t?: number }) => <I t={t} d="M10 9V5l-7 7 7 7v-4.1c5 0 8.5 1.6 11 5.1-1-5-4-10-11-11Z" />;

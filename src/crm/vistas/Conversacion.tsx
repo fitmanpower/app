@@ -4,19 +4,25 @@
 // Con «grupo» enseña un grupo de WhatsApp. Si la llamada viene de la hoja, también el documento con la conversación.
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useMarketing } from "@/marketing/Contexto";
-import { IcoNota, IcoChincheta, IcoChispa, IcoClip, IcoEnviar, IcoResponder } from "./Iconos";
+import { IcoCarita, IcoNota, IcoChincheta, IcoChispa, IcoClip, IcoEnviar, IcoResponder } from "./Iconos";
 import { Avatar } from "./PanelChat";
 import { AdjuntoWa, esAdjuntoWa, esEtiquetaArchivo, Grabadora, ResumenChat, TextoNota } from "./WaExtras";
-import { anclarMensaje, enviarArchivo, enviarMensaje, escucharGrupos, nuevaNota, escucharMensajes, grupoLeido, leerConversaciones, leerMensajes, leerMensajesGrupo, marcarLeido, type MensajeGuardado } from "../datos";
+import { anclarMensaje, enviarArchivo, reaccionarMensaje, enviarMensaje, escucharGrupos, nuevaNota, escucharMensajes, grupoLeido, leerConversaciones, leerMensajes, leerMensajesGrupo, marcarLeido, type MensajeGuardado } from "../datos";
 
 type Fuente = { k: string; t: string; tipo: "ig" } | { k: string; t: string; tipo: "doc"; url: string };
 const diaTxt = (d: string) => new Date(d).toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 const hora = (d: string) => new Date(d).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
 /** Documento de Google en modo vista (se ve dentro de la app si el navegador tiene sesión con acceso). */
 const vistaDoc = (u: string) => { const m = u.match(/docs\.google\.com\/document\/d\/([\w-]+)/); return m ? `https://docs.google.com/document/d/${m[1]}/preview` : u; };
-/** Un color por persona (como los nombres de los grupos de WhatsApp): el mismo autor sale siempre del mismo color. */
-const COLORES = ["#e5484d", "#d6409f", "#8e4ec6", "#3e63dd", "#0090ff", "#12a594", "#30a46c", "#f76b15", "#a07553", "#e54666", "#6e56cf", "#0d74ce", "#5bb98b", "#d97706"];
-const colorDe = (k: string) => { let h = 7; for (const c of k) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORES[h % COLORES.length]; };
+/** Un color por persona (como los nombres de los grupos de WhatsApp). Tonos muy separados entre sí y ordenados para que dos seguidos
+ *  nunca se parezcan; en cada chat se reparten por orden de aparición, así dos participantes no comparten color hasta que se acaban. */
+const COLORES = ["#e5484d", "#0090ff", "#30a46c", "#8e4ec6", "#f76b15", "#12a594", "#d6409f", "#3e63dd", "#a07553", "#7c9a1a", "#c2298a", "#0b7285",
+  "#b54708", "#5b5bd6", "#2f9e44", "#c92a2a", "#1971c2", "#9c36b5", "#e67700", "#087f5b"];
+const hashColor = (k: string) => { let h = 7; for (const c of k) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORES[h % COLORES.length]; };
+/** Más participantes que colores: tono por ángulo áureo, siempre lejos de los anteriores. */
+const colorN = (i: number) => (i < COLORES.length ? COLORES[i] : `hsl(${Math.round((i * 137.508) % 360)} 65% 42%)`);
+const quienDe = (m: MensajeGuardado) => m.autor_tel || m.autor || m.contacto || "lead";
+const REACCIONES = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 const clave = (m: MensajeGuardado) => m.mid || `${m.at}|${m.nos}|${m.texto}`;
 /** Reacciones que antes se guardaban como mensaje suelto: ahora van debajo del mensaje reaccionado. */
 const esReaccionSuelta = (m: MensajeGuardado) => m.canal === "WA" && !m.adjunto && /^Reacción /.test(m.texto ?? "");
@@ -61,6 +67,18 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
   const [nota, setNota] = useState(false);
   const [resumir, setResumir] = useState(0);
   const [respondiendo, setRespondiendo] = useState<MensajeGuardado | null>(null);
+  const [eligiendo, setEligiendo] = useState<string | null>(null); // mensaje con el selector de reacciones abierto
+  const reaccionar = async (m: MensajeGuardado, e: string) => {
+    setEligiendo(null);
+    const ya = m.reacciones?.nos?.e === e;
+    const emoji = ya ? "" : e; // pulsar la misma reacción la quita, como en WhatsApp
+    const poner = (r: MensajeGuardado["reacciones"]) => setMsgs((x) => (x ?? []).map((y) => (y.mid === m.mid ? { ...y, reacciones: r } : y)));
+    const antes = m.reacciones ?? null;
+    const sin = { ...(antes ?? {}) }; delete sin.nos;
+    poner(emoji ? { ...sin, nos: { e: emoji, n: null } } : Object.keys(sin).length ? sin : null);
+    try { await reaccionarMensaje(sesion.empresaId, m.mid, emoji); }
+    catch (err) { poner(antes); aviso(String((err as Error).message ?? err)); }
+  };
   const archivoRef = useRef<HTMLInputElement>(null);
   const abajo = useRef<HTMLDivElement>(null);
   const f = fuentes.find((x) => x.k === sel) ?? fuentes[0];
@@ -134,6 +152,10 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
   if (!fuentes.length) return <aside className={"crm-chat" + (alto ? " alto" : "")}><div className="crm-chat-cab"><b>Conversación</b></div><p className="crm-vacio">No hay conversación de esta persona.</p></aside>;
 
   let ultDia = "";
+  // Colores de este chat: cada participante nuevo coge el siguiente de la lista (en chats de una persona, siempre el mismo).
+  const colores = new Map<string, string>();
+  for (const m of msgs ?? []) if (!m.nos && m.canal !== "NOTA") { const k = quienDe(m); if (!colores.has(k)) colores.set(k, grupo ? colorN(colores.size) : hashColor(k)); }
+  const colorDe = (k: string) => colores.get(k) ?? hashColor(k);
   return (
     <aside className={"crm-chat" + (alto ? " alto" : "")} aria-label="Conversación">
       <div className="crm-chat-cab">
@@ -166,7 +188,7 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
               const d = diaTxt(m.at), nuevoDia = d !== ultDia;
               ultDia = d;
               const prev = i > 0 ? msgs[i - 1] : null;
-              const quien = m.canal === "NOTA" ? "nota" : m.nos ? "nos" : (m.autor_tel || m.autor || m.contacto || "lead");
+              const quien = m.canal === "NOTA" ? "nota" : m.nos ? "nos" : quienDe(m);
               const quienPrev = !prev || nuevoDia ? "" : prev.canal === "NOTA" ? "nota" : prev.nos ? "nos" : (prev.autor_tel || prev.autor || prev.contacto || "lead");
               const seguido = quien === quienPrev; // mismo autor que el anterior: sin nombre ni pico, como en WhatsApp
               const color = !m.nos && m.canal !== "NOTA" ? colorDe(quien) : undefined;
@@ -179,6 +201,13 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
                   <div id={"m-" + m.mid} className={"crm-msg" + (m.canal === "NOTA" ? " nota" : m.nos ? " nos" : "") + (seguido ? " seguido" : "") + (media ? " con-media" : "") + (m.anclado_at ? " anclado" : "")}
                     style={color ? ({ "--c": color } as CSSProperties) : undefined}>
                     {editor && canal === "WA" && m.mid?.startsWith("wa:") && <button type="button" className="wa-pin wa-resp" onClick={() => setRespondiendo(m)} title="Responder a este mensaje" aria-label="Responder"><IcoResponder t={14} /></button>}
+                    {editor && m.canal === "WA" && m.mid?.startsWith("wa:") && <button type="button" className="wa-pin wa-reac-btn" onClick={() => setEligiendo(eligiendo === m.mid ? null : m.mid)} title="Reaccionar" aria-label="Reaccionar" aria-expanded={eligiendo === m.mid}><IcoCarita t={14} /></button>}
+                    {eligiendo === m.mid && (
+                      <div className="wa-elegir" role="menu" aria-label="Elegir reacción">
+                        {REACCIONES.map((e) => <button key={e} type="button" role="menuitem" className={m.reacciones?.nos?.e === e ? "on" : ""} onClick={() => void reaccionar(m, e)} title={m.reacciones?.nos?.e === e ? "Quitar reacción" : "Reaccionar " + e}>{e}</button>)}
+                        <button type="button" className="x" onClick={() => setEligiendo(null)} aria-label="Cerrar">×</button>
+                      </div>
+                    )}
                     {editor && m.mid && !m.mid.startsWith("local") && <button type="button" className="wa-pin" onClick={() => anclar(m, !m.anclado_at)} title={m.anclado_at ? "Desanclar" : "Anclar para todo el equipo"} aria-label={m.anclado_at ? "Desanclar" : "Anclar"}><IcoChincheta t={14} /></button>}
                     {m.canal === "NOTA" && <span className="x">{m.origen === "ia" ? <><IcoChispa t={12} /> Resumen IA · nota interna</> : <><IcoNota t={12} /> Nota interna</>}</span>}
                     {nombre && !seguido && <span className="autor">{nombre}{m.autor && m.autor_tel ? <small> +{m.autor_tel}</small> : null}</span>}

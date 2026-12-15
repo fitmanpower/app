@@ -300,6 +300,13 @@ main.cv-main{padding:0;max-width:none;margin:0}
 .wa-fondo .crm-msg .t a{color:light-dark(#0b64c0,#53bdeb);text-decoration:underline;overflow-wrap:anywhere}
 /* Responder citando y reacciones, como en WhatsApp */
 .wa-fondo .crm-msg .wa-resp{right:26px}
+.wa-fondo .crm-msg .wa-reac-btn{right:48px}
+.wa-elegir{position:absolute;top:-40px;right:0;z-index:5;display:flex;align-items:center;gap:2px;padding:4px 6px;background:var(--bg);border:1px solid var(--line);border-radius:22px;box-shadow:0 2px 8px rgba(11,20,26,.18)}
+.crm-msg:not(.nos) .wa-elegir{right:auto;left:0}
+.wa-elegir button{all:unset;cursor:pointer;font-size:20px;line-height:1;padding:4px;border-radius:50%}
+.wa-elegir button:hover,.wa-elegir button:focus-visible{background:var(--soft)}
+.wa-elegir button.on{background:color-mix(in srgb,var(--y) 30%,transparent)}
+.wa-elegir button.x{font-size:16px;color:var(--mut);padding:4px 6px}
 .wa-cita{all:unset;cursor:pointer;display:flex;flex-direction:column;gap:1px;box-sizing:border-box;width:100%;min-width:160px;margin:2px 0 5px;padding:5px 8px 6px;border-radius:6px;border-left:4px solid var(--q,var(--wa-acento));background:light-dark(rgba(0,0,0,.05),rgba(255,255,255,.07));font-size:12.5px;line-height:1.3}
 .wa-cita b{color:var(--q,var(--wa-acento));font-size:12.5px}
 .wa-cita span{color:var(--wa-mut);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-wrap}

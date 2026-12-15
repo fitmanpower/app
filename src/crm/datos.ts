@@ -302,6 +302,12 @@ export async function pedirFotos(eid: string, personas: string[], grupos: string
   if (data?.error) throw new Error(data.error);
   return data;
 }
+/** Reacciona con un emoji a un mensaje de WhatsApp (vacío = quitar la reacción), como en WhatsApp. */
+export async function reaccionarMensaje(eid: string, mid: string, emoji: string) {
+  const { data, error } = await supabase().functions.invoke("mkt-crm?accion=reaccionar", { body: { empresa: eid, mid, emoji } });
+  if (error) throw new Error((await error.context?.json?.().catch(() => null))?.error ?? error.message);
+  if (data?.error) throw new Error(data.error);
+}
 /** Ancla (o desancla) un mensaje: sale arriba del chat a todo el equipo. */
 export async function anclarMensaje(eid: string, mid: string, si: boolean) {
   const { error } = await supabase().rpc("mkt_anclar", { eid, m: mid, si });

@@ -4,6 +4,8 @@
 //   POST ?accion=enviar        (JWT de un miembro que puede editar, body {empresa, persona, texto}) escribe al lead por Instagram.
 //                              Con canal 'WA' (y persona o grupo) escribe por WhatsApp desde nuestro servidor Evolution.
 //                              Meta solo deja escribir en las 24 h siguientes a su último mensaje (hasta 7 días con la etiqueta HUMAN_AGENT).
+//   POST ?accion=reaccionar    (JWT de un miembro que puede editar, body {empresa, mid, emoji}) reacciona a un mensaje de WhatsApp
+//                              (emoji vacío = quitar la reacción) y la guarda en mkt_mensajes.reacciones.
 //   POST ?accion=fotos         (JWT de un miembro, body {empresa, personas[], grupos[]}) foto de perfil de leads (Instagram o WhatsApp) y de grupos
 //                              de WhatsApp; se guarda en mkt_personas.foto / mkt_wa_grupos.foto y se renueva a los 3 días (los enlaces caducan).
 // La importación de la hoja «📞 Llamadas» a mkt_crm_llamadas se hará una sola vez, al pasar la app al equipo
@@ -148,6 +150,27 @@ Deno.serve(async (req) => {
       const pids = (Array.isArray(body.personas) ? body.personas : []).map(String).filter((x: string) => /^[0-9a-f-]{36}$/.test(x));
       const jids = (Array.isArray(body.grupos) ? body.grupos : []).map(String).filter((x: string) => /^[0-9-]+@g\.us$/.test(x));
       return json(await fotos(eid, pids, jids));
+    }
+    if (accion === "reaccionar") {
+      const eid = String(body.empresa ?? ""), mid = String(body.mid ?? ""), emoji = String(body.emoji ?? "").slice(0, 16);
+      await miembro(req, eid, true);
+      const { data: m } = await db.from("mkt_mensajes").select("mid,contacto,nos,autor_tel,conv_id,numero").eq("empresa_id", eid).eq("mid", mid).eq("canal", "WA").maybeSingle();
+      if (!m) return json({ error: "Mensaje no encontrado" }, 404);
+      const { data: nums } = await db.from("mkt_credenciales").select("herramienta,datos").eq("empresa_id", eid).like("herramienta", "wa\\_%");
+      const evos = (nums ?? []).filter((n: any) => n.datos?.modo === "evo" && n.datos?.instancia);
+      const n = evos.find((x: any) => x.herramienta === m.numero) ?? evos.find((x: any) => x.datos?.instancia === m.conv_id) ?? evos.find((x: any) => x.datos?.principal) ?? evos[0];
+      if (!n) return json({ error: "No hay ningún número de WhatsApp en el servidor propio" }, 400);
+      const { data: sv } = await db.from("mkt_credenciales").select("secreto,datos").eq("empresa_id", eid).eq("herramienta", "evolution").maybeSingle();
+      if (!sv?.datos?.url) return json({ error: "Servidor de WhatsApp sin conectar" }, 400);
+      const c = String(m.contacto);
+      const key = { remoteJid: c.includes("@") ? c : `${c}@s.whatsapp.net`, fromMe: !!m.nos, id: m.mid.slice(3), ...(c.endsWith("@g.us") && !m.nos && m.autor_tel ? { participant: `${m.autor_tel}@s.whatsapp.net` } : {}) };
+      const r = await fetch(`${String(sv.datos.url).replace(/\/+$/, "")}/message/sendReaction/${encodeURIComponent(n.datos.instancia)}`, {
+        method: "POST", headers: { apikey: sv.secreto, "content-type": "application/json" }, body: JSON.stringify({ key, reaction: emoji }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) return json({ error: `WhatsApp: ${String(j?.response?.message ?? j?.message ?? r.status).slice(0, 200)}` }, 400);
+      await db.rpc("mkt_wa_reaccion", { m: m.mid, quien: "nos", emoji, nombre: null });
+      return json({ ok: true });
     }
     if (accion === "enviar" && body.canal === "WA") {
       // WhatsApp por nuestro servidor (Evolution): a una persona (por su teléfono) o a un grupo.
