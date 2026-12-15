@@ -2,6 +2,7 @@
 import { ClientesProvider } from "@/clientes/Contexto";
 import { Marco } from "@/clientes/Marco";
 import "@/clientes/clientes.css";
+import "@/clientes/nutri/nutri.css";
 
 export default function LayoutClientes({ children }: { children: React.ReactNode }) {
   return (
