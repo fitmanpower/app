@@ -539,7 +539,7 @@
 .fpm .wprin{container-type:inline-size}
 .fpm .wc{display:block;font-weight:400;min-width:0}
 .fpm .wc small{display:none}
-@container (max-width:860px){
+@container (max-width:660px){
 .fpm .wcab{display:none}
 .fpm .wfila.wex{grid-template-columns:18px repeat(4,minmax(0,1fr));grid-template-areas:"g e e e e" ". s r d d" ". n n n n";row-gap:6px}
 .fpm .wfila.wex .wasa{grid-area:g}.fpm .wc-e{grid-area:e}.fpm .wc-a{grid-area:a}.fpm .wc-s{grid-area:s}.fpm .wc-r{grid-area:r}.fpm .wc-d{grid-area:d}.fpm .wc-c{grid-area:c}.fpm .wc-n{grid-area:n}
@@ -608,7 +608,7 @@
 .fpm .weditor .wlib-it .wmini{width:120px;height:auto;min-height:84px;border-radius:0}
 .fpm .weditor .wlib-it .grow{padding:12px 0;justify-content:flex-start}
 .fpm .weditor .wlib-it>button,.fpm .weditor .wlib-it>span:last-child{align-self:flex-start;margin:10px 10px 0 0}
-@container (max-width:860px){
+@container (max-width:660px){
 .fpm .weditor .wfila.wex{grid-template-columns:repeat(4,minmax(0,1fr));grid-template-areas:"e e e e" "s r d d" "n n n n";padding:0 0 12px 0;row-gap:8px}
 .fpm .weditor .wfila.wex>.wc:not(.wc-e){margin:0 12px}
 .fpm .weditor .wfila.wex .wc-s{margin-right:0}.fpm .weditor .wfila.wex .wc-r{margin:0 6px}.fpm .weditor .wfila.wex .wc-d{margin-left:0}
@@ -840,3 +840,47 @@
 .fpm .nt-checks{display:grid;gap:10px}
 @media (max-width:700px){.fpm .nt-2{grid-template-columns:1fr}}
 .fpm .nt-pie{gap:10px}
+
+/* Editor de workouts (Carlos, 15-dic): solo se mueve la tabla al deslizar (cabecera, barra y botones fijos) y todo más
+   compacto, como Harbiz. En pantallas estrechas sigue con el desplazamiento normal. */
+@media (min-width:1101px){
+.fpm .content:has(.weditor){overflow:hidden;display:flex;flex-direction:column;padding-bottom:12px;padding-top:16px}
+.fpm .weditor{flex:1;min-height:0;align-items:stretch}
+.fpm .weditor .wprin{display:flex;flex-direction:column;min-height:0}
+.fpm .weditor .wtabla{flex:1;min-height:0;display:flex;flex-direction:column}
+.fpm .weditor .wcab{flex:none}
+.fpm .weditor .wscroll{flex:1;min-height:0;overflow:auto;padding-right:4px;overscroll-behavior:contain}
+.fpm .weditor .wpie{position:static;background:none;margin-top:0;padding:10px 0 0;flex:none}
+.fpm .weditor .wlib{position:static;max-height:none;height:100%;min-height:0}
+}
+.fpm .weditor .head{margin-bottom:6px}
+.fpm .weditor .head h1{font-size:18px}
+.fpm .weditor .head button,.fpm .weditor .wbarra button,.fpm .weditor .wbarra .wmenu>button{min-height:32px;height:32px;font-size:13px;padding:0 12px}
+.fpm .weditor .head .ic{width:32px}
+.fpm .weditor .wnombre{padding:2px 0 10px;margin-bottom:10px}
+.fpm .weditor .wnombre h2{font-size:14.5px}
+.fpm .weditor .wnombre input{min-height:32px;font-size:13px}
+.fpm .weditor .wbarra{font-size:13px;margin-bottom:8px}
+.fpm .weditor .wcab{padding:10px 12px;font-size:11px;margin-bottom:8px}
+.fpm .weditor .wcab,.fpm .weditor .wfila.wex{grid-template-columns:minmax(220px,2.6fr) 48px minmax(96px,1fr) 88px minmax(140px,1.8fr)}
+.fpm .weditor .wfila{margin-bottom:8px;padding:8px 10px}
+.fpm .weditor .wfila.wex{min-height:56px}
+.fpm .weditor .wej{gap:12px;font-size:13.5px}
+.fpm .weditor .wfila.wex .wmini{width:80px;min-height:56px}
+.fpm .weditor .wfila input,.fpm .weditor .wfila select{min-height:30px;height:30px;font-size:13px;padding:3px 8px}
+.fpm .weditor .wico{width:32px;height:32px}
+.fpm .weditor .wico svg{width:16px;height:16px}
+.fpm .weditor .wdl{font-size:13.5px}
+.fpm .weditor .wpie button{min-height:38px;font-size:14px;padding:0 18px}
+.fpm .weditor .wlib-cab{padding:10px 12px;gap:8px}
+.fpm .weditor .wlib-cab h2{font-size:16px}
+.fpm .weditor .wlib-cab .search input{font-size:13px}
+.fpm .weditor .wlib-cab button{min-height:32px;height:32px;font-size:13px}
+.fpm .weditor .wlib-lista{padding:10px;gap:8px}
+.fpm .weditor .wlib-it{gap:10px}
+.fpm .weditor .wlib-it .wmini{width:96px;height:66px;min-height:66px}
+.fpm .weditor .wlib-it .grow{font-size:13px;padding:8px 0}
+.fpm .weditor .wlib-it .grow .muted{font-size:11px}
+.fpm .weditor .wlib-it>button{width:30px;height:30px;min-height:30px}
+.fpm .weditor{grid-template-columns:minmax(0,1fr) 300px;gap:14px}
+.fpm .weditor .wcab,.fpm .weditor .wfila.wex{grid-template-columns:minmax(170px,2.4fr) 44px minmax(80px,1fr) 80px minmax(110px,1.6fr);gap:6px}
