@@ -1,0 +1,14 @@
+// Iconos de la conversación, dibujados como los de WhatsApp (sin emojis).
+const I = ({ d, t = 22 }: { d: string; t?: number }) => <svg viewBox="0 0 24 24" width={t} height={t} aria-hidden="true"><path fill="currentColor" d={d} /></svg>;
+export const IcoMicro = ({ t }: { t?: number }) => <I t={t} d="M12 14.2a3.2 3.2 0 0 0 3.2-3.2V5.2a3.2 3.2 0 1 0-6.4 0V11a3.2 3.2 0 0 0 3.2 3.2Zm5.3-3.2a5.3 5.3 0 0 1-10.6 0H5a7 7 0 0 0 6.1 6.9V21h1.8v-3.1A7 7 0 0 0 19 11h-1.7Z" />;
+export const IcoClip = ({ t }: { t?: number }) => <I t={t} d="M16.6 6.4v10a4.6 4.6 0 1 1-9.2 0V5.1a3.1 3.1 0 1 1 6.2 0v10.6a1.6 1.6 0 1 1-3.2 0V6.4H8.9v9.3a3.1 3.1 0 1 0 6.2 0V5.1a4.6 4.6 0 1 0-9.2 0v11.3a6.1 6.1 0 1 0 12.2 0v-10h-1.5Z" />;
+export const IcoEnviar = ({ t }: { t?: number }) => <I t={t} d="M3.4 20.4 21.5 12 3.4 3.6v6.5L16 12 3.4 13.9v6.5Z" />;
+export const IcoCandado = ({ t }: { t?: number }) => <I t={t} d="M17 9h-1V7a4 4 0 1 0-8 0v2H7a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2Zm-7-2a2 2 0 1 1 4 0v2h-4V7Zm2 11a2 2 0 1 1 0-4 2 2 0 0 1 0 4Z" />;
+export const IcoPersona = ({ t }: { t?: number }) => <I t={t} d="M12 12.2a4.1 4.1 0 1 0 0-8.2 4.1 4.1 0 0 0 0 8.2Zm0 2.1c-4.6 0-8.3 2.3-8.3 5.2V21h16.6v-1.5c0-2.9-3.7-5.2-8.3-5.2Z" />;
+export const IcoGrupo = ({ t }: { t?: number }) => <I t={t} d="M9 11.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm7.5 0a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM9 13.5c-3.6 0-6.5 1.8-6.5 4.2V20h13v-2.3c0-2.4-2.9-4.2-6.5-4.2Zm7.5.5c-.6 0-1.2.1-1.7.2 1.3.9 2.2 2.1 2.2 3.5V20h4.5v-2c0-2.2-2.2-4-5-4Z" />;
+export const IcoPlay = ({ t }: { t?: number }) => <I t={t} d="M8 5.5v13a1 1 0 0 0 1.5.86l10.4-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z" />;
+export const IcoPausa = ({ t }: { t?: number }) => <I t={t} d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" />;
+export const IcoParar = ({ t }: { t?: number }) => <I t={t} d="M7 7h10v10H7z" />;
+export const IcoDoc = ({ t }: { t?: number }) => <I t={t} d="M14 2H6.5A2.5 2.5 0 0 0 4 4.5v15A2.5 2.5 0 0 0 6.5 22h11a2.5 2.5 0 0 0 2.5-2.5V8l-6-6Zm-1 7V3.5L18.5 9H13Z" />;
+export const IcoChispa = ({ t }: { t?: number }) => <I t={t} d="M12 2.5 13.9 9 20.5 11l-6.6 2L12 19.5 10.1 13 3.5 11l6.6-2L12 2.5Zm7 12 .9 2.6 2.6.9-2.6.9L19 21.5l-.9-2.6-2.6-.9 2.6-.9.9-2.6Z" />;
+export const IcoChincheta = ({ t }: { t?: number }) => <I t={t} d="M16 3v2h-1v5.5l2.5 3.5v2h-4.6v5L12 22l-.9-1v-5H6.5v-2L9 10.5V5H8V3h8Z" />;

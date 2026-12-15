@@ -206,3 +206,82 @@
 .wa-transcripcion{grid-column:1/-1;font-size:13.5px;line-height:1.4;color:var(--wa-txt);white-space:pre-wrap;padding:6px 4px 0;border-top:1px solid light-dark(rgba(0,0,0,.08),rgba(255,255,255,.1));margin-top:4px}
 .wa-transcripcion.vacia{color:var(--wa-mut);font-style:italic;font-size:12px}
 .wa-transcripcion button{all:unset;cursor:pointer;color:light-dark(#027eb5,#53bdeb);font-size:12.5px;font-weight:600}
+
+/* Conversaciones a pantalla completa: lista con filtros pegada a la izquierda, chat en el centro y panel de notas y etiquetas a la derecha. */
+main.cv-main{padding:0;max-width:none;margin:0}
+.cv{display:grid;grid-template-columns:minmax(300px,360px) minmax(0,1fr) minmax(260px,320px);height:100vh;overflow:hidden;background:var(--bg)}
+.cv-lista{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line)}
+.cv-lista-cab{padding:12px 12px 10px;display:flex;flex-direction:column;gap:8px;border-bottom:1px solid var(--line)}
+.cv-lista-cab h1{margin:0;font-size:20px}
+.cv-lista-cab input{width:100%}
+.cv-filtro-etq{width:100%}
+.cv-lista ul{list-style:none;margin:0;padding:0;overflow:auto;flex:1}
+.cv .crm-bd-item{grid-template-columns:auto minmax(0,1fr) auto;column-gap:10px;padding:9px 12px}
+.cv .crm-bd-item .cv-ava{grid-row:1/span 3;align-self:center}
+.cv .crm-bd-item .e{grid-column:2/-1;display:flex;gap:4px;flex-wrap:wrap;margin-top:3px}
+.cv .crm-bd-item .e i{--c:#8696a0;font-style:normal;font-size:10.5px;font-weight:700;padding:0 7px;border-radius:99px;color:var(--c);background:color-mix(in srgb,var(--c) 14%,transparent)}
+.cv-chat{min-width:0;min-height:0;display:flex;flex-direction:column}
+.cv-chat .crm-chat.alto{height:100%;max-height:none;border:0;border-radius:0;position:static;flex:1;min-height:0}
+.cv-chat .crm-chat-cab{background:light-dark(#f0f2f5,#202c33);border-bottom:1px solid var(--line)}
+.cv-chat .crm-escribir{border-radius:0}
+.cv-nada{flex:1;display:grid;place-items:center;color:var(--wa-mut)}
+.cv-panel{border-left:1px solid var(--line);overflow:auto;padding:16px;display:flex;flex-direction:column;gap:16px;font-size:13px;min-height:0}
+.cv-panel.vacio{justify-content:center}
+.cv-quien{display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.cv-quien h2{margin:6px 0 0;font-size:17px}
+.cv-sub{color:var(--mut);font-size:12px}
+.cv-ava{--c:#8696a0;width:72px;height:72px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:28px;color:#fff;background:var(--c);flex:none}
+.cv-ava.mini{width:44px;height:44px;font-size:18px}
+.cv-sec{display:flex;flex-direction:column;gap:8px}
+.cv-sec h3{margin:0;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);display:flex;justify-content:space-between}
+.cv-sec h3 small{text-transform:none;letter-spacing:0;font-weight:500}
+.cv-etqs{display:flex;flex-wrap:wrap;gap:6px}
+.cv-etq{--c:#8696a0;display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:700;padding:2px 9px;border-radius:99px;color:light-dark(color-mix(in srgb,var(--c) 80%,#000),color-mix(in srgb,var(--c) 70%,#fff));background:color-mix(in srgb,var(--c) 16%,transparent);border:1px solid color-mix(in srgb,var(--c) 35%,transparent)}
+.cv-etq button{all:unset;cursor:pointer;font-size:14px;line-height:1;opacity:.7}
+.cv-etq button:hover{opacity:1}
+.cv-etq-in{width:100%}
+.cv-etq-sug{all:unset;cursor:pointer;font-size:11.5px;color:var(--mut);border:1px dashed var(--line);border-radius:99px;padding:1px 8px}
+.cv-etq-sug:hover{color:inherit;border-color:var(--mut)}
+.cv-notas{width:100%;min-height:150px;resize:vertical;font:inherit;font-size:13px;box-sizing:border-box}
+.cv-panel .crm-dl{grid-template-columns:max-content 1fr}
+@media (max-width:1150px){.cv{grid-template-columns:minmax(280px,340px) minmax(0,1fr)}.cv-panel{display:none}}
+@media (max-width:760px){.cv{grid-template-columns:1fr}.cv.con .cv-lista{display:none}.cv:not(.con) .cv-chat{display:none}.cv .crm-bd-volver{display:inline-flex;margin:8px}}
+
+/* Barra para escribir, como en WhatsApp */
+.cv-chat .crm-escribir,.crm-escribir:has(.wa-barra){background:light-dark(#f0f2f5,#202c33);border-top:0;padding:8px 12px}
+.wa-barra{display:flex;align-items:flex-end;gap:6px}
+.wa-barra textarea{flex:1;resize:none;border:0;border-radius:8px;padding:10px 12px;font:inherit;font-size:14.5px;line-height:1.35;background:light-dark(#fff,#2a3942);color:var(--wa-txt,inherit);min-height:42px;max-height:160px;box-sizing:border-box;outline:none}
+.wa-barra.nota textarea{background:light-dark(#fff8db,#3d3410)}
+.wa-icono{all:unset;cursor:pointer;width:42px;height:42px;display:grid;place-items:center;border-radius:50%;color:light-dark(#54656f,#aebac1)}
+.wa-icono:hover{background:light-dark(rgba(0,0,0,.06),rgba(255,255,255,.08))}
+.wa-icono.on{color:#d4a800}
+.wa-icono:disabled{opacity:.4;cursor:default}
+.wa-redondo{all:unset;cursor:pointer;flex:none;min-width:42px;height:42px;border-radius:21px;display:flex;align-items:center;justify-content:center;gap:6px;background:#00a884;color:#fff;box-sizing:border-box}
+.wa-redondo:disabled{opacity:.5;cursor:default}
+.wa-redondo.grabando{background:#e5484d;padding:0 12px}
+.wa-rec-t{font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}
+.wa-nota-aviso{display:flex;align-items:center;gap:6px;font-size:12px;color:#8a6d00}
+.crm-chat-cab .btn svg,.crm-resumen-cab svg{vertical-align:-3px}
+
+/* Nota de voz: foto con el micro de WhatsApp */
+.wa-audio-ava{position:relative;width:46px;height:46px;border-radius:50%;display:grid;place-items:center;background:light-dark(#dfe5e7,#6a7175);color:light-dark(#fff,#cfd4d6);overflow:visible}
+.wa-audio.nos .wa-audio-ava{background:light-dark(#dfe5e7,#6a7175);order:3}
+.wa-audio-mic{position:absolute;bottom:-2px;right:-4px;color:#00a884;display:grid;place-items:center;filter:drop-shadow(0 0 1px light-dark(#fff,#111))}
+.wa-audio.nos .wa-audio-mic{right:auto;left:-4px}
+.wa-audio-ava.oido .wa-audio-mic{color:#53bdeb}
+.wa-audio-play{color:light-dark(#8696a0,#aebac1)}
+.crm-bd-item .t svg{vertical-align:-3px;color:#00a884}
+
+/* Fotos de perfil y mensajes anclados */
+.cv-ava.foto{background:light-dark(#dfe5e7,#2a3942);overflow:hidden}
+.cv-ava img{width:100%;height:100%;object-fit:cover;display:block}
+.crm-chat-cab .cv-ava.mini{width:38px;height:38px;font-size:16px}
+.wa-anclados{display:flex;align-items:center;background:light-dark(#fff,#111b21);border-bottom:1px solid var(--line)}
+.wa-anclado{all:unset;cursor:pointer;flex:1;min-width:0;display:flex;align-items:center;gap:8px;padding:8px 14px;font-size:13px;color:light-dark(#54656f,#aebac1)}
+.wa-anclado span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--wa-txt,inherit)}
+.wa-anclado small{color:light-dark(#667781,#8696a0)}
+.wa-anclado-x{all:unset;cursor:pointer;padding:0 14px;font-size:18px;color:light-dark(#667781,#8696a0)}
+.wa-pin{all:unset;cursor:pointer;position:absolute;top:2px;right:4px;opacity:0;color:light-dark(#667781,#8696a0);padding:2px;border-radius:4px;background:inherit;z-index:1}
+.crm-msg:hover .wa-pin,.crm-msg.anclado .wa-pin{opacity:1}
+.crm-msg.anclado .wa-pin{color:#00a884}
+.wa-pin:focus-visible{opacity:1;outline:2px solid #00a884}

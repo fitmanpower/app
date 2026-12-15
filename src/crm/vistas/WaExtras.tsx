@@ -1,6 +1,7 @@
 "use client";
 // Piezas de la conversación de WhatsApp: archivos (fotos, audios, vídeos, documentos), resumen con IA y nota de voz.
 import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { IcoChispa, IcoMicro, IcoParar, IcoPausa, IcoPersona, IcoPlay } from "./Iconos";
 import { leerResumen, pedirResumen, transcribirAudio, urlArchivo, type ResumenIA } from "../datos";
 
 /** adjunto = «evo:<instancia>|<tipo>|<nombre>|<segundos>» (llegó por WhatsApp) o «st:<ruta>|<tipo>|<nombre>» (enviado desde la app). */
@@ -9,8 +10,8 @@ export const esAdjuntoWa = (a?: string | null) => !!a && (a.startsWith("evo:") |
 export const esEtiquetaArchivo = (t?: string | null) => !!t && /^(📷 Foto|🎥 Vídeo|🎤 Audio|🎵 Audio|📄 .*|Sticker)$/.test(t);
 
 const mmss = (s: number) => (Number.isFinite(s) && s > 0 ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}` : "0:00");
-const Play = () => <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M8 5.5v13a1 1 0 0 0 1.5.86l10.4-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z" /></svg>;
-const Pausa = () => <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" fill="currentColor" /><rect x="14" y="5" width="4" height="14" rx="1" fill="currentColor" /></svg>;
+const Play = () => <IcoPlay t={26} />;
+const Pausa = () => <IcoPausa t={26} />;
 /** Barras fijas (como la onda de WhatsApp) sacadas del id del mensaje, para que cada audio tenga la suya. */
 function onda(mid: string, n = 34) {
   let h = 0;
@@ -45,6 +46,7 @@ function AudioWa({ empresa, mid, segundos, nos, transcripcion }: { empresa: stri
   const [t, setT] = useState(0);
   const [dur, setDur] = useState(segundos);
   const [vel, setVel] = useState(1);
+  const [oido, setOido] = useState(false);
   const barras = onda(mid);
   const pulsar = async () => {
     const el = ref.current;
@@ -64,7 +66,7 @@ function AudioWa({ empresa, mid, segundos, nos, transcripcion }: { empresa: stri
   const p = dur ? Math.min(1, t / dur) : 0;
   return (
     <div className={"wa-audio" + (nos ? " nos" : "")}>
-      <div className="wa-audio-ava" aria-hidden="true">🎤</div>
+      <div className={"wa-audio-ava" + (oido ? " oido" : "")} aria-hidden="true"><IcoPersona t={30} /><span className="wa-audio-mic"><IcoMicro t={15} /></span></div>
       <button type="button" className="wa-audio-play" onClick={pulsar} aria-label={sonando ? "Pausar" : "Escuchar"} disabled={a.cargando}>
         {a.cargando ? <span className="wa-spin" /> : sonando ? <Pausa /> : <Play />}
       </button>
@@ -79,7 +81,7 @@ function AudioWa({ empresa, mid, segundos, nos, transcripcion }: { empresa: stri
         </div>
         {a.error && <span className="crm-adj-error">No se pudo cargar el audio: {a.error}</span>}
       </div>
-      <audio ref={ref} preload="none" onPlay={() => setSonando(true)} onPause={() => setSonando(false)}
+      <audio ref={ref} preload="none" onPlay={() => { setSonando(true); setOido(true); }} onPause={() => setSonando(false)}
         onEnded={() => { setSonando(false); setT(0); }} onTimeUpdate={(e) => setT(e.currentTarget.currentTime)}
         onLoadedMetadata={(e) => Number.isFinite(e.currentTarget.duration) && setDur(e.currentTarget.duration)} />
       <Transcripcion empresa={empresa} mid={mid} inicial={transcripcion} />
@@ -158,7 +160,7 @@ function ArchivoWa({ empresa, mid, tipo, nombre, mime, segundos }: { empresa: st
     return (
       <button type="button" className="wa-video vacio" onClick={() => a.cargar().then(() => setVerVideo(true), () => {})} disabled={a.cargando}>
         <span className="wa-video-play">{a.cargando ? <span className="wa-spin claro" /> : <Play />}</span>
-        <span className="wa-video-pie">🎥 {segundos ? mmss(segundos) : "Vídeo"}</span>
+        <span className="wa-video-pie">{segundos ? mmss(segundos) : "Vídeo"}</span>
         {a.error && <span className="crm-adj-error">No se pudo cargar el vídeo: {a.error}</span>}
       </button>
     );
@@ -209,7 +211,7 @@ export function ResumenChat({ empresa, persona, grupo, mensajes, orden = 0 }: { 
   return (
     <div className={"crm-resumen" + (abierto ? " abierto" : "")}>
       <button type="button" className="crm-resumen-cab" onClick={() => setAbierto(!abierto)}>
-        ✨ Resumen IA{r?.resumen_at ? ` · ${new Date(r.resumen_at).toLocaleDateString("es-ES", { day: "numeric", month: "short" })}` : ""}{haciendo ? " · actualizando…" : ""}
+        <span className="wa-chispa"><IcoChispa t={15} /></span> Resumen IA{r?.resumen_at ? ` · ${new Date(r.resumen_at).toLocaleDateString("es-ES", { day: "numeric", month: "short" })}` : ""}{haciendo ? " · actualizando…" : ""}
         <span>{abierto ? "▲" : "▼"}</span>
       </button>
       {abierto && haciendo && !r?.resumen_ia && <div className="crm-resumen-txt">Leyendo la conversación y resumiendo…</div>}
@@ -242,6 +244,6 @@ export function Grabadora({ alTerminar, disabled }: { alTerminar: (b: Blob) => v
   };
   const parar = () => { rec?.stop(); setRec(null); };
   return rec
-    ? <button type="button" className="btn crm-grabando" onClick={parar} title="Parar y enviar">⏹ {Math.floor(seg / 60)}:{String(seg % 60).padStart(2, "0")}</button>
-    : <button type="button" className="btn ghost" onClick={empezar} disabled={disabled} title="Grabar nota de voz">🎤</button>;
+    ? <button type="button" className="wa-redondo grabando" onClick={parar} title="Parar y enviar"><span className="wa-rec-t">{Math.floor(seg / 60)}:{String(seg % 60).padStart(2, "0")}</span><IcoParar /></button>
+    : <button type="button" className="wa-redondo" onClick={empezar} disabled={disabled} title="Grabar nota de voz" aria-label="Grabar nota de voz"><IcoMicro t={24} /></button>;
 }

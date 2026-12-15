@@ -7,7 +7,7 @@ export type PersonaCrm = {
   llamada_at: string | null; llamada_estado: string | null; venta_at: string | null; importe: number | null;
   cliente_id: string | null; notas: string | null; etiquetas: string[];
   msg_at?: string | null; msg_texto?: string | null; msg_nos?: boolean | null; msg_lead_at?: string | null; sin_leer?: number;
-  agenda_via?: string | null; ciclo_at?: string | null;
+  agenda_via?: string | null; ciclo_at?: string | null; foto?: string | null; foto_at?: string | null;
 };
 
 /** Una vía por la que la persona nos contactó (mkt_crm_vias). */
