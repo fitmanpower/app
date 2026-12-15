@@ -90,6 +90,8 @@ const franjasDia = (p: PersonaEq, fecha: string): Franja[] => {
   return p.horario?.[String(new Date(fecha + "T12:00:00Z").getUTCDay())] ?? [];
 };
 const DIAS_DISPONIBLE = 28;
+/** Días hacia atrás que se revisan para quitar copias repetidas de «Disponible». */
+const DIAS_ATRAS = 7;
 /** Calendario de Google donde la app escribe (llamadas y «Disponible») y los que cuentan como ocupado. */
 const calDe = (g: GoogleCfg | null | undefined) => g?.calendario || "primary";
 const conflictosDe = (g: GoogleCfg | null | undefined) => (g?.conflictos?.length ? g.conflictos : [calDe(g)]);
@@ -106,10 +108,20 @@ async function sincronizarDisponible(p: PersonaEq, leer = false) {
   const H = { authorization: `Bearer ${t}`, "content-type": "application/json" };
   const BASE = eventosDe(p.google);
   const desde = new Date(), hasta = new Date(Date.now() + (DIAS_DISPONIBLE + 1) * 864e5);
-  const q = new URLSearchParams({ privateExtendedProperty: "fmp=disponible", timeMin: desde.toISOString(), timeMax: hasta.toISOString(), singleEvents: "true", maxResults: "250" });
-  const lj = await (await fetch(`${BASE}?${q}`, { headers: H })).json();
-  if (lj.error) return { ok: false, motivo: lj.error.message };
-  const items: any[] = (lj.items ?? []).filter((e: any) => e.start?.dateTime && e.status !== "cancelled");
+  // Se leen también los últimos días: si solo se pidiera desde «ahora», las franjas de hoy que ya terminaron no saldrían,
+  // la app creería que faltan y las volvería a crear en cada sincronización (días pasados llenos de copias).
+  const atras = new Date(Date.now() - DIAS_ATRAS * 864e5);
+  const todos: any[] = [];
+  let pagina = "";
+  do {
+    const q = new URLSearchParams({ privateExtendedProperty: "fmp=disponible", timeMin: atras.toISOString(), timeMax: hasta.toISOString(), singleEvents: "true", maxResults: "2500" });
+    if (pagina) q.set("pageToken", pagina);
+    const lj = await (await fetch(`${BASE}?${q}`, { headers: H })).json();
+    if (lj.error) return { ok: false, motivo: lj.error.message };
+    todos.push(...(lj.items ?? []));
+    pagina = lj.nextPageToken ?? "";
+  } while (pagina);
+  const items: any[] = todos.filter((e: any) => e.start?.dateTime && e.status !== "cancelled");
   // Las fechas que devuelve Google llevan desfase (+01:00): se comparan por la hora local escrita.
   const local = (iso: string) => {
     const d = new Date(iso);
@@ -132,6 +144,7 @@ async function sincronizarDisponible(p: PersonaEq, leer = false) {
     // Lo que hay en Google por día, comparado con lo que puso la app la última vez.
     const enGoogle: Record<string, Franja[]> = {};
     for (const e of items) {
+      if (!fechas.includes(local(e.start.dateTime).slice(0, 10))) continue; // días pasados: no cuentan
       const a = local(e.start.dateTime), b = local(e.end.dateTime);
       const f = a.slice(0, 10), fin = b.slice(0, 10) === f ? b.slice(11) : "23:59";
       (enGoogle[f] ??= []).push([a.slice(11), fin]);
@@ -160,12 +173,18 @@ async function sincronizarDisponible(p: PersonaEq, leer = false) {
   }
   const titulo = (p.gcal_titulo ?? "").trim() || TITULO_DISPONIBLE;
   const tengo = new Map<string, string>(), resumen = new Map<string, any>();
+  let copias = 0;
   for (const e of items) {
     const k = `${local(e.start.dateTime)}|${local(e.end.dateTime)}`;
-    if (tengo.has(k)) { await fetch(`${BASE}/${e.id}`, { method: "DELETE", headers: H }); continue; } // repetido
+    if (tengo.has(k)) { // repetido
+      const r = await fetch(`${BASE}/${e.id}`, { method: "DELETE", headers: H });
+      if (r.ok || r.status === 410) copias++;
+      continue;
+    }
     tengo.set(k, e.id); resumen.set(e.id, e);
   }
   let creados = 0, borrados = 0;
+  const ahora = local(new Date().toISOString());
   for (const w of quiero) {
     const k = `${w.ini}|${w.fin}`;
     if (tengo.has(k)) {
@@ -175,7 +194,7 @@ async function sincronizarDisponible(p: PersonaEq, leer = false) {
         await fetch(`${BASE}/${e.id}`, { method: "PATCH", headers: H, body: JSON.stringify({ summary: titulo, colorId: COLOR_GOOGLE.disponible }) });
       tengo.delete(k); continue;
     }
-    if (Date.now() > Date.parse(w.fin + ":00Z") + 14 * 3600e3) continue; // franja ya pasada (margen por zona)
+    if (w.fin <= ahora) continue; // franja ya terminada: no se crea
     const r = await fetch(BASE, { method: "POST", headers: H, body: JSON.stringify({
       summary: titulo, description: "Lo crea la app de FitManPower con tu horario. Si lo mueves, alargas o borras aquí, la app cambia tu disponibilidad de ese día (tarda unos minutos). No bloquea tu agenda.",
       start: { dateTime: w.ini + ":00", timeZone: zona }, end: { dateTime: w.fin + ":00", timeZone: zona },
@@ -184,11 +203,12 @@ async function sincronizarDisponible(p: PersonaEq, leer = false) {
     if (r.ok) creados++; else console.error("disponible crear", p.id, (await r.text()).slice(0, 200));
   }
   for (const [k, id] of tengo) {
+    if (!fechas.includes(k.slice(0, 10))) continue; // días pasados: se deja el que haya (solo se quitan las copias)
     if (k.slice(0, 10) === fechas[0] && leer) continue; // hoy no se borra lo que haya puesto en Google
     const r = await fetch(`${BASE}/${id}`, { method: "DELETE", headers: H }); if (r.ok || r.status === 410) borrados++;
   }
   await db.from("mkt_equipo").update({ gcal_sync: foto }).eq("id", p.id);
-  return { ok: true, creados, borrados, desde_google: cambiados };
+  return { ok: true, creados, borrados, copias, desde_google: cambiados };
 }
 
 /** Llamadas de la persona ⇄ su Google Calendar.
