@@ -12,8 +12,8 @@ import { nutriDe, SECCIONES_EV } from "../../nutri/estado";
 import { datosDeFicha, RellenarEvaluacion } from "../../nutri/Evaluacion";
 import { VideoAlta, idYoutube } from "./VideoAlta";
 
-/** Logo de FitManPower (el mismo de la página de reservas). */
-export const LOGO_MARCA = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/mkt-portadas/marca/logo.webp`;
+/** Logo de FitManPower: solo el cerebro (public/logo-cerebro.png). */
+export const LOGO_MARCA = "/logo-cerebro.png";
 
 export const APT: [slug: string, titulo: string, icono: string][] = [["inicio", "Inicio", "home"], ["nutricion", "Nutrición", "bowl"], ["reservas", "Reservas", "cal"], ["evolucion", "Evolución", "chart"], ["mas", "Más", "more"]];
 export const RA = {
