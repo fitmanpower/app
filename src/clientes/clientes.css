@@ -635,3 +635,16 @@
 .fpm th{font-weight:600;font-size:12px}
 .fpm b,.fpm strong{font-weight:600}
 .fpm button.ic{width:36px}
+/* Más aire y letra normal (referencias de Carlos 15-dic) */
+.fpm h1{font-weight:500}.fpm h2{font-weight:500}.fpm h3{font-weight:500}
+.fpm b,.fpm strong{font-weight:500}
+.fpm .tabs{gap:28px;margin-bottom:22px}
+.fpm .tabs button,.fpm .tabs a.tabl{font-size:16px;font-weight:400;color:var(--ink);padding:10px 0;min-height:0;border-bottom-width:2px}
+.fpm .tabs button.on,.fpm .tabs a.tabl.on{font-weight:500}
+.fpm aside a{padding:16px 18px}
+.fpm aside a b{font-weight:400;font-size:16px}
+.fpm aside a span{font-size:13.5px;line-height:1.4}
+.fpm .content{padding:26px clamp(18px,2.6vw,36px) 44px}
+.fpm .card{border-color:color-mix(in srgb,var(--line) 70%,transparent)}
+.fpm .crumb .subs a{font-weight:500}
+.fpm .kpi b{font-weight:600}
