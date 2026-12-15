@@ -8,7 +8,7 @@ export const APARTADOS: Apartado[] = [
   { k: "mi_agenda", t: "Mi agenda", rutas: ["/ventas/mi-agenda"] },
   { k: "calendarios", t: "Calendarios", rutas: ["/ventas"] },
   { k: "conexiones", t: "Conexiones", rutas: ["/configuracion/conexiones"] },
-  { k: "clientes", t: "Clientes", rutas: ["/clientes"] },
+  { k: "clientes", t: "Planificador clientes", rutas: ["/clientes"] },
   { k: "conversaciones", t: "Conversaciones", rutas: ["/conversaciones"] },
   // CRM: cada puesto ve su parte (la ficha de la persona, /crm/persona, la ve quien tenga cualquiera de las cuatro).
   { k: "crm_todos", t: "CRM · Todos", rutas: ["/crm/todos"] },

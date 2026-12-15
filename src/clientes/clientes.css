@@ -619,3 +619,32 @@
 .fpm .weditor .wlib-it .wmini{height:84px}
 .fpm .weditor .wcab{padding-left:16px}
 @media (min-width:1700px){.fpm .weditor{grid-template-columns:minmax(0,1fr) 400px}}
+/* Estilo «limpio» en todo Planificador clientes (15-dic): letra más fina y tamaños tipo Harbiz, colores propios */
+.fpm h1{font-size:22px;font-weight:600;letter-spacing:0;line-height:1.2}
+.fpm h2{font-size:17px;font-weight:600}
+.fpm h3{font-size:15px;font-weight:600}
+.fpm .head{margin-bottom:14px}
+.fpm button{min-height:36px;font-size:14px;font-weight:500;padding:6px 14px}
+.fpm button.p{font-weight:600}
+.fpm input,.fpm select,.fpm textarea{font-size:15px;min-height:38px;border-radius:8px;padding:7px 11px}
+.fpm input[type=text],.fpm input[type=number],.fpm input[type=date],.fpm input[type=url],.fpm input[type=search],.fpm input[type=email],.fpm input[type=tel],.fpm input[type=time],.fpm input[type=password]{font-size:15px;min-height:38px;border-radius:8px}
+@media (pointer:coarse){.fpm input,.fpm select,.fpm textarea,.fpm input[type=text],.fpm input[type=number],.fpm input[type=search]{font-size:16px}}
+.fpm .card{border-radius:12px;padding:16px}
+.fpm .kpi b{font-size:26px;font-weight:700}
+.fpm .pill{font-weight:500;font-size:12px}
+.fpm th{font-weight:600;font-size:12px}
+.fpm b,.fpm strong{font-weight:600}
+.fpm button.ic{width:36px}
+/* Más aire y letra normal (referencias de Carlos 15-dic) */
+.fpm h1{font-weight:500}.fpm h2{font-weight:500}.fpm h3{font-weight:500}
+.fpm b,.fpm strong{font-weight:500}
+.fpm .tabs{gap:28px;margin-bottom:22px}
+.fpm .tabs button,.fpm .tabs a.tabl{font-size:16px;font-weight:400;color:var(--ink);padding:10px 0;min-height:0;border-bottom-width:2px}
+.fpm .tabs button.on,.fpm .tabs a.tabl.on{font-weight:500}
+.fpm aside a{padding:16px 18px}
+.fpm aside a b{font-weight:400;font-size:16px}
+.fpm aside a span{font-size:13.5px;line-height:1.4}
+.fpm .content{padding:26px clamp(18px,2.6vw,36px) 44px}
+.fpm .card{border-color:color-mix(in srgb,var(--line) 70%,transparent)}
+.fpm .crumb .subs a{font-weight:500}
+.fpm .kpi b{font-weight:600}
