@@ -206,7 +206,7 @@ export function AjustesApp() {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
     k.put("settings", {
-      ...cf, id: "app", welcome: (f.welcome || "").trim(), welcomeVideo: (f.welcomeVideo || "").trim(), altaVideo: (f.altaVideo || "").trim(), appLogo: (f.appLogo || "").trim(), initialFormId: f.initialFormId || "",
+      ...cf, id: "app", welcome: (f.welcome || "").trim(), welcomeVideo: (f.welcomeVideo || "").trim(), altaVideo: (f.altaVideo || "").trim(), appLogo: (f.appLogo || "").trim(), altaFrase: !!f.altaFrase, altaClaves: (f.altaClaves || "").trim(), initialFormId: f.initialFormId || "",
       bookAhead: Math.max(1, num(f.bookAhead) || 7), viewAhead: Math.max(0, num(f.viewAhead) || 0), cancelHours: Math.max(0, num(f.cancelHours) ?? 24),
       recovery: !!f.recovery, recoveryDays: Math.max(0, num(f.recoveryDays) || 0),
     });
@@ -222,6 +222,8 @@ export function AjustesApp() {
             <label>Vídeo de bienvenida <small>(enlace https)</small><input name="welcomeVideo" type="url" defaultValue={cf.welcomeVideo} placeholder="https://" /></label>
             <label>Logo de la app <small>(enlace https; vacío = logo de FitManPower)</small><input name="appLogo" type="url" defaultValue={cf.appLogo} placeholder="https://" /></label>
             <label>Vídeo obligatorio al terminar el alta <small>(YouTube; vacío = sin vídeo)</small><input name="altaVideo" type="url" defaultValue={cf.altaVideo} placeholder="https://youtu.be/…" /></label>
+            <Check n="altaFrase" l="Tras el vídeo, escribe una frase con sus palabras clave y la envía por WhatsApp a su grupo" v={cf.altaFrase} />
+            <label>Palabras clave del vídeo <small>(separadas por comas; la frase debe llevarlas todas; vacío = no se comprueba)</small><input name="altaClaves" defaultValue={cf.altaClaves} placeholder="p. ej. compromiso, constancia" /></label>
             <p className="note" style={{ margin: 0 }}>Se muestra la primera vez que el cliente abre la app.</p>
             <label>Cuestionario inicial obligatorio<select name="initialFormId" defaultValue={cf.initialFormId}><option value="">Ninguno</option>{fs.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
             <p className="note" style={{ margin: 0 }}>El cliente lo rellena antes de ver su plan.</p>
