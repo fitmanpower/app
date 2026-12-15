@@ -167,8 +167,8 @@ export async function leerBandeja(eid: string, f: FiltroBandeja): Promise<Person
   fallo(error);
   return (data ?? []) as PersonaCrm[];
 }
-export type MensajeGuardado = Mensaje & { mid: string; origen?: string; enviado_por?: string | null; persona_id?: string | null; canal?: string; contacto?: string; autor?: string | null; autor_tel?: string | null };
-const CAMPOS_MSG = "mid,at,nos,texto,adjunto,story,origen,enviado_por,persona_id,canal,contacto,autor,autor_tel";
+export type MensajeGuardado = Mensaje & { mid: string; origen?: string; enviado_por?: string | null; persona_id?: string | null; canal?: string; contacto?: string; autor?: string | null; autor_tel?: string | null; transcripcion?: string | null };
+const CAMPOS_MSG = "mid,at,nos,texto,adjunto,story,origen,enviado_por,persona_id,canal,contacto,autor,autor_tel,transcripcion";
 export async function leerMensajes(pid: string): Promise<MensajeGuardado[]> {
   const { data, error } = await supabase().from("mkt_mensajes").select(CAMPOS_MSG).eq("persona_id", pid).order("at").limit(3000);
   fallo(error);
@@ -230,6 +230,15 @@ async function wa<T>(accion: string, body: Record<string, unknown>): Promise<T> 
 }
 /** Enlace temporal (1 h) para ver un archivo de WhatsApp. */
 export const urlArchivo = (eid: string, mid: string) => wa<{ url: string }>("media", { empresa: eid, mid }).then((r) => r.url);
+/** Transcripción (IA) de una nota de voz: de dos en dos para no saturar el servidor. */
+let enCurso = 0;
+const cola: (() => void)[] = [];
+export async function transcribirAudio(eid: string, mid: string): Promise<string> {
+  if (enCurso >= 2) await new Promise<void>((r) => cola.push(r));
+  enCurso++;
+  try { return (await wa<{ transcripcion: string }>("transcribir", { empresa: eid, mid })).transcripcion; }
+  finally { enCurso--; cola.shift()?.(); }
+}
 /** Sube el archivo a Storage y lo envía por WhatsApp a la persona o al grupo. */
 export async function enviarArchivo(eid: string, destino: { persona?: string; grupo?: string }, archivo: File | Blob, opc: { nombre: string; texto?: string; audio?: boolean }): Promise<MensajeGuardado> {
   const mime = archivo.type || "application/octet-stream";

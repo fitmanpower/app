@@ -139,7 +139,7 @@ export function Conversacion({ personaId, tieneIg, tieneWa, grupo, docs, alto }:
                     {m.canal === "NOTA" && <span className="x">🔒 Nota interna</span>}
                     {nombre && !seguido && <span className="autor">{nombre}{m.autor && m.autor_tel ? <small> +{m.autor_tel}</small> : null}</span>}
                     {m.story && <span className="x">↩︎ Responde a una story</span>}
-                    {media && m.adjunto ? <AdjuntoWa empresa={sesion.empresaId} mid={m.mid} adjunto={m.adjunto} nos={m.nos} /> : m.adjunto && (/\.(jpe?g|png|webp|gif)|fbcdn|cdninstagram|lookaside/.test(m.adjunto) ? <img src={m.adjunto} alt="Adjunto" loading="lazy" /> : <a href={m.adjunto} target="_blank" rel="noreferrer">Adjunto ↗</a>)}
+                    {media && m.adjunto ? <AdjuntoWa empresa={sesion.empresaId} mid={m.mid} adjunto={m.adjunto} nos={m.nos} transcripcion={m.transcripcion} /> : m.adjunto && (/\.(jpe?g|png|webp|gif)|fbcdn|cdninstagram|lookaside/.test(m.adjunto) ? <img src={m.adjunto} alt="Adjunto" loading="lazy" /> : <a href={m.adjunto} target="_blank" rel="noreferrer">Adjunto ↗</a>)}
                     {texto ? <span className="t">{texto}</span> : !m.adjunto && <i>(sin texto)</i>}
                     <span className="h">{mezcla && m.canal !== "NOTA" ? ((m.canal ?? "IG") === "WA" ? "WhatsApp · " : "Instagram · ") : ""}{m.origen === "app" ? "Desde la app · " : ""}{hora(m.at)}</span>
                   </div>
