@@ -347,3 +347,7 @@
 .fpm .valta-bar { height: 6px; border-radius: 99px; background: rgba(0,0,0,.08); margin-top: 8px; overflow: hidden; }
 .fpm .valta-bar i { display: block; height: 100%; background: var(--y, #f9b900); transition: width .4s; }
 .fpm .valta .btn[disabled] { opacity: .55; cursor: not-allowed; }
+.fpm .nu .ev-form .alta-prog{display:flex;gap:4px;margin:0 0 10px}
+.fpm .nu .ev-form .alta-prog i{flex:1;height:4px;border-radius:99px;background:rgba(0,0,0,.1)}
+.fpm .nu .ev-form .alta-prog i.on{background:var(--y,#f9b900)}
+.fpm .nu.napp.alta .valta .alta-intro{margin:0 0 10px}

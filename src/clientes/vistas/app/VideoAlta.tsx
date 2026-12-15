@@ -58,7 +58,7 @@ export function VideoAlta({ url, visto }: { url: string; visto: () => void }) {
   if (!id) return null;
   return (
     <div className="valta">
-      <p className="alta-intro"><b>Último paso:</b> mira este vídeo hasta el final. Te explica cómo funciona todo; cuando termine podrás entrar en tu app.</p>
+      <p className="alta-intro">Mira este vídeo hasta el final. Te explica cómo funciona todo; cuando termine podrás entrar en tu app.</p>
       <div className="valta-v" ref={caja} />
       <div className="valta-bar" aria-label={"Visto " + pct + "%"}><i style={{ width: pct + "%" }} /></div>
       <button className="btn k" type="button" disabled={!fin} onClick={visto} style={{ width: "100%", marginTop: 10 }}>

@@ -2,7 +2,7 @@
 // Evaluación inicial de la clienta: datos calculados con la «Calculadora de Nivel 2.1», pasos 1-2-3, favoritos y
 // todas sus respuestas. Y el formulario de 6 pasos para rellenarla (la clienta desde su enlace o el entrenador).
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { today } from "../base";
 import type { Kit } from "../kit";
 import { conEvaluacion, SECCIONES_EV, type Nutri } from "./estado";
@@ -87,11 +87,15 @@ function Alimentos({ grupo, val, cambiar }: { grupo: string; val: string[]; camb
 }
 
 /** Formulario de evaluación inicial (6 pasos), con las mismas preguntas que la clienta. */
-export function RellenarEvaluacion({ k, c, n, listo, alta }: { k: Kit; c: any; n: Nutri; listo: () => void; alta?: boolean }) {
+export function RellenarEvaluacion({ k, c, n, listo, alta, total, intro }: { k: Kit; c: any; n: Nutri; listo: () => void; alta?: boolean; total?: number; intro?: React.ReactNode }) {
   const [a, setA] = useState<Record<string, any>>(() => ({ nombre: c.name || "", email: c.email || "", tel: c.phone || "", ...(n.eval?.a || {}) }));
   const [paso, setPaso] = useState(0);
   const [falta, setFalta] = useState<string[]>([]);
   const s = SECCIONES_EV[paso];
+  const caja = useRef<HTMLDivElement>(null);
+  /* En el alta cada paso es una página: al cambiar de paso se vuelve arriba. */
+  useEffect(() => { const bd = caja.current?.closest(".ph-bd"); if (bd) bd.scrollTop = 0; }, [paso]);
+  const nPasos = total || SECCIONES_EV.length;
   const set = (id: string, val: any) => { setA((x) => ({ ...x, [id]: val })); setFalta((f) => f.filter((y) => y !== id)); };
   const vacia = (v: any) => v == null || (Array.isArray(v) ? v.length === 0 : String(v).trim() === "");
   /* En el alta de la clienta, las preguntas obligatorias de un paso hay que contestarlas antes de seguir. */
@@ -110,11 +114,13 @@ export function RellenarEvaluacion({ k, c, n, listo, alta }: { k: Kit; c: any; n
     listo();
   };
   return (
-    <div className="panel ev-form">
-      <p className="eyebrow">Paso {paso + 1} de {SECCIONES_EV.length}</p>
+    <div className="panel ev-form" ref={caja}>
+      {alta && <div className="alta-prog" aria-hidden="true">{Array.from({ length: nPasos }, (_, i) => <i key={i} className={i <= paso ? "on" : ""} />)}</div>}
+      <p className="eyebrow">Paso {paso + 1} de {nPasos}</p>
       <h3 style={{ fontSize: 18, textTransform: "none", letterSpacing: 0 }}>{s.titulo}</h3>
+      {alta && paso === 0 && intro}
       {s.intro && <p className="muted" style={{ fontSize: 13 }}>{s.intro}</p>}
-      <div className="row" style={{ margin: "0 0 14px" }}>{SECCIONES_EV.map((x, i) => <button key={x.titulo} className="chip" type="button" aria-pressed={i === paso} onClick={() => irA(i)}>{i + 1}. {x.titulo}</button>)}</div>
+      {!alta && <div className="row" style={{ margin: "0 0 14px" }}>{SECCIONES_EV.map((x, i) => <button key={x.titulo} className="chip" type="button" aria-pressed={i === paso} onClick={() => irA(i)}>{i + 1}. {x.titulo}</button>)}</div>}
       {s.preguntas.map((q: any) => (
         <div key={q.id} className={"q" + (falta.includes(q.id) ? " falta" : "")}><b>{q.texto}{q.obligatoria ? " *" : ""}</b>
           {q.ayuda && <p className="ayuda">{q.ayuda}</p>}
@@ -125,11 +131,11 @@ export function RellenarEvaluacion({ k, c, n, listo, alta }: { k: Kit; c: any; n
                   : <input type={q.tipo === "number" ? "number" : q.tipo === "date" ? "date" : "text"} value={a[q.id] || ""} onChange={(e) => set(q.id, e.target.value)} />}
         </div>))}
       <div className="row" style={{ justifyContent: "space-between" }}>
-        <button className="btn" type="button" disabled={paso === 0} onClick={() => { setPaso(paso - 1); setFalta([]); }}>← Anterior</button>
+        {alta && paso === 0 ? <span /> : <button className="btn" type="button" disabled={paso === 0} onClick={() => { setPaso(paso - 1); setFalta([]); }}>← Anterior</button>}
         <div className="row">
           {!alta && <button className="btn" type="button" onClick={guardar}>Guardar ahora</button>}
           {paso < SECCIONES_EV.length - 1 ? <button className="btn k" type="button" onClick={() => irA(paso + 1)}>Siguiente →</button>
-            : <button className="btn k" type="button" onClick={guardar}>{alta ? "Terminar mi alta" : "Guardar evaluación"}</button>}
+            : <button className="btn k" type="button" onClick={guardar}>{alta ? (nPasos > SECCIONES_EV.length ? "Siguiente →" : "Terminar mi alta") : "Guardar evaluación"}</button>}
         </div>
       </div>
     </div>
