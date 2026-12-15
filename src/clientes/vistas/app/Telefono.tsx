@@ -8,7 +8,7 @@ import { R, useKit } from "../../kit";
 import { Pagina } from "../../Marco";
 import { Icono } from "../../ui";
 import { Miniatura } from "../../Miniatura";
-import { nutriDe } from "../../nutri/estado";
+import { nutriDe, SECCIONES_EV } from "../../nutri/estado";
 import { RellenarEvaluacion } from "../../nutri/Evaluacion";
 import { VideoAlta, idYoutube } from "./VideoAlta";
 
@@ -99,17 +99,23 @@ function Alta({ cid }: { cid: string }) {
   const n = nutriDe(c);
   const vid = videoAlta(k);
   const nombre = String(c.name || "").split(" ")[0];
+  const total = SECCIONES_EV.length + (vid ? 1 : 0);
   if (n.eval && vid) return (
     <div className="nu napp alta">
-      <p className="mm-hello">¡Ya casi está, <b>{nombre}</b>!</p>
-      <VideoAlta url={vid} visto={() => { k.put("clients", { ...c, altaVideo: new Date().toISOString() }); k.toast("¡Bienvenida! Ya puedes usar tu app"); }} />
+      <div className="panel ev-form">
+        <div className="alta-prog" aria-hidden="true">{Array.from({ length: total }, (_, i) => <i key={i} className="on" />)}</div>
+        <p className="eyebrow">Paso {total} de {total}</p>
+        <h3 style={{ fontSize: 18, textTransform: "none", letterSpacing: 0 }}>Tu vídeo de bienvenida</h3>
+        <VideoAlta url={vid} visto={() => { k.put("clients", { ...c, altaVideo: new Date().toISOString() }); k.toast("¡Bienvenida! Ya puedes usar tu app"); }} />
+      </div>
     </div>
   );
   return (
     <div className="nu napp alta">
-      <p className="mm-hello">¡Hola, <b>{nombre}</b>! 👋</p>
-      <p className="alta-intro">Antes de empezar, completa tu alta. Son 6 pasos cortos sobre ti, tu día a día y cómo comes; con tus respuestas tu entrenador prepara tu plan.</p>
-      <RellenarEvaluacion k={k} c={c} n={n} alta listo={() => {}} />
+      <RellenarEvaluacion k={k} c={c} n={n} alta total={total} listo={() => {}} intro={<>
+        <p className="mm-hello" style={{ margin: "2px 0 4px" }}>¡Hola, <b>{nombre}</b>! 👋</p>
+        <p className="alta-intro">Antes de empezar, completa tu alta: {SECCIONES_EV.length} pasos cortos sobre ti, tu día a día y cómo comes{vid ? ", y un vídeo final" : ""}. Con tus respuestas tu entrenador prepara tu plan.</p>
+      </>} />
     </div>
   );
 }
