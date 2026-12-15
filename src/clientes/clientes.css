@@ -545,3 +545,6 @@
 .fpm .wc small{display:block;font-size:11px;color:var(--mut);font-weight:600;margin-bottom:2px}
 .fpm .wblk{flex-wrap:wrap}.fpm .wblk .wtit{flex:1 1 150px}.fpm .wblk .wdesc{flex:1 1 100%;order:5}
 }
+/* Nombre del apartado al pasar el ratón con el menú lateral cerrado */
+.fpm .mtip{position:fixed;z-index:60;transform:translateY(-50%);background:var(--ink);color:#fff;font-size:13px;font-weight:600;padding:6px 10px;border-radius:8px;white-space:nowrap;pointer-events:none;box-shadow:0 4px 14px rgba(0,0,0,.18)}
+@media (max-width:820px){.fpm .mtip{display:none}}

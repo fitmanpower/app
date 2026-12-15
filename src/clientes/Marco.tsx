@@ -3,6 +3,7 @@
 // Cada apartado y subapartado es una página propia en /clientes/…
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useState } from "react";
 import { useClientes } from "./Contexto";
 import { Icono } from "./ui";
 
@@ -92,6 +93,12 @@ export function Pagina({ sec, sub, migas, mas, lateral, children }: {
   sec?: string; sub?: string; migas?: React.ReactNode; mas?: string; lateral?: [href: string, titulo: string, desc: string, icono: string, on: boolean][]; children: React.ReactNode;
 }) {
   const { ui, setUi } = useClientes();
+  const [tip, setTip] = useState<{ t: string; x: number; y: number } | null>(null);
+  const verTip = (t: string) => (e: React.MouseEvent | React.FocusEvent) => {
+    if (!ui.col) return;
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    setTip({ t, x: r.right + 8, y: r.top + r.height / 2 });
+  };
   const S2 = sec ? SEC[sec] : null;
   const it = S2?.items.find((x) => x[0] === sub);
   const crumb = migas ?? (S2 && it ? (
@@ -107,15 +114,17 @@ export function Pagina({ sec, sub, migas, mas, lateral, children }: {
         {side && (
           <aside>
             <div className="hd"><span>Menú</span>
-              <button className="g ic s" onClick={() => setUi({ col: !ui.col })} aria-label={(ui.col ? "Abrir" : "Cerrar") + " menú lateral"}><Icono k={ui.col ? "right" : "collapse"} /></button>
+              <button className="g ic s" onClick={() => { setTip(null); setUi({ col: !ui.col }); }} aria-label={(ui.col ? "Abrir" : "Cerrar") + " menú lateral"}><Icono k={ui.col ? "right" : "collapse"} /></button>
             </div>
             {side.map(([h, l, d, ic, on]) => (
-              <Link key={h} href={h} className={on ? "on" : ""} aria-current={on ? "page" : undefined} title={l}>
+              <Link key={h} href={h} className={on ? "on" : ""} aria-current={on ? "page" : undefined} aria-label={l}
+                onMouseEnter={verTip(l)} onFocus={verTip(l)} onMouseLeave={() => setTip(null)} onBlur={() => setTip(null)} onClick={() => setTip(null)}>
                 <Icono k={ic} /><div><b>{l}</b><span>{d}</span></div>
               </Link>
             ))}
           </aside>
         )}
+        {side && ui.col && tip && <div className="mtip" role="tooltip" style={{ left: tip.x, top: tip.y }}>{tip.t}</div>}
         <div className="content" id="content">{children}</div>
       </div>
     </div>
