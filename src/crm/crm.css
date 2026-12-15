@@ -147,16 +147,16 @@
 .crm-resumen .btn{align-self:flex-start}
 
 /* Conversación con el aspecto de WhatsApp: fondo, burbujas con pico, color por persona, audios, fotos, vídeos y documentos. */
-.wa-fondo{--wa-fondo:light-dark(#efeae2,#0b141a);--wa-yo:light-dark(#d9fdd3,#005c4b);--wa-otro:light-dark(#ffffff,#202c33);--wa-txt:light-dark(#111b21,#e9edef);--wa-mut:light-dark(#667781,#8696a0);background:var(--wa-fondo);gap:2px;padding:10px 4%}
+.wa-fondo{--wa-fondo:var(--soft);--wa-yo:light-dark(#fff0bf,#3b2f06);--wa-otro:light-dark(#ffffff,#1f1f1f);--wa-txt:var(--ink);--wa-mut:var(--mut);background:var(--wa-fondo);gap:2px;padding:10px 4%}
 .wa-fondo .crm-dia{background:var(--wa-otro);color:var(--wa-mut);padding:4px 10px;border-radius:8px;font-weight:500;font-size:11.5px;box-shadow:0 1px .5px rgba(11,20,26,.13);margin:10px 0 6px}
 .wa-fondo .crm-msg{--c:#8696a0;position:relative;border:0;border-radius:8px;padding:6px 8px 8px 9px;font-size:14px;line-height:1.35;color:var(--wa-txt);max-width:min(78%,520px);box-shadow:0 1px .5px rgba(11,20,26,.13);margin-top:6px;
-  background:light-dark(color-mix(in srgb,var(--c) 13%,#fff),color-mix(in srgb,var(--c) 22%,#202c33));border-top-left-radius:0}
+  background:light-dark(color-mix(in srgb,var(--c) 13%,#fff),color-mix(in srgb,var(--c) 22%,#1f1f1f));border-top-left-radius:0}
 .wa-fondo .crm-msg.seguido{margin-top:0;border-top-left-radius:8px}
-.wa-fondo .crm-msg:not(.nos):not(.nota):not(.seguido)::before{content:"";position:absolute;top:0;left:-7px;border-style:solid;border-width:0 8px 9px 0;border-color:transparent;border-right-color:light-dark(color-mix(in srgb,var(--c) 13%,#fff),color-mix(in srgb,var(--c) 22%,#202c33))}
+.wa-fondo .crm-msg:not(.nos):not(.nota):not(.seguido)::before{content:"";position:absolute;top:0;left:-7px;border-style:solid;border-width:0 8px 9px 0;border-color:transparent;border-right-color:light-dark(color-mix(in srgb,var(--c) 13%,#fff),color-mix(in srgb,var(--c) 22%,#1f1f1f))}
 .wa-fondo .crm-msg.nos{background:var(--wa-yo);color:var(--wa-txt);border-top-left-radius:8px;border-top-right-radius:0}
 .wa-fondo .crm-msg.nos.seguido{border-top-right-radius:8px}
 .wa-fondo .crm-msg.nos:not(.seguido)::after{content:"";position:absolute;top:0;right:-7px;border-style:solid;border-width:0 0 9px 8px;border-color:transparent;border-left-color:var(--wa-yo)}
-.wa-fondo .crm-msg.nota{background:light-dark(#fff6c9,#3d3410);color:light-dark(#5c4a00,#f2e3a0);border:1px dashed #d4a800;border-radius:8px;box-shadow:none}
+.wa-fondo .crm-msg.nota{background:var(--bg);color:var(--ink);border:1.5px dashed var(--mut);border-radius:8px;box-shadow:none}
 .wa-fondo .crm-msg .autor{display:block;font-weight:600;font-size:12.8px;color:light-dark(color-mix(in srgb,var(--c) 85%,#000),color-mix(in srgb,var(--c) 70%,#fff));margin-bottom:2px}
 .wa-fondo .crm-msg .autor small{font-weight:400;color:var(--wa-mut);font-size:11.5px}
 .wa-fondo .crm-msg .t{white-space:pre-wrap}
@@ -176,8 +176,8 @@
 .wa-audio-centro{display:flex;flex-direction:column;gap:3px;min-width:0}
 .wa-onda{position:relative;height:26px;display:flex;align-items:center;gap:2px;cursor:pointer}
 .wa-onda i{flex:1;min-width:2px;border-radius:2px;background:light-dark(#b4bfc5,#556770)}
-.wa-onda i.on{background:light-dark(#4fb6ec,#53bdeb)}
-.wa-onda b{position:absolute;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:light-dark(#4fb6ec,#53bdeb)}
+.wa-onda i.on{background:var(--wa-acento)}
+.wa-onda b{position:absolute;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:var(--wa-acento)}
 .wa-audio-pie{display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--wa-mut);height:16px}
 .wa-vel{all:unset;cursor:pointer;font-size:11px;font-weight:700;padding:0 7px;border-radius:9px;background:light-dark(rgba(0,0,0,.08),rgba(255,255,255,.12));color:var(--wa-txt)}
 .wa-spin{width:16px;height:16px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;display:inline-block;animation:wa-gira .8s linear infinite;color:var(--wa-mut)}
@@ -191,7 +191,7 @@
 .wa-foto.vacia{width:240px;height:180px;display:grid;place-items:center;background:light-dark(rgba(0,0,0,.06),rgba(255,255,255,.06));padding:10px;box-sizing:border-box}
 .wa-foto.vacia.sticker{width:120px;height:120px}
 .wa-video{display:block;max-width:300px;max-height:400px;border-radius:6px;background:#000}
-.wa-video.vacio{all:unset;cursor:pointer;position:relative;display:grid;place-items:center;width:260px;height:170px;border-radius:6px;background:linear-gradient(160deg,#2a3942,#111b21)}
+.wa-video.vacio{all:unset;cursor:pointer;position:relative;display:grid;place-items:center;width:260px;height:170px;border-radius:6px;background:linear-gradient(160deg,#2b2b2b,#111)}
 .wa-video-play{width:52px;height:52px;border-radius:50%;background:rgba(0,0,0,.45);color:#fff;display:grid;place-items:center}
 .wa-video-pie{position:absolute;left:8px;bottom:6px;color:#fff;font-size:12px;text-shadow:0 1px 2px #000}
 .wa-video.vacio .crm-adj-error{position:absolute;bottom:26px;left:8px;right:8px;background:#fff;padding:2px 4px;border-radius:4px}
@@ -205,7 +205,7 @@
 .wa-visor-bajar{color:#fff;font-size:13px}
 .wa-transcripcion{grid-column:1/-1;font-size:13.5px;line-height:1.4;color:var(--wa-txt);white-space:pre-wrap;padding:6px 4px 0;border-top:1px solid light-dark(rgba(0,0,0,.08),rgba(255,255,255,.1));margin-top:4px}
 .wa-transcripcion.vacia{color:var(--wa-mut);font-style:italic;font-size:12px}
-.wa-transcripcion button{all:unset;cursor:pointer;color:light-dark(#027eb5,#53bdeb);font-size:12.5px;font-weight:600}
+.wa-transcripcion button{all:unset;cursor:pointer;color:var(--wa-acento);font-size:12.5px;font-weight:600}
 
 /* Conversaciones a pantalla completa: lista con filtros pegada a la izquierda, chat en el centro y panel de notas y etiquetas a la derecha. */
 main.cv-main{padding:0;max-width:none;margin:0}
@@ -222,7 +222,7 @@ main.cv-main{padding:0;max-width:none;margin:0}
 .cv .crm-bd-item .e i{--c:#8696a0;font-style:normal;font-size:10.5px;font-weight:700;padding:0 7px;border-radius:99px;color:var(--c);background:color-mix(in srgb,var(--c) 14%,transparent)}
 .cv-chat{min-width:0;min-height:0;display:flex;flex-direction:column}
 .cv-chat .crm-chat.alto{height:100%;max-height:none;border:0;border-radius:0;position:static;flex:1;min-height:0}
-.cv-chat .crm-chat-cab{background:light-dark(#f0f2f5,#202c33);border-bottom:1px solid var(--line)}
+.cv-chat .crm-chat-cab{background:var(--bg);border-bottom:1px solid var(--line)}
 .cv-chat .crm-escribir{border-radius:0}
 .cv-nada{flex:1;display:grid;place-items:center;color:var(--wa-mut)}
 .cv-panel{border-left:1px solid var(--line);overflow:auto;padding:16px;display:flex;flex-direction:column;gap:16px;font-size:13px;min-height:0}
@@ -248,43 +248,50 @@ main.cv-main{padding:0;max-width:none;margin:0}
 @media (max-width:760px){.cv{grid-template-columns:1fr}.cv.con .cv-lista{display:none}.cv:not(.con) .cv-chat{display:none}.cv .crm-bd-volver{display:inline-flex;margin:8px}}
 
 /* Barra para escribir, como en WhatsApp */
-.cv-chat .crm-escribir,.crm-escribir:has(.wa-barra){background:light-dark(#f0f2f5,#202c33);border-top:0;padding:8px 12px}
+.cv-chat .crm-escribir,.crm-escribir:has(.wa-barra){background:var(--bg);border-top:1px solid var(--line);padding:8px 12px}
 .wa-barra{display:flex;align-items:flex-end;gap:6px}
-.wa-barra textarea{flex:1;resize:none;border:0;border-radius:8px;padding:10px 12px;font:inherit;font-size:14.5px;line-height:1.35;background:light-dark(#fff,#2a3942);color:var(--wa-txt,inherit);min-height:42px;max-height:160px;box-sizing:border-box;outline:none}
-.wa-barra.nota textarea{background:light-dark(#fff8db,#3d3410)}
-.wa-icono{all:unset;cursor:pointer;width:42px;height:42px;display:grid;place-items:center;border-radius:50%;color:light-dark(#54656f,#aebac1)}
+.wa-barra textarea{flex:1;resize:none;border:0;border-radius:8px;padding:10px 12px;font:inherit;font-size:14.5px;line-height:1.35;background:var(--soft);color:var(--ink);min-height:42px;max-height:160px;box-sizing:border-box;outline:none}
+.wa-barra.nota textarea{border-style:dashed;border-color:var(--mut)}
+.wa-icono{all:unset;cursor:pointer;width:42px;height:42px;display:grid;place-items:center;border-radius:50%;color:var(--mut)}
 .wa-icono:hover{background:light-dark(rgba(0,0,0,.06),rgba(255,255,255,.08))}
 .wa-icono.on{color:#d4a800}
 .wa-icono:disabled{opacity:.4;cursor:default}
-.wa-redondo{all:unset;cursor:pointer;flex:none;min-width:42px;height:42px;border-radius:21px;display:flex;align-items:center;justify-content:center;gap:6px;background:#00a884;color:#fff;box-sizing:border-box}
+.wa-redondo{all:unset;cursor:pointer;flex:none;min-width:42px;height:42px;border-radius:21px;display:flex;align-items:center;justify-content:center;gap:6px;background:var(--y);color:var(--yk);box-sizing:border-box}
 .wa-redondo:disabled{opacity:.5;cursor:default}
 .wa-redondo.grabando{background:#e5484d;padding:0 12px}
 .wa-rec-t{font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}
-.wa-nota-aviso{display:flex;align-items:center;gap:6px;font-size:12px;color:#8a6d00}
+.wa-nota-aviso{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mut)}
 .crm-chat-cab .btn svg,.crm-resumen-cab svg{vertical-align:-3px}
 
 /* Nota de voz: foto con el micro de WhatsApp */
 .wa-audio-ava{position:relative;width:46px;height:46px;border-radius:50%;display:grid;place-items:center;background:light-dark(#dfe5e7,#6a7175);color:light-dark(#fff,#cfd4d6);overflow:visible}
 .wa-audio.nos .wa-audio-ava{background:light-dark(#dfe5e7,#6a7175);order:3}
-.wa-audio-mic{position:absolute;bottom:-2px;right:-4px;color:#00a884;display:grid;place-items:center;filter:drop-shadow(0 0 1px light-dark(#fff,#111))}
+.wa-audio-mic{position:absolute;bottom:-2px;right:-4px;color:var(--wa-acento);display:grid;place-items:center;filter:drop-shadow(0 0 1px light-dark(#fff,#111))}
 .wa-audio.nos .wa-audio-mic{right:auto;left:-4px}
-.wa-audio-ava.oido .wa-audio-mic{color:#53bdeb}
-.wa-audio-play{color:light-dark(#8696a0,#aebac1)}
-.crm-bd-item .t svg{vertical-align:-3px;color:#00a884}
+.wa-audio-ava.oido .wa-audio-mic{color:var(--mut)}
+.wa-audio-play{color:var(--mut)}
+.crm-bd-item .t svg{vertical-align:-3px;color:var(--wa-acento)}
 
 /* Fotos de perfil y mensajes anclados */
-.cv-ava.foto{background:light-dark(#dfe5e7,#2a3942);overflow:hidden}
+.cv-ava.foto{background:var(--soft);overflow:hidden}
 .cv-ava img{width:100%;height:100%;object-fit:cover;display:block}
 .crm-chat-cab .cv-ava.mini{width:38px;height:38px;font-size:16px}
 .wa-anclados{display:flex;align-items:center;background:light-dark(#fff,#111b21);border-bottom:1px solid var(--line)}
-.wa-anclado{all:unset;cursor:pointer;flex:1;min-width:0;display:flex;align-items:center;gap:8px;padding:8px 14px;font-size:13px;color:light-dark(#54656f,#aebac1)}
+.wa-anclado{all:unset;cursor:pointer;flex:1;min-width:0;display:flex;align-items:center;gap:8px;padding:8px 14px;font-size:13px;color:var(--mut)}
 .wa-anclado span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--wa-txt,inherit)}
-.wa-anclado small{color:light-dark(#667781,#8696a0)}
-.wa-anclado-x{all:unset;cursor:pointer;padding:0 14px;font-size:18px;color:light-dark(#667781,#8696a0)}
-.wa-pin{all:unset;cursor:pointer;position:absolute;top:2px;right:4px;opacity:0;color:light-dark(#667781,#8696a0);padding:2px;border-radius:4px;background:inherit;z-index:1}
+.wa-anclado small{color:var(--mut)}
+.wa-anclado-x{all:unset;cursor:pointer;padding:0 14px;font-size:18px;color:var(--mut)}
+.wa-pin{all:unset;cursor:pointer;position:absolute;top:2px;right:4px;opacity:0;color:var(--mut);padding:2px;border-radius:4px;background:inherit;z-index:1}
 .crm-msg:hover .wa-pin,.crm-msg.anclado .wa-pin{opacity:1}
-.crm-msg.anclado .wa-pin{color:#00a884}
-.wa-pin:focus-visible{opacity:1;outline:2px solid #00a884}
+.crm-msg.anclado .wa-pin{color:var(--wa-acento)}
+.wa-pin:focus-visible{opacity:1;outline:2px solid var(--y)}
+
+/* Colores de marca (la forma es la de WhatsApp; el color, el de FITMANPOWER) */
+:root{--wa-acento:light-dark(#b58500,#f9b900)}
+.wa-barra textarea{border:1px solid var(--line)}
+.wa-barra textarea:focus{border-color:var(--y)}
+.wa-icono{color:var(--mut)}
+.wa-icono.on{color:var(--wa-acento)}
 .cv-origen{width:100%}
 .cv-seg-in{width:100%;box-sizing:border-box}
 .crm-bd-item .cv-seg{grid-column:2/-1;display:inline-flex;align-items:center;gap:4px;justify-self:start;font-size:11px;font-weight:700;padding:1px 7px;border-radius:9px;background:var(--soft);color:var(--mut);margin-top:3px}
