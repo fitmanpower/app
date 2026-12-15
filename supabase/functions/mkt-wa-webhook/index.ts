@@ -95,6 +95,18 @@ function citaDe(m: Record<string, any>, d: any) {
   const q = desenvolver(ctx.quotedMessage ?? {});
   return { mid: `wa:${ctx.stanzaId}`, texto: (textoDe(q) || "Mensaje").slice(0, 300), autor: jid(ctx.participant, ctx.participantAlt) || null };
 }
+/** Completa las citas con el nombre de quien escribió el mensaje citado (WhatsApp a veces solo da un id oculto «@lid»). */
+async function nombrarCitas(eid: string, filas: { cita?: any }[]) {
+  const con = filas.filter((f) => f.cita?.mid && !f.cita.n);
+  if (!con.length) return;
+  const { data } = await db.from("mkt_mensajes").select("mid,autor,autor_tel,nos").eq("empresa_id", eid).in("mid", [...new Set(con.map((f) => f.cita.mid))]);
+  const por = new Map((data ?? []).map((o: any) => [o.mid, o]));
+  for (const f of con) {
+    const o: any = por.get(f.cita.mid);
+    if (!o) continue;
+    f.cita = { ...f.cita, n: o.nos ? null : o.autor || null, autor: f.cita.autor || o.autor_tel || null, nos: !!o.nos };
+  }
+}
 /** Reacción (emoji) a un mensaje: se guarda en el mensaje reaccionado, no como mensaje suelto. */
 function reaccionDe(d: any) {
   const r = desenvolver(d?.message ?? {}).reactionMessage;
@@ -309,6 +321,7 @@ Deno.serve(async (req) => {
   const lista = Array.isArray(b.data) ? b.data : b.data?.messages ?? [b.data];
   const filas = lista.map((d: any) => fila(eid, inst, numero, d, "webhook")).filter(Boolean) as NonNullable<ReturnType<typeof fila>>[];
   const grupos = new Set<string>(filas.filter((f) => f.contacto.endsWith("@g.us")).map((f) => f.contacto));
+  await nombrarCitas(eid, filas).catch((e) => console.error("wa citas", e));
   if (filas.length) {
     const { error } = await db.from("mkt_mensajes").upsert(filas, { onConflict: "mid", ignoreDuplicates: true });
     if (error) console.error("wa guardar", error.message);
@@ -345,6 +358,7 @@ async function acciones(req: Request, accion: string, eid: string, body: any): P
       paginas = Math.max(paginas, Number(m?.pages ?? (recs.length ? pagina : 0)));
       total += Number(m?.total ?? recs.length);
       const filas = recs.map((d) => fila(eid, n.datos.instancia, n.herramienta, d, "sync")).filter(Boolean) as any[];
+      await nombrarCitas(eid, filas).catch(() => {});
       for (let i = 0; i < filas.length; i += 250) {
         const { error } = await db.from("mkt_mensajes").upsert(filas.slice(i, i + 250), { onConflict: "mid", ignoreDuplicates: true });
         if (error) throw new Error(error.message);

@@ -211,7 +211,7 @@ Deno.serve(async (req) => {
       if (!r.ok) return json({ error: `WhatsApp: ${String(j?.response?.message ?? j?.message ?? r.status).slice(0, 200)}` }, 400);
       const fila = { mid: `wa:${j?.key?.id ?? crypto.randomUUID()}`, empresa_id: eid, canal: "WA", contacto, numero: n.herramienta, conv_id: n.datos.instancia,
         persona_id: persona, at: new Date().toISOString(), nos: true, texto, origen: "app", enviado_por: uid,
-        cita: cm ? { mid: cm.mid, texto: String(cm.transcripcion || cm.texto || "Mensaje").slice(0, 300), autor: cm.nos ? null : (cm.autor_tel || null), nos: !!cm.nos } : null };
+        cita: cm ? { mid: cm.mid, texto: String(cm.transcripcion || cm.texto || "Mensaje").slice(0, 300), autor: cm.nos ? null : (cm.autor_tel || null), n: cm.nos ? null : (cm.autor || null), nos: !!cm.nos } : null };
       await db.from("mkt_mensajes").upsert(fila, { onConflict: "mid", ignoreDuplicates: true });
       return json({ ok: true, mensaje: fila });
     }
