@@ -183,7 +183,7 @@ export function taskForm(k: Kit, clientId: string, date?: string, t0?: any) {
   if (isNew) {
     k.form({
       titulo: "Añadir nueva tarea", ancho: true,
-      cuerpo: <NuevaTarea k={k} fecha={t.date} />,
+      cuerpo: <NuevaTarea k={k} cid={clientId} fecha={t.date} />,
       guardar: (f) => guardarNuevaTarea(k, clientId, f, placeProgram),
     });
     return;
@@ -252,7 +252,7 @@ export function completeTask(k: Kit, t: any) {
       cuerpo: <EntrenoVista key={t.id + (t.done ? "h" : "p")} k={k} t={t} edit0={!t.done} />,
       ancho: true,
       ok: t.done ? "Cerrar" : "Guardar resultado",
-      extra: <>{editar}{t.done && <button type="button" className="g" onClick={() => { k.cerrarForm(); k.put("tasks", { ...t, done: false, doneAt: "", rpe: "", result: "" }); k.toast("Marcada como pendiente"); }}>Marcar como pendiente</button>}</>,
+      extra: <>{editar}<button type="button" onClick={() => { k.cerrarForm(); k.go(R.ficha(t.clientId, "workout") + "/" + t.id); }}><Icono k="dumb" />Editar ejercicios</button>{t.done && <button type="button" className="g" onClick={() => { k.cerrarForm(); k.put("tasks", { ...t, done: false, doneAt: "", rpe: "", result: "" }); k.toast("Marcada como pendiente"); }}>Marcar como pendiente</button>}</>,
       borrar: t.done ? null : () => k.del("tasks", t.id, "Tarea"),
       guardar,
     });
