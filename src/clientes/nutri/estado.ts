@@ -29,7 +29,7 @@ export function nutriDe(c: any): Nutri {
   for (const [m, r] of Object.entries(n.rac || {})) rac[m] = { ...rac[m], ...(r as Rac) };
   const ev = n.eval || null;
   return {
-    meals: n.meals || [], rac, noQty: !!n.noQty, pasos: n.pasos ?? null, deficit: n.deficit || "std", eval: ev, inicio: n.inicio || null, done: n.done || {},
+    meals: n.meals || [], rac, noQty: n.noQty ?? (ev ? !!M.flags(ev.a).atracones : false), pasos: n.pasos ?? null, deficit: n.deficit || "std", eval: ev, inicio: n.inicio || null, done: n.done || {},
     // Lo que no quiere comer y sus intolerancias se sacan de la evaluación la primera vez.
     excl: n.excl ?? (ev ? M.exclFrom(ev.a) : []),
   };

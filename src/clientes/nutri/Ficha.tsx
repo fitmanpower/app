@@ -141,8 +141,7 @@ export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
   const cab = (
     <div className="pagehead">
       <div>
-        <h2>{c.name}</h2>
-        <p className="muted">{n.meals.length ? n.meals.map((m) => M.MN[m]).join(" · ") + ` — ${M.fmt(dr.P)}P · ${M.fmt(dr.C)}C · ${M.fmt(dr.G)}G al día` : "Sin comidas ni raciones todavía"}</p>
+        <p className="muted" style={{ margin: 0 }}>{n.meals.length ? n.meals.map((m) => M.MN[m]).join(" · ") + ` — ${M.fmt(dr.P)}P · ${M.fmt(dr.C)}C · ${M.fmt(dr.G)}G al día` : "Sin comidas ni raciones todavía"}</p>
         {n.noQty && <p className="adh" style={{ color: "#8a5a00" }}>Menú SIN CANTIDADES: en su app no ve gramos</p>}
         {act && <p className="adh"><b>{hechas} de {7 * n.meals.length}</b> comidas de esta semana marcadas como hechas</p>}
       </div>

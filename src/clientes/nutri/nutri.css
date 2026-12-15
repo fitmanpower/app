@@ -214,3 +214,32 @@
 .fpm .nu .ev-form .ops label:has(input:checked){background:var(--ink);color:var(--y)}.fpm .nu .ev-form .ops input{display:none}
 .fpm .nu .ev-form .ayuda{font-size:12px;color:var(--mu);margin:0 0 6px}
 .fpm .nu .tplrow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-top:1px solid #F0F0EC}
+
+/* Más compacto, como el resto del Planificador (Carlos: «el tamaño de todo más pequeño, como en Harbiz»). */
+.fpm .nu{font-size:13.5px}
+.fpm .nu .pagehead h2{font-size:22px}
+.fpm .nu .img{height:64px;font-size:34px;border-radius:12px;margin:0 0 8px}
+.fpm .nu h4{font-size:14.5px}
+.fpm .nu .ing li{font-size:12.5px;padding:5px 0}
+.fpm .nu .btn{padding:6px 13px;font-size:12.5px}
+.fpm .nu .btn.sm{padding:4px 10px;font-size:11.5px}
+.fpm .nu .chip{padding:5px 11px;font-size:11.5px}
+.fpm .nu .mtab{padding:8px 10px}.fpm .nu .mtab b{font-size:13px}.fpm .nu .mtab span{font-size:10.5px}
+.fpm .nu .dishes{grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}
+.fpm .nu .db{padding:10px}.fpm .nu .df{padding:8px 10px}
+.fpm .nu .swap{padding:1px 7px;font-size:12px}
+.fpm .nu .opt{font-size:13px;padding:8px 11px}
+.fpm .nu .kpis b{font-size:17px}
+.fpm .nu .ftabs button{padding:6px 14px;font-size:12.5px}
+.fpm .nu button{min-height:0;white-space:normal;justify-content:flex-start}
+.fpm .nu .btn,.fpm .nu .chip,.fpm .nu .swap,.fpm .nu .mtab b,.fpm .nu .ftabs button{white-space:nowrap}
+.fpm .nu .btn,.fpm .nu .chip{justify-content:center}
+.fpm .nu .st{display:flex;flex-direction:row;align-items:center}
+.fpm .nu .st button{width:24px;height:24px;min-height:24px;padding:0;justify-content:center;border-radius:50%;flex:none}
+.fpm .nu .mtab{display:grid;justify-content:stretch}
+.fpm .nu .coachsel{display:flex}.fpm .nu .coachsel select{width:auto;padding:3px 6px;font-size:12px}
+.fpm .nu .x{display:grid;place-items:center;padding:0;justify-content:center}
+.fpm .nu .opt span{text-align:left}
+.fpm .nu .st{justify-content:flex-start;gap:8px}.fpm .nu .st .k{flex:none;width:14px}.fpm .nu .st output{min-width:30px}
+.fpm .nu .gen .row:has(.gst){flex-direction:column;align-items:stretch}.fpm .nu .gst{justify-content:space-between}
+.fpm .nu table.mac{width:100%;display:table}.fpm .nu table.mac td,.fpm .nu table.mac th{font-size:12.5px}
