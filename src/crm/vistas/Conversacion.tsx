@@ -4,9 +4,9 @@
 // Con «grupo» enseña un grupo de WhatsApp. Si la llamada viene de la hoja, también el documento con la conversación.
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useMarketing } from "@/marketing/Contexto";
-import { IcoNota, IcoChincheta, IcoChispa, IcoClip, IcoEnviar } from "./Iconos";
+import { IcoNota, IcoChincheta, IcoChispa, IcoClip, IcoEnviar, IcoResponder } from "./Iconos";
 import { Avatar } from "./PanelChat";
-import { AdjuntoWa, esAdjuntoWa, esEtiquetaArchivo, Grabadora, ResumenChat } from "./WaExtras";
+import { AdjuntoWa, esAdjuntoWa, esEtiquetaArchivo, Grabadora, ResumenChat, TextoNota } from "./WaExtras";
 import { anclarMensaje, enviarArchivo, enviarMensaje, escucharGrupos, nuevaNota, escucharMensajes, grupoLeido, leerConversaciones, leerMensajes, leerMensajesGrupo, marcarLeido, type MensajeGuardado } from "../datos";
 
 type Fuente = { k: string; t: string; tipo: "ig" } | { k: string; t: string; tipo: "doc"; url: string };
@@ -18,10 +18,12 @@ const vistaDoc = (u: string) => { const m = u.match(/docs\.google\.com\/document
 const COLORES = ["#e5484d", "#d6409f", "#8e4ec6", "#3e63dd", "#0090ff", "#12a594", "#30a46c", "#f76b15", "#a07553", "#e54666", "#6e56cf", "#0d74ce", "#5bb98b", "#d97706"];
 const colorDe = (k: string) => { let h = 7; for (const c of k) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORES[h % COLORES.length]; };
 const clave = (m: MensajeGuardado) => m.mid || `${m.at}|${m.nos}|${m.texto}`;
+/** Reacciones que antes se guardaban como mensaje suelto: ahora van debajo del mensaje reaccionado. */
+const esReaccionSuelta = (m: MensajeGuardado) => m.canal === "WA" && !m.adjunto && /^Reacción /.test(m.texto ?? "");
 /** Une mensajes sin repetir, en orden. */
 const unir = (a: MensajeGuardado[], b: MensajeGuardado[]) => {
   const mapa = new Map(a.map((m) => [clave(m), m]));
-  for (const m of b) mapa.set(clave(m), { ...mapa.get(clave(m)), ...m });
+  for (const m of b) if (!esReaccionSuelta(m)) mapa.set(clave(m), { ...mapa.get(clave(m)), ...m });
   return [...mapa.values()].sort((x, y) => x.at.localeCompare(y.at));
 };
 
@@ -58,6 +60,7 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
   const [via, setVia] = useState<"IG" | "WA" | null>(null);
   const [nota, setNota] = useState(false);
   const [resumir, setResumir] = useState(0);
+  const [respondiendo, setRespondiendo] = useState<MensajeGuardado | null>(null);
   const archivoRef = useRef<HTMLInputElement>(null);
   const abajo = useRef<HTMLDivElement>(null);
   const f = fuentes.find((x) => x.k === sel) ?? fuentes[0];
@@ -83,12 +86,13 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
     const parar = escucharMensajes(sesion.empresaId, personaId, (m) => { setMsgs((x) => unir(x ?? [], [m])); if (!m.nos) marcarLeido(personaId).catch(() => {}); });
     return () => { vivo = false; parar(); };
   }, [sesion.empresaId, personaId, tieneIg, tieneWa, grupo]);
-  useEffect(() => { abajo.current?.scrollIntoView({ block: "end" }); }, [msgs, sel]);
+  const nMsgs = msgs?.length ?? 0;
+  useEffect(() => { abajo.current?.scrollIntoView({ block: "end" }); }, [nMsgs, sel]);
 
   // Por dónde se contesta: lo elegido, si no el canal de su último mensaje, si no el que haya.
   const ultimoLead = [...(msgs ?? [])].reverse().find((m) => !m.nos);
   const canal: "IG" | "WA" = grupo ? "WA" : via ?? (ultimoLead?.canal === "WA" && tieneWa ? "WA" : tieneIg ? "IG" : "WA");
-  const mezcla = !grupo && (msgs ?? []).some((m) => m.canal === "WA") && (msgs ?? []).some((m) => (m.canal ?? "IG") !== "WA");
+  const mezcla = !grupo && (msgs ?? []).some((m) => m.canal === "WA") && (msgs ?? []).some((m) => (m.canal ?? "IG") === "IG");
   const ultLead = [...(msgs ?? [])].reverse().find((m) => !m.nos && (m.canal ?? "IG") === "IG")?.at ?? null;
   const v = canal === "WA" ? { puede: true, txt: "" } : ventana(ultLead);
   const destino = grupo ? { grupo: grupo.jid } : { persona: personaId };
@@ -118,9 +122,11 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
     if (!t || enviando) return;
     setEnviando(true);
     try {
-      const m = nota ? await nuevaNota(sesion.empresaId, destino, t) : await enviarMensaje(sesion.empresaId, personaId, t, canal, grupo?.jid);
+      const cita = !nota && canal === "WA" ? respondiendo?.mid : undefined;
+      const m = nota ? await nuevaNota(sesion.empresaId, destino, t) : await enviarMensaje(sesion.empresaId, personaId, t, canal, grupo?.jid, cita);
       setMsgs((x) => unir(x ?? [], [m]));
       setTexto("");
+      setRespondiendo(null);
     } catch (e) { aviso((e as Error).message); }
     setEnviando(false);
   };
@@ -140,14 +146,15 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
       {f.tipo === "doc" ? <iframe className="crm-doc" src={vistaDoc(f.url)} title={f.t} /> : (
         <>
           <ResumenChat key={grupo?.jid ?? personaId} empresa={sesion.empresaId} persona={grupo ? undefined : personaId} grupo={grupo?.jid}
-            mensajes={msgs ? msgs.filter((m) => m.canal !== "NOTA").length : null} orden={resumir} />
+            mensajes={msgs ? msgs.filter((m) => m.canal !== "NOTA").length : null} orden={resumir}
+            alNota={(n) => setMsgs((x) => unir((x ?? []).map((y) => (y.origen === "ia" && y.anclado_at ? { ...y, anclado_at: null } : y)), [n]))} />
           {!!anclados.length && (() => {
             const a = anclados[verAnclado % anclados.length];
             return (
               <div className="wa-anclados">
                 <button type="button" className="wa-anclado" onClick={() => { irA(a.mid); setVerAnclado((n) => n + 1); }} title={anclados.length > 1 ? "Ver el siguiente anclado" : "Ir al mensaje"}>
                   <IcoChincheta t={16} />
-                  <span>{anclados.length > 1 && <small>{(verAnclado % anclados.length) + 1}/{anclados.length} · </small>}{a.transcripcion || a.texto || "Mensaje"}</span>
+                  <span>{anclados.length > 1 && <small>{(verAnclado % anclados.length) + 1}/{anclados.length} · </small>}{a.origen === "ia" ? "Resumen IA · " : ""}{(a.transcripcion || a.texto || "Mensaje").replace(/\*\*/g, "").replace(/\s*\n+\s*[-*•]?\s*/g, " · ")}</span>
                 </button>
                 {editor && <button type="button" className="wa-anclado-x" onClick={() => anclar(a, false)} title="Desanclar" aria-label="Desanclar">×</button>}
               </div>
@@ -171,13 +178,30 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
                   {nuevoDia && <div className="crm-dia">{d}</div>}
                   <div id={"m-" + m.mid} className={"crm-msg" + (m.canal === "NOTA" ? " nota" : m.nos ? " nos" : "") + (seguido ? " seguido" : "") + (media ? " con-media" : "") + (m.anclado_at ? " anclado" : "")}
                     style={color ? ({ "--c": color } as CSSProperties) : undefined}>
+                    {editor && canal === "WA" && m.mid?.startsWith("wa:") && <button type="button" className="wa-pin wa-resp" onClick={() => setRespondiendo(m)} title="Responder a este mensaje" aria-label="Responder"><IcoResponder t={14} /></button>}
                     {editor && m.mid && !m.mid.startsWith("local") && <button type="button" className="wa-pin" onClick={() => anclar(m, !m.anclado_at)} title={m.anclado_at ? "Desanclar" : "Anclar para todo el equipo"} aria-label={m.anclado_at ? "Desanclar" : "Anclar"}><IcoChincheta t={14} /></button>}
-                    {m.canal === "NOTA" && <span className="x"><IcoNota t={12} /> Nota interna</span>}
+                    {m.canal === "NOTA" && <span className="x">{m.origen === "ia" ? <><IcoChispa t={12} /> Resumen IA · nota interna</> : <><IcoNota t={12} /> Nota interna</>}</span>}
                     {nombre && !seguido && <span className="autor">{nombre}{m.autor && m.autor_tel ? <small> +{m.autor_tel}</small> : null}</span>}
                     {m.story && <span className="x">↩︎ Responde a una story</span>}
+                    {m.cita && (() => {
+                      const c = m.cita, orig = msgs.find((y) => y.mid === c.mid);
+                      const quienC = c.nos || orig?.nos ? "Tú" : orig?.autor || c.autor && (grupo ? "+" + c.autor : "") || (grupo ? "Participante" : titulo || "Contacto");
+                      const colC = c.nos || orig?.nos ? undefined : colorDe(orig?.autor_tel || orig?.autor || c.autor || orig?.contacto || "lead");
+                      return (
+                        <button type="button" className="wa-cita" style={colC ? ({ "--q": colC } as CSSProperties) : undefined} onClick={() => irA(c.mid)} title="Ir al mensaje">
+                          <b>{quienC}</b><span>{(orig?.transcripcion || orig?.texto || c.texto || "Mensaje").slice(0, 200)}</span>
+                        </button>
+                      );
+                    })()}
                     {media && m.adjunto ? <AdjuntoWa empresa={sesion.empresaId} mid={m.mid} adjunto={m.adjunto} nos={m.nos} transcripcion={m.transcripcion} /> : m.adjunto && (/\.(jpe?g|png|webp|gif)|fbcdn|cdninstagram|lookaside/.test(m.adjunto) ? <img src={m.adjunto} alt="Adjunto" loading="lazy" /> : <a href={m.adjunto} target="_blank" rel="noreferrer">Adjunto ↗</a>)}
-                    {texto ? <span className="t">{conEnlaces(texto)}</span> : !m.adjunto && <i>(sin texto)</i>}
+                    {texto ? (m.canal === "NOTA" ? <span className="t"><TextoNota t={texto} /></span> : <span className="t">{conEnlaces(texto)}</span>) : !m.adjunto && <i>(sin texto)</i>}
                     <span className="h">{mezcla && m.canal !== "NOTA" ? ((m.canal ?? "IG") === "WA" ? "WhatsApp · " : "Instagram · ") : ""}{m.origen === "app" ? "Desde la app · " : ""}{hora(m.at)}</span>
+                    {!!m.reacciones && Object.keys(m.reacciones).length > 0 && (() => {
+                      const rs = Object.entries(m.reacciones);
+                      const emojis = [...new Set(rs.map(([, r]) => r.e))];
+                      const quienes = rs.map(([k, r]) => `${r.e} ${k === "nos" ? "Tú" : r.n || "+" + k}`).join("\n");
+                      return <span className="wa-reacc" title={quienes}>{emojis.slice(0, 3).join("")}{rs.length > 1 && <small>{rs.length}</small>}</span>;
+                    })()}
                   </div>
                 </div>
               );
@@ -192,6 +216,12 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
                 </div>
               )}
               {!nota && v.txt && <div className={"crm-ventana" + (v.puede ? "" : " no")}>{v.txt}</div>}
+              {respondiendo && !nota && canal === "WA" && (
+                <div className="wa-respondiendo" style={!respondiendo.nos ? ({ "--q": colorDe(respondiendo.autor_tel || respondiendo.autor || respondiendo.contacto || "lead") } as CSSProperties) : undefined}>
+                  <div><b>{respondiendo.nos ? "Tú" : respondiendo.autor || titulo || "Contacto"}</b><span>{(respondiendo.transcripcion || respondiendo.texto || "Mensaje").slice(0, 160)}</span></div>
+                  <button type="button" className="wa-icono" onClick={() => setRespondiendo(null)} aria-label="Cancelar respuesta" title="Cancelar">×</button>
+                </div>
+              )}
               {nota && <div className="wa-nota-aviso"><IcoNota t={14} /> Nota interna: solo la ve el equipo, no se envía.</div>}
               <div className={"wa-barra" + (nota ? " nota" : "")}>
                 <button type="button" className={"wa-icono" + (nota ? " on" : "")} onClick={() => setNota(!nota)} title={nota ? "Volver a escribir un mensaje" : "Escribir una nota interna (no se envía)"} aria-label="Nota interna"><IcoNota /></button>

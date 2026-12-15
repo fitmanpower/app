@@ -298,3 +298,22 @@ main.cv-main{padding:0;max-width:none;margin:0}
 .crm-bd-item .cv-seg.hoy{background:color-mix(in srgb,var(--y) 30%,transparent);color:var(--ink)}
 .crm-bd-item .cv-seg.vencido{background:color-mix(in srgb,#e5484d 16%,transparent);color:light-dark(#c62a2f,#ff8589)}
 .wa-fondo .crm-msg .t a{color:light-dark(#0b64c0,#53bdeb);text-decoration:underline;overflow-wrap:anywhere}
+/* Responder citando y reacciones, como en WhatsApp */
+.wa-fondo .crm-msg .wa-resp{right:26px}
+.wa-cita{all:unset;cursor:pointer;display:flex;flex-direction:column;gap:1px;box-sizing:border-box;width:100%;min-width:160px;margin:2px 0 5px;padding:5px 8px 6px;border-radius:6px;border-left:4px solid var(--q,var(--wa-acento));background:light-dark(rgba(0,0,0,.05),rgba(255,255,255,.07));font-size:12.5px;line-height:1.3}
+.wa-cita b{color:var(--q,var(--wa-acento));font-size:12.5px}
+.wa-cita span{color:var(--wa-mut);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-wrap}
+.wa-respondiendo{display:flex;align-items:center;gap:6px;background:var(--soft);border-left:4px solid var(--q,var(--wa-acento));border-radius:6px;padding:6px 6px 6px 10px;font-size:13px}
+.wa-respondiendo div{flex:1;min-width:0;display:flex;flex-direction:column}
+.wa-respondiendo b{color:var(--q,var(--wa-acento))}
+.wa-respondiendo span{color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wa-fondo .crm-msg:has(.wa-reacc){margin-bottom:14px}
+.wa-reacc{position:absolute;bottom:-13px;left:8px;display:inline-flex;align-items:center;gap:2px;font-size:14px;line-height:1;padding:3px 6px;border-radius:12px;background:var(--bg);box-shadow:0 1px 2px rgba(11,20,26,.2);border:1px solid var(--line);cursor:default;white-space:nowrap}
+.crm-msg.nos .wa-reacc{left:auto;right:8px}
+.wa-reacc small{font-size:11px;color:var(--wa-mut);margin-left:2px}
+.nota-md p{margin:0 0 4px}
+.nota-md ul{margin:2px 0 6px;padding-left:18px}
+.nota-md li{margin:1px 0}
+.nota-md .nota-tit{font-weight:700;margin:6px 0 2px}
+.nota-md .nota-tit:first-child{margin-top:0}
+.wa-fondo .crm-msg.nota .t{white-space:normal}

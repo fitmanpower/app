@@ -1,8 +1,8 @@
 "use client";
 // Piezas de la conversación de WhatsApp: archivos (fotos, audios, vídeos, documentos), resumen con IA y nota de voz.
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { IcoChispa, IcoMicro, IcoParar, IcoPausa, IcoPersona, IcoPlay } from "./Iconos";
-import { leerResumen, pedirResumen, transcribirAudio, urlArchivo, type ResumenIA } from "../datos";
+import { leerResumen, pedirResumen, transcribirAudio, urlArchivo, type MensajeGuardado, type ResumenIA } from "../datos";
 
 /** adjunto = «evo:<instancia>|<tipo>|<nombre>|<segundos>» (llegó por WhatsApp) o «st:<ruta>|<tipo>|<nombre>» (enviado desde la app). */
 export const esAdjuntoWa = (a?: string | null) => !!a && (a.startsWith("evo:") || a.startsWith("st:"));
@@ -176,10 +176,9 @@ function ArchivoWa({ empresa, mid, tipo, nombre, mime, segundos }: { empresa: st
 
 const MIN_MENSAJES = 20, CADA = 20;
 /** Resumen con IA arriba del chat. Se hace solo cuando hay bastantes mensajes y se rehace cuando hay bastantes nuevos. */
-export function ResumenChat({ empresa, persona, grupo, mensajes, orden = 0 }: { empresa: string; persona?: string; grupo?: string; mensajes: number | null; orden?: number }) {
+export function ResumenChat({ empresa, persona, grupo, mensajes, orden = 0, alNota }: { empresa: string; persona?: string; grupo?: string; mensajes: number | null; orden?: number; alNota?: (m: MensajeGuardado) => void }) {
   const [r, setR] = useState<ResumenIA | null>(null);
   const [leido, setLeido] = useState(false);
-  const [abierto, setAbierto] = useState(false);
   const [haciendo, setHaciendo] = useState(false);
   const [error, setError] = useState("");
   const pedido = useRef(false);
@@ -188,16 +187,17 @@ export function ResumenChat({ empresa, persona, grupo, mensajes, orden = 0 }: { 
     leerResumen(empresa, { persona, grupo }).then((x) => { if (vivo) { setR(x); setLeido(true); } }, () => vivo && setLeido(true));
     return () => { vivo = false; };
   }, [empresa, persona, grupo]);
+  // El resumen queda como nota interna fijada arriba del chat (la anterior se desfija).
   const hacer = async () => {
     setHaciendo(true); setError("");
-    try { setR(await pedirResumen(empresa, { persona, grupo })); setAbierto(true); } catch (e) { setError((e as Error).message); }
+    try { const x = await pedirResumen(empresa, { persona, grupo }); setR(x); if (x.nota) alNota?.(x.nota); } catch (e) { setError((e as Error).message); }
     setHaciendo(false);
   };
-  // Botón «Resumir conversación» de la cabecera: rehace el resumen y lo abre.
+  // Botón «Resumir conversación» de la cabecera.
   useEffect(() => {
     if (!orden) return;
     pedido.current = true;
-    Promise.resolve().then(() => { setAbierto(true); return hacer(); });
+    Promise.resolve().then(hacer);
   }, [orden]); // eslint-disable-line react-hooks/exhaustive-deps
   // Automático: con 20 mensajes o más, si no hay resumen o hay 20 nuevos desde el último.
   useEffect(() => {
@@ -205,21 +205,35 @@ export function ResumenChat({ empresa, persona, grupo, mensajes, orden = 0 }: { 
     if (r?.resumen_ia && mensajes - (r.resumen_n ?? 0) < CADA) return;
     pedido.current = true;
     Promise.resolve().then(hacer);
-  });  
+  });
 
-  if (!r?.resumen_ia && !haciendo && !error) return null;
+  if (!haciendo && !error) return null;
   return (
-    <div className={"crm-resumen" + (abierto ? " abierto" : "")}>
-      <button type="button" className="crm-resumen-cab" onClick={() => setAbierto(!abierto)}>
-        <span className="wa-chispa"><IcoChispa t={15} /></span> Resumen IA{r?.resumen_at ? ` · ${new Date(r.resumen_at).toLocaleDateString("es-ES", { day: "numeric", month: "short" })}` : ""}{haciendo ? " · actualizando…" : ""}
-        <span>{abierto ? "▲" : "▼"}</span>
-      </button>
-      {abierto && haciendo && !r?.resumen_ia && <div className="crm-resumen-txt">Leyendo la conversación y resumiendo…</div>}
-      {abierto && r?.resumen_ia && <div className="crm-resumen-txt">{r.resumen_ia}</div>}
-      {abierto && <button type="button" className="btn ghost" disabled={haciendo} onClick={hacer}>{haciendo ? "Resumiendo…" : "Actualizar resumen"}</button>}
-      {error && <p className="crm-adj-error">{error}</p>}
+    <div className="crm-resumen">
+      <div className="crm-resumen-cab"><span className="wa-chispa"><IcoChispa t={15} /></span> {haciendo ? "Resumiendo la conversación con IA… quedará como nota fijada" : "No se pudo resumir"}</div>
+      {error && <p className="crm-adj-error">{error} <button type="button" className="btn ghost" onClick={hacer}>Reintentar</button></p>}
     </div>
   );
+}
+
+/** Texto con formato sencillo (negritas **así** y viñetas «- »), para las notas y el resumen de la IA. */
+export function TextoNota({ t }: { t: string }) {
+  const negritas = (x: string) => x.split(/(\*\*[^*]+\*\*)/g).map((p, i) => (p.startsWith("**") && p.endsWith("**") && p.length > 4 ? <b key={i}>{p.slice(2, -2)}</b> : p));
+  const bloques: ReactNode[] = [];
+  let lista: string[] = [];
+  const cerrar = () => { if (lista.length) bloques.push(<ul key={bloques.length}>{lista.map((l, i) => <li key={i}>{negritas(l)}</li>)}</ul>); lista = []; };
+  for (const linea of t.split("\n")) {
+    const l = linea.trim();
+    const v = l.match(/^[-*•]\s+(.*)$/);
+    if (v) { lista.push(v[1]); continue; }
+    cerrar();
+    if (!l) continue;
+    const h = l.replace(/^#+\s*/, "");
+    if (/^#+\s/.test(l) || /^\*\*[^*]+\*\*:?$/.test(l)) bloques.push(<div key={bloques.length} className="nota-tit">{h.replace(/\*\*/g, "").replace(/:$/, "")}</div>);
+    else bloques.push(<p key={bloques.length}>{negritas(l)}</p>);
+  }
+  cerrar();
+  return <div className="nota-md">{bloques}</div>;
 }
 
 /** Botón para grabar una nota de voz. Al parar, devuelve el audio. */
