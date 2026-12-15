@@ -87,7 +87,7 @@ export function PanelChat({ persona, grupo, todas, alCambiar }: {
         <textarea className="cv-notas" value={notas} disabled={!editor} placeholder={editor ? "Apunta aquí lo importante: objeciones, situación, próximos pasos…" : "Sin notas"}
           onChange={(e) => { setBorrador({ k: clave, t: e.target.value }); setEstado(""); }}
           onBlur={() => { if (borrador?.k === clave && borrador.t !== notasGuardadas) void guardar({ notas: borrador.t }); }} />
-        <p className="cv-sub">Se guardan solas al salir del cuadro. Para dejar una nota dentro del chat usa el candado al escribir.</p>
+        <p className="cv-sub">Se guardan solas al salir del cuadro. Para dejar una nota dentro del chat usa el icono de nota (post-it) al escribir.</p>
       </section>
 
       {persona && (
