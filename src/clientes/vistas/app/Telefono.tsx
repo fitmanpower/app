@@ -12,6 +12,9 @@ import { nutriDe, SECCIONES_EV } from "../../nutri/estado";
 import { RellenarEvaluacion } from "../../nutri/Evaluacion";
 import { VideoAlta, idYoutube } from "./VideoAlta";
 
+/** Logo de FitManPower (el mismo de la página de reservas). */
+export const LOGO_MARCA = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/mkt-portadas/marca/logo.webp`;
+
 export const APT: [slug: string, titulo: string, icono: string][] = [["inicio", "Inicio", "home"], ["nutricion", "Nutrición", "bowl"], ["reservas", "Reservas", "cal"], ["evolucion", "Evolución", "chart"], ["mas", "Más", "more"]];
 export const RA = {
   sec: (cid: string, s = "inicio") => `/clientes/app/${cid}/${s}`,
@@ -44,7 +47,7 @@ export function Telefono({ cid, sec, titulo, atras, children }: { cid: string; s
           <div><div className="phone" role="region" aria-label={"App de " + c.name} style={{ position: "relative" }}>
             <div className="ph-hd">
               {atras && !alta ? <Link className="ic s g hbtn" href={atras} aria-label="Volver"><Icono k="left" /></Link>
-                : <span className="lg"><svg viewBox="0 0 24 24"><path d="M13.5 2 5 13.5h6L9.5 22 19 9.5h-6.2z" fill="#ffd400" /></svg></span>}
+                : <LogoApp src={cf.appLogo || LOGO_MARCA} alt={cf.appName} />}
               <h2>{alta ? "Tu alta" : titulo}</h2>
               <span className="av y" style={{ width: 32, height: 32, fontSize: 12 }}>{ini(c.name)}</span>
             </div>
@@ -117,5 +120,17 @@ function Alta({ cid }: { cid: string }) {
         <p className="alta-intro">Antes de empezar, completa tu alta: {SECCIONES_EV.length} pasos cortos sobre ti, tu día a día y cómo comes{vid ? ", y un vídeo final" : ""}. Con tus respuestas tu entrenador prepara tu plan.</p>
       </>} />
     </div>
+  );
+}
+
+/** Logo de la app; si no carga, el rayo de siempre. */
+function LogoApp({ src, alt }: { src: string; alt: string }) {
+  const [mal, setMal] = useState("");
+  if (mal === src) return <span className="lg"><svg viewBox="0 0 24 24"><path d="M13.5 2 5 13.5h6L9.5 22 19 9.5h-6.2z" fill="#ffd400" /></svg></span>;
+  return (
+    <span className="lg logo">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={src} alt={alt} onError={() => setMal(src)} />
+    </span>
   );
 }
