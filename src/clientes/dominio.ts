@@ -19,7 +19,12 @@ export function dom(S: Datos) {
   const stOf = (s: any) => S.stypes[s.stypeId];
   const sesName = (s: any) => stOf(s)?.name || s.type || "Sesión";
   const sesColor = (s: any) => stOf(s)?.color || "#121212";
-  const allEx = () => [...BASE, ...arr("exercises").filter((e) => e.kind !== "habito")];
+  // Un ejercicio propio con «of» = id de base lo personaliza (p. ej. su vídeo) sin cambiar su id.
+  const propios = () => arr("exercises").filter((e) => e.kind !== "habito");
+  const allEx = () => {
+    const ps = propios(), cambios = new Map(ps.filter((e) => e.of).map((e) => [e.of, e]));
+    return [...BASE.map((b) => { const c = cambios.get(b.id); return c ? { ...b, ...c, id: b.id, base: true, own: c.id } : b; }), ...ps.filter((e) => !e.of)];
+  };
   const allHab = () => [...HAB_BASE, ...arr("exercises").filter((e) => e.kind === "habito")];
   const exById = (id: string) => allEx().find((e) => e.id === id);
   const exName = (id: string) => exById(id)?.name || "Ejercicio";

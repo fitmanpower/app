@@ -10,6 +10,7 @@ import { progTasks, progWeeks, ptLabel } from "../../acciones";
 import { R, useKit, type Kit } from "../../kit";
 import { Pagina } from "../../Marco";
 import { Check, Fld, Icono, Sel, Ta, Tabla } from "../../ui";
+import { Miniatura } from "../../Miniatura";
 
 const clon = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
 export const Figura = ({ m }: { m: string }) => (
@@ -19,7 +20,10 @@ export const Figura = ({ m }: { m: string }) => (
 // ===== Ejercicios =====
 function exForm(k: Kit, e0?: any) {
   const isNew = !e0;
-  const e = e0 || { id: uid(), muscle: "Pecho", equip: "Mancuernas" };
+  // Ejercicio de la librería base: se guarda una copia propia con «of» = id base (mismo ejercicio en los workouts).
+  const deBase = !!e0?.base;
+  const e = deBase ? { ...(e0.own ? k.S.exercises[e0.own] : {}), id: e0.own || uid(), of: e0.id, name: e0.name, muscle: e0.muscle, equip: e0.equip, cues: e0.cues, video: e0.video }
+    : e0 || { id: uid(), muscle: "Pecho", equip: "Mancuernas" };
   k.form({
     titulo: isNew ? "Crear un ejercicio" : "Editar ejercicio",
     cuerpo: <>
@@ -29,7 +33,7 @@ function exForm(k: Kit, e0?: any) {
       <Ta n="cues" l="Instrucciones" v={e.cues} />
     </>,
     guardar: (f) => { k.put("exercises", { ...e, ...f }); k.toast("Ejercicio guardado"); },
-    borrar: isNew ? null : () => k.del("exercises", e.id, "Ejercicio"),
+    borrar: isNew || (deBase && !e0.own) ? null : () => k.del("exercises", e.id, deBase ? "Cambios del ejercicio" : "Ejercicio"),
   });
 }
 
@@ -46,12 +50,14 @@ export function Ejercicios() {
       <div className="tabs">{["", ...MUS].map((x) => <button key={x} className={m === x ? "on" : ""} onClick={() => setM(x)}>{x || "Todos"}</button>)}</div>
       <div className="lib">{f.map((e) => (
         <div key={e.id} className="card">
-          <Figura m={e.muscle} />
+          <Miniatura url={e.video} alt={e.name} sinVideo={<Figura m={e.muscle} />} />
           <h3>{e.name}</h3>
           <div className="row"><span className="pill">{e.muscle}</span><span className="pill">{e.equip}</span>{!e.base && <span className="pill y">Propio</span>}</div>
           <p className="muted" style={{ margin: 0 }}>{e.cues}</p>
-          {e.video && /^https:\/\//.test(e.video) && <a href={e.video} target="_blank" rel="noopener noreferrer" className="muted">Ver vídeo</a>}
-          {!e.base && <div className="row"><button className="s" onClick={() => exForm(k, k.S.exercises[e.id])}>Editar</button><button className="s g" onClick={() => k.del("exercises", e.id, "Ejercicio")}>Eliminar</button></div>}
+          <div className="row" style={{ marginTop: "auto" }}>
+            <button className="s" onClick={() => exForm(k, e.base ? e : k.S.exercises[e.id])}>{e.base && !e.video ? "Añadir vídeo" : "Editar"}</button>
+            {!e.base && <button className="s g" onClick={() => k.del("exercises", e.id, "Ejercicio")}>Eliminar</button>}
+          </div>
         </div>
       ))}</div>
       {!f.length && <p className="muted">Sin resultados.</p>}
