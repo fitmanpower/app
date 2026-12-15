@@ -96,9 +96,9 @@ function Ejercicio({ k, t, it, i, n, edit, abierto, tocar }: { k: Kit; t: any; i
           <span className="eh-num">{it.ss ? "SS" : n}</span>
           <span className="eh-nom">{nombre}</span>
         </button>
+        <button type="button" className="g ic eh-chev" aria-label={abierto ? "Plegar" : "Desplegar"} onClick={tocar}><Icono k="left" /></button>
         {t.done && !edit && <span className={"eh-badge" + (hecho ? " ok" : "")}>{hecho ? "Completado" : "Sin hacer"}</span>}
         <button type="button" className={"g ic eh-hbtn" + (hist ? " on" : "")} aria-label={"Historial de " + nombre} onClick={() => setHist(!hist)}><Icono k="chart" /></button>
-        <button type="button" className="g ic eh-chev" aria-label={abierto ? "Plegar" : "Desplegar"} onClick={tocar}><Icono k="left" /></button>
       </div>
       {hist && <Historial k={k} t={t} ex={it.ex} />}
       {abierto && (
@@ -138,9 +138,9 @@ function Ejercicio({ k, t, it, i, n, edit, abierto, tocar }: { k: Kit; t: any; i
 export function EntrenoVista({ k, t, edit0 }: { k: Kit; t: any; edit0: boolean }) {
   const [edit, setEdit] = useState(edit0);
   const items: any[] = t.items || [];
-  const [abiertos, setAbiertos] = useState<Set<number>>(() => new Set(edit0 ? items.map((_, i) => i) : []));
+  const [abiertos, setAbiertos] = useState<Set<number>>(() => new Set());
   const tocar = (i: number) => setAbiertos((a) => { const b = new Set(a); if (b.has(i)) b.delete(i); else b.add(i); return b; });
-  const editar = () => { setEdit(true); setAbiertos(new Set(items.map((_, i) => i))); };
+  const editar = () => setEdit(true);
   const pct = cumplimiento(t);
   let n = 0;
   return (
