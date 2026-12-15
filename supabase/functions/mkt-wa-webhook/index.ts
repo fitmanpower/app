@@ -207,7 +207,7 @@ async function resumirIA(texto: string, grupo: boolean, youtube: string[] = []) 
   if (!KEY) throw new Error("Falta la clave de Gemini en el servidor");
   const formato = " Formato muy escaneable en Markdown: secciones con el título en negrita en su propia línea (**Así**), debajo viñetas con «- » de una línea cada una, y en negrita lo clave (nombres, cifras, fechas, objeciones, lo pendiente). Sin introducción ni despedida, sin tablas ni títulos con #. Si un apartado no tiene datos, omítelo. Sin inventar nada. Si hay vídeos (YouTube adjuntos o transcripciones de Loom), añade el apartado **Vídeos enviados** con lo esencial de cada uno (quién lo envió y qué explica) y tenlo en cuenta en el resto.";
   const reglas = (grupo
-    ? "Eres asistente de un equipo de ventas de coaching fitness. Resume en español este grupo de WhatsApp con estos apartados: **De qué se habla**, **Dudas o quejas repetidas**, **Interesadas en comprar**, **Pendiente de responder**."
+    ? "Eres asistente de un equipo de coaching fitness. Resume en español este grupo de WhatsApp con estos apartados: **Situación actual** (en qué punto está ahora la persona: progreso, ánimo, problemas, lo último que ha contado; si escriben varias personas, una viñeta por persona con su nombre en negrita), **Desde el último resumen** (solo lo nuevo que ha pasado en los mensajes marcados como nuevos; omítelo si no hay resumen anterior), **Dudas o quejas**, **Pendiente de responder**. Usa el resumen anterior, si lo hay, como contexto, pero no lo repitas: lo que importa es cómo está la persona hoy."
     : "Eres asistente de un equipo de ventas de coaching fitness. Resume en español esta conversación con un lead o cliente con estos apartados: **Quién es**, **Objetivo y problema**, **Objeciones**, **Punto de la venta**, **Próximos pasos**, **Pendiente de responder**.") + formato;
   const fallos: string[] = [];
   let videos = youtube.map((u) => ({ file_data: { file_uri: u } }));
@@ -249,6 +249,49 @@ async function transcribirIA(b64: string, mime: string) {
     if ([400, 401, 403].includes(r.status) && !/model|not found|no longer/i.test(j.error?.message ?? "")) break;
   }
   throw new Error("La IA no pudo transcribir: " + fallos.join(" · ").slice(0, 400));
+}
+/** Primer vídeo de YouTube o Loom enlazado en un texto. */
+function videoEnlazado(t: string | null | undefined): { yt?: string; loom?: string } | null {
+  const s = String(t ?? "");
+  const yt = [...s.matchAll(RE_YT)][0]?.[1];
+  if (yt) return { yt };
+  const loom = [...s.matchAll(RE_LOOM)][0]?.[1];
+  return loom ? { loom } : null;
+}
+/** Una frase corta (como la transcripción de un audio) sobre qué se explica en el vídeo enlazado; se guarda en el mensaje. */
+async function resumirVideoMensaje(eid: string, mid: string, texto: string) {
+  const v = videoEnlazado(texto);
+  if (!v) throw new Error("El mensaje no tiene vídeo");
+  const KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
+  if (!KEY) throw new Error("Falta la clave de Gemini en el servidor");
+  let parts: unknown[];
+  if (v.yt) parts = [{ file_data: { file_uri: `https://www.youtube.com/watch?v=${v.yt}` } }, { text: "Resume el vídeo." }];
+  else {
+    const l = await transcripcionLoom(v.loom!).catch(() => null);
+    if (!l) throw new Error("No se pudo leer la transcripción del Loom (¿es privado?)");
+    parts = [{ text: `Loom «${l.titulo}». Transcripción:\n${l.texto.slice(0, 20000)}` }];
+  }
+  const reglas = "Resume en español, en UNA sola frase corta (máximo 35 palabras), de qué trata este vídeo y sus puntos clave. Empieza por «En el vídeo». Ejemplo: «En el vídeo se explica cómo hacer la sentadilla y se comentan 3 puntos: la postura, la profundidad y la respiración.» Devuelve solo la frase, sin comillas. No inventes nada.";
+  const fallos: string[] = [];
+  for (const mo of await modelos(KEY)) {
+    const r = await fetch(`${GM}/v1beta/models/${mo}:generateContent`, {
+      method: "POST", signal: AbortSignal.timeout(v.yt ? 90000 : 30000), headers: { "x-goog-api-key": KEY, "content-type": "application/json" },
+      body: JSON.stringify({ systemInstruction: { parts: [{ text: reglas }] }, contents: [{ role: "user", parts }],
+        generationConfig: { temperature: 0.2, ...pensar(mo), ...(v.yt ? { mediaResolution: "MEDIA_RESOLUTION_LOW" } : {}) } }),
+    }).catch(() => null);
+    if (!r) { fallos.push(`${mo}: tardó demasiado`); continue; }
+    const j = await r.json().catch(() => ({}));
+    const t = j.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? "").join("").trim();
+    if (r.ok && t) {
+      const frase = String(t).replace(/^["«»]+|["«»]+$/g, "").trim().slice(0, 600);
+      await db.from("mkt_mensajes").update({ transcripcion: frase }).eq("empresa_id", eid).eq("mid", mid);
+      return frase;
+    }
+    fallos.push(`${mo}: ${(j.error?.message ?? `HTTP ${r.status}`).slice(0, 120)}`);
+    // Vídeo de YouTube que la IA no puede ver (privado, demasiado largo…): no insistir con otros modelos.
+    if (r.status === 400 || [401, 403].includes(r.status) && !/model|not found|no longer/i.test(j.error?.message ?? "")) break;
+  }
+  throw new Error("La IA no pudo resumir el vídeo: " + fallos.join(" · ").slice(0, 400));
 }
 /** Descarga la nota de voz de un mensaje, la transcribe y guarda el texto en el mensaje. */
 async function transcribirMensaje(eid: string, mid: string, adj: string) {
@@ -382,6 +425,12 @@ Deno.serve(async (req) => {
     const t = (async () => { for (const f of audios) await transcribirMensaje(eid, f.mid, f.adjunto!).catch((e) => console.error("wa transcribir", e)); })();
     (globalThis as any).EdgeRuntime?.waitUntil?.(t);
   }
+  // Enlaces nuevos de YouTube o Loom: una frase con lo que explica el vídeo (aparece debajo, como en los audios).
+  const conVideo = filas.filter((f) => videoEnlazado(f.texto));
+  if (conVideo.length) {
+    const t = (async () => { for (const f of conVideo) await resumirVideoMensaje(eid, f.mid, String(f.texto)).catch((e) => console.error("wa video", e)); })();
+    (globalThis as any).EdgeRuntime?.waitUntil?.(t);
+  }
   // Nombre de los grupos nuevos (una vez).
   if (grupos.size) {
     const t = nombrarGrupos(eid, inst, [...grupos]).catch((e) => console.error("wa grupo", e));
@@ -499,9 +548,10 @@ async function acciones(req: Request, accion: string, eid: string, body: any): P
   if (accion === "transcribir") {
     await miembro(req, eid);
     const mid = String(body.mid ?? "");
-    const { data: m } = await db.from("mkt_mensajes").select("mid,adjunto,transcripcion").eq("empresa_id", eid).eq("mid", mid).maybeSingle();
+    const { data: m } = await db.from("mkt_mensajes").select("mid,adjunto,texto,transcripcion").eq("empresa_id", eid).eq("mid", mid).maybeSingle();
     if (!m) return json({ error: "Mensaje no encontrado" }, 404);
     if (m.transcripcion) return json({ transcripcion: m.transcripcion });
+    if (!m.adjunto && videoEnlazado(m.texto)) return json({ transcripcion: await resumirVideoMensaje(eid, mid, String(m.texto)) });
     if (!String(m.adjunto ?? "").replace(/^(evo|st):/, "").split("|")[1]?.startsWith("audio/")) return json({ error: "No es un audio" }, 400);
     const texto = await transcribirMensaje(eid, mid, String(m.adjunto));
     return json({ transcripcion: texto });
@@ -528,7 +578,16 @@ async function hacerResumen(eid: string, d: { grupo?: string; pid?: string }, ui
   const lista = (msgs ?? []).reverse().filter((m: any) => m.origen !== "ia");
   const reales = lista.filter((m: any) => m.canal !== "NOTA");
   if (!reales.length) return null;
-  const txt = lista.map((m: any) => `[${String(m.at).slice(0, 16).replace("T", " ")}] ${m.canal === "NOTA" ? "NOTA INTERNA DEL EQUIPO" : m.nos ? "Equipo" : (m.autor || "Lead")}: ${String(m.transcripcion ? `(audio) ${m.transcripcion}` : m.texto ?? "").slice(0, 600)}`).join("\n").slice(-60000);
+  // Grupos: el resumen parte del anterior y marca qué mensajes son nuevos desde entonces.
+  const { data: prev } = grupo ? await db.from("mkt_wa_grupos").select("resumen_ia,resumen_at").eq("empresa_id", eid).eq("jid", grupo).maybeSingle() : { data: null };
+  const corte = prev?.resumen_ia && prev?.resumen_at ? String(prev.resumen_at) : "";
+  let marcado = false;
+  const linea = (m: any) => {
+    const sep = corte && !marcado && Date.parse(m.at) > Date.parse(corte) ? ((marcado = true), "\n——— MENSAJES NUEVOS DESDE EL ÚLTIMO RESUMEN ———\n") : "";
+    return sep + `[${String(m.at).slice(0, 16).replace("T", " ")}] ${m.canal === "NOTA" ? "NOTA INTERNA DEL EQUIPO" : m.nos ? "Equipo" : (m.autor || "Lead")}: ${String(m.transcripcion ? (m.texto ? `${m.texto} (vídeo: ${m.transcripcion})` : `(audio) ${m.transcripcion}`) : m.texto ?? "").slice(0, 900)}`;
+  };
+  const cuerpo = lista.map(linea).join("\n").slice(-60000);
+  const txt = corte ? `RESUMEN ANTERIOR (${corte.slice(0, 16).replace("T", " ")}):\n${String(prev!.resumen_ia).slice(0, 4000)}\n\nCONVERSACIÓN:\n${cuerpo}` : cuerpo;
   const v = await videosDe(lista).catch(() => ({ youtube: [] as string[], looms: [] as string[] }));
   const conVideos = v.looms.length ? `${txt}\n\nTRANSCRIPCIONES DE LOOM ENVIADOS EN LA CONVERSACIÓN:\n${v.looms.join("\n")}` : txt;
   const resumen = (await resumirIA(conVideos, !!grupo, v.youtube)).replace(/^```(?:markdown)?\s*|\s*```$/g, "").trim();

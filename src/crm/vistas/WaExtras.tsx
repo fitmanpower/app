@@ -89,8 +89,9 @@ function AudioWa({ empresa, mid, segundos, nos, transcripcion }: { empresa: stri
   );
 }
 
-/** Texto de la nota de voz debajo del audio. Si aún no está, se pide cuando el audio aparece en pantalla. */
-function Transcripcion({ empresa, mid, inicial }: { empresa: string; mid: string; inicial?: string | null }) {
+/** Texto de la nota de voz debajo del audio (o la frase que resume un vídeo de YouTube/Loom enlazado).
+ *  Si aún no está, se pide cuando aparece en pantalla. */
+export function Transcripcion({ empresa, mid, inicial, video }: { empresa: string; mid: string; inicial?: string | null; video?: boolean }) {
   const [hecho, setTxt] = useState("");
   const txt = inicial || hecho;
   const [estado, setEstado] = useState<"espera" | "haciendo" | "error">("espera");
@@ -111,13 +112,13 @@ function Transcripcion({ empresa, mid, inicial }: { empresa: string; mid: string
   if (txt) {
     const largo = txt.length > 280;
     return (
-      <div className="wa-transcripcion">
+      <div className={"wa-transcripcion" + (video ? " video" : "")}>
         {largo && !abierta ? txt.slice(0, 260) + "… " : txt}
         {largo && <button type="button" onClick={() => setAbierta(!abierta)}>{abierta ? "Ver menos" : "Leer más"}</button>}
       </div>
     );
   }
-  return <div ref={ref} className="wa-transcripcion vacia">{estado === "error" ? "No se pudo transcribir" : "Transcribiendo…"}</div>;
+  return <div ref={ref} className={"wa-transcripcion vacia" + (video ? " video" : "")}>{estado === "error" ? (video ? "No se pudo resumir el vídeo" : "No se pudo transcribir") : (video ? "Resumiendo el vídeo…" : "Transcribiendo…")}</div>;
 }
 
 /** Foto a pantalla completa (clic fuera o Esc para cerrar). */
