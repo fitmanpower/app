@@ -21,12 +21,12 @@ export function Hoja({ children, cerrar }: { children: React.ReactNode; cerrar: 
   );
 }
 
-export function Contador({ k, v, cambiar, min = 0, max = 6 }: { k: string; v: number; cambiar: (v: number) => void; min?: number; max?: number }) {
+export function Contador({ k, v, cambiar, min = 0, max = 6, paso = 0.5 }: { k: string; v: number; cambiar: (v: number) => void; min?: number; max?: number; paso?: number }) {
   return (
     <div className="st"><span className="k">{k}</span>
-      <button type="button" aria-label="Menos" onClick={() => cambiar(Math.max(min, v - 0.5))}>−</button>
+      <button type="button" aria-label="Menos" onClick={() => cambiar(Math.max(min, v - paso))}>−</button>
       <output>{M.fmt(v)}</output>
-      <button type="button" aria-label="Más" onClick={() => cambiar(Math.min(max, v + 0.5))}>+</button>
+      <button type="button" aria-label="Más" onClick={() => cambiar(Math.min(max, v + paso))}>+</button>
     </div>
   );
 }

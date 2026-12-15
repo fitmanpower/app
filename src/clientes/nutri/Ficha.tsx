@@ -12,11 +12,12 @@ import {
   cambiarIngrediente, type Nutri,
 } from "./estado";
 import M from "./motor";
+import { EditorPlato } from "./EditorPlato";
 import { Contador, Equivalencias, Hoja, Ingredientes } from "./piezas";
 
 type Modal =
   | { t: "pick"; d: number; m: string } | { t: "eq"; d: number; m: string; i: number } | { t: "tpl" } | { t: "guardarTpl" }
-  | { t: "regen" } | null;
+  | { t: "regen" } | { t: "edit"; d: number; m: string } | { t: "nueva"; d: number; m: string } | null;
 
 export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
   const n = nutriDe(c);
@@ -237,6 +238,7 @@ export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
                 </div>) : <div className="db"><p className="muted">Sin plato</p></div>}
               <div className="df">
                 <button className="btn sm" type="button" onClick={() => setModal({ t: "pick", d: dia, m })}>Cambiar plato</button>
+                {r && <button className="btn sm" type="button" onClick={() => setModal({ t: "edit", d: dia, m })}>✎ Editar</button>}
                 <button className="btn sm" type="button" onClick={() => { const x = M.generar(m, n.rac[m], { excl: n.excl }); if (x) setPlato(dia, m, x); }}>✨ Otro automático</button>
                 {r && !ok && <button className="btn sm" type="button" onClick={() => setPlato(dia, m, { ...r, items: M.scaleTo(r.items, n.rac[m]) })}>Ajustar</button>}
               </div>
@@ -257,6 +259,7 @@ export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
         <p className="eyebrow">{M.DAYS[d]} · {M.MN[m]}</p><h4>Elige el plato</h4>
         <button className="opt gen" type="button" onClick={() => gen()}><span>✨ Generar uno nuevo automáticamente</span><b>→</b></button>
         {["comida", "cena"].includes(m) && <button className="opt gen" type="button" onClick={() => gen(true)}><span>🥣 Generar un plato de cuchara</span><b>→</b></button>}
+        <button className="opt gen" type="button" onClick={() => setModal({ t: "nueva", d, m })}><span>✎ Crear una receta a mano</span><b>→</b></button>
         <p className="lbl">Del recetario</p>
         {list.map((r: any) => (
           <button key={r.key} className="opt" type="button" onClick={() => { setPlato(d, m, M.fromLib(r.key, m, n.rac[m], lib)); cerrar(); }}>
@@ -265,6 +268,19 @@ export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
   } else if (modal?.t === "eq" && mo) {
     const { d, m, i } = modal;
     ventana = <Equivalencias r={mo.week[d][m]} i={i} cerrar={cerrar} elegir={(items) => { setPlato(d, m, cambiarIngrediente(mo.week[d][m], i, items)); cerrar(); }} />;
+  } else if (modal?.t === "edit" && mo) {
+    const { d, m } = modal;
+    const r0 = mo.week[d][m];
+    ventana = <EditorPlato r={r0} rac={n.rac[m]} titulo={`Editar plato · ${M.DAYS[d]} · ${M.MN[m]}`} cerrar={cerrar}
+      guardar={(p) => { setPlato(d, m, { ...r0, name: p.name, items: p.items, veg: p.veg, steps: p.steps.length ? p.steps : r0.steps, manual: true }); cerrar(); k.toast("Plato guardado"); }} />;
+  } else if (modal?.t === "nueva" && mo) {
+    const { d, m } = modal;
+    ventana = <EditorPlato r={{ meal: M.MK[m] }} rac={n.rac[m]} nueva titulo={`Receta nueva · ${M.DAYS[d]} · ${M.MN[m]}`} cerrar={cerrar}
+      guardar={(p) => {
+        k.put("recipes", { id: uid(), name: p.name, mins: parseInt(p.time) || null, steps: p.steps.join("\n"), nutri: { meal: p.meal, time: p.time, items: p.items, veg: p.veg, steps: p.steps, manual: true } }, true);
+        setPlato(d, m, { name: p.name, time: p.time, items: p.items, veg: p.veg, steps: p.steps, sabor: "", src: "manual", manual: true, mod: false });
+        cerrar(); k.toast("Receta creada, puesta en su menú y guardada en el recetario");
+      }} />;
   } else if (modal?.t === "tpl") {
     ventana = (
       <Hoja cerrar={cerrar}>

@@ -9,6 +9,7 @@ import { R, useKit } from "../kit";
 import { Pagina } from "../Marco";
 import { cambiarIngrediente, clon, estadoTxt, guardadas, meses, menusDe, nutriDe, racDia, siguiente } from "./estado";
 import M from "./motor";
+import { EditorPlato, type PlatoEditado } from "./EditorPlato";
 import { Contador, Equivalencias, Hoja, Plato } from "./piezas";
 
 const fichaNutri = (id: string) => R.ficha(id, "nutricion");
@@ -64,13 +65,21 @@ export function Recetario() {
   const [q, setQ] = useState("");
   const [f, setF] = useState("todas");
   const [ver, setVer] = useState<any>(null);
+  const [editar, setEditar] = useState<any>(null);
   const lib = guardadas(k.S);
+  const guardarReceta = (p: PlatoEditado) => {
+    const id = editar?.id || uid();
+    k.put("recipes", { ...(editar?.id ? k.S.recipes[editar.id] : {}), id, name: p.name, mins: parseInt(p.time) || null, steps: p.steps.join("\n"), nutri: { meal: p.meal, time: p.time, items: p.items, veg: p.veg, steps: p.steps, manual: true } });
+    setEditar(null); setVer(null);
+    k.toast("Receta guardada en el recetario");
+  };
   const qq = M.norm(q);
   const list = M.libAll(lib).filter((r: any) => (f === "todas" || r.meal === f) && (!qq || M.norm(r.name).includes(qq) || r.items.some(([id]: any) => M.norm(M.byId(id)?.n || "").includes(qq))));
   return (
     <Pagina sec="nutricion" sub="recetario">
       <div className="nu">
-        <div className="pagehead"><div><h2>Recetario</h2><p className="muted">Vuestras recetas (de la hoja del equipo), las plantillas y las guardadas desde el generador. En cada menú, las cantidades se calculan con las raciones de la clienta.</p></div></div>
+        <div className="pagehead"><div><h2>Recetario</h2><p className="muted">Vuestras recetas (de la hoja del equipo), las plantillas, las guardadas desde el generador y las que creáis a mano. En cada menú, las cantidades se calculan con las raciones de la clienta.</p></div>
+          <button className="btn k" type="button" onClick={() => setEditar({})}>＋ Nueva receta</button></div>
         <div className="toolbar">
           <input className="search" type="search" placeholder="Buscar receta o ingrediente…" value={q} onChange={(e) => setQ(e.target.value)} />
           <div className="row">{[["todas", "Todas"], ["des", "Desayunos"], ["com", "Comidas"], ["cen", "Cenas"], ["snk", "Snacks"]].map(([key, l]) => <button key={key} className="chip" type="button" aria-pressed={f === key} onClick={() => setF(key)}>{l}</button>)}</div>
@@ -85,8 +94,9 @@ export function Recetario() {
             <p className="eyebrow">{ver.src} · {M.MKN[ver.meal]}</p>
             <Plato r={{ name: ver.name, time: ver.time, items: ver.items, veg: ver.veg, steps: ver.steps, sabor: ver.sabor || "", src: "plantilla" }} />
             <p className="sub" style={{ marginTop: 10 }}>Cantidades de referencia: en cada menú se ajustan a las raciones de la clienta.</p>
-            {ver.key.startsWith("lib|") && <button className="btn sm" type="button" onClick={() => { k.del("recipes", ver.id, "Receta"); setVer(null); }}>Quitar del recetario</button>}
+            {ver.key.startsWith("lib|") && <div className="row"><button className="btn sm" type="button" onClick={() => setEditar(ver)}>✎ Editar</button><button className="btn sm" type="button" onClick={() => { k.del("recipes", ver.id, "Receta"); setVer(null); }}>Quitar del recetario</button></div>}
           </Hoja>)}
+        {editar && <EditorPlato r={editar.id ? editar : undefined} nueva titulo={editar.id ? "Editar receta" : "Receta nueva"} cerrar={() => setEditar(null)} guardar={guardarReceta} />}
       </div>
     </Pagina>
   );
