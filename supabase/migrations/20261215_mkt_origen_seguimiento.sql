@@ -54,10 +54,10 @@ returns void language plpgsql security definer set search_path = public as $$
 begin
   if not mkt_es_miembro(eid, true) then raise exception 'Sin acceso'; end if;
   if pid is not null then
-    update mkt_personas set seguimiento_at = at, seguimiento_nota = case when at is null then null else left(nullif(trim(nota), ''), 300) end,
+    update mkt_personas set seguimiento_at = mkt_seguimiento.at, seguimiento_nota = case when mkt_seguimiento.at is null then null else left(nullif(trim(mkt_seguimiento.nota), ''), 300) end,
       seguimiento_por = auth.uid() where id = pid and empresa_id = eid;
   else
-    update mkt_wa_grupos set seguimiento_at = at, seguimiento_nota = case when at is null then null else left(nullif(trim(nota), ''), 300) end,
+    update mkt_wa_grupos set seguimiento_at = mkt_seguimiento.at, seguimiento_nota = case when mkt_seguimiento.at is null then null else left(nullif(trim(mkt_seguimiento.nota), ''), 300) end,
       seguimiento_por = auth.uid() where jid = g and empresa_id = eid;
   end if;
 end $$;

@@ -13,6 +13,7 @@ import { ACAT, logros, Pregunta } from "../../logros";
 import { freqTxt, vLog } from "../../negocio";
 import { nut, PlanVista } from "../../nutricion";
 import { Icono } from "../../ui";
+import { Miniatura } from "../../Miniatura";
 import { huecos } from "../Agenda";
 import { docVisible } from "../libreria/Contenido";
 import { listaCompra } from "../libreria/Nutricion";
@@ -744,6 +745,7 @@ function Tarea({ k, c, t }: { k: Kit; c: any; t: any }) {
         return (
           <div key={i} className="card" style={{ padding: 12 }}>
             <div className="row" style={{ flexWrap: "nowrap" }}><span className="num" style={{ display: "inline-grid", placeItems: "center", width: 28, height: 28, borderRadius: 8, background: "var(--soft)", fontWeight: 700, fontSize: 13, flex: "none" }}>{n}</span><b className="grow">{k.d.exName(it.ex)}</b>{it.ss && <span className="pill y">Superserie</span>}</div>
+            {e?.video && <div style={{ marginTop: 8 }}><Miniatura url={e.video} alt={k.d.exName(it.ex)} sinVideo={null} alto={150} /></div>}
             <div className="muted" style={{ fontSize: 13, marginTop: 4 }}>{it.sets} series × {it.reps}{it.rest ? " · " + it.rest + " de descanso" : ""}</div>
             {e?.cues && <details style={{ fontSize: 13 }}><summary className="muted" style={{ cursor: "pointer" }}>Instrucciones</summary>{e.cues}</details>}
             <div className="setrow muted" style={{ fontSize: 12, fontWeight: 600 }}><span>Serie</span><span>Kg</span><span>Reps</span><span /></div>
@@ -759,7 +761,6 @@ function Tarea({ k, c, t }: { k: Kit; c: any; t: any }) {
               );
             })}
             <div className="row" style={{ marginTop: 8 }}>
-              {e?.video && /^https:\/\//.test(e.video) && <a href={e.video} target="_blank" rel="noopener noreferrer" className="s"><Icono k="video" style={ico16} /> Ver vídeo</a>}
               <span className="sp" /><button className="s g" onClick={() => capa.abrir(k.d.exName(it.ex), <Historial k={k} c={c} ex={it.ex} />)}><Icono k="chart" />Historial</button></div>
           </div>
         );

@@ -4,7 +4,7 @@
 // Con «grupo» enseña un grupo de WhatsApp. Si la llamada viene de la hoja, también el documento con la conversación.
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useMarketing } from "@/marketing/Contexto";
-import { IcoCandado, IcoChincheta, IcoChispa, IcoClip, IcoEnviar } from "./Iconos";
+import { IcoNota, IcoChincheta, IcoChispa, IcoClip, IcoEnviar } from "./Iconos";
 import { Avatar } from "./PanelChat";
 import { AdjuntoWa, esAdjuntoWa, esEtiquetaArchivo, Grabadora, ResumenChat } from "./WaExtras";
 import { anclarMensaje, enviarArchivo, enviarMensaje, escucharGrupos, nuevaNota, escucharMensajes, grupoLeido, leerConversaciones, leerMensajes, leerMensajesGrupo, marcarLeido, type MensajeGuardado } from "../datos";
@@ -32,6 +32,15 @@ function ventana(ultLead: string | null) {
   if (h <= 24) return { puede: true, txt: `Puedes escribirle durante ${Math.max(1, Math.floor(24 - h))} h más` };
   if (h <= 24 * 7) return { puede: true, txt: `Han pasado más de 24 h: se enviará como respuesta del equipo (quedan ${Math.max(1, Math.floor(7 - h / 24))} días)` };
   return { puede: false, txt: "Han pasado más de 7 días desde su último mensaje: Instagram no deja escribirle hasta que vuelva a escribir" };
+}
+
+/** Enlaces clicables dentro del texto (http(s)://… o www.…), como en WhatsApp. */
+const RE_URL = /((?:https?:\/\/|www\.)[^\s<>"]+[^\s<>".,;:!?)\]'»])/gi;
+function conEnlaces(t: string) {
+  const partes = t.split(RE_URL);
+  return partes.length === 1 ? t : partes.map((x, i) => (i % 2
+    ? <a key={i} href={/^www\./i.test(x) ? "https://" + x : x} target="_blank" rel="noreferrer noopener">{x}</a>
+    : x));
 }
 
 export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo, docs, alto }: { personaId: string; titulo?: string; foto?: string | null; tieneIg: boolean; tieneWa?: boolean; grupo?: { jid: string; nombre: string }; docs: { url: string; t: string }[]; alto?: boolean }) {
@@ -163,11 +172,11 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
                   <div id={"m-" + m.mid} className={"crm-msg" + (m.canal === "NOTA" ? " nota" : m.nos ? " nos" : "") + (seguido ? " seguido" : "") + (media ? " con-media" : "") + (m.anclado_at ? " anclado" : "")}
                     style={color ? ({ "--c": color } as CSSProperties) : undefined}>
                     {editor && m.mid && !m.mid.startsWith("local") && <button type="button" className="wa-pin" onClick={() => anclar(m, !m.anclado_at)} title={m.anclado_at ? "Desanclar" : "Anclar para todo el equipo"} aria-label={m.anclado_at ? "Desanclar" : "Anclar"}><IcoChincheta t={14} /></button>}
-                    {m.canal === "NOTA" && <span className="x"><IcoCandado t={12} /> Nota interna</span>}
+                    {m.canal === "NOTA" && <span className="x"><IcoNota t={12} /> Nota interna</span>}
                     {nombre && !seguido && <span className="autor">{nombre}{m.autor && m.autor_tel ? <small> +{m.autor_tel}</small> : null}</span>}
                     {m.story && <span className="x">↩︎ Responde a una story</span>}
                     {media && m.adjunto ? <AdjuntoWa empresa={sesion.empresaId} mid={m.mid} adjunto={m.adjunto} nos={m.nos} transcripcion={m.transcripcion} /> : m.adjunto && (/\.(jpe?g|png|webp|gif)|fbcdn|cdninstagram|lookaside/.test(m.adjunto) ? <img src={m.adjunto} alt="Adjunto" loading="lazy" /> : <a href={m.adjunto} target="_blank" rel="noreferrer">Adjunto ↗</a>)}
-                    {texto ? <span className="t">{texto}</span> : !m.adjunto && <i>(sin texto)</i>}
+                    {texto ? <span className="t">{conEnlaces(texto)}</span> : !m.adjunto && <i>(sin texto)</i>}
                     <span className="h">{mezcla && m.canal !== "NOTA" ? ((m.canal ?? "IG") === "WA" ? "WhatsApp · " : "Instagram · ") : ""}{m.origen === "app" ? "Desde la app · " : ""}{hora(m.at)}</span>
                   </div>
                 </div>
@@ -183,9 +192,9 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
                 </div>
               )}
               {!nota && v.txt && <div className={"crm-ventana" + (v.puede ? "" : " no")}>{v.txt}</div>}
-              {nota && <div className="wa-nota-aviso"><IcoCandado t={14} /> Nota interna: solo la ve el equipo, no se envía.</div>}
+              {nota && <div className="wa-nota-aviso"><IcoNota t={14} /> Nota interna: solo la ve el equipo, no se envía.</div>}
               <div className={"wa-barra" + (nota ? " nota" : "")}>
-                <button type="button" className={"wa-icono" + (nota ? " on" : "")} onClick={() => setNota(!nota)} title={nota ? "Volver a escribir un mensaje" : "Escribir una nota interna (no se envía)"} aria-label="Nota interna"><IcoCandado /></button>
+                <button type="button" className={"wa-icono" + (nota ? " on" : "")} onClick={() => setNota(!nota)} title={nota ? "Volver a escribir un mensaje" : "Escribir una nota interna (no se envía)"} aria-label="Nota interna"><IcoNota /></button>
                 {canal === "WA" && !nota && <>
                   <button type="button" className="wa-icono" disabled={enviando} onClick={() => archivoRef.current?.click()} title="Enviar foto, vídeo o documento" aria-label="Adjuntar"><IcoClip /></button>
                   <input ref={archivoRef} type="file" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void subir(f, f.name); }} />
@@ -195,7 +204,7 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
                   disabled={(!v.puede && !nota) || enviando} rows={Math.min(6, Math.max(1, texto.split("\n").length))} maxLength={nota || canal === "WA" ? 4000 : 1000}
                   onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviar(); } }} />
                 {texto.trim() || nota || canal !== "WA"
-                  ? <button type="button" className="wa-redondo" onClick={enviar} disabled={(!v.puede && !nota) || enviando || !texto.trim()} title={nota ? "Guardar nota" : "Enviar"} aria-label={nota ? "Guardar nota" : "Enviar"}>{nota ? <IcoCandado /> : <IcoEnviar />}</button>
+                  ? <button type="button" className="wa-redondo" onClick={enviar} disabled={(!v.puede && !nota) || enviando || !texto.trim()} title={nota ? "Guardar nota" : "Enviar"} aria-label={nota ? "Guardar nota" : "Enviar"}>{nota ? <IcoNota /> : <IcoEnviar />}</button>
                   : <Grabadora disabled={enviando} alTerminar={(b) => void subir(b, `audio.${b.type.includes("ogg") ? "ogg" : b.type.includes("mp4") ? "m4a" : "webm"}`, true)} />}
               </div>
             </div>
