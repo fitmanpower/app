@@ -103,50 +103,66 @@ async function nombrarGrupos(eid: string, inst: string, jids?: string[]) {
   }
 }
 const GM = "https://generativelanguage.googleapis.com";
-const MODELOS = ["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-flash-lite", "gemini-2.0-flash"];
+const FIJOS = ["gemini-flash-latest", "gemini-2.5-flash", "gemini-flash-lite-latest", "gemini-2.5-flash-lite"];
+let cacheModelos: { at: number; l: string[] } | null = null;
+/** Modelos «flash» que la clave puede usar ahora mismo, del más nuevo al más viejo (Google retira modelos y así no se queda colgado). */
+async function modelos(KEY: string): Promise<string[]> {
+  if (cacheModelos && Date.now() - cacheModelos.at < 6 * 3600e3) return cacheModelos.l;
+  const j = await fetch(`${GM}/v1beta/models?pageSize=1000`, { headers: { "x-goog-api-key": KEY }, signal: AbortSignal.timeout(10000) }).then((r) => r.json()).catch(() => null);
+  const ver = (n: string) => Number(n.match(/gemini-(\d+(?:\.\d+)?)/)?.[1] ?? 0);
+  const vivos = ((j?.models ?? []) as any[])
+    .filter((m) => (m.supportedGenerationMethods ?? []).includes("generateContent"))
+    .map((m) => String(m.name).replace(/^models\//, ""))
+    .filter((n) => /^gemini-.*flash/.test(n) && !/image|tts|live|audio|embed|exp|preview|\d{3}$/.test(n))
+    .sort((a, b) => ver(b) - ver(a) || Number(a.includes("lite")) - Number(b.includes("lite")));
+  const l = [...new Set([...vivos.filter((n) => !n.includes("lite")).slice(0, 2), ...FIJOS.filter((n) => !vivos.length || vivos.includes(n)), ...vivos])].slice(0, 5);
+  cacheModelos = { at: Date.now(), l: l.length ? l : FIJOS };
+  return cacheModelos.l;
+}
+const pensar = (mo: string) => (mo.startsWith("gemini-2.5") ? { thinkingConfig: { thinkingBudget: 0 } } : {});
 async function resumirIA(texto: string, grupo: boolean) {
   const KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
   if (!KEY) throw new Error("Falta la clave de Gemini en el servidor");
   const reglas = grupo
     ? "Eres asistente de un equipo de ventas de coaching fitness. Resume en español este grupo de WhatsApp en 3-6 viñetas cortas: de qué se habla, dudas o quejas repetidas, personas que muestran interés en comprar y cualquier cosa pendiente de responder. Sin inventar nada."
     : "Eres asistente de un equipo de ventas de coaching fitness. Resume en español esta conversación con un lead o cliente en 3-6 viñetas cortas: quién es y su situación, objetivo y problema, objeciones, en qué punto de la venta está, compromisos o próximos pasos y lo pendiente de responder. Sin inventar nada.";
-  let ultimo = "";
-  for (const mo of MODELOS) {
+  const fallos: string[] = [];
+  for (const mo of await modelos(KEY)) {
     const r = await fetch(`${GM}/v1beta/models/${mo}:generateContent`, {
       method: "POST", signal: AbortSignal.timeout(30000), headers: { "x-goog-api-key": KEY, "content-type": "application/json" },
       body: JSON.stringify({ systemInstruction: { parts: [{ text: reglas }] }, contents: [{ role: "user", parts: [{ text: texto }] }],
-        generationConfig: { temperature: 0.2, ...(mo.startsWith("gemini-2.5") ? { thinkingConfig: { thinkingBudget: 0 } } : {}) } }),
+        generationConfig: { temperature: 0.2, ...pensar(mo) } }),
     }).catch(() => null);
-    if (!r) { ultimo = "tardó demasiado"; continue; }
+    if (!r) { fallos.push(`${mo}: tardó demasiado`); continue; }
     const j = await r.json().catch(() => ({}));
     const t = j.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? "").join("").trim();
     if (r.ok && t) return t as string;
-    ultimo = j.error?.message ?? `HTTP ${r.status}`;
-    if (![404, 429, 500, 503].includes(r.status)) break;
+    fallos.push(`${mo}: ${(j.error?.message ?? `HTTP ${r.status}`).slice(0, 120)}`);
+    if ([400, 401, 403].includes(r.status) && !/model|not found|no longer/i.test(j.error?.message ?? "")) break;
   }
-  throw new Error("La IA no respondió: " + ultimo.slice(0, 200));
+  throw new Error("La IA no respondió: " + fallos.join(" · ").slice(0, 400));
 }
 /** Texto de una nota de voz (Gemini escucha el audio tal cual llega de WhatsApp). */
 async function transcribirIA(b64: string, mime: string) {
   const KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
   if (!KEY) throw new Error("Falta la clave de Gemini en el servidor");
   const reglas = "Transcribe literalmente esta nota de voz de WhatsApp, en el idioma en que se habla. Devuelve solo el texto, con puntuación, sin comillas ni comentarios. Si no se oye nadie hablar, devuelve exactamente: (sin voz)";
-  let ultimo = "";
-  for (const mo of MODELOS) {
+  const fallos: string[] = [];
+  for (const mo of await modelos(KEY)) {
     const r = await fetch(`${GM}/v1beta/models/${mo}:generateContent`, {
       method: "POST", signal: AbortSignal.timeout(45000), headers: { "x-goog-api-key": KEY, "content-type": "application/json" },
       body: JSON.stringify({ systemInstruction: { parts: [{ text: reglas }] },
         contents: [{ role: "user", parts: [{ inline_data: { mime_type: mime.split(";")[0] || "audio/ogg", data: b64 } }, { text: "Transcribe el audio." }] }],
-        generationConfig: { temperature: 0, ...(mo.startsWith("gemini-2.5") ? { thinkingConfig: { thinkingBudget: 0 } } : {}) } }),
+        generationConfig: { temperature: 0, ...pensar(mo) } }),
     }).catch(() => null);
-    if (!r) { ultimo = "tardó demasiado"; continue; }
+    if (!r) { fallos.push(`${mo}: tardó demasiado`); continue; }
     const j = await r.json().catch(() => ({}));
     const t = j.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? "").join("").trim();
     if (r.ok && t) return t as string;
-    ultimo = j.error?.message ?? `HTTP ${r.status}`;
-    if (![404, 429, 500, 503].includes(r.status)) break;
+    fallos.push(`${mo}: ${(j.error?.message ?? `HTTP ${r.status}`).slice(0, 120)}`);
+    if ([400, 401, 403].includes(r.status) && !/model|not found|no longer/i.test(j.error?.message ?? "")) break;
   }
-  throw new Error("La IA no pudo transcribir: " + ultimo.slice(0, 200));
+  throw new Error("La IA no pudo transcribir: " + fallos.join(" · ").slice(0, 400));
 }
 /** Descarga la nota de voz de un mensaje, la transcribe y guarda el texto en el mensaje. */
 async function transcribirMensaje(eid: string, mid: string, adj: string) {
@@ -365,7 +381,7 @@ async function acciones(req: Request, accion: string, eid: string, body: any): P
     const { data: msgs } = await q;
     const lista = (msgs ?? []).reverse();
     const reales = lista.filter((m: any) => m.canal !== "NOTA");
-    if (reales.length < 4) return json({ error: "Aún hay muy pocos mensajes para resumir" }, 400);
+    if (!reales.length) return json({ error: "Aún no hay mensajes para resumir" }, 400);
     const txt = lista.map((m: any) => `[${String(m.at).slice(0, 16).replace("T", " ")}] ${m.canal === "NOTA" ? "NOTA INTERNA DEL EQUIPO" : m.nos ? "Equipo" : (m.autor || "Lead")}: ${String(m.transcripcion ? `(audio) ${m.transcripcion}` : m.texto ?? "").slice(0, 600)}`).join("\n").slice(-60000);
     const resumen = await resumirIA(txt, !!grupo);
     const cambios = { resumen_ia: resumen, resumen_at: new Date().toISOString(), resumen_n: reales.length };
