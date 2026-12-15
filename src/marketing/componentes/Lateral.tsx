@@ -97,7 +97,7 @@ export function Lateral() {
           {ve("/crm") && <div className="lat-sec">CRM</div>}
           {item("/crm", "Personas", ruta.startsWith("/crm"), <span className="lat-ico" aria-hidden>🗂️</span>)}
 
-          {ve("/clientes") && <div className="lat-sec">Clientes</div>}
+          {ve("/clientes") && <div className="lat-sec">Servicio</div>}
           {item("/clientes", "Planificador clientes", ruta.startsWith("/clientes"), <span className="lat-ico" aria-hidden>🏋️</span>)}
 
           {(ve("/ventas/mi-agenda") || ve("/ventas/calendario")) && <div className="lat-sec">Ventas</div>}
