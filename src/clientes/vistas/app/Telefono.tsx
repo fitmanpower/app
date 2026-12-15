@@ -7,6 +7,7 @@ import { ini } from "../../base";
 import { R, useKit } from "../../kit";
 import { Pagina } from "../../Marco";
 import { Icono } from "../../ui";
+import { Miniatura } from "../../Miniatura";
 
 export const APT: [slug: string, titulo: string, icono: string][] = [["inicio", "Inicio", "home"], ["nutricion", "Nutrición", "bowl"], ["reservas", "Reservas", "cal"], ["evolucion", "Evolución", "chart"], ["mas", "Más", "more"]];
 export const RA = {
@@ -73,7 +74,7 @@ function Bienvenida({ cid }: { cid: string }) {
   return (
     <>
       <div className="card f" style={{ whiteSpace: "pre-wrap" }}>{cf.welcome}</div>
-      {/^https:\/\//.test(cf.welcomeVideo || "") && <a className="s hbtn" href={cf.welcomeVideo} target="_blank" rel="noopener noreferrer"><Icono k="play" />Ver vídeo de bienvenida</a>}
+      <Miniatura url={cf.welcomeVideo} alt="Vídeo de bienvenida" sinVideo={null} alto={170} />
       <button className="p" onClick={() => { capa.cerrar(); const c = k.S.clients[cid]; if (c) k.put("clients", { ...c, welcomed: true }); }}>Empezar</button>
     </>
   );

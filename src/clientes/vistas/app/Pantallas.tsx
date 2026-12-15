@@ -508,7 +508,7 @@ function ApartadoMas({ k, c, a }: { k: Kit; c: any; a: string }) {
   if (a === "videos") {
     const vs = k.d.arr("videos").filter((v) => docVisible(v, c));
     return vs.length ? <>{vs.map((v) => <div key={v.id} className="card f"><b>{v.name}</b><div className="row">{(v.cats || []).map((t: string) => <span key={t} className="pill">{t}</span>)}</div>
-      {/^https:\/\//.test(v.url || "") && <a href={v.url} target="_blank" rel="noopener noreferrer"><Icono k="play" style={ico16} /> Ver vídeo</a>}</div>)}</> : <p className="muted">No hay vídeos que mostrar.</p>;
+      <Miniatura url={v.url} alt={v.name} sinVideo={null} alto={170} /></div>)}</> : <p className="muted">No hay vídeos que mostrar.</p>;
   }
   if (a === "documentos") {
     const ds = k.d.arr("docs").filter((d) => docVisible(d, c));
