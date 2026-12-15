@@ -4,10 +4,10 @@
 // Con «grupo» enseña un grupo de WhatsApp. Si la llamada viene de la hoja, también el documento con la conversación.
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useMarketing } from "@/marketing/Contexto";
-import { IcoCarita, IcoNota, IcoChincheta, IcoChispa, IcoClip, IcoEnviar, IcoResponder } from "./Iconos";
+import { IcoCarita, IcoNota, IcoPapelera, IcoChincheta, IcoChispa, IcoClip, IcoEnviar, IcoResponder } from "./Iconos";
 import { Avatar } from "./PanelChat";
 import { AdjuntoWa, esAdjuntoWa, esEtiquetaArchivo, Grabadora, ResumenChat, TextoNota, Transcripcion } from "./WaExtras";
-import { anclarMensaje, enviarArchivo, reaccionarMensaje, enviarMensaje, escucharGrupos, nuevaNota, escucharMensajes, grupoLeido, leerConversaciones, leerMensajes, leerMensajesGrupo, marcarLeido, type MensajeGuardado } from "../datos";
+import { anclarMensaje, borrarMensaje, enviarArchivo, reaccionarMensaje, enviarMensaje, escucharGrupos, nuevaNota, escucharMensajes, grupoLeido, leerConversaciones, leerMensajes, leerMensajesGrupo, marcarLeido, type MensajeGuardado } from "../datos";
 
 type Fuente = { k: string; t: string; tipo: "ig" } | { k: string; t: string; tipo: "doc"; url: string };
 const diaTxt = (d: string) => new Date(d).toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
@@ -165,6 +165,14 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
       setVerAnclado(0);
     } catch (e) { aviso((e as Error).message); }
   };
+  const borrar = async (m: MensajeGuardado) => {
+    const nota = m.canal === "NOTA";
+    if (!window.confirm(nota ? "¿Borrar esta nota interna?" : "¿Eliminar este mensaje para todos en WhatsApp?")) return;
+    try {
+      const r = await borrarMensaje(sesion.empresaId, m.mid);
+      setMsgs((x) => (nota ? x?.filter((y) => y.mid !== m.mid) : x?.map((y) => (y.mid === m.mid ? { ...y, borrado_at: r || new Date().toISOString(), anclado_at: null } : y))) ?? x);
+    } catch (e) { aviso((e as Error).message); }
+  };
   const irA = (mid: string) => document.getElementById("m-" + mid)?.scrollIntoView({ block: "center", behavior: "smooth" });
   // El mensaje sale en pantalla al momento («enviando…») y se puede seguir escribiendo; si falla, queda marcado para reintentar.
   const mandar = async (t: string, esNota: boolean, cita?: MensajeGuardado | null, previo?: string) => {
@@ -248,6 +256,7 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
                         <button type="button" className="x" onClick={() => setEligiendo(null)} aria-label="Cerrar">×</button>
                       </div>
                     )}
+                    {editor && !m.borrado_at && (m.canal === "NOTA" ? !m.mid.startsWith("local") : m.canal === "WA" && m.mid?.startsWith("wa:") && (m.nos || grupo)) && <button type="button" className="wa-pin wa-borrar" onClick={() => void borrar(m)} title={m.canal === "NOTA" ? "Borrar nota" : "Eliminar para todos"} aria-label="Borrar mensaje"><IcoPapelera t={14} /></button>}
                     {editor && m.mid && !m.mid.startsWith("local") && <button type="button" className="wa-pin" onClick={() => anclar(m, !m.anclado_at)} title={m.anclado_at ? "Desanclar" : "Anclar para todo el equipo"} aria-label={m.anclado_at ? "Desanclar" : "Anclar"}><IcoChincheta t={14} /></button>}
                     {m.canal === "NOTA" && <span className="x">{m.origen === "ia" ? <><IcoChispa t={12} /> Resumen IA · nota interna</> : <><IcoNota t={12} /> Nota interna</>}</span>}
                     {nombre && !seguido && <span className="autor">{nombre}{m.autor && m.autor_tel ? <small> +{m.autor_tel}</small> : null}</span>}
@@ -263,8 +272,10 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
                         </button>
                       );
                     })()}
+                    {m.borrado_at ? <i className="wa-borrado"><IcoPapelera t={14} /> Se eliminó este mensaje</i> : <>
                     {media && m.adjunto ? <AdjuntoWa empresa={sesion.empresaId} mid={m.mid} adjunto={m.adjunto} nos={m.nos} transcripcion={m.transcripcion} /> : m.adjunto && (/\.(jpe?g|png|webp|gif)|fbcdn|cdninstagram|lookaside/.test(m.adjunto) ? <img src={m.adjunto} alt="Adjunto" loading="lazy" /> : <a href={m.adjunto} target="_blank" rel="noreferrer">Adjunto ↗</a>)}
                     {texto ? (m.canal === "NOTA" ? <span className="t"><TextoNota t={texto} /></span> : <>{(() => { const v = videoDe(texto); return v ? <VideoEnlace v={v} /> : null; })()}<span className="t">{conEnlaces(texto)}</span>{videoDe(texto) && !m.mid.startsWith("local:") && <Transcripcion empresa={sesion.empresaId} mid={m.mid} inicial={m.transcripcion} video />}</>) : !m.adjunto && <i>(sin texto)</i>}
+                    </>}
                     {m.mid?.startsWith("local:") && (m.fallo
                       ? <button type="button" className="wa-fallo" onClick={() => m.envio && void mandar(m.envio.t, m.envio.nota, m.envio.cita, m.mid)} title={m.fallo}>No se envió · Reintentar</button>
                       : <span className="wa-enviando">Enviando…</span>)}

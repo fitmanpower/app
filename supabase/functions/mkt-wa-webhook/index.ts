@@ -121,6 +121,18 @@ async function guardarReacciones(lista: any[]) {
     if (r) await db.rpc("mkt_wa_reaccion", { m: r.mid, quien: r.quien, emoji: r.e, nombre: r.n }).then(({ error }) => error && console.error("wa reacción", error.message));
   }
 }
+/** Mensajes que alguien borró «para todos» en WhatsApp: se marcan como eliminados (como en WhatsApp). */
+async function guardarBorrados(eid: string, lista: any[], esEventoBorrar: boolean) {
+  const ids = new Set<string>();
+  for (const d of lista) {
+    const pm = desenvolver(d?.message ?? {}).protocolMessage;
+    if (pm && (pm.type === 0 || pm.type === "REVOKE") && pm.key?.id) ids.add(String(pm.key.id));
+    else if (esEventoBorrar) { const id = d?.key?.id ?? d?.id; if (id) ids.add(String(id)); }
+  }
+  if (!ids.size) return;
+  const { error } = await db.from("mkt_mensajes").update({ borrado_at: new Date().toISOString() }).eq("empresa_id", eid).in("mid", [...ids].map((i) => "wa:" + i)).is("borrado_at", null);
+  if (error) console.error("wa borrado", error.message);
+}
 /** Pone nombre a los grupos que aún no lo tienen. */
 async function nombrarGrupos(eid: string, inst: string, jids?: string[]) {
   const s = await servidor(eid);
@@ -404,13 +416,15 @@ Deno.serve(async (req) => {
 
   const b = await req.json().catch(() => null);
   const ev = String(b?.event ?? "").toLowerCase().replace("_", ".");
-  if (ev !== "messages.upsert") return ok();
+  if (ev !== "messages.upsert" && ev !== "messages.delete") return ok();
   const inst = String(b.instance ?? "");
   const { data: nums } = await db.from("mkt_credenciales").select("herramienta,datos").eq("empresa_id", eid).like("herramienta", "wa\\_%");
   const numero = (nums ?? []).find((n: any) => n.datos?.modo === "evo" && n.datos?.instancia === inst)?.herramienta ?? null;
   if (!numero) return ok(); // instancia que la app no usa
 
   const lista = Array.isArray(b.data) ? b.data : b.data?.messages ?? [b.data];
+  await guardarBorrados(eid, lista, ev === "messages.delete");
+  if (ev === "messages.delete") return ok();
   const filas = lista.map((d: any) => fila(eid, inst, numero, d, "webhook")).filter(Boolean) as NonNullable<ReturnType<typeof fila>>[];
   const grupos = new Set<string>(filas.filter((f) => f.contacto.endsWith("@g.us")).map((f) => f.contacto));
   await nombrarCitas(eid, filas).catch((e) => console.error("wa citas", e));
@@ -572,7 +586,7 @@ async function acciones(req: Request, accion: string, eid: string, body: any): P
 async function hacerResumen(eid: string, d: { grupo?: string; pid?: string }, uid: string | null) {
   const grupo = d.grupo ?? "", pid = d.pid ?? "";
   if (!grupo && !pid) return null;
-  let q = db.from("mkt_mensajes").select("at,nos,texto,canal,autor,transcripcion,origen").eq("empresa_id", eid).order("at", { ascending: false }).limit(400);
+  let q = db.from("mkt_mensajes").select("at,nos,texto,canal,autor,transcripcion,origen").eq("empresa_id", eid).is("borrado_at", null).order("at", { ascending: false }).limit(400);
   q = grupo ? q.eq("contacto", grupo) : q.eq("persona_id", pid);
   const { data: msgs } = await q;
   const lista = (msgs ?? []).reverse().filter((m: any) => m.origen !== "ia");

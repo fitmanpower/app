@@ -339,3 +339,9 @@ main.cv-main{padding:0;max-width:none;margin:0}
 .crm-msg:has(.wa-enviando){opacity:.75}
 .wa-enviando{font-size:11px;color:var(--wa-mut);margin-right:6px}
 .wa-fallo{all:unset;cursor:pointer;font-size:11px;font-weight:600;color:#c62828;margin-right:6px;text-decoration:underline}
+.wa-fondo .crm-msg .wa-borrar{right:70px}
+.wa-fondo .crm-msg.nota .wa-borrar{right:26px}
+.wa-borrar:hover{color:#c62828}
+.wa-borrado{display:inline-flex;align-items:center;gap:4px;color:var(--wa-mut);font-size:13.5px}
+.wa-cancelar{background:transparent;color:var(--wa-mut)}
+.wa-cancelar:hover{color:#c62828}

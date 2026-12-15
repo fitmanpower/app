@@ -4,6 +4,7 @@
 //   POST ?accion=enviar        (JWT de un miembro que puede editar, body {empresa, persona, texto}) escribe al lead por Instagram.
 //                              Con canal 'WA' (y persona o grupo) escribe por WhatsApp desde nuestro servidor Evolution.
 //                              Meta solo deja escribir en las 24 h siguientes a su último mensaje (hasta 7 días con la etiqueta HUMAN_AGENT).
+//   POST ?accion=borrar        (JWT de un miembro que puede editar, body {empresa, mid}) borra una nota interna o un mensaje de WhatsApp para todos
 //   POST ?accion=reaccionar    (JWT de un miembro que puede editar, body {empresa, mid, emoji}) reacciona a un mensaje de WhatsApp
 //                              (emoji vacío = quitar la reacción) y la guarda en mkt_mensajes.reacciones.
 //   POST ?accion=fotos         (JWT de un miembro, body {empresa, personas[], grupos[]}) foto de perfil de leads (Instagram o WhatsApp) y de grupos
@@ -171,6 +172,36 @@ Deno.serve(async (req) => {
       if (!r.ok) return json({ error: `WhatsApp: ${String(j?.response?.message ?? j?.message ?? r.status).slice(0, 200)}` }, 400);
       await db.rpc("mkt_wa_reaccion", { m: m.mid, quien: "nos", emoji, nombre: null });
       return json({ ok: true });
+    }
+    if (accion === "borrar") {
+      // Nota interna: se borra de la app. WhatsApp: se elimina «para todos» (los nuestros, o los de otros en un grupo si somos admin).
+      const eid = String(body.empresa ?? ""), mid = String(body.mid ?? "");
+      await miembro(req, eid, true);
+      const { data: m } = await db.from("mkt_mensajes").select("mid,canal,contacto,nos,autor_tel,conv_id,numero").eq("empresa_id", eid).eq("mid", mid).maybeSingle();
+      if (!m) return json({ error: "Mensaje no encontrado" }, 404);
+      if (m.canal === "NOTA") {
+        const { error } = await db.from("mkt_mensajes").delete().eq("empresa_id", eid).eq("mid", mid);
+        if (error) return json({ error: error.message }, 400);
+        return json({ ok: true, borrado: "nota" });
+      }
+      if (m.canal !== "WA" || !m.mid.startsWith("wa:")) return json({ error: "Solo se pueden borrar mensajes de WhatsApp y notas internas" }, 400);
+      const c = String(m.contacto);
+      if (!m.nos && !c.endsWith("@g.us")) return json({ error: "WhatsApp solo deja borrar para todos tus propios mensajes" }, 400);
+      const { data: nums } = await db.from("mkt_credenciales").select("herramienta,datos").eq("empresa_id", eid).like("herramienta", "wa\\_%");
+      const evos = (nums ?? []).filter((n: any) => n.datos?.modo === "evo" && n.datos?.instancia);
+      const n = evos.find((x: any) => x.herramienta === m.numero) ?? evos.find((x: any) => x.datos?.instancia === m.conv_id) ?? evos.find((x: any) => x.datos?.principal) ?? evos[0];
+      if (!n) return json({ error: "No hay ningún número de WhatsApp en el servidor propio" }, 400);
+      const { data: sv } = await db.from("mkt_credenciales").select("secreto,datos").eq("empresa_id", eid).eq("herramienta", "evolution").maybeSingle();
+      if (!sv?.datos?.url) return json({ error: "Servidor de WhatsApp sin conectar" }, 400);
+      const r = await fetch(`${String(sv.datos.url).replace(/\/+$/, "")}/chat/deleteMessageForEveryone/${encodeURIComponent(n.datos.instancia)}`, {
+        method: "DELETE", headers: { apikey: sv.secreto, "content-type": "application/json" },
+        body: JSON.stringify({ id: m.mid.slice(3), remoteJid: c.includes("@") ? c : `${c}@s.whatsapp.net`, fromMe: !!m.nos, ...(c.endsWith("@g.us") && !m.nos && m.autor_tel ? { participant: `${m.autor_tel}@s.whatsapp.net` } : {}) }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) return json({ error: `WhatsApp no dejó borrarlo: ${String(j?.response?.message ?? j?.message ?? r.status).slice(0, 200)}` }, 400);
+      const ahora = new Date().toISOString();
+      await db.from("mkt_mensajes").update({ borrado_at: ahora, anclado_at: null }).eq("empresa_id", eid).eq("mid", mid);
+      return json({ ok: true, borrado: ahora });
     }
     if (accion === "enviar" && body.canal === "WA") {
       // WhatsApp por nuestro servidor (Evolution): a una persona (por su teléfono) o a un grupo.

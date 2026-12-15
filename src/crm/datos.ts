@@ -182,11 +182,11 @@ export async function leerBandeja(eid: string, f: FiltroBandeja): Promise<Person
   fallo(error);
   return (data ?? []) as PersonaCrm[];
 }
-export type MensajeGuardado = Mensaje & { mid: string; origen?: string; enviado_por?: string | null; persona_id?: string | null; canal?: string; contacto?: string; autor?: string | null; autor_tel?: string | null; transcripcion?: string | null; anclado_at?: string | null;
+export type MensajeGuardado = Mensaje & { mid: string; origen?: string; enviado_por?: string | null; persona_id?: string | null; canal?: string; contacto?: string; autor?: string | null; autor_tel?: string | null; transcripcion?: string | null; anclado_at?: string | null; borrado_at?: string | null;
   reacciones?: Record<string, { e: string; n?: string | null }> | null; cita?: { mid: string; texto: string; autor?: string | null; n?: string | null; nos?: boolean } | null;
   /** Solo en pantalla: mensaje que se está enviando o que falló. */
   fallo?: string; envio?: { t: string; nota: boolean; cita: MensajeGuardado | null } };
-const CAMPOS_MSG = "mid,at,nos,texto,adjunto,story,origen,enviado_por,persona_id,canal,contacto,autor,autor_tel,transcripcion,anclado_at,reacciones,cita";
+const CAMPOS_MSG = "mid,at,nos,texto,adjunto,story,origen,enviado_por,persona_id,canal,contacto,autor,autor_tel,transcripcion,anclado_at,reacciones,cita,borrado_at";
 export async function leerMensajes(pid: string): Promise<MensajeGuardado[]> {
   // Los más recientes primero (y se dan la vuelta): abrir un chat largo no carga miles de mensajes.
   const { data, error } = await supabase().from("mkt_mensajes").select(CAMPOS_MSG).eq("persona_id", pid).order("at", { ascending: false }).limit(400);
@@ -310,6 +310,13 @@ export async function reaccionarMensaje(eid: string, mid: string, emoji: string)
   const { data, error } = await supabase().functions.invoke("mkt-crm?accion=reaccionar", { body: { empresa: eid, mid, emoji } });
   if (error) throw new Error((await error.context?.json?.().catch(() => null))?.error ?? error.message);
   if (data?.error) throw new Error(data.error);
+}
+/** Borra una nota interna, o un mensaje de WhatsApp para todos. Devuelve "nota" si la nota desaparece, o la fecha del borrado. */
+export async function borrarMensaje(eid: string, mid: string): Promise<string> {
+  const { data, error } = await supabase().functions.invoke("mkt-crm?accion=borrar", { body: { empresa: eid, mid } });
+  if (error) throw new Error((await error.context?.json?.().catch(() => null))?.error ?? error.message);
+  if (data?.error) throw new Error(data.error);
+  return String(data?.borrado ?? "");
 }
 /** Ancla (o desancla) un mensaje: sale arriba del chat a todo el equipo. */
 export async function anclarMensaje(eid: string, mid: string, si: boolean) {

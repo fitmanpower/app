@@ -13,3 +13,6 @@ drop policy if exists leer on mkt_personas;
 create policy leer on mkt_personas for select to authenticated using (empresa_id in (select mkt_mis_empresas()));
 drop policy if exists leer on mkt_wa_grupos;
 create policy leer on mkt_wa_grupos for select to authenticated using (empresa_id in (select mkt_mis_empresas()));
+
+-- Mensajes eliminados «para todos» en WhatsApp (desde la app o desde el móvil): se ven como «Se eliminó este mensaje».
+alter table mkt_mensajes add column if not exists borrado_at timestamptz;
