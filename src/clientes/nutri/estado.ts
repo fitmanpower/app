@@ -111,6 +111,6 @@ export { clon };
 export function guardadas(S: Datos): any[] {
   return Object.values(S.recipes || {}).filter((r: any) => r.nutri).map((r: any) => ({
     id: r.id, name: r.name, meal: r.nutri.meal, time: r.nutri.time || "", items: r.nutri.items || [], veg: r.nutri.veg || [],
-    steps: r.nutri.steps || [], sabor: r.nutri.sabor || "", src: "Guardada del generador",
+    steps: r.nutri.steps || [], sabor: r.nutri.sabor || "", src: r.nutri.manual ? "Creada por el equipo" : "Guardada del generador",
   }));
 }

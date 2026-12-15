@@ -308,3 +308,26 @@
 .fpm .nu.napp .back{position:static;inset:auto;background:none;padding:0;display:block;z-index:auto}
 .fpm .nu.napp .sheet{width:100%;max-height:none;border-radius:16px;border-top-width:6px;padding:12px;position:relative}
 .fpm .nu.napp .sheet .x{position:absolute;top:6px;right:8px}
+
+/* ===== Editor de plato / receta a mano ===== */
+.fpm .nu .edp{display:flex;flex-direction:column;gap:8px}
+.fpm .nu .edp label{display:flex;flex-direction:column;gap:3px;font-size:12px;font-weight:700;color:#555}
+.fpm .nu .edp label.chk{flex-direction:row;align-items:center;gap:6px;font-weight:500}
+.fpm .nu .edp input[type=text],.fpm .nu .edp select,.fpm .nu .edp textarea{font:inherit;font-size:13px;font-weight:400;color:var(--ink);border:1px solid #ddd;border-radius:8px;padding:7px 9px;min-height:0;width:100%}
+.fpm .nu .edp .row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.fpm .nu .edp .tot{display:flex;gap:10px;align-items:center;font-size:12px;margin:0;flex-wrap:wrap}
+.fpm .nu .edp .tot b{margin-left:auto}
+.fpm .nu .edp .tot.okc b{color:#1a7f37}
+.fpm .nu .edp .tot.bad b{color:#b42318}
+.fpm .nu .edp .edi{list-style:none;margin:0;padding:0}
+.fpm .nu .edp .edi li{display:grid;grid-template-columns:8px 1fr auto 26px;gap:8px;align-items:center;padding:5px 0;border-bottom:1px dashed var(--cr);font-size:13px}
+.fpm .nu .edp .edi .nm{display:flex;flex-direction:column}
+.fpm .nu .edp .edi .nm small{font-size:11px;color:#777}
+.fpm .nu .edp .edi .k{width:auto;font-size:10px;color:#777}
+.fpm .nu .edp .del{width:26px;height:26px;min-height:0;border-radius:50%;border:1px solid #ddd;background:#fff;padding:0;cursor:pointer;line-height:1}
+.fpm .nu .edp .sug{display:flex;flex-direction:column;gap:4px;max-height:220px;overflow:auto}
+.fpm .nu .edp .search{max-width:none}
+.fpm .nu .edp input.search{height:auto;min-height:0;padding:8px 10px;font-size:13px;border-radius:8px;flex:none}
+.fpm .nu .edp .edi .st{width:auto;flex:none;display:flex;align-items:center;gap:4px}
+.fpm .nu .edp .edi .st output{min-width:30px;text-align:center}
+.fpm .nu .edp textarea{resize:vertical}
