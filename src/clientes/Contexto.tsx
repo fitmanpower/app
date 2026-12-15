@@ -63,7 +63,7 @@ export function ClientesProvider({ children }: { children: React.ReactNode }) {
   const [estado, setEstado] = useState<"cargando" | "listo" | "error">("cargando");
   const [aviso, setAviso] = useState<{ msg: string; deshacer?: () => void } | null>(null);
   const [dlg, setDlg] = useState<DefFormulario | null>(null);
-  const [ui, setUiState] = useState<Record<string, any>>({ t: {}, calM: 0, week: 0, calView: "mes", calF: "", ctab: {}, per: "mes", cTab: "activos", col: false });
+  const [ui, setUiState] = useState<Record<string, any>>({ t: {}, calM: 0, week: 0, calView: "mes", calF: "", ctab: {}, per: "mes", cTab: "activos", col: true });
   const cola = useRef<Record<string, Promise<void>>>({});
   const tAviso = useRef<ReturnType<typeof setTimeout> | null>(null);
 
