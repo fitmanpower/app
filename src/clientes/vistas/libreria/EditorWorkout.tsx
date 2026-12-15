@@ -104,7 +104,7 @@ function Tabla({ items, cambiar, sel, setSel }: { items: any[]; cambiar: (fn: (a
   );
   return (
     <div className="wtabla">
-      <div className="wcab" aria-hidden="true"><span /><span>Ejercicio</span><span>Series</span><span>Objetivo</span><span>Descanso</span><span>Instrucciones adicionales</span></div>
+      <div className="wcab" aria-hidden="true"><span>Ejercicio</span><span>Series</span><span>Objetivo</span><span>Descanso</span><span>Instrucciones adicionales</span></div>
       {items.map((it, i) => {
         if (it.kind === "block") return fila(i, "wblk", <>
           <span className="wico"><Icono k="layers" /></span>
