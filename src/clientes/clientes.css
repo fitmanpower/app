@@ -648,3 +648,64 @@
 .fpm .card{border-color:color-mix(in srgb,var(--line) 70%,transparent)}
 .fpm .crumb .subs a{font-weight:500}
 .fpm .kpi b{font-weight:600}
+
+/* Entreno de la clienta (resultados): estructura tipo Harbiz con nuestros colores */
+.fpm .eh{display:grid;gap:16px}
+.fpm .eh-cab{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--soft)}
+.fpm .eh-cab label{display:grid;gap:4px;font-size:13px;color:var(--mut);width:180px}
+.fpm .eh-cab input[type=date]{min-height:38px;font-size:15px}
+.fpm .eh-cab input:disabled{opacity:.75;background:transparent}
+.fpm .eh-cab .sp{flex:1}
+.fpm .eh-res{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--line);border-radius:12px}
+.fpm .eh-res>div{display:grid;gap:4px;padding:12px 16px;align-content:start}
+.fpm .eh-res>div+div{border-left:1px solid var(--line)}
+.fpm .eh-res span{font-size:13px;color:var(--mut)}
+.fpm .eh-res b{font-size:20px;font-weight:500}
+.fpm .eh-res input,.fpm .eh-res select{min-height:36px;font-size:15px;padding:6px 10px}
+.fpm .eh-estrellas{display:flex;gap:2px;align-items:center}
+.fpm .eh-estrellas svg{width:22px;height:22px;fill:var(--line);display:block}
+.fpm .eh-estrellas .on svg{fill:var(--y)}
+.fpm .eh-estrellas button{min-height:0;padding:2px;border:0;background:none;border-radius:6px}
+.fpm .eh-nota{display:grid;gap:4px;font-size:13px;color:var(--mut)}
+.fpm .eh-nota textarea{font-size:15px;color:var(--ink)}
+.fpm .eh-nota-v{margin:0;padding:10px 14px;border-left:3px solid var(--y);background:var(--soft);border-radius:0 10px 10px 0;white-space:pre-wrap}
+.fpm .eh-lista{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.fpm .eh-blq{background:var(--soft);color:var(--mut);font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;padding:9px 14px;border-radius:8px;margin-top:6px}
+.fpm .eh-desc{display:flex;align-items:center;gap:8px;padding:9px 14px;border-radius:8px;font-size:14px;background:color-mix(in srgb,var(--y) 14%,var(--card));color:var(--ink)}
+.fpm .eh-desc svg{width:18px;height:18px}
+.fpm .eh-ej{border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.fpm .eh-ej.abierto{border-color:color-mix(in srgb,var(--ink) 25%,var(--line))}
+.fpm .eh-fila{display:flex;align-items:center;gap:8px;padding:6px 8px 6px 6px}
+.fpm .eh-tit{flex:1;justify-content:flex-start;border:0;background:none;min-height:44px;padding:4px 8px;border-radius:10px;font-weight:400;white-space:normal;text-align:left}
+.fpm .eh-num{flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--soft);font-size:13px;font-weight:600}
+.fpm .eh-nom{font-size:15px}
+.fpm .eh-badge{font-size:12.5px;padding:3px 10px;border-radius:999px;background:var(--soft);color:var(--mut)}
+.fpm .eh-badge.ok{background:color-mix(in srgb,var(--ok) 14%,transparent);color:var(--ok)}
+.fpm .eh-fila button.ic{width:36px;min-height:36px;padding:0}
+.fpm .eh-hbtn.on{background:var(--soft)}
+.fpm .eh-chev svg{transform:rotate(-90deg);transition:transform .15s}
+.fpm .eh-ej.abierto .eh-chev svg{transform:rotate(90deg)}
+.fpm .eh-det{display:flex;gap:16px;padding:4px 16px 16px 50px}
+.fpm .eh-vid{flex:none;width:170px}
+.fpm .eh-vid .mini{width:170px;border-radius:10px;overflow:hidden}
+.fpm .eh-fig{display:grid;place-items:center;height:118px;border-radius:10px;background:var(--soft)}
+.fpm .eh-fig svg{height:90px}
+.fpm .eh-info{flex:1;min-width:0}
+.fpm .eh-info p{margin:0 0 2px}
+.fpm .eh-info b{font-weight:600}
+.fpm .eh-series{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px}
+.fpm .eh-series li{display:flex;align-items:center;gap:8px;font-size:14.5px}
+.fpm .eh-ord{width:28px;color:var(--mut)}
+.fpm .eh-x{color:var(--mut);font-size:12px}
+.fpm .eh-series input{width:64px;min-height:34px;padding:4px 8px;font-size:15px;text-align:center}
+.fpm .eh-hist{list-style:none;margin:0 16px 12px 50px;padding:8px 12px;background:var(--soft);border-radius:10px;font-size:14px;display:grid;gap:2px}
+.fpm .eh-hist li{display:grid;grid-template-columns:110px 80px 1fr}
+.fpm .eh-hist li.act{font-weight:600}
+@media (max-width:640px){
+  .fpm .eh-res{grid-template-columns:1fr 1fr}
+  .fpm .eh-res>div:nth-child(3){border-left:0}
+  .fpm .eh-res>div:nth-child(n+3){border-top:1px solid var(--line)}
+  .fpm .eh-det{flex-direction:column;padding-left:16px}
+  .fpm .eh-hist{margin-left:16px}
+  .fpm .eh-cab label{width:calc(50% - 6px)}
+}
