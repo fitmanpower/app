@@ -51,6 +51,32 @@ function conEnlaces(t: string) {
     : x));
 }
 
+/** Vídeo de YouTube o Loom enlazado en el mensaje: se reproduce dentro de la burbuja. */
+function videoDe(t: string): { src: string; img: string | null; vertical: boolean; tipo: string } | null {
+  for (const u of t.match(RE_URL) ?? []) {
+    const yt = u.match(/(?:youtube\.com\/(?:watch\?(?:[^\s#]*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([\w-]{11})/i);
+    if (yt) return { src: `https://www.youtube-nocookie.com/embed/${yt[1]}?autoplay=1&rel=0`, img: `https://i.ytimg.com/vi/${yt[1]}/hqdefault.jpg`, vertical: /shorts\//i.test(u), tipo: "YouTube" };
+    const lo = u.match(/loom\.com\/(?:share|embed)\/([0-9a-f]{20,})/i);
+    if (lo) return { src: `https://www.loom.com/embed/${lo[1]}?autoplay=1`, img: `https://cdn.loom.com/sessions/thumbnails/${lo[1]}-with-play.gif`, vertical: false, tipo: "Loom" };
+  }
+  return null;
+}
+function VideoEnlace({ v }: { v: NonNullable<ReturnType<typeof videoDe>> }) {
+  const [ver, setVer] = useState(false);
+  const [sinImg, setSinImg] = useState(false);
+  return (
+    <div className={"wa-video-enlace" + (v.vertical ? " vertical" : "")}>
+      {ver
+        ? <iframe src={v.src} title={"Vídeo de " + v.tipo} allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen />
+        : <button type="button" onClick={() => setVer(true)} aria-label={"Ver el vídeo de " + v.tipo + " aquí"} title={"Ver aquí sin salir del chat"}>
+            {v.img && !sinImg && <img src={v.img} alt="" loading="lazy" onError={() => setSinImg(true)} />}
+            <span className="play" aria-hidden="true">▶</span>
+            <small>{v.tipo}</small>
+          </button>}
+    </div>
+  );
+}
+
 export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo, docs, alto }: { personaId: string; titulo?: string; foto?: string | null; tieneIg: boolean; tieneWa?: boolean; grupo?: { jid: string; nombre: string }; docs: { url: string; t: string }[]; alto?: boolean }) {
   const { sesion, editor, aviso } = useMarketing();
   const hayChat = tieneIg || !!tieneWa || !!grupo;
@@ -156,6 +182,9 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
   const colores = new Map<string, string>();
   for (const m of msgs ?? []) if (!m.nos && m.canal !== "NOTA") { const k = quienDe(m); if (!colores.has(k)) colores.set(k, grupo ? colorN(colores.size) : hashColor(k)); }
   const colorDe = (k: string) => colores.get(k) ?? hashColor(k);
+  // Nombre de cada participante por su teléfono (para las citas a mensajes antiguos que no están cargados).
+  const nombres = new Map<string, string>();
+  for (const m of msgs ?? []) if (!m.nos && m.autor_tel && m.autor) nombres.set(m.autor_tel, m.autor);
   return (
     <aside className={"crm-chat" + (alto ? " alto" : "")} aria-label="Conversación">
       <div className="crm-chat-cab">
@@ -214,7 +243,8 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
                     {m.story && <span className="x">↩︎ Responde a una story</span>}
                     {m.cita && (() => {
                       const c = m.cita, orig = msgs.find((y) => y.mid === c.mid);
-                      const quienC = c.nos || orig?.nos ? "Tú" : orig?.autor || c.autor && (grupo ? "+" + c.autor : "") || (grupo ? "Participante" : titulo || "Contacto");
+                      const quienC = c.nos || orig?.nos ? "Tú" : !grupo ? titulo || orig?.autor || "Contacto"
+                        : orig?.autor || c.n || (c.autor && nombres.get(c.autor)) || (orig?.autor_tel && nombres.get(orig.autor_tel)) || (c.autor ? "+" + c.autor : "Participante");
                       const colC = c.nos || orig?.nos ? undefined : colorDe(orig?.autor_tel || orig?.autor || c.autor || orig?.contacto || "lead");
                       return (
                         <button type="button" className="wa-cita" style={colC ? ({ "--q": colC } as CSSProperties) : undefined} onClick={() => irA(c.mid)} title="Ir al mensaje">
@@ -223,7 +253,7 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
                       );
                     })()}
                     {media && m.adjunto ? <AdjuntoWa empresa={sesion.empresaId} mid={m.mid} adjunto={m.adjunto} nos={m.nos} transcripcion={m.transcripcion} /> : m.adjunto && (/\.(jpe?g|png|webp|gif)|fbcdn|cdninstagram|lookaside/.test(m.adjunto) ? <img src={m.adjunto} alt="Adjunto" loading="lazy" /> : <a href={m.adjunto} target="_blank" rel="noreferrer">Adjunto ↗</a>)}
-                    {texto ? (m.canal === "NOTA" ? <span className="t"><TextoNota t={texto} /></span> : <span className="t">{conEnlaces(texto)}</span>) : !m.adjunto && <i>(sin texto)</i>}
+                    {texto ? (m.canal === "NOTA" ? <span className="t"><TextoNota t={texto} /></span> : <>{(() => { const v = videoDe(texto); return v ? <VideoEnlace v={v} /> : null; })()}<span className="t">{conEnlaces(texto)}</span></>) : !m.adjunto && <i>(sin texto)</i>}
                     <span className="h">{mezcla && m.canal !== "NOTA" ? ((m.canal ?? "IG") === "WA" ? "WhatsApp · " : "Instagram · ") : ""}{m.origen === "app" ? "Desde la app · " : ""}{hora(m.at)}</span>
                     {!!m.reacciones && Object.keys(m.reacciones).length > 0 && (() => {
                       const rs = Object.entries(m.reacciones);
