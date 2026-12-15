@@ -178,17 +178,20 @@ export async function leerBandeja(eid: string, f: FiltroBandeja): Promise<Person
   if (f.etiqueta) q = q.contains("etiquetas", [f.etiqueta]);
   if (f.filtro === "seguimiento") q = q.not("seguimiento_at", "is", null);
   const p = f.pagina ?? 0;
-  const { data, error } = await (f.filtro === "seguimiento" ? q.order("seguimiento_at") : q.order("msg_at", { ascending: false })).range(p * POR_PAGINA, p * POR_PAGINA + POR_PAGINA - 1);
+  const { data, error } = await (f.filtro === "seguimiento" ? q.order("seguimiento_at") : q.order("msg_at", { ascending: false, nullsFirst: false })).range(p * POR_PAGINA, p * POR_PAGINA + POR_PAGINA - 1);
   fallo(error);
   return (data ?? []) as PersonaCrm[];
 }
 export type MensajeGuardado = Mensaje & { mid: string; origen?: string; enviado_por?: string | null; persona_id?: string | null; canal?: string; contacto?: string; autor?: string | null; autor_tel?: string | null; transcripcion?: string | null; anclado_at?: string | null;
-  reacciones?: Record<string, { e: string; n?: string | null }> | null; cita?: { mid: string; texto: string; autor?: string | null; n?: string | null; nos?: boolean } | null };
+  reacciones?: Record<string, { e: string; n?: string | null }> | null; cita?: { mid: string; texto: string; autor?: string | null; n?: string | null; nos?: boolean } | null;
+  /** Solo en pantalla: mensaje que se está enviando o que falló. */
+  fallo?: string; envio?: { t: string; nota: boolean; cita: MensajeGuardado | null } };
 const CAMPOS_MSG = "mid,at,nos,texto,adjunto,story,origen,enviado_por,persona_id,canal,contacto,autor,autor_tel,transcripcion,anclado_at,reacciones,cita";
 export async function leerMensajes(pid: string): Promise<MensajeGuardado[]> {
-  const { data, error } = await supabase().from("mkt_mensajes").select(CAMPOS_MSG).eq("persona_id", pid).order("at").limit(3000);
+  // Los más recientes primero (y se dan la vuelta): abrir un chat largo no carga miles de mensajes.
+  const { data, error } = await supabase().from("mkt_mensajes").select(CAMPOS_MSG).eq("persona_id", pid).order("at", { ascending: false }).limit(400);
   fallo(error);
-  return (data ?? []) as MensajeGuardado[];
+  return ((data ?? []) as MensajeGuardado[]).reverse();
 }
 /** Avisa al momento de cada mensaje nuevo (de una persona o de todas) y de los cambios en la lista. Devuelve cómo dejar de escuchar. */
 export function escucharMensajes(eid: string, pid: string | null, alNuevo: (m: MensajeGuardado) => void, alCambioPersona?: (p: PersonaCrm) => void) {
@@ -223,7 +226,7 @@ export async function leerGrupos(eid: string, q = "", etiqueta = ""): Promise<Gr
   return (data ?? []) as GrupoWa[];
 }
 export async function leerMensajesGrupo(eid: string, jid: string): Promise<MensajeGuardado[]> {
-  const { data, error } = await supabase().from("mkt_mensajes").select(CAMPOS_MSG).eq("empresa_id", eid).in("canal", ["WA", "NOTA"]).eq("contacto", jid).order("at", { ascending: false }).limit(1000);
+  const { data, error } = await supabase().from("mkt_mensajes").select(CAMPOS_MSG).eq("empresa_id", eid).in("canal", ["WA", "NOTA"]).eq("contacto", jid).order("at", { ascending: false }).limit(400);
   fallo(error);
   return ((data ?? []) as MensajeGuardado[]).reverse();
 }
