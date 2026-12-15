@@ -574,3 +574,48 @@
 .fpm .wsel-acc button:disabled{opacity:.35;cursor:default}
 .fpm .wsel-acc button.on span{background:var(--y);color:#111}
 .fpm .wsel-acc button.mal span{color:#ff6b6b}
+/* Editor de workout «limpio» (15-dic): tamaños y estructura tipo Harbiz con nuestros colores */
+.fpm .weditor .head{margin-bottom:10px;align-items:center}
+.fpm .weditor .head h1{font-size:20px;font-weight:600;letter-spacing:0;margin:0}
+.fpm .weditor .head button,.fpm .weditor .wbarra button,.fpm .weditor .wbarra .wmenu>button{min-height:36px;height:36px;font-size:14px;font-weight:500;padding:0 14px}
+.fpm .weditor .head .ic{width:36px;padding:0}
+.fpm .weditor .head .seg button{min-height:30px;height:30px;font-size:13px;padding:0 10px}
+.fpm .weditor .wnombre{background:none;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:4px 0 14px;margin-bottom:14px}
+.fpm .weditor .wnombre h2{font-size:16px;font-weight:600}
+.fpm .weditor .wnombre input{min-height:36px;font-size:14px}
+.fpm .weditor .wbarra{font-size:15px;margin-bottom:12px}
+.fpm .weditor .wbarra .muted{color:var(--ink)}
+.fpm .weditor .wtabla{background:none;border:0;border-radius:0;overflow:visible}
+.fpm .weditor .wcab{border-radius:10px;padding:14px 12px;font-size:12px;font-weight:600;letter-spacing:.04em;margin-bottom:10px}
+.fpm .weditor .wcab,.fpm .weditor .wfila.wex{grid-template-columns:minmax(260px,2.6fr) 56px minmax(110px,1fr) 100px minmax(160px,1.8fr)}
+.fpm .weditor .wfila{border:1px solid var(--line);border-radius:10px;margin-bottom:10px;background:var(--card);padding:10px 12px}
+.fpm .weditor .wfila.wex{padding:0 12px 0 0;overflow:hidden;min-height:72px}
+.fpm .weditor .wfila.wblk{background:var(--soft);padding:10px 12px}
+.fpm .weditor .wfila .wasa{position:absolute;left:4px;top:4px;z-index:2;background:rgba(0,0,0,.45);color:#fff;border-radius:6px;padding:2px 4px;font-size:11px}
+.fpm .weditor .wfila.wblk .wasa,.fpm .weditor .wfila.wrst .wasa{position:static;background:none;color:var(--mut)}
+.fpm .weditor .wej{gap:16px;font-size:15px}
+.fpm .weditor .wfila.wex .wmini{width:96px;height:72px;border-radius:0;align-self:stretch;height:auto;min-height:72px}
+.fpm .weditor .wfila input,.fpm .weditor .wfila select{min-height:36px;height:36px;font-size:15px;padding:4px 10px;border-radius:6px;border:1px solid var(--line);background:var(--card)}
+.fpm .weditor .wfila.wblk input{background:var(--card)}
+.fpm .weditor .wico{width:40px;height:40px;border-radius:8px;border:0;background:color-mix(in srgb,var(--y) 22%,var(--card))}
+.fpm .weditor .wfin{border:1px dashed var(--line);border-radius:10px}
+.fpm .weditor .wpie button{min-height:44px;font-size:16px;padding:0 22px;border-radius:999px}
+.fpm .weditor .wlib{border-radius:0;border:0;border-left:1px solid var(--line);background:var(--card)}
+.fpm .weditor .wlib-cab h2{font-size:19px;font-weight:600}
+.fpm .weditor .wlib-cab .search input{font-size:15px}
+.fpm .weditor .wlib-lista{padding:12px;gap:12px}
+.fpm .weditor .wlib-it{padding:0;border-radius:10px;overflow:hidden;align-items:stretch;gap:14px}
+.fpm .weditor .wlib-it .wmini{width:120px;height:auto;min-height:84px;border-radius:0}
+.fpm .weditor .wlib-it .grow{padding:12px 0;justify-content:flex-start}
+.fpm .weditor .wlib-it>button,.fpm .weditor .wlib-it>span:last-child{align-self:flex-start;margin:10px 10px 0 0}
+@container (max-width:860px){
+.fpm .weditor .wfila.wex{grid-template-columns:repeat(4,minmax(0,1fr));grid-template-areas:"e e e e" "s r d d" "n n n n";padding:0 0 12px 0;row-gap:8px}
+.fpm .weditor .wfila.wex>.wc:not(.wc-e){margin:0 12px}
+.fpm .weditor .wfila.wex .wc-s{margin-right:0}.fpm .weditor .wfila.wex .wc-r{margin:0 6px}.fpm .weditor .wfila.wex .wc-d{margin-left:0}
+}
+.fpm .weditor .wlib-it>button{width:36px;height:36px;min-height:36px;border-radius:50%;border:1px solid var(--line);flex:none}
+.fpm .weditor .wfila.wrst{background:color-mix(in srgb,var(--ok) 9%,var(--card))}
+.fpm .weditor .wlib-it{flex:none}
+.fpm .weditor .wlib-it .wmini{height:84px}
+.fpm .weditor .wcab{padding-left:16px}
+@media (min-width:1700px){.fpm .weditor{grid-template-columns:minmax(0,1fr) 400px}}
