@@ -88,7 +88,7 @@ function Alimentos({ grupo, val, cambiar }: { grupo: string; val: string[]; camb
 
 /** Formulario de evaluación inicial (6 pasos), con las mismas preguntas que la clienta. */
 export function RellenarEvaluacion({ k, c, n, listo, alta, total, intro }: { k: Kit; c: any; n: Nutri; listo: () => void; alta?: boolean; total?: number; intro?: React.ReactNode }) {
-  const [a, setA] = useState<Record<string, any>>(() => ({ nombre: c.name || "", email: c.email || "", tel: c.phone || "", ...(n.eval?.a || {}) }));
+  const [a, setA] = useState<Record<string, any>>(() => ({ ...datosDeFicha(c), ...(n.eval?.a || {}) }));
   const [paso, setPaso] = useState(0);
   const [falta, setFalta] = useState<string[]>([]);
   const s = SECCIONES_EV[paso];
@@ -154,5 +154,20 @@ export function datosIniciales(c: any, a: Record<string, any>) {
   pon("goal", v(a.objetivo)); pon("allergies", v(a.alergia));
   const peso = num(a.peso);
   if (peso && !(c.metrics || []).length) d.metrics = [{ date: today(), weight: peso }];
+  return d;
+}
+
+/** Lo que el equipo ya tiene de ella (ficha de la app de equipo, que viene del CRM) sale ya rellenado en el alta. */
+export function datosDeFicha(c: any): Record<string, any> {
+  const d: Record<string, any> = {};
+  const pon = (id: string, v: any) => { if (v != null && String(v).trim() !== "") d[id] = typeof v === "number" ? String(v) : v; };
+  pon("nombre", c.name); pon("email", c.email); pon("tel", c.phone);
+  pon("sexo", c.sex === "m" ? "Femenino" : c.sex === "h" ? "Masculino" : "");
+  pon("nac", c.birth); pon("edad", c.age); pon("altura", c.height);
+  pon("alergia", c.allergies);
+  const peso = (c.metrics || []).filter((m: any) => m.weight != null).sort((x: any, y: any) => (x.date < y.date ? -1 : 1)).pop()?.weight;
+  pon("peso", peso);
+  const obj = SECCIONES_EV.flatMap((s) => s.preguntas).find((q: any) => q.id === "objetivo");
+  if (c.goal && obj?.opciones?.includes(c.goal)) d.objetivo = c.goal;
   return d;
 }

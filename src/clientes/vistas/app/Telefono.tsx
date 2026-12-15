@@ -9,7 +9,7 @@ import { Pagina } from "../../Marco";
 import { Icono } from "../../ui";
 import { Miniatura } from "../../Miniatura";
 import { nutriDe, SECCIONES_EV } from "../../nutri/estado";
-import { RellenarEvaluacion } from "../../nutri/Evaluacion";
+import { datosDeFicha, RellenarEvaluacion } from "../../nutri/Evaluacion";
 import { VideoAlta, idYoutube } from "./VideoAlta";
 
 /** Logo de FitManPower (el mismo de la página de reservas). */
@@ -118,6 +118,7 @@ function Alta({ cid }: { cid: string }) {
       <RellenarEvaluacion k={k} c={c} n={n} alta total={total} listo={() => {}} intro={<>
         <p className="mm-hello" style={{ margin: "2px 0 4px" }}>¡Hola, <b>{nombre}</b>! 👋</p>
         <p className="alta-intro">Antes de empezar, completa tu alta: {SECCIONES_EV.length} pasos cortos sobre ti, tu día a día y cómo comes{vid ? ", y un vídeo final" : ""}. Con tus respuestas tu entrenador prepara tu plan.</p>
+        {Object.keys(datosDeFicha(c)).length > 0 && <p className="alta-intro"><b>Ya hemos rellenado lo que tenemos de ti:</b> revisa que esté bien y corrige lo que haga falta.</p>}
       </>} />
     </div>
   );
