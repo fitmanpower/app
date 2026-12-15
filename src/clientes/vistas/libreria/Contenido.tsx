@@ -9,6 +9,7 @@ import { R, useKit, type Kit } from "../../kit";
 import { ACAT, ACOND, ACH_BASE, logros } from "../../logros";
 import { Pagina } from "../../Marco";
 import { Fld, Icono, Sel, Ta, Tabla } from "../../ui";
+import { Miniatura } from "../../Miniatura";
 
 const clon = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
 export const visTxt = (d: any) => (d.vis === "tags" ? "Etiquetas: " + (d.tags || []).join(", ") : "Todos mis clientes");
@@ -53,11 +54,11 @@ export function Videos() {
       <div className="head"><h1>Vídeos <sup>{vs.length}</sup></h1><button className="p" onClick={() => videoForm(k)}><Icono k="plus" />Añadir vídeo</button></div>
       {vs.length ? <div className="lib">{vs.map((v) => (
         <div key={v.id} className="card">
-          <div className="fig" style={{ background: "var(--blk)" }}><Icono k="video" style={{ width: 44, height: 44, color: "var(--y)" }} /></div>
+          <Miniatura url={v.url} alt={v.name} sinVideo={<div className="fig" style={{ background: "var(--blk)" }}><Icono k="video" style={{ width: 44, height: 44, color: "var(--y)" }} /></div>} />
           <h3>{v.name}</h3>
           <div className="row">{(v.cats || []).map((t: string) => <span key={t} className="pill">{t}</span>)}</div>
           <p className="muted" style={{ margin: 0, fontSize: 13 }}>{visTxt(v)}</p>
-          <div className="row">{/^https:\/\//.test(v.url || "") && <a href={v.url} target="_blank" rel="noopener noreferrer">Ver vídeo</a>}<span className="sp" /><button className="s" onClick={() => videoForm(k, v)}>Editar</button></div>
+          <div className="row"><span className="sp" /><button className="s" onClick={() => videoForm(k, v)}>Editar</button></div>
         </div>
       ))}</div> : <p className="muted">Añade vídeos de YouTube o Vimeo con etiquetas para que tus clientes los vean en su app.</p>}
     </Pagina>

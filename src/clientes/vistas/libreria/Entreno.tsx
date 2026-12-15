@@ -3,67 +3,15 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import Link from "next/link";
 import { useState } from "react";
-import { FIGP, fd, MUS, TT, today } from "../../base";
+import { fd, MUS, TT, today } from "../../base";
 import { uid } from "../../datos";
 import { exCount, isEx } from "../../dominio";
 import { progTasks, progWeeks, ptLabel } from "../../acciones";
 import { R, useKit, type Kit } from "../../kit";
 import { Pagina } from "../../Marco";
 import { Check, Fld, Icono, Sel, Ta, Tabla } from "../../ui";
-import { Miniatura } from "../../Miniatura";
 
 const clon = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
-export const Figura = ({ m }: { m: string }) => (
-  <div className="fig"><svg viewBox="0 0 100 70" fill="currentColor" aria-hidden="true" dangerouslySetInnerHTML={{ __html: FIGP[m] || FIGP.Core }} /></div>
-);
-
-// ===== Ejercicios =====
-function exForm(k: Kit, e0?: any) {
-  const isNew = !e0;
-  // Ejercicio de la librería base: se guarda una copia propia con «of» = id base (mismo ejercicio en los workouts).
-  const deBase = !!e0?.base;
-  const e = deBase ? { ...(e0.own ? k.S.exercises[e0.own] : {}), id: e0.own || uid(), of: e0.id, name: e0.name, muscle: e0.muscle, equip: e0.equip, cues: e0.cues, video: e0.video }
-    : e0 || { id: uid(), muscle: "Pecho", equip: "Mancuernas" };
-  k.form({
-    titulo: isNew ? "Crear un ejercicio" : "Editar ejercicio",
-    cuerpo: <>
-      <Fld n="name" l="Nombre del ejercicio" v={e.name} req x={{ placeholder: "Ej.: Remo con barra" }} />
-      <div className="f2"><Sel n="muscle" l="Grupo muscular" v={e.muscle} opts={MUS} /><Fld n="equip" l="Material" v={e.equip} /></div>
-      <Fld n="video" l={<>Vídeo <small>enlace de YouTube o Vimeo, opcional</small></>} v={e.video} t="url" x={{ placeholder: "https://" }} />
-      <Ta n="cues" l="Instrucciones" v={e.cues} />
-    </>,
-    guardar: (f) => { k.put("exercises", { ...e, ...f }); k.toast("Ejercicio guardado"); },
-    borrar: isNew || (deBase && !e0.own) ? null : () => k.del("exercises", e.id, deBase ? "Cambios del ejercicio" : "Ejercicio"),
-  });
-}
-
-export function Ejercicios() {
-  const k = useKit();
-  const [m, setM] = useState("");
-  const [q, setQ] = useState("");
-  const todos = k.d.allEx();
-  const f = todos.filter((e) => (!m || e.muscle === m) && (!q || (e.name + " " + (e.equip || "")).toLowerCase().includes(q.toLowerCase())));
-  return (
-    <Pagina sec="libreria" sub="ejercicios">
-      <div className="head"><h1>Ejercicios <sup>{todos.length}</sup></h1><button className="p" onClick={() => exForm(k)}><Icono k="plus" />Crear un ejercicio</button></div>
-      <div className="tbar"><div className="search"><Icono k="search" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Busca por nombre o material…" aria-label="Buscar ejercicio" /></div></div>
-      <div className="tabs">{["", ...MUS].map((x) => <button key={x} className={m === x ? "on" : ""} onClick={() => setM(x)}>{x || "Todos"}</button>)}</div>
-      <div className="lib">{f.map((e) => (
-        <div key={e.id} className="card">
-          <Miniatura url={e.video} alt={e.name} sinVideo={<Figura m={e.muscle} />} />
-          <h3>{e.name}</h3>
-          <div className="row"><span className="pill">{e.muscle}</span><span className="pill">{e.equip}</span>{!e.base && <span className="pill y">Propio</span>}</div>
-          <p className="muted" style={{ margin: 0 }}>{e.cues}</p>
-          <div className="row" style={{ marginTop: "auto" }}>
-            <button className="s" onClick={() => exForm(k, e.base ? e : k.S.exercises[e.id])}>{e.base && !e.video ? "Añadir vídeo" : "Editar"}</button>
-            {!e.base && <button className="s g" onClick={() => k.del("exercises", e.id, "Ejercicio")}>Eliminar</button>}
-          </div>
-        </div>
-      ))}</div>
-      {!f.length && <p className="muted">Sin resultados.</p>}
-    </Pagina>
-  );
-}
 
 // ===== Workouts =====
 export function nuevoWorkout(k: Kit) {
