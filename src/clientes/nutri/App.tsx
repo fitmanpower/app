@@ -144,8 +144,8 @@ export function NutricionApp({ k, c }: { k: Kit; c: any }) {
       (r.veg || []).forEach((x: string) => veg.add(x));
     }));
     Object.values(agg).forEach((a) => {
-      if (n.noQty) a.q = M.fmt(a.n) + " rac.";
-      else if (a.u) { const u = Math.round(a.cant * 2) / 2; a.q = M.fmt(u) + " " + (u === 1 ? a.u.one : a.u.many); }
+      // La lista de la compra va siempre en cantidades, aunque su menú sea «sin cantidades».
+      if (a.u) { const u = Math.round(a.cant * 2) / 2; a.q = M.fmt(u) + " " + (u === 1 ? a.u.one : a.u.many); }
       else a.q = Math.round(a.cant) + " g";
     });
     veg.forEach((x) => { agg["veg_" + x] = { name: x.charAt(0).toUpperCase() + x.slice(1), g: "V", q: "", n: 0, cant: 0, u: null }; });
