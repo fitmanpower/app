@@ -79,61 +79,53 @@ function Libreria({ k, anadir }: { k: Kit; anadir: (id: string) => void }) {
   );
 }
 
-function Tabla({ k, items, cambiar }: { k: Kit; items: any[]; cambiar: (fn: (a: any[]) => void) => void }) {
+function Tabla({ items, cambiar, sel, setSel }: { items: any[]; cambiar: (fn: (a: any[]) => void) => void; sel: number[]; setSel: (s: number[]) => void }) {
   const [arr, setArr] = useState<number | null>(null);
   const [sobre, setSobre] = useState<number | null>(null);
   const campo = (i: number, c: string) => (v: string) => cambiar((a) => { a[i][c] = v; });
   const ev = (i: number, c: string) => (e: React.ChangeEvent<HTMLInputElement>) => campo(i, c)(e.target.value);
-  const mover = (i: number, d: number) => cambiar((a) => { const j = i + d; if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; });
   const soltar = (i: number) => (x: React.DragEvent) => {
-    x.preventDefault(); setSobre(null);
+    x.preventDefault(); setSobre(null); setSel([]);
     const ex = x.dataTransfer.getData("text/fpm-ex");
     if (ex) cambiar((a) => { a.splice(i, 0, nuevoEj(ex)); });
     else if (arr != null && arr !== i) cambiar((a) => { const [it] = a.splice(arr, 1); a.splice(arr < i ? i - 1 : i, 0, it); });
     setArr(null);
   };
-  const acciones = (i: number, l: string) => <span className="wacc">
-    <button type="button" className="g ic s" aria-label="Subir" disabled={!i} onClick={() => mover(i, -1)}><Icono k="left" style={{ transform: "rotate(90deg)" }} /></button>
-    <button type="button" className="g ic s" aria-label="Bajar" disabled={i === items.length - 1} onClick={() => mover(i, 1)}><Icono k="left" style={{ transform: "rotate(-90deg)" }} /></button>
-    <button type="button" className="g ic s" aria-label={l} onClick={() => cambiar((a) => { a.splice(i, 1); })}><Icono k="trash" /></button>
-  </span>;
+  /** Pulsar la fila (fuera de los campos) la selecciona; las acciones salen en la barra de abajo. */
+  const tocar = (i: number) => (x: React.MouseEvent) => {
+    if ((x.target as HTMLElement).closest("input,select,textarea,button,a")) return;
+    setSel(sel.includes(i) ? sel.filter((j) => j !== i) : [...sel, i]);
+  };
   const fila = (i: number, cls: string, hijo: React.ReactNode) => (
-    <div key={i} className={"wfila " + cls + (sobre === i ? " sobre" : "")} draggable onDragStart={(x) => { setArr(i); x.dataTransfer.effectAllowed = "move"; x.dataTransfer.setData("text/plain", String(i)); }}
+    <div key={i} className={"wfila " + cls + (sobre === i ? " sobre" : "") + (sel.includes(i) ? " sel" : "")} onClick={tocar(i)} aria-selected={sel.includes(i)} draggable onDragStart={(x) => { setArr(i); setSel([]); x.dataTransfer.effectAllowed = "move"; x.dataTransfer.setData("text/plain", String(i)); }}
       onDragOver={(x) => { x.preventDefault(); setSobre(i); }} onDragLeave={() => setSobre((s) => (s === i ? null : s))} onDrop={soltar(i)} onDragEnd={() => { setArr(null); setSobre(null); }}>
       <span className="wasa" aria-hidden="true">⋮⋮</span>{hijo}
     </div>
   );
-  let n = 0;
   return (
     <div className="wtabla">
-      <div className="wcab" aria-hidden="true"><span /><span>Ejercicio</span><span>Series</span><span>Objetivo</span><span>Descanso</span><span>Carga</span><span>Instrucciones adicionales</span><span /></div>
+      <div className="wcab" aria-hidden="true"><span /><span>Ejercicio</span><span>Series</span><span>Objetivo</span><span>Descanso</span><span>Instrucciones adicionales</span></div>
       {items.map((it, i) => {
         if (it.kind === "block") return fila(i, "wblk", <>
           <span className="wico"><Icono k="layers" /></span>
           <input className="wtit" value={it.title || ""} onChange={ev(i, "title")} placeholder="Nombre del bloque" aria-label="Nombre del bloque" />
           <input className="wdesc" value={it.desc || ""} onChange={ev(i, "desc")} placeholder="Escribe una descripción para este bloque…" aria-label="Descripción del bloque" />
-          {acciones(i, "Quitar bloque")}</>);
+          </>);
         if (it.kind === "rest") return fila(i, "wrst", <>
           <span className="wico"><Icono k="clock" /></span>
           <span className="wdl">Descanso</span>
           <Selector v={it.secs} set={campo(i, "secs")} l="Tiempo de descanso" />
-          <span className="grow" />
-          {acciones(i, "Quitar descanso")}</>);
-        n++;
-        const e = k.d.exById(it.ex);
+          <span className="grow" /></>);
+        const e = it.exObj;
         return fila(i, "wex", <>
-          <button type="button" className="wej wc-e" onClick={() => e && verEjercicio(k, e)} title="Ver ejercicio">
-            <Mini e={e} /><span><small>{n}{it.ss ? " · superserie" : ""}</small>{k.d.exName(it.ex)}</span>
-          </button>
+          <span className="wej wc-e">
+            <Mini e={e} /><span>{it.exNombre}{(it.ss || it.load) && <small>{[it.ss && "Superserie", it.load && it.load + " kg"].filter(Boolean).join(" · ")}</small>}</span>
+          </span>
           <label className="wc wc-s"><small>Series</small><input value={it.sets ?? ""} onChange={ev(i, "sets")} inputMode="numeric" /></label>
           <label className="wc wc-r"><small>Objetivo</small><input value={it.reps ?? ""} onChange={ev(i, "reps")} placeholder="10-12 reps" /></label>
           <label className="wc wc-d"><small>Descanso</small><Selector v={it.rest} set={campo(i, "rest")} l="Descanso entre series" /></label>
-          <label className="wc wc-c"><small>Carga (kg)</small><input value={it.load ?? ""} onChange={ev(i, "load")} placeholder="kg" /></label>
           <label className="wc wc-n"><small>Instrucciones adicionales</small><input value={it.note ?? ""} onChange={ev(i, "note")} placeholder="No hay instrucciones" /></label>
-          <span className="wacc wc-a">
-            <button type="button" className={"ssb " + (it.ss ? "on" : "")} onClick={() => cambiar((a) => { a[i].ss = !a[i].ss; })} title="Superserie con el anterior" aria-label="Superserie con el anterior" aria-pressed={!!it.ss}>SS</button>
-            {acciones(i, "Quitar ejercicio")}
-          </span></>);
+          </>);
       })}
       <div className={"wfin" + (sobre === items.length ? " sobre" : "")} onDragOver={(x) => { x.preventDefault(); setSobre(items.length); }} onDragLeave={() => setSobre(null)} onDrop={soltar(items.length)}>
         {items.length ? "Arrastra aquí ejercicios de la librería o pulsa uno para añadirlo al final" : "Pulsa o arrastra ejercicios de la librería de la derecha para empezar"}
@@ -148,6 +140,8 @@ export function EditorWorkout({ id }: { id: string }) {
   const [w, setW] = useState<any>(() => (src ? { wtype: "standard", ...clon(src) } : null));
   const [menu, setMenu] = useState(false);
   const [nombre, setNombre] = useState(false);
+  const [sel, setSel] = useState<number[]>([]);
+  const [sustituir, setSustituir] = useState(false);
   if (!src || !w) return <Pagina sec="libreria" sub="workouts"><h1>Workout no encontrado</h1><Link href={R.libreria("workouts")}>Volver a workouts</Link></Pagina>;
   const cambiar = (fn: (x: any) => void) => setW((d: any) => { const n = clon(d); fn(n); return n; });
   const items = (fn: (a: any[]) => void) => cambiar((x) => { x.items = x.items || []; fn(x.items); });
@@ -155,6 +149,15 @@ export function EditorWorkout({ id }: { id: string }) {
   const its = w.items || [];
   const nEj = its.filter((x: any) => !x.kind).length;
   const anadir = (o: any) => { items((a) => { a.push(o); }); setMenu(false); };
+  const elegidos = [...sel].sort((a, b) => a - b);
+  const ejs = elegidos.filter((i) => its[i] && !its[i].kind);
+  const uno = elegidos.length === 1 && ejs.length === 1 ? its[ejs[0]] : null;
+  const todosSS = ejs.length > 1 && ejs.slice(1).every((i) => its[i].ss);
+  const cerrarSel = () => { setSel([]); setSustituir(false); };
+  const deLibreria = (ex: string) => {
+    if (sustituir && uno) { items((a) => { a[ejs[0]].ex = ex; }); k.toast("Ejercicio sustituido"); cerrarSel(); return; }
+    items((a) => { a.push(nuevoEj(ex)); });
+  };
   return (
     <Pagina sec="libreria" sub="workouts" mas={w.name || "Workout"}>
       <div className="weditor">
@@ -185,7 +188,7 @@ export function EditorWorkout({ id }: { id: string }) {
             ? <div className="card f"><label>Instrucciones del entreno<textarea value={w.text || ""} onChange={(e) => { const v = e.target.value; cambiar((x) => { x.text = v; }); }} style={{ minHeight: 260 }} placeholder="Ej.: 20 minutos de rodaje suave, 6 rectas de 80 m, 10 minutos de estiramientos" /></label></div>
             : <>
               <div className="wbarra">
-                <span className="muted">{its.length} elementos · {nEj} ejercicios</span>
+                <span className="muted">{its.length} elementos · {nEj} ejercicios · <button type="button" className="enl" onClick={() => setSel(its.map((_: any, i: number) => i))}>Seleccionar todo</button></span>
                 <span className="sp" />
                 <button onClick={() => k.form({ titulo: "Calculadora de RM", cuerpo: <CalculadoraRM />, ok: "Cerrar" })}><Icono k="calc" />Calcular RM</button>
                 <div className="wmenu">
@@ -197,14 +200,26 @@ export function EditorWorkout({ id }: { id: string }) {
                   </div>}
                 </div>
               </div>
-              <Tabla k={k} items={its} cambiar={items} />
+              <Tabla items={its.map((x: any) => x.kind ? x : { ...x, exObj: k.d.exById(x.ex), exNombre: k.d.exName(x.ex) })} cambiar={(fn) => items((a) => { fn(a); a.forEach((x: any) => { delete x.exObj; delete x.exNombre; }); })} sel={sel} setSel={(v) => { setSel(v); setSustituir(false); }} />
+              {elegidos.length > 0 && <div className="wsel" role="toolbar" aria-label="Acciones de la selección">
+                <div className="wsel-cab">
+                  <span>{sustituir ? "Elige en la librería el ejercicio nuevo" : elegidos.length === 1 ? (uno ? "1 ejercicio seleccionado" : "1 elemento seleccionado") : elegidos.length + " elementos seleccionados"}</span>
+                  <button type="button" onClick={cerrarSel} aria-label="Quitar selección"><Icono k="x" /></button>
+                </div>
+                <div className="wsel-acc">
+                  <button type="button" disabled={!uno} onClick={() => uno && verEjercicio(k, k.d.exById(uno.ex))}><span><Icono k="eye" /></span>Detalle</button>
+                  <button type="button" disabled={!uno} className={sustituir ? "on" : ""} onClick={() => setSustituir(!sustituir)}><span><Icono k="swap" /></span>Sustituir</button>
+                  <button type="button" disabled={ejs.length < 2} onClick={() => items((a) => { ejs.slice(1).forEach((i) => { a[i].ss = !todosSS; }); })}><span><Icono k="link" /></span>{todosSS ? "Quitar superserie" : "Superserie"}</button>
+                  <button type="button" className="mal" onClick={() => { items((a) => { elegidos.slice().reverse().forEach((i) => a.splice(i, 1)); }); cerrarSel(); }}><span><Icono k="trash" /></span>Eliminar</button>
+                </div>
+              </div>}
             </>}
           <div className="wpie">
             <button onClick={salir}>Cancelar</button>
             <button className="p" onClick={() => { k.put("workouts", w, true); k.toast("Workout guardado"); salir(); }}>Guardar workout</button>
           </div>
         </div>
-        {w.wtype !== "simple" && <Libreria k={k} anadir={(ex) => items((a) => { a.push(nuevoEj(ex)); })} />}
+        {w.wtype !== "simple" && <Libreria k={k} anadir={deLibreria} />}
       </div>
     </Pagina>
   );
