@@ -82,7 +82,7 @@ function VideoEnlace({ v }: { v: NonNullable<ReturnType<typeof videoDe>> }) {
   );
 }
 
-export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo, docs, alto }: { personaId: string; titulo?: string; foto?: string | null; tieneIg: boolean; tieneWa?: boolean; grupo?: { jid: string; nombre: string }; docs: { url: string; t: string }[]; alto?: boolean }) {
+export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo, docs, alto, alNoLeido }: { personaId: string; titulo?: string; foto?: string | null; tieneIg: boolean; tieneWa?: boolean; grupo?: { jid: string; nombre: string }; docs: { url: string; t: string }[]; alto?: boolean; alNoLeido?: () => void }) {
   const { sesion, editor, aviso } = useMarketing();
   const hayChat = tieneIg || !!tieneWa || !!grupo;
   const fuentes: Fuente[] = [
@@ -211,6 +211,7 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
         <b>{grupo?.nombre ?? titulo ?? "Conversación"}</b>
         {fuentes.length > 1 && <select value={f.k} onChange={(e) => setSel(e.target.value)} aria-label="Qué conversación">{fuentes.map((x) => <option key={x.k} value={x.k}>{x.t}</option>)}</select>}
         {f.tipo === "doc" && <a className="btn ghost" href={f.url} target="_blank" rel="noreferrer">Abrir aparte ↗</a>}
+        {alNoLeido && <button type="button" className="btn ghost" onClick={alNoLeido} title="Marcar como no leído y volver a la lista">Marcar no leído</button>}
         {f.tipo !== "doc" && (msgs?.length ?? 0) >= 1 && <button type="button" className="btn ghost" onClick={() => setResumir((n) => n + 1)} title="Resumen de la conversación con IA"><IcoChispa t={16} /> Resumir conversación</button>}
       </div>
       {f.tipo === "doc" ? <iframe className="crm-doc" src={vistaDoc(f.url)} title={f.t} /> : (

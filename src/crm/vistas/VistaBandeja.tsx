@@ -4,7 +4,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
-import { escucharGrupos, escucharMensajes, leerBandeja, leerEtiquetas, leerGrupos, pedirFotos, type FiltroBandeja, type GrupoWa } from "../datos";
+import { escucharGrupos, escucharMensajes, grupoNoLeido, leerBandeja, marcarNoLeido, leerEtiquetas, leerGrupos, pedirFotos, type FiltroBandeja, type GrupoWa } from "../datos";
 import { nombreDe, type PersonaCrm } from "../tipos";
 import { useRetraso } from "./Cabecera";
 import { Conversacion } from "./Conversacion";
@@ -117,6 +117,14 @@ export function VistaBandeja() {
   }, [sesion.empresaId, filtro, lista, grupos]);
 
   // Al cambiar notas o etiquetas en el panel, la lista se actualiza sin recargar.
+  // «Marcar como no leído»: se cierra el chat (si no, al seguir abierto se volvería a marcar leído) y queda con el contador.
+  const noLeido = async () => {
+    try {
+      if (selG) { await grupoNoLeido(sesion.empresaId, selG); setGrupos((x) => x?.map((g) => (g.jid === selG ? { ...g, sin_leer: Math.max(g.sin_leer ?? 0, 1) } : g)) ?? x); }
+      else if (sel) { await marcarNoLeido(sel); setLista((x) => x?.map((p) => (p.id === sel ? { ...p, sin_leer: Math.max(p.sin_leer ?? 0, 1) } : p)) ?? x); }
+      router.replace("/conversaciones", { scroll: false });
+    } catch (e) { aviso("No se pudo marcar como no leído: " + (e as Error).message); }
+  };
   const cambiado = (c: { etiquetas?: string[]; notas?: string | null; fuente?: string | null; fuente_manual?: string | null; seguimiento_at?: string | null; seguimiento_nota?: string | null }) => {
     if (selG) setGrupos((x) => x?.map((g) => (g.jid === selG ? { ...g, ...c } : g)) ?? x);
     else if (sel) setLista((x) => x?.map((p) => (p.id === sel ? { ...p, ...c } : p)) ?? x);
@@ -179,8 +187,8 @@ export function VistaBandeja() {
       <section className="cv-chat">
         {abierto ? <>
           <button className="crm-bd-volver btn ghost" onClick={() => router.replace("/conversaciones", { scroll: false })}>← Conversaciones</button>
-          {grupo ? <Conversacion key={grupo.jid} personaId="" tieneIg={false} grupo={grupo} foto={grupoSel?.foto} docs={[]} alto />
-            : <Conversacion key={sel} personaId={sel!} titulo={persona ? nombreDe(persona) : undefined} foto={persona?.foto} tieneIg={persona ? !!persona.ig_id : true} tieneWa={!!persona?.telefono} docs={[]} alto />}
+          {grupo ? <Conversacion key={grupo.jid} personaId="" tieneIg={false} grupo={grupo} foto={grupoSel?.foto} docs={[]} alto alNoLeido={() => void noLeido()} />
+            : <Conversacion key={sel} personaId={sel!} titulo={persona ? nombreDe(persona) : undefined} foto={persona?.foto} tieneIg={persona ? !!persona.ig_id : true} tieneWa={!!persona?.telefono} docs={[]} alto alNoLeido={() => void noLeido()} />}
         </> : <div className="cv-nada wa-fondo"><p>Elige una conversación de la lista.</p></div>}
       </section>
 
