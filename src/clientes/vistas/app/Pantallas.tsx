@@ -18,6 +18,8 @@ import { huecos } from "../Agenda";
 import { docVisible } from "../libreria/Contenido";
 import { listaCompra } from "../libreria/Nutricion";
 import { APT, RA, Telefono, useCapa } from "./Telefono";
+import { EntrenoApp } from "./EntrenoApp";
+import { EntrenoVista } from "../../Entreno";
 
 const firstN = (c: any) => String(c?.name || "").split(" ")[0];
 const tState = (t: any) => (t.done ? (t.result === "partial" ? "Parcial" : "Completado") : t.result === "missed" ? "No realizado" : "Pendiente");
@@ -646,7 +648,6 @@ function Historial({ k, c, ex }: { k: Kit; c: any; ex: string }) {
   );
 }
 
-const secsOf = (v0: any) => { const v = String(v0 || ""); const m = v.match(/(\d+):(\d+)/); if (m) return +m[1] * 60 + +m[2]; const n = parseFloat(v.replace(",", ".")) || 60; return /min|'/.test(v) ? Math.round(n * 60) : Math.round(n); };
 
 // ===== Tarea =====
 export function AppTarea({ cid, tid }: { cid: string; tid: string }) {
@@ -667,7 +668,6 @@ function Esfuerzo({ v, set }: { v: number; set: (n: number) => void }) {
 
 function Tarea({ k, c, t }: { k: Kit; c: any; t: any }) {
   const capa = useCapa();
-  const [sets, setSets] = useState<Record<string, { kg?: string; reps?: string; ok?: boolean }>>({});
   const [rpe, setRpe] = useState(7);
   const [note, setNote] = useState("");
   const [share, setShare] = useState(false);
@@ -698,78 +698,46 @@ function Tarea({ k, c, t }: { k: Kit; c: any; t: any }) {
   const herramientas = <button className="s" onClick={() => capa.abrir("Cronómetro", <Crono />)}><Icono k="clock" />Cronómetro</button>;
 
   if (t.done || t.result === "missed") {
-    let n = 0;
     return <>
       {head}
-      <div className="card f">
+      {t.type === "workout" && t.wtype !== "simple" && (t.items || []).length > 0 ? <span className={"pill " + (t.done ? "ok" : "bad")} style={{ alignSelf: "flex-start" }}>{tState(t)}</span> : <div className="card f">
         <span className={"pill " + (t.done ? "ok" : "bad")} style={{ alignSelf: "flex-start" }}>{tState(t)}</span>
         {t.res && <span>Resultado: <b>{cardioTxt(t.res)}</b>{t.res.dist && t.res.mins ? " · ritmo " + pace(t.res) + " /km" : ""}</span>}
         {t.rpe && <span>Esfuerzo: <b>{t.rpe}/10</b></span>}
         {t.note && <span style={{ whiteSpace: "pre-wrap" }}>{t.note}</span>}
-      </div>
-      {t.type === "workout" && t.wtype !== "simple" && <div className="scroll"><table><tbody>{(t.items || []).map((it: any, i: number) => it.kind === "block"
-        ? <tr key={i}><td colSpan={4} style={{ background: "var(--blk)", color: "#fff", fontWeight: 700 }}>{it.title || "Bloque"}</td></tr>
-        : it.kind === "rest" ? <tr key={i}><td colSpan={4} className="muted">Descansa durante {it.secs}</td></tr>
-          : <tr key={i}><td>{++n}</td><td><b>{k.d.exName(it.ex)}</b></td><td>{it.sets} × {it.reps}</td><td><b>{t.loads?.[i] || it.load || "—"}</b></td></tr>)}</tbody></table></div>}
+      </div>}
+      {t.type === "workout" && t.wtype !== "simple" && (t.items || []).length > 0 && <div className="ea-hecho"><EntrenoVista k={k} t={t} edit0={false} soloVer /></div>}
+      {t.type === "formulario" && t.answers?.length > 0 && <div className="card f">{t.answers.map((a: any, i: number) => <span key={i}><b>{a.q}</b><br />{a.a || "—"}</span>)}</div>}
       <div className="row">{grpBtn}<button onClick={() => { k.put("tasks", { ...t, done: false, doneAt: "", rpe: "", result: "" }); k.toast("Tarea pendiente de nuevo"); }}>Volver a pendiente</button></div>
     </>;
   }
 
-  if (t.type === "workout" && t.wtype !== "simple") {
-    let n = 0;
-    const terminar = () => {
-      const loads: string[] = [];
-      let tot = 0, ok = 0;
-      (t.items || []).forEach((it: any, i: number) => {
-        if (!isEx(it)) { loads[i] = ""; return; }
-        const ns = Math.max(1, Math.min(12, num(it.sets) || 1));
-        let mx: number | null = null;
-        for (let si = 0; si < ns; si++) { tot++; const x = sets[i + "." + si] || {}; if (x.ok) ok++; const kg = num(x.kg ?? it.load); if (kg != null && (mx == null || kg > mx)) mx = kg; }
-        loads[i] = mx == null ? "" : String(mx);
-      });
-      const res = ok === 0 || ok === tot ? "completed" : "partial";
-      if (share) compartir(`${firstN(c)} ha completado «${t.title}»${res === "partial" ? " (parcial)" : ""} · RPE ${rpe}${note ? "\n" + note : ""}`);
-      k.put("tasks", { ...t, done: true, result: res, doneAt: nowStamp(), rpe: String(rpe), loads, sets, note, fromApp: true, seen: false });
-      k.toast(res === "partial" ? "Entreno guardado como parcial" : "¡Entreno completado!");
+  if (t.type === "workout" && t.wtype !== "simple" && (t.items || []).length) {
+    return <EntrenoApp k={k} c={c} t={t} volver={volver}
+      herramientas={{ historial: (ex) => capa.abrir(k.d.exName(ex), <Historial k={k} c={c} ex={ex} />), calculadora: () => capa.abrir("Calculadora de RM", <CalculadoraRM />) }}
+      noHecho={() => { k.put("tasks", { ...t, done: false, result: "missed", doneAt: nowStamp(), rpe: "" }); k.toast("Marcado como no realizado"); volver(); }} />;
+  }
+
+  if (t.type === "formulario") {
+    const fm = k.S.forms[t.formId];
+    const enviar = (e: React.FormEvent<HTMLFormElement>) => {
+      e.preventDefault();
+      if (!fm) return;
+      const fd0 = new FormData(e.currentTarget);
+      const answers = (fm.questions || []).map((q: any, i: number) => ({ q: q.q, a: fd0.getAll("a" + i).map(String).join(", ") }));
+      k.put("clients", { ...c, forms: [...(c.forms || []), { formId: fm.id, name: fm.name, date: today(), answers }] }, true);
+      k.put("tasks", { ...t, done: true, result: "completed", doneAt: nowStamp(), answers, fromApp: true, seen: false });
+      k.toast("Respuestas enviadas a tu entrenador");
       volver();
     };
     return <>
       {head}
-      <div className="row">{herramientas}<button className="s" onClick={() => capa.abrir("Calculadora de RM", <CalculadoraRM />)}><Icono k="calc" />Calculadora RM</button>{grpBtn}</div>
-      {(t.items || []).map((it: any, i: number) => {
-        if (it.kind === "block") return <div key={i} className="pblk" style={{ background: "#121212", color: "#fff", fontWeight: 700, borderRadius: 10, padding: "8px 12px" }}>{it.title || "Bloque"}{it.desc && <small style={{ display: "block", fontWeight: 400, opacity: .8 }}>{it.desc}</small>}</div>;
-        if (it.kind === "rest") return <button key={i} className="rst" style={{ justifyContent: "flex-start", width: "100%", minHeight: 44 }} onClick={() => capa.abrir("Cronómetro", <Crono modo0="timer" preset={secsOf(it.secs)} auto />)}><Icono k="clock" /><span style={{ textAlign: "start" }}>Descansa durante {it.secs}</span><Icono k="play" /></button>;
-        n++;
-        const e = k.d.exById(it.ex);
-        const ns = Math.max(1, Math.min(12, num(it.sets) || 1));
-        return (
-          <div key={i} className="card" style={{ padding: 12 }}>
-            <div className="row" style={{ flexWrap: "nowrap" }}><span className="num" style={{ display: "inline-grid", placeItems: "center", width: 28, height: 28, borderRadius: 8, background: "var(--soft)", fontWeight: 700, fontSize: 13, flex: "none" }}>{n}</span><b className="grow">{k.d.exName(it.ex)}</b>{it.ss && <span className="pill y">Superserie</span>}</div>
-            {e?.video && <div style={{ marginTop: 8 }}><Miniatura url={e.video} alt={k.d.exName(it.ex)} sinVideo={null} alto={150} /></div>}
-            <div className="muted" style={{ fontSize: 13, marginTop: 4 }}>{it.sets} series × {it.reps}{it.rest ? " · " + it.rest + " de descanso" : ""}</div>
-            {it.note && <div style={{ fontSize: 13, marginTop: 4, fontWeight: 600 }}>{it.note}</div>}
-            {e?.cues && <details style={{ fontSize: 13 }}><summary className="muted" style={{ cursor: "pointer" }}>Instrucciones</summary>{e.cues}</details>}
-            <div className="setrow muted" style={{ fontSize: 12, fontWeight: 600 }}><span>Serie</span><span>Kg</span><span>Reps</span><span /></div>
-            {[...Array(ns)].map((_, si) => {
-              const key = i + "." + si;
-              const v = sets[key] || {};
-              const pon = (o: any) => setSets((x) => ({ ...x, [key]: { ...(x[key] || {}), ...o } }));
-              return (
-                <div key={si} className="setrow"><b style={{ textAlign: "center" }}>{si + 1}</b>
-                  <input inputMode="decimal" value={v.kg ?? String(num(it.load) ?? "")} onChange={(e2) => pon({ kg: e2.target.value })} aria-label={"Kilos serie " + (si + 1)} />
-                  <input inputMode="numeric" value={v.reps ?? (String(it.reps).match(/\d+/)?.[0] || "")} onChange={(e2) => pon({ reps: e2.target.value })} aria-label={"Repeticiones serie " + (si + 1)} />
-                  <button className={"ok " + (v.ok ? "on" : "")} onClick={() => pon({ ok: !v.ok })} aria-label={"Serie " + (si + 1) + " hecha"} aria-pressed={!!v.ok}><Icono k="check" /></button></div>
-              );
-            })}
-            <div className="row" style={{ marginTop: 8 }}>
-              <span className="sp" /><button className="s g" onClick={() => capa.abrir(k.d.exName(it.ex), <Historial k={k} c={c} ex={it.ex} />)}><Icono k="chart" />Historial</button></div>
-          </div>
-        );
-      })}
-      <div className="card f"><b>¿Qué esfuerzo te ha supuesto?</b><Esfuerzo v={rpe} set={setRpe} />
-        <label>Comentario para tu entrenador<textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="¿Cómo te has sentido?" /></label>{shareChk}</div>
-      <button className="p" onClick={terminar}><Icono k="check" />Guardar entrenamiento</button>
-      <button className="g" onClick={() => { k.put("tasks", { ...t, done: false, result: "missed", doneAt: nowStamp(), rpe: "", note }); k.toast("Marcado como no realizado"); volver(); }}>No lo he podido hacer</button>
+      {!fm ? <p className="muted">Formulario no disponible.</p>
+        : <form onSubmit={enviar} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <b style={{ fontSize: 18 }}>{fm.name}</b>
+          {(fm.questions || []).map((q: any, i: number) => <Pregunta key={i} q={q} i={i} />)}
+          <button className="p" type="submit">Enviar respuestas</button>
+        </form>}
     </>;
   }
 
@@ -812,10 +780,12 @@ function Tarea({ k, c, t }: { k: Kit; c: any; t: any }) {
         <b>¿Qué esfuerzo te ha supuesto?</b><Esfuerzo v={rpe} set={setRpe} />{shareChk}</div>
     </>}
     {t.type === "mensaje" && <div className="card f" style={{ whiteSpace: "pre-wrap" }}>{t.msg || ""}</div>}
+    {t.type === "video" && <div className="card f">{k.S.videos[t.videoId] ? <Miniatura url={k.S.videos[t.videoId].url} alt={t.title} alto={200} sinVideo={<a href={k.S.videos[t.videoId].url} target="_blank" rel="noopener noreferrer">Abrir vídeo</a>} /> : <span className="muted">Vídeo no disponible.</span>}{t.text && <span style={{ whiteSpace: "pre-wrap" }}>{t.text}</span>}</div>}
+    {t.type === "documento" && <div className="card f">{k.S.docs[t.docId]?.url ? <a className="hbtn" href={k.S.docs[t.docId].url} target="_blank" rel="noopener noreferrer"><Icono k="doc" />Abrir {k.S.docs[t.docId].name}</a> : <span className="muted">Documento no disponible.</span>}</div>}
     {t.type === "nutri" && (k.S.plans[t.planId] ? <PlanVista p={k.S.plans[t.planId]} S={k.S} /> : <p className="muted">Plan no disponible.</p>)}
     {t.type === "metricas" && <div className="card f"><b>Registra tus métricas de hoy</b><div className="f2">{medida("weight", "Peso (kg)", "0.1")}{medida("fat", "% grasa", "0.1")}{medida("waist", "Cintura (cm)", "0.5")}{medida("hip", "Cadera (cm)", "0.5")}</div></div>}
     {t.type === "foto" && <div className="card f"><b>Fotos de progreso</b><span className="muted">Frente, perfil y espalda, con la misma luz cada vez.</span><input type="file" accept="image/*" multiple onChange={(e) => setFotos([...(e.target.files || [])])} /></div>}
     <label>Comentario <small>(opcional)</small><textarea value={note} onChange={(e) => setNote(e.target.value)} /></label>
-    <button className="p" onClick={completar}><Icono k="check" />{t.type === "mensaje" ? "Marcar como leído" : t.type === "recordatorio" ? "Entendido" : t.type === "cardio" ? "He completado el cardio" : "Completar"}</button>
+    <button className="p" onClick={completar}><Icono k="check" />{t.type === "mensaje" ? "Marcar como leído" : t.type === "video" ? "He visto el vídeo" : t.type === "documento" ? "Lo he leído" : t.type === "recordatorio" ? "Entendido" : t.type === "cardio" ? "He completado el cardio" : "Completar"}</button>
   </>;
 }

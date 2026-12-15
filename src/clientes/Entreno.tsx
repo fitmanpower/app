@@ -135,7 +135,7 @@ function Ejercicio({ k, t, it, i, n, edit, abierto, tocar }: { k: Kit; t: any; i
 }
 
 /** Cuerpo de la ventana. edit0: se abre ya para apuntar resultados (tarea pendiente). */
-export function EntrenoVista({ k, t, edit0 }: { k: Kit; t: any; edit0: boolean }) {
+export function EntrenoVista({ k, t, edit0, soloVer }: { k: Kit; t: any; edit0: boolean; soloVer?: boolean }) {
   const [edit, setEdit] = useState(edit0);
   const items: any[] = t.items || [];
   const [abiertos, setAbiertos] = useState<Set<number>>(() => new Set());
@@ -150,7 +150,7 @@ export function EntrenoVista({ k, t, edit0 }: { k: Kit; t: any; edit0: boolean }
         <label><span>Fecha programada</span><input type="date" value={t.date} disabled readOnly /></label>
         <label><span>Fecha ejecución</span><input type="date" name="fexec" defaultValue={fecha(t.doneAt) || (edit0 ? new Date().toISOString().slice(0, 10) : "")} disabled={!edit} /></label>
         <span className="sp" />
-        {!edit && <button type="button" className="p" onClick={editar}><Icono k="edit" />Editar resultados</button>}
+        {!edit && !soloVer && <button type="button" className="p" onClick={editar}><Icono k="edit" />Editar resultados</button>}
       </div>
 
       <div className="eh-res">

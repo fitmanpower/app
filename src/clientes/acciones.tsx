@@ -7,6 +7,8 @@ import { uid } from "./datos";
 import { cardioTxt, isEx, pace, RST } from "./dominio";
 import { R, type Kit } from "./kit";
 import { EntrenoVista, leerResultados } from "./Entreno";
+import { guardarNuevaTarea, NuevaTarea } from "./NuevaTarea";
+import { Miniatura } from "./Miniatura";
 import { PlanVista } from "./nutricion";
 import { Check, Fld, Icono, Sel, Ta } from "./ui";
 
@@ -162,6 +164,9 @@ function CamposTarea({ k, t, isNew }: { k: Kit; t: any; isNew: boolean }) {
         <div className="f2"><Fld n="cdist" l="Distancia objetivo (km)" v={t.dist ?? ""} t="number" x={{ step: 0.1, min: 0 }} /><Fld n="cmin" l="Duración objetivo (min)" v={t.mins ?? ""} t="number" x={{ min: 0 }} /></div>
         <Ta n="ctext" l="Indicaciones" v={t.type === "cardio" ? t.text : ""} x={{ placeholder: "Ej: rodaje suave en zona 2" }} />
       </>}
+      {ty === "formulario" && (k.d.arr("forms").length ? <><Sel n="formId" l="Formulario" v={t.formId || k.d.arr("forms")[0].id} opts={k.d.arr("forms").map((x) => [x.id, x.name] as [string, string])} />
+        <p className="note">Le aparece en su app ese día como tarea. Para que sea semanal, elige «Cada semana» en Repetir.</p></>
+        : <p className="note">Crea primero un formulario en Librería › Formularios.</p>)}
       {ty === "recordatorio" && <><Fld n="rtime" l="Hora" v={t.time || "09:00"} t="time" /><Ta n="rtext" l="Descripción" v={t.type === "recordatorio" ? t.text : ""} /></>}
       <Fld n="title" l={<>Título <small>opcional, si lo dejas vacío se usa el nombre</small></>} v={isNew ? "" : t.title} />
       {isNew && <div className="f2">
@@ -175,6 +180,14 @@ function CamposTarea({ k, t, isNew }: { k: Kit; t: any; isNew: boolean }) {
 export function taskForm(k: Kit, clientId: string, date?: string, t0?: any) {
   const isNew = !t0;
   const t = t0 || { id: uid(), clientId, date: date || today(), type: "workout" };
+  if (isNew) {
+    k.form({
+      titulo: "Añadir nueva tarea", ancho: true,
+      cuerpo: <NuevaTarea k={k} fecha={t.date} />,
+      guardar: (f) => guardarNuevaTarea(k, clientId, f, placeProgram),
+    });
+    return;
+  }
   k.form({
     titulo: isNew ? "Nueva tarea" : "Editar tarea",
     cuerpo: <CamposTarea k={k} t={t} isNew={isNew} />,
@@ -182,10 +195,10 @@ export function taskForm(k: Kit, clientId: string, date?: string, t0?: any) {
       const n = isNew ? Math.max(1, Math.min(60, +f.times || 1)) : 1;
       const w = k.S.workouts[f.wid];
       const h = k.d.allHab().find((x) => x.id === f.habId);
-      const title = (f.title || "").trim() || (f.type === "workout" ? w?.name || "Entreno" : f.type === "habito" ? h?.name || "Hábito" : f.type === "nutri" ? k.S.plans[f.planId]?.name || "Plan nutricional" : TT[f.type][0]);
+      const title = (f.title || "").trim() || (f.type === "workout" ? w?.name || "Entreno" : f.type === "habito" ? h?.name || "Hábito" : f.type === "nutri" ? k.S.plans[f.planId]?.name || "Plan nutricional" : f.type === "formulario" ? k.S.forms[f.formId]?.name || "Formulario" : TT[f.type][0]);
       for (let i = 0; i < n; i++) {
         const d = f.rep === "d" ? addD(f.date, i) : f.rep === "w" ? addD(f.date, i * 7) : f.date;
-        const o: any = { ...t, id: i ? uid() : t.id, type: f.type, date: d, title, wid: f.type === "workout" ? f.wid : "", habId: f.type === "habito" ? f.habId : "", msg: f.type === "mensaje" ? f.msg : "", planId: f.type === "nutri" ? f.planId : "" };
+        const o: any = { ...t, id: i ? uid() : t.id, type: f.type, date: d, title, wid: f.type === "workout" ? f.wid : "", habId: f.type === "habito" ? f.habId : "", msg: f.type === "mensaje" ? f.msg : "", planId: f.type === "nutri" ? f.planId : "", formId: f.type === "formulario" ? f.formId : "" };
         if (f.type === "workout" && w && (isNew || t.wid !== f.wid)) { o.items = JSON.parse(JSON.stringify(w.items || [])); o.wtype = w.wtype || "standard"; o.text = w.text || ""; }
         if (f.type === "cardio") { o.text = f.ctext || ""; o.dist = num(f.cdist); o.mins = num(f.cmin); }
         if (f.type === "recordatorio") { o.text = f.rtext || ""; o.time = f.rtime || ""; }
@@ -217,6 +230,11 @@ export function completeTask(k: Kit, t: any) {
     : t.type === "recordatorio" ? <div className="card f"><b>{t.time || ""}</b><span style={{ whiteSpace: "pre-wrap" }}>{t.text || ""}</span></div>
       : t.type === "nutri" && k.S.plans[t.planId] ? <PlanVista p={k.S.plans[t.planId]} S={k.S} />
         : t.type === "mensaje" ? <div className="card f" style={{ whiteSpace: "pre-wrap" }}>{t.msg || ""}</div>
+          : t.type === "video" ? <div className="card f">{k.S.videos[t.videoId] ? <Miniatura url={k.S.videos[t.videoId].url} alt={t.title} alto={200} sinVideo={<a href={k.S.videos[t.videoId].url} target="_blank" rel="noopener noreferrer">Abrir vídeo</a>} /> : <span className="muted">Vídeo no disponible.</span>}{t.text && <span style={{ whiteSpace: "pre-wrap" }}>{t.text}</span>}</div>
+          : t.type === "documento" ? <div className="card f">{k.S.docs[t.docId]?.url ? <a href={k.S.docs[t.docId].url} target="_blank" rel="noopener noreferrer"><Icono k="doc" />Abrir {k.S.docs[t.docId].name}</a> : <span className="muted">Documento no disponible.</span>}</div>
+          : t.type === "formulario" ? <div className="card f"><b>{k.S.forms[t.formId]?.name || "Formulario"}</b>{t.answers?.length
+            ? t.answers.map((a: any, i: number) => <p key={i} style={{ margin: "6px 0" }}><b>{a.q}</b><br />{a.a || "—"}</p>)
+            : <span className="muted">{t.done ? "Sin respuestas guardadas." : "Aún no lo ha rellenado."}</span>}</div>
           : simple ? <div className="card f" style={{ whiteSpace: "pre-wrap" }}>{t.text || ""}</div> : null;
   const editar = <button type="button" onClick={() => { k.cerrarForm(); setTimeout(() => taskForm(k, t.clientId, t.date, t), 0); }}><Icono k="edit" />Editar tarea</button>;
   // Entreno con ejercicios: ventana propia con resumen, bloques y series (como la ve la clienta al hacerlo).
