@@ -5,6 +5,7 @@
 //   POST ?accion=media      (JWT miembro, body {empresa, mid}) enlace temporal a la foto/audio/documento de un mensaje (lo copia a Storage)
 //   POST ?accion=subida     (JWT editor, body {empresa, nombre}) dirección firmada para subir un archivo a mkt-wa/<empresa>/salida/
 //   POST ?accion=archivo    (JWT editor, body {empresa, persona|grupo, ruta, mime, nombre, texto, audio}) envía un archivo subido a mkt-wa/<empresa>/salida/
+//   POST ?accion=transcribir (JWT miembro, body {empresa, mid}) transcribe con IA una nota de voz y la guarda (una vez)
 //   POST ?accion=resumen    (JWT miembro, body {empresa, persona|grupo}) resumen de la conversación con IA (Gemini)
 // La dirección la da de alta mkt-conexiones en cada instancia al comprobar el número. No toca la integración con Chatwoot.
 // Despliegue con verify_jwt = false: Evolution no manda JWT; la función comprueba el token.
@@ -125,6 +126,44 @@ async function resumirIA(texto: string, grupo: boolean) {
   }
   throw new Error("La IA no respondió: " + ultimo.slice(0, 200));
 }
+/** Texto de una nota de voz (Gemini escucha el audio tal cual llega de WhatsApp). */
+async function transcribirIA(b64: string, mime: string) {
+  const KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
+  if (!KEY) throw new Error("Falta la clave de Gemini en el servidor");
+  const reglas = "Transcribe literalmente esta nota de voz de WhatsApp, en el idioma en que se habla. Devuelve solo el texto, con puntuación, sin comillas ni comentarios. Si no se oye nadie hablar, devuelve exactamente: (sin voz)";
+  let ultimo = "";
+  for (const mo of MODELOS) {
+    const r = await fetch(`${GM}/v1beta/models/${mo}:generateContent`, {
+      method: "POST", signal: AbortSignal.timeout(45000), headers: { "x-goog-api-key": KEY, "content-type": "application/json" },
+      body: JSON.stringify({ systemInstruction: { parts: [{ text: reglas }] },
+        contents: [{ role: "user", parts: [{ inline_data: { mime_type: mime.split(";")[0] || "audio/ogg", data: b64 } }, { text: "Transcribe el audio." }] }],
+        generationConfig: { temperature: 0, ...(mo.startsWith("gemini-2.5") ? { thinkingConfig: { thinkingBudget: 0 } } : {}) } }),
+    }).catch(() => null);
+    if (!r) { ultimo = "tardó demasiado"; continue; }
+    const j = await r.json().catch(() => ({}));
+    const t = j.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? "").join("").trim();
+    if (r.ok && t) return t as string;
+    ultimo = j.error?.message ?? `HTTP ${r.status}`;
+    if (![404, 429, 500, 503].includes(r.status)) break;
+  }
+  throw new Error("La IA no pudo transcribir: " + ultimo.slice(0, 200));
+}
+/** Descarga la nota de voz de un mensaje, la transcribe y guarda el texto en el mensaje. */
+async function transcribirMensaje(eid: string, mid: string, adj: string) {
+  const [donde, mime = ""] = adj.replace(/^(evo|st):/, "").split("|");
+  let b64 = "";
+  if (adj.startsWith("evo:")) {
+    const j = await evo(await servidor(eid), `/chat/getBase64FromMediaMessage/${encodeURIComponent(donde)}`, { message: { key: { id: mid.slice(3) } }, convertToMp4: false });
+    b64 = String(j?.base64 ?? "");
+  } else if (adj.startsWith("st:")) {
+    const { data: f } = await db.storage.from(BUCKET).download(donde);
+    if (f) { const u8 = new Uint8Array(await f.arrayBuffer()); let bin = ""; for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode(...u8.subarray(i, i + 0x8000)); b64 = btoa(bin); }
+  }
+  if (!b64) throw new Error("El servidor ya no tiene este audio");
+  const texto = (await transcribirIA(b64, mime)).slice(0, 8000);
+  await db.from("mkt_mensajes").update({ transcripcion: texto }).eq("empresa_id", eid).eq("mid", mid);
+  return texto;
+}
 const tipoDe = (mime: string) => (mime.startsWith("image/") ? "image" : mime.startsWith("video/") ? "video" : mime.startsWith("audio/") ? "audio" : "document");
 
 /** Teléfono (solo dígitos) o id de grupo de un «jid» de WhatsApp. Los «@lid» (ids ocultos) se cambian por su número si viene. */
@@ -182,6 +221,12 @@ Deno.serve(async (req) => {
   if (filas.length) {
     const { error } = await db.from("mkt_mensajes").upsert(filas, { onConflict: "mid", ignoreDuplicates: true });
     if (error) console.error("wa guardar", error.message);
+  }
+  // Notas de voz nuevas: se transcriben solas al llegar (el texto aparece debajo del audio).
+  const audios = filas.filter((f) => f.adjunto?.split("|")[1]?.startsWith("audio/"));
+  if (audios.length) {
+    const t = (async () => { for (const f of audios) await transcribirMensaje(eid, f.mid, f.adjunto!).catch((e) => console.error("wa transcribir", e)); })();
+    (globalThis as any).EdgeRuntime?.waitUntil?.(t);
   }
   // Nombre de los grupos nuevos (una vez).
   if (grupos.size) {
@@ -299,17 +344,29 @@ async function acciones(req: Request, accion: string, eid: string, body: any): P
     return json({ ok: true, mensaje: nueva });
   }
 
+  // Transcripción de una nota de voz: se hace una vez y se guarda en el mensaje.
+  if (accion === "transcribir") {
+    await miembro(req, eid);
+    const mid = String(body.mid ?? "");
+    const { data: m } = await db.from("mkt_mensajes").select("mid,adjunto,transcripcion").eq("empresa_id", eid).eq("mid", mid).maybeSingle();
+    if (!m) return json({ error: "Mensaje no encontrado" }, 404);
+    if (m.transcripcion) return json({ transcripcion: m.transcripcion });
+    if (!String(m.adjunto ?? "").replace(/^(evo|st):/, "").split("|")[1]?.startsWith("audio/")) return json({ error: "No es un audio" }, 400);
+    const texto = await transcribirMensaje(eid, mid, String(m.adjunto));
+    return json({ transcripcion: texto });
+  }
+
   // Resumen con IA de la conversación (persona: WhatsApp + Instagram; o un grupo).
   if (accion === "resumen") {
     await miembro(req, eid);
     const grupo = String(body.grupo ?? ""), pid = String(body.persona ?? "");
-    let q = db.from("mkt_mensajes").select("at,nos,texto,canal,autor").eq("empresa_id", eid).order("at", { ascending: false }).limit(400);
+    let q = db.from("mkt_mensajes").select("at,nos,texto,canal,autor,transcripcion").eq("empresa_id", eid).order("at", { ascending: false }).limit(400);
     q = grupo ? q.eq("contacto", grupo) : q.eq("persona_id", pid);
     const { data: msgs } = await q;
     const lista = (msgs ?? []).reverse();
     const reales = lista.filter((m: any) => m.canal !== "NOTA");
     if (reales.length < 4) return json({ error: "Aún hay muy pocos mensajes para resumir" }, 400);
-    const txt = lista.map((m: any) => `[${String(m.at).slice(0, 16).replace("T", " ")}] ${m.canal === "NOTA" ? "NOTA INTERNA DEL EQUIPO" : m.nos ? "Equipo" : (m.autor || "Lead")}: ${String(m.texto ?? "").slice(0, 600)}`).join("\n").slice(-60000);
+    const txt = lista.map((m: any) => `[${String(m.at).slice(0, 16).replace("T", " ")}] ${m.canal === "NOTA" ? "NOTA INTERNA DEL EQUIPO" : m.nos ? "Equipo" : (m.autor || "Lead")}: ${String(m.transcripcion ? `(audio) ${m.transcripcion}` : m.texto ?? "").slice(0, 600)}`).join("\n").slice(-60000);
     const resumen = await resumirIA(txt, !!grupo);
     const cambios = { resumen_ia: resumen, resumen_at: new Date().toISOString(), resumen_n: reales.length };
     if (grupo) await db.from("mkt_wa_grupos").update(cambios).eq("empresa_id", eid).eq("jid", grupo);

@@ -1,7 +1,7 @@
 "use client";
 // Piezas de la conversación de WhatsApp: archivos (fotos, audios, vídeos, documentos), resumen con IA y nota de voz.
 import { useEffect, useRef, useState, type MouseEvent } from "react";
-import { leerResumen, pedirResumen, urlArchivo, type ResumenIA } from "../datos";
+import { leerResumen, pedirResumen, transcribirAudio, urlArchivo, type ResumenIA } from "../datos";
 
 /** adjunto = «evo:<instancia>|<tipo>|<nombre>|<segundos>» (llegó por WhatsApp) o «st:<ruta>|<tipo>|<nombre>» (enviado desde la app). */
 export const esAdjuntoWa = (a?: string | null) => !!a && (a.startsWith("evo:") || a.startsWith("st:"));
@@ -38,7 +38,7 @@ function useArchivo(empresa: string, mid: string, solo: boolean) {
 }
 
 /** Nota de voz o audio con el aspecto de WhatsApp: botón redondo, onda, tiempo y velocidad. */
-function AudioWa({ empresa, mid, segundos, nos }: { empresa: string; mid: string; segundos: number; nos?: boolean }) {
+function AudioWa({ empresa, mid, segundos, nos, transcripcion }: { empresa: string; mid: string; segundos: number; nos?: boolean; transcripcion?: string | null }) {
   const a = useArchivo(empresa, mid, false);
   const ref = useRef<HTMLAudioElement>(null);
   const [sonando, setSonando] = useState(false);
@@ -82,8 +82,40 @@ function AudioWa({ empresa, mid, segundos, nos }: { empresa: string; mid: string
       <audio ref={ref} preload="none" onPlay={() => setSonando(true)} onPause={() => setSonando(false)}
         onEnded={() => { setSonando(false); setT(0); }} onTimeUpdate={(e) => setT(e.currentTarget.currentTime)}
         onLoadedMetadata={(e) => Number.isFinite(e.currentTarget.duration) && setDur(e.currentTarget.duration)} />
+      <Transcripcion empresa={empresa} mid={mid} inicial={transcripcion} />
     </div>
   );
+}
+
+/** Texto de la nota de voz debajo del audio. Si aún no está, se pide cuando el audio aparece en pantalla. */
+function Transcripcion({ empresa, mid, inicial }: { empresa: string; mid: string; inicial?: string | null }) {
+  const [hecho, setTxt] = useState("");
+  const txt = inicial || hecho;
+  const [estado, setEstado] = useState<"espera" | "haciendo" | "error">("espera");
+  const [abierta, setAbierta] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (txt || !ref.current) return;
+    let vivo = true;
+    const ob = new IntersectionObserver((es) => {
+      if (!es.some((e) => e.isIntersecting)) return;
+      ob.disconnect();
+      setEstado("haciendo");
+      transcribirAudio(empresa, mid).then((t) => vivo && setTxt(t), () => vivo && setEstado("error"));
+    });
+    ob.observe(ref.current);
+    return () => { vivo = false; ob.disconnect(); };
+  }, [empresa, mid, txt]);
+  if (txt) {
+    const largo = txt.length > 280;
+    return (
+      <div className="wa-transcripcion">
+        {largo && !abierta ? txt.slice(0, 260) + "… " : txt}
+        {largo && <button type="button" onClick={() => setAbierta(!abierta)}>{abierta ? "Ver menos" : "Leer más"}</button>}
+      </div>
+    );
+  }
+  return <div ref={ref} className="wa-transcripcion vacia">{estado === "error" ? "No se pudo transcribir" : "Transcribiendo…"}</div>;
 }
 
 /** Foto a pantalla completa (clic fuera o Esc para cerrar). */
@@ -101,10 +133,10 @@ function VerFoto({ url, alCerrar }: { url: string; alCerrar: () => void }) {
   );
 }
 
-export function AdjuntoWa({ empresa, mid, adjunto, nos }: { empresa: string; mid: string; adjunto: string; nos?: boolean }) {
+export function AdjuntoWa({ empresa, mid, adjunto, nos, transcripcion }: { empresa: string; mid: string; adjunto: string; nos?: boolean; transcripcion?: string | null }) {
   const [, mime = "", nombre = "", seg = ""] = adjunto.replace(/^(evo|st):/, "").split("|");
   const tipo = mime === "image/webp" && !nombre ? "sticker" : mime.startsWith("image/") ? "img" : mime.startsWith("audio/") ? "audio" : mime.startsWith("video/") ? "video" : "doc";
-  if (tipo === "audio") return <AudioWa empresa={empresa} mid={mid} segundos={Number(seg) || 0} nos={nos} />;
+  if (tipo === "audio") return <AudioWa empresa={empresa} mid={mid} segundos={Number(seg) || 0} nos={nos} transcripcion={transcripcion} />;
   return <ArchivoWa empresa={empresa} mid={mid} tipo={tipo} nombre={nombre} mime={mime} segundos={Number(seg) || 0} />;
 }
 
