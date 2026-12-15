@@ -10,7 +10,7 @@ import { Icono } from "../../ui";
 import { Miniatura } from "../../Miniatura";
 import { nutriDe, SECCIONES_EV } from "../../nutri/estado";
 import { datosDeFicha, RellenarEvaluacion } from "../../nutri/Evaluacion";
-import { VideoAlta, idYoutube } from "./VideoAlta";
+import { FraseAlta, VideoAlta, idYoutube } from "./VideoAlta";
 
 /** Logo de FitManPower: solo el cerebro (public/logo-cerebro.png). */
 export const LOGO_MARCA = "/logo-cerebro.png";
@@ -39,7 +39,7 @@ export function Telefono({ cid, sec, titulo, atras, children }: { cid: string; s
   if (!c) return <Pagina migas={migas}><div className="empty"><h2>Sin clientes</h2><p>Añade un cliente para ver su app.</p></div></Pagina>;
   /* Alta: nada más entrar en la app, la clienta rellena el formulario inicial; hasta terminarlo no ve nada más. */
   const vid = videoAlta(k);
-  const alta = !nutriDe(c).eval || (!!vid && !c.altaVideo);
+  const alta = !nutriDe(c).eval || (!!vid && (!c.altaVideo || (!!cf.altaFrase && !c.altaFrase)));
   return (
     <CapaCtx.Provider value={ctx}>
       <Pagina migas={migas}>
@@ -62,7 +62,7 @@ export function Telefono({ cid, sec, titulo, atras, children }: { cid: string; s
           </div></div>
           <div className="appside">
             <h1 className="apx" style={{ marginTop: 0 }}>App del cliente</h1>
-            {alta && <div className="card apx" style={{ marginBottom: 12 }}><b>Aún no ha hecho su alta.</b> Lo primero que ve al entrar en la app es el formulario inicial; hasta que lo termine no puede usar nada más. También puedes rellenarlo tú desde su ficha, en Nutrición › Evaluación inicial.{nutriDe(c).eval && <> Ya lo ha rellenado: le falta ver el vídeo. <button className="hbtn" type="button" onClick={() => k.put("clients", { ...c, altaVideo: "coach" })}>Darlo por visto</button></>}</div>}
+            {alta && <div className="card apx" style={{ marginBottom: 12 }}><b>Aún no ha hecho su alta.</b> Lo primero que ve al entrar en la app es el formulario inicial; hasta que lo termine no puede usar nada más. También puedes rellenarlo tú desde su ficha, en Nutrición › Evaluación inicial.{nutriDe(c).eval && <> Ya lo ha rellenado: le falta {c.altaVideo ? "enviar su frase por WhatsApp" : "ver el vídeo"}. <button className="hbtn" type="button" onClick={() => k.put("clients", { ...c, altaVideo: c.altaVideo || "coach", altaFrase: c.altaFrase || { por: "coach" } })}>Dar el alta por terminada</button></>}</div>}
             <p className="muted apx">Así ve tu cliente su app en el móvil, con tus colores y tu logo. Todo lo que marques aquí queda guardado como si lo hubiera hecho él: completar entrenos con sus kilos, registrar medidas, reservar sesiones o escribir en la comunidad.</p>
             <label>Ver como<select value={c.id} onChange={(e) => k.go(RA.sec(e.target.value, sec || "inicio"))}>{cs.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
             <div className="row apx" style={{ marginTop: 12 }}><Link className="hbtn" href={R.ficha(c.id)}><Icono k="users" />Ver su ficha</Link></div>
@@ -102,14 +102,26 @@ function Alta({ cid }: { cid: string }) {
   const n = nutriDe(c);
   const vid = videoAlta(k);
   const nombre = String(c.name || "").split(" ")[0];
-  const total = SECCIONES_EV.length + (vid ? 1 : 0);
+  const frase = !!vid && !!k.d.CFG().altaFrase;
+  const total = SECCIONES_EV.length + (vid ? 1 : 0) + (frase ? 1 : 0);
+  const barra = (paso: number) => <div className="alta-prog" aria-hidden="true">{Array.from({ length: total }, (_, i) => <i key={i} className={i < paso ? "on" : ""} />)}</div>;
+  if (n.eval && vid && c.altaVideo && frase) return (
+    <div className="nu napp alta">
+      <div className="panel ev-form">
+        {barra(total)}
+        <p className="eyebrow">Paso {total} de {total}</p>
+        <h3 style={{ fontSize: 18, textTransform: "none", letterSpacing: 0 }}>Tu frase para tu entrenador</h3>
+        <FraseAlta claves={String(k.d.CFG().altaClaves || "")} enviada={(texto) => { k.put("clients", { ...c, altaFrase: { texto, at: new Date().toISOString() } }); k.toast("¡Bienvenida! Ya puedes usar tu app"); }} />
+      </div>
+    </div>
+  );
   if (n.eval && vid) return (
     <div className="nu napp alta">
       <div className="panel ev-form">
-        <div className="alta-prog" aria-hidden="true">{Array.from({ length: total }, (_, i) => <i key={i} className="on" />)}</div>
-        <p className="eyebrow">Paso {total} de {total}</p>
+        {barra(SECCIONES_EV.length + 1)}
+        <p className="eyebrow">Paso {SECCIONES_EV.length + 1} de {total}</p>
         <h3 style={{ fontSize: 18, textTransform: "none", letterSpacing: 0 }}>Tu vídeo de bienvenida</h3>
-        <VideoAlta url={vid} visto={() => { k.put("clients", { ...c, altaVideo: new Date().toISOString() }); k.toast("¡Bienvenida! Ya puedes usar tu app"); }} />
+        <VideoAlta url={vid} siguiente={frase} visto={() => { k.put("clients", { ...c, altaVideo: new Date().toISOString() }); if (!frase) k.toast("¡Bienvenida! Ya puedes usar tu app"); }} />
       </div>
     </div>
   );

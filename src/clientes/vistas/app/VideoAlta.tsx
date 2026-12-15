@@ -22,7 +22,7 @@ function cargarApi(): Promise<any> {
   return api;
 }
 
-export function VideoAlta({ url, visto }: { url: string; visto: () => void }) {
+export function VideoAlta({ url, visto, siguiente }: { url: string; visto: () => void; siguiente?: boolean }) {
   const caja = useRef<HTMLDivElement>(null);
   const [pct, setPct] = useState(0);
   const [fin, setFin] = useState(false);
@@ -63,7 +63,7 @@ export function VideoAlta({ url, visto }: { url: string; visto: () => void }) {
   if (!id) return null;
   return (
     <div className="valta">
-      <p className="alta-intro">Mira este vídeo hasta el final. Te explica cómo funciona todo; cuando termine podrás entrar en tu app.</p>
+      <p className="alta-intro">Mira este vídeo hasta el final. Te explica cómo funciona todo; cuando termine podrás seguir.</p>
       <div className="valta-v" ref={caja}>
         <button type="button" className={"valta-tapa" + (suena ? " on" : "")} aria-label={suena ? "Pausar" : "Reproducir"}
           onClick={() => { const p = pl.current; if (!p) return; if (suena) p.pauseVideo(); else p.playVideo(); }}>
@@ -76,7 +76,34 @@ export function VideoAlta({ url, visto }: { url: string; visto: () => void }) {
       </div>
       <div className="valta-bar" aria-label={"Visto " + pct + "%"}><i style={{ width: pct + "%" }} /></div>
       <button className="btn k" type="button" disabled={!fin} onClick={visto} style={{ width: "100%", marginTop: 10 }}>
-        {fin ? "Empezar →" : `Termina el vídeo para seguir (${pct}%)`}
+        {fin ? (siguiente ? "Siguiente →" : "Empezar →") : `Termina el vídeo para seguir (${pct}%)`}
+      </button>
+    </div>
+  );
+}
+
+const norm = (x: string) => x.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+
+/** Tras el vídeo: escribe la frase con las palabras clave y la envía por WhatsApp a su grupo de seguimiento. */
+export function FraseAlta({ claves, enviada }: { claves: string; enviada: (texto: string) => void }) {
+  const [txt, setTxt] = useState("");
+  const lista = claves.split(",").map((x) => x.trim()).filter(Boolean);
+  const faltan = lista.filter((w) => !norm(txt).includes(norm(w)));
+  const ok = txt.trim().length > 0 && faltan.length === 0;
+  const enviar = () => {
+    if (!ok) return;
+    // WhatsApp se abre con la frase escrita; ella elige su grupo de seguimiento y pulsa enviar.
+    window.open("https://wa.me/?text=" + encodeURIComponent(txt.trim()), "_blank", "noopener");
+    enviada(txt.trim());
+  };
+  return (
+    <div className="valta">
+      <p className="alta-intro">Escribe la frase con las palabras clave que has oído en el vídeo. Al pulsar el botón se abre WhatsApp con tu frase: elige tu <b>grupo de seguimiento</b> y dale a enviar.</p>
+      <textarea rows={3} value={txt} onChange={(e) => setTxt(e.target.value)} placeholder="Escribe aquí tu frase…" style={{ width: "100%" }} />
+      {txt.trim() && faltan.length > 0 && <p className="alta-intro" style={{ color: "#c0392b", marginTop: 6 }}>A tu frase le faltan palabras clave del vídeo. Vuelve a escucharlo si lo necesitas.</p>}
+      <button className="btn k wa" type="button" disabled={!ok} onClick={enviar} style={{ width: "100%", marginTop: 10 }}>
+        <svg viewBox="0 0 24 24" aria-hidden="true" style={{ width: 18, height: 18, flex: "none" }}><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2c-1.5 0-3-.4-4.3-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.2-.4.7-1.4.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2c0 1.3.9 2.5 1 2.7.1.2 1.8 2.8 4.4 3.9 1.6.7 2.3.8 3.1.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.2-.2-.5-.3Z" /></svg>
+        Enviar por WhatsApp a tu entrenador
       </button>
     </div>
   );
