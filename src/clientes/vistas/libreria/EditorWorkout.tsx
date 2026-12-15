@@ -106,6 +106,7 @@ function Tabla({ items, cambiar, sel, setSel }: { items: any[]; cambiar: (fn: (a
   return (
     <div className="wtabla">
       <div className="wcab" aria-hidden="true"><span>Ejercicio</span><span>Series</span><span>Objetivo</span><span>Descanso</span><span>Instrucciones adicionales</span></div>
+      <div className="wscroll">
       {items.map((it, i) => {
         if (it.kind === "block") return fila(i, "wblk", <>
           <span className="wico"><Icono k="layers" /></span>
@@ -130,6 +131,7 @@ function Tabla({ items, cambiar, sel, setSel }: { items: any[]; cambiar: (fn: (a
       })}
       <div className={"wfin" + (sobre === items.length ? " sobre" : "")} onDragOver={(x) => { x.preventDefault(); setSobre(items.length); }} onDragLeave={() => setSobre(null)} onDrop={soltar(items.length)}>
         {items.length ? "Arrastra aquí ejercicios de la librería o pulsa uno para añadirlo al final" : "Pulsa o arrastra ejercicios de la librería de la derecha para empezar"}
+      </div>
       </div>
     </div>
   );
