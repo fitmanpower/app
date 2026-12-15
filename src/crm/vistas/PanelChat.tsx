@@ -10,6 +10,17 @@ import { IcoGrupo } from "./Iconos";
 
 const COLORES = ["#e5484d", "#d6409f", "#8e4ec6", "#3e63dd", "#0090ff", "#12a594", "#30a46c", "#f76b15", "#a07553", "#6e56cf", "#0d74ce", "#d97706"];
 export const colorEtiqueta = (t: string) => { let h = 3; for (const c of t.toLowerCase()) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORES[h % COLORES.length]; };
+/** Foto de perfil; si no hay (o no carga), la inicial o el icono de grupo sobre un color. */
+export function Avatar({ nombre, foto, grupo, mini }: { nombre: string; foto?: string | null; grupo?: boolean; mini?: boolean }) {
+  const [mal, setMal] = useState<string | null>(null);
+  const ok = foto && mal !== foto;
+  return (
+    <span className={"cv-ava" + (mini ? " mini" : "") + (ok ? " foto" : "")} style={{ ["--c" as string]: colorEtiqueta(nombre) }}>
+      {ok ? <img src={foto} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setMal(foto)} />
+        : grupo ? <IcoGrupo t={mini ? 22 : 34} /> : nombre.replace(/^[@+]/, "").slice(0, 1).toUpperCase()}
+    </span>
+  );
+}
 export const Etiqueta = ({ t, quitar }: { t: string; quitar?: () => void }) => (
   <span className="cv-etq" style={{ ["--c" as string]: colorEtiqueta(t) }}>{t}{quitar && <button type="button" onClick={quitar} aria-label={`Quitar ${t}`}>×</button>}</span>
 );
@@ -50,7 +61,7 @@ export function PanelChat({ persona, grupo, todas, alCambiar }: {
   return (
     <aside className="cv-panel" aria-label="Datos de la conversación">
       <div className="cv-quien">
-        <span className="cv-ava" style={{ ["--c" as string]: colorEtiqueta(nombre) }}>{grupo ? <IcoGrupo t={30} /> : nombre.replace(/^[@+]/, "").slice(0, 1).toUpperCase()}</span>
+        <Avatar nombre={nombre} foto={persona ? persona.foto : grupo?.foto} grupo={!!grupo} />
         <h2>{nombre}</h2>
         {persona?.instagram && <a href={`https://instagram.com/${persona.instagram.replace(/^@/, "")}`} target="_blank" rel="noreferrer">@{persona.instagram.replace(/^@/, "")} ↗</a>}
         {persona?.telefono && <span className="cv-sub">{persona.telefono}</span>}

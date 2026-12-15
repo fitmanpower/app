@@ -4,9 +4,10 @@
 // Con «grupo» enseña un grupo de WhatsApp. Si la llamada viene de la hoja, también el documento con la conversación.
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useMarketing } from "@/marketing/Contexto";
-import { IcoCandado, IcoChispa, IcoClip, IcoEnviar } from "./Iconos";
+import { IcoCandado, IcoChincheta, IcoChispa, IcoClip, IcoEnviar } from "./Iconos";
+import { Avatar } from "./PanelChat";
 import { AdjuntoWa, esAdjuntoWa, esEtiquetaArchivo, Grabadora, ResumenChat } from "./WaExtras";
-import { enviarArchivo, enviarMensaje, escucharGrupos, nuevaNota, escucharMensajes, grupoLeido, leerConversaciones, leerMensajes, leerMensajesGrupo, marcarLeido, type MensajeGuardado } from "../datos";
+import { anclarMensaje, enviarArchivo, enviarMensaje, escucharGrupos, nuevaNota, escucharMensajes, grupoLeido, leerConversaciones, leerMensajes, leerMensajesGrupo, marcarLeido, type MensajeGuardado } from "../datos";
 
 type Fuente = { k: string; t: string; tipo: "ig" } | { k: string; t: string; tipo: "doc"; url: string };
 const diaTxt = (d: string) => new Date(d).toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
@@ -33,7 +34,7 @@ function ventana(ultLead: string | null) {
   return { puede: false, txt: "Han pasado más de 7 días desde su último mensaje: Instagram no deja escribirle hasta que vuelva a escribir" };
 }
 
-export function Conversacion({ personaId, titulo, tieneIg, tieneWa, grupo, docs, alto }: { personaId: string; titulo?: string; tieneIg: boolean; tieneWa?: boolean; grupo?: { jid: string; nombre: string }; docs: { url: string; t: string }[]; alto?: boolean }) {
+export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo, docs, alto }: { personaId: string; titulo?: string; foto?: string | null; tieneIg: boolean; tieneWa?: boolean; grupo?: { jid: string; nombre: string }; docs: { url: string; t: string }[]; alto?: boolean }) {
   const { sesion, editor, aviso } = useMarketing();
   const hayChat = tieneIg || !!tieneWa || !!grupo;
   const fuentes: Fuente[] = [
@@ -92,6 +93,17 @@ export function Conversacion({ personaId, titulo, tieneIg, tieneWa, grupo, docs,
     } catch (e) { aviso((e as Error).message); }
     setEnviando(false);
   };
+  // Anclados: los ve todo el equipo arriba del chat (el más reciente primero).
+  const anclados = (msgs ?? []).filter((m) => m.anclado_at).sort((a, b) => (b.anclado_at ?? "").localeCompare(a.anclado_at ?? ""));
+  const [verAnclado, setVerAnclado] = useState(0);
+  const anclar = async (m: MensajeGuardado, si: boolean) => {
+    try {
+      await anclarMensaje(sesion.empresaId, m.mid, si);
+      setMsgs((x) => x?.map((y) => (y.mid === m.mid ? { ...y, anclado_at: si ? new Date().toISOString() : null } : y)) ?? x);
+      setVerAnclado(0);
+    } catch (e) { aviso((e as Error).message); }
+  };
+  const irA = (mid: string) => document.getElementById("m-" + mid)?.scrollIntoView({ block: "center", behavior: "smooth" });
   const enviar = async () => {
     const t = texto.trim();
     if (!t || enviando) return;
@@ -110,6 +122,7 @@ export function Conversacion({ personaId, titulo, tieneIg, tieneWa, grupo, docs,
   return (
     <aside className={"crm-chat" + (alto ? " alto" : "")} aria-label="Conversación">
       <div className="crm-chat-cab">
+        {(grupo || titulo) && <Avatar mini nombre={grupo?.nombre ?? titulo ?? ""} foto={foto} grupo={!!grupo} />}
         <b>{grupo?.nombre ?? titulo ?? "Conversación"}</b>
         {fuentes.length > 1 && <select value={f.k} onChange={(e) => setSel(e.target.value)} aria-label="Qué conversación">{fuentes.map((x) => <option key={x.k} value={x.k}>{x.t}</option>)}</select>}
         {f.tipo === "doc" && <a className="btn ghost" href={f.url} target="_blank" rel="noreferrer">Abrir aparte ↗</a>}
@@ -119,6 +132,18 @@ export function Conversacion({ personaId, titulo, tieneIg, tieneWa, grupo, docs,
         <>
           <ResumenChat key={grupo?.jid ?? personaId} empresa={sesion.empresaId} persona={grupo ? undefined : personaId} grupo={grupo?.jid}
             mensajes={msgs ? msgs.filter((m) => m.canal !== "NOTA").length : null} orden={resumir} />
+          {!!anclados.length && (() => {
+            const a = anclados[verAnclado % anclados.length];
+            return (
+              <div className="wa-anclados">
+                <button type="button" className="wa-anclado" onClick={() => { irA(a.mid); setVerAnclado((n) => n + 1); }} title={anclados.length > 1 ? "Ver el siguiente anclado" : "Ir al mensaje"}>
+                  <IcoChincheta t={16} />
+                  <span>{anclados.length > 1 && <small>{(verAnclado % anclados.length) + 1}/{anclados.length} · </small>}{a.transcripcion || a.texto || "Mensaje"}</span>
+                </button>
+                {editor && <button type="button" className="wa-anclado-x" onClick={() => anclar(a, false)} title="Desanclar" aria-label="Desanclar">×</button>}
+              </div>
+            );
+          })()}
           <div className="crm-chat-cuerpo wa-fondo">
             {!msgs?.length && (error ? <p className="crm-vacio">No se pudo leer la conversación: {error}</p> : !msgs ? <p className="crm-vacio">Cargando la conversación…</p> : <p className="crm-vacio">{tieneIg ? "Instagram no devuelve mensajes de esta conversación." : "Aún no hay mensajes. Puedes escribirle por WhatsApp."}</p>)}
             {msgs?.map((m, i) => {
@@ -135,8 +160,9 @@ export function Conversacion({ personaId, titulo, tieneIg, tieneWa, grupo, docs,
               return (
                 <div key={clave(m)} style={{ display: "contents" }}>
                   {nuevoDia && <div className="crm-dia">{d}</div>}
-                  <div className={"crm-msg" + (m.canal === "NOTA" ? " nota" : m.nos ? " nos" : "") + (seguido ? " seguido" : "") + (media ? " con-media" : "")}
+                  <div id={"m-" + m.mid} className={"crm-msg" + (m.canal === "NOTA" ? " nota" : m.nos ? " nos" : "") + (seguido ? " seguido" : "") + (media ? " con-media" : "") + (m.anclado_at ? " anclado" : "")}
                     style={color ? ({ "--c": color } as CSSProperties) : undefined}>
+                    {editor && m.mid && !m.mid.startsWith("local") && <button type="button" className="wa-pin" onClick={() => anclar(m, !m.anclado_at)} title={m.anclado_at ? "Desanclar" : "Anclar para todo el equipo"} aria-label={m.anclado_at ? "Desanclar" : "Anclar"}><IcoChincheta t={14} /></button>}
                     {m.canal === "NOTA" && <span className="x"><IcoCandado t={12} /> Nota interna</span>}
                     {nombre && !seguido && <span className="autor">{nombre}{m.autor && m.autor_tel ? <small> +{m.autor_tel}</small> : null}</span>}
                     {m.story && <span className="x">↩︎ Responde a una story</span>}

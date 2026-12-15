@@ -4,6 +4,8 @@
 //   POST ?accion=enviar        (JWT de un miembro que puede editar, body {empresa, persona, texto}) escribe al lead por Instagram.
 //                              Con canal 'WA' (y persona o grupo) escribe por WhatsApp desde nuestro servidor Evolution.
 //                              Meta solo deja escribir en las 24 h siguientes a su último mensaje (hasta 7 días con la etiqueta HUMAN_AGENT).
+//   POST ?accion=fotos         (JWT de un miembro, body {empresa, personas[], grupos[]}) foto de perfil de leads (Instagram o WhatsApp) y de grupos
+//                              de WhatsApp; se guarda en mkt_personas.foto / mkt_wa_grupos.foto y se renueva a los 3 días (los enlaces caducan).
 // La importación de la hoja «📞 Llamadas» a mkt_crm_llamadas se hará una sola vez, al pasar la app al equipo
 // (código en la PR 28, commit 3aa3a63: accion=sheet con una credencial «sheets» de Google).
 // Despliegue con verify_jwt = false: la función valida el JWT o la clave del cron.
@@ -61,6 +63,57 @@ async function conversacion(convId: string, pt: string, yo: { id: string; userna
   return out.sort((a, b) => a.at.localeCompare(b.at));
 }
 
+// ───── Fotos de perfil ─────
+const DIAS_FOTO = 3;
+const caducada = (at: string | null) => !at || Date.now() - Date.parse(at) > DIAS_FOTO * 864e5;
+async function fotos(eid: string, pids: string[], jids: string[]) {
+  const out: { personas: Record<string, string | null>; grupos: Record<string, string | null> } = { personas: {}, grupos: {} };
+  const { data: sv } = await db.from("mkt_credenciales").select("secreto,datos").eq("empresa_id", eid).eq("herramienta", "evolution").maybeSingle();
+  const { data: nums } = await db.from("mkt_credenciales").select("herramienta,datos").eq("empresa_id", eid).like("herramienta", "wa\\_%");
+  const evos = (nums ?? []).filter((n: any) => n.datos?.modo === "evo" && n.datos?.instancia);
+  const inst = (evos.find((x: any) => x.datos?.principal) ?? evos[0])?.datos?.instancia as string | undefined;
+  const fotoWa = async (numero: string) => {
+    if (!sv?.datos?.url || !inst) return null;
+    const r = await fetch(`${String(sv.datos.url).replace(/\/+$/, "")}/chat/fetchProfilePictureUrl/${encodeURIComponent(inst)}`, {
+      method: "POST", headers: { apikey: sv.secreto, "content-type": "application/json" }, body: JSON.stringify({ number: numero }), signal: AbortSignal.timeout(8000),
+    }).catch(() => null);
+    const j = r?.ok ? await r.json().catch(() => null) : null;
+    return (j?.profilePictureUrl as string) || null;
+  };
+  let pt: string | null | undefined;
+  const fotoIg = async (igsid: string) => {
+    if (pt === undefined) {
+      const { data: c } = await db.from("mkt_ig_cuentas").select("ig_user_id").eq("empresa_id", eid).eq("activa", true).limit(1);
+      pt = c?.[0] ? await tokenPagina(c[0].ig_user_id).catch(() => null) : null;
+    }
+    if (!pt) return null;
+    const j = await fetch(`${G}/${igsid}?fields=profile_pic&access_token=${pt}`, { signal: AbortSignal.timeout(8000) }).then((r) => r.json()).catch(() => null);
+    return (j?.profile_pic as string) || null;
+  };
+  if (pids.length) {
+    const { data } = await db.from("mkt_personas").select("id,ig_id,telefono,foto,foto_at").eq("empresa_id", eid).in("id", pids.slice(0, 60));
+    await Promise.all((data ?? []).map(async (p: any) => {
+      if (!caducada(p.foto_at)) { out.personas[p.id] = p.foto; return; }
+      let f: string | null = null;
+      if (p.ig_id) f = await fotoIg(p.ig_id);
+      const tel = String(p.telefono ?? "").replace(/\D/g, "");
+      if (!f && tel.length >= 8) f = await fotoWa(tel);
+      out.personas[p.id] = f;
+      await db.from("mkt_personas").update({ foto: f, foto_at: new Date().toISOString() }).eq("id", p.id);
+    }));
+  }
+  if (jids.length) {
+    const { data } = await db.from("mkt_wa_grupos").select("jid,foto,foto_at").eq("empresa_id", eid).in("jid", jids.slice(0, 60));
+    await Promise.all((data ?? []).map(async (g: any) => {
+      if (!caducada(g.foto_at)) { out.grupos[g.jid] = g.foto; return; }
+      const f = await fotoWa(g.jid);
+      out.grupos[g.jid] = f;
+      await db.from("mkt_wa_grupos").update({ foto: f, foto_at: new Date().toISOString() }).eq("empresa_id", eid).eq("jid", g.jid);
+    }));
+  }
+  return out;
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
   const accion = new URL(req.url).searchParams.get("accion");
@@ -88,6 +141,13 @@ Deno.serve(async (req) => {
         } catch (e) { convs.push({ canal: "Instagram", conv_id: l.conv_id, error: String((e as Error).message ?? e), mensajes: [] }); }
       }
       return json({ conversaciones: convs, cuenta: cuenta?.username ?? null });
+    }
+    if (accion === "fotos") {
+      const eid = String(body.empresa ?? "");
+      await miembro(req, eid);
+      const pids = (Array.isArray(body.personas) ? body.personas : []).map(String).filter((x: string) => /^[0-9a-f-]{36}$/.test(x));
+      const jids = (Array.isArray(body.grupos) ? body.grupos : []).map(String).filter((x: string) => /^[0-9-]+@g\.us$/.test(x));
+      return json(await fotos(eid, pids, jids));
     }
     if (accion === "enviar" && body.canal === "WA") {
       // WhatsApp por nuestro servidor (Evolution): a una persona (por su teléfono) o a un grupo.

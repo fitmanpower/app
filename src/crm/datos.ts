@@ -168,8 +168,8 @@ export async function leerBandeja(eid: string, f: FiltroBandeja): Promise<Person
   fallo(error);
   return (data ?? []) as PersonaCrm[];
 }
-export type MensajeGuardado = Mensaje & { mid: string; origen?: string; enviado_por?: string | null; persona_id?: string | null; canal?: string; contacto?: string; autor?: string | null; autor_tel?: string | null; transcripcion?: string | null };
-const CAMPOS_MSG = "mid,at,nos,texto,adjunto,story,origen,enviado_por,persona_id,canal,contacto,autor,autor_tel,transcripcion";
+export type MensajeGuardado = Mensaje & { mid: string; origen?: string; enviado_por?: string | null; persona_id?: string | null; canal?: string; contacto?: string; autor?: string | null; autor_tel?: string | null; transcripcion?: string | null; anclado_at?: string | null };
+const CAMPOS_MSG = "mid,at,nos,texto,adjunto,story,origen,enviado_por,persona_id,canal,contacto,autor,autor_tel,transcripcion,anclado_at";
 export async function leerMensajes(pid: string): Promise<MensajeGuardado[]> {
   const { data, error } = await supabase().from("mkt_mensajes").select(CAMPOS_MSG).eq("persona_id", pid).order("at").limit(3000);
   fallo(error);
@@ -195,9 +195,9 @@ export async function marcarLeido(pid: string) {
 }
 
 // ───── Grupos de WhatsApp (servidor propio) ─────
-export type GrupoWa = { jid: string; numero: string | null; nombre: string | null; msg_at: string | null; msg_texto: string | null; msg_nos: boolean | null; sin_leer: number; notas?: string | null; etiquetas?: string[] };
+export type GrupoWa = { jid: string; numero: string | null; nombre: string | null; msg_at: string | null; msg_texto: string | null; msg_nos: boolean | null; sin_leer: number; notas?: string | null; etiquetas?: string[]; foto?: string | null; foto_at?: string | null };
 export async function leerGrupos(eid: string, q = "", etiqueta = ""): Promise<GrupoWa[]> {
-  let c = supabase().from("mkt_wa_grupos").select("jid,numero,nombre,msg_at,msg_texto,msg_nos,sin_leer,notas,etiquetas").eq("empresa_id", eid).eq("oculto", false);
+  let c = supabase().from("mkt_wa_grupos").select("jid,numero,nombre,msg_at,msg_texto,msg_nos,sin_leer,notas,etiquetas,foto,foto_at").eq("empresa_id", eid).eq("oculto", false);
   const t = limpio(q);
   if (t) c = c.ilike("nombre", `%${t}%`);
   if (etiqueta) c = c.contains("etiquetas", [etiqueta]);
@@ -277,4 +277,16 @@ export async function leerEtiquetas(eid: string): Promise<{ etiqueta: string; n:
   const { data, error } = await supabase().rpc("mkt_etiquetas_chat", { eid });
   fallo(error);
   return (data ?? []) as { etiqueta: string; n: number }[];
+}
+/** Fotos de perfil (Instagram o WhatsApp) de personas y grupos: el servidor las pide y las guarda unos días. */
+export async function pedirFotos(eid: string, personas: string[], grupos: string[]): Promise<{ personas: Record<string, string | null>; grupos: Record<string, string | null> }> {
+  const { data, error } = await supabase().functions.invoke("mkt-crm?accion=fotos", { body: { empresa: eid, personas, grupos } });
+  if (error) throw new Error((await error.context?.json?.().catch(() => null))?.error ?? error.message);
+  if (data?.error) throw new Error(data.error);
+  return data;
+}
+/** Ancla (o desancla) un mensaje: sale arriba del chat a todo el equipo. */
+export async function anclarMensaje(eid: string, mid: string, si: boolean) {
+  const { error } = await supabase().rpc("mkt_anclar", { eid, m: mid, si });
+  fallo(error);
 }

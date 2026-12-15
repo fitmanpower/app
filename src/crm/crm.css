@@ -271,3 +271,17 @@ main.cv-main{padding:0;max-width:none;margin:0}
 .wa-audio-ava.oido .wa-audio-mic{color:#53bdeb}
 .wa-audio-play{color:light-dark(#8696a0,#aebac1)}
 .crm-bd-item .t svg{vertical-align:-3px;color:#00a884}
+
+/* Fotos de perfil y mensajes anclados */
+.cv-ava.foto{background:light-dark(#dfe5e7,#2a3942);overflow:hidden}
+.cv-ava img{width:100%;height:100%;object-fit:cover;display:block}
+.crm-chat-cab .cv-ava.mini{width:38px;height:38px;font-size:16px}
+.wa-anclados{display:flex;align-items:center;background:light-dark(#fff,#111b21);border-bottom:1px solid var(--line)}
+.wa-anclado{all:unset;cursor:pointer;flex:1;min-width:0;display:flex;align-items:center;gap:8px;padding:8px 14px;font-size:13px;color:light-dark(#54656f,#aebac1)}
+.wa-anclado span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--wa-txt,inherit)}
+.wa-anclado small{color:light-dark(#667781,#8696a0)}
+.wa-anclado-x{all:unset;cursor:pointer;padding:0 14px;font-size:18px;color:light-dark(#667781,#8696a0)}
+.wa-pin{all:unset;cursor:pointer;position:absolute;top:2px;right:4px;opacity:0;color:light-dark(#667781,#8696a0);padding:2px;border-radius:4px;background:inherit;z-index:1}
+.crm-msg:hover .wa-pin,.crm-msg.anclado .wa-pin{opacity:1}
+.crm-msg.anclado .wa-pin{color:#00a884}
+.wa-pin:focus-visible{opacity:1;outline:2px solid #00a884}

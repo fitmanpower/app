@@ -2,14 +2,14 @@
 // Conversaciones (apartado propio del menú): como FunnelChat. A la izquierda las conversaciones ordenadas por el último mensaje (se mueven solas cuando
 // alguien escribe), en el centro el chat para leer y escribir, y a la derecha lo esencial de la persona con enlace a su ficha.
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
-import { escucharGrupos, escucharMensajes, leerBandeja, leerEtiquetas, leerGrupos, type FiltroBandeja, type GrupoWa } from "../datos";
+import { escucharGrupos, escucharMensajes, leerBandeja, leerEtiquetas, leerGrupos, pedirFotos, type FiltroBandeja, type GrupoWa } from "../datos";
 import { nombreDe, type PersonaCrm } from "../tipos";
 import { useRetraso } from "./Cabecera";
 import { Conversacion } from "./Conversacion";
-import { IcoGrupo, IcoMicro } from "./Iconos";
-import { Etiqueta, PanelChat, colorEtiqueta } from "./PanelChat";
+import { IcoMicro } from "./Iconos";
+import { Avatar, Etiqueta, PanelChat, colorEtiqueta } from "./PanelChat";
 
 type Filtro = NonNullable<FiltroBandeja["filtro"]> | "grupos";
 const FILTROS: { k: Filtro; t: string }[] = [
@@ -93,6 +93,21 @@ export function VistaBandeja() {
   const grupo = useMemo(() => (selG ? { jid: selG, nombre: gNombre } : undefined), [selG, gNombre]);
   const abierto = sel || selG;
 
+  // Fotos de perfil: se piden una vez por persona o grupo si no hay o tienen más de 3 días (los enlaces de WhatsApp e Instagram caducan).
+  const pedidas = useRef(new Set<string>());
+  useEffect(() => {
+    const viejo = (at?: string | null) => !at || Date.now() - Date.parse(at) > 3 * 864e5;
+    const ps = (filtro === "grupos" ? [] : lista ?? []).filter((p) => viejo(p.foto_at) && !pedidas.current.has(p.id)).map((p) => p.id).slice(0, 40);
+    const gs = (filtro === "grupos" ? grupos ?? [] : []).filter((g) => viejo(g.foto_at) && !pedidas.current.has(g.jid)).map((g) => g.jid).slice(0, 40);
+    if (!ps.length && !gs.length) return;
+    [...ps, ...gs].forEach((k) => pedidas.current.add(k));
+    const ahora = new Date().toISOString();
+    pedirFotos(sesion.empresaId, ps, gs).then((r) => {
+      if (ps.length) setLista((x) => x?.map((p) => (p.id in r.personas ? { ...p, foto: r.personas[p.id], foto_at: ahora } : p)) ?? x);
+      if (gs.length) setGrupos((x) => x?.map((g) => (g.jid in r.grupos ? { ...g, foto: r.grupos[g.jid], foto_at: ahora } : g)) ?? x);
+    }, () => {});
+  }, [sesion.empresaId, filtro, lista, grupos]);
+
   // Al cambiar notas o etiquetas en el panel, la lista se actualiza sin recargar.
   const cambiado = (c: { etiquetas: string[]; notas: string | null }) => {
     if (selG) setGrupos((x) => x?.map((g) => (g.jid === selG ? { ...g, ...c } : g)) ?? x);
@@ -122,7 +137,7 @@ export function VistaBandeja() {
           {grupos?.map((g) => (
             <li key={g.jid}>
               <button className={"crm-bd-item" + (g.jid === selG ? " on" : "") + (g.sin_leer > 0 ? " nuevo" : "")} onClick={() => abrirG(g.jid)}>
-                <span className="cv-ava mini" style={{ ["--c" as string]: colorEtiqueta(g.nombre || g.jid) }}><IcoGrupo t={20} /></span>
+                <Avatar mini grupo nombre={g.nombre || g.jid} foto={g.foto} />
                 <span className="n">{g.nombre || "Grupo"}</span>
                 <span className="c">{cuando(g.msg_at)}</span>
                 <span className="t">{g.msg_nos ? "Tú: " : ""}{previa(g.msg_texto)}</span>
@@ -136,7 +151,7 @@ export function VistaBandeja() {
           {lista?.map((p) => (
             <li key={p.id}>
               <button className={"crm-bd-item" + (p.id === sel ? " on" : "") + ((p.sin_leer ?? 0) > 0 ? " nuevo" : "")} onClick={() => abrir(p.id)}>
-                <span className="cv-ava mini" style={{ ["--c" as string]: colorEtiqueta(nombreDe(p)) }}>{nombreDe(p).replace(/^[@+]/, "").slice(0, 1).toUpperCase()}</span>
+                <Avatar mini nombre={nombreDe(p)} foto={p.foto} />
                 <span className="n">{nombreDe(p)}{p.telefono && !p.ig_id ? " · WhatsApp" : ""}</span>
                 <span className="c">{cuando(p.msg_at)}</span>
                 <span className="t">{p.msg_nos ? "Tú: " : ""}{p.msg_texto ? previa(p.msg_texto) : "(adjunto)"}</span>
@@ -154,8 +169,8 @@ export function VistaBandeja() {
       <section className="cv-chat">
         {abierto ? <>
           <button className="crm-bd-volver btn ghost" onClick={() => router.replace("/conversaciones", { scroll: false })}>← Conversaciones</button>
-          {grupo ? <Conversacion key={grupo.jid} personaId="" tieneIg={false} grupo={grupo} docs={[]} alto />
-            : <Conversacion key={sel} personaId={sel!} titulo={persona ? nombreDe(persona) : undefined} tieneIg={persona ? !!persona.ig_id : true} tieneWa={!!persona?.telefono} docs={[]} alto />}
+          {grupo ? <Conversacion key={grupo.jid} personaId="" tieneIg={false} grupo={grupo} foto={grupoSel?.foto} docs={[]} alto />
+            : <Conversacion key={sel} personaId={sel!} titulo={persona ? nombreDe(persona) : undefined} foto={persona?.foto} tieneIg={persona ? !!persona.ig_id : true} tieneWa={!!persona?.telefono} docs={[]} alto />}
         </> : <div className="cv-nada wa-fondo"><p>Elige una conversación de la lista.</p></div>}
       </section>
 
