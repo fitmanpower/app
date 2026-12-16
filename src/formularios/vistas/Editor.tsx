@@ -180,12 +180,21 @@ export function Editor({ id }: { id: string }) {
         </ol>
         {editor && <button type="button" className="btn mini frm-anadir" onClick={() => setAnadir(!anadir)}>+ Añadir pregunta</button>}
         {anadir && (
-          <div className="frm-tipos">
-            {[...new Set(TIPOS.map((x) => x.g))].map((g) => (
-              <div key={g}><span className="frm-lbl">{g}</span>
-                {TIPOS.filter((x) => x.g === g).map((x) => <button key={x.k} type="button" onClick={() => insertar(x.k)}><span className="frm-ico">{x.ico}</span>{x.t}</button>)}
+          <div className="frm-tipos-fondo" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) setAnadir(false); }}
+            onKeyDown={(e) => { if (e.key === "Escape") setAnadir(false); }}>
+            <div className="frm-tipos" role="dialog" aria-modal="true" aria-label="Elige el tipo de pregunta">
+              <div className="frm-tipos-cab"><h2>Añadir pregunta</h2><span className="sp" />
+                <button type="button" className="btn ghost mini" autoFocus onClick={() => setAnadir(false)} aria-label="Cerrar">✕</button></div>
+              <div className="frm-tipos-grupos">
+                {[...new Set(TIPOS.map((x) => x.g))].map((g) => (
+                  <section key={g}><span className="frm-lbl">{g}</span>
+                    <div className="frm-tipos-rejilla">
+                      {TIPOS.filter((x) => x.g === g).map((x) => <button key={x.k} type="button" onClick={() => insertar(x.k)}><span className="frm-ico">{x.ico}</span><span>{x.t}</span></button>)}
+                    </div>
+                  </section>
+                ))}
               </div>
-            ))}
+            </div>
           </div>
         )}
         <div className="frm-izq-extra">
