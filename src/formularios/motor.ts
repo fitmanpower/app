@@ -76,6 +76,7 @@ export type Final = {
   si?: Grupo | null;          // se elige si se cumple (y si encaja en el rango de puntos)
   min?: number | null; max?: number | null;
   dim?: string | null;        // test por perfiles: se elige si esta dimensión es la que más suma
+  resultado?: "todos" | "pasa" | "eliminado"; // solo para quien pasa o para quien queda descartado
   imagen?: string;
 };
 
@@ -355,16 +356,19 @@ export function puntuar(c: Contenido, r0: Respuestas, finalForzado?: string | nu
   }
   const puntos = lineas.reduce((s, l) => s + (l.efecto === "sumar" ? l.puntos : l.efecto === "restar" ? -l.puntos : 0), 0);
   const eliminado = lineas.some((l) => l.efecto === "eliminar");
-  return { puntos, eliminado, lineas, dims, final: elegirFinal(c, r, puntos, dims, finalForzado ?? rec.final), vistas: rec.vistas };
+  return { puntos, eliminado, lineas, dims, final: elegirFinal(c, r, puntos, dims, finalForzado ?? rec.final, eliminado), vistas: rec.vistas };
 }
 
-/** Pantalla final: la forzada por un salto; si no, la primera cuyas condiciones, rango de puntos y perfil encajan; si no, la primera sin condiciones. */
-export function elegirFinal(c: Contenido, r: Respuestas, puntos: number, dims: Record<string, number>, forzado?: string | null): string | null {
+/** Pantalla final: la forzada por un salto; si no, a quien queda descartado la primera «solo descartados» que encaje;
+ *  si no, la primera cuyas condiciones, rango de puntos, perfil y resultado encajan; si no, la primera sin condiciones. */
+export function elegirFinal(c: Contenido, r: Respuestas, puntos: number, dims: Record<string, number>, forzado?: string | null, eliminado = false): string | null {
   if (forzado && c.finales.some((f) => f.id === forzado)) return forzado;
   const top = Object.entries(dims).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
   const encaja = (f: Final) =>
-    cumpleGrupo(f.si, r) && (f.min == null || puntos >= f.min) && (f.max == null || puntos <= f.max) && (!f.dim || f.dim === top);
-  const condicionado = (f: Final) => !!(f.si?.c?.length || f.min != null || f.max != null || f.dim);
+    cumpleGrupo(f.si, r) && (f.min == null || puntos >= f.min) && (f.max == null || puntos <= f.max) && (!f.dim || f.dim === top)
+    && (f.resultado !== "pasa" || !eliminado) && (f.resultado !== "eliminado" || eliminado);
+  const condicionado = (f: Final) => !!(f.si?.c?.length || f.min != null || f.max != null || f.dim || (f.resultado && f.resultado !== "todos"));
+  if (eliminado) { const d = c.finales.find((f) => f.resultado === "eliminado" && encaja(f)); if (d) return d.id; }
   return c.finales.find((f) => condicionado(f) && encaja(f))?.id ?? c.finales.find((f) => !condicionado(f))?.id ?? c.finales[0]?.id ?? null;
 }
 
@@ -434,6 +438,7 @@ export function normalizar(x: unknown): Contenido {
     ...(f.boton?.url ? { boton: { t: str(f.boton.t || "Continuar", 60), url: str(f.boton.url, 1000) } } : {}),
     ...(numOpt(f.min) != null ? { min: numOpt(f.min) } : {}), ...(numOpt(f.max) != null ? { max: numOpt(f.max) } : {}),
     ...(f.dim ? { dim: str(f.dim, 40) } : {}), ...(f.imagen ? { imagen: str(f.imagen, 1000) } : {}),
+    ...(f.resultado === "pasa" || f.resultado === "eliminado" ? { resultado: f.resultado } : {}),
     si: f.si ?? null,
   }));
   if (!finales.length) finales.push({ id: uid("final", "f"), titulo: "¡Gracias!", texto: "Hemos recibido tus respuestas." });

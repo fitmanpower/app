@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
 import { Publico } from "@/formularios/publico/Publico";
 import "@/formularios/publico/publico.css";
+import { plano } from "@/formularios/rico";
 
 // Formulario público (se abre sin iniciar sesión). ?prueba=1 con sesión de editor = probar el borrador sin publicarlo.
 // Título y descripción del enlace (lo que sale al compartirlo por WhatsApp): el nombre del formulario y su bienvenida.
@@ -17,7 +18,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
     const bienvenida = j?.contenido?.preguntas?.find((p: { tipo: string }) => p.tipo === "bienvenida");
     if (r.ok && j?.nombre) {
       titulo = `${bienvenida?.titulo || j.nombre} · FitManPower`;
-      if (bienvenida?.ayuda) texto = String(bienvenida.ayuda).replace(/\s+/g, " ").slice(0, 180);
+      if (bienvenida?.ayuda) texto = plano(String(bienvenida.ayuda)).replace(/\s+/g, " ").slice(0, 180);
     }
   } catch { /* sin datos: título genérico */ }
   return {

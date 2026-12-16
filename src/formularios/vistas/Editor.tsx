@@ -10,6 +10,7 @@ import type { EstadoDef } from "../estados";
 import { esPantalla, nid, nombreTipo, nuevaPregunta, TIPOS, type Accion, type Contenido, type Final, type Pregunta, type Regla, type TipoPregunta } from "../motor";
 import { Publico } from "../publico/Publico";
 import { Asistente } from "./Asistente";
+import { EditorRico } from "./EditorRico";
 import { EditorEstados } from "./EditorEstados";
 import { EditorGrupo, resumenGrupo } from "./EditorGrupo";
 import { EditorPregunta } from "./EditorPregunta";
@@ -268,18 +269,21 @@ function Finales({ c, cambiar }: { c: Contenido; cambiar: (c: Contenido) => void
   return (
     <div className="frm-campos">
       <h2>Pantallas finales</h2>
-      <p className="frm-mut">Se enseña la primera cuyas condiciones se cumplen (respuestas, rango de puntos o perfil). Deja una sin condiciones al final como respaldo. Un salto de la pestaña Lógica también puede llevar a una concreta.</p>
+      <p className="frm-mut">Se enseña la primera cuyas condiciones se cumplen (para quién, respuestas, rango de puntos o perfil). Deja una sin condiciones al final como respaldo. Un salto de la pestaña Lógica también puede llevar a una concreta.</p>
       {c.finales.map((f, i) => (
         <section key={f.id} className="frm-bloque">
-          <div className="bar"><b>Final {i + 1}</b>{resumenGrupo(f.si, c) && <span className="frm-mut">{resumenGrupo(f.si, c)}</span>}<span className="sp" />
+          <div className="bar"><b>Final {i + 1}</b>{f.resultado === "eliminado" && <span className="frm-mut">· Descartadas</span>}{f.resultado === "pasa" && <span className="frm-mut">· Pasan el filtro</span>}{resumenGrupo(f.si, c) && <span className="frm-mut">{resumenGrupo(f.si, c)}</span>}<span className="sp" />
             <button type="button" className="btn mini" disabled={i === 0} onClick={() => { const a = [...c.finales]; [a[i - 1], a[i]] = [a[i], a[i - 1]]; cambiar({ ...c, finales: a }); }}>↑</button>
             <button type="button" className="btn mini danger" disabled={c.finales.length <= 1} onClick={() => cambiar({ ...c, finales: c.finales.filter((_, j) => j !== i) })}>Borrar</button></div>
           <label>Título<input type="text" value={f.titulo} onChange={(e) => set(i, { titulo: e.target.value })} /></label>
-          <label>Texto<textarea rows={3} value={f.texto ?? ""} onChange={(e) => set(i, { texto: e.target.value })} /></label>
+          <div className="frm-ricolbl">Texto<EditorRico key={f.id} value={f.texto ?? ""} onChange={(v) => set(i, { texto: v })} /></div>
           <div className="frm-fila">
             <label>Botón <small>(texto)</small><input type="text" value={f.boton?.t ?? ""} onChange={(e) => set(i, { boton: { t: e.target.value, url: f.boton?.url ?? "" } })} placeholder="Ej.: Reserva tu llamada" /></label>
             <label className="crece">Enlace del botón<input type="url" value={f.boton?.url ?? ""} onChange={(e) => set(i, { boton: { t: f.boton?.t ?? "", url: e.target.value } })} placeholder="https://…" /></label>
           </div>
+          <label>Para quién<select value={f.resultado ?? "todos"} onChange={(e) => set(i, { resultado: e.target.value === "todos" ? undefined : e.target.value as "pasa" | "eliminado" })}>
+            <option value="todos">Todas las personas</option><option value="pasa">Solo las que pasan el filtro</option><option value="eliminado">Solo las descartadas</option></select>
+            {f.resultado === "eliminado" && <small>Se enseña a quien quede descartado por una respuesta o regla, aunque haya otras pantallas antes.</small>}</label>
           <span className="frm-lbl">Se muestra si</span>
           <EditorGrupo g={f.si} c={c} onCambio={(g) => set(i, { si: g })} vacio="Sin condiciones de respuestas." />
           <div className="frm-fila">

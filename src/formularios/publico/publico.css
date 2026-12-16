@@ -109,7 +109,7 @@
 
 /* Test con IA (roleplay) */
 .ff-rp-ini{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
-.ff-rp-instr{background:var(--soft);border-left:4px solid var(--y);border-radius:8px;padding:12px 14px;font-size:16px;line-height:1.5;white-space:pre-line;margin:0 0 6px}
+.ff-rp-instr{background:var(--soft);border-left:4px solid var(--y);border-radius:8px;padding:12px 14px;font-size:16px;line-height:1.5;margin:0 0 6px}
 .ff-rp-aviso{background:var(--soft);border-radius:10px;padding:14px;font-size:15px;color:var(--mut)}
 .ff-rp{border:1.5px solid #d6d6cf;border-radius:14px;overflow:hidden;display:flex;flex-direction:column;background:#fff}
 .ff-rp-top{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line)}
@@ -196,3 +196,11 @@
   .ff-nav{bottom:14px;right:14px}
   .ff-nav button{width:40px;height:36px}
 }
+/* Texto con formato (negrita, listas, alineación…) */
+.rico p{margin:0}
+.rico .rico-hueco{height:.7em}
+.rico ul,.rico ol{margin:.2em 0;padding-left:1.4em;text-align:left}
+.rico li{margin:.15em 0}
+.rico a{color:inherit;text-decoration:underline}
+.rico strong{color:var(--ink);font-weight:700}
+.ff-panel.pantalla .rico ul,.ff-panel.pantalla .rico ol{display:inline-block;margin-left:auto;margin-right:auto}

@@ -6,6 +6,7 @@ import {
   type Contenido, type Efecto, type Opcion, type Pregunta, type Regla, type Salto, type TipoPregunta,
 } from "../motor";
 import { EditorGrupo } from "./EditorGrupo";
+import { EditorRico } from "./EditorRico";
 
 type Props = { p: Pregunta; c: Contenido; onCambio: (p: Pregunta) => void };
 const EFECTOS: { k: Efecto; t: string }[] = [
@@ -49,7 +50,7 @@ function Contenido_({ p, set, cfg, onCambio }: { p: Pregunta; set: (x: Partial<P
         </select>
       </label>
       <label>{esPantalla(p) ? "Título" : "Pregunta"}<textarea rows={2} value={p.titulo} onChange={(e) => set({ titulo: e.target.value })} placeholder="Escribe la pregunta…" /></label>
-      <label>Texto de ayuda <small>(opcional)</small><textarea rows={2} value={p.ayuda ?? ""} onChange={(e) => set({ ayuda: e.target.value })} /></label>
+      <div className="frm-ricolbl">{esPantalla(p) ? "Texto" : "Texto de ayuda"} <small>(opcional)</small><EditorRico key={p.id + ":ayuda"} filas={esPantalla(p) ? 4 : 2} value={p.ayuda ?? ""} onChange={(v) => set({ ayuda: v || undefined })} /></div>
       {!esPantalla(p) && <label className="frm-check"><input type="checkbox" checked={!!p.obligatoria} onChange={(e) => set({ obligatoria: e.target.checked })} /> Obligatoria</label>}
 
       {(p.tipo === "corta" || p.tipo === "email" || p.tipo === "telefono") && (
@@ -89,7 +90,7 @@ function Contenido_({ p, set, cfg, onCambio }: { p: Pregunta; set: (x: Partial<P
 
       {p.tipo === "roleplay" && (
         <div className="frm-rp">
-          <label>Lo que lee la persona antes de empezar<textarea rows={3} value={k.instrucciones ?? ""} onChange={(e) => cfg({ instrucciones: e.target.value })} /></label>
+          <div className="frm-ricolbl">Lo que lee la persona antes de empezar<EditorRico key={p.id + ":instr"} value={k.instrucciones ?? ""} onChange={(v) => cfg({ instrucciones: v })} /></div>
           <label>Guion del lead (lo que la IA tiene que interpretar)
             <textarea rows={9} value={k.guion ?? ""} onChange={(e) => cfg({ guion: e.target.value })} placeholder="Quién es, qué le pasa, de dónde viene, qué objeciones saca, cómo se comporta…" />
             <small>No lo ve la persona que responde. Si lo dejas vacío, se usa un lead de prueba con diabetes tipo 2.</small></label>
