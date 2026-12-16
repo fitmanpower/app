@@ -186,33 +186,56 @@ const pensar = (mo: string) => (mo.startsWith("gemini-2.5") ? { thinkingConfig: 
 // ───── Vídeos enlazados en la conversación (YouTube y Loom públicos) para que el resumen sepa qué se dice en ellos ─────
 const RE_YT = /(?:youtube\.com\/(?:watch\?(?:[^\s#]*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([\w-]{11})/gi;
 const RE_LOOM = /loom\.com\/(?:share|embed)\/([0-9a-f]{20,})/gi;
-/** Transcripción de un Loom público (la misma que enseña Loom debajo del vídeo). */
+/** Transcripción de un Loom público (la misma que enseña Loom debajo del vídeo). Pide lo mismo que la web de Loom
+ *  (versión del cliente y cabeceras como yt-dlp); si la API no responde, busca los subtítulos en la página del vídeo. */
+const LOOM_V = "45a5bd4";
+const NAVEGADOR = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
 async function transcripcionLoom(id: string): Promise<{ titulo: string; texto: string } | null> {
-  const gql = async (operationName: string, query: string, variables: Record<string, unknown>) => {
+  const gql = async (operationName: string, query: string) => {
     const r = await fetch("https://www.loom.com/graphql", {
-      method: "POST", signal: AbortSignal.timeout(10000),
-      headers: { "content-type": "application/json", accept: "application/json", "apollographql-client-name": "web", "apollographql-client-version": "0a1856c", "x-loom-request-source": "loom_web_0a1856c" },
-      body: JSON.stringify({ operationName, query, variables }),
-    }).catch(() => null);
-    return r?.ok ? await r.json().catch(() => null) : null;
+      method: "POST", signal: AbortSignal.timeout(12000),
+      headers: { "content-type": "application/json", accept: "application/json", "apollographql-client-name": "web", "apollographql-client-version": LOOM_V,
+        "x-loom-request-source": `loom_web_${LOOM_V}`, "graphql-operation-name": operationName, origin: "https://www.loom.com", referer: `https://www.loom.com/share/${id}`, "user-agent": NAVEGADOR },
+      body: JSON.stringify({ operationName, variables: { videoId: id, password: null }, query }),
+    }).catch((e) => { console.error("loom gql", operationName, String(e)); return null; });
+    if (!r) return null;
+    const t = await r.text();
+    if (!r.ok) { console.error("loom gql", operationName, r.status, t.slice(0, 200)); return null; }
+    try { return JSON.parse(t); } catch { console.error("loom gql", operationName, "no json", t.slice(0, 200)); return null; }
   };
   const [meta, tr] = await Promise.all([
-    gql("GetVideoSSR", "query GetVideoSSR($id: ID!, $password: String) { getVideo(id: $id, password: $password) { ... on RegularUserVideo { id name } } }", { id, password: null }),
-    gql("FetchVideoTranscript", "query FetchVideoTranscript($videoId: ID!, $password: String) { fetchVideoTranscript(videoId: $videoId, password: $password) { ... on VideoTranscriptDetails { id video_id source_url captions_source_url } ... on GenericError { message } } }", { videoId: id, password: null }),
+    gql("GetVideoSSR", "query GetVideoSSR($videoId: ID!, $password: String) {\n  getVideo(id: $videoId, password: $password) {\n    __typename\n    ... on RegularUserVideo {\n      id\n      name\n      __typename\n    }\n  }\n}\n"),
+    gql("FetchVideoTranscript", "query FetchVideoTranscript($videoId: ID!, $password: String) {\n  fetchVideoTranscript(videoId: $videoId, password: $password) {\n    ... on VideoTranscriptDetails {\n      id\n      video_id\n      source_url\n      captions_source_url\n      __typename\n    }\n    ... on GenericError {\n      message\n      __typename\n    }\n    __typename\n  }\n}\n"),
   ]);
-  const t = tr?.data?.fetchVideoTranscript ?? {};
+  const t = { ...(tr?.data?.fetchVideoTranscript ?? {}) } as { captions_source_url?: string; source_url?: string; message?: string };
+  let titulo = String(meta?.data?.getVideo?.name ?? "");
+  if (t.message) console.error("loom transcripción", id, t.message);
+  // Plan B: la página pública del vídeo lleva los mismos datos dentro.
+  if (!t.captions_source_url && !t.source_url) {
+    const html = await fetch(`https://www.loom.com/share/${id}`, { signal: AbortSignal.timeout(12000), headers: { "user-agent": NAVEGADOR, accept: "text/html" } })
+      .then((r) => (r.ok ? r.text() : (console.error("loom página", r.status), ""))).catch(() => "");
+    // Los datos van como JSON dentro de la página, a veces escapado (\" y /): se aceptan las dos formas.
+    const url = (k: string) => {
+      const m = html.match(new RegExp(`\\\\?"${k}\\\\?"\\s*:\\s*\\\\?"(https?:(?:[^"\\\\]|\\\\u002F|\\\\u0026|\\\\/)+)`));
+      return m ? m[1].replace(/\\u002F/g, "/").replace(/\\u0026/g, "&").replace(/\\\//g, "/") : undefined;
+    };
+    t.captions_source_url = url("captions_source_url");
+    t.source_url = url("source_url");
+    titulo ||= (html.match(/<meta property="og:title" content="([^"]*)"/)?.[1] ?? "").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+    if (!t.captions_source_url && !t.source_url) console.error("loom sin transcripción", id, html.length);
+  }
   let texto = "";
   if (t.captions_source_url) {
-    const vtt = await fetch(t.captions_source_url, { signal: AbortSignal.timeout(10000) }).then((r) => (r.ok ? r.text() : "")).catch(() => "");
+    const vtt = await fetch(t.captions_source_url, { signal: AbortSignal.timeout(10000), headers: { "user-agent": NAVEGADOR } }).then((r) => (r.ok ? r.text() : "")).catch(() => "");
     texto = vtt.split(/\r?\n/).filter((l) => l && !/^WEBVTT|-->|^\d+$|^NOTE/.test(l)).join(" ");
   }
   if (!texto && t.source_url) {
-    const j = await fetch(t.source_url, { signal: AbortSignal.timeout(10000) }).then((r) => r.json()).catch(() => null);
+    const j = await fetch(t.source_url, { signal: AbortSignal.timeout(10000), headers: { "user-agent": NAVEGADOR } }).then((r) => r.json()).catch(() => null);
     const frases = (j?.phrases ?? j?.segments ?? (Array.isArray(j) ? j : [])) as any[];
     texto = frases.map((f) => f?.value ?? f?.text ?? "").join(" ");
   }
   texto = texto.replace(/\s+/g, " ").trim();
-  return texto ? { titulo: String(meta?.data?.getVideo?.name ?? "Loom"), texto } : null;
+  return texto ? { titulo: titulo || "Loom", texto } : null;
 }
 /** Enlaces de vídeo más recientes de la conversación: hasta 3 de YouTube (los ve la IA) y 3 de Loom (por su transcripción). */
 async function videosDe(lista: { at: string; texto?: string | null }[]) {
