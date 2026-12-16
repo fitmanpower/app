@@ -12,7 +12,8 @@
 //   POST ?accion=asistente {empresa, mensajes:[{rol,t}], formulario?}  asistente que crea el formulario (nunca publica)
 //   POST ?accion=recalcular {formulario}                         vuelve a puntuar todas las respuestas con las reglas publicadas
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { contacto, errorDe, kArch, kCom, normalizar, puntuar, recorrido, versionPublica, type Contenido, type Respuestas } from "./motor.ts";
+import { accionesQueTocan, contacto, errorDe, kArch, kCom, normalizar, puntuar, recorrido, rellenar, versionPublica, type Contenido, type Respuestas } from "./motor.ts";
+import { email, whatsapp } from "./avisos.ts";
 import { ia, json, LimiteIA, type Turno } from "./ia.ts";
 import { GUION_POR_DEFECTO, SISTEMA_ASISTENTE, sistemaRoleplay } from "./prompts.ts";
 
@@ -264,8 +265,46 @@ async function enviar(b: Any) {
     desglose: auto, dims: res.dims, final_id: res.final,
   }).eq("id", r.id).eq("fase", "en_curso");
   if (error) throw new Fallo("No se pudo enviar: " + error.message, 500);
+  // Tareas automáticas (emails y WhatsApp): se hacen después de contestar, sin hacer esperar a la persona.
+  const tareas = accionesQueTocan(c, resp0, res);
+  if (tareas.length) {
+    const trabajo = ejecutarAcciones(r, f, c, resp0, res, tareas).catch((e) => console.error("acciones", e));
+    // deno-lint-ignore no-explicit-any
+    const er = (globalThis as any).EdgeRuntime;
+    if (er?.waitUntil) er.waitUntil(trabajo); else await trabajo;
+  }
   const fin = c.finales.find((x) => x.id === res.final) ?? { titulo: "¡Gracias!", texto: "Hemos recibido tus respuestas." };
   return { final: { titulo: fin.titulo, texto: fin.texto ?? "", boton: (fin as Any).boton ?? null, imagen: (fin as Any).imagen ?? null } };
+}
+
+const APP_URL = "https://team.fitmanpower.com";
+
+async function ejecutarAcciones(r: Any, f: Form, c: Contenido, resp0: Respuestas, res: ReturnType<typeof puntuar>, tareas: ReturnType<typeof accionesQueTocan>) {
+  const ct = contacto(c, resp0);
+  const finTitulo = c.finales.find((x) => x.id === res.final)?.titulo ?? "";
+  const vars: Record<string, string> = {
+    nombre: ct.nombre ?? "", email: ct.email ?? "", telefono: ct.telefono ?? "", puntos: String(res.puntos),
+    resultado: res.eliminado ? "Descartado" : finTitulo, formulario: f.nombre,
+    enlace: `${APP_URL}/formularios/${f.id}/respuestas/${r.id}`,
+  };
+  const log: Any[] = [];
+  for (const t of tareas) {
+    const texto = rellenar(t.texto, c, resp0, vars);
+    const destinos = t.a === "persona" ? [t.tipo === "email" ? ct.email : ct.telefono] : String(t.para ?? "").split(/[,;\n]+/);
+    for (const d0 of destinos) {
+      const d = (d0 ?? "").trim();
+      if (!d) { log.push({ id: t.id, nombre: t.nombre ?? null, tipo: t.tipo, a: t.a, para: null, ok: false, error: "Sin destinatario", at: new Date().toISOString() }); continue; }
+      let ok = false, err: string | null = null;
+      try {
+        ok = t.tipo === "email"
+          ? await email(db, f.empresa_id, d, rellenar(t.asunto || f.nombre, c, resp0, vars), texto)
+          : await whatsapp(db, f.empresa_id, d, texto);
+        if (!ok) err = t.tipo === "email" ? "No se pudo enviar el email (revisa Gmail o Resend en Conexiones)" : "No se pudo enviar el WhatsApp (revisa el número en Conexiones)";
+      } catch (e) { err = (e as Error).message?.slice(0, 200) ?? "Error"; }
+      log.push({ id: t.id, nombre: t.nombre ?? null, tipo: t.tipo, a: t.a, para: d, ok, error: err, at: new Date().toISOString() });
+    }
+  }
+  await db.from("mkt_frm_respuestas").update({ avisos: log }).eq("id", r.id);
 }
 
 // ─────────────────────────────── panel

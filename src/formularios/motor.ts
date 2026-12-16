@@ -81,11 +81,27 @@ export type Final = {
 
 export type Oculto = { id: string; nombre: string; param: string };
 
+/** Tarea automática al enviar: un email o un WhatsApp a quien responde o a alguien del equipo, según el resultado.
+ *  En el texto se pueden usar {nombre}, {email}, {telefono}, {puntos}, {resultado}, {formulario}, {enlace} y {r:<id de pregunta>}. */
+export type Accion = {
+  id: string; activa?: boolean; nombre?: string;
+  tipo: "email" | "whatsapp";
+  a: "persona" | "equipo";
+  para?: string;                                    // equipo: email o teléfono (varios separados por comas)
+  asunto?: string;                                  // email
+  texto: string;
+  resultado?: "todos" | "pasa" | "eliminado";      // según si las reglas lo eliminan
+  si?: Grupo | null;                                // además, condiciones de respuestas
+  final?: string | null;                            // solo si termina en esta pantalla final
+  min?: number | null; max?: number | null;         // rango de puntos
+};
+
 export type Contenido = {
   preguntas: Pregunta[];
   finales: Final[];
   reglas?: Regla[];            // reglas globales (combinaciones de varias preguntas)
   ocultos?: Oculto[];          // campos ocultos que se leen del enlace (?origen=…&campana=…)
+  acciones?: Accion[];         // tareas automáticas al enviar (emails y WhatsApp); nunca llegan a la página pública
   /** diseno: «pasos» = una pregunta por pantalla (tipo Typeform, por defecto) · «simple» = todo en una página, como el de agendar llamada. */
   ajustes?: { color?: string; atras?: boolean; numeros?: boolean; dims?: string[]; diseno?: "pasos" | "simple" };
 };
@@ -445,9 +461,20 @@ export function normalizar(x: unknown): Contenido {
   }
   for (const f of finales) { f.si = limpiarGrupo(f.si, ids, opTexto); if (!f.si) delete f.si; }
   const reglas = (Array.isArray(c0.reglas) ? c0.reglas : []).map(limpiarRegla).filter((g): g is Regla => !!g);
+  const acciones: Accion[] = (Array.isArray(c0.acciones) ? c0.acciones : []).filter((x) => x && (x.tipo === "email" || x.tipo === "whatsapp")).slice(0, 30).map((x) => {
+    const si = limpiarGrupo(x.si, ids, opTexto);
+    return {
+      id: uid(x.id, "a"), activa: x.activa !== false, ...(x.nombre ? { nombre: str(x.nombre, 80) } : {}),
+      tipo: x.tipo, a: x.a === "equipo" ? "equipo" : "persona", ...(x.para ? { para: str(x.para, 300) } : {}),
+      ...(x.asunto ? { asunto: str(x.asunto, 200) } : {}), texto: str(x.texto, 4000),
+      resultado: x.resultado === "pasa" || x.resultado === "eliminado" ? x.resultado : "todos",
+      ...(si ? { si } : {}), ...(x.final && finIds.has(x.final) ? { final: x.final } : {}),
+      ...(numOpt(x.min) != null ? { min: numOpt(x.min) } : {}), ...(numOpt(x.max) != null ? { max: numOpt(x.max) } : {}),
+    } as Accion;
+  });
   const a = (c0.ajustes ?? {}) as Contenido["ajustes"] & object;
   return {
-    preguntas, finales, reglas, ocultos,
+    preguntas, finales, reglas, ocultos, ...(acciones.length ? { acciones } : {}),
     ajustes: { atras: a.atras !== false, ...(a.numeros ? { numeros: true } : {}), ...(a.diseno === "simple" ? { diseno: "simple" as const } : {}), ...(Array.isArray(a.dims) ? { dims: a.dims.map((d) => str(d, 40)).filter(Boolean) } : {}) },
   };
 }
@@ -475,4 +502,23 @@ export function contacto(c: Contenido, r: Respuestas): { nombre: string | null; 
     return typeof v === "string" && v.trim() ? v.trim().slice(0, 200) : null;
   };
   return { nombre: de("nombre"), email: de("email"), telefono: de("telefono") };
+}
+
+// ───────────────────────────────── tareas automáticas
+
+/** Las tareas que tocan con este resultado (activas y cuyas condiciones se cumplen). */
+export function accionesQueTocan(c: Contenido, r: Respuestas, res: { puntos: number; eliminado: boolean; final: string | null }): Accion[] {
+  return (c.acciones ?? []).filter((x) => x.activa !== false && x.texto.trim()
+    && (x.resultado !== "pasa" || !res.eliminado) && (x.resultado !== "eliminado" || res.eliminado)
+    && (!x.final || x.final === res.final)
+    && (x.min == null || res.puntos >= x.min) && (x.max == null || res.puntos <= x.max)
+    && cumpleGrupo(x.si, r));
+}
+
+/** Cambia {nombre}, {puntos}, {r:id}… por su valor. */
+export function rellenar(t: string, c: Contenido, r: Respuestas, vars: Record<string, string>): string {
+  return t.replace(/\{r:([\w-]+)\}/g, (_, id) => {
+    const p = c.preguntas.find((q) => q.id === id);
+    return p ? textoValor(p, r[id]) : "";
+  }).replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m));
 }

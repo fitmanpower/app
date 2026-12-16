@@ -7,7 +7,7 @@ import { useMarketing } from "@/marketing/Contexto";
 import { llamar } from "../api";
 import { contarEstados, guardarFormulario, leerCarpetas, leerFormulario, publicar, slugValido, TIPOS_FORM, type Carpeta, type Formulario, type TipoForm } from "../datos";
 import type { EstadoDef } from "../estados";
-import { esPantalla, nid, nombreTipo, nuevaPregunta, TIPOS, type Contenido, type Final, type Pregunta, type Regla, type TipoPregunta } from "../motor";
+import { esPantalla, nid, nombreTipo, nuevaPregunta, TIPOS, type Accion, type Contenido, type Final, type Pregunta, type Regla, type TipoPregunta } from "../motor";
 import { Publico } from "../publico/Publico";
 import { Asistente } from "./Asistente";
 import { EditorEstados } from "./EditorEstados";
@@ -15,7 +15,7 @@ import { EditorGrupo, resumenGrupo } from "./EditorGrupo";
 import { EditorPregunta } from "./EditorPregunta";
 import { enlacePublico } from "./VistaFormularios";
 
-type Sel = { t: "p"; id: string } | { t: "finales" } | { t: "reglas" } | { t: "ocultos" } | { t: "ajustes" };
+type Sel = { t: "p"; id: string } | { t: "finales" } | { t: "reglas" } | { t: "ocultos" } | { t: "acciones" } | { t: "ajustes" };
 
 /** Avisos antes de publicar (no bloquean). */
 function revisar(c: Contenido): string[] {
@@ -191,6 +191,7 @@ export function Editor({ id }: { id: string }) {
           <button type="button" aria-current={sel?.t === "finales"} onClick={() => setSel({ t: "finales" })}>🏁 Pantallas finales ({b.finales.length})</button>
           <button type="button" aria-current={sel?.t === "reglas"} onClick={() => setSel({ t: "reglas" })}>⚖️ Reglas combinadas ({b.reglas?.length ?? 0})</button>
           <button type="button" aria-current={sel?.t === "ocultos"} onClick={() => setSel({ t: "ocultos" })}>🔗 Campos ocultos ({b.ocultos?.length ?? 0})</button>
+          <button type="button" aria-current={sel?.t === "acciones"} onClick={() => setSel({ t: "acciones" })}>⚡ Tareas automáticas ({b.acciones?.length ?? 0})</button>
           <button type="button" aria-current={sel?.t === "ajustes"} onClick={() => setSel({ t: "ajustes" })}>⚙ Enlace y ajustes</button>
         </div>
       </nav>
@@ -211,6 +212,7 @@ export function Editor({ id }: { id: string }) {
         {sel?.t === "finales" && <Finales c={b} cambiar={cambiar} />}
         {sel?.t === "reglas" && <ReglasGlobales c={b} cambiar={cambiar} />}
         {sel?.t === "ocultos" && <Ocultos c={b} cambiar={cambiar} />}
+        {sel?.t === "acciones" && <Acciones c={b} cambiar={cambiar} />}
         {sel?.t === "ajustes" && (
           <div className="frm-campos">
             <h2>Enlace y ajustes</h2>
@@ -333,6 +335,60 @@ function Ocultos({ c, cambiar }: { c: Contenido; cambiar: (c: Contenido) => void
         </div>
       ))}
       <button type="button" className="btn mini" onClick={() => cambiar({ ...c, ocultos: [...os, { id: nid("h"), nombre: "", param: "" }] })}>+ Añadir campo oculto</button>
+    </div>
+  );
+}
+
+const VARIABLES = ["{nombre}", "{email}", "{telefono}", "{puntos}", "{resultado}", "{formulario}", "{enlace}"];
+
+function Acciones({ c, cambiar }: { c: Contenido; cambiar: (c: Contenido) => void }) {
+  const as = c.acciones ?? [];
+  const set = (i: number, x: Partial<Accion>) => cambiar({ ...c, acciones: as.map((a, j) => (j === i ? { ...a, ...x } : a)) });
+  const nueva = (tipo: Accion["tipo"], a: Accion["a"]): Accion => ({
+    id: nid("a"), activa: true, tipo, a, resultado: "pasa",
+    nombre: a === "equipo" ? "Aviso al equipo" : tipo === "email" ? "Email a la persona" : "WhatsApp a la persona",
+    ...(tipo === "email" ? { asunto: a === "equipo" ? "Nueva respuesta: {nombre} ({puntos} puntos)" : "Hemos recibido tus respuestas" } : {}),
+    texto: a === "equipo" ? "Nueva respuesta en «{formulario}» de {nombre} ({telefono}).\nPuntos: {puntos} · {resultado}\nVer: {enlace}" : "Hola {nombre}, gracias por responder. Te escribimos muy pronto.",
+  });
+  return (
+    <div className="frm-campos">
+      <h2>Tareas automáticas</h2>
+      <p className="frm-mut">Al enviar el formulario, la app manda un email o un WhatsApp según el resultado. Los emails salen del Gmail conectado en Conexiones (o de Resend) y los WhatsApp del número principal. Se guardan en cada respuesta. Funcionan con la versión publicada, así que publica después de cambiarlas.</p>
+      {as.map((a, i) => (
+        <section key={a.id} className={"frm-bloque" + (a.activa === false ? " off" : "")}>
+          <div className="bar">
+            <span>{a.tipo === "email" ? "✉️" : "💬"}</span>
+            <input type="text" className="crece" value={a.nombre ?? ""} onChange={(e) => set(i, { nombre: e.target.value })} placeholder="Nombre de la tarea" />
+            <label className="frm-check"><input type="checkbox" checked={a.activa !== false} onChange={(e) => set(i, { activa: e.target.checked })} /> Activa</label>
+            <button type="button" className="btn mini danger" onClick={() => cambiar({ ...c, acciones: as.filter((_, j) => j !== i) })}>Borrar</button>
+          </div>
+          <div className="frm-fila">
+            <label>Enviar<select value={a.tipo} onChange={(e) => set(i, { tipo: e.target.value as Accion["tipo"] })}><option value="email">Email</option><option value="whatsapp">WhatsApp</option></select></label>
+            <label>A<select value={a.a} onChange={(e) => set(i, { a: e.target.value as Accion["a"] })}><option value="persona">Quien responde</option><option value="equipo">Alguien del equipo</option></select></label>
+            {a.a === "equipo" && <label className="crece">{a.tipo === "email" ? "Emails" : "Teléfonos"} <small>(separados por comas)</small>
+              <input type="text" value={a.para ?? ""} onChange={(e) => set(i, { para: e.target.value })} placeholder={a.tipo === "email" ? "coach@…, setter@…" : "+34 600 000 000"} /></label>}
+          </div>
+          {a.a === "persona" && <small className="frm-mut">Usa el {a.tipo === "email" ? "email" : "teléfono"} que ha escrito en el formulario.</small>}
+          <span className="frm-lbl">Cuándo</span>
+          <div className="frm-fila">
+            <label>Resultado<select value={a.resultado ?? "todos"} onChange={(e) => set(i, { resultado: e.target.value as Accion["resultado"] })}>
+              <option value="todos">Siempre</option><option value="pasa">Si no queda eliminada</option><option value="eliminado">Si queda eliminada</option></select></label>
+            <label>Pantalla final<select value={a.final ?? ""} onChange={(e) => set(i, { final: e.target.value || null })}>
+              <option value="">Cualquiera</option>{c.finales.map((f) => <option key={f.id} value={f.id}>{f.titulo}</option>)}</select></label>
+            <label>Puntos desde<input type="number" value={a.min ?? ""} onChange={(e) => set(i, { min: e.target.value === "" ? null : Number(e.target.value) })} /></label>
+            <label>hasta<input type="number" value={a.max ?? ""} onChange={(e) => set(i, { max: e.target.value === "" ? null : Number(e.target.value) })} /></label>
+          </div>
+          <EditorGrupo g={a.si} c={c} onCambio={(g) => set(i, { si: g })} vacio="Sin condiciones de respuestas." />
+          {a.tipo === "email" && <label>Asunto<input type="text" value={a.asunto ?? ""} onChange={(e) => set(i, { asunto: e.target.value })} /></label>}
+          <label>Mensaje<textarea rows={5} value={a.texto} onChange={(e) => set(i, { texto: e.target.value })} /></label>
+          <small className="frm-mut">Puedes usar {VARIABLES.join(" ")} y *negrita*. {"{enlace}"} lleva a esta respuesta en la app (para el equipo).</small>
+        </section>
+      ))}
+      <div className="frm-fila">
+        <button type="button" className="btn mini" onClick={() => cambiar({ ...c, acciones: [...as, nueva("email", "persona")] })}>+ Email a quien responde</button>
+        <button type="button" className="btn mini" onClick={() => cambiar({ ...c, acciones: [...as, nueva("whatsapp", "persona")] })}>+ WhatsApp a quien responde</button>
+        <button type="button" className="btn mini" onClick={() => cambiar({ ...c, acciones: [...as, nueva("email", "equipo")] })}>+ Aviso al equipo</button>
+      </div>
     </div>
   );
 }
