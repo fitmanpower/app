@@ -99,7 +99,7 @@ export function RellenarEvaluacion({ k, c, n, listo, alta, total, intro }: { k: 
   const set = (id: string, val: any) => { setA((x) => ({ ...x, [id]: val })); setFalta((f) => f.filter((y) => y !== id)); };
   const vacia = (v: any) => v == null || (Array.isArray(v) ? v.length === 0 : String(v).trim() === "");
   /* En el alta de la clienta, las preguntas obligatorias de un paso hay que contestarlas antes de seguir. */
-  const pendientes = (i: number) => (alta ? SECCIONES_EV[i].preguntas.filter((q: any) => q.obligatoria && vacia(a[q.id])).map((q: any) => q.id) : []);
+  const pendientes = (i: number) => (alta ? SECCIONES_EV[i].preguntas.filter((q: any) => q.obligatoria && vacia(a[q.id]) && !(q.id === "peso" && a.afecta === "Sí")).map((q: any) => q.id) : []);
   const irA = (i: number) => {
     for (let j = 0; j < Math.min(i, SECCIONES_EV.length); j++) {
       const f = pendientes(j);
