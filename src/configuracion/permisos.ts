@@ -11,7 +11,7 @@ export const APARTADOS: Apartado[] = [
   { k: "clientes", t: "Planificador clientes", rutas: ["/clientes"] },
   // Conversaciones por puesto: Setting (chats individuales), Closer (solo quien ha agendado) y Servicio › Soporte (grupos con clientas).
   { k: "conversaciones", t: "Setting · Conversaciones", rutas: ["/conversaciones"] },
-  { k: "conv_closer", t: "Closer · Conversaciones", rutas: ["/closer"] },
+  { k: "conv_closer", t: "Closer · Prellamadas y follow-ups", rutas: ["/closer"] },
   { k: "soporte", t: "Servicio · Soporte", rutas: ["/servicio/soporte"] },
   // CRM: cada puesto ve su parte (la ficha de la persona, /crm/persona, la ve quien tenga cualquiera de las cuatro).
   { k: "crm_todos", t: "CRM · Todos", rutas: ["/crm/todos"] },

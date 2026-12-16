@@ -226,7 +226,7 @@ function EditarNumero({ n, empresa, equipo, servidor, onVolver }: { n: Numero; e
           ? <p className="meta">Para qué se usa: lo marca el puesto y los permisos de esta persona (Usuarios). Ahora: {c.uso === "closer" ? "Closer" : c.uso === "soporte" ? "Soporte" : "Setting"}.</p>
           : <label>Para qué se usa<select value={c.uso ?? "setting"} onChange={(e) => setC({ ...c, uso: e.target.value as "setting" | "closer" | "soporte" })}>
           <option value="setting">Setting: chats con leads (Conversaciones)</option>
-          <option value="closer">Closer: prellamadas, solo con quien ha agendado</option>
+          <option value="closer">Closer: prellamadas y follow-ups, solo con quien ha agendado</option>
           <option value="soporte">Coach: grupos de soporte con clientas</option></select></label>}
         <label className="wa-ck"><input type="checkbox" checked={!!c.principal} onChange={(e) => setC({ ...c, principal: e.target.checked })} />Número principal de la empresa</label>
       </div>

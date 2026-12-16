@@ -97,7 +97,7 @@ export function Lateral() {
           {item("/conversaciones", "Conversaciones", ruta.startsWith("/conversaciones"), <span className="lat-ico" aria-hidden>💬</span>)}
 
           {ve("/closer") && <div className="lat-sec">Closer</div>}
-          {item("/closer", "Conversaciones", ruta.startsWith("/closer"), <span className="lat-ico" aria-hidden>📞</span>)}
+          {item("/closer", "Prellamadas y follow-ups", ruta.startsWith("/closer"), <span className="lat-ico" aria-hidden>📞</span>)}
 
           {ve("/crm") && <div className="lat-sec">CRM</div>}
           {item("/crm", "Personas", ruta.startsWith("/crm"), <span className="lat-ico" aria-hidden>🗂️</span>)}
