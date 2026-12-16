@@ -54,9 +54,17 @@
 .frm-t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .frm-marcas{display:flex;gap:2px;font-size:11px;opacity:.8}
 .frm-anadir{margin:6px 4px}
-.frm-tipos{border:1px solid var(--line);border-radius:10px;padding:6px;display:flex;flex-direction:column;gap:2px;max-height:52vh;overflow:auto}
-.frm-tipos button{display:flex;align-items:center;gap:8px;border:0;background:none;padding:6px;border-radius:6px;font:inherit;font-size:13px;cursor:pointer;text-align:left;width:100%;color:var(--ink)}
-.frm-tipos button:hover{background:var(--soft)}
+/* Ventana para elegir el tipo de pregunta (centrada, encima de todo) */
+.frm-tipos-fondo{position:fixed;inset:0;z-index:200;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:20px}
+.frm-tipos{background:var(--bg);color:var(--ink);border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,.3);width:min(860px,100%);max-height:min(88vh,900px);display:flex;flex-direction:column;overflow:hidden}
+.frm-tipos-cab{display:flex;align-items:center;gap:8px;padding:14px 18px;border-bottom:1px solid var(--line)}
+.frm-tipos-cab h2{margin:0;font-size:18px}
+.frm-tipos-grupos{overflow-y:auto;padding:6px 18px 18px}
+.frm-tipos-grupos section{margin-top:10px}
+.frm-tipos-rejilla{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px}
+.frm-tipos-rejilla button{display:flex;align-items:center;gap:10px;border:1px solid var(--line);background:var(--bg);padding:12px;border-radius:10px;font:inherit;font-size:14px;cursor:pointer;text-align:left;width:100%;color:var(--ink);min-height:48px}
+.frm-tipos-rejilla button:hover{background:var(--soft);border-color:var(--ink)}
+.frm-tipos-rejilla .frm-ico{font-size:18px;width:24px;text-align:center;flex:none}
 .frm-izq-extra{border-top:1px solid var(--line);margin-top:auto;padding-top:8px;display:flex;flex-direction:column;gap:2px}
 .frm-centro{grid-row:3;overflow-y:auto;padding:14px 22px 60px}
 .frm-vista{grid-row:3;border-left:1px solid var(--line);background:var(--soft);padding:12px;overflow:hidden;display:flex;flex-direction:column;gap:8px}
