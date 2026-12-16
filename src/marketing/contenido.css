@@ -793,3 +793,24 @@ td.v i.aviso { font-style: normal; color: #c0392b; margin-left: 4px; cursor: hel
 .wa-qr{display:flex;flex-direction:column;align-items:center;gap:6px;border:1px dashed var(--line);border-radius:10px;padding:12px}
 .wa-qr img{width:240px;height:240px;image-rendering:pixelated}
 @media (max-width:560px){.wa-modos,.wa-2{grid-template-columns:1fr}}
+
+/* Cuellos de botella (embudo → pestaña 🚦) */
+.cb-tab td.nm{min-width:240px}
+.cb-dot{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:7px;vertical-align:baseline;background:var(--gr)}
+.cb-dot.verde{background:var(--g)}.cb-dot.amarillo{background:var(--a)}.cb-dot.rojo{background:var(--r)}
+.cb-obj{display:inline-flex;align-items:center;gap:4px}
+.cb-obj input{width:76px;min-height:32px;padding:4px 8px;text-align:right}
+.cb-gana{background:var(--soft)}
+.cb-mas{color:var(--g)!important;font-weight:700}
+.cb-todos td{background:var(--soft);font-weight:800}
+.cb-aviso{padding:8px 12px;border-radius:8px;background:var(--ab);font-size:13px}
+.cb-ejemplo{max-width:900px}
+.cb-ejemplo ul,.cb-ejemplo ol{margin:6px 0 12px;padding-left:20px;font-size:13px}
+.cb-plan td{white-space:normal}
+.cb-plan textarea{width:100%;min-width:220px;min-height:0;height:auto;border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:var(--bg);resize:vertical;font:inherit;font-size:13px;line-height:1.4}
+.cb-plan td.nm{min-width:300px}
+.cb-plan .cb-res textarea{min-width:200px;display:block;margin-bottom:4px}
+.cb-plan select,.cb-plan input{min-height:34px;padding:4px 8px;font-size:13px}
+.cb-plan select{max-width:190px}.cb-plan input[type=text]{width:130px}
+.cb-plan tr.est-hecha td.nm textarea{border-color:var(--g)}
+.cb-plan tr.est-descartada{opacity:.55}

@@ -16,6 +16,8 @@ type Props = {
   onBorrar: (id: string) => Promise<void>;
   onRefrescar: (id?: string) => Promise<void>;
   irAMetricas: () => void;
+  /** Abre la pantalla «Cuellos de botella» de una edición. */
+  onCuellos?: (edId: string) => void;
   onVistas: (vs: Vista[]) => Promise<void>;
 };
 type Calc = Map<string, Valor>;
@@ -52,7 +54,7 @@ function valorColor(m: Metrica, c: Calc): number | null {
 const videoId = (s: string) => s.match(/(?:v=|youtu\.be\/|live\/|video\/|shorts\/)([A-Za-z0-9_-]{11})/)?.[1] ?? (/^[A-Za-z0-9_-]{11}$/.test(s.trim()) ? s.trim() : null);
 const urlStudio = (id: string) => `https://studio.youtube.com/video/${id}/analytics/tab-overview/period-default`;
 
-export function TablaEmbudo({ emb, eds, editor, onCambiar, onNueva, onBorrar, onRefrescar, irAMetricas, onVistas }: Props) {
+export function TablaEmbudo({ emb, eds, editor, onCambiar, onNueva, onBorrar, onRefrescar, irAMetricas, onCuellos, onVistas }: Props) {
   const [plegados, setPlegados] = useState<Set<string>>(() => {
     try { return new Set(JSON.parse(localStorage.getItem("fmpPlegados:" + emb.id) ?? "[]")); } catch { return new Set(); }
   });
@@ -148,7 +150,7 @@ export function TablaEmbudo({ emb, eds, editor, onCambiar, onNueva, onBorrar, on
       </div>
 
       {edAbierta && <PanelEdicion key={edAbierta.id} ed={edAbierta} emb={emb} editor={editor} onCambiar={onCambiar} onBorrar={async () => { await onBorrar(edAbierta.id); setAbierta(null); }}
-        onRefrescar={() => onRefrescar(edAbierta.id)} onCerrar={() => setAbierta(null)} />}
+        onRefrescar={() => onRefrescar(edAbierta.id)} onCerrar={() => setAbierta(null)} onCuellos={onCuellos ? () => onCuellos(edAbierta.id) : undefined} />}
 
       {!eds.length ? <div className="empty">Aún no hay ninguna edición. Pulsa «+ {emb.edicion_nombre}» para crear la primera.</div> : (
         <div className="ctw">
@@ -365,8 +367,8 @@ function Campo({ m, ed, val, etiqueta, foco, onCambiar, onSalir }: { m: Metrica;
   );
 }
 
-function PanelEdicion({ ed, emb, editor, onCambiar, onBorrar, onRefrescar, onCerrar }: {
-  ed: Edicion; emb: Embudo; editor: boolean; onCambiar: Props["onCambiar"]; onBorrar: () => Promise<void>; onRefrescar: () => void; onCerrar: () => void;
+function PanelEdicion({ ed, emb, editor, onCambiar, onBorrar, onRefrescar, onCerrar, onCuellos }: {
+  ed: Edicion; emb: Embudo; editor: boolean; onCambiar: Props["onCambiar"]; onBorrar: () => Promise<void>; onRefrescar: () => void; onCerrar: () => void; onCuellos?: () => void;
 }) {
   const clases = [...new Set(emb.metricas.filter((m) => m.clase).map((m) => m.clase!))];
   const nombreClase = (c: string) => emb.metricas.find((m) => m.k === `asis_${c}`)?.n.replace(/^Asistencia /, "") ?? c;
@@ -439,7 +441,8 @@ function PanelEdicion({ ed, emb, editor, onCambiar, onBorrar, onRefrescar, onCer
       )}
       <p className="meta" style={{ margin: 0 }}>Horas en hora de Madrid. Solo cuentan los registros dentro de esa ventana; sin hora = el día entero.</p>
       <PorDias ed={ed} />
-      <div className="bar"><button className="btn" type="button" onClick={() => setDoc(true)}>📄 Abrir documento de la edición</button></div>
+      <div className="bar"><button className="btn" type="button" onClick={() => setDoc(true)}>📄 Abrir documento de la edición</button>
+        {onCuellos && <button className="btn" type="button" onClick={onCuellos}>🚦 Cuellos de botella y plan de acción</button>}</div>
       {doc && <Documento ed={ed} editor={editor} onCambiar={onCambiar} onCerrar={() => setDoc(false)} />}
       {ed.auto_error && <p className="err">⚠ {ed.auto_error}</p>}
       {ed.auto_at && !ed.auto_error && <p className="meta">Datos automáticos leídos el {new Date(ed.auto_at).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" })}.</p>}

@@ -287,6 +287,8 @@ export function generar(b: Bloques): Metrica[] {
   if (b.meta) {
     ms.push(M("inversion", "Inversión", G1, { fuente: "meta.gasto", fmt: "eur", ayuda: "Gasto en Meta Ads de las campañas del embudo, entre inicio y fin de captación." }));
     ms.push(M("ctr", "CTR", G1, { fuente: "meta.ctr", fmt: "pct", mejor: "alto", ayuda: "Clics en el enlace ÷ impresiones." }));
+    ms.push(M("impresiones", "Impresiones", G1, { fuente: "meta.impresiones", oculta: true, ayuda: "Impresiones de las campañas del embudo en Meta Ads (sirven para el CPM)." }));
+    ms.push(M("cpm", "CPM (coste por 1.000 impresiones)", G1, { f: "inversion / impresiones * 1000", fmt: "eur", mejor: "bajo", ayuda: "Inversión ÷ impresiones × 1.000." }));
   }
   if (b.landing) {
     ms.push(M("visitas_landing", "Visitas a la página", G1, { fuente: "pagina.visitas", ayuda: "Personas distintas que abren la página (contador de la app, 1 por navegador y día)." }));

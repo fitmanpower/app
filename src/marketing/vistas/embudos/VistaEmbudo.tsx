@@ -10,11 +10,12 @@ import { TablaEmbudo } from "./TablaEmbudo";
 import { EditorMetricas } from "./EditorMetricas";
 import { Constructor } from "./Constructor";
 import { Asistente } from "./Asistente";
+import { PanelCuellos } from "./CuellosBotella";
 import { avisarEmbudos } from "../../componentes/Lateral";
 import { supabase } from "@/lib/supabase";
 
-type Ver = "resultados" | "metricas" | "ajustes";
-const TXT: Record<Ver, string> = { resultados: "Resultados", metricas: "Pasos y métricas", ajustes: "Ajustes" };
+type Ver = "resultados" | "cuellos" | "metricas" | "ajustes";
+const TXT: Record<Ver, string> = { resultados: "Resultados", cuellos: "🚦 Cuellos de botella", metricas: "Pasos y métricas", ajustes: "Ajustes" };
 
 export function VistaEmbudo({ id }: { id: string }) {
   const { editor, aviso, sesion } = useMarketing();
@@ -25,6 +26,12 @@ export function VistaEmbudo({ id }: { id: string }) {
   const [eds, setEds] = useState<Edicion[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [avanzado, setAvanzado] = useState(false);
+  const [edCuellos, setEdCuellos] = useState<string | null>(qs.get("ed"));
+  /** Abre los cuellos de botella de una edición (desde la tabla o el selector) y lo deja en la dirección para compartirlo. */
+  const verCuellos = useCallback((edId: string) => {
+    setEdCuellos(edId); setVer("cuellos");
+    router.replace(`/marketing/embudos/${id}?ver=cuellos&ed=${edId}`, { scroll: false });
+  }, [router, id]);
 
   const cargar = useCallback(() => leerEmbudo(id).then((r) => {
     if (!r.embudo) { setError("Este embudo no existe o no tienes acceso."); return; }
@@ -81,7 +88,7 @@ export function VistaEmbudo({ id }: { id: string }) {
         <h1>{emb.nombre}</h1>
         <span className="sp" />
         <div className="seg" role="group" aria-label="Vista">
-          {(["resultados", "metricas", "ajustes"] as Ver[]).map((v) => (
+          {(["resultados", "cuellos", "metricas", "ajustes"] as Ver[]).map((v) => (
             <button key={v} type="button" aria-pressed={ver === v} onClick={() => setVer(v)}>{TXT[v]}</button>
           ))}
         </div>
@@ -90,13 +97,14 @@ export function VistaEmbudo({ id }: { id: string }) {
 
       {ver === "resultados" && (
         <TablaEmbudo emb={emb} eds={eds} editor={editor} onCambiar={cambiarEdicion} onNueva={nuevaEdicion} onBorrar={quitarEdicion} onRefrescar={refrescar}
-          irAMetricas={() => setVer("metricas")}
+          irAMetricas={() => setVer("metricas")} onCuellos={verCuellos}
           onVistas={async (vistas) => {
             const cfg = { ...emb.cfg, vistas };
             setEmb({ ...emb, cfg });
             try { await guardarEmbudo(emb.id, { cfg }); } catch (e) { aviso("No se pudo guardar la vista: " + (e as Error).message); }
           }} />
       )}
+      {ver === "cuellos" && <PanelCuellos emb={emb} eds={eds} edId={edCuellos} editor={editor} onElegir={verCuellos} />}
       {ver === "metricas" && (avanzado ? (
         <>
           <p className="note" style={{ margin: "0 0 10px" }}>Modo avanzado: fórmulas y orden a mano. Si luego cambias los pasos en el modo sencillo, las métricas de los pasos vuelven a su forma original (los datos extra y los objetivos se mantienen).
