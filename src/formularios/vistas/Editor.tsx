@@ -5,10 +5,12 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { llamar } from "../api";
-import { guardarFormulario, leerFormulario, publicar, slugValido, TIPOS_FORM, type Formulario, type TipoForm } from "../datos";
+import { contarEstados, guardarFormulario, leerCarpetas, leerFormulario, publicar, slugValido, TIPOS_FORM, type Carpeta, type Formulario, type TipoForm } from "../datos";
+import type { EstadoDef } from "../estados";
 import { esPantalla, nid, nombreTipo, nuevaPregunta, TIPOS, type Contenido, type Final, type Pregunta, type Regla, type TipoPregunta } from "../motor";
 import { Publico } from "../publico/Publico";
 import { Asistente } from "./Asistente";
+import { EditorEstados } from "./EditorEstados";
 import { EditorGrupo, resumenGrupo } from "./EditorGrupo";
 import { EditorPregunta } from "./EditorPregunta";
 import { enlacePublico } from "./VistaFormularios";
@@ -40,6 +42,8 @@ export function Editor({ id }: { id: string }) {
   const [vista, setVista] = useState(true);
   const [confirmar, setConfirmar] = useState(false);
   const [slug, setSlug] = useState("");
+  const [carpetas, setCarpetas] = useState<Carpeta[]>([]);
+  const [enUso, setEnUso] = useState<Record<string, number>>({});
   const deshacer = useRef<Contenido | null>(null);
   const t = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -50,6 +54,8 @@ export function Editor({ id }: { id: string }) {
       const p0 = x.borrador.preguntas.find((p) => !esPantalla(p)) ?? x.borrador.preguntas[0];
       if (p0) setSel({ t: "p", id: p0.id });
       if (new URLSearchParams(window.location.search).get("asistente") === "1") setAsis(true);
+      leerCarpetas(x.empresa_id).then(setCarpetas, () => {});
+      contarEstados(id).then(setEnUso, () => {});
     }, (e) => setError(String(e.message ?? e)));
   }, [id]);
 
@@ -106,8 +112,8 @@ export function Editor({ id }: { id: string }) {
     aviso("Pregunta borrada", () => cambiar(antes));
   };
 
-  const guardarDatos = async (x: { nombre?: string; tipo?: TipoForm; slug?: string }) => {
-    try { await guardarFormulario(id, x); setF({ ...f, ...x }); if (x.slug) aviso("Enlace cambiado"); }
+  const guardarDatos = async (x: { nombre?: string; tipo?: TipoForm; slug?: string; carpeta_id?: string | null; estados?: EstadoDef[] }) => {
+    try { await guardarFormulario(id, x); setF({ ...f, ...x }); if (x.slug) aviso("Enlace cambiado"); if (x.estados) aviso("Clasificación guardada"); if (x.carpeta_id !== undefined) aviso("Carpeta cambiada"); }
     catch (e) { aviso((e as Error).message); if (x.slug) setSlug(f.slug); }
   };
   const hacerPublicar = async () => {
@@ -218,7 +224,21 @@ export function Editor({ id }: { id: string }) {
               {f.publicado && <button type="button" className="btn mini" onClick={async () => { await guardarFormulario(id, { activo: !f.activo }); setF({ ...f, activo: !f.activo }); }}>{f.activo ? "Desactivar" : "Activar"}</button>}
               {f.publicado && <button type="button" className="btn mini" onClick={() => navigator.clipboard?.writeText(enlacePublico(f.slug)).then(() => aviso("Enlace copiado"))}>Copiar enlace</button>}
             </div>
-            <label>Para<select value={f.tipo} onChange={(e) => guardarDatos({ tipo: e.target.value as TipoForm })}>{TIPOS_FORM.map((x) => <option key={x.k} value={x.k}>{x.t}</option>)}</select></label>
+            <div className="frm-fila">
+              <label>Carpeta<select value={f.carpeta_id ?? ""} onChange={(e) => guardarDatos({ carpeta_id: e.target.value || null })}>
+                <option value="">Sin carpeta</option>{carpetas.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}</select></label>
+              <label>Tipo<select value={f.tipo} onChange={(e) => guardarDatos({ tipo: e.target.value as TipoForm })}>{TIPOS_FORM.map((x) => <option key={x.k} value={x.k}>{x.t}</option>)}</select></label>
+            </div>
+            <h3>Clasificación de las respuestas</h3>
+            <EditorEstados key={JSON.stringify(f.estados)} estados={f.estados} enUso={enUso} onGuardar={(estados) => guardarDatos({ estados })} />
+            <h3>Diseño</h3>
+            <div className="frm-disenos" role="radiogroup">
+              {([["pasos", "Paso a paso", "Una pregunta por pantalla, con transiciones (tipo Typeform). Ideal para candidaturas, tests y cualificación."],
+                ["simple", "Simple", "Todas las preguntas en una sola página, como el formulario de agendar llamada. Ideal para formularios internos, eventos o revisiones."]] as const).map(([k, t, d]) => (
+                <button key={k} type="button" role="radio" aria-checked={(b.ajustes?.diseno ?? "pasos") === k} onClick={() => cambiar({ ...b, ajustes: { ...b.ajustes, diseno: k } })}><b>{t}</b><span>{d}</span></button>
+              ))}
+            </div>
+            <h3>Más ajustes</h3>
             <label className="frm-check"><input type="checkbox" checked={b.ajustes?.atras !== false} onChange={(e) => cambiar({ ...b, ajustes: { ...b.ajustes, atras: e.target.checked } })} /> Dejar volver a la pregunta anterior</label>
             <label>Perfiles del test <small>(separados por comas; para tests con resultado por perfil)</small>
               <input type="text" defaultValue={(b.ajustes?.dims ?? []).join(", ")} onBlur={(e) => cambiar({ ...b, ajustes: { ...b.ajustes, dims: e.target.value.split(",").map((x) => x.trim()).filter(Boolean) } })} placeholder="Ej.: emocional, restrictiva, desordenada" /></label>

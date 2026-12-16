@@ -86,7 +86,8 @@ export type Contenido = {
   finales: Final[];
   reglas?: Regla[];            // reglas globales (combinaciones de varias preguntas)
   ocultos?: Oculto[];          // campos ocultos que se leen del enlace (?origen=…&campana=…)
-  ajustes?: { color?: string; atras?: boolean; numeros?: boolean; dims?: string[] };
+  /** diseno: «pasos» = una pregunta por pantalla (tipo Typeform, por defecto) · «simple» = todo en una página, como el de agendar llamada. */
+  ajustes?: { color?: string; atras?: boolean; numeros?: boolean; dims?: string[]; diseno?: "pasos" | "simple" };
 };
 
 export type Valor = string | number | string[] | { archivo: string; nombre?: string } | { intentos: number } | null;
@@ -447,7 +448,7 @@ export function normalizar(x: unknown): Contenido {
   const a = (c0.ajustes ?? {}) as Contenido["ajustes"] & object;
   return {
     preguntas, finales, reglas, ocultos,
-    ajustes: { atras: a.atras !== false, ...(a.numeros ? { numeros: true } : {}), ...(Array.isArray(a.dims) ? { dims: a.dims.map((d) => str(d, 40)).filter(Boolean) } : {}) },
+    ajustes: { atras: a.atras !== false, ...(a.numeros ? { numeros: true } : {}), ...(a.diseno === "simple" ? { diseno: "simple" as const } : {}), ...(Array.isArray(a.dims) ? { dims: a.dims.map((d) => str(d, 40)).filter(Boolean) } : {}) },
   };
 }
 
@@ -462,7 +463,7 @@ export function versionPublica(c: Contenido): Contenido {
     })),
     finales: [], // la pantalla final la decide el servidor al enviar
     ocultos: c.ocultos,
-    ajustes: { atras: c.ajustes?.atras, numeros: c.ajustes?.numeros },
+    ajustes: { atras: c.ajustes?.atras, numeros: c.ajustes?.numeros, diseno: c.ajustes?.diseno },
   };
 }
 

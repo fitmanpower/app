@@ -155,3 +155,44 @@
 .ff-rp-caja .ff-btn.ff-rp-enviar{width:auto;border-radius:22px;padding:0 16px;white-space:nowrap}
 .ff-rp-nota{font-size:12px;color:var(--mut);margin:6px 12px 0}
 .ff-burbuja{white-space:pre-wrap}
+
+/* Diseño simple: todo en una página */
+.ff-simple-cuerpo{width:min(680px,100%);margin:0 auto;padding:24px 20px 80px;display:flex;flex-direction:column;gap:12px}
+.ff-simple-pant{padding:8px 0}
+.ff-simple-pant.bienvenida{padding-bottom:12px;border-bottom:1px solid var(--line);margin-bottom:6px}
+.ff-simple-sec{font-size:19px;font-weight:800;margin:18px 0 0}
+.ff-simple-p{border:1px solid var(--line);border-radius:14px;padding:18px 18px 20px;background:#fff;scroll-margin:80px}
+.ff-simple-p.con-error{border-color:var(--rojo)}
+.ff-simple-t{font-size:18px;line-height:1.35;font-weight:700;margin:0 0 6px}
+.ff-simple-t .ff-num{font-size:.75em;vertical-align:.1em}
+.ff-simple .ff-campo{margin-top:14px}
+.ff-simple .ff-ayuda{font-size:15px}
+.ff-simple .ff-input{font-size:18px}
+.ff-simple .ff-acciones{margin-top:10px}
+
+/* Pantallas (bienvenida y secciones): centradas y con un botón que se ve que hay que pulsar */
+.ff-panel.pantalla{text-align:center}
+.ff-panel.pantalla .ff-img{margin:0 auto 20px}
+.ff-panel.pantalla .ff-titulo{font-size:clamp(26px,4.4vw,38px)}
+.ff-panel.pantalla .ff-campo:empty{display:none}
+.ff-panel.pantalla .ff-acciones{flex-direction:column;justify-content:center;gap:10px;margin-top:32px}
+.ff-panel.pantalla .ff-btn{min-width:220px;font-size:19px;padding:14px 28px;box-shadow:0 6px 18px rgba(249,185,0,.35)}
+.ff-parte{display:inline-block;font-size:13px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#7a5c00;background:#fff4d1;border-radius:999px;padding:6px 14px;margin:0 0 16px}
+.ff-flecha{display:inline-block;font-size:1.1em;animation:ff-empuja 1.4s ease-in-out infinite}
+@keyframes ff-empuja{0%,100%{transform:translateX(0)}50%{transform:translateX(5px)}}
+.ff-toca{font-size:13px;color:var(--mut)}
+@media (prefers-reduced-motion:reduce){.ff-flecha{animation:none}}
+
+/* Móvil: contenido centrado en la pantalla y botones grandes al alcance del pulgar */
+@media (max-width:600px){
+  .ff-centro{align-items:center;padding:20px 18px 96px}
+  .ff-panel{margin:auto 0}
+  .ff-titulo{font-size:24px}
+  .ff-acciones{margin-top:26px}
+  .ff-acciones .ff-btn{width:100%;min-height:56px;font-size:19px}
+  .ff-panel.pantalla .ff-btn{width:100%;min-width:0}
+  .ff-op{min-height:54px;padding:14px 16px}
+  .ff-opciones.fila .ff-op{min-width:0;flex:1 1 100%}
+  .ff-nav{bottom:14px;right:14px}
+  .ff-nav button{width:40px;height:36px}
+}

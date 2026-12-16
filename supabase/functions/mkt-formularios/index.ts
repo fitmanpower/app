@@ -28,7 +28,14 @@ class Fallo extends Error { constructor(m: string, public status = 400) { super(
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
-type Form = { id: string; empresa_id: string; nombre: string; slug: string; activo: boolean; borrador: Any; publicado: Any; publicado_at: string | null };
+type Form = { id: string; empresa_id: string; nombre: string; slug: string; activo: boolean; borrador: Any; publicado: Any; publicado_at: string | null; estados?: Any };
+
+/** Clasificación propia del formulario: a qué estado entra cada respuesta y adónde van las que eliminan las reglas. */
+function clasificacion(estados: Any): { inicial: string; descarte: string | null } {
+  const l = Array.isArray(estados) ? estados.filter((x: Any) => x && typeof x.k === "string" && x.k) : [];
+  if (!l.length) return { inicial: "pendiente", descarte: "eliminado" };
+  return { inicial: (l.find((x: Any) => x.rol === "inicial") ?? l[0]).k, descarte: l.find((x: Any) => x.rol === "descarte")?.k ?? null };
+}
 
 async function usuario(req: Request) {
   const jwt = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
@@ -59,7 +66,7 @@ async function respuesta(token: unknown) {
   if (typeof token !== "string" || token.length < 20) throw new Fallo("Sesión no válida", 401);
   const { data: r } = await db.from("mkt_frm_respuestas").select("*").eq("token", token).maybeSingle();
   if (!r) throw new Fallo("Sesión no válida", 401);
-  const { data: f } = await db.from("mkt_frm_formularios").select("id,empresa_id,nombre,slug,activo,borrador,publicado,publicado_at").eq("id", r.formulario_id).maybeSingle();
+  const { data: f } = await db.from("mkt_frm_formularios").select("id,empresa_id,nombre,slug,activo,borrador,publicado,publicado_at,estados").eq("id", r.formulario_id).maybeSingle();
   if (!f) throw new Fallo("Formulario no encontrado", 404);
   const prueba = !!r.params?.prueba;
   if (!prueba && (!f.activo || !f.publicado)) throw new Fallo("Este formulario no está disponible ahora mismo.", 410);
@@ -248,16 +255,16 @@ async function enviar(b: Any) {
   for (const [k, v] of Object.entries(resp0)) if (v && typeof v === "object" && "archivo" in v && !mios.has((v as Any).archivo)) delete resp0[k];
 
   const res = puntuar(c, resp0, forzado);
+  const cl = clasificacion(f.estados);
   const auto = res.lineas;
   const puntosAuto = auto.reduce((s, l) => s + (l.efecto === "sumar" ? l.puntos : l.efecto === "restar" ? -l.puntos : 0), 0);
   const { error } = await db.from("mkt_frm_respuestas").update({
     respuestas: resp0, fase: "completa", completada_at: new Date().toISOString(), ...contacto(c, resp0),
-    puntos_auto: puntosAuto, eliminado_auto: res.eliminado, estado: res.eliminado ? "eliminado" : "pendiente",
+    puntos_auto: puntosAuto, eliminado_auto: res.eliminado, estado: res.eliminado && cl.descarte ? cl.descarte : cl.inicial,
     desglose: auto, dims: res.dims, final_id: res.final,
   }).eq("id", r.id).eq("fase", "en_curso");
   if (error) throw new Fallo("No se pudo enviar: " + error.message, 500);
   const fin = c.finales.find((x) => x.id === res.final) ?? { titulo: "¡Gracias!", texto: "Hemos recibido tus respuestas." };
-  void f;
   return { final: { titulo: fin.titulo, texto: fin.texto ?? "", boton: (fin as Any).boton ?? null, imagen: (fin as Any).imagen ?? null } };
 }
 
@@ -289,17 +296,19 @@ async function asistente(req: Request, b: Any) {
 async function recalcular(req: Request, b: Any) {
   const u = await usuario(req);
   if (!u) throw new Fallo("Sesión no válida", 401);
-  const { data: f } = await db.from("mkt_frm_formularios").select("id,empresa_id,publicado,borrador").eq("id", b.formulario).maybeSingle();
+  const { data: f } = await db.from("mkt_frm_formularios").select("id,empresa_id,publicado,borrador,estados").eq("id", b.formulario).maybeSingle();
   if (!f || !(await esEditor(u.id, f.empresa_id))) throw new Fallo("Sin permiso", 403);
   const { data: rs } = await db.from("mkt_frm_respuestas").select("id,respuestas,params,estado,eliminado_auto,final_id").eq("formulario_id", f.id).eq("fase", "completa");
+  const cl = clasificacion(f.estados);
   let n = 0;
   for (const r of rs ?? []) {
     const c = normalizar(r.params?.prueba ? f.borrador : (f.publicado ?? f.borrador));
     const res = puntuar(c, r.respuestas);
     const auto = res.lineas;
     const puntosAuto = auto.reduce((s, l) => s + (l.efecto === "sumar" ? l.puntos : l.efecto === "restar" ? -l.puntos : 0), 0);
-    // El estado solo se toca si lo había puesto el sistema (eliminado automático ↔ pendiente).
-    const estado = r.estado === "preseleccionado" ? r.estado : res.eliminado ? "eliminado" : r.eliminado_auto && r.estado === "eliminado" ? "pendiente" : r.estado;
+    // El estado solo se toca si lo había puesto el sistema (inicial ↔ descarte); los que se cambiaron a mano se respetan.
+    const estado = res.eliminado && cl.descarte && r.estado === cl.inicial ? cl.descarte
+      : !res.eliminado && r.eliminado_auto && cl.descarte && r.estado === cl.descarte ? cl.inicial : r.estado;
     await db.from("mkt_frm_respuestas").update({ puntos_auto: puntosAuto, eliminado_auto: res.eliminado, desglose: auto, dims: res.dims, final_id: res.final, estado }).eq("id", r.id);
     n++;
   }

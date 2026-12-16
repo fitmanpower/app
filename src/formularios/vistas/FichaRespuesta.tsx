@@ -10,7 +10,7 @@ import {
   type Archivo, type Estado, type Formulario, type Intento, type RespuestaFila,
 } from "../datos";
 import { esPantalla, extrasDe, normalizar, respondida, textoValor, type Pregunta } from "../motor";
-import { ESTADOS } from "./VistaRespuestas";
+import { descarteDe, verEstado } from "../estados";
 
 const num = (n: number) => (Math.round(n * 10) / 10).toLocaleString("es-ES");
 const fecha = (d: string) => new Date(d).toLocaleString("es-ES", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
@@ -87,9 +87,11 @@ export function FichaRespuesta({ id, rid }: { id: string; rid: string }) {
       {r.fase === "completa" && (
         <div className="frm-revision">
           <div className="frm-seg">
-            {ESTADOS.map((e) => <button key={e.k} type="button" aria-pressed={r.estado === e.k} disabled={!editor} className={e.cls} onClick={() => guardar({ estado: e.k as Estado })}>{e.t}</button>)}
+            {(f.estados.some((e) => e.k === r.estado) ? f.estados : [...f.estados, verEstado(f.estados, r.estado)]).map((e) => (
+              <button key={e.k} type="button" aria-pressed={r.estado === e.k} disabled={!editor} className={r.estado === e.k ? "est-" + e.color : ""} onClick={() => guardar({ estado: e.k as Estado })}>{e.t}</button>
+            ))}
           </div>
-          {r.eliminado_auto && <p className="frm-aviso-elim">⛔ Las reglas del formulario lo marcaron como eliminado{r.estado !== "eliminado" ? " (cambiado a mano)" : ""}.</p>}
+          {r.eliminado_auto && <p className="frm-aviso-elim">⛔ Las reglas del formulario lo marcaron como eliminado{descarteDe(f.estados) && r.estado !== descarteDe(f.estados) ? " (cambiado a mano)" : ""}.</p>}
           <label className="frm-nota">Nota interna <small>(solo la ve el equipo)</small>
             <textarea rows={3} value={nota} disabled={!editor} onChange={(e) => setNota(e.target.value)} onBlur={() => nota !== r.nota && guardar({ nota })} placeholder="Ej.: buena energía en el vídeo, flojo cerrando la llamada…" /></label>
         </div>
