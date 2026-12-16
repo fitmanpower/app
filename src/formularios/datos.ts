@@ -26,6 +26,7 @@ export type RespuestaFila = {
   nombre: string | null; email: string | null; telefono: string | null;
   puntos_auto: number; puntos_manual: Record<string, number>; puntos_total: number; eliminado_auto: boolean;
   desglose: Linea[]; dims: Record<string, number>; final_id: string | null; estado: Estado; nota: string;
+  avisos?: { id: string; nombre: string | null; tipo: "email" | "whatsapp"; a: "persona" | "equipo"; para: string | null; ok: boolean; error: string | null; at: string }[];
   created_at: string; completada_at: string | null; updated_at: string;
 };
 export type Archivo = { id: string; pregunta_id: string; tipo: "video" | "audio" | "archivo"; ruta: string; nombre: string | null; mime: string | null; bytes: number | null; segundos: number | null; grabado: boolean };

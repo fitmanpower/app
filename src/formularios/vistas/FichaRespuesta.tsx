@@ -145,6 +145,18 @@ export function FichaRespuesta({ id, rid }: { id: string; rid: string }) {
           )}
           {Object.keys(r.dims ?? {}).length > 0 && <><h3>Perfiles</h3><ul className="frm-desglose">{Object.entries(r.dims).sort((a, b) => b[1] - a[1]).map(([k, v]) => <li key={k}><span className="v">{num(v)}</span><span>{k}</span></li>)}</ul></>}
           {r.final_id && <p className="frm-mut">Pantalla final: «{c.finales.find((x) => x.id === r.final_id)?.titulo ?? r.final_id}»</p>}
+          {!!r.avisos?.length && (<>
+            <h2>Tareas automáticas</h2>
+            <ul className="frm-avisos">
+              {r.avisos.map((x, i) => (
+                <li key={i} className={x.ok ? "ok" : "ko"}>
+                  <span>{x.tipo === "email" ? "✉️" : "💬"}</span>
+                  <span><b>{x.nombre || (x.tipo === "email" ? "Email" : "WhatsApp")}</b> → {x.para ?? "—"}<br />
+                    <small>{x.ok ? "Enviado" : x.error ?? "No enviado"} · {new Date(x.at).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" })}</small></span>
+                </li>
+              ))}
+            </ul>
+          </>)}
           <h2>Origen</h2>
           {Object.keys(r.ocultos ?? {}).length || Object.keys(r.params ?? {}).length ? (
             <dl className="frm-dl">

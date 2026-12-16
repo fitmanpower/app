@@ -240,3 +240,9 @@
 .frm-disenos button{font:inherit;text-align:left;border:1.5px solid var(--line);background:#fff;border-radius:10px;padding:10px 12px;cursor:pointer;display:flex;flex-direction:column;gap:3px}
 .frm-disenos button span{font-size:12px;color:var(--mut)}
 .frm-disenos button[aria-checked=true]{border-color:#111;background:#fff8e1}
+/* Tareas automáticas */
+.frm-bloque.off{opacity:.6}
+.frm-avisos{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.frm-avisos li{display:flex;gap:10px;align-items:flex-start;border:1px solid #e6e6e0;border-radius:10px;padding:8px 10px;font-size:13.5px}
+.frm-avisos li.ok{border-color:#bfe3cc;background:#f3fbf6}
+.frm-avisos li.ko{border-color:#f3c7c2;background:#fdf3f2}
