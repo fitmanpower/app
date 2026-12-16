@@ -14,6 +14,8 @@ const BOTONES: { cmd: string; t: string; titulo: string; estado?: boolean }[] = 
   { cmd: "|", t: "", titulo: "" },
   { cmd: "insertUnorderedList", t: "•", titulo: "Viñetas", estado: true },
   { cmd: "insertOrderedList", t: "1.", titulo: "Lista numerada", estado: true },
+  { cmd: "outdent", t: "⇤", titulo: "Subir un nivel (Mayús+Tab)" },
+  { cmd: "indent", t: "⇥", titulo: "Bajar un nivel / sublista (Tab)" },
   { cmd: "|", t: "", titulo: "" },
   { cmd: "justifyLeft", t: "izq", titulo: "Alinear a la izquierda", estado: true },
   { cmd: "justifyCenter", t: "centro", titulo: "Centrar", estado: true },
@@ -90,6 +92,16 @@ export function EditorRico({ value, onChange, filas = 3, placeholder }: Props) {
       <div ref={ref} className="frm-rico-area" contentEditable suppressContentEditableWarning role="textbox" aria-multiline="true"
         data-placeholder={placeholder ?? ""} style={{ minHeight: `${Math.max(2, filas) * 1.5 + 1}em` }}
         onInput={guardar} onBlur={guardar} onKeyUp={leerEstado} onMouseUp={leerEstado}
+        onKeyDown={(e) => {
+          // Tab dentro de una lista = subnivel; Mayús+Tab = vuelve al nivel de arriba.
+          if (e.key !== "Tab") return;
+          const n = window.getSelection()?.anchorNode;
+          const li = (n?.nodeType === 1 ? (n as Element) : n?.parentElement)?.closest("li");
+          if (!li || !ref.current?.contains(li)) return;
+          e.preventDefault();
+          document.execCommand(e.shiftKey ? "outdent" : "indent");
+          guardar();
+        }}
         onPaste={(e) => {
           // Al pegar se quita el formato de fuera (Word, webs…) para no meter estilos raros.
           e.preventDefault();

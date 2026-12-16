@@ -1,7 +1,7 @@
 // Texto con formato de los formularios. Se guarda como texto plano con marcas sencillas
 // (así no se guarda HTML y el texto sigue leyéndose bien en cualquier sitio):
 //   **negrita**  *cursiva*  __subrayado__  ~~tachado~~  [texto](https://enlace)
-//   «- » al principio de la línea = viñeta · «1. » = lista numerada
+//   «- » al principio de la línea = viñeta · «1. » = lista numerada · 2 espacios delante por cada subnivel
 //   «[centro] », «[derecha] », «[justificar] » al principio de la línea = alineación
 // Una línea vacía separa párrafos. Los textos antiguos (sin marcas) se ven igual que antes.
 import type { ReactNode } from "react";
@@ -14,7 +14,28 @@ export type Nodo =
 export type Bloque =
   | { t: "p"; alin: Alin; h: Nodo[] }
   | { t: "vacio" }
-  | { t: "ul" | "ol"; items: Nodo[][] };
+  | { t: "lista"; items: Item[] };
+export type Item = { tipo: "ul" | "ol"; n: number; h: Nodo[] };
+type Rama = { tipo: "ul" | "ol"; h: Nodo[]; hijos: Rama[] };
+
+/** Elementos de lista con su nivel → árbol (cada subnivel cuelga del elemento anterior). */
+function arbol(items: Item[]): Rama[] {
+  const raiz: Rama[] = [];
+  const pila: { n: number; hijos: Rama[] }[] = [{ n: -1, hijos: raiz }];
+  for (const it of items) {
+    while (pila.length > 1 && pila[pila.length - 1].n >= it.n) pila.pop();
+    const r: Rama = { tipo: it.tipo, h: it.h, hijos: [] };
+    pila[pila.length - 1].hijos.push(r);
+    pila.push({ n: it.n, hijos: r.hijos });
+  }
+  return raiz;
+}
+/** Ramas seguidas del mismo tipo van en la misma lista. */
+function trozos(rs: Rama[]): { tipo: "ul" | "ol"; rs: Rama[] }[] {
+  const out: { tipo: "ul" | "ol"; rs: Rama[] }[] = [];
+  for (const r of rs) { const u = out[out.length - 1]; if (u && u.tipo === r.tipo) u.rs.push(r); else out.push({ tipo: r.tipo, rs: [r] }); }
+  return out;
+}
 
 const MARCAS: [string, "b" | "u" | "s" | "i"][] = [["**", "b"], ["__", "u"], ["~~", "s"], ["*", "i"]];
 const ALIN_RE = /^\[(centro|derecha|justificar)\]\s?/;
@@ -51,11 +72,11 @@ export function enLinea(s: string): Nodo[] {
 export function bloques(texto: string): Bloque[] {
   const out: Bloque[] = [];
   for (const linea of (texto ?? "").replace(/\r/g, "").split("\n")) {
-    const ul = /^\s*[-•]\s+(.*)$/.exec(linea), ol = /^\s*\d+[.)]\s+(.*)$/.exec(linea);
+    const ul = /^(\s*)[-•]\s+(.*)$/.exec(linea), ol = /^(\s*)\d+[.)]\s+(.*)$/.exec(linea);
     const ult = out[out.length - 1];
     if (ul || ol) {
-      const t = ul ? "ul" : "ol", h = enLinea((ul ?? ol)![1]);
-      if (ult && ult.t === t) ult.items.push(h); else out.push({ t, items: [h] });
+      const m = (ul ?? ol)!, it: Item = { tipo: ul ? "ul" : "ol", n: Math.min(6, Math.floor(m[1].replace(/\t/g, "  ").length / 2)), h: enLinea(m[2]) };
+      if (ult && ult.t === "lista") ult.items.push(it); else out.push({ t: "lista", items: [it] });
       continue;
     }
     if (!linea.trim()) { out.push({ t: "vacio" }); continue; }
@@ -77,6 +98,10 @@ const nodosReact = (ns: Nodo[], k = ""): ReactNode[] => ns.map((n, i) => {
     case "a": return <a key={key} href={n.url} target="_blank" rel="noopener noreferrer">{nodosReact(n.h, key)}</a>;
   }
 });
+const listaReact = (rs: Rama[], k: string): ReactNode[] => trozos(rs).map((g, i) => {
+  const lis = g.rs.map((r, j) => <li key={j}>{nodosReact(r.h, `${k}${i}.${j}:`)}{r.hijos.length > 0 && listaReact(r.hijos, `${k}${i}.${j}/`)}</li>);
+  return g.tipo === "ul" ? <ul key={k + i}>{lis}</ul> : <ol key={k + i}>{lis}</ol>;
+});
 const ALIN_CSS: Record<Alin, string | undefined> = { izq: undefined, centro: "center", derecha: "right", justificar: "justify" };
 
 /** Muestra un texto con formato. */
@@ -85,8 +110,7 @@ export function Rico({ texto, className }: { texto: string; className?: string }
     <div className={"rico" + (className ? " " + className : "")}>
       {bloques(texto).map((b, i) => b.t === "vacio" ? <div key={i} className="rico-hueco" />
         : b.t === "p" ? <p key={i} style={b.alin === "izq" ? undefined : { textAlign: ALIN_CSS[b.alin] as "center" }}>{nodosReact(b.h, i + ":")}</p>
-        : b.t === "ul" ? <ul key={i}>{b.items.map((h, j) => <li key={j}>{nodosReact(h, `${i}:${j}:`)}</li>)}</ul>
-        : <ol key={i}>{b.items.map((h, j) => <li key={j}>{nodosReact(h, `${i}:${j}:`)}</li>)}</ol>)}
+        : <div key={i}>{listaReact(arbol(b.items), i + ":")}</div>)}
     </div>
   );
 }
@@ -94,7 +118,7 @@ export function Rico({ texto, className }: { texto: string; className?: string }
 /** El mismo texto sin marcas (para vistas previas de enlaces, listados, etc.). */
 export function plano(texto: string): string {
   const n = (ns: Nodo[]): string => ns.map((x) => x.t === "txt" ? x.v : n(x.h)).join("");
-  return bloques(texto).map((b) => b.t === "vacio" ? "" : b.t === "p" ? n(b.h) : b.items.map((h) => "• " + n(h)).join("\n")).join("\n");
+  return bloques(texto).map((b) => b.t === "vacio" ? "" : b.t === "p" ? n(b.h) : b.items.map((it) => "  ".repeat(it.n) + "• " + n(it.h)).join("\n")).join("\n");
 }
 
 // ——— Conversión para el editor (HTML del cuadro editable ⇄ marcas) ———
@@ -111,11 +135,14 @@ const nodosHtml = (ns: Nodo[]): string => ns.map((n) => {
   }
 }).join("");
 
+const listaHtml = (rs: Rama[]): string => trozos(rs).map((g) =>
+  `<${g.tipo}>${g.rs.map((r) => `<li>${nodosHtml(r.h) || "<br>"}${r.hijos.length ? listaHtml(r.hijos) : ""}</li>`).join("")}</${g.tipo}>`).join("");
+
 /** Marcas → HTML para cargar en el cuadro editable. */
 export function aHtml(texto: string): string {
   return bloques(texto).map((b) => b.t === "vacio" ? "<div><br></div>"
     : b.t === "p" ? `<div${b.alin === "izq" ? "" : ` style="text-align:${ALIN_CSS[b.alin]}"`}>${nodosHtml(b.h) || "<br>"}</div>`
-    : `<${b.t}>${b.items.map((h) => `<li>${nodosHtml(h) || "<br>"}</li>`).join("")}</${b.t}>`).join("");
+    : listaHtml(arbol(b.items))).join("");
 }
 
 const BLOQUE = new Set(["DIV", "P", "H1", "H2", "H3", "H4", "H5", "H6", "BLOCKQUOTE", "PRE", "SECTION", "ARTICLE"]);
@@ -130,7 +157,7 @@ export function deHtml(raiz: Element): string {
   let actual = "", alin: Alin = "izq", abierta = false;
   const cerrar = () => {
     if (!abierta) return;
-    const t = actual.replace(/ /g, " ").replace(/\s+$/, "");
+    const t = actual.replace(/\u00a0/g, " ").replace(/\s+$/, "");
     lineas.push(t ? (alin === "izq" ? "" : `[${alin}] `) + t : "");
     actual = ""; abierta = false; alin = "izq";
   };
@@ -157,18 +184,25 @@ export function deHtml(raiz: Element): string {
     const partes = s.split("\n");
     partes.forEach((p, i) => { if (i > 0) { abierta = true; cerrar(); abierta = true; } actual += p; if (p) abierta = true; });
   };
+  // Listas con subniveles: <li> con <ul>/<ol> dentro, o <ul> metido directamente en otro (así lo hace Chrome al sangrar).
+  const lista = (el: Element, nivel: number) => {
+    let k = 0;
+    for (const c of Array.from(el.children)) {
+      if (c.tagName === "UL" || c.tagName === "OL") { lista(c, nivel + 1); continue; }
+      if (c.tagName !== "LI") continue;
+      const propios = Array.from(c.childNodes).filter((x) => !(x.nodeType === 1 && ["UL", "OL"].includes((x as Element).tagName)));
+      const t = propios.map(enLin).join("").replace(/\n+/g, " ").replace(/\u00a0/g, " ").trim();
+      lineas.push("  ".repeat(Math.min(nivel, 6)) + (el.tagName === "UL" ? "- " : `${++k}. `) + t);
+      for (const x of Array.from(c.children)) if (x.tagName === "UL" || x.tagName === "OL") lista(x, nivel + 1);
+    }
+  };
   const recorrer = (padre: Node) => {
     for (const n of Array.from(padre.childNodes)) {
       if (n.nodeType === 1) {
         const el = n as HTMLElement;
         if (el.tagName === "UL" || el.tagName === "OL") {
           cerrar();
-          let k = 0;
-          for (const li of Array.from(el.children)) {
-            if (li.tagName !== "LI") continue;
-            const t = Array.from(li.childNodes).map(enLin).join("").replace(/\n+/g, " ").replace(/ /g, " ").trim();
-            lineas.push((el.tagName === "UL" ? "- " : `${++k}. `) + t);
-          }
+          lista(el, 0);
           continue;
         }
         if (BLOQUE.has(el.tagName)) {

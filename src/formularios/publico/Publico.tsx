@@ -171,7 +171,10 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio }: { sl
   useEffect(() => {
     const k = (ev: KeyboardEvent) => {
       if (simple || fase.t !== "preguntas" || !p || ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey) return;
-      const tag = (ev.target as HTMLElement)?.tagName;
+      const el = ev.target as HTMLElement | null;
+      // Solo teclas de dentro del formulario (en la vista previa del editor, los campos del editor van aparte).
+      if (el && (el.isContentEditable || (el !== document.body && typeof el.closest === "function" && !el.closest(".ff")))) return;
+      const tag = el?.tagName;
       if (ev.key === "Enter" && !ev.shiftKey && tag !== "BUTTON" && p.tipo !== "roleplay" && !(tag === "SELECT")) { ev.preventDefault(); avanzar(); return; }
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       const i = LETRAS.indexOf(ev.key.toUpperCase());
