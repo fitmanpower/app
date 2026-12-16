@@ -29,7 +29,7 @@ export function Roleplay({ p, hechos, abierto, onIntentos, llamar, local }: {
       setChat(r);
       setN(r.intento);
       onIntentos(r.intento);
-      if (paso === "mensaje") setTexto("");
+      if (paso === "mensaje") { setTexto(""); if (caja.current) caja.current.style.height = "auto"; }
       setTimeout(() => caja.current?.focus(), 50);
     } catch (e) {
       setErr((e as Error).message);
@@ -78,16 +78,20 @@ export function Roleplay({ p, hechos, abierto, onIntentos, llamar, local }: {
       </div>
       {!chat.terminado ? (
         <div className="ff-rp-caja">
-          <textarea ref={caja} rows={1} value={texto} placeholder="Escribe tu mensaje…" onChange={(e) => setTexto(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); enviar(); } }} />
-          <button type="button" className="ff-btn" disabled={cargando || !texto.trim()} onClick={enviar} aria-label="Enviar">➤</button>
+          {/* Enter = salto de línea (como en el móvil); se envía con el botón (o Ctrl/Cmd + Enter en ordenador). */}
+          <textarea ref={caja} rows={1} value={texto} placeholder="Escribe tu mensaje…" enterKeyHint="enter"
+            onChange={(e) => { setTexto(e.target.value); e.target.style.height = "auto"; e.target.style.height = Math.min(e.target.scrollHeight, 160) + "px"; }}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.stopPropagation(); if (e.ctrlKey || e.metaKey) { e.preventDefault(); enviar(); } } }} />
+          <button type="button" className="ff-btn ff-rp-enviar" disabled={cargando || !texto.trim()} onClick={enviar}>Enviar ➤</button>
         </div>
-      ) : (
+      ) : null}
+      {!chat.terminado && <p className="ff-rp-nota">Enter hace un salto de línea. Pulsa «Enviar» para mandar el mensaje.</p>}
+      {chat.terminado ? (
         <div className="ff-rp-fin">
           <p>Intento {chat.intento} guardado.</p>
           {chat.quedan > 0 && <button type="button" className="ff-btn-sec" onClick={() => { setChat(null); run("empezar"); }}>Hacer otro intento ({chat.quedan} {chat.quedan === 1 ? "queda" : "quedan"})</button>}
         </div>
-      )}
+      ) : null}
       {err && <p className="ff-error">{err}</p>}
     </div>
   );

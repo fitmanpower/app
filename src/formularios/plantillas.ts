@@ -1,6 +1,7 @@
 // Plantillas para empezar un formulario. La de setter es el primer caso real (candidatura de setter con IA, Cómete la Diabetes).
 import { contenidoVacio, normalizar, type Contenido } from "./motor";
 import type { TipoForm } from "./datos";
+import { PLANTILLAS_CATEGORIA } from "./plantillas-categorias";
 
 /** Lead de prueba por defecto (cámbialo por el guion del GPT «Prueba selección de setter»). */
 const GUION_SETTER = `Te llamas Mari Carmen, tienes 54 años y vives en Valencia. Hace dos años te diagnosticaron diabetes tipo 2; tomas metformina y tu última glucosa en ayunas estaba en 160. Has dejado de comer pan blanco pero no ves resultados y estás cansada de dietas.
@@ -93,4 +94,5 @@ const SETTER: Contenido = normalizar({
 export const PLANTILLAS: { k: string; t: string; sub: string; tipo: TipoForm; contenido: () => Contenido }[] = [
   { k: "blanco", t: "En blanco", sub: "Empiezas desde cero.", tipo: "otro", contenido: () => ({ ...contenidoVacio(), ocultos: OCULTOS.map((o) => ({ ...o })) }) },
   { k: "setter", t: "Selección de setter con IA", sub: "Datos, filtros que eliminan o suman, vídeo de presentación y test de roleplay con IA.", tipo: "contratacion", contenido: () => structuredClone(SETTER) },
+  ...(PLANTILLAS_CATEGORIA as { k: string; t: string; sub: string; tipo: TipoForm; contenido: () => Contenido }[]),
 ];

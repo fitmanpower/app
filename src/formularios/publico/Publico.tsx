@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { llamar, LOGO, subirFirmado, ErrorApi } from "../api";
 import {
-  errorDe, esPantalla, primera, progreso, puntuar, respondida, siguiente, visible,
+  errorDe, esPantalla, kArch, kCom, primera, progreso, puntuar, recorrido, respondida, siguiente, visible,
   type Contenido, type Pregunta, type Respuestas, type Valor,
 } from "../motor";
 import { Grabador, SubirArchivo, type Subida } from "./Grabador";
@@ -20,6 +20,7 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio }: { sl
   const esLocal = !!local;
   const [remoto, setC] = useState<Contenido | null>(null);
   const c = local ?? remoto;
+  const simple = c?.ajustes?.diseno === "simple";
   const [fase, setFase] = useState<Fase>(local ? { t: "preguntas" } : { t: "cargando" });
   const [idx, setIdx] = useState(0);
   const [hist, setHist] = useState<number[]>([]);
@@ -98,8 +99,16 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio }: { sl
   const valor = p ? r[p.id] : undefined;
   const pct = c ? (fase.t === "final" ? 1 : progreso(c, idx, r)) : 0;
   const numero = useMemo(() => (c && p ? c.preguntas.slice(0, idx + 1).filter((q) => !esPantalla(q) && visible(q, r)).length : 0), [c, p, idx, r]);
+  // «Parte X de Y» en las pantallas de sección (tipo info con título)
+  const parte = useMemo(() => {
+    if (!c || !p || p.tipo !== "info") return null;
+    const secs = c.preguntas.filter((q) => q.tipo === "info" && q.titulo && visible(q, r));
+    const i = secs.findIndex((q) => q.id === p.id);
+    return i >= 0 && secs.length > 1 ? { n: i + 1, de: secs.length } : null;
+  }, [c, p, r]);
 
   const poner = (v: Valor) => { if (!p) return; setErr(null); setR((x) => ({ ...x, [p.id]: v })); };
+  const ponerExtra = (k: string, v: Valor) => { setErr(null); setR((x) => ({ ...x, [k]: v })); };
 
   const enviar = async (resp: Respuestas) => {
     if (!c) return;
@@ -127,7 +136,7 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio }: { sl
   const avanzar = async (resp = r) => {
     if (!c || !p) return;
     // En la vista previa no se graba ni se hace el test con IA: esas preguntas no bloquean.
-    const e = esLocal && ["roleplay", "video", "audio", "archivo"].includes(p.tipo) ? null : errorDe(p, resp[p.id]);
+    const e = esLocal && (["roleplay", "video", "audio", "archivo"].includes(p.tipo) || p.cfg?.adjunto) ? null : errorDe(p, resp[p.id], resp);
     if (e) { setErr(e); return; }
     setErr(null);
     if (!esLocal) {
@@ -146,7 +155,8 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio }: { sl
       const a = Array.isArray(valor) ? valor : [];
       const nueva = a.includes(id) ? a.filter((x) => x !== id) : p.cfg?.maxSel && a.length >= p.cfg.maxSel ? a : [...a, id];
       poner(nueva);
-    } else ponerYPasar(id); // como en los formularios conversacionales: elegir y pasar
+    } else if (p.cfg?.comentario) poner(id); // con comentario no pasa sola: puede escribirlo antes
+    else ponerYPasar(id); // como en los formularios conversacionales: elegir y pasar
   };
 
   const ponerYPasar = (v: Valor) => {
@@ -159,7 +169,7 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio }: { sl
   // Enter = OK (en respuesta larga, Mayús+Enter hace salto de línea). Letras = elegir opción.
   useEffect(() => {
     const k = (ev: KeyboardEvent) => {
-      if (fase.t !== "preguntas" || !p || ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+      if (simple || fase.t !== "preguntas" || !p || ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey) return;
       const tag = (ev.target as HTMLElement)?.tagName;
       if (ev.key === "Enter" && !ev.shiftKey && tag !== "BUTTON" && p.tipo !== "roleplay" && !(tag === "SELECT")) { ev.preventDefault(); avanzar(); return; }
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
@@ -170,11 +180,34 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio }: { sl
     return () => window.removeEventListener("keydown", k);
   });
 
-  const subir: Subida = async (blob, meta, prog) => {
+  const subirDe = (q: Pregunta): Subida => async (blob, meta, prog) => {
     const t = await asegurarToken();
-    const s = await llamar<{ archivo: string; ruta: string; token: string }>("subir", { token: t, pregunta: p!.id, tipo: p!.tipo, mime: meta.mime, nombre: meta.nombre, bytes: blob.size, segundos: meta.segundos, grabado: meta.grabado }, !!prueba);
+    const s = await llamar<{ archivo: string; ruta: string; token: string }>("subir", { token: t, pregunta: q.id, tipo: q.cfg?.adjunto ? "archivo" : q.tipo, mime: meta.mime, nombre: meta.nombre, bytes: blob.size, segundos: meta.segundos, grabado: meta.grabado }, !!prueba);
     await subirFirmado(s.ruta, s.token, blob, meta.mime, prog);
     return { archivo: s.archivo };
+  };
+  const subir: Subida = (blob, meta, prog) => subirDe(p!)(blob, meta, prog);
+  const roleplayDe = (q: Pregunta) => async (paso: "empezar" | "mensaje" | "terminar", texto?: string) => {
+    const t = await asegurarToken();
+    return llamar<RespRP>("roleplay", { token: t, pregunta: q.id, paso, texto }, !!prueba);
+  };
+
+  // ── Diseño simple: todas las preguntas del camino en una sola página (como el formulario de agendar llamada).
+  const [errs, setErrs] = useState<Record<string, string>>({});
+  const enviarSimple = async () => {
+    if (!c) return;
+    const rec = recorrido(c, r);
+    const e: Record<string, string> = {};
+    for (const id of rec.vistas) {
+      const q = c.preguntas.find((x) => x.id === id)!;
+      const m = esLocal && (["roleplay", "video", "audio", "archivo"].includes(q.tipo) || q.cfg?.adjunto) ? null : errorDe(q, r[id], r);
+      if (m) e[id] = m;
+    }
+    setErrs(e);
+    const primero = Object.keys(e)[0];
+    if (primero) { document.getElementById("q-" + primero)?.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
+    finalForzado.current = rec.final ?? null;
+    await enviar(r);
   };
 
   if (fase.t === "cargando") return <div className="ff"><div className="ff-centro"><div className="ff-cargando" /></div></div>;
@@ -195,16 +228,61 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio }: { sl
     </div>
   );
 
+  if (simple) {
+    const vistas = recorrido(c, r).vistas.map((id) => c.preguntas.find((q) => q.id === id)!).filter(Boolean);
+    const conResp = vistas.filter((q) => !esPantalla(q));
+    const hechas = conResp.filter((q) => respondida(r[q.id]) || (q.cfg?.adjunto && respondida(r[kArch(q.id)]))).length;
+    let n = 0;
+    return (
+      <div className="ff ff-simple">
+        <Cabecera pct={conResp.length ? hechas / conResp.length : 0} prueba={esPrueba} nombre={esLocal ? nombre : undefined} />
+        <div className="ff-simple-cuerpo">
+          {vistas.map((q) => esPantalla(q) ? (
+            <section key={q.id} className={"ff-simple-pant" + (q.tipo === "bienvenida" ? " bienvenida" : "")}>
+              {q.cfg?.imagen && <img className="ff-img" src={q.cfg.imagen} alt="" />}
+              {q.titulo && (q.tipo === "bienvenida" ? <h1 className="ff-titulo">{q.titulo}</h1> : <h2 className="ff-simple-sec">{q.titulo}</h2>)}
+              {q.ayuda && <p className="ff-ayuda pre">{q.ayuda}</p>}
+            </section>
+          ) : (
+            <section key={q.id} id={"q-" + q.id} className={"ff-simple-p" + (errs[q.id] ? " con-error" : "")}>
+              <h3 className="ff-simple-t"><span className="ff-num">{++n}</span>{q.titulo || "Pregunta sin título"}{q.obligatoria && <span className="ff-ob">*</span>}</h3>
+              {q.ayuda && <p className="ff-ayuda pre">{q.ayuda}</p>}
+              <div className="ff-campo">
+                <Campo p={q} valor={r[q.id]} local={esLocal} abierto={abiertos.has(q.id)} r={r} ponerExtra={ponerExtra}
+                  poner={(v) => { setErrs((x) => { const y = { ...x }; delete y[q.id]; return y; }); setR((x) => ({ ...x, [q.id]: v })); }}
+                  ponerYPasar={(v) => setR((x) => ({ ...x, [q.id]: v }))}
+                  elegir={(id) => {
+                    const varias = q.tipo === "multiple" || (q.tipo === "medios" && q.cfg?.multiple);
+                    const a = Array.isArray(r[q.id]) ? (r[q.id] as string[]) : [];
+                    const v = varias ? (a.includes(id) ? a.filter((x) => x !== id) : q.cfg?.maxSel && a.length >= q.cfg.maxSel ? a : [...a, id]) : id;
+                    setErrs((x) => { const y = { ...x }; delete y[q.id]; return y; });
+                    setR((x) => ({ ...x, [q.id]: v }));
+                  }}
+                  subir={subirDe(q)} roleplay={roleplayDe(q)} />
+              </div>
+              {errs[q.id] && <p className="ff-error" role="alert">⚠ {errs[q.id]}</p>}
+            </section>
+          ))}
+          {err && <p className="ff-error" role="alert">⚠ {err}</p>}
+          <div className="ff-acciones">
+            <button type="button" className="ff-btn" disabled={fase.t === "enviando"} onClick={enviarSimple}>{fase.t === "enviando" ? "Enviando…" : "Enviar"}</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (!p) return null;
   const pantalla = esPantalla(p);
   const varias = p.tipo === "multiple" || (p.tipo === "medios" && p.cfg?.multiple);
 
   return (
     <div className="ff">
-      <Cabecera pct={pct} prueba={esPrueba} nombre={esLocal ? nombre : undefined} />
+      <Cabecera pct={p.tipo === "bienvenida" ? undefined : pct} prueba={esPrueba} nombre={esLocal ? nombre : undefined} />
       <div className="ff-centro">
-        <div key={p.id} className={"ff-panel ff-entra-" + dir + (p.tipo === "roleplay" ? " ancho" : "")}>
+        <div key={p.id} className={"ff-panel ff-entra-" + dir + (p.tipo === "roleplay" ? " ancho" : "") + (pantalla ? " pantalla" : "")}>
           {p.cfg?.imagen && <img className="ff-img" src={p.cfg.imagen} alt="" />}
+          {parte && <span className="ff-parte">Parte {parte.n} de {parte.de}</span>}
           <h1 className="ff-titulo">
             {!pantalla && <span className="ff-num">{numero}<span aria-hidden>→</span></span>}
             {p.titulo || (pantalla ? "" : "Pregunta sin título")}{p.obligatoria && !pantalla && <span className="ff-ob" title="Obligatoria">*</span>}
@@ -213,11 +291,8 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio }: { sl
 
           <div className="ff-campo">
             <Campo p={p} valor={valor} poner={poner} elegir={elegir} subir={subir} local={esLocal} ponerYPasar={ponerYPasar}
-              abierto={abiertos.has(p.id)}
-              roleplay={async (paso, texto) => {
-                const t = await asegurarToken();
-                return llamar<RespRP>("roleplay", { token: t, pregunta: p.id, paso, texto }, !!prueba);
-              }} />
+              abierto={abiertos.has(p.id)} r={r} ponerExtra={ponerExtra}
+              roleplay={roleplayDe(p)} />
           </div>
 
           {err && <p className="ff-error" role="alert">⚠ {err}</p>}
@@ -225,10 +300,12 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio }: { sl
           <div className="ff-acciones">
             {(pantalla || !["unica", "sino", "desplegable", "roleplay"].includes(p.tipo) || varias || respondida(valor) || (p.tipo === "roleplay" && (!p.obligatoria || esLocal))) && (
               <button type="button" className="ff-btn" disabled={fase.t === "enviando"} onClick={() => avanzar()}>
-                {fase.t === "enviando" ? "Enviando…" : pantalla ? (p.cfg?.boton || (p.tipo === "bienvenida" ? "Empezar" : "Continuar")) : "fin" in siguiente(c, idx, r) ? "Enviar" : "OK ✓"}
+                {fase.t === "enviando" ? "Enviando…" : pantalla ? (p.cfg?.boton || (p.tipo === "bienvenida" ? "Empezar" : "Seguir")) : "fin" in siguiente(c, idx, r) ? "Enviar" : "OK ✓"}
+                {pantalla && fase.t !== "enviando" && <span className="ff-flecha" aria-hidden>→</span>}
               </button>
             )}
-            {p.tipo !== "roleplay" && p.tipo !== "larga" && <span className="ff-enter">pulsa <b>Enter ↵</b></span>}
+            {pantalla && <span className="ff-toca">{p.tipo === "bienvenida" ? "Toca el botón para empezar" : "Toca el botón para pasar a las preguntas"}</span>}
+            {!pantalla && p.tipo !== "roleplay" && p.tipo !== "larga" && !p.cfg?.comentario && <span className="ff-enter">pulsa <b>Enter ↵</b></span>}
             {p.tipo === "larga" && <span className="ff-enter"><b>Mayús + Enter</b> para salto de línea</span>}
           </div>
         </div>
@@ -251,12 +328,54 @@ function Cabecera({ pct, prueba, nombre }: { pct?: number; prueba?: boolean; nom
         <img src={LOGO} alt="FitManPower" className="ff-logo" />
         {prueba && <span className="ff-prueba">Prueba · no cuenta como respuesta real</span>}
         {nombre && <span className="ff-prueba">Vista previa</span>}
+        {pct != null && (
+          <div className="ff-avance" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct * 100)} aria-label="Completado">
+            <span>{Math.round(pct * 100)}% completado</span>
+            <span className="ff-avance-b"><i style={{ width: `${Math.round(pct * 100)}%` }} /></span>
+          </div>
+        )}
       </header>
     </>
   );
 }
 
-function Campo({ p, valor, poner, elegir, subir, local, ponerYPasar, roleplay, abierto }: {
+function Campo(props: {
+  p: Pregunta; valor: Valor | undefined; poner: (v: Valor) => void; elegir: (id: string) => void; subir: Subida; local: boolean;
+  ponerYPasar: (v: Valor) => void; roleplay: (paso: "empezar" | "mensaje" | "terminar", texto?: string) => Promise<RespRP>; abierto: boolean;
+  r: Respuestas; ponerExtra: (k: string, v: Valor) => void;
+}) {
+  const { p, r, ponerExtra, subir, local } = props;
+  const base = <CampoBase {...props} />;
+  const com = p.cfg?.comentario;
+  if (com) {
+    const v = r[kCom(p.id)];
+    return (
+      <>
+        {base}
+        <label className="ff-com">
+          <span>{typeof com === "string" && com.trim() ? com : "Comentario (opcional)"}</span>
+          <textarea rows={1} value={typeof v === "string" ? v : ""} placeholder="Escribe aquí si quieres añadir algo…"
+            onChange={(e) => ponerExtra(kCom(p.id), e.target.value)} />
+        </label>
+      </>
+    );
+  }
+  if (p.cfg?.adjunto) {
+    const v = r[kArch(p.id)];
+    return (
+      <>
+        {base}
+        <div className="ff-adjunto">
+          <span>o adjunta un archivo</span>
+          <SubirArchivo mb={p.cfg?.mb} valor={(v ?? null) as { archivo: string; nombre?: string } | null} onValor={(x) => ponerExtra(kArch(p.id), x)} subir={subir} local={local} />
+        </div>
+      </>
+    );
+  }
+  return base;
+}
+
+function CampoBase({ p, valor, poner, elegir, subir, local, ponerYPasar, roleplay, abierto }: {
   p: Pregunta; valor: Valor | undefined; poner: (v: Valor) => void; elegir: (id: string) => void; subir: Subida; local: boolean;
   ponerYPasar: (v: Valor) => void; roleplay: (paso: "empezar" | "mensaje" | "terminar", texto?: string) => Promise<RespRP>; abierto: boolean;
 }) {

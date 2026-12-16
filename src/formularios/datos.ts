@@ -3,16 +3,24 @@ import { supabase } from "@/lib/supabase";
 import { fallo } from "@/marketing/datos/sesion";
 import { BUCKET } from "./api";
 import { normalizar, type Contenido, type Linea, type Respuestas } from "./motor";
+import { estadosDe, PRESETS, type EstadoDef } from "./estados";
 
-export type TipoForm = "contratacion" | "clientes" | "lead_magnet" | "otro";
-export const TIPOS_FORM: { k: TipoForm; t: string }[] = [
-  { k: "contratacion", t: "Contratación" }, { k: "clientes", t: "Clientes" }, { k: "lead_magnet", t: "Lead magnet / test" }, { k: "otro", t: "Otro" },
+/** Categoría del formulario: decide su plantilla y su clasificación de partida (todo se puede cambiar luego). */
+export type TipoForm = "contratacion" | "cualificacion" | "lead_magnet" | "satisfaccion" | "clientes" | "interno" | "eventos" | "otro";
+export const TIPOS_FORM: { k: TipoForm; t: string; ico: string }[] = [
+  { k: "contratacion", t: "Contratación", ico: "🧑‍💼" }, { k: "cualificacion", t: "Cualificación de leads", ico: "🎯" },
+  { k: "lead_magnet", t: "Lead magnet / test", ico: "🧲" }, { k: "satisfaccion", t: "Satisfacción", ico: "⭐" },
+  { k: "clientes", t: "Seguimiento de clientes", ico: "📈" }, { k: "interno", t: "Interno del equipo", ico: "🛠️" },
+  { k: "eventos", t: "Eventos", ico: "🎟️" }, { k: "otro", t: "Otro", ico: "📝" },
 ];
+export type Carpeta = { id: string; empresa_id: string; nombre: string; orden: number };
 export type Formulario = {
   id: string; empresa_id: string; nombre: string; tipo: TipoForm; slug: string; activo: boolean;
+  carpeta_id: string | null; estados: EstadoDef[];
   borrador: Contenido; publicado: Contenido | null; publicado_at: string | null; created_at: string; updated_at: string;
 };
-export type Estado = "pendiente" | "preseleccionado" | "eliminado";
+/** Clave de un estado de la clasificación del formulario (ver estados.ts). */
+export type Estado = string;
 export type RespuestaFila = {
   id: string; formulario_id: string; fase: "en_curso" | "completa"; respuestas: Respuestas; ocultos: Record<string, string>; params: Record<string, string>;
   nombre: string | null; email: string | null; telefono: string | null;
@@ -24,7 +32,7 @@ export type Archivo = { id: string; pregunta_id: string; tipo: "video" | "audio"
 export type Intento = { id: string; pregunta_id: string; n: number; mensajes: { rol: "lead" | "setter"; t: string; at?: string }[]; terminado: boolean; motivo_fin: string | null; created_at: string; terminado_at: string | null };
 
 const sb = () => supabase();
-const fila = (f: Formulario): Formulario => ({ ...f, borrador: normalizar(f.borrador), publicado: f.publicado ? normalizar(f.publicado) : null });
+const fila = (f: Formulario): Formulario => ({ ...f, estados: estadosDe(f), borrador: normalizar(f.borrador), publicado: f.publicado ? normalizar(f.publicado) : null });
 
 /** Slug legible a partir del nombre («Selección setter IA» → «seleccion-setter-ia»). */
 export const slugDe = (t: string) => t.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "formulario";
@@ -65,13 +73,16 @@ export async function contarRespuestas(eid: string): Promise<Map<string, { compl
   return m;
 }
 
-export async function crearFormulario(eid: string, d: { nombre: string; tipo: TipoForm; contenido: Contenido; slug?: string }): Promise<string> {
+export async function crearFormulario(eid: string, d: { nombre: string; tipo: TipoForm; contenido: Contenido; slug?: string; carpeta_id?: string | null; estados?: EstadoDef[] }): Promise<string> {
   const slug = await slugLibre(d.slug || slugDe(d.nombre));
-  const { data, error } = await sb().from("mkt_frm_formularios").insert({ empresa_id: eid, nombre: d.nombre, tipo: d.tipo, slug, borrador: d.contenido, activo: false }).select("id").single();
+  const { data, error } = await sb().from("mkt_frm_formularios").insert({
+    empresa_id: eid, nombre: d.nombre, tipo: d.tipo, slug, borrador: d.contenido, activo: false,
+    carpeta_id: d.carpeta_id ?? null, estados: d.estados ?? PRESETS[d.tipo] ?? PRESETS.otro,
+  }).select("id").single();
   fallo(error);
   return data!.id;
 }
-export async function guardarFormulario(id: string, cambios: Partial<Pick<Formulario, "nombre" | "tipo" | "slug" | "borrador" | "activo">>) {
+export async function guardarFormulario(id: string, cambios: Partial<Pick<Formulario, "nombre" | "tipo" | "slug" | "borrador" | "activo" | "carpeta_id" | "estados">>) {
   if (cambios.slug) {
     if (!slugValido(cambios.slug)) throw new Error("El enlace solo puede llevar minúsculas, números y guiones (mínimo 3).");
     const libre = await slugLibre(cambios.slug, id);
@@ -87,8 +98,39 @@ export async function publicar(id: string, borrador: Contenido) {
   fallo(error);
 }
 export async function duplicar(f: Formulario): Promise<string> {
-  return crearFormulario(f.empresa_id, { nombre: `${f.nombre} (copia)`, tipo: f.tipo, contenido: f.borrador, slug: `${f.slug}-copia` });
+  return crearFormulario(f.empresa_id, { nombre: `${f.nombre} (copia)`, tipo: f.tipo, contenido: f.borrador, slug: `${f.slug}-copia`, carpeta_id: f.carpeta_id, estados: f.estados });
 }
+/** Respuestas completas por estado (para avisar antes de quitar un estado de la clasificación). */
+export async function contarEstados(fid: string): Promise<Record<string, number>> {
+  const { data, error } = await sb().from("mkt_frm_respuestas").select("estado").eq("formulario_id", fid).eq("fase", "completa").limit(10000);
+  fallo(error);
+  const m: Record<string, number> = {};
+  for (const r of data ?? []) m[r.estado] = (m[r.estado] ?? 0) + 1;
+  return m;
+}
+
+// ─── carpetas
+export async function leerCarpetas(eid: string): Promise<Carpeta[]> {
+  const { data, error } = await sb().from("mkt_frm_carpetas").select("id,empresa_id,nombre,orden").eq("empresa_id", eid).order("orden").order("created_at");
+  fallo(error);
+  return (data ?? []) as Carpeta[];
+}
+export async function crearCarpeta(eid: string, nombre: string, orden: number): Promise<string> {
+  const { data, error } = await sb().from("mkt_frm_carpetas").insert({ empresa_id: eid, nombre: nombre.trim().slice(0, 60), orden }).select("id").single();
+  fallo(error);
+  return data!.id;
+}
+export async function guardarCarpeta(id: string, c: Partial<Pick<Carpeta, "nombre" | "orden">>) {
+  const { error } = await sb().from("mkt_frm_carpetas").update(c).eq("id", id);
+  fallo(error);
+}
+/** Borra la carpeta; sus formularios quedan «Sin carpeta». */
+export async function borrarCarpeta(id: string) {
+  const { error } = await sb().from("mkt_frm_carpetas").delete().eq("id", id);
+  fallo(error);
+}
+
+/** Borra el formulario con todas sus respuestas, intentos del test y registros de archivos. */
 export async function borrarFormulario(id: string) {
   const { error } = await sb().from("mkt_frm_formularios").delete().eq("id", id);
   fallo(error);

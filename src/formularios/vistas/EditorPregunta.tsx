@@ -2,7 +2,7 @@
 // Editor de una pregunta: contenido, lógica (mostrar/ocultar y saltos) y puntuación (por opción, por regla y manual).
 import { useState } from "react";
 import {
-  CON_OPCIONES, esPantalla, nid, nombreTipo, TIPOS, nuevaPregunta,
+  CON_ADJUNTO, CON_COMENTARIO, CON_OPCIONES, esPantalla, nid, nombreTipo, TIPOS, nuevaPregunta,
   type Contenido, type Efecto, type Opcion, type Pregunta, type Regla, type Salto, type TipoPregunta,
 } from "../motor";
 import { EditorGrupo } from "./EditorGrupo";
@@ -59,6 +59,15 @@ function Contenido_({ p, set, cfg, onCambio }: { p: Pregunta; set: (x: Partial<P
           </select><small>Sale en la lista de respuestas y en la búsqueda.</small></label>
       )}
       {["corta", "larga", "numero", "email", "telefono", "url"].includes(p.tipo) && <label>Texto de ejemplo<input type="text" value={k.placeholder ?? ""} onChange={(e) => cfg({ placeholder: e.target.value })} /></label>}
+      {CON_COMENTARIO.includes(p.tipo) && (
+        <label className="frm-check"><input type="checkbox" checked={!!k.comentario} onChange={(e) => cfg({ comentario: e.target.checked ? true : undefined })} /> Caja de comentario opcional en la misma pantalla</label>
+      )}
+      {CON_COMENTARIO.includes(p.tipo) && !!k.comentario && (
+        <label>Texto encima del comentario<input type="text" value={typeof k.comentario === "string" ? k.comentario : ""} onChange={(e) => cfg({ comentario: e.target.value || true })} placeholder="Comentario (opcional)" /></label>
+      )}
+      {CON_ADJUNTO.includes(p.tipo) && (
+        <label className="frm-check"><input type="checkbox" checked={!!k.adjunto} onChange={(e) => cfg({ adjunto: e.target.checked || undefined })} /> Dejar adjuntar un archivo en la misma pantalla <small>(el archivo también vale como respuesta)</small></label>
+      )}
       {(p.tipo === "bienvenida" || p.tipo === "info") && <label>Texto del botón<input type="text" value={k.boton ?? ""} onChange={(e) => cfg({ boton: e.target.value })} placeholder={p.tipo === "bienvenida" ? "Empezar" : "Continuar"} /></label>}
       <label>Imagen arriba <small>(URL, opcional)</small><input type="url" value={k.imagen ?? ""} onChange={(e) => cfg({ imagen: e.target.value })} placeholder="https://…" /></label>
 

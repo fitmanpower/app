@@ -3,7 +3,7 @@
   position:relative;min-height:100vh;min-height:100dvh;background:#fff;color:var(--ink);display:flex;flex-direction:column;
   font-family:var(--font-montserrat),system-ui,sans-serif;color-scheme:light}
 .ff *{box-sizing:border-box}
-.ff-barra{position:fixed;top:0;left:0;right:0;height:5px;background:#f1f1ec;z-index:5}
+.ff-barra{position:fixed;top:0;left:0;right:0;height:6px;background:#f1f1ec;z-index:5}
 .ff-barra i{display:block;height:100%;background:var(--y);transition:width .45s cubic-bezier(.2,.8,.2,1)}
 .ff-top{display:flex;align-items:center;gap:12px;padding:18px clamp(16px,4vw,40px) 0}
 .ff-logo{height:38px;display:block}
@@ -125,7 +125,7 @@
 .ff-burbuja.escribiendo i:nth-child(2){animation-delay:.15s}.ff-burbuja.escribiendo i:nth-child(3){animation-delay:.3s}
 @keyframes ff-punto{50%{opacity:.25;transform:translateY(-2px)}}
 .ff-rp-caja{display:flex;gap:8px;padding:10px;border-top:1px solid var(--line);align-items:flex-end}
-.ff-rp-caja textarea{flex:1;border:1.5px solid #d6d6cf;border-radius:20px;padding:10px 14px;font:inherit;font-size:16px;resize:none;max-height:140px;outline:none;field-sizing:content}
+.ff-rp-caja textarea{flex:1;border:1.5px solid #d6d6cf;border-radius:20px;padding:10px 14px;font:inherit;font-size:16px;resize:none;max-height:160px;line-height:1.4;outline:none;field-sizing:content}
 .ff-rp-caja textarea:focus{border-color:var(--ink)}
 .ff-rp-caja .ff-btn{min-height:44px;width:48px;padding:0;border-radius:50%}
 .ff-rp-fin{padding:12px 14px;border-top:1px solid var(--line);display:flex;align-items:center;gap:12px;flex-wrap:wrap}
@@ -138,4 +138,61 @@
   .ff-acciones .ff-enter{display:none}
   .ff-medios{grid-template-columns:repeat(2,1fr)}
   .ff-rp-msgs{height:50vh}
+}
+
+/* Avance: porcentaje y barrita arriba a la derecha */
+.ff-avance{margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;gap:6px;font-size:13px;font-weight:700;color:var(--mut)}
+.ff-avance-b{display:block;width:clamp(110px,22vw,200px);height:8px;background:#ecece6;border-radius:999px;overflow:hidden}
+.ff-avance-b i{display:block;height:100%;background:var(--y);border-radius:999px;transition:width .45s cubic-bezier(.2,.8,.2,1)}
+/* Comentario en la misma pantalla que las opciones */
+.ff-com{display:flex;flex-direction:column;gap:8px;margin-top:22px}
+.ff-com span{font-size:15px;font-weight:600;color:var(--mut)}
+.ff-com textarea{width:100%;border:1.5px solid #d6d6cf;border-radius:12px;padding:12px 14px;font:inherit;font-size:17px;resize:none;outline:none;background:#fff;color:var(--ink);field-sizing:content;min-height:52px;max-height:220px}
+.ff-com textarea:focus{border-color:var(--ink)}
+/* Archivo adjunto debajo del texto */
+.ff-adjunto{margin-top:22px;display:flex;flex-direction:column;gap:10px}
+.ff-adjunto>span{font-size:15px;font-weight:600;color:var(--mut)}
+.ff-rp-caja .ff-btn.ff-rp-enviar{width:auto;border-radius:22px;padding:0 16px;white-space:nowrap}
+.ff-rp-nota{font-size:12px;color:var(--mut);margin:6px 12px 0}
+.ff-burbuja{white-space:pre-wrap}
+
+/* Diseño simple: todo en una página */
+.ff-simple-cuerpo{width:min(680px,100%);margin:0 auto;padding:24px 20px 80px;display:flex;flex-direction:column;gap:12px}
+.ff-simple-pant{padding:8px 0}
+.ff-simple-pant.bienvenida{padding-bottom:12px;border-bottom:1px solid var(--line);margin-bottom:6px}
+.ff-simple-sec{font-size:19px;font-weight:800;margin:18px 0 0}
+.ff-simple-p{border:1px solid var(--line);border-radius:14px;padding:18px 18px 20px;background:#fff;scroll-margin:80px}
+.ff-simple-p.con-error{border-color:var(--rojo)}
+.ff-simple-t{font-size:18px;line-height:1.35;font-weight:700;margin:0 0 6px}
+.ff-simple-t .ff-num{font-size:.75em;vertical-align:.1em}
+.ff-simple .ff-campo{margin-top:14px}
+.ff-simple .ff-ayuda{font-size:15px}
+.ff-simple .ff-input{font-size:18px}
+.ff-simple .ff-acciones{margin-top:10px}
+
+/* Pantallas (bienvenida y secciones): centradas y con un botón que se ve que hay que pulsar */
+.ff-panel.pantalla{text-align:center}
+.ff-panel.pantalla .ff-img{margin:0 auto 20px}
+.ff-panel.pantalla .ff-titulo{font-size:clamp(26px,4.4vw,38px)}
+.ff-panel.pantalla .ff-campo:empty{display:none}
+.ff-panel.pantalla .ff-acciones{flex-direction:column;justify-content:center;gap:10px;margin-top:32px}
+.ff-panel.pantalla .ff-btn{min-width:220px;font-size:19px;padding:14px 28px;box-shadow:0 6px 18px rgba(249,185,0,.35)}
+.ff-parte{display:inline-block;font-size:13px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#7a5c00;background:#fff4d1;border-radius:999px;padding:6px 14px;margin:0 0 16px}
+.ff-flecha{display:inline-block;font-size:1.1em;animation:ff-empuja 1.4s ease-in-out infinite}
+@keyframes ff-empuja{0%,100%{transform:translateX(0)}50%{transform:translateX(5px)}}
+.ff-toca{font-size:13px;color:var(--mut)}
+@media (prefers-reduced-motion:reduce){.ff-flecha{animation:none}}
+
+/* Móvil: contenido centrado en la pantalla y botones grandes al alcance del pulgar */
+@media (max-width:600px){
+  .ff-centro{align-items:center;padding:20px 18px 96px}
+  .ff-panel{margin:auto 0}
+  .ff-titulo{font-size:24px}
+  .ff-acciones{margin-top:26px}
+  .ff-acciones .ff-btn{width:100%;min-height:56px;font-size:19px}
+  .ff-panel.pantalla .ff-btn{width:100%;min-width:0}
+  .ff-op{min-height:54px;padding:14px 16px}
+  .ff-opciones.fila .ff-op{min-width:0;flex:1 1 100%}
+  .ff-nav{bottom:14px;right:14px}
+  .ff-nav button{width:40px;height:36px}
 }

@@ -4,11 +4,9 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { guardarRevision, leerFormulario, leerRespuestas, type Estado, type Formulario, type RespuestaFila } from "../datos";
-import { esPantalla, normalizar, textoValor, type Contenido } from "../motor";
+import { descarteDe, verEstado, type EstadoDef } from "../estados";
+import { esPantalla, extrasDe, normalizar, textoValor, type Contenido, type Pregunta, type Respuestas } from "../motor";
 
-export const ESTADOS: { k: Estado; t: string; cls: string }[] = [
-  { k: "pendiente", t: "Pendiente", cls: "" }, { k: "preseleccionado", t: "Preseleccionado", cls: "good" }, { k: "eliminado", t: "Eliminado", cls: "bad" },
-];
 const fecha = (d: string) => new Date(d).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const num = (n: number) => (Math.round(n * 10) / 10).toLocaleString("es-ES");
 
@@ -16,16 +14,25 @@ const num = (n: number) => (Math.round(n * 10) / 10).toLocaleString("es-ES");
 export const faltaRevisar = (c: Contenido, r: RespuestaFila) =>
   c.preguntas.some((p) => p.cfg?.manual && r.respuestas[p.id] != null && r.puntos_manual?.[p.id] == null);
 
+/** Texto de una respuesta para el CSV, con su comentario y si adjuntó archivo. */
+function celda(p: Pregunta, r: Respuestas) {
+  const ex = extrasDe(p, r);
+  let t = textoValor(p, r[p.id]);
+  if (ex.comentario) t += ` (comentario: ${ex.comentario})`;
+  if (ex.adjunto) t += ` [archivo adjunto: ${ex.adjunto.nombre || "sí"}]`;
+  return t;
+}
+
 function csv(c: Contenido, rs: RespuestaFila[], f: Formulario) {
   const ps = c.preguntas.filter((p) => !esPantalla(p));
   const ocultos = [...new Set(rs.flatMap((r) => Object.keys(r.ocultos ?? {})))];
   const cab = ["Fecha", "Estado", "Puntos total", "Puntos automáticos", "Puntos revisión", "Eliminado por reglas", "Nombre", "Email", "Teléfono", ...ocultos, ...ps.map((p) => p.titulo || p.tipo), "Nota interna", "Ficha"];
   const esc = (v: unknown) => { const s = String(v ?? ""); return /[";\n,]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   const filas = rs.map((r) => [
-    new Date(r.completada_at ?? r.created_at).toLocaleString("es-ES"), r.fase === "completa" ? r.estado : "a medias", num(r.puntos_total), num(r.puntos_auto),
+    new Date(r.completada_at ?? r.created_at).toLocaleString("es-ES"), r.fase === "completa" ? verEstado(f.estados, r.estado).t : "a medias", num(r.puntos_total), num(r.puntos_auto),
     num(r.puntos_total - r.puntos_auto), r.eliminado_auto ? "sí" : "no", r.nombre, r.email, r.telefono,
     ...ocultos.map((k) => r.ocultos?.[k] ?? ""),
-    ...ps.map((p) => textoValor(p, r.respuestas[p.id])),
+    ...ps.map((p) => celda(p, r.respuestas)),
     r.nota, `${window.location.origin}/formularios/${f.id}/respuestas/${r.id}`,
   ].map(esc).join(";"));
   // Punto y coma + BOM: Excel en español lo abre bien con tildes.
@@ -58,10 +65,16 @@ export function VistaRespuestas({ id }: { id: string }) {
       && (!t || [r.nombre, r.email, r.telefono, r.nota, ...Object.values(r.ocultos ?? {}), ...c.preguntas.map((p) => textoValor(p, r.respuestas[p.id]))].some((x) => String(x ?? "").toLowerCase().includes(t))));
   }, [rs, c, q, estado, fase, pruebas]);
   const cuentas = useMemo(() => {
-    const m: Record<string, number> = { todos: 0, pendiente: 0, preseleccionado: 0, eliminado: 0 };
-    for (const r of rs ?? []) if (r.fase === "completa" && (pruebas || !r.params?.prueba)) { m.todos++; m[r.estado]++; }
+    const m: Record<string, number> = { todos: 0 };
+    for (const r of rs ?? []) if (r.fase === "completa" && (pruebas || !r.params?.prueba)) { m.todos++; m[r.estado] = (m[r.estado] ?? 0) + 1; }
     return m;
   }, [rs, pruebas]);
+  const est: EstadoDef[] = useMemo(() => {
+    if (!f) return [];
+    // Estados que ya no están en la clasificación pero tienen respuestas: también salen, para no perderlas de vista.
+    const extra = Object.keys(cuentas).filter((k) => k !== "todos" && !f.estados.some((e) => e.k === k)).map((k) => verEstado(f.estados, k));
+    return [...f.estados, ...extra];
+  }, [f, cuentas]);
 
   const cambiarEstado = async (r: RespuestaFila, e: Estado) => {
     setRs((x) => x?.map((y) => (y.id === r.id ? { ...y, estado: e } : y)) ?? null);
@@ -84,8 +97,8 @@ export function VistaRespuestas({ id }: { id: string }) {
       </div>
       <div className="frm-filtros">
         <div className="frm-seg" role="tablist">
-          {([{ k: "todos", t: "Todas" }, ...ESTADOS] as { k: Estado | "todos"; t: string }[]).map((e) => (
-            <button key={e.k} type="button" role="tab" aria-selected={fase === "completa" && estado === e.k} onClick={() => { setFase("completa"); setEstado(e.k); }}>{e.t} <span>{cuentas[e.k]}</span></button>
+          {([{ k: "todos", t: "Todas" }, ...est] as { k: Estado | "todos"; t: string }[]).map((e) => (
+            <button key={e.k} type="button" role="tab" aria-selected={fase === "completa" && estado === e.k} onClick={() => { setFase("completa"); setEstado(e.k); }}>{e.t} <span>{cuentas[e.k] ?? 0}</span></button>
           ))}
           <button type="button" role="tab" aria-selected={fase === "en_curso"} onClick={() => setFase("en_curso")}>A medias <span>{enCurso}</span></button>
         </div>
@@ -99,7 +112,7 @@ export function VistaRespuestas({ id }: { id: string }) {
             <thead><tr><th>#</th><th>Persona</th><th className="n">Puntos</th><th>Estado</th>{conOcultos.slice(0, 2).map((o) => <th key={o.id}>{o.nombre}</th>)}<th>Fecha</th></tr></thead>
             <tbody>
               {lista.map((r, i) => (
-                <tr key={r.id} className={r.estado === "eliminado" ? "elim" : ""}>
+                <tr key={r.id} className={r.estado === descarteDe(f.estados) ? "elim" : ""}>
                   <td className="mut">{i + 1}</td>
                   <td><Link href={`/formularios/${id}/respuestas/${r.id}`} className="frm-persona"><b>{r.nombre || r.email || "Sin nombre"}</b>
                     <span>{[r.email, r.telefono].filter(Boolean).join(" · ")}</span>
@@ -107,9 +120,9 @@ export function VistaRespuestas({ id }: { id: string }) {
                   <td className="n"><b>{num(r.puntos_total)}</b>{faltaRevisar(c, r) && r.fase === "completa" && <span className="frm-falta" title="Tiene preguntas para puntuar a mano">✍ por revisar</span>}</td>
                   <td>
                     {r.fase === "completa" ? (editor ? (
-                      <select className={"frm-estado-sel " + r.estado} value={r.estado} onChange={(e) => cambiarEstado(r, e.target.value as Estado)}>
-                        {ESTADOS.map((e) => <option key={e.k} value={e.k}>{e.t}</option>)}
-                      </select>) : <span className={"pill " + (ESTADOS.find((e) => e.k === r.estado)?.cls ?? "")}>{ESTADOS.find((e) => e.k === r.estado)?.t}</span>)
+                      <select className={"frm-estado-sel est-" + verEstado(est, r.estado).color} value={r.estado} onChange={(e) => cambiarEstado(r, e.target.value)}>
+                        {(est.some((e) => e.k === r.estado) ? est : [...est, verEstado(est, r.estado)]).map((e) => <option key={e.k} value={e.k}>{e.t}</option>)}
+                      </select>) : <span className={"est est-" + verEstado(est, r.estado).color}>{verEstado(est, r.estado).t}</span>)
                       : <span className="pill">A medias</span>}
                     {r.eliminado_auto && <span className="frm-mut" title="Lo eliminó una regla"> ⛔</span>}
                   </td>
