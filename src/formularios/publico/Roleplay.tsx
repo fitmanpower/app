@@ -3,6 +3,7 @@
 // Cada intento se guarda entero en el servidor, que también lleva la cuenta de intentos (máximo configurable, por defecto 2).
 import { useEffect, useRef, useState } from "react";
 import type { Pregunta } from "../motor";
+import { Rico } from "../rico";
 
 export type MsgRP = { rol: "lead" | "setter"; t: string };
 export type RespRP = { intento: number; mensajes: MsgRP[]; terminado: boolean; quedan: number };
@@ -56,7 +57,7 @@ export function Roleplay({ p, hechos, abierto, onIntentos, llamar, local }: {
 
   if (!chat) return (
     <div className="ff-rp-ini">
-      {p.cfg?.instrucciones && <p className="ff-rp-instr">{p.cfg.instrucciones}</p>}
+      {p.cfg?.instrucciones && <Rico className="ff-rp-instr" texto={p.cfg.instrucciones} />}
       <p className="ff-nota">Tú haces de setter y la IA hace de lead. {max === 1 ? "Tienes 1 intento." : `Tienes ${max} intentos; se guardan todos.`}{n > 0 ? ` Llevas ${n}.` : ""}</p>
       {n < max
         ? <button type="button" className="ff-btn" disabled={cargando} onClick={() => run("empezar")}>{cargando ? "Abriendo…" : n === 0 ? "Empezar la conversación" : `Empezar el intento ${n + 1} de ${max}`}</button>

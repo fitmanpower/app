@@ -10,6 +10,7 @@ import {
 } from "../motor";
 import { Grabador, SubirArchivo, type Subida } from "./Grabador";
 import { Roleplay, type RespRP } from "./Roleplay";
+import { Rico } from "../rico";
 
 type Final = { titulo: string; texto: string; boton?: { t: string; url: string } | null; imagen?: string | null; debug?: string };
 type Fase = { t: "cargando" } | { t: "error"; msg: string } | { t: "preguntas" } | { t: "enviando" } | { t: "final"; f: Final };
@@ -220,7 +221,7 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio }: { sl
       <div className="ff-centro"><div className="ff-panel ff-entra-sig">
         {fase.f.imagen && <img className="ff-img" src={fase.f.imagen} alt="" />}
         <h1 className="ff-titulo">{fase.f.titulo}</h1>
-        {fase.f.texto && <p className="ff-ayuda pre">{fase.f.texto}</p>}
+        {fase.f.texto && <Rico className="ff-ayuda" texto={fase.f.texto} />}
         {fase.f.boton?.url && <a className="ff-btn" href={fase.f.boton.url} target="_top" rel="noopener">{fase.f.boton.t || "Continuar"}</a>}
         {fase.f.debug && <p className="ff-debug">{fase.f.debug}</p>}
         {esLocal && <button type="button" className="ff-btn-sec" onClick={() => { setR({}); setHist([]); setIdx(primera(c, {})); setFase({ t: "preguntas" }); }}>Volver a empezar</button>}
@@ -241,12 +242,12 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio }: { sl
             <section key={q.id} className={"ff-simple-pant" + (q.tipo === "bienvenida" ? " bienvenida" : "")}>
               {q.cfg?.imagen && <img className="ff-img" src={q.cfg.imagen} alt="" />}
               {q.titulo && (q.tipo === "bienvenida" ? <h1 className="ff-titulo">{q.titulo}</h1> : <h2 className="ff-simple-sec">{q.titulo}</h2>)}
-              {q.ayuda && <p className="ff-ayuda pre">{q.ayuda}</p>}
+              {q.ayuda && <Rico className="ff-ayuda" texto={q.ayuda} />}
             </section>
           ) : (
             <section key={q.id} id={"q-" + q.id} className={"ff-simple-p" + (errs[q.id] ? " con-error" : "")}>
               <h3 className="ff-simple-t"><span className="ff-num">{++n}</span>{q.titulo || "Pregunta sin título"}{q.obligatoria && <span className="ff-ob">*</span>}</h3>
-              {q.ayuda && <p className="ff-ayuda pre">{q.ayuda}</p>}
+              {q.ayuda && <Rico className="ff-ayuda" texto={q.ayuda} />}
               <div className="ff-campo">
                 <Campo p={q} valor={r[q.id]} local={esLocal} abierto={abiertos.has(q.id)} r={r} ponerExtra={ponerExtra}
                   poner={(v) => { setErrs((x) => { const y = { ...x }; delete y[q.id]; return y; }); setR((x) => ({ ...x, [q.id]: v })); }}
@@ -287,7 +288,7 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio }: { sl
             {!pantalla && <span className="ff-num">{numero}<span aria-hidden>→</span></span>}
             {p.titulo || (pantalla ? "" : "Pregunta sin título")}{p.obligatoria && !pantalla && <span className="ff-ob" title="Obligatoria">*</span>}
           </h1>
-          {p.ayuda && <p className="ff-ayuda pre">{p.ayuda}</p>}
+          {p.ayuda && <Rico className="ff-ayuda" texto={p.ayuda} />}
 
           <div className="ff-campo">
             <Campo p={p} valor={valor} poner={poner} elegir={elegir} subir={subir} local={esLocal} ponerYPasar={ponerYPasar}

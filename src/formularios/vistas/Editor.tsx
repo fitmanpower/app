@@ -10,6 +10,7 @@ import type { EstadoDef } from "../estados";
 import { esPantalla, nid, nombreTipo, nuevaPregunta, TIPOS, type Accion, type Contenido, type Final, type Pregunta, type Regla, type TipoPregunta } from "../motor";
 import { Publico } from "../publico/Publico";
 import { Asistente } from "./Asistente";
+import { EditorRico } from "./EditorRico";
 import { EditorEstados } from "./EditorEstados";
 import { EditorGrupo, resumenGrupo } from "./EditorGrupo";
 import { EditorPregunta } from "./EditorPregunta";
@@ -275,7 +276,7 @@ function Finales({ c, cambiar }: { c: Contenido; cambiar: (c: Contenido) => void
             <button type="button" className="btn mini" disabled={i === 0} onClick={() => { const a = [...c.finales]; [a[i - 1], a[i]] = [a[i], a[i - 1]]; cambiar({ ...c, finales: a }); }}>↑</button>
             <button type="button" className="btn mini danger" disabled={c.finales.length <= 1} onClick={() => cambiar({ ...c, finales: c.finales.filter((_, j) => j !== i) })}>Borrar</button></div>
           <label>Título<input type="text" value={f.titulo} onChange={(e) => set(i, { titulo: e.target.value })} /></label>
-          <label>Texto<textarea rows={3} value={f.texto ?? ""} onChange={(e) => set(i, { texto: e.target.value })} /></label>
+          <div className="frm-ricolbl">Texto<EditorRico key={f.id} value={f.texto ?? ""} onChange={(v) => set(i, { texto: v })} /></div>
           <div className="frm-fila">
             <label>Botón <small>(texto)</small><input type="text" value={f.boton?.t ?? ""} onChange={(e) => set(i, { boton: { t: e.target.value, url: f.boton?.url ?? "" } })} placeholder="Ej.: Reserva tu llamada" /></label>
             <label className="crece">Enlace del botón<input type="url" value={f.boton?.url ?? ""} onChange={(e) => set(i, { boton: { t: f.boton?.t ?? "", url: e.target.value } })} placeholder="https://…" /></label>
