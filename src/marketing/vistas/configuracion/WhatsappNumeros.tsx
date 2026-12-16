@@ -1,4 +1,5 @@
 "use client";
+import { leerNumerosUso } from "@/crm/datos";
 // Conexiones › WhatsApp: varios números, cada uno conectado por la API oficial de Meta, vinculado por QR (Whapi.Cloud)
 // o vinculado por QR en nuestro propio servidor Evolution API (credencial «evolution»: dirección + API key).
 // Cada número es una credencial «wa_xxxxxxxx»; lo visible (nombre, número, modo, de quién…) queda en mkt_conexiones.cfg.
@@ -11,7 +12,7 @@ import type { Persona } from "@/ventas/logica";
 
 type Numero = {
   id: string; estado: string; detalle: string;
-  cfg: { nombre?: string; numero?: string; modo?: "api" | "qr" | "evo"; instancia?: string; equipo_id?: string | null; principal?: boolean; phone_number_id?: string; plantilla?: string; idioma?: string; conectado?: boolean };
+  cfg: { nombre?: string; numero?: string; modo?: "api" | "qr" | "evo"; instancia?: string; equipo_id?: string | null; principal?: boolean; uso?: "setting" | "closer" | "soporte"; phone_number_id?: string; plantilla?: string; idioma?: string; conectado?: boolean };
 };
 type Instancia = { nombre: string; numero: string; perfil: string; estado: string };
 type Servidor = { estado: string; detalle: string; url: string; instancias: Instancia[]; webhook_global?: string } | null;
@@ -35,9 +36,12 @@ export function WhatsappNumeros({ empresa, admin, onCambio }: { empresa: string;
   const leerServidor = useCallback(() => supabase().from("mkt_conexiones").select("estado,detalle,cfg").eq("empresa_id", empresa).eq("herramienta", "evolution").maybeSingle()
     .then(({ data }) => setServidor(data && data.estado !== "pendiente" ? { estado: data.estado, detalle: data.detalle, url: data.cfg?.url ?? "", instancias: data.cfg?.instancias ?? [], webhook_global: data.cfg?.webhook_global } : null)), [empresa]);
 
-  const leer = useCallback(() => supabase().from("mkt_conexiones").select("herramienta,estado,detalle,cfg").eq("empresa_id", empresa).like("herramienta", "wa\\_%")
-    .then(({ data }) => ((data ?? []) as { herramienta: string; estado: string; detalle: string; cfg: Numero["cfg"] }[])
-      .filter((x) => x.estado !== "pendiente").map((x) => ({ id: x.herramienta, estado: x.estado, detalle: x.detalle, cfg: x.cfg ?? {} }))), [empresa]);
+  // El uso de cada número (setting, closer o soporte) se lee aparte: no está en la copia visible de la conexión.
+  const leer = useCallback(() => Promise.all([
+    supabase().from("mkt_conexiones").select("herramienta,estado,detalle,cfg").eq("empresa_id", empresa).like("herramienta", "wa\\_%"),
+    leerNumerosUso(empresa).catch(() => []),
+  ]).then(([{ data }, usos]) => ((data ?? []) as { herramienta: string; estado: string; detalle: string; cfg: Numero["cfg"] }[])
+      .filter((x) => x.estado !== "pendiente").map((x) => ({ id: x.herramienta, estado: x.estado, detalle: x.detalle, cfg: { ...(x.cfg ?? {}), uso: usos.find((u) => u.numero === x.herramienta)?.uso ?? "setting" } }))), [empresa]);
   const cargar = useCallback(() => { leer().then((l) => { setLista(l); onCambio(); }); }, [leer, onCambio]);
   useEffect(() => {
     leer().then(setLista);
@@ -58,7 +62,7 @@ export function WhatsappNumeros({ empresa, admin, onCambio }: { empresa: string;
         <button key={n.id} type="button" className="wa-num" onClick={() => admin && setEditando(n)}>
           <span className={"wa-punto " + (n.estado === "ok" ? "ok" : "mal")} />
           <span className="wa-txt"><b>{n.cfg.nombre || n.cfg.numero || "Número"}</b>
-            <small>{n.cfg.numero} · {quien(n)}{n.cfg.principal ? " · principal" : ""} · {n.cfg.modo === "api" ? "API oficial" : n.cfg.modo === "evo" ? "Servidor propio" : "QR (Whapi)"}</small>
+            <small>{n.cfg.numero} · {quien(n)}{n.cfg.principal ? " · principal" : ""}{n.cfg.uso === "closer" ? " · closer" : n.cfg.uso === "soporte" ? " · soporte" : " · setting"} · {n.cfg.modo === "api" ? "API oficial" : n.cfg.modo === "evo" ? "Servidor propio" : "QR (Whapi)"}</small>
             <small>{n.detalle}</small></span>
         </button>
       ))}
@@ -172,7 +176,7 @@ function EditarNumero({ n, empresa, equipo, servidor, onVolver }: { n: Numero; e
         await llamar("evo_crear", n.id, empresa, { instancia });
         setC({ ...c, instancia });
       }
-      const datos = { nombre: c.nombre?.trim() ?? "", numero: c.numero?.trim() ?? "", modo: c.modo ?? "qr", instancia: evo ? instancia : "", equipo_id: c.equipo_id || "", principal: c.principal ? "1" : "",
+      const datos = { nombre: c.nombre?.trim() ?? "", numero: c.numero?.trim() ?? "", modo: c.modo ?? "qr", instancia: evo ? instancia : "", equipo_id: c.equipo_id || "", principal: c.principal ? "1" : "", uso: c.uso || "setting",
         phone_number_id: c.phone_number_id?.trim() ?? "", plantilla: c.plantilla?.trim() ?? "", idioma: c.idioma?.trim() || "es" };
       if (!token.trim() && nuevo && !evo) throw new Error("Pega el token");
       if (token.trim() || (evo && nuevo)) {
@@ -218,6 +222,10 @@ function EditarNumero({ n, empresa, equipo, servidor, onVolver }: { n: Numero; e
         <label>Número (con prefijo)<input type="tel" value={c.numero ?? ""} placeholder="+34 600 000 000" onChange={(e) => setC({ ...c, numero: e.target.value })} /></label>
         <label>De quién es<select value={c.equipo_id ?? ""} onChange={(e) => setC({ ...c, equipo_id: e.target.value || null })}>
           <option value="">De la empresa</option>{equipo.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}</select></label>
+        <label>Para qué se usa<select value={c.uso ?? "setting"} onChange={(e) => setC({ ...c, uso: e.target.value as "setting" | "closer" | "soporte" })}>
+          <option value="setting">Setting: chats con leads (Conversaciones)</option>
+          <option value="closer">Closer: prellamadas, solo con quien ha agendado</option>
+          <option value="soporte">Coach: grupos de soporte con clientas</option></select></label>
         <label className="wa-ck"><input type="checkbox" checked={!!c.principal} onChange={(e) => setC({ ...c, principal: e.target.checked })} />Número principal de la empresa</label>
       </div>
       {api ? (

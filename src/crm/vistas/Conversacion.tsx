@@ -7,7 +7,7 @@ import { useMarketing } from "@/marketing/Contexto";
 import { IcoCarita, IcoNota, IcoPapelera, IcoChincheta, IcoChispa, IcoClip, IcoEnviar, IcoResponder } from "./Iconos";
 import { Avatar } from "./PanelChat";
 import { AdjuntoWa, esAdjuntoWa, esEtiquetaArchivo, Grabadora, ResumenChat, TextoNota, Transcripcion } from "./WaExtras";
-import { anclarMensaje, borrarMensaje, enviarArchivo, reaccionarMensaje, enviarMensaje, escucharGrupos, nuevaNota, escucharMensajes, grupoLeido, leerConversaciones, leerMensajes, leerMensajesGrupo, marcarLeido, type MensajeGuardado } from "../datos";
+import { veMensaje, type FiltroNumeros, type Uso, anclarMensaje, borrarMensaje, enviarArchivo, reaccionarMensaje, enviarMensaje, escucharGrupos, nuevaNota, escucharMensajes, grupoLeido, leerConversaciones, leerMensajes, leerMensajesGrupo, marcarLeido, type MensajeGuardado } from "../datos";
 
 type Fuente = { k: string; t: string; tipo: "ig" } | { k: string; t: string; tipo: "doc"; url: string };
 const diaTxt = (d: string) => new Date(d).toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
@@ -82,7 +82,8 @@ function VideoEnlace({ v }: { v: NonNullable<ReturnType<typeof videoDe>> }) {
   );
 }
 
-export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo, docs, alto, alNoLeido }: { personaId: string; titulo?: string; foto?: string | null; tieneIg: boolean; tieneWa?: boolean; grupo?: { jid: string; nombre: string }; docs: { url: string; t: string }[]; alto?: boolean; alNoLeido?: () => void }) {
+export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo, docs, alto, alNoLeido, uso, filtroNum }: { personaId: string; titulo?: string; foto?: string | null; tieneIg: boolean; tieneWa?: boolean; grupo?: { jid: string; nombre: string }; docs: { url: string; t: string }[]; alto?: boolean; alNoLeido?: () => void;
+  /** Apartado desde el que se escribe (elige el número: el del closer, o los de setting). */ uso?: Uso; /** Qué números de WhatsApp se ven en este apartado. */ filtroNum?: FiltroNumeros }) {
   const { sesion, editor, aviso } = useMarketing();
   const hayChat = tieneIg || !!tieneWa || !!grupo;
   const fuentes: Fuente[] = [
@@ -98,6 +99,7 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
   const [nota, setNota] = useState(false);
   const [resumir, setResumir] = useState(0);
   const [respondiendo, setRespondiendo] = useState<MensajeGuardado | null>(null);
+  const claveFiltro = filtroNum ? JSON.stringify(filtroNum) : "";
   const [eligiendo, setEligiendo] = useState<string | null>(null); // mensaje con el selector de reacciones abierto
   const reaccionar = async (m: MensajeGuardado, e: string) => {
     setEligiendo(null);
@@ -126,15 +128,16 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
   useEffect(() => {
     if (grupo || (!tieneIg && !tieneWa)) return;
     let vivo = true;
-    leerMensajes(personaId).then((m) => vivo && setMsgs((x) => unir(x ?? [], m)), () => {});
+    const f: FiltroNumeros | undefined = claveFiltro ? JSON.parse(claveFiltro) : undefined;
+    leerMensajes(personaId, f).then((m) => vivo && setMsgs((x) => unir(x ?? [], m)), () => {});
     if (!tieneIg) Promise.resolve().then(() => vivo && setMsgs((x) => x ?? []));
     else leerConversaciones(sesion.empresaId, personaId).then(
       (r) => vivo && setMsgs((x) => unir(x ?? [], r.conversaciones.flatMap((c) => c.mensajes as MensajeGuardado[]))),
       (e) => vivo && setError(e.message));
     marcarLeido(personaId).catch(() => {});
-    const parar = escucharMensajes(sesion.empresaId, personaId, (m) => { setMsgs((x) => unir(x ?? [], [m])); if (!m.nos) marcarLeido(personaId).catch(() => {}); });
+    const parar = escucharMensajes(sesion.empresaId, personaId, (m) => { if (!veMensaje(m, f)) return; setMsgs((x) => unir(x ?? [], [m])); if (!m.nos) marcarLeido(personaId).catch(() => {}); });
     return () => { vivo = false; parar(); };
-  }, [sesion.empresaId, personaId, tieneIg, tieneWa, grupo]);
+  }, [sesion.empresaId, personaId, tieneIg, tieneWa, grupo, claveFiltro]);
   const nMsgs = msgs?.length ?? 0;
   useEffect(() => { abajo.current?.scrollIntoView({ block: "end" }); }, [nMsgs, sel]);
 
@@ -144,7 +147,7 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
   const mezcla = !grupo && (msgs ?? []).some((m) => m.canal === "WA") && (msgs ?? []).some((m) => (m.canal ?? "IG") === "IG");
   const ultLead = [...(msgs ?? [])].reverse().find((m) => !m.nos && (m.canal ?? "IG") === "IG")?.at ?? null;
   const v = canal === "WA" ? { puede: true, txt: "" } : ventana(ultLead);
-  const destino = grupo ? { grupo: grupo.jid } : { persona: personaId };
+  const destino = grupo ? { grupo: grupo.jid, uso } : { persona: personaId, uso };
   const subir = async (f: File | Blob, nombre: string, audio = false) => {
     if (enviando) return;
     setEnviando(true);
@@ -180,7 +183,7 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
       cita: cita ? { mid: cita.mid, texto: cita.transcripcion || cita.texto || "Mensaje", autor: cita.autor_tel ?? null, n: cita.autor ?? null, nos: cita.nos } : null, envio: { t, nota: esNota, cita: cita ?? null } };
     setMsgs((x) => unir((x ?? []).filter((y) => y.mid !== local.mid), [local]));
     try {
-      const m = esNota ? await nuevaNota(sesion.empresaId, destino, t) : await enviarMensaje(sesion.empresaId, personaId, t, canal, grupo?.jid, cita?.mid);
+      const m = esNota ? await nuevaNota(sesion.empresaId, destino, t) : await enviarMensaje(sesion.empresaId, personaId, t, canal, grupo?.jid, cita?.mid, uso);
       setMsgs((x) => unir((x ?? []).filter((y) => y.mid !== local.mid), [m]));
     } catch (e) {
       setMsgs((x) => (x ?? []).map((y) => (y.mid === local.mid ? { ...y, fallo: (e as Error).message } : y)));

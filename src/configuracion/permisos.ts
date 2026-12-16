@@ -9,7 +9,10 @@ export const APARTADOS: Apartado[] = [
   { k: "calendarios", t: "Calendarios", rutas: ["/ventas"] },
   { k: "conexiones", t: "Conexiones", rutas: ["/configuracion/conexiones"] },
   { k: "clientes", t: "Planificador clientes", rutas: ["/clientes"] },
-  { k: "conversaciones", t: "Conversaciones", rutas: ["/conversaciones"] },
+  // Conversaciones por puesto: Setting (chats individuales), Closer (solo quien ha agendado) y Servicio › Soporte (grupos con clientas).
+  { k: "conversaciones", t: "Setting · Conversaciones", rutas: ["/conversaciones"] },
+  { k: "conv_closer", t: "Closer · Conversaciones", rutas: ["/closer"] },
+  { k: "soporte", t: "Servicio · Soporte", rutas: ["/servicio/soporte"] },
   // CRM: cada puesto ve su parte (la ficha de la persona, /crm/persona, la ve quien tenga cualquiera de las cuatro).
   { k: "crm_todos", t: "CRM · Todos", rutas: ["/crm/todos"] },
   { k: "crm_setting", t: "CRM · Setting", rutas: ["/crm/setting"] },
@@ -26,10 +29,10 @@ export const NIVELES: { k: Nivel; t: string; d: string }[] = [
 export type Puesto = { k: string; t: string; nivel: Nivel; apartados: string[] };
 export const PUESTOS: Puesto[] = [
   { k: "admin", t: "Administrador", nivel: "admin", apartados: APARTADOS.map((a) => a.k) },
-  { k: "closer", t: "Closer", nivel: "lector", apartados: ["mi_agenda", "crm_llamadas"] },
+  { k: "closer", t: "Closer", nivel: "lector", apartados: ["mi_agenda", "conv_closer", "crm_llamadas"] },
   { k: "setter", t: "Setter", nivel: "editor", apartados: ["calendarios", "mi_agenda", "conversaciones", "crm_setting"] },
   { k: "marketing", t: "Marketing", nivel: "editor", apartados: ["instagram", "embudos"] },
-  { k: "coach", t: "Coach", nivel: "lector", apartados: ["mi_agenda", "clientes", "crm_clientes"] },
+  { k: "coach", t: "Coach", nivel: "lector", apartados: ["mi_agenda", "soporte", "clientes", "crm_clientes"] },
 ];
 
 /** Apartados que ve una persona: los suyos; si no tiene, los de su puesto; si no tiene puesto (usuarios antiguos), todos salvo los de solo ver (Mi agenda). */

@@ -4,7 +4,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
-import { escucharGrupos, escucharMensajes, grupoNoLeido, leerBandeja, marcarNoLeido, leerEtiquetas, leerGrupos, pedirFotos, type FiltroBandeja, type GrupoWa } from "../datos";
+import { crearGrupo, leerCloser, leerNumerosUso, nuevaConversacion, type FiltroNumeros, type NumeroUso, type Uso, escucharGrupos, escucharMensajes, grupoNoLeido, leerBandeja, marcarNoLeido, leerEtiquetas, leerGrupos, pedirFotos, type FiltroBandeja, type GrupoWa } from "../datos";
 import { nombreDe, type PersonaCrm } from "../tipos";
 import { useRetraso } from "./Cabecera";
 import { Conversacion } from "./Conversacion";
@@ -12,10 +12,17 @@ import { IcoMicro, IcoReloj } from "./Iconos";
 import { Avatar, Etiqueta, PanelChat, colorEtiqueta } from "./PanelChat";
 
 type Filtro = NonNullable<FiltroBandeja["filtro"]> | "grupos";
-const FILTROS: { k: Filtro; t: string }[] = [
-  { k: "todas", t: "Todas" }, { k: "sin_leer", t: "Sin leer" }, { k: "sin_responder", t: "Sin responder" },
-  { k: "instagram", t: "Instagram" }, { k: "whatsapp", t: "WhatsApp" }, { k: "grupos", t: "Grupos" }, { k: "seguimiento", t: "Seguimientos" },
-];
+// Cada apartado tiene sus filtros: Setting (chats individuales de Instagram y WhatsApp), Closer (personas que han agendado) y Soporte (grupos).
+const FILTROS: Record<Uso, { k: Filtro; t: string }[]> = {
+  setting: [
+    { k: "todas", t: "Todas" }, { k: "sin_leer", t: "Sin leer" }, { k: "sin_responder", t: "Sin responder" },
+    { k: "instagram", t: "Instagram" }, { k: "whatsapp", t: "WhatsApp" }, { k: "seguimiento", t: "Seguimientos" },
+  ],
+  closer: [{ k: "todas", t: "Todas" }, { k: "sin_leer", t: "Sin leer" }],
+  soporte: [],
+};
+const BASE: Record<Uso, string> = { setting: "/conversaciones", closer: "/closer", soporte: "/servicio/soporte" };
+const TITULO: Record<Uso, string> = { setting: "Conversaciones", closer: "Conversaciones del closer", soporte: "Soporte" };
 /** Último mensaje en la lista: las notas de voz con el micro de WhatsApp, no con emoji. */
 const previa = (t: string | null | undefined) => {
   const x = t || "";
@@ -36,14 +43,26 @@ const cuando = (d: string | null | undefined) => {
   return f.toDateString() === new Date().toDateString() ? f.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }) : f.toLocaleDateString("es-ES", { day: "numeric", month: "short" });
 };
 
-export function VistaBandeja() {
-  const { sesion, aviso } = useMarketing();
+export function VistaBandeja({ modo = "setting" }: { modo?: Uso }) {
+  const { sesion, aviso, editor } = useMarketing();
+  const base = BASE[modo];
   const router = useRouter();
   const params = useSearchParams();
   const sel = params.get("p");
   const selG = params.get("g");
   const [q, setQ] = useState("");
-  const [filtro, setFiltro] = useState<Filtro>(selG ? "grupos" : "todas");
+  const [filtro, setFiltro] = useState<Filtro>(modo === "soporte" ? "grupos" : "todas");
+  const [sinLeerG, setSinLeerG] = useState(false);
+  const [nueva, setNueva] = useState(false);
+  // Números de WhatsApp de cada apartado: Setting no ve los de closer ni soporte; Closer solo ve los suyos.
+  const [numeros, setNumeros] = useState<NumeroUso[] | null>(null);
+  useEffect(() => { leerNumerosUso(sesion.empresaId).then(setNumeros, () => setNumeros([])); }, [sesion.empresaId]);
+  const filtroNum = useMemo<FiltroNumeros | undefined>(() => {
+    if (!numeros) return undefined;
+    if (modo === "closer") return { solo: numeros.filter((n) => n.uso === "closer").map((n) => n.numero) };
+    if (modo === "setting") return { sin: numeros.filter((n) => n.uso !== "setting").map((n) => n.numero) };
+    return undefined;
+  }, [numeros, modo]);
   const [grupos, setGrupos] = useState<GrupoWa[] | null>(null);
   const [pagina, setPagina] = useState(0);
   const [lista, setLista] = useState<PersonaCrm[] | null>(null);
@@ -73,13 +92,14 @@ export function VistaBandeja() {
   useEffect(() => {
     if (filtro === "grupos") return;
     let vivo = true;
-    leerBandeja(sesion.empresaId, { q: qd, filtro, pagina, etiqueta: etq }).then((r) => {
+    const leer = modo === "closer" ? leerCloser(sesion.empresaId, { q: qd, sinLeer: filtro === "sin_leer", pagina }) : leerBandeja(sesion.empresaId, { q: qd, filtro, pagina, etiqueta: etq });
+    leer.then((r) => {
       if (!vivo) return;
       setHayMas(r.length >= 50);
       setLista((x) => (pagina ? [...(x ?? []), ...r.filter((p) => !x?.some((y) => y.id === p.id))] : r));
     }, (e) => aviso("No se pudo leer la bandeja: " + e.message));
     return () => { vivo = false; };
-  }, [sesion.empresaId, qd, filtro, pagina, etq, aviso]);
+  }, [sesion.empresaId, qd, filtro, pagina, etq, aviso, modo]);
 
   // En directo: cuando cambia el último mensaje de alguien, sube arriba (o entra en la lista).
   useEffect(() => escucharMensajes(sesion.empresaId, null, () => {}, (p) => {
@@ -89,13 +109,14 @@ export function VistaBandeja() {
       const resto = x.filter((y) => y.id !== p.id);
       const ok = (filtro !== "sin_leer" || (p.sin_leer ?? 0) > 0) && (filtro !== "sin_responder" || p.msg_nos === false)
         && filtro !== "seguimiento" && (filtro !== "instagram" || !!p.ig_id) && (filtro !== "whatsapp" || !!p.telefono) && filtro !== "grupos" && !qd && (!etq || (p.etiquetas ?? []).includes(etq));
-      return ok || x.some((y) => y.id === p.id) ? [p, ...resto].sort((a, b) => (b.msg_at ?? "").localeCompare(a.msg_at ?? "")) : x;
+      // En Closer solo están las personas con llamada agendada: no entra nadie nuevo por un mensaje.
+      return (ok && modo !== "closer") || x.some((y) => y.id === p.id) ? [p, ...resto].sort((a, b) => (b.msg_at ?? "").localeCompare(a.msg_at ?? "")) : x;
     });
-  }), [sesion.empresaId, filtro, qd, etq]);
+  }), [sesion.empresaId, filtro, qd, etq, modo]);
 
   const persona = lista?.find((p) => p.id === sel) ?? null;
-  const abrir = (id: string) => router.replace(`/conversaciones?p=${id}`, { scroll: false });
-  const abrirG = (jid: string) => router.replace(`/conversaciones?g=${encodeURIComponent(jid)}`, { scroll: false });
+  const abrir = (id: string) => router.replace(`${base}?p=${id}`, { scroll: false });
+  const abrirG = (jid: string) => router.replace(`${base}?g=${encodeURIComponent(jid)}`, { scroll: false });
   const grupoSel = grupos?.find((g) => g.jid === selG) ?? null;
   const gNombre = grupoSel?.nombre ?? "Grupo";
   const grupo = useMemo(() => (selG ? { jid: selG, nombre: gNombre } : undefined), [selG, gNombre]);
@@ -122,7 +143,7 @@ export function VistaBandeja() {
     try {
       if (selG) { await grupoNoLeido(sesion.empresaId, selG); setGrupos((x) => x?.map((g) => (g.jid === selG ? { ...g, sin_leer: Math.max(g.sin_leer ?? 0, 1) } : g)) ?? x); }
       else if (sel) { await marcarNoLeido(sel); setLista((x) => x?.map((p) => (p.id === sel ? { ...p, sin_leer: Math.max(p.sin_leer ?? 0, 1) } : p)) ?? x); }
-      router.replace("/conversaciones", { scroll: false });
+      router.replace(base, { scroll: false });
     } catch (e) { aviso("No se pudo marcar como no leído: " + (e as Error).message); }
   };
   const cambiado = (c: { etiquetas?: string[]; notas?: string | null; fuente?: string | null; fuente_manual?: string | null; seguimiento_at?: string | null; seguimiento_nota?: string | null }) => {
@@ -136,12 +157,16 @@ export function VistaBandeja() {
     <div className={"cv" + (abierto ? " con" : "")}>
       <section className="cv-lista" aria-label="Conversaciones">
         <div className="cv-lista-cab">
-          <h1>Conversaciones</h1>
+          <div className="cv-titulo"><h1>{TITULO[modo]}</h1>{editor && <button type="button" className="btn primary" onClick={() => setNueva(true)}>{modo === "soporte" ? "+ Nuevo grupo" : "+ Nueva"}</button>}</div>
           <input type="search" placeholder={filtro === "grupos" ? "Buscar grupo" : "Buscar nombre, @usuario o teléfono"} value={q} onChange={(e) => { setPagina(0); setQ(e.target.value); }} />
           <div className="crm-bd-chips">
-            {FILTROS.map((f) => <button key={f.k} className={"crm-bd-chip" + (filtro === f.k ? " on" : "")} onClick={() => { setPagina(0); setFiltro(f.k); }}>{f.t}</button>)}
+            {modo === "soporte" && <>
+              <button className={"crm-bd-chip" + (!sinLeerG ? " on" : "")} onClick={() => setSinLeerG(false)}>Todos</button>
+              <button className={"crm-bd-chip" + (sinLeerG ? " on" : "")} onClick={() => setSinLeerG(true)}>Sin leer</button>
+            </>}
+            {FILTROS[modo].map((f) => <button key={f.k} className={"crm-bd-chip" + (filtro === f.k ? " on" : "")} onClick={() => { setPagina(0); setFiltro(f.k); }}>{f.t}</button>)}
           </div>
-          {!!todas.length && (
+          {!!todas.length && modo !== "closer" && (
             <select className="cv-filtro-etq" value={etq} onChange={(e) => { setPagina(0); setEtq(e.target.value); }} aria-label="Filtrar por etiqueta">
               <option value="">Todas las etiquetas</option>
               {todas.map((t) => <option key={t} value={t}>{t}</option>)}
@@ -150,7 +175,7 @@ export function VistaBandeja() {
           {etq && <div className="cv-etqs"><Etiqueta t={etq} quitar={() => { setPagina(0); setEtq(""); }} /></div>}
         </div>
         {filtro === "grupos" ? <ul>
-          {grupos?.map((g) => (
+          {grupos?.filter((g) => !sinLeerG || g.sin_leer > 0).map((g) => (
             <li key={g.jid}>
               <button className={"crm-bd-item" + (g.jid === selG ? " on" : "") + (g.sin_leer > 0 ? " nuevo" : "")} onClick={() => abrirG(g.jid)}>
                 <Avatar mini grupo nombre={g.nombre || g.jid} foto={g.foto} />
@@ -169,9 +194,9 @@ export function VistaBandeja() {
             <li key={p.id}>
               <button className={"crm-bd-item" + (p.id === sel ? " on" : "") + ((p.sin_leer ?? 0) > 0 ? " nuevo" : "")} onClick={() => abrir(p.id)}>
                 <Avatar mini nombre={nombreDe(p)} foto={p.foto} />
-                <span className="n">{nombreDe(p)}{p.telefono && !p.ig_id ? " · WhatsApp" : ""}</span>
+                <span className="n">{nombreDe(p)}{p.telefono && !p.ig_id && modo === "setting" ? " · WhatsApp" : ""}</span>
                 <span className="c">{cuando(p.msg_at)}</span>
-                <span className="t">{p.msg_nos ? "Tú: " : ""}{p.msg_texto ? previa(p.msg_texto) : "(adjunto)"}</span>
+                <span className="t">{modo === "closer" ? (p.telefono ?? "Sin teléfono") : <>{p.msg_nos ? "Tú: " : ""}{p.msg_texto ? previa(p.msg_texto) : "(adjunto)"}</>}</span>
                 {(p.sin_leer ?? 0) > 0 ? <span className="b">{p.sin_leer}</span> : <span />}
                 {chipsEtq(p.etiquetas)}
                 {chipSeguimiento(p.seguimiento_at)}
@@ -180,19 +205,64 @@ export function VistaBandeja() {
           ))}
         </ul>}
         {filtro !== "grupos" && !lista && <p className="crm-vacio">Cargando…</p>}
-        {filtro !== "grupos" && lista && !lista.length && <p className="crm-vacio">{qd || etq || filtro !== "todas" ? "Nada con este filtro." : "Aún no hay mensajes guardados. Se irán llenando en cuanto Instagram o WhatsApp avisen de cada mensaje."}</p>}
+        {filtro !== "grupos" && lista && !lista.length && <p className="crm-vacio">{qd || etq || filtro !== "todas" ? "Nada con este filtro." : modo === "closer" ? "Aquí salen las personas que han agendado una llamada contigo." : "Aún no hay mensajes guardados. Se irán llenando en cuanto Instagram o WhatsApp avisen de cada mensaje."}</p>}
         {filtro !== "grupos" && hayMas && <button className="crm-mas crm-bd-mas" onClick={() => setPagina((x) => x + 1)}>Cargar más</button>}
       </section>
 
       <section className="cv-chat">
         {abierto ? <>
-          <button className="crm-bd-volver btn ghost" onClick={() => router.replace("/conversaciones", { scroll: false })}>← Conversaciones</button>
-          {grupo ? <Conversacion key={grupo.jid} personaId="" tieneIg={false} grupo={grupo} foto={grupoSel?.foto} docs={[]} alto alNoLeido={() => void noLeido()} />
-            : <Conversacion key={sel} personaId={sel!} titulo={persona ? nombreDe(persona) : undefined} foto={persona?.foto} tieneIg={persona ? !!persona.ig_id : true} tieneWa={!!persona?.telefono} docs={[]} alto alNoLeido={() => void noLeido()} />}
+          <button className="crm-bd-volver btn ghost" onClick={() => router.replace(base, { scroll: false })}>← {TITULO[modo]}</button>
+          {grupo ? <Conversacion key={grupo.jid} personaId="" tieneIg={false} grupo={grupo} foto={grupoSel?.foto} docs={[]} alto alNoLeido={() => void noLeido()} uso={modo} />
+            : !numeros ? <p className="crm-vacio">Cargando…</p>
+            : <Conversacion key={sel} personaId={sel!} titulo={persona ? nombreDe(persona) : undefined} foto={persona?.foto} tieneIg={modo === "closer" ? false : persona ? !!persona.ig_id : true} tieneWa={modo === "closer" ? true : !!persona?.telefono} docs={[]} alto alNoLeido={() => void noLeido()} uso={modo} filtroNum={filtroNum} />}
         </> : <div className="cv-nada wa-fondo"><p>Elige una conversación de la lista.</p></div>}
       </section>
 
+      {nueva && <NuevaConversacion modo={modo} alCerrar={() => setNueva(false)} alCrear={(r) => { setNueva(false); if (r.grupo) { setGrupos(null); abrirG(r.grupo); } else if (r.persona) abrir(r.persona); }} />}
       <PanelChat key={sel ?? selG ?? ""} persona={sel ? persona : null} grupo={selG ? grupoSel : null} todas={todas} alCambiar={cambiado} />
+    </div>
+  );
+}
+
+/** Empezar una conversación: un WhatsApp a un teléfono (Setting y Closer) o un grupo nuevo con la clienta y su coach (Soporte). */
+function NuevaConversacion({ modo, alCerrar, alCrear }: { modo: Uso; alCerrar: () => void; alCrear: (r: { persona?: string; grupo?: string }) => void }) {
+  const { sesion } = useMarketing();
+  const [tel, setTel] = useState("");
+  const [tel2, setTel2] = useState("");
+  const [nombre, setNombre] = useState("");
+  const [texto, setTexto] = useState("");
+  const [error, setError] = useState("");
+  const [ocupado, setOcupado] = useState(false);
+  const grupo = modo === "soporte";
+  const listo = grupo ? !!nombre.trim() && tel.replace(/\D/g, "").length >= 9 : tel.replace(/\D/g, "").length >= 9 && !!texto.trim();
+  const crear = async () => {
+    setOcupado(true); setError("");
+    try {
+      if (grupo) alCrear({ grupo: await crearGrupo(sesion.empresaId, nombre.trim(), [tel, tel2].filter((x) => x.replace(/\D/g, "").length >= 9)) });
+      else { const m = await nuevaConversacion(sesion.empresaId, tel, texto.trim(), modo); alCrear({ persona: m.persona_id ?? undefined }); }
+    } catch (e) { setError((e as Error).message); }
+    setOcupado(false);
+  };
+  return (
+    <div className="crm-modal" role="dialog" aria-modal="true" aria-label={grupo ? "Nuevo grupo" : "Nueva conversación"} onClick={alCerrar}>
+      <form className="crm-modal-caja cv-nueva" onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); if (listo && !ocupado) void crear(); }}>
+        <h2>{grupo ? "Nuevo grupo de soporte" : "Nueva conversación de WhatsApp"}</h2>
+        {grupo ? <>
+          <p className="meta">Se crea desde el número principal de la empresa, con la clienta y su coach.</p>
+          <label>Nombre del grupo<input value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Ej.: Laura · FitManPower" autoFocus /></label>
+          <label>Teléfono de la clienta<input type="tel" value={tel} onChange={(e) => setTel(e.target.value)} placeholder="+34 600 000 000" /></label>
+          <label>Teléfono del coach<input type="tel" value={tel2} onChange={(e) => setTel2(e.target.value)} placeholder="+34 600 000 000" /></label>
+        </> : <>
+          {modo === "closer" && <p className="meta">Solo puedes escribir a personas que han agendado una llamada contigo.</p>}
+          <label>Teléfono (con prefijo)<input type="tel" value={tel} onChange={(e) => setTel(e.target.value)} placeholder="+34 600 000 000" autoFocus /></label>
+          <label>Mensaje<textarea rows={3} value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Hola…" /></label>
+        </>}
+        {error && <p className="error">{error}</p>}
+        <div className="cv-nueva-pie">
+          <button type="button" className="btn ghost" onClick={alCerrar}>Cancelar</button>
+          <button type="submit" className="btn primary" disabled={!listo || ocupado}>{ocupado ? "Un momento…" : grupo ? "Crear grupo" : "Enviar"}</button>
+        </div>
+      </form>
     </div>
   );
 }

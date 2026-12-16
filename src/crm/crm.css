@@ -345,3 +345,11 @@ main.cv-main{padding:0;max-width:none;margin:0}
 .wa-borrado{display:inline-flex;align-items:center;gap:4px;color:var(--wa-mut);font-size:13.5px}
 .wa-cancelar{background:transparent;color:var(--wa-mut)}
 .wa-cancelar:hover{color:#c62828}
+.cv-titulo{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.cv-titulo .btn{padding:6px 12px;font-size:13px}
+.cv-nueva{max-width:420px;display:flex;flex-direction:column;gap:10px}
+.cv-nueva h2{margin:0;font-size:18px}
+.cv-nueva label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600}
+.cv-nueva input,.cv-nueva textarea{font:inherit;font-weight:400;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:inherit}
+.cv-nueva .error{color:#c62828;font-size:13px;margin:0}
+.cv-nueva-pie{display:flex;justify-content:flex-end;gap:8px}
