@@ -1,0 +1,318 @@
+"use client";
+// Editor de un formulario: lista de pantallas a la izquierda, la pregunta elegida en el centro y la vista previa a la derecha.
+// Se guarda solo (borrador). Lo que ve la gente no cambia hasta pulsar «Publicar».
+import Link from "next/link";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useMarketing } from "@/marketing/Contexto";
+import { llamar } from "../api";
+import { guardarFormulario, leerFormulario, publicar, slugValido, TIPOS_FORM, type Formulario, type TipoForm } from "../datos";
+import { esPantalla, nid, nombreTipo, nuevaPregunta, TIPOS, type Contenido, type Final, type Pregunta, type Regla, type TipoPregunta } from "../motor";
+import { Publico } from "../publico/Publico";
+import { Asistente } from "./Asistente";
+import { EditorGrupo, resumenGrupo } from "./EditorGrupo";
+import { EditorPregunta } from "./EditorPregunta";
+import { enlacePublico } from "./VistaFormularios";
+
+type Sel = { t: "p"; id: string } | { t: "finales" } | { t: "reglas" } | { t: "ocultos" } | { t: "ajustes" };
+
+/** Avisos antes de publicar (no bloquean). */
+function revisar(c: Contenido): string[] {
+  const a: string[] = [];
+  c.preguntas.forEach((p, i) => {
+    if (!p.titulo.trim()) a.push(`La pantalla ${i + 1} no tiene título.`);
+    if (p.opciones && p.opciones.some((o) => !o.t.trim() && !o.media?.url)) a.push(`«${p.titulo || i + 1}» tiene opciones vacías.`);
+    if (p.tipo === "medios" && p.opciones?.some((o) => !o.media?.url)) a.push(`«${p.titulo || i + 1}» tiene opciones sin imagen o vídeo.`);
+    if (p.tipo === "roleplay" && !p.cfg?.guion?.trim()) a.push(`El test con IA «${p.titulo || i + 1}» no tiene guion: se usará el lead de prueba.`);
+  });
+  if (!c.finales.some((f) => !f.si?.c?.length && f.min == null && f.max == null && !f.dim)) a.push("No hay ninguna pantalla final sin condiciones (de respaldo).");
+  return a;
+}
+
+export function Editor({ id }: { id: string }) {
+  const { sesion, editor, aviso } = useMarketing();
+  const [f, setF] = useState<Formulario | null>(null);
+  const [b, setB] = useState<Contenido | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [sel, setSel] = useState<Sel | null>(null);
+  const [estado, setEstado] = useState<"guardado" | "pendiente" | "guardando" | "error">("guardado");
+  const [anadir, setAnadir] = useState(false);
+  const [asis, setAsis] = useState(false);
+  const [vista, setVista] = useState(true);
+  const [confirmar, setConfirmar] = useState(false);
+  const [slug, setSlug] = useState("");
+  const deshacer = useRef<Contenido | null>(null);
+  const t = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    leerFormulario(id).then((x) => {
+      if (!x) { setError("Este formulario no existe o no es de tu empresa."); return; }
+      setF(x); setB(x.borrador); setSlug(x.slug);
+      const p0 = x.borrador.preguntas.find((p) => !esPantalla(p)) ?? x.borrador.preguntas[0];
+      if (p0) setSel({ t: "p", id: p0.id });
+      if (new URLSearchParams(window.location.search).get("asistente") === "1") setAsis(true);
+    }, (e) => setError(String(e.message ?? e)));
+  }, [id]);
+
+  // Guardado automático del borrador.
+  const cambiar = (nb: Contenido) => {
+    setB(nb); setEstado("pendiente");
+    if (t.current) clearTimeout(t.current);
+    t.current = setTimeout(async () => {
+      setEstado("guardando");
+      try { await guardarFormulario(id, { borrador: nb }); setEstado("guardado"); }
+      catch (e) { setEstado("error"); aviso("No se pudo guardar: " + (e as Error).message); }
+    }, 900);
+  };
+  useEffect(() => {
+    const antes = (e: BeforeUnloadEvent) => { if (estado === "pendiente" || estado === "guardando") e.preventDefault(); };
+    window.addEventListener("beforeunload", antes);
+    return () => window.removeEventListener("beforeunload", antes);
+  }, [estado]);
+
+  const sinPublicar = useMemo(() => !!f && !!b && (!f.publicado || JSON.stringify(f.publicado) !== JSON.stringify(b)), [f, b]);
+  const avisos = useMemo(() => (b ? revisar(b) : []), [b]);
+
+  if (error) return <div className="empty">{error}</div>;
+  if (!f || !b) return <div className="empty">Cargando formulario…</div>;
+
+  const p = sel?.t === "p" ? b.preguntas.find((x) => x.id === sel.id) : undefined;
+  const idx = p ? b.preguntas.indexOf(p) : -1;
+  const ponerP = (np: Pregunta) => cambiar({ ...b, preguntas: b.preguntas.map((x) => (x.id === np.id ? np : x)) });
+  const insertar = (tipo: TipoPregunta) => {
+    const np = nuevaPregunta(tipo);
+    const pos = idx >= 0 ? idx + 1 : b.preguntas.length;
+    cambiar({ ...b, preguntas: [...b.preguntas.slice(0, pos), np, ...b.preguntas.slice(pos)] });
+    setSel({ t: "p", id: np.id }); setAnadir(false);
+  };
+  const mover = (d: number) => {
+    if (idx < 0) return;
+    const j = idx + d;
+    if (j < 0 || j >= b.preguntas.length) return;
+    const a = [...b.preguntas]; [a[idx], a[j]] = [a[j], a[idx]];
+    cambiar({ ...b, preguntas: a });
+  };
+  const duplicarP = () => {
+    if (!p) return;
+    const copia: Pregunta = { ...structuredClone(p), id: nid(), titulo: p.titulo + " (copia)", opciones: p.opciones?.map((o) => ({ ...o, id: nid("o") })) };
+    cambiar({ ...b, preguntas: [...b.preguntas.slice(0, idx + 1), copia, ...b.preguntas.slice(idx + 1)] });
+    setSel({ t: "p", id: copia.id });
+  };
+  const borrarP = () => {
+    if (!p) return;
+    const antes = b;
+    const resto = b.preguntas.filter((x) => x.id !== p.id);
+    cambiar({ ...b, preguntas: resto });
+    setSel(resto[Math.max(0, idx - 1)] ? { t: "p", id: resto[Math.max(0, idx - 1)].id } : null);
+    aviso("Pregunta borrada", () => cambiar(antes));
+  };
+
+  const guardarDatos = async (x: { nombre?: string; tipo?: TipoForm; slug?: string }) => {
+    try { await guardarFormulario(id, x); setF({ ...f, ...x }); if (x.slug) aviso("Enlace cambiado"); }
+    catch (e) { aviso((e as Error).message); if (x.slug) setSlug(f.slug); }
+  };
+  const hacerPublicar = async () => {
+    try {
+      if (t.current) clearTimeout(t.current);
+      await publicar(id, b);
+      if (!f.publicado) await guardarFormulario(id, { activo: true });
+      setF({ ...f, borrador: b, publicado: b, publicado_at: new Date().toISOString(), activo: f.publicado ? f.activo : true });
+      setEstado("guardado"); setConfirmar(false);
+      aviso(f.publicado ? "Cambios publicados" : "Publicado y con el enlace activo");
+    } catch (e) { aviso("No se pudo publicar: " + (e as Error).message); }
+  };
+  const recalcular = async () => {
+    try { const j = await llamar<{ recalculadas: number }>("recalcular", { formulario: id }, true); aviso(`Puntuación recalculada en ${j.recalculadas} respuestas`); }
+    catch (e) { aviso("No se pudo recalcular: " + (e as Error).message); }
+  };
+  const usarPropuesta = (x: { nombre: string; tipo?: TipoForm; contenido: Contenido }) => {
+    deshacer.current = b;
+    cambiar(x.contenido);
+    const p0 = x.contenido.preguntas[0];
+    if (p0) setSel({ t: "p", id: p0.id });
+    if (x.nombre && /^formulario nuevo$/i.test(f.nombre)) guardarDatos({ nombre: x.nombre.slice(0, 120), ...(x.tipo && TIPOS_FORM.some((k) => k.k === x.tipo) ? { tipo: x.tipo } : {}) });
+    aviso("Borrador sustituido por la propuesta del asistente", () => { if (deshacer.current) cambiar(deshacer.current); });
+  };
+
+  const numero = (q: Pregunta) => b.preguntas.slice(0, b.preguntas.indexOf(q) + 1).filter((x) => !esPantalla(x)).length;
+
+  return (
+    <div className={"frm-editor" + (asis ? " con-asis" : "") + (vista ? " con-vista" : "")}>
+      <div className="frm-cab">
+        <Link href="/formularios" className="btn ghost mini">← Formularios</Link>
+        <input className="frm-nombre" value={f.nombre} onChange={(e) => setF({ ...f, nombre: e.target.value })} onBlur={(e) => e.target.value.trim() && guardarDatos({ nombre: e.target.value.trim() })} aria-label="Nombre del formulario" />
+        <span className={"frm-guardado " + estado}>{estado === "guardado" ? "Guardado" : estado === "guardando" ? "Guardando…" : estado === "pendiente" ? "Cambios…" : "Error al guardar"}</span>
+        <span className="sp" />
+        <button type="button" className={"btn mini" + (asis ? " on" : "")} onClick={() => setAsis(!asis)}>✨ Asistente</button>
+        <button type="button" className={"btn mini" + (vista ? " on" : "")} onClick={() => setVista(!vista)}>Vista previa</button>
+        <a className="btn mini" href={`/f/${f.slug}?prueba=1`} target="_blank" rel="noopener" title="Abre el formulario de verdad (vídeo, test con IA…) sin publicarlo. Tu respuesta queda marcada como prueba.">Probar ↗</a>
+        <Link className="btn mini" href={`/formularios/${id}/respuestas`}>Respuestas</Link>
+        {editor && (confirmar
+          ? <span className="frm-confirmar">{avisos.length > 0 && <span className="frm-mut">{avisos.length} aviso(s) ·</span>}<button type="button" className="btn primary mini" onClick={hacerPublicar}>Sí, publicar</button><button type="button" className="btn ghost mini" onClick={() => setConfirmar(false)}>No</button></span>
+          : <button type="button" className="btn primary mini" disabled={!sinPublicar} onClick={() => setConfirmar(true)}>{!f.publicado ? "Publicar" : sinPublicar ? "Publicar cambios" : "Publicado"}</button>)}
+      </div>
+      {confirmar && avisos.length > 0 && <ul className="frm-avisos">{avisos.map((a, i) => <li key={i}>{a}</li>)}</ul>}
+
+      <nav className="frm-izq" aria-label="Pantallas">
+        <ol>
+          {b.preguntas.map((q) => {
+            const ti = TIPOS.find((x) => x.k === q.tipo);
+            return (
+              <li key={q.id}>
+                <button type="button" aria-current={sel?.t === "p" && sel.id === q.id} onClick={() => setSel({ t: "p", id: q.id })} title={nombreTipo(q.tipo)}>
+                  <span className="frm-ico">{ti?.ico}</span>
+                  <span className="frm-n">{esPantalla(q) ? "" : numero(q)}</span>
+                  <span className="frm-t">{q.titulo || <i>{nombreTipo(q.tipo)}</i>}</span>
+                  <span className="frm-marcas">{q.mostrarSi && <span title="Solo se muestra con condiciones">👁</span>}{q.saltos?.length ? <span title="Tiene saltos">↪</span> : null}
+                    {q.opciones?.some((o) => o.efecto === "eliminar") || q.reglas?.some((r) => r.efecto === "eliminar") ? <span title="Puede eliminar">⛔</span> : null}
+                    {q.opciones?.some((o) => o.efecto === "sumar" || o.efecto === "restar") || q.reglas?.some((r) => r.efecto !== "eliminar") ? <span title="Puntúa">±</span> : null}
+                    {q.cfg?.manual && <span title="Se puntúa a mano">✍</span>}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+        {editor && <button type="button" className="btn mini frm-anadir" onClick={() => setAnadir(!anadir)}>+ Añadir pregunta</button>}
+        {anadir && (
+          <div className="frm-tipos">
+            {[...new Set(TIPOS.map((x) => x.g))].map((g) => (
+              <div key={g}><span className="frm-lbl">{g}</span>
+                {TIPOS.filter((x) => x.g === g).map((x) => <button key={x.k} type="button" onClick={() => insertar(x.k)}><span className="frm-ico">{x.ico}</span>{x.t}</button>)}
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="frm-izq-extra">
+          <button type="button" aria-current={sel?.t === "finales"} onClick={() => setSel({ t: "finales" })}>🏁 Pantallas finales ({b.finales.length})</button>
+          <button type="button" aria-current={sel?.t === "reglas"} onClick={() => setSel({ t: "reglas" })}>⚖️ Reglas combinadas ({b.reglas?.length ?? 0})</button>
+          <button type="button" aria-current={sel?.t === "ocultos"} onClick={() => setSel({ t: "ocultos" })}>🔗 Campos ocultos ({b.ocultos?.length ?? 0})</button>
+          <button type="button" aria-current={sel?.t === "ajustes"} onClick={() => setSel({ t: "ajustes" })}>⚙ Enlace y ajustes</button>
+        </div>
+      </nav>
+
+      <section className="frm-centro">
+        {p && (
+          <>
+            <div className="bar">
+              <b>{esPantalla(p) ? nombreTipo(p.tipo) : `Pregunta ${numero(p)}`}</b><span className="sp" />
+              <button type="button" className="btn mini" onClick={() => mover(-1)} disabled={idx === 0}>↑</button>
+              <button type="button" className="btn mini" onClick={() => mover(1)} disabled={idx === b.preguntas.length - 1}>↓</button>
+              <button type="button" className="btn mini" onClick={duplicarP}>Duplicar</button>
+              <button type="button" className="btn mini danger" onClick={borrarP}>Borrar</button>
+            </div>
+            <EditorPregunta key={p.id} p={p} c={b} onCambio={ponerP} />
+          </>
+        )}
+        {sel?.t === "finales" && <Finales c={b} cambiar={cambiar} />}
+        {sel?.t === "reglas" && <ReglasGlobales c={b} cambiar={cambiar} />}
+        {sel?.t === "ocultos" && <Ocultos c={b} cambiar={cambiar} />}
+        {sel?.t === "ajustes" && (
+          <div className="frm-campos">
+            <h2>Enlace y ajustes</h2>
+            <label>Enlace público
+              <div className="frm-fila"><span className="frm-mut">{typeof window !== "undefined" ? window.location.host : ""}/f/</span>
+                <input type="text" value={slug} onChange={(e) => setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))} />
+                <button type="button" className="btn mini" disabled={slug === f.slug || !slugValido(slug)} onClick={() => guardarDatos({ slug })}>Cambiar</button></div>
+              <small>Si ya lo has compartido, el enlace antiguo dejará de funcionar.</small></label>
+            <div className="frm-fila">
+              <span>Estado: {!f.publicado ? "sin publicar" : f.activo ? "activo (se puede responder)" : "desactivado (no se puede responder)"}</span>
+              {f.publicado && <button type="button" className="btn mini" onClick={async () => { await guardarFormulario(id, { activo: !f.activo }); setF({ ...f, activo: !f.activo }); }}>{f.activo ? "Desactivar" : "Activar"}</button>}
+              {f.publicado && <button type="button" className="btn mini" onClick={() => navigator.clipboard?.writeText(enlacePublico(f.slug)).then(() => aviso("Enlace copiado"))}>Copiar enlace</button>}
+            </div>
+            <label>Para<select value={f.tipo} onChange={(e) => guardarDatos({ tipo: e.target.value as TipoForm })}>{TIPOS_FORM.map((x) => <option key={x.k} value={x.k}>{x.t}</option>)}</select></label>
+            <label className="frm-check"><input type="checkbox" checked={b.ajustes?.atras !== false} onChange={(e) => cambiar({ ...b, ajustes: { ...b.ajustes, atras: e.target.checked } })} /> Dejar volver a la pregunta anterior</label>
+            <label>Perfiles del test <small>(separados por comas; para tests con resultado por perfil)</small>
+              <input type="text" defaultValue={(b.ajustes?.dims ?? []).join(", ")} onBlur={(e) => cambiar({ ...b, ajustes: { ...b.ajustes, dims: e.target.value.split(",").map((x) => x.trim()).filter(Boolean) } })} placeholder="Ej.: emocional, restrictiva, desordenada" /></label>
+            <div><button type="button" className="btn mini" onClick={recalcular}>Recalcular la puntuación de todas las respuestas</button>
+              <small className="frm-mut"> Usa las reglas publicadas. Útil si cambias los puntos después de recibir respuestas.</small></div>
+          </div>
+        )}
+        {!sel && <div className="empty">Elige una pantalla a la izquierda o añade una pregunta.</div>}
+      </section>
+
+      {vista && !asis && (
+        <aside className="frm-vista" aria-label="Vista previa">
+          <div className="frm-movil"><Publico contenido={b} nombre={f.nombre} inicio={p?.id ?? null} /></div>
+          <small className="frm-mut">Vista previa: no guarda nada; al final te dice los puntos y la pantalla final. Para grabar vídeo o hacer el test con IA, usa «Probar».</small>
+        </aside>
+      )}
+      {asis && <Asistente empresa={sesion.empresaId} actual={b} hayContenido={b.preguntas.length > 1} onAplicar={usarPropuesta} onCerrar={() => setAsis(false)} />}
+    </div>
+  );
+}
+
+function Finales({ c, cambiar }: { c: Contenido; cambiar: (c: Contenido) => void }) {
+  const set = (i: number, x: Partial<Final>) => cambiar({ ...c, finales: c.finales.map((f, j) => (j === i ? { ...f, ...x } : f)) });
+  const dims = c.ajustes?.dims ?? [];
+  return (
+    <div className="frm-campos">
+      <h2>Pantallas finales</h2>
+      <p className="frm-mut">Se enseña la primera cuyas condiciones se cumplen (respuestas, rango de puntos o perfil). Deja una sin condiciones al final como respaldo. Un salto de la pestaña Lógica también puede llevar a una concreta.</p>
+      {c.finales.map((f, i) => (
+        <section key={f.id} className="frm-bloque">
+          <div className="bar"><b>Final {i + 1}</b>{resumenGrupo(f.si, c) && <span className="frm-mut">{resumenGrupo(f.si, c)}</span>}<span className="sp" />
+            <button type="button" className="btn mini" disabled={i === 0} onClick={() => { const a = [...c.finales]; [a[i - 1], a[i]] = [a[i], a[i - 1]]; cambiar({ ...c, finales: a }); }}>↑</button>
+            <button type="button" className="btn mini danger" disabled={c.finales.length <= 1} onClick={() => cambiar({ ...c, finales: c.finales.filter((_, j) => j !== i) })}>Borrar</button></div>
+          <label>Título<input type="text" value={f.titulo} onChange={(e) => set(i, { titulo: e.target.value })} /></label>
+          <label>Texto<textarea rows={3} value={f.texto ?? ""} onChange={(e) => set(i, { texto: e.target.value })} /></label>
+          <div className="frm-fila">
+            <label>Botón <small>(texto)</small><input type="text" value={f.boton?.t ?? ""} onChange={(e) => set(i, { boton: { t: e.target.value, url: f.boton?.url ?? "" } })} placeholder="Ej.: Reserva tu llamada" /></label>
+            <label className="crece">Enlace del botón<input type="url" value={f.boton?.url ?? ""} onChange={(e) => set(i, { boton: { t: f.boton?.t ?? "", url: e.target.value } })} placeholder="https://…" /></label>
+          </div>
+          <span className="frm-lbl">Se muestra si</span>
+          <EditorGrupo g={f.si} c={c} onCambio={(g) => set(i, { si: g })} vacio="Sin condiciones de respuestas." />
+          <div className="frm-fila">
+            <label>Puntos desde<input type="number" value={f.min ?? ""} onChange={(e) => set(i, { min: e.target.value === "" ? null : Number(e.target.value) })} /></label>
+            <label>hasta<input type="number" value={f.max ?? ""} onChange={(e) => set(i, { max: e.target.value === "" ? null : Number(e.target.value) })} /></label>
+            {dims.length > 0 && <label>Perfil ganador<select value={f.dim ?? ""} onChange={(e) => set(i, { dim: e.target.value || null })}><option value="">Cualquiera</option>{dims.map((d) => <option key={d} value={d}>{d}</option>)}</select></label>}
+          </div>
+        </section>
+      ))}
+      <button type="button" className="btn mini" onClick={() => cambiar({ ...c, finales: [...c.finales, { id: nid("f"), titulo: "Nuevo final", texto: "" }] })}>+ Añadir pantalla final</button>
+    </div>
+  );
+}
+
+function ReglasGlobales({ c, cambiar }: { c: Contenido; cambiar: (c: Contenido) => void }) {
+  const reglas = c.reglas ?? [];
+  const set = (i: number, x: Partial<Regla>) => cambiar({ ...c, reglas: reglas.map((r, j) => (j === i ? { ...r, ...x } : r)) });
+  const primera = c.preguntas.find((p) => !esPantalla(p));
+  return (
+    <div className="frm-campos">
+      <h2>Reglas combinadas</h2>
+      <p className="frm-mut">Puntos o eliminación según una combinación de respuestas de varias preguntas («si responde A en una y B en otra…»).</p>
+      {reglas.map((r, i) => (
+        <section key={r.id} className="frm-bloque">
+          <EditorGrupo g={r.si} c={c} incluirPropia onCambio={(g) => set(i, { si: g ?? { modo: "todas", c: [] } })} />
+          <div className="frm-fila">
+            <span className="frm-cond-y">entonces</span>
+            <select value={r.efecto} onChange={(e) => set(i, { efecto: e.target.value as Regla["efecto"] })}><option value="sumar">Suma puntos</option><option value="restar">Resta puntos</option><option value="eliminar">Elimina</option></select>
+            {r.efecto !== "eliminar" && <input type="number" className="frm-num" min={0} value={r.puntos ?? 0} onChange={(e) => set(i, { puntos: Math.abs(Number(e.target.value)) })} />}
+            <input type="text" value={r.motivo ?? ""} onChange={(e) => set(i, { motivo: e.target.value })} placeholder="Motivo (sale en el desglose)" />
+            <button type="button" className="frm-x" onClick={() => cambiar({ ...c, reglas: reglas.filter((_, j) => j !== i) })} aria-label="Quitar">×</button>
+          </div>
+        </section>
+      ))}
+      {primera && <button type="button" className="btn mini" onClick={() => cambiar({ ...c, reglas: [...reglas, { id: nid("r"), si: { modo: "todas", c: [{ p: primera.id, op: "respondida" }] }, efecto: "sumar", puntos: 1 }] })}>+ Añadir regla</button>}
+    </div>
+  );
+}
+
+function Ocultos({ c, cambiar }: { c: Contenido; cambiar: (c: Contenido) => void }) {
+  const os = c.ocultos ?? [];
+  const set = (i: number, x: Partial<{ nombre: string; param: string }>) => cambiar({ ...c, ocultos: os.map((o, j) => (j === i ? { ...o, ...x } : o)) });
+  const ejemplo = os.length ? "?" + os.map((o) => `${o.param}=…`).join("&") : "";
+  return (
+    <div className="frm-campos">
+      <h2>Campos ocultos</h2>
+      <p className="frm-mut">Se rellenan solos con lo que lleve el enlace, sin que la persona los vea. Ejemplo: <code>/f/…{ejemplo}</code>. También se guardan todos los parámetros del enlace (utm_source, utm_campaign…).</p>
+      {os.map((o, i) => (
+        <div key={o.id} className="frm-fila">
+          <label>Nombre<input type="text" value={o.nombre} onChange={(e) => set(i, { nombre: e.target.value })} /></label>
+          <label>Parámetro del enlace<input type="text" value={o.param} onChange={(e) => set(i, { param: e.target.value.replace(/[^\w-]/g, "") })} /></label>
+          <button type="button" className="frm-x" onClick={() => cambiar({ ...c, ocultos: os.filter((_, j) => j !== i) })} aria-label="Quitar">×</button>
+        </div>
+      ))}
+      <button type="button" className="btn mini" onClick={() => cambiar({ ...c, ocultos: [...os, { id: nid("h"), nombre: "", param: "" }] })}>+ Añadir campo oculto</button>
+    </div>
+  );
+}

@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "copiar-logica-agenda": "cp src/ventas/logica.ts supabase/functions/mkt-agenda/logica.ts"
+    "copiar-logica-agenda": "cp src/ventas/logica.ts supabase/functions/mkt-agenda/logica.ts",
+    "copiar-motor-formularios": "cp src/formularios/motor.ts supabase/functions/mkt-formularios/motor.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

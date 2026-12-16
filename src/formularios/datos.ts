@@ -1,0 +1,129 @@
+// Lectura y guardado de los formularios propios desde el panel (Supabase, protegido por RLS).
+import { supabase } from "@/lib/supabase";
+import { fallo } from "@/marketing/datos/sesion";
+import { BUCKET } from "./api";
+import { normalizar, type Contenido, type Linea, type Respuestas } from "./motor";
+
+export type TipoForm = "contratacion" | "clientes" | "lead_magnet" | "otro";
+export const TIPOS_FORM: { k: TipoForm; t: string }[] = [
+  { k: "contratacion", t: "Contratación" }, { k: "clientes", t: "Clientes" }, { k: "lead_magnet", t: "Lead magnet / test" }, { k: "otro", t: "Otro" },
+];
+export type Formulario = {
+  id: string; empresa_id: string; nombre: string; tipo: TipoForm; slug: string; activo: boolean;
+  borrador: Contenido; publicado: Contenido | null; publicado_at: string | null; created_at: string; updated_at: string;
+};
+export type Estado = "pendiente" | "preseleccionado" | "eliminado";
+export type RespuestaFila = {
+  id: string; formulario_id: string; fase: "en_curso" | "completa"; respuestas: Respuestas; ocultos: Record<string, string>; params: Record<string, string>;
+  nombre: string | null; email: string | null; telefono: string | null;
+  puntos_auto: number; puntos_manual: Record<string, number>; puntos_total: number; eliminado_auto: boolean;
+  desglose: Linea[]; dims: Record<string, number>; final_id: string | null; estado: Estado; nota: string;
+  created_at: string; completada_at: string | null; updated_at: string;
+};
+export type Archivo = { id: string; pregunta_id: string; tipo: "video" | "audio" | "archivo"; ruta: string; nombre: string | null; mime: string | null; bytes: number | null; segundos: number | null; grabado: boolean };
+export type Intento = { id: string; pregunta_id: string; n: number; mensajes: { rol: "lead" | "setter"; t: string; at?: string }[]; terminado: boolean; motivo_fin: string | null; created_at: string; terminado_at: string | null };
+
+const sb = () => supabase();
+const fila = (f: Formulario): Formulario => ({ ...f, borrador: normalizar(f.borrador), publicado: f.publicado ? normalizar(f.publicado) : null });
+
+/** Slug legible a partir del nombre («Selección setter IA» → «seleccion-setter-ia»). */
+export const slugDe = (t: string) => t.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "formulario";
+export const slugValido = (s: string) => /^[a-z0-9]+(-[a-z0-9]+)*$/.test(s) && s.length >= 3 && s.length <= 80;
+
+async function slugLibre(base: string, excepto?: string) {
+  let s = slugValido(base) ? base : slugDe(base).padEnd(3, "0");
+  for (let i = 2; i < 50; i++) {
+    const { data } = await sb().from("mkt_frm_formularios").select("id").eq("slug", s).maybeSingle();
+    if (!data || data.id === excepto) return s;
+    s = `${base.slice(0, 70)}-${i}`;
+  }
+  return `${base.slice(0, 60)}-${Date.now().toString(36)}`;
+}
+
+export async function leerFormularios(eid: string): Promise<Formulario[]> {
+  const { data, error } = await sb().from("mkt_frm_formularios").select("*").eq("empresa_id", eid).order("created_at", { ascending: false });
+  fallo(error);
+  return ((data ?? []) as Formulario[]).map(fila);
+}
+export async function leerFormulario(id: string): Promise<Formulario | null> {
+  const { data, error } = await sb().from("mkt_frm_formularios").select("*").eq("id", id).maybeSingle();
+  fallo(error);
+  return data ? fila(data as Formulario) : null;
+}
+/** Nº de respuestas completas y a medias por formulario. */
+export async function contarRespuestas(eid: string): Promise<Map<string, { completas: number; enCurso: number; ultima: string | null }>> {
+  const { data, error } = await sb().from("mkt_frm_respuestas").select("formulario_id,fase,created_at,params").eq("empresa_id", eid).limit(10000);
+  fallo(error);
+  const m = new Map<string, { completas: number; enCurso: number; ultima: string | null }>();
+  for (const r of data ?? []) {
+    if (r.params?.prueba) continue;
+    const x = m.get(r.formulario_id) ?? { completas: 0, enCurso: 0, ultima: null };
+    if (r.fase === "completa") x.completas++; else x.enCurso++;
+    if (!x.ultima || r.created_at > x.ultima) x.ultima = r.created_at;
+    m.set(r.formulario_id, x);
+  }
+  return m;
+}
+
+export async function crearFormulario(eid: string, d: { nombre: string; tipo: TipoForm; contenido: Contenido; slug?: string }): Promise<string> {
+  const slug = await slugLibre(d.slug || slugDe(d.nombre));
+  const { data, error } = await sb().from("mkt_frm_formularios").insert({ empresa_id: eid, nombre: d.nombre, tipo: d.tipo, slug, borrador: d.contenido, activo: false }).select("id").single();
+  fallo(error);
+  return data!.id;
+}
+export async function guardarFormulario(id: string, cambios: Partial<Pick<Formulario, "nombre" | "tipo" | "slug" | "borrador" | "activo">>) {
+  if (cambios.slug) {
+    if (!slugValido(cambios.slug)) throw new Error("El enlace solo puede llevar minúsculas, números y guiones (mínimo 3).");
+    const libre = await slugLibre(cambios.slug, id);
+    if (libre !== cambios.slug) throw new Error("Ese enlace ya lo usa otro formulario.");
+  }
+  const { error } = await sb().from("mkt_frm_formularios").update(cambios).eq("id", id);
+  fallo(error);
+}
+/** Publicar = lo que ves en el editor pasa a ser lo que ve la gente. */
+export async function publicar(id: string, borrador: Contenido) {
+  const { data: u } = await sb().auth.getUser();
+  const { error } = await sb().from("mkt_frm_formularios").update({ borrador, publicado: borrador, publicado_at: new Date().toISOString(), publicado_por: u.user?.id ?? null }).eq("id", id);
+  fallo(error);
+}
+export async function duplicar(f: Formulario): Promise<string> {
+  return crearFormulario(f.empresa_id, { nombre: `${f.nombre} (copia)`, tipo: f.tipo, contenido: f.borrador, slug: `${f.slug}-copia` });
+}
+export async function borrarFormulario(id: string) {
+  const { error } = await sb().from("mkt_frm_formularios").delete().eq("id", id);
+  fallo(error);
+}
+
+export async function leerRespuestas(fid: string): Promise<RespuestaFila[]> {
+  const { data, error } = await sb().from("mkt_frm_respuestas").select("*").eq("formulario_id", fid).order("puntos_total", { ascending: false }).order("created_at", { ascending: false }).limit(5000);
+  fallo(error);
+  return (data ?? []) as RespuestaFila[];
+}
+export async function leerRespuesta(id: string): Promise<RespuestaFila | null> {
+  const { data, error } = await sb().from("mkt_frm_respuestas").select("*").eq("id", id).maybeSingle();
+  fallo(error);
+  return data as RespuestaFila | null;
+}
+export async function leerArchivos(rid: string): Promise<Archivo[]> {
+  const { data, error } = await sb().from("mkt_frm_archivos").select("*").eq("respuesta_id", rid).order("created_at");
+  fallo(error);
+  return (data ?? []) as Archivo[];
+}
+export async function leerIntentos(rid: string): Promise<Intento[]> {
+  const { data, error } = await sb().from("mkt_frm_intentos").select("*").eq("respuesta_id", rid).order("pregunta_id").order("n");
+  fallo(error);
+  return (data ?? []) as Intento[];
+}
+/** Enlace temporal (1 h) para ver un vídeo, audio o archivo privado. */
+export async function urlArchivo(ruta: string): Promise<string | null> {
+  const { data } = await sb().storage.from(BUCKET).createSignedUrl(ruta, 3600);
+  return data?.signedUrl ?? null;
+}
+export async function guardarRevision(id: string, c: Partial<Pick<RespuestaFila, "estado" | "nota" | "puntos_manual">>) {
+  const { error } = await sb().from("mkt_frm_respuestas").update(c).eq("id", id);
+  fallo(error);
+}
+export async function borrarRespuesta(id: string) {
+  const { error } = await sb().from("mkt_frm_respuestas").delete().eq("id", id);
+  fallo(error);
+}

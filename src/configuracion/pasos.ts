@@ -123,6 +123,14 @@ export const AREAS: Area[] = [
       { id: "youtube", titulo: "YouTube", opcional: true, porque: "Retención de las clases del webinar.", ir: { t: "Abrir", href: "/configuracion/conexiones?h=youtube" }, comprobar: (d) => conectada(d, "youtube") },
     ],
   },
+  {
+    id: "formularios", titulo: "📝 Formularios",
+    pasos: [
+      { id: "claude", titulo: "Claude (IA del test de roleplay y del asistente)", opcional: true,
+        porque: "Sin Claude, el test con IA y el asistente de formularios usan Gemini (gratis). Con Claude, el lead del roleplay es más natural.",
+        ir: { t: "Abrir", href: "/configuracion/conexiones?h=anthropic" }, comprobar: (d) => conectada(d, "anthropic") },
+    ],
+  },
 ];
 
 export function resumen(d: DatosPM) {

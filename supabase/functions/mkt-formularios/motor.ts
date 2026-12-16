@@ -1,0 +1,459 @@
+// Motor de los formularios propios (constructor tipo Typeform): tipos, condiciones, recorrido, puntuación y pantalla final.
+// Es TypeScript puro sin dependencias: lo usan el panel, la página pública (/f/<slug>) y la función mkt-formularios,
+// que lleva una copia exacta (npm run copiar-motor-formularios). Si cambias este archivo, vuelve a copiarlo.
+//
+// Nada que ver con los formularios de cualificación de las agendas (mkt_formularios): esos siguen igual.
+
+export type TipoPregunta =
+  | "bienvenida" | "info"                                       // pantallas sin respuesta
+  | "unica" | "multiple" | "desplegable" | "sino"                // elegir
+  | "medios"                                                      // elegir entre imágenes o vídeos (una o varias)
+  | "corta" | "larga" | "email" | "telefono" | "numero" | "fecha" | "url"
+  | "escala" | "opinion"                                          // escala 1-5 / 1-10 / estrellas · escala de opinión 0-10
+  | "ordenar"
+  | "archivo" | "video" | "audio"                                 // subir o grabar
+  | "roleplay";                                                   // test con IA: la IA hace de lead y la persona de setter
+
+export type Efecto = "nada" | "sumar" | "restar" | "eliminar";
+export type Op = "es" | "no_es" | "incluye" | "no_incluye" | "mayor" | "menor" | "entre" | "contiene" | "respondida" | "vacia";
+export type Condicion = { p: string; op: Op; v?: string | number | null; v2?: number | null };
+/** Grupo de condiciones: «todas» (Y) o «alguna» (O). Sin condiciones = siempre. */
+export type Grupo = { modo: "todas" | "alguna"; c: Condicion[] };
+
+export type Opcion = {
+  id: string; t: string;
+  media?: { tipo: "imagen" | "video"; url: string } | null;
+  efecto?: Efecto; puntos?: number;
+  /** El efecto de esta opción solo cuenta si además se cumple esto (p. ej. «solo elimina si antes dijo X»). */
+  si?: Grupo | null;
+  dim?: string | null;  // dimensión del test (perfil) a la que suma
+};
+
+/** Regla de puntos o de eliminación que no va ligada a una opción: rangos numéricos, combinaciones de respuestas… */
+export type Regla = { id: string; si: Grupo; efecto: Exclude<Efecto, "nada">; puntos?: number; motivo?: string; dim?: string | null };
+
+export type Salto = { id: string; si: Grupo; ir: string }; // ir: id de pregunta, "fin" o "fin:<idFinal>"
+
+export type CfgPregunta = {
+  placeholder?: string;
+  min?: number; max?: number; paso?: number;             // número / escala
+  estilo?: "numeros" | "estrellas";                      // escala
+  etqMin?: string; etqMax?: string;                       // etiquetas de los extremos
+  maxSel?: number;                                        // múltiple / medios: máximo de opciones
+  multiple?: boolean;                                     // medios: varias
+  otra?: boolean;                                         // única / múltiple: opción «Otra» con texto
+  segundos?: number;                                      // vídeo / audio: duración máxima
+  aceptar?: string;                                       // archivo: tipos (p. ej. "image/*,application/pdf")
+  mb?: number;                                            // archivo: tamaño máximo
+  boton?: string;                                         // texto del botón (bienvenida / info)
+  imagen?: string;                                        // imagen de cabecera (pantallas)
+  campo?: "nombre" | "email" | "telefono";                // se usa como dato de contacto en la lista de respuestas
+  // Puntuación manual desde la revisión (vídeo, audio, roleplay, respuesta larga…)
+  manual?: { max: number; criterios?: string } | null;
+  // Roleplay con IA
+  guion?: string;          // quién es el lead, su situación, objeciones, cómo se comporta
+  primerMensaje?: string;  // con qué abre el lead
+  intentos?: number;       // máximo de intentos (por defecto 2)
+  turnos?: number;         // máximo de mensajes de la persona por intento (por defecto 20)
+  instrucciones?: string;  // lo que lee la persona antes de empezar
+};
+
+export type Pregunta = {
+  id: string; tipo: TipoPregunta; titulo: string; ayuda?: string;
+  obligatoria?: boolean;
+  opciones?: Opcion[];
+  cfg?: CfgPregunta;
+  mostrarSi?: Grupo | null;   // si está, solo se enseña cuando se cumple
+  saltos?: Salto[];           // tras responder: el primero que se cumple manda
+  reglas?: Regla[];           // puntos o eliminación por condición (además de las de cada opción)
+};
+
+export type Final = {
+  id: string; titulo: string; texto?: string;
+  boton?: { t: string; url: string } | null;
+  si?: Grupo | null;          // se elige si se cumple (y si encaja en el rango de puntos)
+  min?: number | null; max?: number | null;
+  dim?: string | null;        // test por perfiles: se elige si esta dimensión es la que más suma
+  imagen?: string;
+};
+
+export type Oculto = { id: string; nombre: string; param: string };
+
+export type Contenido = {
+  preguntas: Pregunta[];
+  finales: Final[];
+  reglas?: Regla[];            // reglas globales (combinaciones de varias preguntas)
+  ocultos?: Oculto[];          // campos ocultos que se leen del enlace (?origen=…&campana=…)
+  ajustes?: { color?: string; atras?: boolean; numeros?: boolean; dims?: string[] };
+};
+
+export type Valor = string | number | string[] | { archivo: string; nombre?: string } | { intentos: number } | null;
+export type Respuestas = Record<string, Valor>;
+
+// ───────────────────────────────── utilidades
+
+export const SIN_RESPUESTA: TipoPregunta[] = ["bienvenida", "info"];
+export const CON_OPCIONES: TipoPregunta[] = ["unica", "multiple", "desplegable", "medios", "ordenar"];
+export const MANUAL_POR_DEFECTO: TipoPregunta[] = ["video", "audio", "roleplay"];
+export const esPantalla = (p: Pregunta) => SIN_RESPUESTA.includes(p.tipo);
+export const nid = (pre = "q") => pre + Math.random().toString(36).slice(2, 8);
+
+export const TIPOS: { k: TipoPregunta; t: string; g: string; ico: string }[] = [
+  { k: "bienvenida", t: "Pantalla de bienvenida", g: "Pantallas", ico: "👋" },
+  { k: "info", t: "Pantalla de información", g: "Pantallas", ico: "ℹ️" },
+  { k: "unica", t: "Selección única", g: "Elegir", ico: "◉" },
+  { k: "multiple", t: "Selección múltiple", g: "Elegir", ico: "☑" },
+  { k: "desplegable", t: "Desplegable", g: "Elegir", ico: "▾" },
+  { k: "sino", t: "Sí / No", g: "Elegir", ico: "⇄" },
+  { k: "medios", t: "Elegir imagen o vídeo", g: "Elegir", ico: "🖼" },
+  { k: "ordenar", t: "Ordenar opciones", g: "Elegir", ico: "↕" },
+  { k: "corta", t: "Respuesta corta", g: "Escribir", ico: "—" },
+  { k: "larga", t: "Respuesta larga", g: "Escribir", ico: "¶" },
+  { k: "email", t: "Email", g: "Escribir", ico: "@" },
+  { k: "telefono", t: "Teléfono", g: "Escribir", ico: "☎" },
+  { k: "numero", t: "Número", g: "Escribir", ico: "#" },
+  { k: "fecha", t: "Fecha", g: "Escribir", ico: "📅" },
+  { k: "url", t: "Enlace o URL", g: "Escribir", ico: "🔗" },
+  { k: "escala", t: "Puntuación (escala o estrellas)", g: "Valorar", ico: "★" },
+  { k: "opinion", t: "Escala de opinión (0-10)", g: "Valorar", ico: "📊" },
+  { k: "archivo", t: "Subir archivo", g: "Archivos", ico: "📎" },
+  { k: "video", t: "Grabar vídeo", g: "Archivos", ico: "🎥" },
+  { k: "audio", t: "Grabar audio", g: "Archivos", ico: "🎙" },
+  { k: "roleplay", t: "Test con IA (roleplay)", g: "IA", ico: "🤖" },
+];
+export const nombreTipo = (k: TipoPregunta) => TIPOS.find((t) => t.k === k)?.t ?? k;
+
+export const OPS: { k: Op; t: string; para: "opciones" | "numero" | "texto" | "todas" }[] = [
+  { k: "es", t: "es", para: "todas" },
+  { k: "no_es", t: "no es", para: "todas" },
+  { k: "incluye", t: "incluye", para: "opciones" },
+  { k: "no_incluye", t: "no incluye", para: "opciones" },
+  { k: "mayor", t: "es mayor que", para: "numero" },
+  { k: "menor", t: "es menor que", para: "numero" },
+  { k: "entre", t: "está entre", para: "numero" },
+  { k: "contiene", t: "contiene el texto", para: "texto" },
+  { k: "respondida", t: "está respondida", para: "todas" },
+  { k: "vacia", t: "no está respondida", para: "todas" },
+];
+
+/** Pregunta nueva con valores por defecto según su tipo. */
+export function nuevaPregunta(tipo: TipoPregunta): Pregunta {
+  const p: Pregunta = { id: nid(), tipo, titulo: "", obligatoria: !SIN_RESPUESTA.includes(tipo) && tipo !== "url", cfg: {} };
+  if (tipo === "unica" || tipo === "multiple" || tipo === "desplegable" || tipo === "ordenar")
+    p.opciones = [{ id: nid("o"), t: "Opción 1" }, { id: nid("o"), t: "Opción 2" }];
+  if (tipo === "sino") p.opciones = [{ id: "si", t: "Sí" }, { id: "no", t: "No" }];
+  if (tipo === "medios") p.opciones = [{ id: nid("o"), t: "Opción 1", media: { tipo: "imagen", url: "" } }, { id: nid("o"), t: "Opción 2", media: { tipo: "imagen", url: "" } }];
+  if (tipo === "escala") p.cfg = { min: 1, max: 5, estilo: "estrellas" };
+  if (tipo === "opinion") p.cfg = { min: 0, max: 10, etqMin: "Nada probable", etqMax: "Muy probable" };
+  if (tipo === "video") p.cfg = { segundos: 120, manual: { max: 10 } };
+  if (tipo === "audio") p.cfg = { segundos: 120, manual: { max: 10 } };
+  if (tipo === "archivo") p.cfg = { mb: 50 };
+  if (tipo === "roleplay") p.cfg = { intentos: 2, turnos: 20, manual: { max: 10 }, guion: "", primerMensaje: "" };
+  if (tipo === "bienvenida") p.cfg = { boton: "Empezar" };
+  if (tipo === "info") p.cfg = { boton: "Continuar" };
+  return p;
+}
+
+export function contenidoVacio(): Contenido {
+  const b = nuevaPregunta("bienvenida");
+  b.titulo = "¡Hola! Gracias por tu interés";
+  b.ayuda = "Te llevará unos minutos.";
+  return { preguntas: [b], finales: [{ id: "final", titulo: "¡Gracias!", texto: "Hemos recibido tus respuestas." }], reglas: [], ocultos: [], ajustes: { atras: true } };
+}
+
+// ───────────────────────────────── condiciones
+
+const num = (v: unknown): number | null => (typeof v === "number" && isFinite(v) ? v : typeof v === "string" && v.trim() !== "" && isFinite(Number(v)) ? Number(v) : null);
+export const respondida = (v: Valor | undefined): boolean => {
+  if (v == null) return false;
+  if (typeof v === "string") return v.trim() !== "";
+  if (Array.isArray(v)) return v.length > 0;
+  if (typeof v === "object") return "archivo" in v ? !!v.archivo : (v as { intentos: number }).intentos > 0;
+  return true;
+};
+
+export function cumple(c: Condicion, r: Respuestas): boolean {
+  const v = r[c.p];
+  if (c.op === "respondida") return respondida(v);
+  if (c.op === "vacia") return !respondida(v);
+  if (!respondida(v)) return c.op === "no_es" || c.op === "no_incluye";
+  const lista = Array.isArray(v) ? v.map(String) : typeof v === "object" ? [] : [String(v)];
+  const x = c.v == null ? "" : String(c.v);
+  switch (c.op) {
+    case "es": return Array.isArray(v) ? lista.includes(x) : lista[0]?.toLowerCase() === x.toLowerCase() || (num(v) != null && num(v) === num(c.v));
+    case "no_es": return !(Array.isArray(v) ? lista.includes(x) : lista[0]?.toLowerCase() === x.toLowerCase());
+    case "incluye": return lista.includes(x);
+    case "no_incluye": return !lista.includes(x);
+    case "contiene": return lista.some((s) => s.toLowerCase().includes(x.toLowerCase()));
+    case "mayor": { const a = num(v), b = num(c.v); return a != null && b != null && a > b; }
+    case "menor": { const a = num(v), b = num(c.v); return a != null && b != null && a < b; }
+    case "entre": { const a = num(v), b = num(c.v), d = num(c.v2); return a != null && b != null && d != null && a >= Math.min(b, d) && a <= Math.max(b, d); }
+  }
+  return false;
+}
+
+export function cumpleGrupo(g: Grupo | null | undefined, r: Respuestas): boolean {
+  if (!g || !g.c?.length) return true;
+  return g.modo === "alguna" ? g.c.some((c) => cumple(c, r)) : g.c.every((c) => cumple(c, r));
+}
+
+// ───────────────────────────────── recorrido
+
+export const visible = (p: Pregunta, r: Respuestas) => cumpleGrupo(p.mostrarSi, r);
+
+/** Siguiente paso después de la pregunta `idx`: índice de otra pregunta, o fin (con la pantalla final forzada si la hay). */
+export function siguiente(c: Contenido, idx: number, r: Respuestas): { idx: number } | { fin: true; final?: string } {
+  const p = c.preguntas[idx];
+  let desde = idx + 1;
+  for (const s of p?.saltos ?? []) {
+    if (!cumpleGrupo(s.si, r)) continue;
+    if (s.ir === "fin") return { fin: true };
+    if (s.ir.startsWith("fin:")) return { fin: true, final: s.ir.slice(4) };
+    const j = c.preguntas.findIndex((q) => q.id === s.ir);
+    if (j > idx) { desde = j; break; } // solo se salta hacia delante (evita bucles)
+  }
+  for (let j = desde; j < c.preguntas.length; j++) if (visible(c.preguntas[j], r)) return { idx: j };
+  return { fin: true };
+}
+
+/** Primera pregunta visible. */
+export function primera(c: Contenido, r: Respuestas): number {
+  const j = c.preguntas.findIndex((p) => visible(p, r));
+  return j < 0 ? 0 : j;
+}
+
+/** Repite el camino que ha hecho la persona con sus respuestas: qué preguntas vio y cómo terminó.
+ *  El servidor lo usa para no contar respuestas de preguntas que no debía ver. */
+export function recorrido(c: Contenido, r: Respuestas): { vistas: string[]; final?: string } {
+  const vistas: string[] = [];
+  if (!c.preguntas.length) return { vistas };
+  let i = primera(c, r);
+  for (let n = 0; n < c.preguntas.length + 1; n++) {
+    vistas.push(c.preguntas[i].id);
+    const s = siguiente(c, i, r);
+    if ("fin" in s) return { vistas, final: s.final };
+    i = s.idx;
+  }
+  return { vistas };
+}
+
+/** Progreso aproximado (0-1): posición de la pregunta entre las que aún pueden verse. */
+export function progreso(c: Contenido, idx: number, r: Respuestas): number {
+  const quedan = c.preguntas.slice(idx).filter((p) => visible(p, r)).length;
+  const hechas = c.preguntas.slice(0, idx).filter((p) => visible(p, r)).length;
+  const total = hechas + quedan;
+  return total ? hechas / total : 0;
+}
+
+// ───────────────────────────────── validación de una respuesta
+
+const RE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+export function errorDe(p: Pregunta, v: Valor | undefined): string | null {
+  if (esPantalla(p)) return null;
+  if (!respondida(v)) return p.obligatoria ? "Esta pregunta es obligatoria" : null;
+  const cfg = p.cfg ?? {};
+  switch (p.tipo) {
+    case "email": return RE_EMAIL.test(String(v).trim()) ? null : "Escribe un email válido";
+    case "telefono": return String(v).replace(/[^\d]/g, "").length >= 7 ? null : "Escribe un teléfono válido";
+    case "url": return /^(https?:\/\/)?[^\s.]+\.[^\s]{2,}/i.test(String(v).trim()) ? null : "Escribe un enlace válido";
+    case "numero": {
+      const n = num(v);
+      if (n == null) return "Escribe un número";
+      if (cfg.min != null && n < cfg.min) return `El mínimo es ${cfg.min}`;
+      if (cfg.max != null && n > cfg.max) return `El máximo es ${cfg.max}`;
+      return null;
+    }
+    case "multiple": case "medios":
+      if (cfg.maxSel && Array.isArray(v) && v.length > cfg.maxSel) return `Elige como máximo ${cfg.maxSel}`;
+      return null;
+    case "roleplay": return p.obligatoria && !(typeof v === "object" && v && "intentos" in v && v.intentos > 0) ? "Haz al menos un intento" : null;
+  }
+  return null;
+}
+
+// ───────────────────────────────── puntuación
+
+export type Linea = { p?: string; titulo: string; detalle: string; efecto: Exclude<Efecto, "nada">; puntos: number; dim?: string | null };
+export type Resultado = { puntos: number; eliminado: boolean; lineas: Linea[]; dims: Record<string, number>; final: string | null; vistas: string[] };
+
+const textoValor = (p: Pregunta, v: Valor | undefined): string => {
+  if (!respondida(v)) return "—";
+  if (Array.isArray(v)) return v.map((x) => p.opciones?.find((o) => o.id === x)?.t ?? x).join(", ");
+  if (typeof v === "object" && v) return "archivo" in v ? (v.nombre ?? "archivo") : `${(v as { intentos: number }).intentos} intento(s)`;
+  return p.opciones?.find((o) => o.id === v)?.t ?? String(v);
+};
+export { textoValor };
+
+/** Calcula puntos, eliminación, perfiles y la pantalla final. `manual` = puntos puestos a mano en la revisión (por pregunta). */
+export function puntuar(c: Contenido, r0: Respuestas, finalForzado?: string | null, manual?: Record<string, number>): Resultado {
+  const rec = recorrido(c, r0);
+  // Solo cuentan las respuestas de las preguntas que la persona ha visto.
+  const r: Respuestas = {};
+  for (const id of rec.vistas) if (id in r0) r[id] = r0[id];
+  for (const o of c.ocultos ?? []) if (o.id in r0) r[o.id] = r0[o.id];
+  const lineas: Linea[] = [];
+  const dims: Record<string, number> = {};
+  const aplicar = (l: Linea) => {
+    lineas.push(l);
+    if (l.dim && l.efecto !== "eliminar") dims[l.dim] = (dims[l.dim] ?? 0) + (l.efecto === "restar" ? -l.puntos : l.puntos);
+  };
+  for (const p of c.preguntas) {
+    if (!rec.vistas.includes(p.id)) continue;
+    const v = r[p.id];
+    if (p.opciones?.length && respondida(v) && p.tipo !== "ordenar") {
+      const elegidas = Array.isArray(v) ? v.map(String) : [String(v)];
+      for (const o of p.opciones) {
+        if (!elegidas.includes(o.id) || !o.efecto || o.efecto === "nada") continue;
+        if (!cumpleGrupo(o.si, r)) continue;
+        aplicar({ p: p.id, titulo: p.titulo, detalle: o.t, efecto: o.efecto, puntos: Math.abs(o.puntos ?? 0), dim: o.dim });
+      }
+    }
+    for (const g of p.reglas ?? []) {
+      if (cumpleGrupo(g.si, r)) aplicar({ p: p.id, titulo: p.titulo, detalle: g.motivo || textoValor(p, v), efecto: g.efecto, puntos: Math.abs(g.puntos ?? 0), dim: g.dim });
+    }
+  }
+  for (const g of c.reglas ?? []) if (cumpleGrupo(g.si, r)) aplicar({ titulo: "Regla del formulario", detalle: g.motivo || "Combinación de respuestas", efecto: g.efecto, puntos: Math.abs(g.puntos ?? 0), dim: g.dim });
+  for (const [pid, n] of Object.entries(manual ?? {})) {
+    if (typeof n !== "number" || !isFinite(n)) continue;
+    const p = c.preguntas.find((q) => q.id === pid);
+    lineas.push({ p: pid, titulo: p?.titulo ?? "Revisión", detalle: "Puntuación de la revisión", efecto: n >= 0 ? "sumar" : "restar", puntos: Math.abs(n) });
+  }
+  const puntos = lineas.reduce((s, l) => s + (l.efecto === "sumar" ? l.puntos : l.efecto === "restar" ? -l.puntos : 0), 0);
+  const eliminado = lineas.some((l) => l.efecto === "eliminar");
+  return { puntos, eliminado, lineas, dims, final: elegirFinal(c, r, puntos, dims, finalForzado ?? rec.final), vistas: rec.vistas };
+}
+
+/** Pantalla final: la forzada por un salto; si no, la primera cuyas condiciones, rango de puntos y perfil encajan; si no, la primera sin condiciones. */
+export function elegirFinal(c: Contenido, r: Respuestas, puntos: number, dims: Record<string, number>, forzado?: string | null): string | null {
+  if (forzado && c.finales.some((f) => f.id === forzado)) return forzado;
+  const top = Object.entries(dims).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  const encaja = (f: Final) =>
+    cumpleGrupo(f.si, r) && (f.min == null || puntos >= f.min) && (f.max == null || puntos <= f.max) && (!f.dim || f.dim === top);
+  const condicionado = (f: Final) => !!(f.si?.c?.length || f.min != null || f.max != null || f.dim);
+  return c.finales.find((f) => condicionado(f) && encaja(f))?.id ?? c.finales.find((f) => !condicionado(f))?.id ?? c.finales[0]?.id ?? null;
+}
+
+// ───────────────────────────────── limpieza (lo que llega de la IA o de la base de datos)
+
+const TIPOS_OK = new Set(TIPOS.map((t) => t.k));
+const EFECTOS = new Set(["nada", "sumar", "restar", "eliminar"]);
+const OPS_OK = new Set(OPS.map((o) => o.k));
+const str = (v: unknown, n = 2000) => (typeof v === "string" ? v.slice(0, n) : v == null ? "" : String(v).slice(0, n));
+const numOpt = (v: unknown) => (num(v) == null ? undefined : num(v)!);
+
+function limpiarGrupo(g: unknown, ids: Set<string>, opcionTexto: Map<string, string>): Grupo | null {
+  const x = g as Grupo | null;
+  if (!x || !Array.isArray(x.c)) return null;
+  const c = x.c
+    .filter((k) => k && ids.has(String(k.p)) && OPS_OK.has(k.op))
+    .map((k) => {
+      let v = k.v as string | number | null | undefined;
+      // La IA a veces pone el texto de la opción en vez de su id: se traduce.
+      if (typeof v === "string" && opcionTexto.has(`${k.p}|${v.toLowerCase()}`)) v = opcionTexto.get(`${k.p}|${v.toLowerCase()}`)!;
+      return { p: String(k.p), op: k.op, ...(v != null ? { v } : {}), ...(k.v2 != null ? { v2: Number(k.v2) } : {}) } as Condicion;
+    });
+  return c.length ? { modo: x.modo === "alguna" ? "alguna" : "todas", c } : null;
+}
+
+/** Deja un contenido válido: tipos conocidos, ids únicos, condiciones que apuntan a preguntas que existen. */
+export function normalizar(x: unknown): Contenido {
+  const c0 = (x ?? {}) as Partial<Contenido>;
+  const vistos = new Set<string>();
+  const uid = (id: unknown, pre: string) => {
+    let s = typeof id === "string" && /^[a-zA-Z0-9_-]{1,40}$/.test(id) ? id : nid(pre);
+    while (vistos.has(s)) s = nid(pre);
+    vistos.add(s);
+    return s;
+  };
+  const ocultos: Oculto[] = (Array.isArray(c0.ocultos) ? c0.ocultos : [])
+    .filter((o) => o && (o.param || o.nombre))
+    .map((o) => ({ id: uid(o.id, "h"), nombre: str(o.nombre || o.param, 60), param: str(o.param || o.nombre, 60).replace(/[^\w-]/g, "") }));
+  const preguntas: Pregunta[] = (Array.isArray(c0.preguntas) ? c0.preguntas : [])
+    .filter((p) => p && TIPOS_OK.has(p.tipo))
+    .map((p) => ({
+      id: uid(p.id, "q"), tipo: p.tipo, titulo: str(p.titulo, 500), ...(p.ayuda ? { ayuda: str(p.ayuda, 2000) } : {}),
+      obligatoria: !!p.obligatoria && !SIN_RESPUESTA.includes(p.tipo),
+      ...(CON_OPCIONES.includes(p.tipo) || (p.tipo === "sino" && Array.isArray(p.opciones) && p.opciones.length)
+        ? { opciones: (Array.isArray(p.opciones) ? p.opciones : []).filter((o) => o && (o.t || o.media)).slice(0, 50).map((o) => ({
+            id: uid(o.id, "o"), t: str(o.t, 300),
+            ...(o.media?.url != null ? { media: { tipo: o.media.tipo === "video" ? "video" : "imagen", url: str(o.media.url, 1000) } } : p.tipo === "medios" ? { media: { tipo: "imagen", url: "" } } : {}),
+            ...(o.efecto && EFECTOS.has(o.efecto) && o.efecto !== "nada" ? { efecto: o.efecto, puntos: Math.abs(numOpt(o.puntos) ?? 0) } : {}),
+            ...(o.si ? { si: o.si } : {}), ...(o.dim ? { dim: str(o.dim, 40) } : {}),
+          })) as Opcion[] }
+        : {}),
+      cfg: typeof p.cfg === "object" && p.cfg ? { ...p.cfg } : {},
+      ...(p.mostrarSi ? { mostrarSi: p.mostrarSi } : {}),
+      ...(Array.isArray(p.saltos) && p.saltos.length ? { saltos: p.saltos } : {}),
+      ...(Array.isArray(p.reglas) && p.reglas.length ? { reglas: p.reglas } : {}),
+    }));
+  // Sí/No: opciones fijas con id «si» y «no» (para poder puntuarlas y usarlas en condiciones).
+  for (const p of preguntas) if (p.tipo === "sino") {
+    const prev = new Map((p.opciones ?? []).map((o) => [o.id === "si" || /^s[ií]$/i.test(o.t) ? "si" : "no", o]));
+    p.opciones = ["si", "no"].map((k) => ({ ...(prev.get(k) ?? {}), id: k, t: k === "si" ? "Sí" : "No" }));
+  }
+  const ids = new Set([...preguntas.map((p) => p.id), ...ocultos.map((o) => o.id)]);
+  const opTexto = new Map<string, string>();
+  for (const p of preguntas) for (const o of p.opciones ?? []) opTexto.set(`${p.id}|${o.t.toLowerCase()}`, o.id);
+  const finales: Final[] = (Array.isArray(c0.finales) ? c0.finales : []).filter((f) => f && (f.titulo || f.texto)).map((f) => ({
+    id: uid(f.id, "f"), titulo: str(f.titulo, 300), ...(f.texto ? { texto: str(f.texto, 4000) } : {}),
+    ...(f.boton?.url ? { boton: { t: str(f.boton.t || "Continuar", 60), url: str(f.boton.url, 1000) } } : {}),
+    ...(numOpt(f.min) != null ? { min: numOpt(f.min) } : {}), ...(numOpt(f.max) != null ? { max: numOpt(f.max) } : {}),
+    ...(f.dim ? { dim: str(f.dim, 40) } : {}), ...(f.imagen ? { imagen: str(f.imagen, 1000) } : {}),
+    si: f.si ?? null,
+  }));
+  if (!finales.length) finales.push({ id: uid("final", "f"), titulo: "¡Gracias!", texto: "Hemos recibido tus respuestas." });
+  const finIds = new Set(finales.map((f) => f.id));
+  const limpiarRegla = (g: Regla): Regla | null => {
+    const si = limpiarGrupo(g?.si, ids, opTexto);
+    if (!si || !EFECTOS.has(g.efecto) || g.efecto === ("nada" as Efecto)) return null;
+    return { id: uid(g.id, "r"), si, efecto: g.efecto, puntos: Math.abs(numOpt(g.puntos) ?? 0), ...(g.motivo ? { motivo: str(g.motivo, 200) } : {}), ...(g.dim ? { dim: str(g.dim, 40) } : {}) };
+  };
+  const pos = new Map(preguntas.map((p, i) => [p.id, i]));
+  for (const p of preguntas) {
+    p.mostrarSi = limpiarGrupo(p.mostrarSi, ids, opTexto);
+    if (!p.mostrarSi) delete p.mostrarSi;
+    for (const o of p.opciones ?? []) { if (o.si) { o.si = limpiarGrupo(o.si, ids, opTexto); if (!o.si) delete o.si; } }
+    if (p.saltos) {
+      p.saltos = p.saltos.map((s) => ({ id: uid(s?.id, "s"), si: limpiarGrupo(s?.si, ids, opTexto) ?? { modo: "todas" as const, c: [] }, ir: String(s?.ir ?? "") }))
+        .filter((s) => s.ir === "fin" || (s.ir.startsWith("fin:") && finIds.has(s.ir.slice(4))) || (pos.get(s.ir) ?? -1) > (pos.get(p.id) ?? 0));
+      if (!p.saltos.length) delete p.saltos;
+    }
+    if (p.reglas) { p.reglas = p.reglas.map(limpiarRegla).filter((g): g is Regla => !!g); if (!p.reglas.length) delete p.reglas; }
+    if (p.tipo === "roleplay") p.cfg = { intentos: 2, turnos: 20, ...p.cfg, manual: p.cfg?.manual ?? { max: 10 } };
+    if ((p.tipo === "video" || p.tipo === "audio") && !p.cfg?.segundos) p.cfg = { ...p.cfg, segundos: 120 };
+    if ((p.tipo === "escala") && p.cfg?.max == null) p.cfg = { min: 1, max: 5, estilo: "estrellas", ...p.cfg };
+    if ((p.tipo === "opinion") && p.cfg?.max == null) p.cfg = { min: 0, max: 10, ...p.cfg };
+  }
+  for (const f of finales) { f.si = limpiarGrupo(f.si, ids, opTexto); if (!f.si) delete f.si; }
+  const reglas = (Array.isArray(c0.reglas) ? c0.reglas : []).map(limpiarRegla).filter((g): g is Regla => !!g);
+  const a = (c0.ajustes ?? {}) as Contenido["ajustes"] & object;
+  return {
+    preguntas, finales, reglas, ocultos,
+    ajustes: { atras: a.atras !== false, ...(a.numeros ? { numeros: true } : {}), ...(Array.isArray(a.dims) ? { dims: a.dims.map((d) => str(d, 40)).filter(Boolean) } : {}) },
+  };
+}
+
+/** Lo que ve la persona que responde: sin puntos, sin eliminaciones, sin guion del roleplay ni criterios de revisión. */
+export function versionPublica(c: Contenido): Contenido {
+  return {
+    preguntas: c.preguntas.map((p) => ({
+      ...p,
+      opciones: p.opciones?.map((o) => ({ id: o.id, t: o.t, ...(o.media ? { media: o.media } : {}) })),
+      cfg: p.cfg ? (({ guion: _g, manual: _m, campo: _c, ...resto }) => { void _g; void _m; void _c; return resto; })(p.cfg) : undefined,
+      reglas: undefined,
+    })),
+    finales: [], // la pantalla final la decide el servidor al enviar
+    ocultos: c.ocultos,
+    ajustes: { atras: c.ajustes?.atras, numeros: c.ajustes?.numeros },
+  };
+}
+
+/** Datos de contacto de una respuesta (para la lista y la búsqueda). */
+export function contacto(c: Contenido, r: Respuestas): { nombre: string | null; email: string | null; telefono: string | null } {
+  const de = (k: "nombre" | "email" | "telefono") => {
+    const p = c.preguntas.find((q) => q.cfg?.campo === k) ?? (k === "nombre" ? null : c.preguntas.find((q) => q.tipo === k));
+    const v = p ? r[p.id] : null;
+    return typeof v === "string" && v.trim() ? v.trim().slice(0, 200) : null;
+  };
+  return { nombre: de("nombre"), email: de("email"), telefono: de("telefono") };
+}
