@@ -80,7 +80,7 @@ function fila(eid: string, inst: string, numero: string, d: any, origen: string)
   const ts = Number(d.messageTimestamp ?? 0);
   return {
     mid: `wa:${key.id}`, empresa_id: eid, canal: "WA", contacto, numero, conv_id: inst,
-    at: new Date(ts > 0 ? ts * 1000 : Date.now()).toISOString(), nos: !!key.fromMe, texto, origen,
+    at: new Date(ts > 0 ? ts * 1000 : Date.now()).toISOString(), nos: !!key.fromMe, texto, origen, estado: key.fromMe ? "enviado" : null,
     // Los archivos se piden al servidor cuando alguien los abre (accion=media): evo:<instancia>|<tipo>|<nombre>|<segundos>
     adjunto: media ? `evo:${inst}|${media.mimetype ?? ""}|${String(media.fileName ?? "").replace(/\|/g, " ")}|${Number(media.seconds ?? 0) || ""}` : null,
     autor: key.fromMe ? null : (d.pushName || null),
@@ -134,6 +134,25 @@ async function guardarReacciones(lista: any[]) {
   for (const d of lista) {
     const r = reaccionDe(d);
     if (r) await db.rpc("mkt_wa_reaccion", { m: r.mid, quien: r.quien, emoji: r.e, nombre: r.n }).then(({ error }) => error && console.error("wa reacción", error.message));
+  }
+}
+/** Checks de nuestros mensajes (evento messages.update): entregado (doble check gris) y leído (doble check azul). */
+const ESTADOS: Record<string, string> = { DELIVERY_ACK: "entregado", "3": "entregado", READ: "leido", "4": "leido", PLAYED: "leido", "5": "leido" };
+async function guardarEstados(eid: string, data: any) {
+  const lista = (Array.isArray(data) ? data : [data]).filter(Boolean);
+  const por: Record<string, { ids: string[]; hasta: boolean }> = {};
+  for (const d of lista) {
+    const fromMe = d.fromMe ?? d.key?.fromMe;
+    const id = d.keyId ?? d.key?.id;
+    const e = ESTADOS[String(d.status ?? d.update?.status ?? "")];
+    if (!fromMe || !id || !e) continue;
+    const g = (por[e] ??= { ids: [], hasta: false });
+    g.ids.push("wa:" + id);
+    if (!String(d.remoteJid ?? d.key?.remoteJid ?? "").endsWith("@g.us")) g.hasta = true;
+  }
+  for (const [e, g] of Object.entries(por)) {
+    const { error } = await db.rpc("mkt_msg_estado", { eid, mids: g.ids, nuevo: e, hasta: g.hasta });
+    if (error) console.error("wa estado", error.message);
   }
 }
 /** Mensajes que alguien borró «para todos» en WhatsApp: se marcan como eliminados (como en WhatsApp). */
@@ -454,6 +473,7 @@ Deno.serve(async (req) => {
 
   const b = await req.json().catch(() => null);
   const ev = String(b?.event ?? "").toLowerCase().replace("_", ".");
+  if (ev === "messages.update") { await guardarEstados(eid, b.data); return ok(); }
   if (ev !== "messages.upsert" && ev !== "messages.delete") return ok();
   const inst = String(b.instance ?? "");
   const { data: nums } = await db.from("mkt_credenciales").select("herramienta,datos").eq("empresa_id", eid).like("herramienta", "wa\\_%");
@@ -610,8 +630,10 @@ async function acciones(req: Request, accion: string, eid: string, body: any): P
       : await evo(s, `/message/sendMedia/${inst}`, { number: contacto, mediatype: tipoDe(mime), mimetype: mime, media: f.signedUrl, fileName: nombre, caption: texto || undefined });
     const etiqueta = body.audio ? "🎤 Audio" : tipoDe(mime) === "image" ? "📷 Foto" : tipoDe(mime) === "video" ? "🎥 Vídeo" : `📄 ${nombre}`;
     const nueva = { mid: `wa:${j?.key?.id ?? crypto.randomUUID()}`, empresa_id: eid, canal: "WA", contacto, numero: n.herramienta, conv_id: n.datos.instancia,
-      persona_id: persona, at: new Date().toISOString(), nos: true, texto: texto || etiqueta, adjunto: `st:${ruta}|${mime}|${nombre.replace(/\|/g, " ")}`, origen: "app", enviado_por: uid };
+      persona_id: persona, at: new Date().toISOString(), nos: true, texto: texto || etiqueta, adjunto: `st:${ruta}|${mime}|${nombre.replace(/\|/g, " ")}`, origen: "app", enviado_por: uid, estado: "enviado" };
     await db.from("mkt_mensajes").upsert(nueva, { onConflict: "mid", ignoreDuplicates: true });
+    // Si el aviso de WhatsApp llegó antes, el mensaje ya estaba como «fuera de la app»: se apunta quién lo envió.
+    await db.from("mkt_mensajes").update({ origen: "app", enviado_por: uid }).eq("mid", nueva.mid).is("enviado_por", null);
     return json({ ok: true, mensaje: nueva });
   }
 

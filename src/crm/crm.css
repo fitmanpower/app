@@ -353,3 +353,17 @@ main.cv-main{padding:0;max-width:none;margin:0}
 .cv-nueva input,.cv-nueva textarea{font:inherit;font-weight:400;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:inherit}
 .cv-nueva .error{color:#c62828;font-size:13px;margin:0}
 .cv-nueva-pie{display:flex;justify-content:flex-end;gap:8px}
+/* Checks de nuestros mensajes (un check enviado, dos entregado, dos azules leído) */
+.crm-msg .h .wa-check{display:inline-flex;vertical-align:-1px;margin-left:3px;color:var(--wa-mut,#667781)}
+.crm-msg .h .wa-check.leido{color:#53bdeb}
+/* Botón de emojis de la barra de escribir */
+.wa-emojis{position:relative;flex:none}
+.wa-emojis-panel{position:absolute;bottom:48px;left:0;z-index:20;width:min(340px,calc(100vw - 24px));background:var(--bg);border:1px solid var(--line);border-radius:12px;box-shadow:0 4px 18px rgba(11,20,26,.22);padding:6px 8px 8px;display:flex;flex-direction:column}
+.wa-emojis-tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);padding-bottom:4px}
+.wa-emojis-tabs button{all:unset;cursor:pointer;font-size:18px;line-height:1;padding:6px;border-radius:8px;opacity:.6}
+.wa-emojis-tabs button.on{opacity:1;background:color-mix(in srgb,var(--y) 25%,transparent)}
+.wa-emojis-tabs button:hover{opacity:1}
+.wa-emojis-t{font-size:12px;font-weight:600;color:var(--mut);margin:6px 2px 4px}
+.wa-emojis-rejilla{display:grid;grid-template-columns:repeat(8,1fr);gap:2px;max-height:220px;overflow-y:auto}
+.wa-emojis-rejilla button{all:unset;cursor:pointer;font-size:22px;line-height:1;text-align:center;padding:5px 0;border-radius:8px}
+.wa-emojis-rejilla button:hover,.wa-emojis-rejilla button:focus-visible{background:var(--soft)}

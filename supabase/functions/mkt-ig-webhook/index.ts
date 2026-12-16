@@ -58,6 +58,16 @@ async function recibir(cuerpo: any) {
     const { data: cuenta } = await db.from("mkt_ig_cuentas").select("empresa_id,username").eq("ig_user_id", igId).maybeSingle();
     if (!cuenta) continue;
     for (const m of e.messaging ?? []) {
+      // Visto: ha leído hasta este mensaje → lo nuestro hasta esa hora sale con doble check azul.
+      if (m.read && String(m.sender?.id) !== igId) {
+        const contacto = String(m.sender?.id ?? "");
+        const rm = m.read.mid ? (await db.from("mkt_mensajes").select("at").eq("mid", String(m.read.mid)).maybeSingle()).data : null;
+        const hasta = rm?.at ?? new Date(Number(m.timestamp) || Date.now()).toISOString();
+        const { error } = await db.from("mkt_mensajes").update({ estado: "leido" }).eq("empresa_id", cuenta.empresa_id).eq("canal", "IG")
+          .eq("contacto", contacto).eq("nos", true).lte("at", hasta).or("estado.is.null,estado.neq.leido");
+        if (error) console.error("ig visto", error.message);
+        continue;
+      }
       const msg = m.message;
       if (!msg?.mid || msg.is_deleted) continue;
       const nos = !!msg.is_echo || String(m.sender?.id) === igId;
@@ -70,7 +80,7 @@ async function recibir(cuerpo: any) {
       const fila = {
         mid: msg.mid, empresa_id: cuenta.empresa_id, canal: "IG", contacto, at: new Date(Number(m.timestamp) || Date.now()).toISOString(), nos,
         texto: msg.text ?? "", adjunto: a ? (a.payload?.url ?? a.type ?? "adjunto") : null,
-        story: msg.reply_to?.story ? String(msg.reply_to.story.url ?? msg.reply_to.story.id ?? "story") : null, origen: "webhook",
+        story: msg.reply_to?.story ? String(msg.reply_to.story.url ?? msg.reply_to.story.id ?? "story") : null, origen: "webhook", estado: nos ? "enviado" : null,
       };
       const { data: ya } = await db.from("mkt_mensajes").select("mid").eq("mid", msg.mid).maybeSingle();
       if (ya) continue; // ya estaba (p. ej. enviado desde la app)
@@ -88,7 +98,7 @@ async function recibir(cuerpo: any) {
   return n;
 }
 
-/** Da de alta el webhook en la app de Meta (objeto instagram, campo messages) y suscribe la página a la app. */
+/** Da de alta el webhook en la app de Meta (objeto instagram, campos messages y messaging_seen) y suscribe la página a la app. */
 async function activar(eid: string) {
   const app = await appMeta();
   if (!app?.id || !app.secreto) throw new Error("Falta la app de Meta en Conexiones");
@@ -100,18 +110,23 @@ async function activar(eid: string) {
   const appToken = `${app.id}|${app.secreto}`;
   const res: Record<string, unknown> = {};
   for (const objeto of ["instagram", "page"]) {
-    res[objeto] = await g(`${G}/${app.id}/subscriptions`, {
+    const alta = (fields: string) => g(`${G}/${app.id}/subscriptions`, {
       method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ object: objeto, callback_url: YO, verify_token: verify, fields: objeto === "page" ? "messages,message_echoes" : "messages", include_values: "true", access_token: appToken }),
-    }).catch((e) => ({ error: String(e.message ?? e) }));
+      body: new URLSearchParams({ object: objeto, callback_url: YO, verify_token: verify, fields, include_values: "true", access_token: appToken }),
+    });
+    res[objeto] = await alta(objeto === "page" ? "messages,message_echoes,message_reads" : "messages,messaging_seen")
+      .catch(() => alta(objeto === "page" ? "messages,message_echoes" : "messages")).catch((e) => ({ error: String(e.message ?? e) }));
   }
   const { data: cuentas } = await db.from("mkt_ig_cuentas").select("ig_user_id,username").eq("empresa_id", eid).eq("activa", true);
   for (const c of cuentas ?? []) {
     const p = await pagina(c.ig_user_id);
-    res["pagina_" + c.username] = await g(`${G}/${p.id}/subscribed_apps`, {
+    // Con «visto» (message_reads); si Meta no lo acepta, como antes.
+    const suscribir = (campos: string) => g(`${G}/${p.id}/subscribed_apps`, {
       method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ subscribed_fields: "messages,message_echoes", access_token: p.token }),
-    }).catch((e) => ({ error: String(e.message ?? e) }));
+      body: new URLSearchParams({ subscribed_fields: campos, access_token: p.token }),
+    });
+    res["pagina_" + c.username] = await suscribir("messages,message_echoes,message_reads")
+      .catch(() => suscribir("messages,message_echoes")).catch((e) => ({ error: String(e.message ?? e) }));
   }
   await db.from("mkt_conexiones").upsert({ empresa_id: eid, herramienta: "ig_webhook", estado: "ok", detalle: "Mensajes de Instagram al momento", cfg: res, updated_at: new Date().toISOString() });
   return res;

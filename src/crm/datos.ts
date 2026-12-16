@@ -183,10 +183,21 @@ export async function leerBandeja(eid: string, f: FiltroBandeja): Promise<Person
   return (data ?? []) as PersonaCrm[];
 }
 export type MensajeGuardado = Mensaje & { mid: string; origen?: string; enviado_por?: string | null; persona_id?: string | null; canal?: string; contacto?: string; autor?: string | null; autor_tel?: string | null; transcripcion?: string | null; anclado_at?: string | null; borrado_at?: string | null; numero?: string | null;
+  /** Solo los nuestros: enviado (un check), entregado (dos grises) o leido (dos azules). */ estado?: "enviado" | "entregado" | "leido" | null;
   reacciones?: Record<string, { e: string; n?: string | null }> | null; cita?: { mid: string; texto: string; autor?: string | null; n?: string | null; nos?: boolean } | null;
   /** Solo en pantalla: mensaje que se está enviando o que falló. */
   fallo?: string; envio?: { t: string; nota: boolean; cita: MensajeGuardado | null } };
-const CAMPOS_MSG = "mid,at,nos,texto,adjunto,story,origen,enviado_por,persona_id,canal,contacto,numero,autor,autor_tel,transcripcion,anclado_at,reacciones,cita,borrado_at";
+const CAMPOS_MSG = "mid,at,nos,texto,adjunto,story,origen,enviado_por,persona_id,canal,contacto,numero,autor,autor_tel,transcripcion,anclado_at,reacciones,cita,borrado_at,estado";
+/** Nombre de cada usuario de la app (para poner quién escribió cada mensaje). Una vez por empresa. */
+const nombresCache = new Map<string, Promise<Map<string, string>>>();
+export function nombresEquipo(eid: string): Promise<Map<string, string>> {
+  if (!nombresCache.has(eid)) nombresCache.set(eid, (async () => {
+    const { data, error } = await supabase().rpc("mkt_nombres_equipo", { eid });
+    if (error) { nombresCache.delete(eid); return new Map(); }
+    return new Map(((data ?? []) as { user_id: string; nombre: string | null }[]).filter((x) => x.nombre).map((x) => [x.user_id, x.nombre!]));
+  })());
+  return nombresCache.get(eid)!;
+}
 /** Qué números de WhatsApp entran en cada apartado: «solo» (Closer: sus números y las notas) o «sin» (Setting: todo menos closer y soporte). */
 export type FiltroNumeros = { solo?: string[]; sin?: string[] };
 export const veMensaje = (m: { canal?: string; numero?: string | null }, f?: FiltroNumeros) => {
