@@ -88,6 +88,21 @@ function fila(eid: string, inst: string, numero: string, d: any, origen: string)
     cita: citaDe(m, d),
   };
 }
+/** Lo que guarda cada número según su uso (datos.uso): el de un closer, solo chats con personas que han agendado una llamada
+ *  (nadie más ve sus otras conversaciones); el de un coach (soporte), solo grupos; el de setting, todo. */
+async function filtrarPorUso<T extends { contacto: string }>(eid: string, uso: string, filas: T[]): Promise<T[]> {
+  if (uso === "soporte") return filas.filter((f) => f.contacto.endsWith("@g.us"));
+  if (uso !== "closer") return filas;
+  const ind = filas.filter((f) => !f.contacto.endsWith("@g.us"));
+  const t9 = [...new Set(ind.map((f) => f.contacto.slice(-9)))];
+  if (!t9.length) return [];
+  const { data: ps } = await db.from("mkt_personas").select("id,tel9").eq("empresa_id", eid).in("tel9", t9);
+  const ids = (ps ?? []).map((p: any) => p.id);
+  const { data: cs } = ids.length ? await db.from("mkt_citas").select("persona_id").eq("empresa_id", eid).in("persona_id", ids) : { data: [] as any[] };
+  const conCita = new Set((cs ?? []).map((c: any) => c.persona_id));
+  const ok = new Set((ps ?? []).filter((p: any) => conCita.has(p.id)).map((p: any) => p.tel9));
+  return ind.filter((f) => ok.has(f.contacto.slice(-9)));
+}
 /** Mensaje al que responde (cita), como lo muestra WhatsApp encima del texto. */
 function citaDe(m: Record<string, any>, d: any) {
   const ctx = d?.contextInfo ?? Object.values(m).find((x: any) => x && typeof x === "object" && x.contextInfo?.stanzaId)?.contextInfo;
@@ -419,13 +434,15 @@ Deno.serve(async (req) => {
   if (ev !== "messages.upsert" && ev !== "messages.delete") return ok();
   const inst = String(b.instance ?? "");
   const { data: nums } = await db.from("mkt_credenciales").select("herramienta,datos").eq("empresa_id", eid).like("herramienta", "wa\\_%");
-  const numero = (nums ?? []).find((n: any) => n.datos?.modo === "evo" && n.datos?.instancia === inst)?.herramienta ?? null;
+  const cred = (nums ?? []).find((n: any) => n.datos?.modo === "evo" && n.datos?.instancia === inst);
+  const numero = cred?.herramienta ?? null;
   if (!numero) return ok(); // instancia que la app no usa
+  const uso = String(cred?.datos?.uso || "setting");
 
   const lista = Array.isArray(b.data) ? b.data : b.data?.messages ?? [b.data];
   await guardarBorrados(eid, lista, ev === "messages.delete");
   if (ev === "messages.delete") return ok();
-  const filas = lista.map((d: any) => fila(eid, inst, numero, d, "webhook")).filter(Boolean) as NonNullable<ReturnType<typeof fila>>[];
+  const filas = await filtrarPorUso(eid, uso, lista.map((d: any) => fila(eid, inst, numero, d, "webhook")).filter(Boolean) as NonNullable<ReturnType<typeof fila>>[]);
   const grupos = new Set<string>(filas.filter((f) => f.contacto.endsWith("@g.us")).map((f) => f.contacto));
   await nombrarCitas(eid, filas).catch((e) => console.error("wa citas", e));
   if (filas.length) {
@@ -469,7 +486,7 @@ async function acciones(req: Request, accion: string, eid: string, body: any): P
       const recs = (m?.records ?? (Array.isArray(m) ? m : [])) as any[];
       paginas = Math.max(paginas, Number(m?.pages ?? (recs.length ? pagina : 0)));
       total += Number(m?.total ?? recs.length);
-      const filas = recs.map((d) => fila(eid, n.datos.instancia, n.herramienta, d, "sync")).filter(Boolean) as any[];
+      const filas = await filtrarPorUso(eid, String(n.datos?.uso || "setting"), recs.map((d) => fila(eid, n.datos.instancia, n.herramienta, d, "sync")).filter(Boolean) as any[]);
       await nombrarCitas(eid, filas).catch(() => {});
       for (let i = 0; i < filas.length; i += 250) {
         const { error } = await db.from("mkt_mensajes").upsert(filas.slice(i, i + 250), { onConflict: "mid", ignoreDuplicates: true });
@@ -541,7 +558,24 @@ async function acciones(req: Request, accion: string, eid: string, body: any): P
       if (contacto.length < 8) return json({ error: "Esta persona no tiene teléfono" }, 400);
     }
     const { data: ult } = await db.from("mkt_mensajes").select("numero").eq("empresa_id", eid).eq("canal", "WA").eq("contacto", contacto).not("numero", "is", null).order("at", { ascending: false }).limit(1);
-    const evos = await numeros(eid);
+    // Por el número del apartado desde el que se envía: Closer, el del closer (solo a quien ha agendado con él); Setting, los de setting.
+    const usoDe = (x: { datos: Record<string, any> }) => String(x.datos?.uso || "setting");
+    let evos = await numeros(eid);
+    if (body.uso === "closer" && !grupo) {
+      const { data: rol } = await db.from("mkt_miembros").select("rol").eq("empresa_id", eid).eq("user_id", uid).maybeSingle();
+      const { data: eq } = await db.from("mkt_equipo").select("id").eq("empresa_id", eid).eq("user_id", uid);
+      const mio = (eq ?? []).map((e: any) => String(e.id));
+      let cq = db.from("mkt_citas").select("id").eq("empresa_id", eid).eq("persona_id", persona ?? "").limit(1);
+      if (rol?.rol !== "admin") cq = cq.in("equipo_id", mio.length ? mio : ["00000000-0000-0000-0000-000000000000"]);
+      const { data: cita } = await cq;
+      if (!persona || !cita?.length) return json({ error: "Desde Closer solo se puede escribir a personas que han agendado una llamada contigo" }, 403);
+      evos = evos.filter((x) => usoDe(x) === "closer");
+      if (!evos.length) return json({ error: "No hay ningún número de closer conectado (Conexiones › WhatsApp, uso «Closer»)" }, 400);
+      const mios = evos.filter((x) => mio.includes(String(x.datos?.equipo_id ?? "")));
+      if (mios.length) evos = mios;
+    } else if (!grupo) {
+      evos = evos.filter((x) => usoDe(x) === "setting");
+    }
     const n = evos.find((x) => x.herramienta === ult?.[0]?.numero) ?? evos.find((x) => x.datos?.principal) ?? evos[0];
     if (!n) return json({ error: "No hay ningún número de WhatsApp en el servidor propio" }, 400);
     const { data: f, error: e1 } = await db.storage.from(BUCKET).createSignedUrl(ruta, 3600);
