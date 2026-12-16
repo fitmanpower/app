@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { llamar, LOGO, subirFirmado, ErrorApi } from "../api";
 import {
-  errorDe, esPantalla, primera, progreso, puntuar, respondida, siguiente, visible,
+  errorDe, esPantalla, kArch, kCom, primera, progreso, puntuar, respondida, siguiente, visible,
   type Contenido, type Pregunta, type Respuestas, type Valor,
 } from "../motor";
 import { Grabador, SubirArchivo, type Subida } from "./Grabador";
@@ -100,6 +100,7 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio }: { sl
   const numero = useMemo(() => (c && p ? c.preguntas.slice(0, idx + 1).filter((q) => !esPantalla(q) && visible(q, r)).length : 0), [c, p, idx, r]);
 
   const poner = (v: Valor) => { if (!p) return; setErr(null); setR((x) => ({ ...x, [p.id]: v })); };
+  const ponerExtra = (k: string, v: Valor) => { setErr(null); setR((x) => ({ ...x, [k]: v })); };
 
   const enviar = async (resp: Respuestas) => {
     if (!c) return;
@@ -127,7 +128,7 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio }: { sl
   const avanzar = async (resp = r) => {
     if (!c || !p) return;
     // En la vista previa no se graba ni se hace el test con IA: esas preguntas no bloquean.
-    const e = esLocal && ["roleplay", "video", "audio", "archivo"].includes(p.tipo) ? null : errorDe(p, resp[p.id]);
+    const e = esLocal && (["roleplay", "video", "audio", "archivo"].includes(p.tipo) || p.cfg?.adjunto) ? null : errorDe(p, resp[p.id], resp);
     if (e) { setErr(e); return; }
     setErr(null);
     if (!esLocal) {
@@ -146,7 +147,8 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio }: { sl
       const a = Array.isArray(valor) ? valor : [];
       const nueva = a.includes(id) ? a.filter((x) => x !== id) : p.cfg?.maxSel && a.length >= p.cfg.maxSel ? a : [...a, id];
       poner(nueva);
-    } else ponerYPasar(id); // como en los formularios conversacionales: elegir y pasar
+    } else if (p.cfg?.comentario) poner(id); // con comentario no pasa sola: puede escribirlo antes
+    else ponerYPasar(id); // como en los formularios conversacionales: elegir y pasar
   };
 
   const ponerYPasar = (v: Valor) => {
@@ -172,7 +174,7 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio }: { sl
 
   const subir: Subida = async (blob, meta, prog) => {
     const t = await asegurarToken();
-    const s = await llamar<{ archivo: string; ruta: string; token: string }>("subir", { token: t, pregunta: p!.id, tipo: p!.tipo, mime: meta.mime, nombre: meta.nombre, bytes: blob.size, segundos: meta.segundos, grabado: meta.grabado }, !!prueba);
+    const s = await llamar<{ archivo: string; ruta: string; token: string }>("subir", { token: t, pregunta: p!.id, tipo: p!.cfg?.adjunto ? "archivo" : p!.tipo, mime: meta.mime, nombre: meta.nombre, bytes: blob.size, segundos: meta.segundos, grabado: meta.grabado }, !!prueba);
     await subirFirmado(s.ruta, s.token, blob, meta.mime, prog);
     return { archivo: s.archivo };
   };
@@ -201,7 +203,7 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio }: { sl
 
   return (
     <div className="ff">
-      <Cabecera pct={pct} prueba={esPrueba} nombre={esLocal ? nombre : undefined} />
+      <Cabecera pct={p.tipo === "bienvenida" ? undefined : pct} prueba={esPrueba} nombre={esLocal ? nombre : undefined} />
       <div className="ff-centro">
         <div key={p.id} className={"ff-panel ff-entra-" + dir + (p.tipo === "roleplay" ? " ancho" : "")}>
           {p.cfg?.imagen && <img className="ff-img" src={p.cfg.imagen} alt="" />}
@@ -213,7 +215,7 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio }: { sl
 
           <div className="ff-campo">
             <Campo p={p} valor={valor} poner={poner} elegir={elegir} subir={subir} local={esLocal} ponerYPasar={ponerYPasar}
-              abierto={abiertos.has(p.id)}
+              abierto={abiertos.has(p.id)} r={r} ponerExtra={ponerExtra}
               roleplay={async (paso, texto) => {
                 const t = await asegurarToken();
                 return llamar<RespRP>("roleplay", { token: t, pregunta: p.id, paso, texto }, !!prueba);
@@ -228,7 +230,7 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio }: { sl
                 {fase.t === "enviando" ? "Enviando…" : pantalla ? (p.cfg?.boton || (p.tipo === "bienvenida" ? "Empezar" : "Continuar")) : "fin" in siguiente(c, idx, r) ? "Enviar" : "OK ✓"}
               </button>
             )}
-            {p.tipo !== "roleplay" && p.tipo !== "larga" && <span className="ff-enter">pulsa <b>Enter ↵</b></span>}
+            {p.tipo !== "roleplay" && p.tipo !== "larga" && !p.cfg?.comentario && <span className="ff-enter">pulsa <b>Enter ↵</b></span>}
             {p.tipo === "larga" && <span className="ff-enter"><b>Mayús + Enter</b> para salto de línea</span>}
           </div>
         </div>
@@ -251,12 +253,54 @@ function Cabecera({ pct, prueba, nombre }: { pct?: number; prueba?: boolean; nom
         <img src={LOGO} alt="FitManPower" className="ff-logo" />
         {prueba && <span className="ff-prueba">Prueba · no cuenta como respuesta real</span>}
         {nombre && <span className="ff-prueba">Vista previa</span>}
+        {pct != null && (
+          <div className="ff-avance" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct * 100)} aria-label="Completado">
+            <span>{Math.round(pct * 100)}% completado</span>
+            <span className="ff-avance-b"><i style={{ width: `${Math.round(pct * 100)}%` }} /></span>
+          </div>
+        )}
       </header>
     </>
   );
 }
 
-function Campo({ p, valor, poner, elegir, subir, local, ponerYPasar, roleplay, abierto }: {
+function Campo(props: {
+  p: Pregunta; valor: Valor | undefined; poner: (v: Valor) => void; elegir: (id: string) => void; subir: Subida; local: boolean;
+  ponerYPasar: (v: Valor) => void; roleplay: (paso: "empezar" | "mensaje" | "terminar", texto?: string) => Promise<RespRP>; abierto: boolean;
+  r: Respuestas; ponerExtra: (k: string, v: Valor) => void;
+}) {
+  const { p, r, ponerExtra, subir, local } = props;
+  const base = <CampoBase {...props} />;
+  const com = p.cfg?.comentario;
+  if (com) {
+    const v = r[kCom(p.id)];
+    return (
+      <>
+        {base}
+        <label className="ff-com">
+          <span>{typeof com === "string" && com.trim() ? com : "Comentario (opcional)"}</span>
+          <textarea rows={1} value={typeof v === "string" ? v : ""} placeholder="Escribe aquí si quieres añadir algo…"
+            onChange={(e) => ponerExtra(kCom(p.id), e.target.value)} />
+        </label>
+      </>
+    );
+  }
+  if (p.cfg?.adjunto) {
+    const v = r[kArch(p.id)];
+    return (
+      <>
+        {base}
+        <div className="ff-adjunto">
+          <span>o adjunta un archivo</span>
+          <SubirArchivo mb={p.cfg?.mb} valor={(v ?? null) as { archivo: string; nombre?: string } | null} onValor={(x) => ponerExtra(kArch(p.id), x)} subir={subir} local={local} />
+        </div>
+      </>
+    );
+  }
+  return base;
+}
+
+function CampoBase({ p, valor, poner, elegir, subir, local, ponerYPasar, roleplay, abierto }: {
   p: Pregunta; valor: Valor | undefined; poner: (v: Valor) => void; elegir: (id: string) => void; subir: Subida; local: boolean;
   ponerYPasar: (v: Valor) => void; roleplay: (paso: "empezar" | "mensaje" | "terminar", texto?: string) => Promise<RespRP>; abierto: boolean;
 }) {

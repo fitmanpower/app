@@ -9,7 +9,7 @@ import {
   borrarRespuesta, guardarRevision, leerArchivos, leerFormulario, leerIntentos, leerRespuesta, urlArchivo,
   type Archivo, type Estado, type Formulario, type Intento, type RespuestaFila,
 } from "../datos";
-import { esPantalla, normalizar, respondida, textoValor, type Pregunta } from "../motor";
+import { esPantalla, extrasDe, normalizar, respondida, textoValor, type Pregunta } from "../motor";
 import { ESTADOS } from "./VistaRespuestas";
 
 const num = (n: number) => (Math.round(n * 10) / 10).toLocaleString("es-ES");
@@ -101,10 +101,12 @@ export function FichaRespuesta({ id, rid }: { id: string; rid: string }) {
           {c.preguntas.filter((p) => !esPantalla(p)).map((p) => {
             const v = r.respuestas[p.id];
             const misArch = arch.filter((a) => a.pregunta_id === p.id && v && typeof v === "object" && "archivo" in v && a.id === v.archivo);
+            const ex = extrasDe(p, r.respuestas);
+            const adj = ex.adjunto ? arch.filter((a) => a.id === ex.adjunto!.archivo) : [];
             const misInts = ints.filter((x) => x.pregunta_id === p.id);
             const lineas = r.desglose?.filter((l) => l.p === p.id) ?? [];
             return (
-              <article key={p.id} className={"frm-resp" + (respondida(v) ? "" : " vacia")}>
+              <article key={p.id} className={"frm-resp" + (respondida(v) || adj.length ? "" : " vacia")}>
                 <h3>{p.titulo || p.tipo}</h3>
                 {p.tipo === "roleplay" ? (
                   misInts.length ? misInts.map((it) => (
@@ -117,6 +119,8 @@ export function FichaRespuesta({ id, rid }: { id: string; rid: string }) {
                   : p.tipo === "medios" && respondida(v) ? (
                     <div className="frm-medios-r">{(Array.isArray(v) ? v : [String(v)]).map((oid) => { const o = p.opciones?.find((x) => x.id === oid); return o ? <figure key={oid}>{o.media?.tipo === "video" ? <video src={o.media.url} muted /> : o.media?.url ? <img src={o.media.url} alt="" /> : null}<figcaption>{o.t}</figcaption></figure> : null; })}</div>
                   ) : <p className="pre">{textoValor(p, v)}</p>}
+                {ex.comentario && <p className="pre frm-com"><b>Comentario:</b> {ex.comentario}</p>}
+                {adj.map((a) => <Medio key={a.id} a={a} />)}
                 {lineas.map((l, i) => <span key={i} className={"frm-linea " + EF[l.efecto].cls}>{EF[l.efecto].s}{l.efecto !== "eliminar" ? num(l.puntos) : ""} {l.detalle !== textoValor(p, v) ? l.detalle : ""}</span>)}
                 {p.cfg?.manual && respondida(v) && (
                   <div className="frm-manual">

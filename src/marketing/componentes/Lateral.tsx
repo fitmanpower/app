@@ -93,9 +93,6 @@ export function Lateral() {
           {ve("/marketing/embudos") && embudos.map((e) => item(`/marketing/embudos/${e.id}`, e.nombre, ruta === `/marketing/embudos/${e.id}`, <span className="lat-ico" aria-hidden>{iconoEmbudo(e.nombre)}</span>))}
           {ve("/marketing/embudos") && item("/marketing/embudos", "Todos los embudos", ruta === "/marketing/embudos", <span className="lat-ico" aria-hidden>➕</span>)}
 
-          {ve("/formularios") && <div className="lat-sec">Formularios</div>}
-          {item("/formularios", "Formularios", ruta.startsWith("/formularios"), <span className="lat-ico" aria-hidden>📝</span>)}
-
           {ve("/conversaciones") && <div className="lat-sec">Setting</div>}
           {item("/conversaciones", "Conversaciones", ruta.startsWith("/conversaciones"), <span className="lat-ico" aria-hidden>💬</span>)}
 
@@ -118,6 +115,9 @@ export function Lateral() {
           {admin && item("/configuracion/puesta-en-marcha", "Puesta en marcha", ruta === "/configuracion/puesta-en-marcha", <span className="lat-ico" aria-hidden>🚀</span>, pm && pm.hechos < pm.total ? <span className="lat-cont">{pm.hechos}/{pm.total}</span> : null)}
           {admin && item("/configuracion/claves-api", "Claves API", ruta === "/configuracion/claves-api", <span className="lat-ico" aria-hidden>🔑</span>)}
           {item("/configuracion/conexiones", "Conexiones", ruta.startsWith("/configuracion/conexiones"), <span className="lat-ico" aria-hidden>🔌</span>)}
+
+          {ve("/formularios") && <div className="lat-sec">Herramientas</div>}
+          {item("/formularios", "Formularios", ruta.startsWith("/formularios"), <span className="lat-ico" aria-hidden>📝</span>)}
         </nav>
         <a className="lat-i lat-salir" href="/salir">Salir</a>
       </aside>

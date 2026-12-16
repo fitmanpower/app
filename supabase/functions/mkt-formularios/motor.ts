@@ -48,6 +48,8 @@ export type CfgPregunta = {
   boton?: string;                                         // texto del botón (bienvenida / info)
   imagen?: string;                                        // imagen de cabecera (pantallas)
   campo?: "nombre" | "email" | "telefono";                // se usa como dato de contacto en la lista de respuestas
+  comentario?: boolean | string;                          // elegir: caja de comentario opcional en la misma pantalla (texto = su etiqueta)
+  adjunto?: boolean;                                      // escribir: deja adjuntar un archivo en la misma pantalla (vale como respuesta)
   // Puntuación manual desde la revisión (vídeo, audio, roleplay, respuesta larga…)
   manual?: { max: number; criterios?: string } | null;
   // Roleplay con IA
@@ -96,6 +98,11 @@ export const SIN_RESPUESTA: TipoPregunta[] = ["bienvenida", "info"];
 export const CON_OPCIONES: TipoPregunta[] = ["unica", "multiple", "desplegable", "medios", "ordenar"];
 export const MANUAL_POR_DEFECTO: TipoPregunta[] = ["video", "audio", "roleplay"];
 export const esPantalla = (p: Pregunta) => SIN_RESPUESTA.includes(p.tipo);
+/** Claves extra de una pregunta dentro de las respuestas: comentario y archivo adjunto. */
+export const kCom = (id: string) => id + "__com";
+export const kArch = (id: string) => id + "__arch";
+export const CON_COMENTARIO: TipoPregunta[] = ["unica", "multiple", "sino", "desplegable"];
+export const CON_ADJUNTO: TipoPregunta[] = ["corta", "larga", "url"];
 export const nid = (pre = "q") => pre + Math.random().toString(36).slice(2, 8);
 
 export const TIPOS: { k: TipoPregunta; t: string; g: string; ico: string }[] = [
@@ -248,9 +255,11 @@ export function progreso(c: Contenido, idx: number, r: Respuestas): number {
 // ───────────────────────────────── validación de una respuesta
 
 const RE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-export function errorDe(p: Pregunta, v: Valor | undefined): string | null {
+export function errorDe(p: Pregunta, v: Valor | undefined, todas?: Respuestas): string | null {
   if (esPantalla(p)) return null;
-  if (!respondida(v)) return p.obligatoria ? "Esta pregunta es obligatoria" : null;
+  // Con archivo adjunto, el archivo también cuenta como respuesta.
+  if (!respondida(v) && p.cfg?.adjunto && todas && respondida(todas[kArch(p.id)])) return null;
+  if (!respondida(v)) return p.obligatoria ? (p.cfg?.adjunto ? "Escribe tu respuesta o adjunta un archivo" : "Esta pregunta es obligatoria") : null;
   const cfg = p.cfg ?? {};
   switch (p.tipo) {
     case "email": return RE_EMAIL.test(String(v).trim()) ? null : "Escribe un email válido";
@@ -283,6 +292,15 @@ const textoValor = (p: Pregunta, v: Valor | undefined): string => {
   return p.opciones?.find((o) => o.id === v)?.t ?? String(v);
 };
 export { textoValor };
+
+/** Comentario y archivo adjunto de una pregunta (si los tiene). */
+export function extrasDe(p: Pregunta, r: Respuestas): { comentario: string | null; adjunto: { archivo: string; nombre?: string } | null } {
+  const c = r[kCom(p.id)], a = r[kArch(p.id)];
+  return {
+    comentario: typeof c === "string" && c.trim() ? c.trim() : null,
+    adjunto: a && typeof a === "object" && !Array.isArray(a) && "archivo" in a && a.archivo ? a : null,
+  };
+}
 
 /** Calcula puntos, eliminación, perfiles y la pantalla final. `manual` = puntos puestos a mano en la revisión (por pregunta). */
 export function puntuar(c: Contenido, r0: Respuestas, finalForzado?: string | null, manual?: Record<string, number>): Resultado {

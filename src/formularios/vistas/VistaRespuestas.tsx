@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { guardarRevision, leerFormulario, leerRespuestas, type Estado, type Formulario, type RespuestaFila } from "../datos";
-import { esPantalla, normalizar, textoValor, type Contenido } from "../motor";
+import { esPantalla, extrasDe, normalizar, textoValor, type Contenido, type Pregunta, type Respuestas } from "../motor";
 
 export const ESTADOS: { k: Estado; t: string; cls: string }[] = [
   { k: "pendiente", t: "Pendiente", cls: "" }, { k: "preseleccionado", t: "Preseleccionado", cls: "good" }, { k: "eliminado", t: "Eliminado", cls: "bad" },
@@ -16,6 +16,15 @@ const num = (n: number) => (Math.round(n * 10) / 10).toLocaleString("es-ES");
 export const faltaRevisar = (c: Contenido, r: RespuestaFila) =>
   c.preguntas.some((p) => p.cfg?.manual && r.respuestas[p.id] != null && r.puntos_manual?.[p.id] == null);
 
+/** Texto de una respuesta para el CSV, con su comentario y si adjuntó archivo. */
+function celda(p: Pregunta, r: Respuestas) {
+  const ex = extrasDe(p, r);
+  let t = textoValor(p, r[p.id]);
+  if (ex.comentario) t += ` (comentario: ${ex.comentario})`;
+  if (ex.adjunto) t += ` [archivo adjunto: ${ex.adjunto.nombre || "sí"}]`;
+  return t;
+}
+
 function csv(c: Contenido, rs: RespuestaFila[], f: Formulario) {
   const ps = c.preguntas.filter((p) => !esPantalla(p));
   const ocultos = [...new Set(rs.flatMap((r) => Object.keys(r.ocultos ?? {})))];
@@ -25,7 +34,7 @@ function csv(c: Contenido, rs: RespuestaFila[], f: Formulario) {
     new Date(r.completada_at ?? r.created_at).toLocaleString("es-ES"), r.fase === "completa" ? r.estado : "a medias", num(r.puntos_total), num(r.puntos_auto),
     num(r.puntos_total - r.puntos_auto), r.eliminado_auto ? "sí" : "no", r.nombre, r.email, r.telefono,
     ...ocultos.map((k) => r.ocultos?.[k] ?? ""),
-    ...ps.map((p) => textoValor(p, r.respuestas[p.id])),
+    ...ps.map((p) => celda(p, r.respuestas)),
     r.nota, `${window.location.origin}/formularios/${f.id}/respuestas/${r.id}`,
   ].map(esc).join(";"));
   // Punto y coma + BOM: Excel en español lo abre bien con tildes.
