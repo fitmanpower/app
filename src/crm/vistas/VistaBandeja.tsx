@@ -4,6 +4,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
+import { MiWhatsapp } from "./MiWhatsapp";
 import { crearGrupo, leerCloser, leerNumerosUso, nuevaConversacion, type FiltroNumeros, type NumeroUso, type Uso, escucharGrupos, escucharMensajes, grupoNoLeido, leerBandeja, marcarNoLeido, leerEtiquetas, leerGrupos, pedirFotos, type FiltroBandeja, type GrupoWa } from "../datos";
 import { nombreDe, type PersonaCrm } from "../tipos";
 import { useRetraso } from "./Cabecera";
@@ -158,6 +159,7 @@ export function VistaBandeja({ modo = "setting" }: { modo?: Uso }) {
       <section className="cv-lista" aria-label="Conversaciones">
         <div className="cv-lista-cab">
           <div className="cv-titulo"><h1>{TITULO[modo]}</h1>{editor && <button type="button" className="btn primary" onClick={() => setNueva(true)}>{modo === "soporte" ? "+ Nuevo grupo" : "+ Nueva"}</button>}</div>
+          {modo !== "setting" && <MiWhatsapp empresa={sesion.empresaId} compacto />}
           <input type="search" placeholder={filtro === "grupos" ? "Buscar grupo" : "Buscar nombre, @usuario o teléfono"} value={q} onChange={(e) => { setPagina(0); setQ(e.target.value); }} />
           <div className="crm-bd-chips">
             {modo === "soporte" && <>

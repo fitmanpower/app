@@ -56,7 +56,7 @@ export function WhatsappNumeros({ empresa, admin, onCambio }: { empresa: string;
   const quien = (n: Numero) => (n.cfg.equipo_id ? equipo.find((p) => p.id === n.cfg.equipo_id)?.nombre ?? "Persona del equipo" : "Empresa");
   return (
     <div className="wa">
-      <p className="meta" style={{ margin: 0 }}>Los avisos de los calendarios salen desde estos números. Elige «Número del closer» en un aviso y saldrá desde el número de cada closer.</p>
+      <p className="meta" style={{ margin: 0 }}>Cada persona del equipo puede conectar su propio número desde Mi agenda; se usa según su puesto y sus permisos. Los avisos de los calendarios salen desde estos números. Elige «Número del closer» en un aviso y saldrá desde el número de cada closer.</p>
       {!lista.length && <p className="meta">Todavía no hay ningún número.</p>}
       {lista.map((n) => (
         <button key={n.id} type="button" className="wa-num" onClick={() => admin && setEditando(n)}>
@@ -222,10 +222,12 @@ function EditarNumero({ n, empresa, equipo, servidor, onVolver }: { n: Numero; e
         <label>Número (con prefijo)<input type="tel" value={c.numero ?? ""} placeholder="+34 600 000 000" onChange={(e) => setC({ ...c, numero: e.target.value })} /></label>
         <label>De quién es<select value={c.equipo_id ?? ""} onChange={(e) => setC({ ...c, equipo_id: e.target.value || null })}>
           <option value="">De la empresa</option>{equipo.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}</select></label>
-        <label>Para qué se usa<select value={c.uso ?? "setting"} onChange={(e) => setC({ ...c, uso: e.target.value as "setting" | "closer" | "soporte" })}>
+        {c.equipo_id
+          ? <p className="meta">Para qué se usa: lo marca el puesto y los permisos de esta persona (Usuarios). Ahora: {c.uso === "closer" ? "Closer" : c.uso === "soporte" ? "Soporte" : "Setting"}.</p>
+          : <label>Para qué se usa<select value={c.uso ?? "setting"} onChange={(e) => setC({ ...c, uso: e.target.value as "setting" | "closer" | "soporte" })}>
           <option value="setting">Setting: chats con leads (Conversaciones)</option>
           <option value="closer">Closer: prellamadas, solo con quien ha agendado</option>
-          <option value="soporte">Coach: grupos de soporte con clientas</option></select></label>
+          <option value="soporte">Coach: grupos de soporte con clientas</option></select></label>}
         <label className="wa-ck"><input type="checkbox" checked={!!c.principal} onChange={(e) => setC({ ...c, principal: e.target.checked })} />Número principal de la empresa</label>
       </div>
       {api ? (

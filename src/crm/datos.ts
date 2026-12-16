@@ -372,3 +372,18 @@ export async function anclarMensaje(eid: string, mid: string, si: boolean) {
   const { error } = await supabase().rpc("mkt_anclar", { eid, m: mid, si });
   fallo(error);
 }
+
+// ───── Mi WhatsApp: cada persona del equipo conecta su propio número; su uso sale de su puesto y sus permisos ─────
+export type MiNumero = { numero: string | null; instancia: string | null; nombre: string | null; telefono: string | null; uso: Uso | null; permitido: Uso | null; equipo_id: string };
+export async function leerMiNumero(eid: string): Promise<MiNumero | null> {
+  const { data, error } = await supabase().rpc("mkt_wa_mi_numero", { eid });
+  fallo(error);
+  return ((data ?? []) as MiNumero[])[0] ?? null;
+}
+/** Crea (si hace falta) mi número en el servidor y da su estado; con qr, el código para vincularlo. */
+export const conectarMiWhatsapp = (eid: string, o: { crear?: boolean; qr?: boolean }) =>
+  wa<{ numero: string | null; uso: Uso; conectado: boolean; qr?: string | null }>("mi_whatsapp", { empresa: eid, ...o });
+/** Comprueba el número y deja su estado visible en Conexiones. */
+export async function comprobarNumero(eid: string, numero: string) {
+  await supabase().functions.invoke(`mkt-conexiones?accion=probar&h=${numero}`, { body: { empresa: eid } }).catch(() => null);
+}
