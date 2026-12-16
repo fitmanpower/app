@@ -564,3 +564,5 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 .gcx-avanzado summary{cursor:pointer;font-size:12.5px;color:#667085}
 .mia-con summary{cursor:pointer;font-size:14px}
 .mia-con[open] summary{margin-bottom:10px}
+.gl-copiar{border:1px solid #e4e2da;background:#fff;border-radius:6px;padding:1px 7px;font:inherit;font-size:11px;font-weight:700;color:#1d2433;cursor:pointer;margin-right:4px}
+.gl-copiar:hover{border-color:#f9b900;background:#fffaf0}

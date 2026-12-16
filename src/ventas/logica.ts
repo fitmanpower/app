@@ -61,7 +61,9 @@ export type Agenda = {
   /** Solo lo pone un enlace: limita las horas que se ofrecen. */
   limite_horario?: Horario | null;
 };
-export type Apariencia = { logo?: string; /** Ancho del logo en px (por defecto 100). */ logo_ancho?: number; color?: string; aviso?: string; aviso_fondo?: string };
+export type Apariencia = { logo?: string; /** Ancho del logo en px (por defecto 100). */ logo_ancho?: number; color?: string; aviso?: string; aviso_fondo?: string;
+  /** Diseño del formulario tras elegir hora: «simple» = todas las preguntas juntas (por defecto) · «pasos» = una pregunta cada vez, tipo Typeform. */
+  diseno_form?: "simple" | "pasos" };
 export const LOGO_ANCHO = { def: 100, min: 40, max: 210 };
 export const anchoLogo = (n?: number) => Math.round(Math.min(LOGO_ANCHO.max, Math.max(LOGO_ANCHO.min, Number(n) || LOGO_ANCHO.def)));
 export const COLOR_MARCA = "#f9b900";

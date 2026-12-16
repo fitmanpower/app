@@ -82,6 +82,7 @@ export function Reserva({ slug }: { slug: string }) {
   const [enviando, setEnviando] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
   const [errores, setErrores] = useState<Record<string, string>>({});
+  const [pi, setPi] = useState(0); // diseño por pasos: pregunta que se ve
   const listaZonas = useMemo(() => zonas(), []);
 
   const preguntas = info?.formulario?.preguntas ?? [];
@@ -134,18 +135,32 @@ export function Reserva({ slug }: { slug: string }) {
     return r;
   };
 
+  const pasos = info?.apariencia?.diseno_form === "pasos" && visibles.length > 1;
+  const errorDe = (p: Pregunta): string => {
+    const v = resp[p.id];
+    const vacio = !v || (Array.isArray(v) ? !v.length : !String(v).trim());
+    if (p.obligatoria && vacio) return "Este campo es obligatorio";
+    if (p.tipo === "email" && !vacio && !/^\S+@\S+\.\S+$/.test(String(v))) return "Email no válido";
+    if (p.tipo === "telefono" && !vacio && String(v).replace(/\D/g, "").length < 8) return "Teléfono no válido";
+    return "";
+  };
+  const siguientePaso = () => {
+    const p = visibles[pi];
+    const e = p ? errorDe(p) : "";
+    if (e) { setErrores({ ...errores, [p.id]: e }); return; }
+    setAviso(null);
+    if (pi < visibles.length - 1) setPi(pi + 1); else agendar();
+  };
+
   const agendar = async () => {
     if (!hora) return;
     const err: Record<string, string> = {};
-    for (const p of visibles) {
-      const v = resp[p.id];
-      const vacio = !v || (Array.isArray(v) ? !v.length : !String(v).trim());
-      if (p.obligatoria && vacio) err[p.id] = "Este campo es obligatorio";
-      else if (p.tipo === "email" && !vacio && !/^\S+@\S+\.\S+$/.test(String(v))) err[p.id] = "Email no válido";
-      else if (p.tipo === "telefono" && !vacio && String(v).replace(/\D/g, "").length < 8) err[p.id] = "Teléfono no válido";
-    }
+    for (const p of visibles) { const e = errorDe(p); if (e) err[p.id] = e; }
     setErrores(err);
-    if (Object.keys(err).length) { setAviso("Revisa los campos marcados"); return; }
+    if (Object.keys(err).length) {
+      if (pasos) { const k = visibles.findIndex((p) => err[p.id]); if (k >= 0) setPi(k); }
+      setAviso("Revisa los campos marcados"); return;
+    }
     setEnviando(true); setAviso(null);
     try {
       const respuestas = respuestasConOcultas();
@@ -267,8 +282,9 @@ export function Reserva({ slug }: { slug: string }) {
         {paso.t === "datos" && (
           <section className="gh-der gh-form">
             <h2>Introduzca los detalles</h2>
-            <form className="gh-campos" onSubmit={(e) => { e.preventDefault(); agendar(); }} noValidate>
-              {visibles.map((p) => {
+            {pasos && <div className="gh-pasos" aria-label="Progreso"><span>Pregunta {pi + 1} de {visibles.length}</span><i><b style={{ width: `${((pi + 1) / visibles.length) * 100}%` }} /></i></div>}
+            <form className={"gh-campos" + (pasos ? " gh-uno" : "")} onSubmit={(e) => { e.preventDefault(); if (pasos) siguientePaso(); else agendar(); }} noValidate>
+              {(pasos ? visibles.slice(pi, pi + 1) : visibles).map((p) => {
                 const v = resp[p.id];
                 const set = (x: string | string[]) => { setResp({ ...resp, [p.id]: x }); if (errores[p.id]) setErrores({ ...errores, [p.id]: "" }); };
                 return (
@@ -308,7 +324,12 @@ export function Reserva({ slug }: { slug: string }) {
             </form>
             <div className="gh-pie">
               {aviso && <p className="gh-err">{aviso}</p>}
-              <button type="button" className="gh-btn" disabled={enviando} onClick={agendar}>{enviando ? "Agendando…" : "Agendar Llamada"}</button>
+              {pasos ? (
+                <div className="gh-pasos-bts">
+                  {pi > 0 && <button type="button" className="gh-btn gh-btn-2" onClick={() => { setAviso(null); setPi(pi - 1); }}>Atrás</button>}
+                  <button type="button" className="gh-btn" disabled={enviando} onClick={siguientePaso}>{enviando ? "Agendando…" : pi < visibles.length - 1 ? "Siguiente →" : "Agendar Llamada"}</button>
+                </div>
+              ) : <button type="button" className="gh-btn" disabled={enviando} onClick={agendar}>{enviando ? "Agendando…" : "Agendar Llamada"}</button>}
             </div>
           </section>
         )}
