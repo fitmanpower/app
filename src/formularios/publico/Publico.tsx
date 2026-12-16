@@ -1,0 +1,357 @@
+"use client";
+// Formulario conversacional (una pregunta por pantalla, avance con botón o Enter, barra de progreso, transiciones suaves).
+// Modo «vivo»: /f/<slug>, habla con la función mkt-formularios (guarda, sube archivos, roleplay, puntúa en el servidor).
+// Modo «local»: vista previa del editor; no guarda nada y calcula la puntuación aquí para comprobar la lógica.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { llamar, LOGO, subirFirmado, ErrorApi } from "../api";
+import {
+  errorDe, esPantalla, primera, progreso, puntuar, respondida, siguiente, visible,
+  type Contenido, type Pregunta, type Respuestas, type Valor,
+} from "../motor";
+import { Grabador, SubirArchivo, type Subida } from "./Grabador";
+import { Roleplay, type RespRP } from "./Roleplay";
+
+type Final = { titulo: string; texto: string; boton?: { t: string; url: string } | null; imagen?: string | null; debug?: string };
+type Fase = { t: "cargando" } | { t: "error"; msg: string } | { t: "preguntas" } | { t: "enviando" } | { t: "final"; f: Final };
+const LETRAS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+const clave = (slug: string) => `fmp-form-${slug}`;
+
+export function Publico({ slug, prueba, contenido: local, nombre, inicio }: { slug?: string; prueba?: boolean; contenido?: Contenido; nombre?: string; inicio?: string | null }) {
+  const esLocal = !!local;
+  const [remoto, setC] = useState<Contenido | null>(null);
+  const c = local ?? remoto;
+  const [fase, setFase] = useState<Fase>(local ? { t: "preguntas" } : { t: "cargando" });
+  const [idx, setIdx] = useState(0);
+  const [hist, setHist] = useState<number[]>([]);
+  const [r, setR] = useState<Respuestas>({});
+  const [err, setErr] = useState<string | null>(null);
+  const [dir, setDir] = useState<"sig" | "atras">("sig");
+  const [token, setToken] = useState<string | null>(null);
+  const [abiertos, setAbiertos] = useState<Set<string>>(new Set());
+  const [esPrueba, setEsPrueba] = useState(false);
+  const empezando = useRef<Promise<string> | null>(null);
+  const finalForzado = useRef<string | null>(null);
+
+  // Vista previa: al elegir una pregunta en el editor, se salta a ella (ajuste durante el render, sin efecto).
+  const [inicioVisto, setInicioVisto] = useState<string | null | undefined>(undefined);
+  if (local && inicio !== inicioVisto) {
+    setInicioVisto(inicio);
+    const j = inicio ? local.preguntas.findIndex((q) => q.id === inicio) : -1;
+    if (j >= 0) { setIdx(j); setHist([]); setErr(null); setFase({ t: "preguntas" }); }
+  }
+  // Si se borran preguntas en el editor, que no quede apuntando fuera.
+  if (c && c.preguntas.length && idx >= c.preguntas.length) setIdx(c.preguntas.length - 1);
+
+  const params = useMemo(() => {
+    if (typeof window === "undefined") return {};
+    const o: Record<string, string> = {};
+    new URLSearchParams(window.location.search).forEach((v, k) => { if (v && k !== "prueba") o[k] = v.slice(0, 300); });
+    return o;
+  }, []);
+
+  // Carga del formulario (y, si este navegador lo había empezado, se retoma).
+  useEffect(() => {
+    if (esLocal || !slug) return;
+    llamar<{ contenido: Contenido; prueba: boolean }>("info", { slug, prueba }, !!prueba).then(async (j) => {
+      setC(j.contenido); setEsPrueba(j.prueba);
+      let previo: string | null = null;
+      try { previo = localStorage.getItem(clave(slug)); } catch { /* sin almacenamiento */ }
+      if (previo) {
+        try {
+          const e = await llamar<{ token: string; respuestas: Respuestas; intentos: { pregunta: string; terminado: boolean }[] }>("empezar", { slug, prueba, token: previo, params }, !!prueba);
+          if (e.token === previo) {
+            setToken(e.token); setR(e.respuestas);
+            setAbiertos(new Set(e.intentos.filter((i) => !i.terminado).map((i) => i.pregunta)));
+            // Vuelve a la primera pregunta del camino que aún no tiene respuesta.
+            let i = primera(j.contenido, e.respuestas);
+            for (let n = 0; n < j.contenido.preguntas.length; n++) {
+              const p = j.contenido.preguntas[i];
+              if (!esPantalla(p) && !respondida(e.respuestas[p.id])) break;
+              const s = siguiente(j.contenido, i, e.respuestas);
+              if ("fin" in s) break;
+              i = s.idx;
+            }
+            setIdx(i);
+          } else { try { localStorage.removeItem(clave(slug)); } catch { /* */ } }
+        } catch { /* empieza de cero */ }
+      } else setIdx(primera(j.contenido, {}));
+      setFase({ t: "preguntas" });
+    }, (e: Error) => setFase({ t: "error", msg: e.message }));
+  }, [slug, prueba, esLocal, params]);
+
+  /** Crea la respuesta en el servidor la primera vez que hace falta (al pasar de la bienvenida o al subir algo). */
+  const asegurarToken = useCallback(async (): Promise<string> => {
+    if (token) return token;
+    if (!empezando.current) {
+      empezando.current = llamar<{ token: string; respuestas: Respuestas }>("empezar", { slug, prueba, params, ua: navigator.userAgent }, !!prueba).then((e) => {
+        setToken(e.token);
+        setR((x) => ({ ...e.respuestas, ...x }));
+        try { localStorage.setItem(clave(slug!), e.token); } catch { /* */ }
+        return e.token;
+      });
+      empezando.current.catch(() => { empezando.current = null; });
+    }
+    return empezando.current;
+  }, [token, slug, prueba, params]);
+
+  const p: Pregunta | undefined = c?.preguntas[idx];
+  const valor = p ? r[p.id] : undefined;
+  const pct = c ? (fase.t === "final" ? 1 : progreso(c, idx, r)) : 0;
+  const numero = useMemo(() => (c && p ? c.preguntas.slice(0, idx + 1).filter((q) => !esPantalla(q) && visible(q, r)).length : 0), [c, p, idx, r]);
+
+  const poner = (v: Valor) => { if (!p) return; setErr(null); setR((x) => ({ ...x, [p.id]: v })); };
+
+  const enviar = async (resp: Respuestas) => {
+    if (!c) return;
+    if (esLocal) {
+      const res = puntuar(c, resp, finalForzado.current);
+      const f = c.finales.find((x) => x.id === res.final);
+      setFase({ t: "final", f: { titulo: f?.titulo ?? "¡Gracias!", texto: f?.texto ?? "", boton: f?.boton, imagen: f?.imagen,
+        debug: `Vista previa · ${res.puntos} puntos${res.eliminado ? " · ELIMINADO" : ""}${Object.keys(res.dims).length ? " · perfiles: " + Object.entries(res.dims).map(([k, v]) => `${k} ${v}`).join(", ") : ""}${f ? ` · final «${f.titulo}»` : ""}` } });
+      return;
+    }
+    setFase({ t: "enviando" });
+    try {
+      const t = await asegurarToken();
+      const j = await llamar<{ final: Final }>("enviar", { token: t, respuestas: resp, final: finalForzado.current }, !!prueba);
+      try { localStorage.removeItem(clave(slug!)); } catch { /* */ }
+      setFase({ t: "final", f: j.final });
+    } catch (e) {
+      const d = (e as ErrorApi).datos;
+      if (d?.pregunta) { const j = c.preguntas.findIndex((q) => q.id === d.pregunta); if (j >= 0) setIdx(j); }
+      setErr((e as Error).message);
+      setFase({ t: "preguntas" });
+    }
+  };
+
+  const avanzar = async (resp = r) => {
+    if (!c || !p) return;
+    // En la vista previa no se graba ni se hace el test con IA: esas preguntas no bloquean.
+    const e = esLocal && ["roleplay", "video", "audio", "archivo"].includes(p.tipo) ? null : errorDe(p, resp[p.id]);
+    if (e) { setErr(e); return; }
+    setErr(null);
+    if (!esLocal) {
+      asegurarToken().then((t) => llamar("guardar", { token: t, respuestas: resp }, !!prueba)).catch(() => {});
+    }
+    const s = siguiente(c, idx, resp);
+    if ("fin" in s) { finalForzado.current = s.final ?? null; await enviar(resp); return; }
+    setDir("sig"); setHist((h) => [...h, idx]); setIdx(s.idx);
+  };
+  const atras = () => { if (!hist.length) return; setErr(null); setDir("atras"); setIdx(hist[hist.length - 1]); setHist((h) => h.slice(0, -1)); };
+
+  const elegir = (id: string) => {
+    if (!p) return;
+    const varias = p.tipo === "multiple" || (p.tipo === "medios" && p.cfg?.multiple);
+    if (varias) {
+      const a = Array.isArray(valor) ? valor : [];
+      const nueva = a.includes(id) ? a.filter((x) => x !== id) : p.cfg?.maxSel && a.length >= p.cfg.maxSel ? a : [...a, id];
+      poner(nueva);
+    } else ponerYPasar(id); // como en los formularios conversacionales: elegir y pasar
+  };
+
+  const ponerYPasar = (v: Valor) => {
+    if (!p) return;
+    const resp = { ...r, [p.id]: v };
+    setR(resp); setErr(null);
+    setTimeout(() => avanzar(resp), 350);
+  };
+
+  // Enter = OK (en respuesta larga, Mayús+Enter hace salto de línea). Letras = elegir opción.
+  useEffect(() => {
+    const k = (ev: KeyboardEvent) => {
+      if (fase.t !== "preguntas" || !p || ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+      const tag = (ev.target as HTMLElement)?.tagName;
+      if (ev.key === "Enter" && !ev.shiftKey && tag !== "BUTTON" && p.tipo !== "roleplay" && !(tag === "SELECT")) { ev.preventDefault(); avanzar(); return; }
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      const i = LETRAS.indexOf(ev.key.toUpperCase());
+      if (i >= 0 && p.opciones?.[i] && ["unica", "multiple", "sino", "medios"].includes(p.tipo)) { ev.preventDefault(); elegir(p.opciones[i].id); }
+    };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  });
+
+  const subir: Subida = async (blob, meta, prog) => {
+    const t = await asegurarToken();
+    const s = await llamar<{ archivo: string; ruta: string; token: string }>("subir", { token: t, pregunta: p!.id, tipo: p!.tipo, mime: meta.mime, nombre: meta.nombre, bytes: blob.size, segundos: meta.segundos, grabado: meta.grabado }, !!prueba);
+    await subirFirmado(s.ruta, s.token, blob, meta.mime, prog);
+    return { archivo: s.archivo };
+  };
+
+  if (fase.t === "cargando") return <div className="ff"><div className="ff-centro"><div className="ff-cargando" /></div></div>;
+  if (fase.t === "error") return <div className="ff"><Cabecera /><div className="ff-centro"><div className="ff-panel"><h1 className="ff-titulo">Vaya…</h1><p className="ff-ayuda">{fase.msg}</p></div></div></div>;
+  if (!c || !c.preguntas.length) return <div className="ff"><div className="ff-centro"><p className="ff-ayuda">Este formulario aún no tiene preguntas.</p></div></div>;
+
+  if (fase.t === "final") return (
+    <div className="ff">
+      <Cabecera pct={1} />
+      <div className="ff-centro"><div className="ff-panel ff-entra-sig">
+        {fase.f.imagen && <img className="ff-img" src={fase.f.imagen} alt="" />}
+        <h1 className="ff-titulo">{fase.f.titulo}</h1>
+        {fase.f.texto && <p className="ff-ayuda pre">{fase.f.texto}</p>}
+        {fase.f.boton?.url && <a className="ff-btn" href={fase.f.boton.url} target="_top" rel="noopener">{fase.f.boton.t || "Continuar"}</a>}
+        {fase.f.debug && <p className="ff-debug">{fase.f.debug}</p>}
+        {esLocal && <button type="button" className="ff-btn-sec" onClick={() => { setR({}); setHist([]); setIdx(primera(c, {})); setFase({ t: "preguntas" }); }}>Volver a empezar</button>}
+      </div></div>
+    </div>
+  );
+
+  if (!p) return null;
+  const pantalla = esPantalla(p);
+  const varias = p.tipo === "multiple" || (p.tipo === "medios" && p.cfg?.multiple);
+
+  return (
+    <div className="ff">
+      <Cabecera pct={pct} prueba={esPrueba} nombre={esLocal ? nombre : undefined} />
+      <div className="ff-centro">
+        <div key={p.id} className={"ff-panel ff-entra-" + dir + (p.tipo === "roleplay" ? " ancho" : "")}>
+          {p.cfg?.imagen && <img className="ff-img" src={p.cfg.imagen} alt="" />}
+          <h1 className="ff-titulo">
+            {!pantalla && <span className="ff-num">{numero}<span aria-hidden>→</span></span>}
+            {p.titulo || (pantalla ? "" : "Pregunta sin título")}{p.obligatoria && !pantalla && <span className="ff-ob" title="Obligatoria">*</span>}
+          </h1>
+          {p.ayuda && <p className="ff-ayuda pre">{p.ayuda}</p>}
+
+          <div className="ff-campo">
+            <Campo p={p} valor={valor} poner={poner} elegir={elegir} subir={subir} local={esLocal} ponerYPasar={ponerYPasar}
+              abierto={abiertos.has(p.id)}
+              roleplay={async (paso, texto) => {
+                const t = await asegurarToken();
+                return llamar<RespRP>("roleplay", { token: t, pregunta: p.id, paso, texto }, !!prueba);
+              }} />
+          </div>
+
+          {err && <p className="ff-error" role="alert">⚠ {err}</p>}
+
+          <div className="ff-acciones">
+            {(pantalla || !["unica", "sino", "desplegable", "roleplay"].includes(p.tipo) || varias || respondida(valor) || (p.tipo === "roleplay" && (!p.obligatoria || esLocal))) && (
+              <button type="button" className="ff-btn" disabled={fase.t === "enviando"} onClick={() => avanzar()}>
+                {fase.t === "enviando" ? "Enviando…" : pantalla ? (p.cfg?.boton || (p.tipo === "bienvenida" ? "Empezar" : "Continuar")) : "fin" in siguiente(c, idx, r) ? "Enviar" : "OK ✓"}
+              </button>
+            )}
+            {p.tipo !== "roleplay" && p.tipo !== "larga" && <span className="ff-enter">pulsa <b>Enter ↵</b></span>}
+            {p.tipo === "larga" && <span className="ff-enter"><b>Mayús + Enter</b> para salto de línea</span>}
+          </div>
+        </div>
+      </div>
+      {c.ajustes?.atras !== false && (
+        <div className="ff-nav">
+          <button type="button" aria-label="Anterior" disabled={!hist.length} onClick={atras}>↑</button>
+          <button type="button" aria-label="Siguiente" onClick={() => avanzar()}>↓</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Cabecera({ pct, prueba, nombre }: { pct?: number; prueba?: boolean; nombre?: string }) {
+  return (
+    <>
+      <div className="ff-barra" aria-hidden><i style={{ width: `${Math.round((pct ?? 0) * 100)}%` }} /></div>
+      <header className="ff-top">
+        <img src={LOGO} alt="FitManPower" className="ff-logo" />
+        {prueba && <span className="ff-prueba">Prueba · no cuenta como respuesta real</span>}
+        {nombre && <span className="ff-prueba">Vista previa</span>}
+      </header>
+    </>
+  );
+}
+
+function Campo({ p, valor, poner, elegir, subir, local, ponerYPasar, roleplay, abierto }: {
+  p: Pregunta; valor: Valor | undefined; poner: (v: Valor) => void; elegir: (id: string) => void; subir: Subida; local: boolean;
+  ponerYPasar: (v: Valor) => void; roleplay: (paso: "empezar" | "mensaje" | "terminar", texto?: string) => Promise<RespRP>; abierto: boolean;
+}) {
+  const cfg = p.cfg ?? {};
+  const txt = typeof valor === "string" || typeof valor === "number" ? String(valor) : "";
+  const foco = (el: HTMLInputElement | HTMLTextAreaElement | null) => { if (el && !el.dataset.f) { el.dataset.f = "1"; setTimeout(() => el.focus({ preventScroll: true }), 380); } };
+  const sel = (id: string) => (Array.isArray(valor) ? valor.includes(id) : valor === id);
+
+  switch (p.tipo) {
+    case "bienvenida": case "info": return null;
+    case "corta": case "email": case "telefono": case "url":
+      return <input ref={foco} className="ff-input" type={p.tipo === "email" ? "email" : p.tipo === "telefono" ? "tel" : p.tipo === "url" ? "url" : "text"}
+        inputMode={p.tipo === "telefono" ? "tel" : p.tipo === "email" ? "email" : p.tipo === "url" ? "url" : undefined}
+        autoComplete={p.cfg?.campo === "nombre" ? "name" : p.tipo === "email" ? "email" : p.tipo === "telefono" ? "tel" : "off"}
+        placeholder={cfg.placeholder || (p.tipo === "email" ? "nombre@ejemplo.com" : p.tipo === "telefono" ? "+34 600 000 000" : p.tipo === "url" ? "https://" : "Escribe tu respuesta aquí…")}
+        value={txt} onChange={(e) => poner(e.target.value)} />;
+    case "numero":
+      return <input ref={foco} className="ff-input" type="number" inputMode="decimal" min={cfg.min} max={cfg.max} step={cfg.paso ?? "any"} placeholder={cfg.placeholder || "Escribe un número"}
+        value={txt} onChange={(e) => poner(e.target.value === "" ? null : Number(e.target.value))} />;
+    case "fecha":
+      return <input className="ff-input" type="date" value={txt} onChange={(e) => poner(e.target.value)} />;
+    case "larga":
+      return <textarea ref={foco} className="ff-input ff-larga" rows={3} placeholder={cfg.placeholder || "Escribe tu respuesta aquí…"} value={txt}
+        onChange={(e) => { poner(e.target.value); e.target.style.height = "auto"; e.target.style.height = e.target.scrollHeight + "px"; }} />;
+    case "desplegable":
+      return (
+        <select className="ff-input ff-select" value={txt} onChange={(e) => poner(e.target.value || null)}>
+          <option value="">Elige una opción…</option>
+          {p.opciones?.map((o) => <option key={o.id} value={o.id}>{o.t}</option>)}
+        </select>
+      );
+    case "unica": case "multiple": case "sino":
+      return (
+        <div className={"ff-opciones" + (p.tipo === "sino" ? " fila" : "")} role={p.tipo === "multiple" ? "group" : "radiogroup"}>
+          {p.tipo === "multiple" && <p className="ff-nota">{cfg.maxSel ? `Elige hasta ${cfg.maxSel}` : "Elige todas las que quieras"}</p>}
+          {p.opciones?.map((o, i) => (
+            <button type="button" key={o.id} className="ff-op" aria-pressed={sel(o.id)} onClick={() => elegir(o.id)}>
+              <span className="ff-letra">{LETRAS[i]}</span><span>{o.t}</span>{sel(o.id) && <span className="ff-check">✓</span>}
+            </button>
+          ))}
+        </div>
+      );
+    case "medios":
+      return (
+        <div className="ff-medios">
+          {p.opciones?.map((o, i) => (
+            <button type="button" key={o.id} className="ff-medio" aria-pressed={sel(o.id)} onClick={() => elegir(o.id)}>
+              <span className="ff-medio-m">
+                {o.media?.url ? (o.media.tipo === "video" ? <video src={o.media.url} muted playsInline loop autoPlay preload="metadata" /> : <img src={o.media.url} alt={o.t} />) : <span className="ff-medio-vacio">Sin {o.media?.tipo === "video" ? "vídeo" : "imagen"}</span>}
+              </span>
+              <span className="ff-medio-t"><span className="ff-letra">{LETRAS[i]}</span>{o.t}{sel(o.id) && <span className="ff-check">✓</span>}</span>
+            </button>
+          ))}
+        </div>
+      );
+    case "ordenar": {
+      const orden = Array.isArray(valor) && valor.length ? valor : (p.opciones ?? []).map((o) => o.id);
+      const mover = (i: number, d: number) => { const a = [...orden]; const j = i + d; if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; poner(a); };
+      return (
+        <ol className="ff-ordenar">
+          {orden.map((id, i) => {
+            const o = p.opciones?.find((x) => x.id === id);
+            return o ? <li key={id}><span className="ff-letra">{i + 1}</span><span className="t">{o.t}</span>
+              <button type="button" aria-label="Subir" disabled={i === 0} onClick={() => mover(i, -1)}>↑</button>
+              <button type="button" aria-label="Bajar" disabled={i === orden.length - 1} onClick={() => mover(i, 1)}>↓</button></li> : null;
+          })}
+          {!(Array.isArray(valor) && valor.length) && <li className="ff-nota-li"><button type="button" className="ff-btn-sec mini" onClick={() => poner(orden)}>Me vale este orden</button></li>}
+        </ol>
+      );
+    }
+    case "escala": case "opinion": {
+      const min = cfg.min ?? (p.tipo === "opinion" ? 0 : 1), max = cfg.max ?? (p.tipo === "opinion" ? 10 : 5);
+      const n = typeof valor === "number" ? valor : null;
+      const estrellas = p.tipo === "escala" && cfg.estilo === "estrellas";
+      const vals = Array.from({ length: Math.max(0, Math.min(max - min, 20)) + 1 }, (_, i) => min + i);
+      return (
+        <div className="ff-escala-w">
+          <div className={"ff-escala" + (estrellas ? " estrellas" : "")}>
+            {vals.map((v) => (
+              <button type="button" key={v} aria-pressed={n === v} aria-label={String(v)} className={estrellas && n != null && v <= n ? "on" : ""}
+                onClick={() => ponerYPasar(v)}>{estrellas ? "★" : v}</button>
+            ))}
+          </div>
+          {(cfg.etqMin || cfg.etqMax) && <div className="ff-escala-etq"><span>{cfg.etqMin}</span><span>{cfg.etqMax}</span></div>}
+        </div>
+      );
+    }
+    case "archivo":
+      return <SubirArchivo aceptar={cfg.aceptar} mb={cfg.mb} valor={valor as { archivo: string; nombre?: string } | null} onValor={poner} subir={subir} local={local} />;
+    case "video": case "audio":
+      return <Grabador tipo={p.tipo} segundos={cfg.segundos} valor={valor as { archivo: string; nombre?: string } | null} onValor={poner} subir={subir} local={local} />;
+    case "roleplay": {
+      const hechos = valor && typeof valor === "object" && "intentos" in valor ? valor.intentos : 0;
+      return <Roleplay p={p} hechos={hechos} abierto={abierto} local={local} llamar={roleplay} onIntentos={(n) => poner({ intentos: n })} />;
+    }
+  }
+  return null;
+}
