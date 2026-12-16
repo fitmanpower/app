@@ -793,3 +793,8 @@ td.v i.aviso { font-style: normal; color: #c0392b; margin-left: 4px; cursor: hel
 .wa-qr{display:flex;flex-direction:column;align-items:center;gap:6px;border:1px dashed var(--line);border-radius:10px;padding:12px}
 .wa-qr img{width:240px;height:240px;image-rendering:pixelated}
 @media (max-width:560px){.wa-modos,.wa-2{grid-template-columns:1fr}}
+/* Mi WhatsApp (Mi agenda y aviso en la bandeja) */
+.mi-wa{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.mi-wa .wa-punto{display:inline-block;margin:0 4px 0 0;vertical-align:middle}
+.mi-wa.compacto{padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);margin-top:8px}
+.mi-wa.compacto .meta{margin:0;font-size:12.5px}

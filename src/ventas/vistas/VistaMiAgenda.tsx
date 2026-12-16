@@ -9,6 +9,7 @@ import { useMarketing } from "@/marketing/Contexto";
 import { leerAgendas, leerCitas, leerEquipo } from "../datos";
 import { ACTIVAS, ESTADOS_CITA, franjasDia, type Agenda, type Cita, type Franja, type Horario, type Persona } from "../logica";
 import { MisConexiones } from "@/ventas/MisConexiones";
+import { MiWhatsapp } from "@/crm/vistas/MiWhatsapp";
 
 const DIAS = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
 const ORDEN_SEMANA = ["1", "2", "3", "4", "5", "6", "0"] as const;
@@ -114,6 +115,8 @@ export function VistaMiAgenda() {
             onBlur={(e) => guardarTitulo(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} />
         </label>
       )}
+
+      <MiWhatsapp empresa={sesion.empresaId} />
 
       <section className="gd-card">
         <h3>Mis próximas llamadas</h3>
