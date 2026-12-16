@@ -271,3 +271,5 @@
 .frm-rico-area ul,.frm-rico-area ol{margin:.2em 0;padding-left:1.4em}
 .frm-rico-area a{color:inherit;text-decoration:underline}
 .frm-rico-b.b-insertUnorderedList{font-size:20px;line-height:1}
+.frm-rico-area ul ul{list-style:circle}.frm-rico-area ul ul ul{list-style:square}
+.frm-rico-area ul ul,.frm-rico-area ol ol,.frm-rico-area ul ol,.frm-rico-area ol ul{margin:0}

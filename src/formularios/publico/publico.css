@@ -204,3 +204,6 @@
 .rico a{color:inherit;text-decoration:underline}
 .rico strong{color:var(--ink);font-weight:700}
 .ff-panel.pantalla .rico ul,.ff-panel.pantalla .rico ol{display:inline-block;margin-left:auto;margin-right:auto}
+.rico ul ul,.rico ol ol,.rico ul ol,.rico ol ul{margin:.1em 0}
+.rico ul ul{list-style:circle}.rico ul ul ul{list-style:square}
+.rico .rico-hueco{height:1em}
