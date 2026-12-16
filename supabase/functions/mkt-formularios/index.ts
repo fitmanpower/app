@@ -149,7 +149,7 @@ async function subir(b: Any) {
   if (p.tipo === "video" && !mime.startsWith("video/")) throw new Fallo("Tiene que ser un vídeo");
   if (p.tipo === "audio" && !mime.startsWith("audio/") && mime !== "video/webm" && mime !== "video/mp4") throw new Fallo("Tiene que ser un audio");
   const bytes = Number(b.bytes) || 0;
-  const maxMb = p.tipo === "archivo" ? Math.min(p.cfg?.mb ?? 50, 300) : 300;
+  const maxMb = p.tipo === "archivo" ? Math.min(p.cfg?.mb ?? 50, 50) : 50; // límite de subida del proyecto de Supabase
   if (bytes <= 0 || bytes > maxMb * 1024 * 1024) throw new Fallo(`El archivo es demasiado grande (máximo ${maxMb} MB).`);
   const { count } = await db.from("mkt_frm_archivos").select("id", { count: "exact", head: true }).eq("respuesta_id", r.id);
   if ((count ?? 0) >= 30) throw new Fallo("Demasiados archivos en esta respuesta.");

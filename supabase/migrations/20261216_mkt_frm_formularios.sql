@@ -119,7 +119,7 @@ grant update (estado, nota, puntos_manual) on public.mkt_frm_respuestas to authe
 -- Vídeos, audios y archivos: bucket privado. La persona que responde sube con una URL firmada que da la función;
 -- el equipo los ve con URL firmada temporal (lectura solo de las carpetas de su empresa).
 insert into storage.buckets (id, name, public, file_size_limit)
-values ('mkt-formularios', 'mkt-formularios', false, 314572800) -- 300 MB por archivo
+values ('mkt-formularios', 'mkt-formularios', false, 52428800) -- 50 MB por archivo (límite global del proyecto)
 on conflict (id) do nothing;
 
 drop policy if exists "mkt-formularios leer" on storage.objects;

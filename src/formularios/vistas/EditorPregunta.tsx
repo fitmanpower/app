@@ -76,7 +76,7 @@ function Contenido_({ p, set, cfg, onCambio }: { p: Pregunta; set: (x: Partial<P
       {p.tipo === "multiple" && <label>Máximo de opciones <small>(vacío = sin límite)</small><input type="number" min={1} value={k.maxSel ?? ""} onChange={(e) => cfg({ maxSel: e.target.value === "" ? undefined : Number(e.target.value) })} /></label>}
       {p.tipo === "medios" && <label className="frm-check"><input type="checkbox" checked={!!k.multiple} onChange={(e) => cfg({ multiple: e.target.checked })} /> Puede elegir varias</label>}
       {(p.tipo === "video" || p.tipo === "audio") && <label>Duración máxima (segundos)<input type="number" min={10} max={600} value={k.segundos ?? 120} onChange={(e) => cfg({ segundos: Number(e.target.value) })} /><small>Si el navegador no deja grabar, la persona puede subir un archivo.</small></label>}
-      {p.tipo === "archivo" && <div className="frm-fila"><label>Tipos de archivo<input type="text" value={k.aceptar ?? ""} onChange={(e) => cfg({ aceptar: e.target.value })} placeholder="Ej.: image/*,application/pdf" /></label><label>Máximo (MB)<input type="number" min={1} max={300} value={k.mb ?? 50} onChange={(e) => cfg({ mb: Number(e.target.value) })} /></label></div>}
+      {p.tipo === "archivo" && <div className="frm-fila"><label>Tipos de archivo<input type="text" value={k.aceptar ?? ""} onChange={(e) => cfg({ aceptar: e.target.value })} placeholder="Ej.: image/*,application/pdf" /></label><label>Máximo (MB)<input type="number" min={1} max={50} value={k.mb ?? 50} onChange={(e) => cfg({ mb: Number(e.target.value) })} /></label></div>}
 
       {p.tipo === "roleplay" && (
         <div className="frm-rp">
