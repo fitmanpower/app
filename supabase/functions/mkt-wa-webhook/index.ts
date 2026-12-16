@@ -592,6 +592,40 @@ async function acciones(req: Request, accion: string, eid: string, body: any): P
     return json({ ok: true, mensaje: nueva });
   }
 
+  // Mi WhatsApp: cada persona del equipo conecta su propio número (QR en nuestro servidor). Su uso (setting, closer o soporte)
+  // sale de su puesto y de sus permisos; sin ningún apartado de conversaciones no puede conectarlo.
+  if (accion === "mi_whatsapp") {
+    const uid = await miembro(req, eid);
+    const { data: e } = await db.from("mkt_equipo").select("id,nombre").eq("empresa_id", eid).eq("user_id", uid).maybeSingle();
+    if (!e) return json({ error: "Tu usuario no está en el equipo. Pide a un administrador que te añada." }, 403);
+    const { data: uso } = await db.rpc("mkt_wa_uso_de", { eid, equipo: e.id });
+    if (!uso) return json({ error: "No tienes permiso para conectar un número. Pide a un administrador acceso a Conversaciones (Setting, Closer o Soporte)." }, 403);
+    const mio = (await numeros(eid)).find((x) => x.datos?.equipo_id === e.id);
+    let herr = mio?.herramienta ?? "", inst = String(mio?.datos?.instancia ?? "");
+    if (!mio) {
+      if (!body.crear) return json({ numero: null, uso, conectado: false });
+      const s = await servidor(eid);
+      const base = String(e.nombre ?? "equipo").normalize("NFD").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase().slice(0, 24) || "equipo";
+      inst = `${base}-${crypto.randomUUID().slice(0, 4)}`;
+      herr = "wa_" + crypto.randomUUID().replace(/-/g, "").slice(0, 8);
+      await evo(s, "/instance/create", { instanceName: inst, integration: "WHATSAPP-BAILEYS", qrcode: true });
+      const { error } = await db.from("mkt_credenciales").insert({ empresa_id: eid, herramienta: herr, secreto: "evolution",
+        datos: { nombre: `WhatsApp de ${e.nombre}`, numero: "", modo: "evo", instancia: inst, equipo_id: e.id, principal: "", idioma: "es" } });
+      if (error) throw new Error(error.message);
+      await db.from("mkt_conexiones").upsert({ empresa_id: eid, herramienta: herr, estado: "comprobando", detalle: "Esperando a que escanees el QR", updated_at: new Date().toISOString() }, { onConflict: "empresa_id,herramienta" });
+    }
+    const s = await servidor(eid);
+    const st = await evo(s, `/instance/connectionState/${encodeURIComponent(inst)}`).catch(() => null);
+    const conectado = (st?.instance?.state ?? st?.state) === "open";
+    let qr: string | null = null;
+    if (!conectado && body.qr) {
+      const j = await evo(s, `/instance/connect/${encodeURIComponent(inst)}`);
+      const b = String(j?.base64 ?? j?.qrcode?.base64 ?? "");
+      if (b) qr = b.startsWith("data:") ? b : `data:image/png;base64,${b}`;
+    }
+    return json({ numero: herr, uso, conectado, qr });
+  }
+
   // Transcripción de una nota de voz: se hace una vez y se guarda en el mensaje.
   if (accion === "transcribir") {
     await miembro(req, eid);
