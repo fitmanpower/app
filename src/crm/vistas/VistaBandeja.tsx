@@ -23,7 +23,7 @@ const FILTROS: Record<Uso, { k: Filtro; t: string }[]> = {
   soporte: [],
 };
 const BASE: Record<Uso, string> = { setting: "/conversaciones", closer: "/closer", soporte: "/servicio/soporte" };
-const TITULO: Record<Uso, string> = { setting: "Conversaciones", closer: "Conversaciones del closer", soporte: "Soporte" };
+const TITULO: Record<Uso, string> = { setting: "Conversaciones", closer: "Prellamadas y follow-ups", soporte: "Soporte" };
 /** Último mensaje en la lista: las notas de voz con el micro de WhatsApp, no con emoji. */
 const previa = (t: string | null | undefined) => {
   const x = t || "";
