@@ -95,67 +95,68 @@
         "id": "evento",
         "texto": "¿Tienes un evento o fecha para lograrlo? En caso positivo, ¿cuándo?",
         "tipo": "text",
-        "obligatoria": false
+        "obligatoria": true
       },
       {
         "id": "motivacion",
         "texto": "¿Qué te motivará a alcanzar tus metas?",
         "tipo": "area",
-        "obligatoria": false
+        "obligatoria": true
       },
       {
         "id": "obstaculos",
         "texto": "¿Qué obstáculos te encuentras para conseguirlo?",
         "tipo": "area",
-        "obligatoria": false
+        "obligatoria": true
       },
       {
         "id": "pensamientos",
-        "texto": "Marca los pensamientos con los que te identifiques (si no te identificas con ninguno, no marques nada)",
+        "texto": "Marca los pensamientos con los que te identifiques (si no te identificas con ninguno, marca «Ninguno»)",
         "tipo": "check",
         "opciones": [
           "Nunca he sido de hacer deporte",
           "Soy perezos@ y siempre abandono",
           "Necesito comer bastante, si no no me sacio",
-          "Siento miedo a lesionarme cuando hago ejercicio"
+          "Siento miedo a lesionarme cuando hago ejercicio",
+          "Ninguno"
         ],
-        "obligatoria": false
+        "obligatoria": true
       },
       {
         "id": "fortalezas",
         "texto": "Piensa en todos los ámbitos de tu vida (si has aprendido idiomas, sacado una carrera, dejado de fumar...). ¿Cuáles dirías que son tus fortalezas? Podrás usarlas también en este proceso.",
         "tipo": "area",
-        "obligatoria": false
+        "obligatoria": true
       },
       {
         "id": "carta",
         "texto": "Escribe aquí la carta a tu peso corporal",
         "tipo": "area",
-        "obligatoria": false
+        "obligatoria": true
       },
       {
         "id": "convivencia",
         "texto": "Describe una por una a las personas con las que vives y cuál es su actitud o influencia ante tu cambio (si lo apoya, si colaboran, si están dispuestos a ajustar horarios, etc.)",
         "tipo": "area",
-        "obligatoria": false
+        "obligatoria": true
       },
       {
         "id": "estres",
         "texto": "Haz una lista de todo lo que te estresa o te frustra en tu día a día",
         "tipo": "area",
-        "obligatoria": false
+        "obligatoria": true
       },
       {
         "id": "dia",
         "texto": "Describe en detalle un día normal tuyo: ¿qué haces desde que te levantas hasta que te acuestas?",
         "tipo": "area",
-        "obligatoria": false
+        "obligatoria": true
       },
       {
         "id": "diaEj",
         "texto": "Ahora describe el mismo día, pero incluyendo un paseo de al menos 30 minutos y 30 minutos de ejercicio. ¿Qué eliminarás o reducirás de tu día para dedicar tiempo a ti?",
         "tipo": "area",
-        "obligatoria": false
+        "obligatoria": true
       },
       {
         "id": "relEj",
@@ -165,9 +166,10 @@
           "No me gusta hacer ejercicio",
           "Solo he hecho ejercicio cuando quería perder peso",
           "Me gusta hacer ejercicio, pero me cuesta ser constante",
-          "Hago ejercicio con regularidad"
+          "Hago ejercicio con regularidad",
+          "Ninguno"
         ],
-        "obligatoria": false
+        "obligatoria": true
       },
       {
         "id": "gym",
@@ -176,15 +178,16 @@
         "opciones": [
           "Me avergüenzo porque no se me da bien los ejercicios y pienso que podría hacer el ridículo",
           "Me da vergüenza ir con ropa deportiva o ajustada",
-          "Me siento bien al hacer deporte e ir al gimnasio"
+          "Me siento bien al hacer deporte e ir al gimnasio",
+          "Ninguno"
         ],
-        "obligatoria": false
+        "obligatoria": true
       },
       {
         "id": "expEj",
         "texto": "Describe en mayor detalle tu experiencia con el ejercicio y cómo lo has vivido a lo largo de tu vida",
         "tipo": "area",
-        "obligatoria": false
+        "obligatoria": true
       },
       {
         "id": "trato",
@@ -207,25 +210,25 @@
         "id": "trabajo",
         "texto": "¿De qué trabajas? Cuenta un poco en qué consiste",
         "tipo": "area",
-        "obligatoria": false
+        "obligatoria": true
       },
       {
         "id": "horas",
         "texto": "¿Cuántas horas, de media, trabajas a la semana?",
         "tipo": "text",
-        "obligatoria": false
+        "obligatoria": true
       },
       {
         "id": "horarios",
         "texto": "¿Cuáles son tus horarios de trabajo?",
         "tipo": "text",
-        "obligatoria": false
+        "obligatoria": true
       },
       {
         "id": "actividades",
         "texto": "¿Qué otras actividades haces durante el día y durante la noche?",
         "tipo": "text",
-        "obligatoria": false
+        "obligatoria": true
       },
       {
         "id": "pasos",
@@ -251,19 +254,20 @@
         "id": "dietas",
         "texto": "¿Realizas o has realizado algún tipo de dieta? ¿Cómo eran?",
         "tipo": "area",
-        "obligatoria": false
+        "obligatoria": true
       },
       {
         "id": "facil",
         "texto": "Si la respuesta anterior es afirmativa, ¿qué es lo que te ha resultado más fácil a la hora de seguirla?",
         "tipo": "area",
-        "obligatoria": false
+        "obligatoria": true,
+        "ayuda": "Si no aplica, escribe «No»."
       },
       {
         "id": "dificil",
         "texto": "¿Y lo más difícil?",
         "tipo": "area",
-        "obligatoria": false
+        "obligatoria": true
       },
       {
         "id": "tca",
@@ -284,9 +288,10 @@
           "Si tengo un dulce o un alimento poco saludable delante, me cuesta no picar algo, aunque NO ARRASO",
           "A veces picoteo un poco fuera de los horarios de comida por estrés, aburrimiento, ansiedad...",
           "A veces como grandes cantidades de comida a escondidas o en compañía, pero siento que no puedo parar. Entro como en trance",
-          "A veces salgo a comer o como de más en casa, pero no porque me cueste controlarme sino por decisión propia"
+          "A veces salgo a comer o como de más en casa, pero no porque me cueste controlarme sino por decisión propia",
+          "Ninguno"
         ],
-        "obligatoria": false
+        "obligatoria": true
       },
       {
         "id": "frecuencia",
@@ -298,13 +303,13 @@
           "1 o 2 veces por semana",
           "3 o más veces por semana"
         ],
-        "obligatoria": false
+        "obligatoria": true
       },
       {
         "id": "despues",
         "texto": "En caso de tener un episodio de descontrol o un evento en el que comes más de lo que te habría gustado, ¿cómo actúas después?",
         "tipo": "area",
-        "obligatoria": false
+        "obligatoria": true
       },
       {
         "id": "obstComida",
@@ -314,9 +319,10 @@
           "Como sano, pero me pierde el fin de semana y los eventos sociales",
           "Tengo resistencia a pesar la comida porque pienso que me quedaré con hambre o que perderé mucho tiempo",
           "No tengo tiempo para cocinar",
-          "Como fuera de casa a menudo"
+          "Como fuera de casa a menudo",
+          "Ninguno"
         ],
-        "obligatoria": false
+        "obligatoria": true
       },
       {
         "id": "comidas",
@@ -339,25 +345,25 @@
         "id": "donde",
         "texto": "¿Dónde realizas esas comidas y cómo? Indícalo para cada comida",
         "tipo": "area",
-        "obligatoria": false
+        "obligatoria": true
       },
       {
         "id": "popStop",
         "texto": "¿Hay algún alimento que «cuando haces pop, ya no hay stop»? ¿Cuál?",
         "tipo": "text",
-        "obligatoria": false
+        "obligatoria": true
       },
       {
         "id": "alergia",
         "texto": "¿Tienes alguna alergia, intolerancia o alguna condición especial de alimentación? ¿Cuál?",
         "tipo": "text",
-        "obligatoria": false
+        "obligatoria": true
       },
       {
         "id": "medicacion",
         "texto": "¿Tomas medicación? ¿Cuál?",
         "tipo": "text",
-        "obligatoria": false
+        "obligatoria": true
       }
     ]
   },
@@ -369,74 +375,74 @@
         "id": "desayunoFav",
         "texto": "Si sueles desayunar todos los días algo parecido, descríbelo aquí",
         "tipo": "area",
-        "obligatoria": false
+        "obligatoria": true
       },
       {
         "id": "leche",
         "texto": "¿Tomas leche en el desayuno? ¿Cuánta y de qué tipo?",
         "tipo": "text",
-        "obligatoria": false
+        "obligatoria": true
       },
       {
         "id": "platosFav",
         "texto": "Escribe algunos platos que sean indispensables en tu semana",
         "tipo": "area",
-        "obligatoria": false
+        "obligatoria": true
       },
       {
         "id": "indispensable",
         "texto": "¿Hay algún ALIMENTO que sea indispensable en tu día a día?",
         "tipo": "text",
-        "obligatoria": false
+        "obligatoria": true
       },
       {
         "id": "noQuiere",
         "texto": "Indica los alimentos que NO quieras incluir en tu alimentación (por intolerancias, alergias o porque no te gusten)",
         "ayuda": "Sepáralos con comas.",
         "tipo": "text",
-        "obligatoria": false
+        "obligatoria": true
       },
       {
         "id": "fPdes",
         "texto": "Marca los alimentos con PROTEÍNA que te gustaría incluir en tu DESAYUNO y SNACKS",
         "tipo": "foods",
         "grupo": "P",
-        "obligatoria": false
+        "obligatoria": true
       },
       {
         "id": "fCdes",
         "texto": "Marca las fuentes de HIDRATOS DE CARBONO que te gustaría incluir en tu DESAYUNO y SNACKS",
         "tipo": "foods",
         "grupo": "C",
-        "obligatoria": false
+        "obligatoria": true
       },
       {
         "id": "fGdes",
         "texto": "Marca las fuentes de GRASA que te gustaría incluir en tu DESAYUNO y SNACKS",
         "tipo": "foods",
         "grupo": "G",
-        "obligatoria": false
+        "obligatoria": true
       },
       {
         "id": "fPcom",
         "texto": "Marca los alimentos PROTEICOS que sueles consumir en la COMIDA y CENA",
         "tipo": "foods",
         "grupo": "P",
-        "obligatoria": false
+        "obligatoria": true
       },
       {
         "id": "fCcom",
         "texto": "Marca las fuentes de HIDRATOS DE CARBONO que sueles incluir en tu COMIDA y CENA",
         "tipo": "foods",
         "grupo": "C",
-        "obligatoria": false
+        "obligatoria": true
       },
       {
         "id": "fGcom",
         "texto": "Marca las fuentes de GRASA que te gustaría incluir en tu COMIDA y CENA",
         "tipo": "foods",
         "grupo": "G",
-        "obligatoria": false
+        "obligatoria": true
       }
     ]
   },
@@ -458,7 +464,8 @@
         "id": "dolorDesc",
         "texto": "Si has marcado que sí, descríbelo",
         "tipo": "text",
-        "obligatoria": false
+        "obligatoria": true,
+        "ayuda": "Si no aplica, escribe «No»."
       },
       {
         "id": "contra",
@@ -474,13 +481,14 @@
         "id": "contraDesc",
         "texto": "Describe tus contraindicaciones si existen",
         "tipo": "text",
-        "obligatoria": false
+        "obligatoria": true,
+        "ayuda": "Si no aplica, escribe «No»."
       },
       {
         "id": "extra",
         "texto": "¿Estás realizando o te gustaría realizar algún ejercicio extra al entrenamiento de fuerza del programa? ¿Cuál?",
         "tipo": "text",
-        "obligatoria": false
+        "obligatoria": true
       },
       {
         "id": "dondeEntrena",
@@ -504,7 +512,7 @@
           "Rack",
           "Nada"
         ],
-        "obligatoria": false
+        "obligatoria": true
       }
     ]
   }
