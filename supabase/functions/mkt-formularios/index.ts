@@ -14,7 +14,7 @@
 // Cron (x-sync-key):
 //   POST ?accion=recordatorios  manda los recordatorios a quien lo dejó a medias (email/WhatsApp con enlace para seguir)
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { accionesQueTocan, contacto, recordatoriosQueTocan, errorDe, kArch, kCom, normalizar, puntuar, recorrido, rellenar, versionPublica, type Contenido, type Respuestas } from "./motor.ts";
+import { accionesQueTocan, contacto, descartadaYa, recordatoriosQueTocan, errorDe, kArch, kCom, normalizar, puntuar, recorrido, rellenar, versionPublica, type Contenido, type Respuestas } from "./motor.ts";
 import { email, whatsapp } from "./avisos.ts";
 import { ia, json, LimiteIA, type Turno } from "./ia.ts";
 import { GUION_POR_DEFECTO, SISTEMA_ASISTENTE, sistemaRoleplay } from "./prompts.ts";
@@ -144,10 +144,12 @@ async function empezar(req: Request, b: Any) {
 }
 
 async function guardar(b: Any) {
-  const { r, c } = await respuesta(b.token);
+  const { r, f, c } = await respuesta(b.token);
   if (r.fase !== "en_curso") return { ok: true };
   const nuevas = { ...r.respuestas, ...limpiarRespuestas(c, b.respuestas) };
   for (const p of c.preguntas) if (p.tipo === "roleplay" && r.respuestas[p.id]) nuevas[p.id] = r.respuestas[p.id];
+  // No pasa un filtro: se termina aquí mismo, queda descartada y ve la pantalla final de descartadas.
+  if (descartadaYa(c, nuevas)) return { ok: true, ...(await completar(r, f, c, nuevas, null)) };
   const ct = contacto(c, nuevas);
   await db.from("mkt_frm_respuestas").update({ respuestas: nuevas, ...ct, actividad_at: new Date().toISOString() }).eq("id", r.id);
   return { ok: true };
@@ -261,7 +263,11 @@ async function enviar(b: Any) {
   const { data: arch } = await db.from("mkt_frm_archivos").select("id").eq("respuesta_id", r.id);
   const mios = new Set((arch ?? []).map((a) => a.id));
   for (const [k, v] of Object.entries(resp0)) if (v && typeof v === "object" && "archivo" in v && !mios.has((v as Any).archivo)) delete resp0[k];
+  return await completar(r, f, c, resp0, forzado);
+}
 
+/** Da la respuesta por enviada: puntos, estado (descartada si la eliminan las reglas), tareas automáticas y pantalla final. */
+async function completar(r: Any, f: Form, c: Contenido, resp0: Respuestas, forzado: string | null) {
   const res = puntuar(c, resp0, forzado);
   const cl = clasificacion(f.estados);
   const auto = res.lineas;

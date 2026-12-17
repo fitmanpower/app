@@ -68,6 +68,8 @@ export type Pregunta = {
   mostrarSi?: Grupo | null;   // si está, solo se enseña cuando se cumple
   saltos?: Salto[];           // tras responder: el primero que se cumple manda
   reglas?: Regla[];           // puntos o eliminación por condición (además de las de cada opción)
+  /** Solo en la versión pública: esta pregunta puede descartar (no dice con qué respuesta). */
+  filtro?: boolean;
 };
 
 export type Final = {
@@ -503,6 +505,16 @@ export function normalizar(x: unknown): Contenido {
   };
 }
 
+/** Pregunta que puede descartar por sí misma (una opción o una regla suya «eliminar»). */
+export const esFiltro = (p: Pregunta) => !!(p.opciones?.some((o) => o.efecto === "eliminar") || p.reglas?.some((g) => g.efecto === "eliminar"));
+
+/** ¿Ya queda descartada con lo que ha contestado hasta ahora? Solo cuentan las preguntas-filtro ya respondidas
+ *  (las reglas generales del formulario pueden depender de preguntas que aún no ha visto: esas se miran al enviar). */
+export function descartadaYa(c: Contenido, r: Respuestas): boolean {
+  const res = puntuar(c, r);
+  return res.lineas.some((l) => l.efecto === "eliminar" && !!l.p && respondida(r[l.p]) && !!c.preguntas.find((q) => q.id === l.p && esFiltro(q)));
+}
+
 /** Lo que ve la persona que responde: sin puntos, sin eliminaciones, sin guion del roleplay ni criterios de revisión. */
 export function versionPublica(c: Contenido): Contenido {
   return {
@@ -511,6 +523,7 @@ export function versionPublica(c: Contenido): Contenido {
       opciones: p.opciones?.map((o) => ({ id: o.id, t: o.t, ...(o.media ? { media: o.media } : {}) })),
       cfg: p.cfg ? (({ guion: _g, manual: _m, campo: _c, ...resto }) => { void _g; void _m; void _c; return resto; })(p.cfg) : undefined,
       reglas: undefined,
+      ...(esFiltro(p) ? { filtro: true } : {}),
     })),
     finales: [], // la pantalla final la decide el servidor al enviar
     ocultos: c.ocultos,
