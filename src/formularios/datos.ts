@@ -2,7 +2,7 @@
 import { supabase } from "@/lib/supabase";
 import { fallo } from "@/marketing/datos/sesion";
 import { BUCKET, llamar } from "./api";
-import { accionesDeEstado, normalizar, type Contenido, type Linea, type Respuestas } from "./motor";
+import { accionesDeEstado, normalizar, type Contenido, type EvaluacionIA, type Linea, type Respuestas } from "./motor";
 import { estadosDe, PRESETS, type EstadoDef } from "./estados";
 
 /** Categoría del formulario: decide su plantilla y su clasificación de partida (todo se puede cambiar luego). */
@@ -28,6 +28,8 @@ export type RespuestaFila = {
   desglose: Linea[]; dims: Record<string, number>; final_id: string | null; estado: Estado; nota: string;
   /** Llamada / entrevista (sobre todo en contratación): situación, fecha, comentarios y puntos. */
   llamada?: Llamada | null;
+  /** Evaluación con IA según la scorecard del formulario. */
+  ia?: EvaluacionIA | null;
   avisos?: { id: string; recordatorio?: boolean; alEstado?: string; saltado?: boolean; nombre: string | null; tipo: "email" | "whatsapp"; a: "persona" | "equipo"; para: string | null; ok: boolean; error: string | null; at: string }[];
   created_at: string; completada_at: string | null; updated_at: string;
 };
@@ -238,3 +240,12 @@ export async function trasCambiarEstado(f: Formulario, r: RespuestaFila, estado:
   if (typeof window === "undefined" || !window.confirm(`Al pasar a «${nombreEstado}» se envía:\n${lista}\n\n¿Enviarlo ahora?`)) return null;
   return llamar<{ enviadas: number; avisos: Aviso[] }>("al_estado", { respuesta: r.id, estado }, true);
 }
+
+/** Evalúa una respuesta con IA según la scorecard del formulario (la guarda y la devuelve). */
+export async function evaluarIA(respuesta: string): Promise<EvaluacionIA> {
+  const o = await llamar<{ ia: EvaluacionIA }>("evaluar", { respuesta }, true);
+  return o.ia;
+}
+export const RECOMENDACION: Record<EvaluacionIA["recomendacion"], { t: string; color: string }> = {
+  avanzar: { t: "Avanzar", color: "verde" }, dudas: { t: "Con dudas", color: "amarillo" }, descartar: { t: "Descartar", color: "rojo" },
+};

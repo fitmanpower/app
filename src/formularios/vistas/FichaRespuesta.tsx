@@ -13,6 +13,7 @@ import {
 import { esPantalla, extrasDe, normalizar, respondida, textoValor, type Pregunta } from "../motor";
 import { descarteDe, verEstado } from "../estados";
 import ChatWhatsApp from "./ChatWhatsApp";
+import { BloqueIA } from "./EvaluacionIA";
 import { Enlazado, EnlacesDe } from "./Enlazado";
 import { Rico } from "../rico";
 
@@ -125,6 +126,7 @@ export function FichaRespuesta({ id, rid, lateral, onCerrar, onCambio }: Props) 
   };
   const manuales = c.preguntas.filter((p) => p.cfg?.manual && respondida(r.respuestas[p.id]));
   const sumaManual = Object.values(r.puntos_manual ?? {}).reduce((s, n) => s + (Number(n) || 0), 0);
+  const hayScorecard = !!normalizar(f.borrador).scorecard?.criterios.length;
 
   return (
     <div className={"frm-ficha" + (lateral ? " frm-ficha-lat" : "")}>
@@ -149,6 +151,11 @@ export function FichaRespuesta({ id, rid, lateral, onCerrar, onCambio }: Props) 
         </div>
         <div className="frm-total"><b>{num(r.puntos_total)}</b><span>puntos</span><small>{num(r.puntos_auto)} automáticos{manuales.length ? ` + ${num(sumaManual)} de la revisión` : ""}</small></div>
       </div>
+
+      {r.fase === "completa" && (
+        <BloqueIA ia={r.ia} respuesta={r.id} editor={editor} hayScorecard={hayScorecard}
+          onCambio={(ia) => { const x = { ...r, ia }; setR(x); onCambio?.(x); }} />
+      )}
 
       {r.fase === "completa" && (
         <div className="frm-revision">

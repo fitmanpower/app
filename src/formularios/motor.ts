@@ -119,6 +119,22 @@ export type Recordatorio = {
   desde?: string;                                   // ISO: solo a quien dejó de responder después de crearlo (no se manda a abandonos antiguos)
 };
 
+/** Evaluación con IA (scorecard): criterios con su máximo y qué se valora; la IA puntúa cada uno y explica por qué. */
+export type Criterio = { id: string; nombre: string; max: number; que?: string };
+export type Scorecard = {
+  activa?: boolean;
+  auto?: boolean;            // evaluar sola cada respuesta al recibirla
+  instrucciones?: string;    // perfil ideal / contexto para la IA
+  criterios: Criterio[];
+};
+/** Lo que devuelve la IA para una respuesta (se guarda en mkt_frm_respuestas.ia). */
+export type EvaluacionIA = {
+  at: string; modelo?: string; total: number; max: number;
+  criterios: { id: string; nombre: string; puntos: number; max: number; porque: string }[];
+  resumen: string; fuertes: string[]; flojos: string[];
+  recomendacion: "avanzar" | "dudas" | "descartar";
+};
+
 export type Contenido = {
   preguntas: Pregunta[];
   finales: Final[];
@@ -126,6 +142,7 @@ export type Contenido = {
   ocultos?: Oculto[];          // campos ocultos que se leen del enlace (?origen=…&campana=…)
   acciones?: Accion[];         // tareas automáticas al enviar (emails y WhatsApp); nunca llegan a la página pública
   recordatorios?: Recordatorio[]; // a quien lo deja a medias; nunca llegan a la página pública
+  scorecard?: Scorecard;       // evaluación con IA; nunca llega a la página pública
   /** diseno: «pasos» = una pregunta por pantalla (tipo Typeform, por defecto) · «simple» = todo en una página, como el de agendar llamada. */
   ajustes?: { color?: string; atras?: boolean; numeros?: boolean; dims?: string[]; diseno?: "pasos" | "simple" };
 };
@@ -509,9 +526,16 @@ export function normalizar(x: unknown): Contenido {
     ...(x.asunto ? { asunto: str(x.asunto, 200) } : {}), texto: str(x.texto, 4000),
     ...(typeof x.desde === "string" && !isNaN(Date.parse(x.desde)) ? { desde: new Date(x.desde).toISOString() } : {}),
   }));
+  const sc0 = c0.scorecard as Scorecard | undefined;
+  const criterios: Criterio[] = (Array.isArray(sc0?.criterios) ? sc0!.criterios : []).filter((x) => x && str(x.nombre).trim()).slice(0, 20).map((x) => ({
+    id: uid(x.id, "k"), nombre: str(x.nombre, 80), max: Math.max(1, Math.min(Math.round(num(x.max) ?? 10), 100)), ...(x.que ? { que: str(x.que, 1000) } : {}),
+  }));
+  const scorecard: Scorecard | null = sc0 && (criterios.length || sc0.instrucciones)
+    ? { activa: sc0.activa !== false, ...(sc0.auto ? { auto: true } : {}), ...(sc0.instrucciones ? { instrucciones: str(sc0.instrucciones, 4000) } : {}), criterios }
+    : null;
   const a = (c0.ajustes ?? {}) as Contenido["ajustes"] & object;
   return {
-    preguntas, finales, reglas, ocultos, ...(acciones.length ? { acciones } : {}), ...(recordatorios.length ? { recordatorios } : {}),
+    preguntas, finales, reglas, ocultos, ...(acciones.length ? { acciones } : {}), ...(recordatorios.length ? { recordatorios } : {}), ...(scorecard ? { scorecard } : {}),
     ajustes: { atras: a.atras !== false, ...(a.numeros ? { numeros: true } : {}), ...(a.diseno === "simple" ? { diseno: "simple" as const } : {}), ...(Array.isArray(a.dims) ? { dims: a.dims.map((d) => str(d, 40)).filter(Boolean) } : {}) },
   };
 }
@@ -597,6 +621,50 @@ export function recordatoriosQueTocan(c: Contenido, actividad: string, enviados:
   return (c.recordatorios ?? []).filter((x) => x.activo !== false && x.texto.trim() && !enviados.has(x.id)
     && horas >= x.horas && horas <= x.horas + 72 && (!x.desde || t >= Date.parse(x.desde)))
     .sort((a, b) => a.horas - b.horas); // si coinciden varios (p. ej. tras una caída) se manda solo el último y los demás se saltan
+}
+
+// ───────────────────────────────── evaluación con IA
+
+/** Las respuestas de una persona en texto, para que la IA las lea (pregunta, respuesta, comentario y conversaciones del roleplay). */
+export function textoParaIA(c: Contenido, r: Respuestas, roleplays: Record<string, { n: number; mensajes: { rol: string; t: string }[] }[]> = {}): string {
+  const out: string[] = [];
+  for (const p of c.preguntas) {
+    if (esPantalla(p)) continue;
+    const v = r[p.id];
+    if (p.tipo === "roleplay") {
+      const ints = roleplays[p.id] ?? [];
+      const l = [`### ${p.titulo || "Roleplay"} (test con IA: la candidata hace de setter y la IA de lead)`];
+      if (!ints.length) l.push("(No lo hizo)");
+      for (const i of ints) l.push(`Intento ${i.n}:`, ...i.mensajes.map((m) => `${m.rol === "setter" ? "CANDIDATA" : "LEAD"}: ${m.t}`));
+      out.push(l.join("\n"));
+      continue;
+    }
+    if (!respondida(v) && !respondida(r[kCom(p.id)])) continue;
+    let t = p.tipo === "video" || p.tipo === "audio" ? `(${p.tipo === "video" ? "vídeo" : "audio"} grabado: la IA no puede verlo; valóralo como no disponible)` : textoValor(p, v);
+    const ex = extrasDe(p, r);
+    if (ex.comentario) t += `\nComentario: ${ex.comentario}`;
+    if (ex.adjunto) t += `\n(Adjuntó un archivo: ${ex.adjunto.nombre ?? "archivo"})`;
+    out.push(`### ${p.titulo}\n${t}`);
+  }
+  return out.join("\n\n");
+}
+
+/** Deja la evaluación de la IA dentro de la scorecard: puntos entre 0 y el máximo de cada criterio, total y recomendación válida. */
+export function limpiarEvaluacion(sc: Scorecard, x: unknown, modelo?: string): EvaluacionIA {
+  const o = (x ?? {}) as Record<string, unknown>;
+  const lista = Array.isArray(o.criterios) ? (o.criterios as Record<string, unknown>[]) : [];
+  const criterios = sc.criterios.map((k) => {
+    const e = lista.find((y) => y && (y.id === k.id || str(y.nombre).toLowerCase() === k.nombre.toLowerCase()));
+    const n = num(e?.puntos);
+    return { id: k.id, nombre: k.nombre, max: k.max, puntos: Math.max(0, Math.min(k.max, Math.round((n ?? 0) * 10) / 10)), porque: str(e?.porque, 600) };
+  });
+  const lst = (v: unknown) => (Array.isArray(v) ? v.map((s) => str(s, 200)).filter(Boolean).slice(0, 6) : []);
+  const rec = o.recomendacion === "avanzar" || o.recomendacion === "descartar" ? o.recomendacion : "dudas";
+  return {
+    at: new Date().toISOString(), ...(modelo ? { modelo } : {}),
+    total: Math.round(criterios.reduce((s, k) => s + k.puntos, 0) * 10) / 10, max: criterios.reduce((s, k) => s + k.max, 0),
+    criterios, resumen: str(o.resumen, 1500), fuertes: lst(o.fuertes), flojos: lst(o.flojos), recomendacion: rec,
+  };
 }
 
 /** Cambia {nombre}, {puntos}, {r:id}… por su valor. */

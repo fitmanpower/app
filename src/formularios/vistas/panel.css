@@ -360,3 +360,22 @@ button.frm-wa{cursor:pointer}
   .frm-panel-lat{padding:10px 14px 30px}
   .frm-ficha.frm-ficha-lat .bar{top:-10px}
 }
+
+/* Evaluación con IA (scorecard) */
+.frm-ia{border:1px solid var(--line,#e6e8ee);border-radius:12px;padding:14px 16px;margin:14px 0;background:#fff}
+.frm-ia-cab{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.frm-ia-cab h3{margin:0;font-size:15px}
+.frm-ia-cab .sp{flex:1}
+.frm-ia-nota{display:inline-block;border-radius:8px;padding:2px 8px;font-weight:700;font-size:13px;white-space:nowrap}
+.frm-ia-nota small{font-weight:500;opacity:.7}
+.frm-ia-nota.grande{font-size:20px;padding:4px 10px}
+.frm-ia-rec{border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700}
+.frm-ia-resumen{margin:10px 0 4px;line-height:1.5}
+.frm-ia-crit{list-style:none;padding:0;margin:10px 0;display:grid;gap:10px}
+.frm-ia-crit .fila{display:flex;justify-content:space-between;gap:10px;font-size:13px}
+.frm-ia-crit .barra{height:6px;border-radius:4px;background:var(--soft,#f2f3f6);overflow:hidden;margin:4px 0}
+.frm-ia-crit .barra i{display:block;height:100%;background:var(--y,#f9b900)}
+.frm-ia-crit small{color:var(--mut,#667);line-height:1.4;display:block}
+.frm-ia-pf{display:grid;grid-template-columns:1fr 1fr;gap:12px;font-size:13px;margin-bottom:8px}
+.frm-ia-pf ul{margin:4px 0 0;padding-left:18px}
+@media (max-width:640px){.frm-ia-pf{grid-template-columns:1fr}}
