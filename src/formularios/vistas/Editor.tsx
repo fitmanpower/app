@@ -7,7 +7,7 @@ import { useMarketing } from "@/marketing/Contexto";
 import { llamar } from "../api";
 import { contarEstados, guardarFormulario, leerCarpetas, leerFormulario, publicar, slugValido, TIPOS_FORM, type Carpeta, type Formulario, type TipoForm } from "../datos";
 import { descarteDe, type EstadoDef } from "../estados";
-import { esPantalla, nid, nombreTipo, nuevaPregunta, TIPOS, type Accion, type Contenido, type Final, type Pregunta, type Recordatorio, type Regla, type TipoPregunta } from "../motor";
+import { esPantalla, nid, nombreTipo, nuevaPregunta, TIPOS, type Accion, type Contenido, type Final, type Pregunta, type Criterio, type Recordatorio, type Regla, type Scorecard, type TipoPregunta } from "../motor";
 import { Publico } from "../publico/Publico";
 import { Asistente } from "./Asistente";
 import { EditorRico } from "./EditorRico";
@@ -16,7 +16,7 @@ import { EditorGrupo, resumenGrupo } from "./EditorGrupo";
 import { EditorPregunta } from "./EditorPregunta";
 import { enlacePublico } from "./VistaFormularios";
 
-type Sel = { t: "p"; id: string } | { t: "finales" } | { t: "reglas" } | { t: "ocultos" } | { t: "acciones" } | { t: "recordatorios" } | { t: "ajustes" };
+type Sel = { t: "p"; id: string } | { t: "finales" } | { t: "reglas" } | { t: "ocultos" } | { t: "acciones" } | { t: "recordatorios" } | { t: "scorecard" } | { t: "ajustes" };
 
 /** Avisos antes de publicar (no bloquean). */
 function revisar(c: Contenido): string[] {
@@ -203,6 +203,7 @@ export function Editor({ id }: { id: string }) {
           <button type="button" aria-current={sel?.t === "ocultos"} onClick={() => setSel({ t: "ocultos" })}>🔗 Campos ocultos ({b.ocultos?.length ?? 0})</button>
           <button type="button" aria-current={sel?.t === "acciones"} onClick={() => setSel({ t: "acciones" })}>⚡ Tareas automáticas ({b.acciones?.length ?? 0})</button>
           <button type="button" aria-current={sel?.t === "recordatorios"} onClick={() => setSel({ t: "recordatorios" })}>⏰ A medias: recordatorios ({b.recordatorios?.length ?? 0})</button>
+          <button type="button" aria-current={sel?.t === "scorecard"} onClick={() => setSel({ t: "scorecard" })}>🧠 Evaluación con IA{b.scorecard?.criterios.length ? ` (${b.scorecard.criterios.length})` : ""}</button>
           <button type="button" aria-current={sel?.t === "ajustes"} onClick={() => setSel({ t: "ajustes" })}>⚙ Enlace y ajustes</button>
         </div>
       </nav>
@@ -225,6 +226,7 @@ export function Editor({ id }: { id: string }) {
         {sel?.t === "ocultos" && <Ocultos c={b} cambiar={cambiar} />}
         {sel?.t === "acciones" && <Acciones c={b} cambiar={cambiar} estados={f.estados} />}
         {sel?.t === "recordatorios" && <Recordatorios c={b} cambiar={cambiar} />}
+        {sel?.t === "scorecard" && <EditorScorecard c={b} cambiar={cambiar} tipo={f.tipo} />}
         {sel?.t === "ajustes" && (
           <div className="frm-campos">
             <h2>Enlace y ajustes</h2>
@@ -528,6 +530,72 @@ function Recordatorios({ c, cambiar }: { c: Contenido; cambiar: (c: Contenido) =
         <button type="button" className="btn mini" onClick={() => cambiar({ ...c, recordatorios: [...rs, nuevo("email")] })}>+ Recordatorio por email</button>
         <button type="button" className="btn mini" onClick={() => cambiar({ ...c, recordatorios: [...rs, nuevo("whatsapp")] })}>+ Recordatorio por WhatsApp</button>
       </div>
+    </div>
+  );
+}
+
+/** Scorecards de partida: la de selección de setters y una general. */
+const SC_SETTER: Scorecard = {
+  activa: true, auto: true,
+  instrucciones: "Buscamos setters para atender por mensaje privado (Instagram y WhatsApp) a personas interesadas en mejorar su salud, muchas con diabetes tipo 2. Tienen que conectar con el lead, entender su situación, llevar la conversación con preguntas y conseguir que agende una llamada, sin presionar. Trabajo en remoto en horario de España y como autónomo.",
+  criterios: [
+    { id: "k_escritura", nombre: "Comunicación escrita", max: 15, que: "Ortografía, claridad, tono cercano y natural por chat." },
+    { id: "k_empatia", nombre: "Empatía y escucha", max: 20, que: "Entiende lo que le pasa al lead, pregunta y valida antes de proponer." },
+    { id: "k_venta", nombre: "Habilidad comercial en el roleplay", max: 25, que: "Lleva la conversación, cualifica, maneja objeciones y consigue la llamada sin presionar." },
+    { id: "k_experiencia", nombre: "Experiencia relevante", max: 15, que: "Setting, ventas, atención al cliente o salud/nutrición." },
+    { id: "k_compromiso", nombre: "Disponibilidad y compromiso", max: 15, que: "Horas, horario, estabilidad y motivación real por el puesto." },
+    { id: "k_herramientas", nombre: "Manejo de herramientas e IA", max: 10, que: "Soltura con apps, CRM, WhatsApp e IA." },
+  ],
+};
+const SC_GENERAL: Scorecard = {
+  activa: true, auto: false, instrucciones: "",
+  criterios: [
+    { id: "k_encaje", nombre: "Encaje con lo que buscamos", max: 40, que: "" },
+    { id: "k_calidad", nombre: "Calidad de las respuestas", max: 30, que: "Claras, completas y concretas." },
+    { id: "k_motivacion", nombre: "Motivación", max: 30, que: "" },
+  ],
+};
+
+function EditorScorecard({ c, cambiar, tipo }: { c: Contenido; cambiar: (c: Contenido) => void; tipo: TipoForm }) {
+  const sc = c.scorecard;
+  const set = (x: Partial<Scorecard>) => cambiar({ ...c, scorecard: { criterios: [], ...sc, ...x } });
+  const ks = sc?.criterios ?? [];
+  const setK = (i: number, x: Partial<Criterio>) => set({ criterios: ks.map((k, j) => (j === i ? { ...k, ...x } : k)) });
+  const total = ks.reduce((s, k) => s + (Number(k.max) || 0), 0);
+  const plantilla = (x: Scorecard) => cambiar({ ...c, scorecard: { ...x, criterios: x.criterios.map((k) => ({ ...k, id: nid("k") })) } });
+  return (
+    <div className="frm-campos">
+      <h2>Evaluación con IA (scorecard)</h2>
+      <p className="frm-mut">Define qué valoráis y cuánto vale cada cosa. La IA lee las respuestas de cada persona (y las conversaciones del roleplay) y pone una nota a cada criterio con su porqué, un resumen y una recomendación: avanzar, con dudas o descartar. La ves en la ficha de cada respuesta y en la lista. Los vídeos y audios todavía no los puede ver. Es una ayuda para decidir: no cambia los puntos ni el estado.</p>
+      {!sc ? (
+        <div className="frm-fila">
+          <button type="button" className="btn mini" onClick={() => plantilla(tipo === "contratacion" ? SC_SETTER : SC_GENERAL)}>+ Crear scorecard{tipo === "contratacion" ? " (con la de setters)" : ""}</button>
+          {tipo === "contratacion" ? <button type="button" className="btn mini" onClick={() => plantilla(SC_GENERAL)}>+ Empezar con una general</button> : <button type="button" className="btn mini" onClick={() => plantilla(SC_SETTER)}>+ Usar la de setters</button>}
+        </div>
+      ) : (
+        <>
+          <label className="frm-check"><input type="checkbox" checked={sc.activa !== false} onChange={(e) => set({ activa: e.target.checked })} /> Activa</label>
+          <label className="frm-check"><input type="checkbox" checked={!!sc.auto} onChange={(e) => set({ auto: e.target.checked })} /> Evaluar sola cada respuesta nueva al recibirla (si no, con el botón «Evaluar con IA» de cada ficha). Las descartadas por los filtros no se evalúan.</label>
+          <label>Qué buscáis (contexto para la IA)<textarea rows={4} value={sc.instrucciones ?? ""} onChange={(e) => set({ instrucciones: e.target.value })} placeholder="Ej.: buscamos setters que conecten con el lead, pregunten antes de vender y consigan la llamada sin presionar…" /></label>
+          <h3>Criterios <small className="frm-mut">· total {total} puntos</small></h3>
+          {ks.map((k, i) => (
+            <section key={k.id} className="frm-bloque">
+              <div className="bar">
+                <input type="text" className="crece" value={k.nombre} onChange={(e) => setK(i, { nombre: e.target.value })} placeholder="Nombre del criterio" />
+                <label>Máx.<input type="number" min={1} max={100} value={k.max} onChange={(e) => setK(i, { max: Math.max(1, Math.min(100, Number(e.target.value) || 1)) })} style={{ width: 70 }} /></label>
+                <button type="button" className="btn mini" disabled={i === 0} onClick={() => { const l = [...ks]; [l[i - 1], l[i]] = [l[i], l[i - 1]]; set({ criterios: l }); }} aria-label="Subir">↑</button>
+                <button type="button" className="btn mini danger" onClick={() => set({ criterios: ks.filter((_, j) => j !== i) })}>Borrar</button>
+              </div>
+              <label>Qué se valora<textarea rows={2} value={k.que ?? ""} onChange={(e) => setK(i, { que: e.target.value })} placeholder="Qué es una nota alta y qué es una baja" /></label>
+            </section>
+          ))}
+          <div className="frm-fila">
+            <button type="button" className="btn mini" onClick={() => set({ criterios: [...ks, { id: nid("k"), nombre: "", max: 10 }] })}>+ Criterio</button>
+            <button type="button" className="btn mini danger" onClick={() => { if (window.confirm("¿Quitar la scorecard de este formulario?")) { const x = { ...c }; delete x.scorecard; cambiar(x); } }}>Quitar scorecard</button>
+          </div>
+          <p className="frm-mut">Los cambios de la scorecard sirven ya para el botón «Evaluar con IA» de las fichas (aunque no publiques). La evaluación automática al recibir respuestas usa la versión publicada.</p>
+        </>
+      )}
     </div>
   );
 }

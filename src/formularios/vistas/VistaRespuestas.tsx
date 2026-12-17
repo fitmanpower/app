@@ -5,13 +5,14 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import {
-  citaDe, ESTADOS_LLAMADA, guardarRevision, leerCitas, leerConversacionesTel, leerFormulario, leerRespuestas, situacionLlamada, tel9De,
+  citaDe, ESTADOS_LLAMADA, evaluarIA, RECOMENDACION, guardarRevision, leerCitas, leerConversacionesTel, leerFormulario, leerRespuestas, situacionLlamada, tel9De,
   type CitaPersona, type ConvTel, type Estado, type EstadoLlamada, type Formulario, type RespuestaFila,
   trasCambiarEstado,
 } from "../datos";
 import { FichaRespuesta } from "./FichaRespuesta";
 import ChatWhatsApp from "./ChatWhatsApp";
 import { Enlazado } from "./Enlazado";
+import { NotaIA } from "./EvaluacionIA";
 import { Avatar } from "@/crm/vistas/PanelChat";
 import { descarteDe, verEstado, type EstadoDef } from "../estados";
 import { esPantalla, extrasDe, normalizar, textoValor, type Contenido, type Pregunta, type Respuestas } from "../motor";
@@ -19,7 +20,7 @@ import { esPantalla, extrasDe, normalizar, textoValor, type Contenido, type Preg
 const fecha = (d: string) => new Date(d).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const num = (n: number) => (Math.round(n * 10) / 10).toLocaleString("es-ES");
 const corta = (d: string) => new Date(d).toLocaleString("es-ES", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-type Col = "n" | "persona" | "puntos" | "estado" | "com" | "wa" | "llamada" | "lpuntos" | "fecha";
+type Col = "n" | "persona" | "puntos" | "ia" | "estado" | "com" | "wa" | "llamada" | "lpuntos" | "fecha";
 type FiltroWa = "todas" | "sin_leer" | "sin_responder" | "con" | "sin";
 const FILTROS_WA: { k: FiltroWa; t: string }[] = [
   { k: "sin_leer", t: "Con mensajes sin leer" }, { k: "sin_responder", t: "Esperando respuesta nuestra" },
@@ -46,14 +47,14 @@ function csv(c: Contenido, rs: RespuestaFila[], f: Formulario, sit: Map<string, 
   const con = f.tipo === "contratacion";
   const ps = c.preguntas.filter((p) => !esPantalla(p));
   const ocultos = [...new Set(rs.flatMap((r) => Object.keys(r.ocultos ?? {})))];
-  const cab = ["Fecha", "Estado", "Puntos total", "Puntos automáticos", "Puntos revisión", "Eliminado por reglas", "Nombre", "Email", "Teléfono", ...ocultos, ...ps.map((p) => p.titulo || p.tipo), "Comentarios", ...(con ? ["Llamada", "Fecha llamada", "Puntos llamada", "Comentarios llamada"] : []), "Ficha"];
+  const cab = ["Fecha", "Estado", "Puntos total", "Puntos automáticos", "Puntos revisión", "Eliminado por reglas", "Nombre", "Email", "Teléfono", ...ocultos, ...ps.map((p) => p.titulo || p.tipo), "Comentarios", "Nota IA", "Recomendación IA", "Resumen IA", ...(con ? ["Llamada", "Fecha llamada", "Puntos llamada", "Comentarios llamada"] : []), "Ficha"];
   const esc = (v: unknown) => { const s = String(v ?? ""); return /[";\n,]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   const filas = rs.map((r) => [
     new Date(r.completada_at ?? r.created_at).toLocaleString("es-ES"), r.fase === "completa" ? verEstado(f.estados, r.estado).t : "a medias", num(r.puntos_total), num(r.puntos_auto),
     num(r.puntos_total - r.puntos_auto), r.eliminado_auto ? "sí" : "no", r.nombre, r.email, r.telefono,
     ...ocultos.map((k) => r.ocultos?.[k] ?? ""),
     ...ps.map((p) => celda(p, r.respuestas)),
-    r.nota,
+    r.nota, r.ia ? `${num(r.ia.total)}/${r.ia.max}` : "", r.ia ? RECOMENDACION[r.ia.recomendacion].t : "", r.ia?.resumen ?? "",
     ...(con ? [ESTADOS_LLAMADA.find((e) => e.k === sit.get(r.id)?.estado)?.t ?? "", sit.get(r.id)?.fecha ? new Date(sit.get(r.id)!.fecha!).toLocaleString("es-ES") : "", r.llamada?.puntos ?? "", r.llamada?.nota ?? ""] : []),
     `${window.location.origin}/formularios/${f.id}/respuestas/${r.id}`,
   ].map(esc).join(";"));
@@ -82,6 +83,8 @@ export function VistaRespuestas({ id }: { id: string }) {
   const [citas, setCitas] = useState<CitaPersona[]>([]);
   const [chat, setChat] = useState<{ telefono: string; nombre: string | null } | null>(null);
   const [fWa, setFWa] = useState<FiltroWa>("todas");
+  const [fIA, setFIA] = useState<"todas" | "avanzar" | "dudas" | "descartar" | "sin">("todas");
+  const [evaluando, setEvaluando] = useState<{ hechas: number; total: number } | null>(null);
   const [convs, setConvs] = useState<Map<string, ConvTel>>(new Map());
   const waDe = (r: RespuestaFila) => convs.get(tel9De(r.telefono) ?? "");
 
@@ -107,6 +110,8 @@ export function VistaRespuestas({ id }: { id: string }) {
 
   const c = useMemo(() => (f ? normalizar(f.publicado ?? f.borrador) : null), [f]);
   const contratacion = f?.tipo === "contratacion";
+  const hayScorecard = useMemo(() => !!(f && normalizar(f.borrador).scorecard?.criterios.length), [f]);
+  const conIA = hayScorecard || (rs ?? []).some((r) => r.ia);
   const sit = useMemo(() => new Map((rs ?? []).map((r) => [r.id, situacionLlamada(r, citaDe(citas, r))])), [rs, citas]);
   const lista = useMemo(() => {
     if (!rs || !c) return [];
@@ -117,6 +122,7 @@ export function VistaRespuestas({ id }: { id: string }) {
       && (fCom === "todas" || (fCom === "con") === !!r.nota?.trim())
       && (!contratacion || cumpleWa(fWa, convs.get(tel9De(r.telefono) ?? "")))
       && (min == null || isNaN(min) || r.puntos_total >= min)
+      && (fIA === "todas" || (fIA === "sin" ? !r.ia : r.ia?.recomendacion === fIA))
       && (!t || [r.nombre, r.email, r.telefono, r.nota, r.llamada?.nota, ...Object.values(r.ocultos ?? {}), ...c.preguntas.map((p) => textoValor(p, r.respuestas[p.id]))].some((x) => String(x ?? "").toLowerCase().includes(t))));
     const posEstado = (k: string) => { const i = (f?.estados ?? []).findIndex((e) => e.k === k); return i < 0 ? 99 : i; };
     const posLlamada = (k?: string) => ESTADOS_LLAMADA.findIndex((e) => e.k === k);
@@ -124,6 +130,7 @@ export function VistaRespuestas({ id }: { id: string }) {
       switch (orden.k) {
         case "persona": return (r.nombre || r.email || "").toLowerCase();
         case "puntos": return r.puntos_total;
+        case "ia": return r.ia ? (r.ia.max ? r.ia.total / r.ia.max : 0) : -1;
         case "estado": return posEstado(r.estado);
         case "com": return (r.nota ?? "").trim() ? 1 : 0;
         case "wa": { const w = convs.get(tel9De(r.telefono) ?? ""); return (w?.sin_leer ?? 0) * 1e13 + (w?.msg_at ? new Date(w.msg_at).getTime() : 0); }
@@ -133,7 +140,7 @@ export function VistaRespuestas({ id }: { id: string }) {
       }
     };
     return [...l].sort((a, b) => { const x = val(a), y = val(b); const d = x < y ? -1 : x > y ? 1 : 0; return orden.asc ? d : -d; });
-  }, [rs, c, f, q, estado, fase, pruebas, fLlamada, fCom, fWa, convs, minPuntos, orden, sit, contratacion]);
+  }, [rs, c, f, q, estado, fase, pruebas, fLlamada, fCom, fWa, fIA, convs, minPuntos, orden, sit, contratacion]);
   const cuentasWa = useMemo(() => {
     const m: Record<string, number> = {};
     for (const r of rs ?? []) if (r.fase === fase && (pruebas || !r.params?.prueba)) for (const x of FILTROS_WA) if (cumpleWa(x.k, convs.get(tel9De(r.telefono) ?? ""))) m[x.k] = (m[x.k] ?? 0) + 1;
@@ -172,6 +179,20 @@ export function VistaRespuestas({ id }: { id: string }) {
     try { await guardarRevision(r.id, { llamada: ll }); } catch (err) { aviso("No se pudo cambiar: " + (err as Error).message); leer(); }
   };
 
+  /** Evalúa con IA, de una en una, las respuestas de la lista que aún no tienen evaluación. */
+  const evaluarFaltan = async () => {
+    const faltan = lista.filter((r) => r.fase === "completa" && !r.ia);
+    if (!faltan.length || !window.confirm(`¿Evaluar con IA ${faltan.length} ${faltan.length === 1 ? "respuesta" : "respuestas"}? Tarda unos segundos cada una.`)) return;
+    setEvaluando({ hechas: 0, total: faltan.length });
+    let ok = 0, err = "";
+    for (const [i, r] of faltan.entries()) {
+      try { const ia = await evaluarIA(r.id); ok++; setRs((l) => (l ?? []).map((x) => (x.id === r.id ? { ...x, ia } : x))); }
+      catch (e) { err = (e as Error).message; if (/límite|limite|quota/i.test(err)) break; }
+      setEvaluando({ hechas: i + 1, total: faltan.length });
+    }
+    setEvaluando(null);
+    aviso(`Evaluadas ${ok} de ${faltan.length}.` + (err ? " Último error: " + err : ""));
+  };
   const cambiarEstado = async (r: RespuestaFila, e: Estado) => {
     setRs((x) => x?.map((y) => (y.id === r.id ? { ...y, estado: e } : y)) ?? null);
     try { await guardarRevision(r.id, { estado: e }); } catch (err) { aviso("No se pudo cambiar: " + (err as Error).message); leer(); return; }
@@ -216,15 +237,19 @@ export function VistaRespuestas({ id }: { id: string }) {
           <option value="todas">Todas</option>{FILTROS_WA.map((x) => <option key={x.k} value={x.k}>{x.t} ({cuentasWa[x.k] ?? 0})</option>)}</select></label>}
         <label>Comentarios<select value={fCom} onChange={(e) => setFCom(e.target.value as "todas" | "con" | "sin")}>
           <option value="todas">Todas</option><option value="con">Con comentarios</option><option value="sin">Sin comentarios</option></select></label>
+        {conIA && <label>IA<select value={fIA} onChange={(e) => setFIA(e.target.value as typeof fIA)}>
+          <option value="todas">Todas</option>{(["avanzar", "dudas", "descartar"] as const).map((k) => <option key={k} value={k}>{RECOMENDACION[k].t}</option>)}<option value="sin">Sin evaluar</option></select></label>}
+        {editor && hayScorecard && fase === "completa" && <button type="button" className="btn mini" disabled={!!evaluando || !lista.some((r) => !r.ia)} onClick={evaluarFaltan}>
+          {evaluando ? `Evaluando ${evaluando.hechas}/${evaluando.total}…` : `🧠 Evaluar con IA (${lista.filter((r) => !r.ia).length} sin evaluar)`}</button>}
         <label>Puntos desde<input type="number" value={minPuntos} onChange={(e) => setMinPuntos(e.target.value)} placeholder="—" /></label>
-        {(fLlamada !== "todas" || fCom !== "todas" || fWa !== "todas" || minPuntos) && <button type="button" className="btn mini ghost" onClick={() => { setFLlamada("todas"); setFCom("todas"); setFWa("todas"); setMinPuntos(""); }}>Quitar filtros</button>}
+        {(fLlamada !== "todas" || fCom !== "todas" || fWa !== "todas" || fIA !== "todas" || minPuntos) && <button type="button" className="btn mini ghost" onClick={() => { setFLlamada("todas"); setFCom("todas"); setFWa("todas"); setFIA("todas"); setMinPuntos(""); }}>Quitar filtros</button>}
       </div>
 
       {!lista.length ? <div className="empty">{rs.length ? "Nada con estos filtros." : "Todavía no hay respuestas."}</div> : (
         <div className={"frm-tabla-w" + (abierta ? " con-panel" : "")}>
           <table className="frm-tabla frm-tabla-clic">
             <thead><tr>
-              <th>#</th>{th("persona", "Persona")}{th("puntos", "Puntos", "n")}{th("estado", "Estado")}
+              <th>#</th>{th("persona", "Persona")}{th("puntos", "Puntos", "n")}{conIA && th("ia", "IA", "n")}{th("estado", "Estado")}
               {contratacion && th("com", "Comentarios")}
               {contratacion && th("wa", "WhatsApp")}
               {contratacion && th("llamada", "Llamada")}
@@ -245,6 +270,7 @@ export function VistaRespuestas({ id }: { id: string }) {
                     <span>{[r.email, r.telefono].filter(Boolean).join(" · ")}</span>
                     {r.params?.prueba && <span className="pill">Prueba</span>}</Link></td>
                   <td className="n"><b>{num(r.puntos_total)}</b>{faltaRevisar(c, r) && r.fase === "completa" && <span className="frm-falta" title="Tiene preguntas para puntuar a mano">✍ por revisar</span>}</td>
+                  {conIA && <td className="n"><NotaIA ia={r.ia} /></td>}
                   <td>
                     {r.fase === "completa" ? (editor ? (
                       <select className={"frm-estado-sel est-" + verEstado(est, r.estado).color} value={r.estado} onChange={(e) => cambiarEstado(r, e.target.value)}>

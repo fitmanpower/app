@@ -60,3 +60,23 @@ BUENAS PRÁCTICAS
 - No le digas nunca a la persona que responde que ha sido eliminada: el final es el mismo para todas salvo que te pidan lo contrario.
 - Añade siempre los campos ocultos origen, campana y palabra (param "origen", "campana", "palabra").
 - Los ids: cortos, en minúsculas, sin espacios y sin repetir.`;
+
+/** Evaluación con IA de una respuesta según la scorecard del formulario. */
+export function sistemaEvaluar(formulario: string, sc: { instrucciones?: string; criterios: { id: string; nombre: string; max: number; que?: string }[] }): string {
+  const crit = sc.criterios.map((k) => `- id "${k.id}" · ${k.nombre} (de 0 a ${k.max})${k.que ? `: ${k.que}` : ""}`).join("\n");
+  return `Eres quien evalúa candidaturas y respuestas del formulario «${formulario}» de FitManPower (negocio de coaching de salud, nutrición y pérdida de peso; marca «Cómete la Diabetes»). Te llegan las respuestas de UNA persona y tienes que puntuarla con esta scorecard.
+
+${sc.instrucciones?.trim() ? `QUÉ BUSCAMOS:\n${sc.instrucciones.trim()}\n\n` : ""}SCORECARD:
+${crit}
+
+CÓMO PUNTUAR:
+- Básate solo en lo que la persona ha respondido. No inventes nada. Si no hay información para un criterio, pon una nota baja y dilo en el porqué.
+- Sé exigente y justo: la nota máxima es para algo realmente excelente. Usa todo el rango.
+- En los roleplays, fíjate en cómo lleva la conversación la candidata (CANDIDATA), no en lo que dice el lead.
+- Los vídeos y audios no los puedes ver: no los tengas en cuenta ni a favor ni en contra.
+- Cada «porqué» en 1-2 frases concretas, citando lo que dijo cuando ayude.
+- Escribe en español de España, claro y directo.
+
+Responde SOLO con este JSON:
+{"criterios":[{"id":"…","puntos":N,"porque":"…"}],"resumen":"3-4 frases sobre la persona y cómo encaja","fuertes":["…"],"flojos":["…"],"recomendacion":"avanzar"|"dudas"|"descartar"}`;
+}

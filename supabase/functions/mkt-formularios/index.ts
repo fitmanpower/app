@@ -12,13 +12,14 @@
 //   POST ?accion=asistente {empresa, mensajes:[{rol,t}], formulario?}  asistente que crea el formulario (nunca publica)
 //   POST ?accion=recalcular {formulario}                         vuelve a puntuar todas las respuestas con las reglas publicadas
 //   POST ?accion=al_estado {respuesta, estado}                   tareas de «al pasar a este estado» (p. ej. email al descartar)
+//   POST ?accion=evaluar {respuesta}                             evaluación con IA según la scorecard del formulario (se guarda en .ia)
 // Cron (x-sync-key):
 //   POST ?accion=recordatorios  manda los recordatorios a quien lo dejó a medias (email/WhatsApp con enlace para seguir)
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { accionesDeEstado, accionesQueTocan, contacto, descartadaYa, perfilGanador, urlLanding, recordatoriosQueTocan, errorDe, kArch, kCom, normalizar, puntuar, recorrido, rellenar, versionPublica, type Contenido, type Respuestas } from "./motor.ts";
+import { accionesDeEstado, accionesQueTocan, limpiarEvaluacion, textoParaIA, contacto, descartadaYa, perfilGanador, urlLanding, recordatoriosQueTocan, errorDe, kArch, kCom, normalizar, puntuar, recorrido, rellenar, versionPublica, type Contenido, type Respuestas } from "./motor.ts";
 import { email, whatsapp } from "./avisos.ts";
 import { ia, json, LimiteIA, type Turno } from "./ia.ts";
-import { GUION_POR_DEFECTO, SISTEMA_ASISTENTE, sistemaRoleplay } from "./prompts.ts";
+import { GUION_POR_DEFECTO, SISTEMA_ASISTENTE, sistemaEvaluar, sistemaRoleplay } from "./prompts.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const BUCKET = "mkt-formularios";
@@ -284,8 +285,13 @@ async function completar(r: Any, f: Form, c: Contenido, resp0: Respuestas, forza
   if (error) throw new Fallo("No se pudo enviar: " + error.message, 500);
   // Tareas automáticas (emails y WhatsApp): se hacen después de contestar, sin hacer esperar a la persona.
   const tareas = todas.filter((x) => x.tipo !== "estado");
-  if (tareas.length) {
-    const trabajo = ejecutarAcciones(r, f, c, resp0, res, tareas).catch((e) => console.error("acciones", e));
+  // Evaluación con IA automática (si la scorecard lo pide): también después de contestar.
+  const evaluarYa = !!(c.scorecard?.activa !== false && c.scorecard?.auto && c.scorecard.criterios.length && !res.eliminado);
+  if (tareas.length || evaluarYa) {
+    const trabajo = Promise.all([
+      tareas.length ? ejecutarAcciones(r, f, c, resp0, res, tareas).catch((e) => console.error("acciones", e)) : null,
+      evaluarYa ? evaluarRespuesta(r.id, f, c, resp0).catch((e) => console.error("evaluar", e)) : null,
+    ]);
     // deno-lint-ignore no-explicit-any
     const er = (globalThis as any).EdgeRuntime;
     if (er?.waitUntil) er.waitUntil(trabajo); else await trabajo;
@@ -349,6 +355,33 @@ async function alEstado(req: Request, b: Any) {
   const nombreEstado = (Array.isArray(f.estados) ? f.estados : []).find((x: Any) => x?.k === estado)?.t ?? estado;
   const log = await ejecutarAcciones(r, f as Form, c, r.respuestas ?? {}, puntuar(c, r.respuestas ?? {}), tareas, { alEstado: estado, estado: nombreEstado });
   return { enviadas: log.filter((x: Any) => x.ok).length, avisos: log };
+}
+
+/** Pasa las respuestas (y los roleplays) a la IA con la scorecard y guarda su evaluación en la respuesta. */
+async function evaluarRespuesta(rid: string, f: Pick<Form, "empresa_id" | "nombre">, c: Contenido, resp0: Respuestas) {
+  const sc = c.scorecard;
+  if (!sc || !sc.criterios.length) throw new Fallo("Este formulario no tiene scorecard: añádela en el editor (Evaluación con IA).");
+  const roleplays: Record<string, { n: number; mensajes: { rol: string; t: string }[] }[]> = {};
+  for (const i of await intentosDe(rid)) (roleplays[i.pregunta_id] ??= []).push({ n: i.n, mensajes: (i.mensajes ?? []) as Any[] });
+  const doc = textoParaIA(c, resp0, roleplays).slice(0, 60000);
+  const o = await ia(db, f.empresa_id, sistemaEvaluar(f.nombre, sc), [{ rol: "user", t: `RESPUESTAS DE LA PERSONA:\n\n${doc || "(No hay respuestas)"}` }], { json: true, max: 8000, esfuerzo: "medium" });
+  let out: Any;
+  try { out = json(o.texto); } catch { throw new Fallo("La IA ha devuelto algo que no se entiende; vuelve a intentarlo.", 502); }
+  const ev = limpiarEvaluacion(sc, out, o.modelo);
+  await db.from("mkt_frm_respuestas").update({ ia: ev }).eq("id", rid);
+  return ev;
+}
+
+async function evaluar(req: Request, b: Any) {
+  const u = await usuario(req);
+  if (!u) throw new Fallo("Sesión no válida", 401);
+  const { data: r } = await db.from("mkt_frm_respuestas").select("id,empresa_id,formulario_id,respuestas,params,fase").eq("id", b.respuesta).maybeSingle();
+  if (!r || !(await esEditor(u.id, r.empresa_id))) throw new Fallo("Sin permiso", 403);
+  const { data: f } = await db.from("mkt_frm_formularios").select("id,empresa_id,nombre,borrador,publicado").eq("id", r.formulario_id).maybeSingle();
+  if (!f) throw new Fallo("Formulario no encontrado", 404);
+  // La scorecard se toma del borrador: así se puede probar y ajustar sin volver a publicar el formulario.
+  const c = normalizar(f.borrador ?? f.publicado);
+  return { ia: await evaluarRespuesta(r.id, f, c, r.respuestas ?? {}) };
 }
 
 // ─────────────────────────────── recordatorios (cron)
@@ -468,6 +501,7 @@ Deno.serve(async (req) => {
       case "asistente": return resp(await asistente(req, b));
       case "recalcular": return resp(await recalcular(req, b));
       case "al_estado": return resp(await alEstado(req, b));
+      case "evaluar": return resp(await evaluar(req, b));
       case "recordatorios": return resp(await recordatorios(req));
     }
     return resp({ error: "Acción no válida" }, 400);
