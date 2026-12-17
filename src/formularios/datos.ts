@@ -203,3 +203,22 @@ export async function borrarRespuesta(id: string) {
   const { error } = await sb().from("mkt_frm_respuestas").delete().eq("id", id);
   fallo(error);
 }
+
+/** Conversación de WhatsApp de cada teléfono (por sus 9 últimas cifras): la persona del CRM, su foto y lo que tiene sin leer. */
+export type ConvTel = { id: string; nombre: string | null; foto: string | null; foto_at: string | null; sin_leer: number; msg_at: string | null; msg_nos: boolean | null; ig_id: string | null };
+export const tel9De = (t?: string | null) => { const d = String(t ?? "").replace(/\D/g, ""); return d.length >= 9 ? d.slice(-9) : null; };
+export async function leerConversacionesTel(eid: string, tels: (string | null | undefined)[]): Promise<Map<string, ConvTel>> {
+  const t9 = [...new Set(tels.map(tel9De).filter((x): x is string => !!x))];
+  const m = new Map<string, ConvTel>();
+  for (let i = 0; i < t9.length; i += 200) {
+    const { data, error } = await supabase().from("mkt_personas").select("id,nombre,foto,foto_at,sin_leer,msg_at,msg_nos,ig_id,tel9")
+      .eq("empresa_id", eid).in("tel9", t9.slice(i, i + 200));
+    fallo(error);
+    for (const p of (data ?? []) as (ConvTel & { tel9: string })[]) {
+      const ya = m.get(p.tel9);
+      // Si hay dos fichas con el mismo teléfono, vale la que tiene la conversación más reciente.
+      if (!ya || (p.msg_at ?? "") > (ya.msg_at ?? "")) m.set(p.tel9, { ...p, sin_leer: p.sin_leer ?? 0 });
+    }
+  }
+  return m;
+}

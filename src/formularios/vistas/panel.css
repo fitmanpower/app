@@ -338,3 +338,14 @@ button.frm-wa{cursor:pointer}
 .frm-desc>div p{margin:3px 0}
 .frm-enlace{color:#1d4ed8;text-decoration:underline;word-break:break-all}
 .frm-enlaces{display:block;margin:4px 0 0;font-size:12.5px}
+/* Chat completo de Conversaciones dentro de la ventana lateral */
+.frm-chat.frm-chat-full{width:min(560px,100%);margin:0;border:0;border-radius:0;background:var(--bg,#fff);color:inherit}
+.frm-chat-full .crm-chat.alto{flex:1;min-height:0}
+.frm-chat-barra{display:flex;align-items:center;gap:8px;padding:6px 12px;background:#f0f2f5;border-bottom:1px solid #e1e1e1;color:#667781}
+.frm-chat-barra .sp{flex:1}
+/* Bolita de mensajes sin leer junto al botón de WhatsApp */
+.frm-wa{position:relative;display:inline-flex;align-items:center;gap:6px}
+.frm-wa .cv-ava.mini{width:20px;height:20px;font-size:11px;flex:none}
+.frm-wa-bola{position:absolute;top:-7px;right:-7px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#e5484d;color:#fff;font-size:11px;font-weight:700;line-height:18px;text-align:center;box-shadow:0 0 0 2px #fff}
+.frm-wa-bola.punto{min-width:12px;width:12px;height:12px;padding:0;top:-4px;right:-4px;background:#f9b900}
+.frm-wa.nuevo{box-shadow:0 0 0 2px rgba(229,72,77,.25)}
