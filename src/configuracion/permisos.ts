@@ -18,9 +18,11 @@ export const APARTADOS: Apartado[] = [
   { k: "crm_todos", t: "CRM · Todos", rutas: ["/crm/todos"] },
   { k: "crm_setting", t: "CRM · Setting", rutas: ["/crm/setting"] },
   { k: "crm_llamadas", t: "CRM · Llamadas", rutas: ["/crm/llamadas"] },
+  // Grabaciones de las llamadas (venta, follow up, onboarding, seguimiento…): closers y coaches ven las suyas al entrar.
+  { k: "crm_grabaciones", t: "CRM · Grabaciones de llamadas", rutas: ["/crm/grabaciones", "/crm/grabacion"] },
   { k: "crm_clientes", t: "CRM · Clientes (coach)", rutas: ["/crm/clientes"] },
 ];
-export const CRM_APARTADOS = ["crm_todos", "crm_setting", "crm_llamadas", "crm_clientes"];
+export const CRM_APARTADOS = ["crm_todos", "crm_setting", "crm_llamadas", "crm_grabaciones", "crm_clientes"];
 export type Nivel = "admin" | "editor" | "lector";
 export const NIVELES: { k: Nivel; t: string; d: string }[] = [
   { k: "admin", t: "Administrador", d: "Ve y cambia todo, también usuarios y conexiones" },
@@ -30,10 +32,10 @@ export const NIVELES: { k: Nivel; t: string; d: string }[] = [
 export type Puesto = { k: string; t: string; nivel: Nivel; apartados: string[] };
 export const PUESTOS: Puesto[] = [
   { k: "admin", t: "Administrador", nivel: "admin", apartados: APARTADOS.map((a) => a.k) },
-  { k: "closer", t: "Closer", nivel: "lector", apartados: ["mi_agenda", "conv_closer", "crm_llamadas"] },
+  { k: "closer", t: "Closer", nivel: "lector", apartados: ["mi_agenda", "conv_closer", "crm_llamadas", "crm_grabaciones"] },
   { k: "setter", t: "Setter", nivel: "editor", apartados: ["calendarios", "mi_agenda", "conversaciones", "crm_setting"] },
   { k: "marketing", t: "Marketing", nivel: "editor", apartados: ["instagram", "embudos", "formularios"] },
-  { k: "coach", t: "Coach", nivel: "lector", apartados: ["mi_agenda", "soporte", "clientes", "crm_clientes"] },
+  { k: "coach", t: "Coach", nivel: "lector", apartados: ["mi_agenda", "soporte", "clientes", "crm_clientes", "crm_grabaciones"] },
 ];
 
 /** Apartados que ve una persona: los suyos; si no tiene, los de su puesto; si no tiene puesto (usuarios antiguos), todos salvo los de solo ver (Mi agenda). */

@@ -1,0 +1,316 @@
+"use client";
+// Página de una llamada grabada: el vídeo (sin salir de la app), la transcripción por quién habla (al pulsar una frase el vídeo salta ahí),
+// el resumen con IA, la puntuación y los puntos a comprobar de su tipo, las métricas que se rellenan solas y sus etiquetas.
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useMarketing } from "@/marketing/Contexto";
+import { leerEquipo } from "@/ventas/datos";
+import type { Persona } from "@/ventas/logica";
+import { leerPersonas } from "../datos";
+import { duracion, ESTADOS_GRAB, fnGrab, guardarGrabacion, leerGrabacion, leerTipos, mmss, TEMPERATURA, type Grabacion as G, type TipoLlamada } from "../grabaciones";
+import { fHora, nombreDe, type PersonaCrm } from "../tipos";
+import { Chip } from "./Cabecera";
+import { Nota } from "./VistaGrabaciones";
+
+type Pest = "resumen" | "analisis" | "transcripcion";
+
+export function Grabacion({ id }: { id: string }) {
+  const { sesion, editor, aviso } = useMarketing();
+  const [g, setG] = useState<(G & { mkt_personas?: { nombre: string | null; instagram: string | null } | null }) | null | undefined>(undefined);
+  const [tipos, setTipos] = useState<TipoLlamada[]>([]);
+  const [eq, setEq] = useState<Persona[]>([]);
+  const [video, setVideo] = useState<string | null>(null);
+  const [errVideo, setErrVideo] = useState<string | null>(null);
+  const [pest, setPest] = useState<Pest>("resumen");
+  const [ahora, setAhora] = useState(0);
+  const [buscar, setBuscar] = useState("");
+  const [ocupado, setOcupado] = useState(false);
+  const [editando, setEditando] = useState(false);
+  const ref = useRef<HTMLVideoElement>(null);
+  const lista = useRef<HTMLDivElement>(null);
+  const seguir = useRef(true);
+
+  const cargar = useCallback(() => {
+    leerGrabacion(id).then((x) => {
+      setG(x);
+      if (x?.video) fnGrab<{ url: string }>("enlace_video", { empresa: x.empresa_id, id: x.id }).then((r) => setVideo(r.url), (e) => setErrVideo(e.message));
+    }, (e) => { aviso(e.message); setG(null); });
+  }, [id, aviso]);
+  useEffect(() => { cargar(); }, [cargar]);
+  useEffect(() => {
+    leerTipos(sesion.empresaId).then(setTipos, () => {});
+    leerEquipo(sesion.empresaId).then(setEq, () => {});
+  }, [sesion.empresaId]);
+
+  const ir = (s: number | null | undefined) => {
+    if (s == null) return;
+    const v = ref.current;
+    if (!v) return;
+    v.currentTime = Math.max(0, s - 1);
+    void v.play().catch(() => {});
+    seguir.current = true;
+  };
+
+  const lineas = useMemo(() => g?.transcripcion ?? [], [g]);
+  const activa = useMemo(() => { let i = -1; for (let k = 0; k < lineas.length && lineas[k].s <= ahora; k++) i = k; return i; }, [lineas, ahora]);
+  // La transcripción acompaña al vídeo (si no se está moviendo a mano).
+  useEffect(() => {
+    if (pest !== "transcripcion" || !seguir.current || activa < 0 || buscar) return;
+    const el = lista.current?.querySelector<HTMLElement>(`[data-i="${activa}"]`);
+    el?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [activa, pest, buscar]);
+
+  if (g === undefined) return <p className="crm-vacio">Cargando…</p>;
+  if (!g) return <p className="crm-vacio">No existe esta llamada. <Link href="/crm/grabaciones">Volver</Link></p>;
+
+  const tipo = tipos.find((t) => t.id === g.tipo_id) ?? null;
+  const e = ESTADOS_GRAB[g.estado];
+  const r = g.resumen;
+  const a = g.analisis;
+  const nombreEq = (pid: string) => eq.find((p) => p.id === pid)?.nombre ?? "—";
+  const con = g.es_equipo ? "Reunión de equipo" : g.mkt_personas?.nombre ?? g.invitados?.[0]?.nombre ?? g.invitados?.[0]?.email ?? null;
+  const q = buscar.trim().toLowerCase();
+  const hallados = q ? lineas.map((l, i) => ({ l, i })).filter(({ l }) => l.t.toLowerCase().includes(q) || l.q.toLowerCase().includes(q)) : null;
+
+  const buscarYa = async () => {
+    setOcupado(true);
+    try { const x = await fnGrab<{ estado: string }>("recoger_una", { empresa: g.empresa_id, id: g.id }); aviso(x.estado === "lista" ? "✓ Grabación recogida" : "Aún no está: " + (ESTADOS_GRAB[x.estado as keyof typeof ESTADOS_GRAB]?.t ?? x.estado)); cargar(); }
+    catch (x) { aviso((x as Error).message); }
+    setOcupado(false);
+  };
+  const analizar = async () => {
+    setOcupado(true);
+    try { await fnGrab("analizar", { empresa: g.empresa_id, id: g.id }); aviso("✓ Analizada de nuevo"); cargar(); }
+    catch (x) { aviso((x as Error).message); }
+    setOcupado(false);
+  };
+
+  return (
+    <div className="gr">
+      <Link href="/crm/grabaciones" className="crm-volver">‹ Grabaciones</Link>
+      <div className="crm-per">
+        <h1>{con ?? g.titulo ?? "Llamada"}</h1>
+        {tipo && <Chip t={tipo.nombre} c={tipo.color} />}
+        <Chip t={e.t} c={e.c} />
+        {a && <Nota total={a.total} max={a.max} />}
+        <div className="crm-datos">
+          <span>{fHora(g.inicio)}</span>
+          {g.duracion_s && <span>{duracion(g.duracion_s)}</span>}
+          <span>{g.proveedor === "zoom" ? "Zoom" : "Google Meet"}</span>
+          <span>Equipo: {(g.equipo_ids?.length ? g.equipo_ids : g.equipo_id ? [g.equipo_id] : []).map(nombreEq).join(", ") || "—"}</span>
+          {g.cliente_id && <span>Clienta{g.semana ? ` · semana ${g.semana}` : ""}</span>}
+          {g.persona_id && <Link href={`/crm/persona/${g.persona_id}`}>Abrir ficha del CRM ›</Link>}
+          {g.cliente_id && <Link href={`/clientes/ficha/${g.cliente_id}/planificacion`}>Ficha de clienta ›</Link>}
+        </div>
+      </div>
+
+      {g.estado !== "lista" && (
+        <div className="crm-aviso">
+          {g.estado === "programada" && (g.activacion?.ok === false
+            ? <>⚠ <b>Esta llamada no se grabará sola:</b> {g.activacion.motivo}</>
+            : <>Cuando acabe la llamada, la grabación y la transcripción aparecerán aquí solas (Google o Zoom tardan unos minutos en prepararlas).</>)}
+          {g.estado === "esperando" && <>{g.motivo ?? "Preparando la grabación"}. Se vuelve a mirar sola cada pocos minutos.</>}
+          {g.estado === "sin_grabacion" && <><b>Sin grabación:</b> {g.motivo}</>}
+          {g.estado === "error" && <><b>No se pudo recoger:</b> {g.motivo}</>}
+          {g.estado !== "programada" && <> <button className="btn" disabled={ocupado} onClick={buscarYa} style={{ marginLeft: 8 }}>{ocupado ? "Buscando…" : "Buscar ahora"}</button></>}
+          {g.url && g.estado === "programada" && <> · <a href={g.url} target="_blank" rel="noreferrer">Enlace de la videollamada</a></>}
+        </div>
+      )}
+
+      <div className="gr-cuerpo">
+        <div className="gr-izq">
+          {g.video ? (
+            video ? (
+              <video ref={ref} className="gr-video" src={video} controls preload="metadata" playsInline onTimeUpdate={(ev) => setAhora(Math.floor(ev.currentTarget.currentTime))} />
+            ) : <div className="gr-video gr-sin">{errVideo ? `No se pudo abrir el vídeo: ${errVideo}` : "Cargando vídeo…"}</div>
+          ) : g.estado === "lista" ? <div className="gr-video gr-sin">Esta llamada no tiene vídeo (solo transcripción).</div> : null}
+          {g.video?.ver && <a className="gr-ext" href={g.video.ver} target="_blank" rel="noreferrer">Abrir el original en {g.proveedor === "zoom" ? "Zoom" : "Drive"} ↗</a>}
+
+          {!!r?.momentos?.length && (
+            <section className="crm-sec">
+              <h2>📍 Momentos</h2>
+              <ul className="gr-momentos">
+                {r.momentos.map((m, i) => <li key={i}><button onClick={() => ir(m.s)}><b>{mmss(m.s)}</b> {m.t}</button></li>)}
+              </ul>
+            </section>
+          )}
+
+          <section className="crm-sec">
+            <h2>🏷️ Etiquetas<span className="sp" />{editor && !editando && <button className="btn mini" onClick={() => setEditando(true)}>Cambiar</button>}</h2>
+            {editando ? <Etiquetas g={g} tipos={tipos} eq={eq} onListo={async (cambia) => { setEditando(false); if (cambia) { cargar(); if (g.estado === "lista") await analizar(); } }} /> : (
+              <dl className="crm-dl">
+                <dt>Tipo</dt><dd>{tipo?.nombre ?? "Sin tipo"}</dd>
+                <dt>Equipo</dt><dd>{(g.equipo_ids?.length ? g.equipo_ids : g.equipo_id ? [g.equipo_id] : []).map(nombreEq).join(", ") || "—"}</dd>
+                <dt>Con</dt><dd>{g.es_equipo ? "Solo equipo (reunión interna)" : g.mkt_personas?.nombre ?? "Sin enlazar al CRM"}</dd>
+                {g.cliente_id && <><dt>Semana</dt><dd>{g.semana ?? "—"}</dd></>}
+                {!!g.participantes?.length && <><dt>Hablaron</dt><dd>{g.participantes.map((p) => p.nombre).join(", ")}</dd></>}
+              </dl>
+            )}
+            {editor && g.estado === "lista" && !editando && <button className="btn mini" disabled={ocupado} onClick={analizar} style={{ marginTop: 10 }}>{ocupado ? "Analizando…" : "↻ Volver a analizar con IA"}</button>}
+          </section>
+        </div>
+
+        <div className="gr-der">
+          <nav className="crm-tabs gr-tabs">
+            {([["resumen", "Resumen"], ["analisis", "Puntuación y métricas"], ["transcripcion", `Transcripción${lineas.length ? "" : " (vacía)"}`]] as [Pest, string][]).map(([k, t]) => (
+              <button key={k} className={"crm-tab" + (pest === k ? " on" : "")} onClick={() => setPest(k)}>{t}</button>
+            ))}
+          </nav>
+
+          {pest === "resumen" && (
+            !r || r.error ? <p className="crm-pronto">{r?.error ? `La IA no pudo resumirla: ${r.error}` : g.estado === "lista" ? "Sin resumen (no hay transcripción)." : "El resumen aparecerá cuando se recoja la grabación."}</p> : (
+              <div className="gr-res">
+                {(r.resultado || r.temperatura) && <p className="gr-resultado">{r.resultado}{r.temperatura && <span style={{ color: TEMPERATURA[r.temperatura]?.c }}> · {TEMPERATURA[r.temperatura]?.t}</span>}</p>}
+                {r.resumen && <p>{r.resumen}</p>}
+                {r.nota && <div className="gr-nota-crm"><b>Nota para el CRM</b><p>{r.nota}</p></div>}
+                <Lista t="Puntos clave" l={r.puntos} />
+                <Lista t="Objeciones" l={r.objeciones} />
+                <Lista t="Siguientes pasos" l={r.siguientes} />
+                {g.resumen_modelo && <p className="m">Hecho con IA ({g.resumen_modelo}).</p>}
+              </div>
+            )
+          )}
+
+          {pest === "analisis" && (
+            !a ? <p className="crm-pronto">{tipo ? "El análisis aparecerá cuando se recoja la grabación." : "Ponle un tipo de llamada (Etiquetas) para puntuarla con sus criterios."}</p> : (
+              <div className="gr-res">
+                {!!a.criterios.length && (
+                  <section>
+                    <h3>Puntuación <Nota total={a.total} max={a.max} /></h3>
+                    {a.criterios.map((k) => (
+                      <div key={k.id} className="gr-crit">
+                        <div className="gr-crit-cab"><b>{k.nombre}</b><span>{k.puntos} / {k.max}</span></div>
+                        <div className="gr-barra"><i style={{ width: `${k.max ? (k.puntos / k.max) * 100 : 0}%` }} /></div>
+                        {k.porque && <p className="m">{k.porque}</p>}
+                      </div>
+                    ))}
+                  </section>
+                )}
+                {!!a.comprobar.length && (
+                  <section>
+                    <h3>Puntos a comprobar ({a.comprobar.filter((c) => c.ok).length}/{a.comprobar.length})</h3>
+                    <ul className="gr-check">
+                      {a.comprobar.map((c) => (
+                        <li key={c.id} className={c.ok ? "si" : c.ok === false ? "no" : ""}>
+                          <span aria-hidden>{c.ok ? "✅" : c.ok === false ? "❌" : "❔"}</span>
+                          <div><b>{c.texto}</b>{c.evidencia && <p className="m">«{c.evidencia}»</p>}</div>
+                          {c.s != null && <button className="btn mini" onClick={() => ir(c.s)}>▶ {mmss(c.s)}</button>}
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+                {tipo && !!tipo.metricas.length && (
+                  <section>
+                    <h3>Métricas</h3>
+                    <dl className="crm-dl">
+                      {tipo.metricas.map((m) => {
+                        const v = a.metricas?.[m.id];
+                        return <div key={m.id} style={{ display: "contents" }}><dt>{m.nombre}</dt><dd>{v === null || v === undefined ? <span className="m">—</span> : v === true ? "Sí" : v === false ? "No" : String(v)}</dd></div>;
+                      })}
+                    </dl>
+                  </section>
+                )}
+              </div>
+            )
+          )}
+
+          {pest === "transcripcion" && (
+            !lineas.length ? <p className="crm-pronto">{g.estado === "lista" ? "Esta llamada no tiene transcripción." : "La transcripción aparecerá cuando se recoja la grabación."}</p> : (
+              <>
+                <input type="search" className="gr-buscar" placeholder="Buscar en la transcripción" value={buscar} onChange={(ev) => setBuscar(ev.target.value)} />
+                {hallados && <p className="m">{hallados.length} {hallados.length === 1 ? "frase" : "frases"}</p>}
+                <div className="gr-trans" ref={lista} onWheel={() => { seguir.current = false; }} onTouchMove={() => { seguir.current = false; }}>
+                  {(hallados ?? lineas.map((l, i) => ({ l, i }))).map(({ l, i }) => (
+                    <button key={i} data-i={i} className={"gr-linea" + (i === activa ? " on" : "")} onClick={() => ir(l.s)}>
+                      <span className="gr-t">{mmss(l.s)}</span>
+                      <span><b>{l.q}</b> {q ? marcar(l.t, q) : l.t}</span>
+                    </button>
+                  ))}
+                </div>
+              </>
+            )
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Lista({ t, l }: { t: string; l?: string[] }) {
+  if (!l?.length) return null;
+  return <><h3>{t}</h3><ul>{l.map((x, i) => <li key={i}>{x}</li>)}</ul></>;
+}
+function marcar(t: string, q: string) {
+  const i = t.toLowerCase().indexOf(q);
+  if (i < 0) return t;
+  return <>{t.slice(0, i)}<mark>{t.slice(i, i + q.length)}</mark>{t.slice(i + q.length)}</>;
+}
+
+/** Cambiar las etiquetas: tipo, quién del equipo, con quién (lead o clienta del CRM) o reunión interna. */
+function Etiquetas({ g, tipos, eq, onListo }: { g: G & { mkt_personas?: { nombre: string | null } | null }; tipos: TipoLlamada[]; eq: Persona[]; onListo: (cambia: boolean) => void }) {
+  const { sesion, aviso } = useMarketing();
+  const [tipo, setTipo] = useState(g.tipo_id ?? "");
+  const [equipo, setEquipo] = useState<string>(g.equipo_id ?? "");
+  const [otros, setOtros] = useState<string[]>((g.equipo_ids ?? []).filter((x) => x !== g.equipo_id));
+  const [interna, setInterna] = useState(g.es_equipo);
+  const [persona, setPersona] = useState<{ id: string; nombre: string } | null>(g.persona_id ? { id: g.persona_id, nombre: g.mkt_personas?.nombre ?? "Persona" } : null);
+  const [q, setQ] = useState("");
+  const [hall, setHall] = useState<PersonaCrm[]>([]);
+  const [guardando, setGuardando] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => {
+      if (q.trim().length < 2) setHall([]);
+      else leerPersonas(sesion.empresaId, { q }).then((r) => setHall(r.filas.slice(0, 8)), () => {});
+    }, 300);
+    return () => clearTimeout(t);
+  }, [q, sesion.empresaId]);
+  const guardar = async () => {
+    setGuardando(true);
+    try {
+      const ids = [...new Set([equipo, ...otros].filter(Boolean))];
+      const cambiaPersona = (persona?.id ?? null) !== g.persona_id || interna !== g.es_equipo;
+      await guardarGrabacion(g.id, { tipo_id: tipo || null, equipo_id: equipo || null, equipo_ids: ids, es_equipo: interna, persona_id: interna ? null : persona?.id ?? null,
+        // Con otra persona se vuelve a mirar si es clienta y en qué semana está.
+        ...(cambiaPersona ? { cliente_id: null, semana: null } : {}) });
+      aviso("Etiquetas guardadas");
+      onListo(true);
+    } catch (e) { aviso((e as Error).message); setGuardando(false); }
+  };
+  return (
+    <div className="gr-etq">
+      <label>Tipo de llamada
+        <select value={tipo} onChange={(e) => setTipo(e.target.value)}>
+          <option value="">Sin tipo (la IA lo elige)</option>
+          {tipos.filter((t) => t.activo || t.id === tipo).map((t) => <option key={t.id} value={t.id}>{t.nombre}</option>)}
+        </select>
+      </label>
+      <label>Closer o coach
+        <select value={equipo} onChange={(e) => setEquipo(e.target.value)}>
+          <option value="">—</option>
+          {eq.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+        </select>
+      </label>
+      <fieldset><legend>También estuvieron</legend>
+        {eq.filter((p) => p.activo && p.id !== equipo).map((p) => (
+          <label key={p.id} className="gr-ck"><input type="checkbox" checked={otros.includes(p.id)} onChange={(e) => setOtros(e.target.checked ? [...otros, p.id] : otros.filter((x) => x !== p.id))} />{p.nombre}</label>
+        ))}
+      </fieldset>
+      <label className="gr-ck"><input type="checkbox" checked={interna} onChange={(e) => setInterna(e.target.checked)} />Reunión de equipo (sin lead ni clienta)</label>
+      {!interna && (
+        <label>Lead o clienta
+          {persona ? <span className="gr-per">{persona.nombre} <button type="button" className="crm-mas" onClick={() => setPersona(null)}>cambiar</button></span> : (
+            <>
+              <input type="search" placeholder="Buscar en el CRM por nombre, email, @…" value={q} onChange={(e) => setQ(e.target.value)} />
+              {!!hall.length && <ul className="gr-hall">{hall.map((p) => <li key={p.id}><button type="button" onClick={() => { setPersona({ id: p.id, nombre: nombreDe(p) }); setQ(""); }}>{nombreDe(p)} <span className="m">{p.email ?? (p.instagram ? "@" + p.instagram : "")}</span></button></li>)}</ul>}
+            </>
+          )}
+        </label>
+      )}
+      <div style={{ display: "flex", gap: 8 }}>
+        <button className="btn primary" disabled={guardando} onClick={guardar}>{guardando ? "Guardando…" : g.estado === "lista" ? "Guardar y volver a analizar" : "Guardar"}</button>
+        <button className="btn ghost" onClick={() => onListo(false)}>Cancelar</button>
+      </div>
+    </div>
+  );
+}

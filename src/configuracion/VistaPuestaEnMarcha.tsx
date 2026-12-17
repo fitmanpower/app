@@ -10,13 +10,16 @@ import { leerAgendas, leerEquipo } from "@/ventas/datos";
 import { AREAS, resumen, type DatosPM } from "./pasos";
 
 export async function leerDatosPM(eid: string): Promise<DatosPM> {
-  const [conexiones, equipo, agendas, app] = await Promise.all([
+  const [conexiones, equipo, agendas, app, sinGrabar] = await Promise.all([
     leerConexiones(eid).catch(() => []),
     leerEquipo(eid).catch(() => []),
     leerAgendas(eid).catch(() => []),
     supabase().functions.invoke("mkt-conexiones?accion=google_app_estado", { body: { empresa: eid } }).then((r) => !!(r.data as { configurada?: boolean } | null)?.configurada, () => false),
+    // Llamadas próximas que no se grabarán solas (la app intentó activar la grabación y no pudo).
+    Promise.resolve(supabase().from("mkt_grabaciones").select("equipo_id,motivo").eq("empresa_id", eid).eq("estado", "programada").eq("activacion->>ok", "false").limit(200))
+      .then((r) => ((r.data ?? []) as { equipo_id: string; motivo: string }[]), () => []),
   ]);
-  return { conexiones, equipo, agendas, googleApp: app };
+  return { conexiones, equipo, agendas, googleApp: app, sinGrabar };
 }
 
 export function VistaPuestaEnMarcha() {
