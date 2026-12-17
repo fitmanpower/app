@@ -84,13 +84,14 @@ export type Final = {
 
 export type Oculto = { id: string; nombre: string; param: string };
 
-/** Tarea automática al enviar: un email o un WhatsApp a quien responde o a alguien del equipo, según el resultado.
+/** Tarea automática al enviar: un email o un WhatsApp a quien responde o a alguien del equipo, o cambiar su estado, según el resultado.
  *  En el texto se pueden usar {nombre}, {email}, {telefono}, {puntos}, {resultado}, {formulario}, {enlace} y {r:<id de pregunta>}. */
 export type Accion = {
   id: string; activa?: boolean; nombre?: string;
-  tipo: "email" | "whatsapp";
+  tipo: "email" | "whatsapp" | "estado";
   a: "persona" | "equipo";
   para?: string;                                    // equipo: email o teléfono (varios separados por comas)
+  estado?: string;                                  // tipo «estado»: a qué estado de la clasificación pasa la respuesta
   asunto?: string;                                  // email
   texto: string;
   resultado?: "todos" | "pasa" | "eliminado";      // según si las reglas lo eliminan
@@ -481,12 +482,13 @@ export function normalizar(x: unknown): Contenido {
   }
   for (const f of finales) { f.si = limpiarGrupo(f.si, ids, opTexto); if (!f.si) delete f.si; }
   const reglas = (Array.isArray(c0.reglas) ? c0.reglas : []).map(limpiarRegla).filter((g): g is Regla => !!g);
-  const acciones: Accion[] = (Array.isArray(c0.acciones) ? c0.acciones : []).filter((x) => x && (x.tipo === "email" || x.tipo === "whatsapp")).slice(0, 30).map((x) => {
+  const acciones: Accion[] = (Array.isArray(c0.acciones) ? c0.acciones : []).filter((x) => x && (x.tipo === "email" || x.tipo === "whatsapp" || x.tipo === "estado")).slice(0, 30).map((x) => {
     const si = limpiarGrupo(x.si, ids, opTexto);
     return {
       id: uid(x.id, "a"), activa: x.activa !== false, ...(x.nombre ? { nombre: str(x.nombre, 80) } : {}),
       tipo: x.tipo, a: x.a === "equipo" ? "equipo" : "persona", ...(x.para ? { para: str(x.para, 300) } : {}),
       ...(x.asunto ? { asunto: str(x.asunto, 200) } : {}), texto: str(x.texto, 4000),
+      ...(x.tipo === "estado" && x.estado ? { estado: str(x.estado, 40) } : {}),
       resultado: x.resultado === "pasa" || x.resultado === "eliminado" ? x.resultado : "todos",
       ...(si ? { si } : {}), ...(x.final && finIds.has(x.final) ? { final: x.final } : {}),
       ...(numOpt(x.min) != null ? { min: numOpt(x.min) } : {}), ...(numOpt(x.max) != null ? { max: numOpt(x.max) } : {}),
@@ -545,7 +547,7 @@ export function contacto(c: Contenido, r: Respuestas): { nombre: string | null; 
 
 /** Las tareas que tocan con este resultado (activas y cuyas condiciones se cumplen). */
 export function accionesQueTocan(c: Contenido, r: Respuestas, res: { puntos: number; eliminado: boolean; final: string | null }): Accion[] {
-  return (c.acciones ?? []).filter((x) => x.activa !== false && x.texto.trim()
+  return (c.acciones ?? []).filter((x) => x.activa !== false && (x.tipo === "estado" ? !!x.estado : !!x.texto.trim())
     && (x.resultado !== "pasa" || !res.eliminado) && (x.resultado !== "eliminado" || res.eliminado)
     && (!x.final || x.final === res.final)
     && (x.min == null || res.puntos >= x.min) && (x.max == null || res.puntos <= x.max)

@@ -220,10 +220,10 @@ export function Editor({ id }: { id: string }) {
             <EditorPregunta key={p.id} p={p} c={b} onCambio={ponerP} />
           </>
         )}
-        {sel?.t === "finales" && <Finales c={b} cambiar={cambiar} />}
+        {sel?.t === "finales" && <Finales c={b} cambiar={cambiar} estados={f.estados} />}
         {sel?.t === "reglas" && <ReglasGlobales c={b} cambiar={cambiar} />}
         {sel?.t === "ocultos" && <Ocultos c={b} cambiar={cambiar} />}
-        {sel?.t === "acciones" && <Acciones c={b} cambiar={cambiar} />}
+        {sel?.t === "acciones" && <Acciones c={b} cambiar={cambiar} estados={f.estados} />}
         {sel?.t === "recordatorios" && <Recordatorios c={b} cambiar={cambiar} />}
         {sel?.t === "ajustes" && (
           <div className="frm-campos">
@@ -274,7 +274,7 @@ export function Editor({ id }: { id: string }) {
   );
 }
 
-function Finales({ c, cambiar }: { c: Contenido; cambiar: (c: Contenido) => void }) {
+function Finales({ c, cambiar, estados }: { c: Contenido; cambiar: (c: Contenido) => void; estados: EstadoDef[] }) {
   const set = (i: number, x: Partial<Final>) => cambiar({ ...c, finales: c.finales.map((f, j) => (j === i ? { ...f, ...x } : f)) });
   const dims = c.ajustes?.dims ?? [];
   return (
@@ -302,6 +302,7 @@ function Finales({ c, cambiar }: { c: Contenido; cambiar: (c: Contenido) => void
             <label>hasta<input type="number" value={f.max ?? ""} onChange={(e) => set(i, { max: e.target.value === "" ? null : Number(e.target.value) })} /></label>
             {dims.length > 0 && <label>Perfil ganador<select value={f.dim ?? ""} onChange={(e) => set(i, { dim: e.target.value || null })}><option value="">Cualquiera</option>{dims.map((d) => <option key={d} value={d}>{d}</option>)}</select></label>}
           </div>
+          <TareasDeFinal c={c} cambiar={cambiar} estados={estados} final={f} />
         </section>
       ))}
       <button type="button" className="btn mini" onClick={() => cambiar({ ...c, finales: [...c.finales, { id: nid("f"), titulo: "Nuevo final", texto: "" }] })}>+ Añadir pantalla final</button>
@@ -356,54 +357,106 @@ function Ocultos({ c, cambiar }: { c: Contenido; cambiar: (c: Contenido) => void
 
 const VARIABLES = ["{nombre}", "{email}", "{telefono}", "{puntos}", "{resultado}", "{formulario}", "{enlace}"];
 
-function Acciones({ c, cambiar }: { c: Contenido; cambiar: (c: Contenido) => void }) {
-  const as = c.acciones ?? [];
-  const set = (i: number, x: Partial<Accion>) => cambiar({ ...c, acciones: as.map((a, j) => (j === i ? { ...a, ...x } : a)) });
-  const nueva = (tipo: Accion["tipo"], a: Accion["a"]): Accion => ({
+/** Tarea nueva con textos de partida. */
+function nuevaAccion(tipo: Accion["tipo"], a: Accion["a"], extra: Partial<Accion> = {}): Accion {
+  if (tipo === "estado") return { id: nid("a"), activa: true, tipo, a: "persona", resultado: "todos", nombre: "Cambiar estado", texto: "", ...extra };
+  return {
     id: nid("a"), activa: true, tipo, a, resultado: "pasa",
     nombre: a === "equipo" ? "Aviso al equipo" : tipo === "email" ? "Email a la persona" : "WhatsApp a la persona",
     ...(tipo === "email" ? { asunto: a === "equipo" ? "Nueva respuesta: {nombre} ({puntos} puntos)" : "Hemos recibido tus respuestas" } : {}),
     texto: a === "equipo" ? "Nueva respuesta en «{formulario}» de {nombre} ({telefono}).\nPuntos: {puntos} · {resultado}\nVer: {enlace}" : "Hola {nombre}, gracias por responder. Te escribimos muy pronto.",
-  });
+    ...extra,
+  };
+}
+
+/** Botones para añadir tareas (en la pestaña de tareas o dentro de una pantalla final). */
+function BotonesTarea({ alAnadir }: { alAnadir: (a: Accion) => void }) {
+  return (
+    <div className="frm-fila">
+      <button type="button" className="btn mini" onClick={() => alAnadir(nuevaAccion("email", "persona"))}>+ Email a quien responde</button>
+      <button type="button" className="btn mini" onClick={() => alAnadir(nuevaAccion("whatsapp", "persona"))}>+ WhatsApp a quien responde</button>
+      <button type="button" className="btn mini" onClick={() => alAnadir(nuevaAccion("email", "equipo"))}>+ Aviso al equipo</button>
+      <button type="button" className="btn mini" onClick={() => alAnadir(nuevaAccion("estado", "persona"))}>+ Cambiar su estado</button>
+    </div>
+  );
+}
+
+/** Una tarea automática. `enFinal`: está dentro de una pantalla final (ya se sabe cuándo se hace). */
+function Tarea({ a, c, estados, set, borrar, enFinal }: { a: Accion; c: Contenido; estados: EstadoDef[]; set: (x: Partial<Accion>) => void; borrar: () => void; enFinal?: boolean }) {
+  const icono = a.tipo === "email" ? "✉️" : a.tipo === "whatsapp" ? "💬" : "🏷️";
+  return (
+    <section className={"frm-bloque" + (a.activa === false ? " off" : "") + (enFinal ? " frm-tarea-final" : "")}>
+      <div className="bar">
+        <span>{icono}</span>
+        <input type="text" className="crece" value={a.nombre ?? ""} onChange={(e) => set({ nombre: e.target.value })} placeholder="Nombre de la tarea" />
+        <label className="frm-check"><input type="checkbox" checked={a.activa !== false} onChange={(e) => set({ activa: e.target.checked })} /> Activa</label>
+        <button type="button" className="btn mini danger" onClick={borrar}>Borrar</button>
+      </div>
+      <div className="frm-fila">
+        <label>Qué hacer<select value={a.tipo} onChange={(e) => set({ tipo: e.target.value as Accion["tipo"], ...(e.target.value === "estado" ? { a: "persona" as const } : {}) })}>
+          <option value="email">Enviar email</option><option value="whatsapp">Enviar WhatsApp</option><option value="estado">Cambiar su estado</option></select></label>
+        {a.tipo === "estado"
+          ? <label className="crece">Pasa a<select value={a.estado ?? ""} onChange={(e) => set({ estado: e.target.value || undefined })}>
+              <option value="">Elige un estado…</option>{estados.map((x) => <option key={x.k} value={x.k}>{x.t}</option>)}</select></label>
+          : <label>A<select value={a.a} onChange={(e) => set({ a: e.target.value as Accion["a"] })}><option value="persona">Quien responde</option><option value="equipo">Alguien del equipo</option></select></label>}
+        {a.tipo !== "estado" && a.a === "equipo" && <label className="crece">{a.tipo === "email" ? "Emails" : "Teléfonos"} <small>(separados por comas)</small>
+          <input type="text" value={a.para ?? ""} onChange={(e) => set({ para: e.target.value })} placeholder={a.tipo === "email" ? "coach@…, setter@…" : "+34 600 000 000"} /></label>}
+      </div>
+      {a.tipo === "estado" && <small className="frm-mut">La respuesta entra directamente en este estado (en vez del de entrada o el de descartadas).</small>}
+      {a.tipo !== "estado" && a.a === "persona" && <small className="frm-mut">Usa el {a.tipo === "email" ? "email" : "teléfono"} que ha escrito en el formulario.</small>}
+      {enFinal ? (
+        <details className="frm-mas"><summary>Más condiciones</summary>
+          <div className="frm-fila">
+            <label>Puntos desde<input type="number" value={a.min ?? ""} onChange={(e) => set({ min: e.target.value === "" ? null : Number(e.target.value) })} /></label>
+            <label>hasta<input type="number" value={a.max ?? ""} onChange={(e) => set({ max: e.target.value === "" ? null : Number(e.target.value) })} /></label>
+          </div>
+          <EditorGrupo g={a.si} c={c} onCambio={(g) => set({ si: g })} vacio="Sin condiciones de respuestas." />
+        </details>
+      ) : (<>
+        <span className="frm-lbl">Cuándo</span>
+        <div className="frm-fila">
+          <label>Resultado<select value={a.resultado ?? "todos"} onChange={(e) => set({ resultado: e.target.value as Accion["resultado"] })}>
+            <option value="todos">Siempre</option><option value="pasa">Si no queda eliminada</option><option value="eliminado">Si queda eliminada</option></select></label>
+          <label>Pantalla final<select value={a.final ?? ""} onChange={(e) => set({ final: e.target.value || null })}>
+            <option value="">Cualquiera</option>{c.finales.map((f) => <option key={f.id} value={f.id}>{f.titulo}</option>)}</select></label>
+          <label>Puntos desde<input type="number" value={a.min ?? ""} onChange={(e) => set({ min: e.target.value === "" ? null : Number(e.target.value) })} /></label>
+          <label>hasta<input type="number" value={a.max ?? ""} onChange={(e) => set({ max: e.target.value === "" ? null : Number(e.target.value) })} /></label>
+        </div>
+        <EditorGrupo g={a.si} c={c} onCambio={(g) => set({ si: g })} vacio="Sin condiciones de respuestas." />
+      </>)}
+      {a.tipo === "email" && <label>Asunto<input type="text" value={a.asunto ?? ""} onChange={(e) => set({ asunto: e.target.value })} /></label>}
+      {a.tipo !== "estado" && <>
+        <label>Mensaje<textarea rows={5} value={a.texto} onChange={(e) => set({ texto: e.target.value })} /></label>
+        <small className="frm-mut">Puedes usar {VARIABLES.join(" ")} y *negrita*. {"{enlace}"} lleva a esta respuesta en la app (para el equipo).</small>
+      </>}
+    </section>
+  );
+}
+
+/** Dentro de cada pantalla final: qué se hace con quien termina en ella. */
+function TareasDeFinal({ c, cambiar, estados, final }: { c: Contenido; cambiar: (c: Contenido) => void; estados: EstadoDef[]; final: Final }) {
+  const as = c.acciones ?? [];
+  const mias = as.filter((a) => a.final === final.id);
+  const set = (id: string, x: Partial<Accion>) => cambiar({ ...c, acciones: as.map((a) => (a.id === id ? { ...a, ...x } : a)) });
+  return (
+    <div className="frm-tareas-final">
+      <span className="frm-lbl">⚡ Qué se hace con quien termina aquí</span>
+      {!mias.length && <small className="frm-mut">Nada todavía. Por ejemplo: pasarla a «Descartado», mandarle un WhatsApp o avisar al equipo.</small>}
+      {mias.map((a) => <Tarea key={a.id} a={a} c={c} estados={estados} enFinal set={(x) => set(a.id, x)} borrar={() => cambiar({ ...c, acciones: as.filter((y) => y.id !== a.id) })} />)}
+      <BotonesTarea alAnadir={(a) => cambiar({ ...c, acciones: [...as, { ...a, final: final.id, resultado: "todos" }] })} />
+    </div>
+  );
+}
+
+function Acciones({ c, cambiar, estados }: { c: Contenido; cambiar: (c: Contenido) => void; estados: EstadoDef[] }) {
+  const as = c.acciones ?? [];
+  const set = (i: number, x: Partial<Accion>) => cambiar({ ...c, acciones: as.map((a, j) => (j === i ? { ...a, ...x } : a)) });
   return (
     <div className="frm-campos">
       <h2>Tareas automáticas</h2>
-      <p className="frm-mut">Al enviar el formulario, la app manda un email o un WhatsApp según el resultado. Los emails salen del Gmail conectado en Conexiones (o de Resend) y los WhatsApp del número principal. Se guardan en cada respuesta. Funcionan con la versión publicada, así que publica después de cambiarlas.</p>
-      {as.map((a, i) => (
-        <section key={a.id} className={"frm-bloque" + (a.activa === false ? " off" : "")}>
-          <div className="bar">
-            <span>{a.tipo === "email" ? "✉️" : "💬"}</span>
-            <input type="text" className="crece" value={a.nombre ?? ""} onChange={(e) => set(i, { nombre: e.target.value })} placeholder="Nombre de la tarea" />
-            <label className="frm-check"><input type="checkbox" checked={a.activa !== false} onChange={(e) => set(i, { activa: e.target.checked })} /> Activa</label>
-            <button type="button" className="btn mini danger" onClick={() => cambiar({ ...c, acciones: as.filter((_, j) => j !== i) })}>Borrar</button>
-          </div>
-          <div className="frm-fila">
-            <label>Enviar<select value={a.tipo} onChange={(e) => set(i, { tipo: e.target.value as Accion["tipo"] })}><option value="email">Email</option><option value="whatsapp">WhatsApp</option></select></label>
-            <label>A<select value={a.a} onChange={(e) => set(i, { a: e.target.value as Accion["a"] })}><option value="persona">Quien responde</option><option value="equipo">Alguien del equipo</option></select></label>
-            {a.a === "equipo" && <label className="crece">{a.tipo === "email" ? "Emails" : "Teléfonos"} <small>(separados por comas)</small>
-              <input type="text" value={a.para ?? ""} onChange={(e) => set(i, { para: e.target.value })} placeholder={a.tipo === "email" ? "coach@…, setter@…" : "+34 600 000 000"} /></label>}
-          </div>
-          {a.a === "persona" && <small className="frm-mut">Usa el {a.tipo === "email" ? "email" : "teléfono"} que ha escrito en el formulario.</small>}
-          <span className="frm-lbl">Cuándo</span>
-          <div className="frm-fila">
-            <label>Resultado<select value={a.resultado ?? "todos"} onChange={(e) => set(i, { resultado: e.target.value as Accion["resultado"] })}>
-              <option value="todos">Siempre</option><option value="pasa">Si no queda eliminada</option><option value="eliminado">Si queda eliminada</option></select></label>
-            <label>Pantalla final<select value={a.final ?? ""} onChange={(e) => set(i, { final: e.target.value || null })}>
-              <option value="">Cualquiera</option>{c.finales.map((f) => <option key={f.id} value={f.id}>{f.titulo}</option>)}</select></label>
-            <label>Puntos desde<input type="number" value={a.min ?? ""} onChange={(e) => set(i, { min: e.target.value === "" ? null : Number(e.target.value) })} /></label>
-            <label>hasta<input type="number" value={a.max ?? ""} onChange={(e) => set(i, { max: e.target.value === "" ? null : Number(e.target.value) })} /></label>
-          </div>
-          <EditorGrupo g={a.si} c={c} onCambio={(g) => set(i, { si: g })} vacio="Sin condiciones de respuestas." />
-          {a.tipo === "email" && <label>Asunto<input type="text" value={a.asunto ?? ""} onChange={(e) => set(i, { asunto: e.target.value })} /></label>}
-          <label>Mensaje<textarea rows={5} value={a.texto} onChange={(e) => set(i, { texto: e.target.value })} /></label>
-          <small className="frm-mut">Puedes usar {VARIABLES.join(" ")} y *negrita*. {"{enlace}"} lleva a esta respuesta en la app (para el equipo).</small>
-        </section>
-      ))}
-      <div className="frm-fila">
-        <button type="button" className="btn mini" onClick={() => cambiar({ ...c, acciones: [...as, nueva("email", "persona")] })}>+ Email a quien responde</button>
-        <button type="button" className="btn mini" onClick={() => cambiar({ ...c, acciones: [...as, nueva("whatsapp", "persona")] })}>+ WhatsApp a quien responde</button>
-        <button type="button" className="btn mini" onClick={() => cambiar({ ...c, acciones: [...as, nueva("email", "equipo")] })}>+ Aviso al equipo</button>
-      </div>
+      <p className="frm-mut">Al enviar el formulario, la app manda un email o un WhatsApp, o cambia su estado, según el resultado. También se pueden poner dentro de cada pantalla final. Los emails salen del Gmail conectado en Conexiones (o de Resend) y los WhatsApp del número principal. Se guardan en cada respuesta. Funcionan con la versión publicada, así que publica después de cambiarlas.</p>
+      {as.map((a, i) => <Tarea key={a.id} a={a} c={c} estados={estados} set={(x) => set(i, x)} borrar={() => cambiar({ ...c, acciones: as.filter((_, j) => j !== i) })} />)}
+      <BotonesTarea alAnadir={(a) => cambiar({ ...c, acciones: [...as, a] })} />
     </div>
   );
 }
