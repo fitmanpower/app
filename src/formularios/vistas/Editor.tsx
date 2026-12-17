@@ -254,7 +254,7 @@ export function Editor({ id }: { id: string }) {
             </div>
             <h3>Más ajustes</h3>
             <label className="frm-check"><input type="checkbox" checked={b.ajustes?.atras !== false} onChange={(e) => cambiar({ ...b, ajustes: { ...b.ajustes, atras: e.target.checked } })} /> Dejar volver a la pregunta anterior</label>
-            <label>Perfiles del test <small>(separados por comas; para tests con resultado por perfil)</small>
+            <label>Categorías del test <small>(separadas por comas; cada respuesta puede sumar a una y gana la que más suma: su pantalla final y su landing)</small>
               <input type="text" defaultValue={(b.ajustes?.dims ?? []).join(", ")} onBlur={(e) => cambiar({ ...b, ajustes: { ...b.ajustes, dims: e.target.value.split(",").map((x) => x.trim()).filter(Boolean) } })} placeholder="Ej.: emocional, restrictiva, desordenada" /></label>
             <div><button type="button" className="btn mini" onClick={recalcular}>Recalcular la puntuación de todas las respuestas</button>
               <small className="frm-mut"> Usa las reglas publicadas. Útil si cambias los puntos después de recibir respuestas.</small></div>
@@ -292,6 +292,15 @@ function Finales({ c, cambiar, estados }: { c: Contenido; cambiar: (c: Contenido
             <label>Botón <small>(texto)</small><input type="text" value={f.boton?.t ?? ""} onChange={(e) => set(i, { boton: { t: e.target.value, url: f.boton?.url ?? "" } })} placeholder="Ej.: Reserva tu llamada" /></label>
             <label className="crece">Enlace del botón<input type="url" value={f.boton?.url ?? ""} onChange={(e) => set(i, { boton: { t: f.boton?.t ?? "", url: e.target.value } })} placeholder="https://…" /></label>
           </div>
+          <details className="frm-mas" open={!!f.landing}><summary>↗ Llevar a una landing al terminar {f.landing?.url ? "· activado" : ""}</summary>
+            <div className="frm-fila">
+              <label className="crece">Enlace de la landing<input type="url" value={f.landing?.url ?? ""} onChange={(e) => set(i, { landing: e.target.value ? { segundos: 3, ...f.landing, url: e.target.value } : null })} placeholder="https://… (por ejemplo, la VSL de este perfil)" /></label>
+              <label>Cuándo<select value={f.landing?.segundos ?? 3} disabled={!f.landing?.url} onChange={(e) => f.landing && set(i, { landing: { ...f.landing, segundos: Number(e.target.value) } })}>
+                <option value={0}>Al momento</option><option value={3}>A los 3 s</option><option value={5}>A los 5 s</option><option value={10}>A los 10 s</option></select></label>
+            </div>
+            <label className="frm-check"><input type="checkbox" disabled={!f.landing?.url} checked={!!f.landing?.datos} onChange={(e) => f.landing && set(i, { landing: { ...f.landing, datos: e.target.checked } })} /> Pasar también su nombre, email y teléfono (para rellenar el formulario de la landing)</label>
+            <small className="frm-mut">El enlace lleva siempre <code>perfil</code> (el que más suma) y <code>puntos</code>, y los parámetros con los que llegó (utm, origen…). Así cada resultado puede ir a su propia VSL.</small>
+          </details>
           <label>Para quién<select value={f.resultado ?? "todos"} onChange={(e) => set(i, { resultado: e.target.value === "todos" ? undefined : e.target.value as "pasa" | "eliminado" })}>
             <option value="todos">Todas las personas</option><option value="pasa">Solo las que pasan el filtro</option><option value="eliminado">Solo las descartadas</option></select>
             {f.resultado === "eliminado" && <small>Se enseña a quien quede descartado por una respuesta o regla, aunque haya otras pantallas antes.</small>}</label>
