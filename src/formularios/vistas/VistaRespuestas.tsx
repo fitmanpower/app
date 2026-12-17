@@ -9,13 +9,13 @@ import {
   type CitaPersona, type Estado, type EstadoLlamada, type Formulario, type RespuestaFila,
 } from "../datos";
 import { FichaRespuesta } from "./FichaRespuesta";
+import ChatWhatsApp from "./ChatWhatsApp";
 import { descarteDe, verEstado, type EstadoDef } from "../estados";
 import { esPantalla, extrasDe, normalizar, textoValor, type Contenido, type Pregunta, type Respuestas } from "../motor";
 
 const fecha = (d: string) => new Date(d).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const num = (n: number) => (Math.round(n * 10) / 10).toLocaleString("es-ES");
 const corta = (d: string) => new Date(d).toLocaleString("es-ES", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-const wa = (t: string) => `https://wa.me/${t.replace(/[^\d]/g, "")}`;
 type Col = "n" | "persona" | "puntos" | "estado" | "com" | "llamada" | "lpuntos" | "fecha";
 
 /** ¿Le falta puntuación a mano? (preguntas con «puntuar en la revisión» respondidas y sin nota). */
@@ -69,6 +69,7 @@ export function VistaRespuestas({ id }: { id: string }) {
   const [minPuntos, setMinPuntos] = useState("");
   const [abierta, setAbierta] = useState<string | null>(null);
   const [citas, setCitas] = useState<CitaPersona[]>([]);
+  const [chat, setChat] = useState<{ telefono: string; nombre: string | null } | null>(null);
 
   const leer = () => Promise.all([leerFormulario(id), leerRespuestas(id)]).then(([x, r]) => {
     setF(x); setRs(r);
@@ -128,6 +129,14 @@ export function VistaRespuestas({ id }: { id: string }) {
       <button type="button" className="frm-th" onClick={() => ordenarPor(k)}>{children}<span className="frm-flecha">{orden.k === k ? (orden.asc ? "▲" : "▼") : "↕"}</span></button>
     </th>
   );
+
+  /** Situación de la llamada a un clic: «» = volver a la de Calendarios. */
+  const cambiarLlamada = async (r: RespuestaFila, e: EstadoLlamada | "") => {
+    const ll = { ...(r.llamada ?? {}) };
+    if (e) ll.estado = e; else delete ll.estado;
+    setRs((x) => x?.map((y) => (y.id === r.id ? { ...y, llamada: ll } : y)) ?? null);
+    try { await guardarRevision(r.id, { llamada: ll }); } catch (err) { aviso("No se pudo cambiar: " + (err as Error).message); leer(); }
+  };
 
   const cambiarEstado = async (r: RespuestaFila, e: Estado) => {
     setRs((x) => x?.map((y) => (y.id === r.id ? { ...y, estado: e } : y)) ?? null);
@@ -201,8 +210,13 @@ export function VistaRespuestas({ id }: { id: string }) {
                     {r.eliminado_auto && <span className="frm-mut" title="Lo eliminó una regla"> ⛔</span>}
                   </td>
                   {contratacion && <td className="frm-celda-txt" title={r.nota || ""}>{r.nota?.trim() ? r.nota : <span className="mut">—</span>}</td>}
-                  {contratacion && <td>{r.telefono ? <a className="btn mini frm-wa" href={wa(r.telefono)} target="_blank" rel="noopener" title={"Abrir WhatsApp con " + r.telefono}>💬 WhatsApp</a> : <span className="mut">—</span>}</td>}
-                  {contratacion && <td>{r.fase === "completa" && ll ? <><span className={"est ll-" + ll.color}>{ll.t}</span>{s?.fecha && s.estado !== "sin_agendar" && <small className="frm-ll-fecha">{corta(s.fecha)}{s.deCalendario ? " · Calendarios" : ""}</small>}</> : <span className="mut">—</span>}</td>}
+                  {contratacion && <td>{r.telefono ? <button type="button" className="btn mini frm-wa" onClick={() => setChat({ telefono: r.telefono!, nombre: r.nombre })} title={"Escribir por WhatsApp a " + r.telefono}>💬 WhatsApp</button> : <span className="mut">—</span>}</td>}
+                  {contratacion && <td>{r.fase === "completa" && ll ? <>{editor
+                    ? <select className={"frm-ll-sel ll-" + ll.color} value={r.llamada?.estado ?? s!.estado} onChange={(e) => cambiarLlamada(r, e.target.value as EstadoLlamada | "")} title={s?.deCalendario ? "Viene de Calendarios: cámbialo si quieres ponerlo a mano" : "Situación de la llamada"}>
+                        {r.llamada?.estado && <option value="">↺ Según Calendarios</option>}
+                        {ESTADOS_LLAMADA.map((x) => <option key={x.k} value={x.k}>{x.t}</option>)}
+                      </select>
+                    : <span className={"est ll-" + ll.color}>{ll.t}</span>}{s?.fecha && s.estado !== "sin_agendar" && <small className="frm-ll-fecha">{corta(s.fecha)}{s.deCalendario ? " · Calendarios" : ""}</small>}</> : <span className="mut">—</span>}</td>}
                   {contratacion && <td className="n">{r.llamada?.puntos != null ? <b>{num(r.llamada.puntos)}</b> : <span className="mut">—</span>}</td>}
                   {contratacion && <td className="frm-celda-txt" title={r.llamada?.nota || ""}>{r.llamada?.nota?.trim() ? r.llamada.nota : <span className="mut">—</span>}</td>}
                   {!contratacion && conOcultos.slice(0, 2).map((o) => <td key={o.id} className="mut">{r.ocultos?.[o.nombre] || "—"}</td>)}
@@ -222,6 +236,7 @@ export function VistaRespuestas({ id }: { id: string }) {
           </aside>
         </div>
       )}
+      {chat && f && <ChatWhatsApp empresa={f.empresa_id} telefono={chat.telefono} nombre={chat.nombre} onCerrar={() => setChat(null)} />}
     </>
   );
 }

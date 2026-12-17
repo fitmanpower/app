@@ -28,7 +28,7 @@ export type RespuestaFila = {
   desglose: Linea[]; dims: Record<string, number>; final_id: string | null; estado: Estado; nota: string;
   /** Llamada / entrevista (sobre todo en contratación): situación, fecha, comentarios y puntos. */
   llamada?: Llamada | null;
-  avisos?: { id: string; nombre: string | null; tipo: "email" | "whatsapp"; a: "persona" | "equipo"; para: string | null; ok: boolean; error: string | null; at: string }[];
+  avisos?: { id: string; recordatorio?: boolean; saltado?: boolean; nombre: string | null; tipo: "email" | "whatsapp"; a: "persona" | "equipo"; para: string | null; ok: boolean; error: string | null; at: string }[];
   created_at: string; completada_at: string | null; updated_at: string;
 };
 export type EstadoLlamada = "sin_agendar" | "agendada" | "hecha" | "no_vino" | "cancelada";
