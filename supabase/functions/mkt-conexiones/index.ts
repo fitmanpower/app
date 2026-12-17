@@ -18,7 +18,11 @@ const GOOGLE_SCOPES = ["https://www.googleapis.com/auth/youtube.readonly", "http
 const GCAL_SCOPES = ["openid", "email", "https://www.googleapis.com/auth/calendar.events", "https://www.googleapis.com/auth/calendar.freebusy",
   "https://www.googleapis.com/auth/calendar.calendarlist.readonly", "https://www.googleapis.com/auth/calendar.app.created",
   // gmail.send: mandar los emails de la agenda desde el correo del admin (Conexiones → Emails).
-  "https://www.googleapis.com/auth/gmail.send"];
+  "https://www.googleapis.com/auth/gmail.send",
+  // Grabación automática de las llamadas: activar grabar/transcribir en la sala de Meet, leer la grabación y la transcripción al acabar,
+  // y reproducir el vídeo (solo archivos creados por Meet en su Drive) dentro de la app (mkt-grabaciones).
+  "https://www.googleapis.com/auth/meetings.space.settings", "https://www.googleapis.com/auth/meetings.space.readonly",
+  "https://www.googleapis.com/auth/drive.meet.readonly"];
 const VUELTAS = [/^https:\/\/team\.fitmanpower\.com\//, /^https:\/\/fitmanpower-app\.vercel\.app\//, /^http:\/\/localhost:\d+\//];
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type, apikey, x-client-info" };
 

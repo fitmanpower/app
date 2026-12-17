@@ -29,6 +29,8 @@ export type Persona = {
   id: string; empresa_id: string; nombre: string; email: string | null; user_id: string | null; roles: string[];
   zona: string; horario: Horario; excepciones: Excepcion[]; google: { email?: string; conectado?: boolean; error?: string; calendario?: string; calendario_nombre?: string; conflictos?: string[]; meet?: boolean };
   activo: boolean; orden: number; token_google?: string; gcal_titulo?: string | null; telefono?: string | null;
+  /** Videollamada que usa (Mis conexiones): Meet o Zoom, y su cuenta de Zoom. Vacío = Meet. */
+  video?: { proveedor?: "meet" | "zoom" | "ninguna"; zoom?: { conectado?: boolean; email?: string | null; error?: string | null } } | null;
 };
 
 export type Recordatorio = { canal: "email" | "whatsapp"; antes_min: number; asunto?: string; texto?: string };
@@ -55,6 +57,8 @@ export type Agenda = {
   por_hueco: number; reparto: "disponibilidad" | "equitativo"; miembros: Miembro[]; formulario_id: string | null;
   setter: string | null; recordatorios: Recordatorio[]; gracias: { titulo?: string; mensaje?: string; url?: string }; pago: { importe?: number; nota?: string };
   color: string | null; orden: number; enlaces?: Enlace[]; dia_extra?: DiaExtra | null; titulo_evento?: string | null;
+  /** Tipo de llamada de sus reservas (clave de mkt_llamada_tipos; vacío = venta). */
+  tipo_llamada?: string | null;
   notificaciones?: Notificacion[] | null;
   /** Cómo se ve la página de reserva: logo, color principal y aviso arriba (vacío = lo de siempre). */
   apariencia?: Apariencia | null;

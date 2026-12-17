@@ -93,6 +93,8 @@ export function VistaConexionesAgenda() {
         </div>
       )}
 
+      {admin && <AppZoom />}
+
       <div className="gd-card">
         <h3>Avisos al equipo</h3>
         <p className="ge-sub-t">Cada reserva (y cada lead que hay que settear) llega a Slack con el formulario completo y el origen.</p>
@@ -133,6 +135,59 @@ function AppGoogle({ redirect, onGuardar, onCerrar }: { redirect: string; onGuar
         {error && <p className="err">{error}</p>}
         <button type="submit" className="gl-nuevo" disabled={enviando || !!mal || !c || !s}>{enviando ? "Guardando…" : "Guardar"}</button>
       </form>
+    </div>
+  );
+}
+
+/** App de Zoom de la empresa (solo si alguien va a usar Zoom): con ella cada persona conecta su Zoom en un clic. */
+function AppZoom() {
+  const { sesion, aviso } = useMarketing();
+  const [e, setE] = useState<{ configurada: boolean; client_id: string | null; redirect_uri: string } | null>(null);
+  const [abierto, setAbierto] = useState(false);
+  const [v, setV] = useState({ client_id: "", secreto: "" });
+  const [enviando, setEnviando] = useState(false);
+  const leer = useCallback(() => {
+    supabase().functions.invoke("mkt-grabaciones?accion=zoom_app_estado", { body: { empresa: sesion.empresaId } })
+      .then((r) => setE((r.data as typeof e) ?? null), () => setE(null));
+  }, [sesion.empresaId]);
+  useEffect(() => { leer(); }, [leer]);
+  if (!e) return null;
+  const copiar = (t: string) => { void navigator.clipboard?.writeText(t); aviso("Copiado"); };
+  return (
+    <div className="gd-card">
+      <h3>Zoom (opcional)</h3>
+      {e.configurada && !abierto ? (
+        <p className="meta">✓ App de Zoom añadida ({e.client_id}). Quien quiera usar Zoom lo elige en sus conexiones (paso 4 · Videollamada) y pulsa «Conectar Zoom». <button type="button" className="ge-mas" onClick={() => setAbierto(true)}>Cambiar</button></p>
+      ) : !abierto ? (
+        <p className="meta">Por defecto las llamadas van con Google Meet. Si alguien del equipo prefiere Zoom, añade aquí una vez la app de Zoom de la empresa. <button type="button" className="ge-mas" onClick={() => setAbierto(true)}>Añadir Zoom</button></p>
+      ) : (
+        <>
+          <ol className="gcx-pasos">
+            <li>Entra en <a href="https://marketplace.zoom.us/develop/create" target="_blank" rel="noopener noreferrer">Zoom Marketplace › Develop › Build App ↗</a> y crea una <b>General App</b> gestionada por el usuario (<i>User-managed</i>).</li>
+            <li>En «OAuth Redirect URL» y en «OAuth Allow List» pega:
+              <span className="copiar"><code>{e.redirect_uri}</code><button type="button" className="btn ghost" onClick={() => copiar(e.redirect_uri)}>Copiar</button></span></li>
+            <li>En «Scopes» añade: <code>meeting:write:meeting</code>, <code>meeting:update:meeting</code>, <code>meeting:read:list_meetings</code>, <code>meeting:read:past_meeting</code>, <code>cloud_recording:read:list_recording_files</code> y <code>user:read:user</code>.</li>
+            <li>En la cuenta de Zoom: Ajustes › Grabación › activa <b>Grabación en la nube</b> y <b>Crear transcripción de audio</b>.</li>
+            <li>Copia el <b>Client ID</b> y el <b>Client Secret</b> de la app y pégalos aquí:</li>
+          </ol>
+          <form autoComplete="off" className="gcx-form" onSubmit={async (ev) => {
+            ev.preventDefault();
+            if (!v.client_id.trim() || !v.secreto.trim()) return;
+            setEnviando(true);
+            const { error } = await supabase().rpc("mkt_guardar_credencial", { eid: sesion.empresaId, herr: "zoom_app", secreto: v.secreto.trim(), datos: { client_id: v.client_id.trim() } });
+            setEnviando(false);
+            if (error) return aviso(error.message);
+            aviso("App de Zoom guardada"); setAbierto(false); setV({ client_id: "", secreto: "" }); leer();
+          }}>
+            <label className="ge-campo">Client ID<input type="text" autoComplete="off" data-lpignore="true" data-1p-ignore="true" spellCheck={false} value={v.client_id} onChange={(x) => setV({ ...v, client_id: x.target.value })} /></label>
+            <label className="ge-campo">Client Secret<input type="text" className="oculto-txt" autoComplete="off" data-lpignore="true" data-1p-ignore="true" spellCheck={false} value={v.secreto} onChange={(x) => setV({ ...v, secreto: x.target.value })} /></label>
+            <div style={{ display: "flex", gap: 8 }}>
+              <button type="submit" className="gl-nuevo" disabled={enviando || !v.client_id.trim() || !v.secreto.trim()}>{enviando ? "Guardando…" : "Guardar"}</button>
+              <button type="button" className="ge-mas" onClick={() => setAbierto(false)}>Cancelar</button>
+            </div>
+          </form>
+        </>
+      )}
     </div>
   );
 }
