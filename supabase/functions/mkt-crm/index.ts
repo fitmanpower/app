@@ -292,9 +292,11 @@ Deno.serve(async (req) => {
       const j = await r.json().catch(() => ({}));
       if (!r.ok) return json({ error: `WhatsApp: ${String(j?.response?.message ?? j?.message ?? r.status).slice(0, 200)}` }, 400);
       const fila = { mid: `wa:${j?.key?.id ?? crypto.randomUUID()}`, empresa_id: eid, canal: "WA", contacto, numero: n.herramienta, conv_id: n.datos.instancia,
-        persona_id: persona, at: new Date().toISOString(), nos: true, texto, origen: "app", enviado_por: uid,
+        persona_id: persona, at: new Date().toISOString(), nos: true, texto, origen: "app", enviado_por: uid, estado: "enviado",
         cita: cm ? { mid: cm.mid, texto: String(cm.transcripcion || cm.texto || "Mensaje").slice(0, 300), autor: cm.nos ? null : (cm.autor_tel || null), n: cm.nos ? null : (cm.autor || null), nos: !!cm.nos } : null };
       await db.from("mkt_mensajes").upsert(fila, { onConflict: "mid", ignoreDuplicates: true });
+      // Si el aviso de WhatsApp llegó antes, el mensaje ya estaba como «fuera de la app»: se apunta quién lo envió.
+      await db.from("mkt_mensajes").update({ origen: "app", enviado_por: uid }).eq("mid", fila.mid).is("enviado_por", null);
       // Conversación nueva: la persona la crea o la encuentra el disparador de mkt_mensajes.
       if (!fila.persona_id && !grupo) {
         const { data: g } = await db.from("mkt_mensajes").select("persona_id").eq("mid", fila.mid).maybeSingle();
@@ -347,8 +349,9 @@ Deno.serve(async (req) => {
         const fuera = j.error.code === 10 || j.error.error_subcode === 2534022;
         return json({ error: fuera ? "Fuera de la ventana de Instagram: solo se puede escribir en las 24 h siguientes a su último mensaje" : `Instagram: ${j.error.message}` }, 400);
       }
-      const fila = { mid: j.message_id, empresa_id: eid, canal: "IG", contacto: per.ig_id, persona_id: pid, at: new Date().toISOString(), nos: true, texto, origen: "app", enviado_por: uid };
+      const fila = { mid: j.message_id, empresa_id: eid, canal: "IG", contacto: per.ig_id, persona_id: pid, at: new Date().toISOString(), nos: true, texto, origen: "app", enviado_por: uid, estado: "enviado" };
       await db.from("mkt_mensajes").upsert(fila, { onConflict: "mid", ignoreDuplicates: true });
+      await db.from("mkt_mensajes").update({ origen: "app", enviado_por: uid }).eq("mid", fila.mid).is("enviado_por", null);
       return json({ ok: true, mensaje: fila });
     }
     return json({ error: "Acción no válida" }, 400);
