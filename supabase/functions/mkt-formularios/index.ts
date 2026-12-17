@@ -272,14 +272,17 @@ async function completar(r: Any, f: Form, c: Contenido, resp0: Respuestas, forza
   const cl = clasificacion(f.estados);
   const auto = res.lineas;
   const puntosAuto = auto.reduce((s, l) => s + (l.efecto === "sumar" ? l.puntos : l.efecto === "restar" ? -l.puntos : 0), 0);
+  const todas = accionesQueTocan(c, resp0, res);
+  // «Cambiar estado» de la pantalla final (o de la tarea que toque): manda sobre el estado de entrada; si hay varias, la última.
+  const aEstado = todas.filter((x) => x.tipo === "estado").pop()?.estado ?? null;
   const { error } = await db.from("mkt_frm_respuestas").update({
     respuestas: resp0, fase: "completa", completada_at: new Date().toISOString(), ...contacto(c, resp0),
-    puntos_auto: puntosAuto, eliminado_auto: res.eliminado, estado: res.eliminado && cl.descarte ? cl.descarte : cl.inicial,
+    puntos_auto: puntosAuto, eliminado_auto: res.eliminado, estado: aEstado ?? (res.eliminado && cl.descarte ? cl.descarte : cl.inicial),
     desglose: auto, dims: res.dims, final_id: res.final,
   }).eq("id", r.id).eq("fase", "en_curso");
   if (error) throw new Fallo("No se pudo enviar: " + error.message, 500);
   // Tareas automáticas (emails y WhatsApp): se hacen después de contestar, sin hacer esperar a la persona.
-  const tareas = accionesQueTocan(c, resp0, res);
+  const tareas = todas.filter((x) => x.tipo !== "estado");
   if (tareas.length) {
     const trabajo = ejecutarAcciones(r, f, c, resp0, res, tareas).catch((e) => console.error("acciones", e));
     // deno-lint-ignore no-explicit-any
