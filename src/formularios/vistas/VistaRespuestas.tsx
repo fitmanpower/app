@@ -7,6 +7,7 @@ import { useMarketing } from "@/marketing/Contexto";
 import {
   citaDe, ESTADOS_LLAMADA, guardarRevision, leerCitas, leerConversacionesTel, leerFormulario, leerRespuestas, situacionLlamada, tel9De,
   type CitaPersona, type ConvTel, type Estado, type EstadoLlamada, type Formulario, type RespuestaFila,
+  trasCambiarEstado,
 } from "../datos";
 import { FichaRespuesta } from "./FichaRespuesta";
 import ChatWhatsApp from "./ChatWhatsApp";
@@ -173,7 +174,15 @@ export function VistaRespuestas({ id }: { id: string }) {
 
   const cambiarEstado = async (r: RespuestaFila, e: Estado) => {
     setRs((x) => x?.map((y) => (y.id === r.id ? { ...y, estado: e } : y)) ?? null);
-    try { await guardarRevision(r.id, { estado: e }); } catch (err) { aviso("No se pudo cambiar: " + (err as Error).message); leer(); }
+    try { await guardarRevision(r.id, { estado: e }); } catch (err) { aviso("No se pudo cambiar: " + (err as Error).message); leer(); return; }
+    if (!f) return;
+    try {
+      const o = await trasCambiarEstado(f, r, e);
+      if (o) {
+        setRs((x) => x?.map((y) => (y.id === r.id ? { ...y, avisos: [...(y.avisos ?? []), ...o.avisos] } : y)) ?? null);
+        aviso(o.enviadas ? `Enviado (${o.enviadas}).` : "No se pudo enviar: " + (o.avisos.find((a) => a.error)?.error ?? "revisa Conexiones"));
+      }
+    } catch (err) { aviso("No se pudo enviar el aviso: " + (err as Error).message); }
   };
 
   if (error) return <div className="empty">No se pudieron cargar las respuestas: {error}</div>;

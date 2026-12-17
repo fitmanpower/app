@@ -8,6 +8,7 @@ import { useMarketing } from "@/marketing/Contexto";
 import {
   borrarRespuesta, citaDe, ESTADOS_LLAMADA, guardarRevision, leerArchivos, leerCitas, leerFormulario, leerIntentos, leerRespuesta, situacionLlamada, urlArchivo,
   type Archivo, type CitaPersona, type Estado, type EstadoLlamada, type Formulario, type Intento, type Llamada, type RespuestaFila,
+  trasCambiarEstado,
 } from "../datos";
 import { esPantalla, extrasDe, normalizar, respondida, textoValor, type Pregunta } from "../motor";
 import { descarteDe, verEstado } from "../estados";
@@ -100,7 +101,17 @@ export function FichaRespuesta({ id, rid, lateral, onCerrar, onCambio }: Props) 
     const sumaManual = Object.values(manual ?? {}).reduce((s, n) => s + (Number(n) || 0), 0);
     const nuevo = { ...r, ...x, puntos_total: r.puntos_auto + sumaManual };
     setR(nuevo); onCambio?.(nuevo);
-    try { await guardarRevision(r.id, x); } catch (e) { setR(antes); onCambio?.(antes); aviso("No se pudo guardar: " + (e as Error).message); }
+    try { await guardarRevision(r.id, x); } catch (e) { setR(antes); onCambio?.(antes); aviso("No se pudo guardar: " + (e as Error).message); return; }
+    if (x.estado && x.estado !== antes.estado) {
+      try {
+        const o = await trasCambiarEstado(f, r, x.estado);
+        if (o) {
+          const conAvisos = { ...nuevo, avisos: [...(nuevo.avisos ?? []), ...o.avisos] };
+          setR(conAvisos); onCambio?.(conAvisos);
+          aviso(o.enviadas ? `Enviado (${o.enviadas}).` : "No se pudo enviar: " + (o.avisos.find((a) => a.error)?.error ?? "revisa Conexiones"));
+        }
+      } catch (e) { aviso("No se pudo enviar el aviso: " + (e as Error).message); }
+    }
   };
   const quitar = async () => {
     await borrarRespuesta(r.id);

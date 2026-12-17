@@ -101,6 +101,10 @@ export type Accion = {
   si?: Grupo | null;                                // además, condiciones de respuestas
   final?: string | null;                            // solo si termina en esta pantalla final
   min?: number | null; max?: number | null;         // rango de puntos
+  /** Cuándo se hace: al enviar el formulario (por defecto) o cuando el equipo pasa la respuesta a mano al estado `alEstado`
+   *  (p. ej. avisar por email a quien se descarta). Las de «estado» no miran resultado, pantalla final ni puntos. */
+  cuando?: "enviar" | "estado";
+  alEstado?: string;
 };
 
 /** Recordatorio a quien deja el formulario a medias: email o WhatsApp X horas después de su última respuesta,
@@ -496,6 +500,7 @@ export function normalizar(x: unknown): Contenido {
       resultado: x.resultado === "pasa" || x.resultado === "eliminado" ? x.resultado : "todos",
       ...(si ? { si } : {}), ...(x.final && finIds.has(x.final) ? { final: x.final } : {}),
       ...(numOpt(x.min) != null ? { min: numOpt(x.min) } : {}), ...(numOpt(x.max) != null ? { max: numOpt(x.max) } : {}),
+      ...(x.cuando === "estado" && x.tipo !== "estado" ? { cuando: "estado", ...(x.alEstado ? { alEstado: str(x.alEstado, 40) } : {}) } : {}),
     } as Accion;
   });
   const recordatorios: Recordatorio[] = (Array.isArray(c0.recordatorios) ? c0.recordatorios : []).filter((x) => x && (x.tipo === "email" || x.tipo === "whatsapp")).slice(0, 10).map((x) => ({
@@ -571,11 +576,16 @@ export function contacto(c: Contenido, r: Respuestas): { nombre: string | null; 
 
 /** Las tareas que tocan con este resultado (activas y cuyas condiciones se cumplen). */
 export function accionesQueTocan(c: Contenido, r: Respuestas, res: { puntos: number; eliminado: boolean; final: string | null }): Accion[] {
-  return (c.acciones ?? []).filter((x) => x.activa !== false && (x.tipo === "estado" ? !!x.estado : !!x.texto.trim())
+  return (c.acciones ?? []).filter((x) => x.activa !== false && x.cuando !== "estado" && (x.tipo === "estado" ? !!x.estado : !!x.texto.trim())
     && (x.resultado !== "pasa" || !res.eliminado) && (x.resultado !== "eliminado" || res.eliminado)
     && (!x.final || x.final === res.final)
     && (x.min == null || res.puntos >= x.min) && (x.max == null || res.puntos <= x.max)
     && cumpleGrupo(x.si, r));
+}
+
+/** Tareas que se hacen cuando el equipo pasa una respuesta a mano a este estado (p. ej. email al descartar). */
+export function accionesDeEstado(c: Contenido, estado: string): Accion[] {
+  return (c.acciones ?? []).filter((x) => x.activa !== false && x.cuando === "estado" && x.alEstado === estado && x.tipo !== "estado" && !!x.texto.trim());
 }
 
 /** Recordatorios que le tocan ya a una respuesta a medias: activos, con su tiempo cumplido (y como mucho 3 días tarde),

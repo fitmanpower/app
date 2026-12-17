@@ -1,8 +1,8 @@
 // Lectura y guardado de los formularios propios desde el panel (Supabase, protegido por RLS).
 import { supabase } from "@/lib/supabase";
 import { fallo } from "@/marketing/datos/sesion";
-import { BUCKET } from "./api";
-import { normalizar, type Contenido, type Linea, type Respuestas } from "./motor";
+import { BUCKET, llamar } from "./api";
+import { accionesDeEstado, normalizar, type Contenido, type Linea, type Respuestas } from "./motor";
 import { estadosDe, PRESETS, type EstadoDef } from "./estados";
 
 /** Categoría del formulario: decide su plantilla y su clasificación de partida (todo se puede cambiar luego). */
@@ -28,7 +28,7 @@ export type RespuestaFila = {
   desglose: Linea[]; dims: Record<string, number>; final_id: string | null; estado: Estado; nota: string;
   /** Llamada / entrevista (sobre todo en contratación): situación, fecha, comentarios y puntos. */
   llamada?: Llamada | null;
-  avisos?: { id: string; recordatorio?: boolean; saltado?: boolean; nombre: string | null; tipo: "email" | "whatsapp"; a: "persona" | "equipo"; para: string | null; ok: boolean; error: string | null; at: string }[];
+  avisos?: { id: string; recordatorio?: boolean; alEstado?: string; saltado?: boolean; nombre: string | null; tipo: "email" | "whatsapp"; a: "persona" | "equipo"; para: string | null; ok: boolean; error: string | null; at: string }[];
   created_at: string; completada_at: string | null; updated_at: string;
 };
 export type EstadoLlamada = "sin_agendar" | "agendada" | "hecha" | "no_vino" | "cancelada";
@@ -221,4 +221,20 @@ export async function leerConversacionesTel(eid: string, tels: (string | null | 
     }
   }
   return m;
+}
+
+export type Aviso = NonNullable<RespuestaFila["avisos"]>[number];
+
+/** Tras pasar una respuesta a mano a otro estado: si ese estado tiene tareas (p. ej. email al descartar) que aún no se le han
+ *  mandado, pide confirmación y las manda. Devuelve los avisos nuevos, o null si no había nada que mandar o se canceló. */
+export async function trasCambiarEstado(f: Formulario, r: RespuestaFila, estado: string): Promise<{ enviadas: number; avisos: Aviso[] } | null> {
+  const c = r.params?.prueba ? f.borrador : (f.publicado ?? f.borrador);
+  const ya = new Set((r.avisos ?? []).filter((a) => a.alEstado === estado && a.ok).map((a) => a.id));
+  const tareas = accionesDeEstado(c, estado).filter((t) => !ya.has(t.id));
+  if (!tareas.length) return null;
+  const nombreEstado = f.estados.find((e) => e.k === estado)?.t ?? estado;
+  const quien = r.nombre || r.email || r.telefono || "esta persona";
+  const lista = tareas.map((t) => "• " + (t.tipo === "email" ? "Email" : "WhatsApp") + (t.a === "persona" ? ` a ${quien}` : ` al equipo (${t.para ?? ""})`) + (t.nombre ? ` · ${t.nombre}` : "")).join("\n");
+  if (typeof window === "undefined" || !window.confirm(`Al pasar a «${nombreEstado}» se envía:\n${lista}\n\n¿Enviarlo ahora?`)) return null;
+  return llamar<{ enviadas: number; avisos: Aviso[] }>("al_estado", { respuesta: r.id, estado }, true);
 }
