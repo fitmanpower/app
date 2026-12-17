@@ -1,11 +1,11 @@
 "use client";
-// Cabecera del apartado Llamadas (menú lateral): Grabaciones, y para administradores Tipos de llamada y Automatizaciones.
+// Cabecera del apartado Grabaciones (menú lateral): Grabaciones, y para administradores Tipos de llamada y Automatizaciones.
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useMarketing } from "@/marketing/Contexto";
 
 const PESTANAS = [
-  { href: "/llamadas", t: "Grabaciones", admin: false },
+  { href: "/llamadas", t: "Llamadas grabadas", admin: false },
   { href: "/llamadas/tipos", t: "Tipos de llamada", admin: true },
   { href: "/llamadas/automatizaciones", t: "Automatizaciones", admin: true },
 ];
@@ -17,7 +17,7 @@ export function CabeceraLlamadas({ extra }: { extra?: React.ReactNode }) {
   const activa = (h: string) => (h === "/llamadas" ? ruta === h || ruta.startsWith("/llamadas/grabacion") : ruta.startsWith(h));
   return (
     <div className="crm-cab">
-      <h1>Llamadas</h1>
+      <h1>Grabaciones</h1>
       {vis.length > 1 && (
         <nav className="crm-tabs">
           {vis.map((p) => <Link key={p.href} href={p.href} className={"crm-tab" + (activa(p.href) ? " on" : "")}>{p.t}</Link>)}
