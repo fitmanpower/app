@@ -10,6 +10,7 @@ import {
 } from "../datos";
 import { FichaRespuesta } from "./FichaRespuesta";
 import ChatWhatsApp from "./ChatWhatsApp";
+import { Enlazado } from "./Enlazado";
 import { descarteDe, verEstado, type EstadoDef } from "../estados";
 import { esPantalla, extrasDe, normalizar, textoValor, type Contenido, type Pregunta, type Respuestas } from "../motor";
 
@@ -209,7 +210,7 @@ export function VistaRespuestas({ id }: { id: string }) {
                       : <span className="pill">A medias</span>}
                     {r.eliminado_auto && <span className="frm-mut" title="Lo eliminó una regla"> ⛔</span>}
                   </td>
-                  {contratacion && <td className="frm-celda-txt" title={r.nota || ""}>{r.nota?.trim() ? r.nota : <span className="mut">—</span>}</td>}
+                  {contratacion && <td className="frm-celda-txt" title={r.nota || ""}>{r.nota?.trim() ? <Enlazado texto={r.nota} /> : <span className="mut">—</span>}</td>}
                   {contratacion && <td>{r.telefono ? <button type="button" className="btn mini frm-wa" onClick={() => setChat({ telefono: r.telefono!, nombre: r.nombre })} title={"Escribir por WhatsApp a " + r.telefono}>💬 WhatsApp</button> : <span className="mut">—</span>}</td>}
                   {contratacion && <td>{r.fase === "completa" && ll ? <>{editor
                     ? <select className={"frm-ll-sel ll-" + ll.color} value={r.llamada?.estado ?? s!.estado} onChange={(e) => cambiarLlamada(r, e.target.value as EstadoLlamada | "")} title={s?.deCalendario ? "Viene de Calendarios: cámbialo si quieres ponerlo a mano" : "Situación de la llamada"}>
@@ -218,7 +219,7 @@ export function VistaRespuestas({ id }: { id: string }) {
                       </select>
                     : <span className={"est ll-" + ll.color}>{ll.t}</span>}{s?.fecha && s.estado !== "sin_agendar" && <small className="frm-ll-fecha">{corta(s.fecha)}{s.deCalendario ? " · Calendarios" : ""}</small>}</> : <span className="mut">—</span>}</td>}
                   {contratacion && <td className="n">{r.llamada?.puntos != null ? <b>{num(r.llamada.puntos)}</b> : <span className="mut">—</span>}</td>}
-                  {contratacion && <td className="frm-celda-txt" title={r.llamada?.nota || ""}>{r.llamada?.nota?.trim() ? r.llamada.nota : <span className="mut">—</span>}</td>}
+                  {contratacion && <td className="frm-celda-txt" title={r.llamada?.nota || ""}>{r.llamada?.nota?.trim() ? <Enlazado texto={r.llamada.nota} /> : <span className="mut">—</span>}</td>}
                   {!contratacion && conOcultos.slice(0, 2).map((o) => <td key={o.id} className="mut">{r.ocultos?.[o.nombre] || "—"}</td>)}
                   <td className="mut">{fecha(r.completada_at ?? r.created_at)}</td>
                 </tr>

@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { nuevaConversacion } from "@/crm/datos";
+import { Enlazado } from "./Enlazado";
 
 type Msg = { mid: string; at: string; nos: boolean; texto: string | null; transcripcion?: string | null; adjunto?: { tipo?: string } | null; fallo?: string };
 
@@ -72,7 +73,7 @@ export default function ChatWhatsApp({ empresa, telefono, nombre, onCerrar }: { 
           {msgs?.length === 0 && <p className="frm-chat-vacio">Aún no habéis hablado por WhatsApp. Escribe abajo y le llegará desde el número conectado en Conexiones.</p>}
           {msgs?.map((m) => (
             <div key={m.mid} className={"frm-burbuja" + (m.nos ? " nos" : "")}>
-              {m.texto || m.transcripcion || (m.adjunto ? `📎 ${m.adjunto.tipo ?? "archivo"}` : "—")}
+              {m.texto || m.transcripcion ? <Enlazado texto={(m.texto || m.transcripcion)!} /> : m.adjunto ? `📎 ${m.adjunto.tipo ?? "archivo"}` : "—"}
               <small>{hora(m.at)}</small>
             </div>
           ))}

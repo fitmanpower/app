@@ -336,3 +336,5 @@ button.frm-wa{cursor:pointer}
 .frm-desc>div{margin-top:6px;padding:8px 10px;border-left:3px solid var(--line,#e3e3dc);background:var(--soft,#f7f7f3);border-radius:6px}
 .frm-desc>div b{display:block;margin-bottom:3px}
 .frm-desc>div p{margin:3px 0}
+.frm-enlace{color:#1d4ed8;text-decoration:underline;word-break:break-all}
+.frm-enlaces{display:block;margin:4px 0 0;font-size:12.5px}
