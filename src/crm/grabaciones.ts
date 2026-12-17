@@ -107,8 +107,8 @@ export async function borrarTipo(id: string) {
   fallo(error);
 }
 
-/** Equipos internos (Ventas, Coaches…): de qué equipo es cada reunión interna y quién puede verla. */
-export type GrupoEquipo = { id: string; empresa_id: string; nombre: string; color: string; miembros: string[]; orden: number };
+/** Equipo de personas (Configuración › Usuarios). emails = sus miembros; miembros (ids de mkt_equipo) lo calcula la base de datos. */
+export type GrupoEquipo = { id: string; empresa_id: string; nombre: string; color: string; emails: string[]; miembros: string[]; orden: number };
 export async function leerGrupos(eid: string): Promise<GrupoEquipo[]> {
   const { data, error } = await supabase().from("mkt_grupos_equipo").select("*").eq("empresa_id", eid).order("orden");
   fallo(error);
