@@ -8,6 +8,7 @@
 //   POST ?accion=transcribir (JWT miembro, body {empresa, mid}) transcribe con IA una nota de voz y la guarda (una vez)
 //   POST ?accion=resumen    (JWT miembro, body {empresa, persona|grupo}) resumen con IA (Gemini) que queda como nota interna fijada
 //   POST ?accion=resumen_noche (cron, x-sync-key) resume las conversaciones con mensajes nuevos desde su último resumen
+//   POST ?accion=guardar_media (cron, x-sync-key) copia a Storage los archivos que aún solo están en el servidor de WhatsApp
 // La dirección la da de alta mkt-conexiones en cada instancia al comprobar el número. No toca la integración con Chatwoot.
 // Despliegue con verify_jwt = false: Evolution no manda JWT; la función comprueba el token.
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -423,6 +424,53 @@ async function evoAStorage(s: { url: string; key: string }, inst: string, mid: s
   if (!up.ok) { if (!alguno) return false; throw new Error(`Almacén ${up.status}: ${txt.slice(0, 160)}`); }
   return alguno;
 }
+/** Copia a Storage el archivo de un mensaje que solo está en el servidor de WhatsApp y apunta el mensaje a la copia
+ *  (adjunto «st:…»): así sigue en la app aunque se desvincule el número o se borre la instancia. Devuelve la ruta, o null si el servidor ya no lo tiene. */
+async function copiarMedia(eid: string, mid: string, adj: string, s?: { url: string; key: string }): Promise<string | null> {
+  if (!adj.startsWith("evo:")) return adj.startsWith("st:") ? adj.slice(3).split("|")[0] : null;
+  await asegurarBucket();
+  const [inst, mime = "", nombre = "", seg = ""] = adj.slice(4).split("|");
+  // Las notas de voz llegan en OGG/Opus, que Safari e iPhone no reproducen: el servidor las pasa a MP4 (AAC), que se oye en todos.
+  const audio = mime.startsWith("audio/");
+  let ruta = `${eid}/wa/${mid.replace(/[^\w-]/g, "_")}${audio ? ".m4a" : ""}`;
+  let tipo = audio ? "audio/mp4" : (mime || "application/octet-stream");
+  const { data: ya } = await db.storage.from(BUCKET).list(`${eid}/wa`, { search: ruta.split("/").pop() });
+  if (!ya?.length) {
+    const sv = s ?? await servidor(eid);
+    // Por trozos: un vídeo de clienta en base64 no cabe en la memoria de la función si se carga entero.
+    let hecho = await evoAStorage(sv, inst, mid, audio, ruta, tipo).catch(() => false);
+    if (!hecho && audio) { ruta = ruta.replace(/\.m4a$/, ""); tipo = mime || "audio/ogg"; hecho = await evoAStorage(sv, inst, mid, false, ruta, tipo).catch(() => false); }
+    if (!hecho) return null;
+  }
+  await db.from("mkt_mensajes").update({ adjunto: `st:${ruta}|${tipo}|${nombre}|${seg}` }).eq("empresa_id", eid).eq("mid", mid).like("adjunto", "evo:%");
+  return ruta;
+}
+/** Copia a la app los archivos que aún solo están en el servidor (cron cada pocos minutos, por tandas, más recientes primero). */
+async function guardarMediaPendiente(): Promise<Record<string, number>> {
+  const t0 = Date.now();
+  let copiados = 0, perdidos = 0;
+  const fallidos: string[] = [];
+  const { data } = await db.from("mkt_mensajes").select("mid,empresa_id,adjunto").like("adjunto", "evo:%").is("borrado_at", null).is("media_falla", null).order("at", { ascending: false }).limit(60);
+  const sv = new Map<string, { url: string; key: string } | null>();
+  for (const m of data ?? []) {
+    if (Date.now() - t0 > 100000) break;
+    if (!sv.has(m.empresa_id)) sv.set(m.empresa_id, await servidor(m.empresa_id).catch(() => null));
+    const s = sv.get(m.empresa_id);
+    if (!s) continue;
+    const r = await copiarMedia(m.empresa_id, m.mid, String(m.adjunto), s).catch((e) => { console.error("wa copiar", m.mid, String(e)); return undefined; });
+    if (r) copiados++;
+    else if (r === null) fallidos.push(m.mid);
+  }
+  // Los que el servidor ya no tiene se marcan para no reintentarlo cada vez; solo si el servidor responde
+  // (si está caído, se reintenta en la siguiente tanda).
+  const vivo = async () => { for (const x of sv.values()) if (x && await evo(x, "/").then(() => true, () => false)) return true; return false; };
+  if (fallidos.length && (copiados || await vivo())) {
+    perdidos = fallidos.length;
+    await db.from("mkt_mensajes").update({ media_falla: new Date().toISOString() }).in("mid", fallidos);
+  }
+  const { count } = await db.from("mkt_mensajes").select("mid", { count: "exact", head: true }).like("adjunto", "evo:%").is("borrado_at", null).is("media_falla", null);
+  return { copiados, perdidos, quedan: count ?? 0 };
+}
 const tipoDe = (mime: string) => (mime.startsWith("image/") ? "image" : mime.startsWith("video/") ? "video" : mime.startsWith("audio/") ? "audio" : "document");
 
 /** Teléfono (solo dígitos) o id de grupo de un «jid» de WhatsApp. Los «@lid» (ids ocultos) se cambian por su número si viene. */
@@ -458,10 +506,10 @@ Deno.serve(async (req) => {
   if (accion) {
     const body = await req.json().catch(() => ({}));
     const eid = String(body.empresa ?? "");
-    if (accion === "resumen_noche") {
+    if (accion === "resumen_noche" || accion === "guardar_media") {
       const { data: k } = await db.from("mkt_config").select("valor").eq("clave", "sync_key").maybeSingle();
       if (!k?.valor || req.headers.get("x-sync-key") !== k.valor) return json({ error: "No autorizado" }, 401);
-      return json(await resumenNoche());
+      return json(accion === "guardar_media" ? await guardarMediaPendiente() : await resumenNoche());
     }
     try { return await acciones(req, accion, eid, body); }
     catch (e) { return json({ error: String((e as Error).message ?? e) }, 400); }
@@ -493,10 +541,19 @@ Deno.serve(async (req) => {
     if (error) console.error("wa guardar", error.message);
   }
   await guardarReacciones(lista);
-  // Notas de voz nuevas: se transcriben solas al llegar (el texto aparece debajo del audio).
-  const audios = filas.filter((f) => f.adjunto?.split("|")[1]?.startsWith("audio/"));
-  if (audios.length) {
-    const t = (async () => { for (const f of audios) await transcribirMensaje(eid, f.mid, f.adjunto!).catch((e) => console.error("wa transcribir", e)); })();
+  // Archivos nuevos: se copian a la app al momento (no dependen del número ni del servidor) y las notas de voz se transcriben.
+  const conArchivo = filas.filter((f) => f.adjunto?.startsWith("evo:"));
+  if (conArchivo.length) {
+    const t = (async () => {
+      const s = await servidor(eid).catch(() => undefined);
+      for (const f of conArchivo) {
+        const ruta = await copiarMedia(eid, f.mid, f.adjunto!, s).catch((e) => { console.error("wa copiar", e); return null; });
+        if (f.adjunto!.split("|")[1]?.startsWith("audio/")) {
+          const { data: m } = await db.from("mkt_mensajes").select("adjunto").eq("mid", f.mid).maybeSingle();
+          await transcribirMensaje(eid, f.mid, String(ruta && m?.adjunto ? m.adjunto : f.adjunto)).catch((e) => console.error("wa transcribir", e));
+        }
+      }
+    })();
     (globalThis as any).EdgeRuntime?.waitUntil?.(t);
   }
   // Enlaces nuevos de YouTube o Loom: una frase con lo que explica el vídeo (aparece debajo, como en los audios).
@@ -549,23 +606,10 @@ async function acciones(req: Request, accion: string, eid: string, body: any): P
     const { data: m } = await db.from("mkt_mensajes").select("mid,adjunto").eq("empresa_id", eid).eq("mid", mid).maybeSingle();
     const adj = String(m?.adjunto ?? "");
     if (!adj) return json({ error: "Este mensaje no tiene archivo" }, 404);
-    let ruta = "";
     await asegurarBucket();
-    if (adj.startsWith("st:")) ruta = adj.slice(3).split("|")[0];
-    else if (adj.startsWith("evo:")) {
-      const [inst, mime] = adj.slice(4).split("|");
-      // Las notas de voz llegan en OGG/Opus, que Safari e iPhone no reproducen: el servidor las pasa a MP4 (AAC), que se oye en todos.
-      const audio = mime.startsWith("audio/");
-      ruta = `${eid}/wa/${mid.replace(/[^\w-]/g, "_")}${audio ? ".m4a" : ""}`;
-      const { data: ya } = await db.storage.from(BUCKET).list(`${eid}/wa`, { search: ruta.split("/").pop() });
-      if (!ya?.length) {
-        const s = await servidor(eid);
-        // Por trozos: un vídeo de clienta en base64 no cabe en la memoria de la función si se carga entero.
-        let hecho = await evoAStorage(s, inst, mid, audio, ruta, audio ? "audio/mp4" : (mime || "application/octet-stream")).catch(() => false);
-        if (!hecho && audio) { ruta = ruta.replace(/\.m4a$/, ""); hecho = await evoAStorage(s, inst, mid, false, ruta, mime || "audio/ogg"); }
-        if (!hecho) return json({ error: "El servidor ya no tiene este archivo" }, 404);
-      }
-    } else return json({ url: adj }); // enlace normal (Instagram)
+    if (!adj.startsWith("st:") && !adj.startsWith("evo:")) return json({ url: adj }); // enlace normal (Instagram)
+    const ruta = await copiarMedia(eid, mid, adj);
+    if (!ruta) return json({ error: "El servidor ya no tiene este archivo" }, 404);
     const { data: f, error } = await db.storage.from(BUCKET).createSignedUrl(ruta, 3600);
     if (error) throw new Error(error.message);
     return json({ url: f.signedUrl });
