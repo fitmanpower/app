@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { llamar } from "../api";
 import { contarEstados, guardarFormulario, leerCarpetas, leerFormulario, publicar, slugValido, TIPOS_FORM, type Carpeta, type Formulario, type TipoForm } from "../datos";
-import type { EstadoDef } from "../estados";
+import { descarteDe, type EstadoDef } from "../estados";
 import { esPantalla, nid, nombreTipo, nuevaPregunta, TIPOS, type Accion, type Contenido, type Final, type Pregunta, type Recordatorio, type Regla, type TipoPregunta } from "../motor";
 import { Publico } from "../publico/Publico";
 import { Asistente } from "./Asistente";
@@ -401,9 +401,18 @@ function Tarea({ a, c, estados, set, borrar, enFinal }: { a: Accion; c: Contenid
         <label className="frm-check"><input type="checkbox" checked={a.activa !== false} onChange={(e) => set({ activa: e.target.checked })} /> Activa</label>
         <button type="button" className="btn mini danger" onClick={borrar}>Borrar</button>
       </div>
+      {!enFinal && a.tipo !== "estado" && (
+        <div className="frm-fila">
+          <label>Cuándo se hace<select value={a.cuando ?? "enviar"} onChange={(e) => set(e.target.value === "estado" ? { cuando: "estado", alEstado: a.alEstado ?? descarteDe(estados) ?? estados[0]?.k } : { cuando: undefined, alEstado: undefined })}>
+            <option value="enviar">Al enviar el formulario</option><option value="estado">Cuando el equipo la pasa a un estado</option></select></label>
+          {a.cuando === "estado" && <label className="crece">Al pasar a<select value={a.alEstado ?? ""} onChange={(e) => set({ alEstado: e.target.value || undefined })}>
+            <option value="">Elige un estado…</option>{estados.map((x) => <option key={x.k} value={x.k}>{x.t}</option>)}</select></label>}
+        </div>
+      )}
+      {a.cuando === "estado" && <small className="frm-mut">Se hace cuando alguien del equipo cambia la respuesta a ese estado en Respuestas (antes de enviarlo, la app pide confirmación). Solo una vez por persona. En el texto puedes usar {"{estado}"}.</small>}
       <div className="frm-fila">
         <label>Qué hacer<select value={a.tipo} onChange={(e) => set({ tipo: e.target.value as Accion["tipo"], ...(e.target.value === "estado" ? { a: "persona" as const } : {}) })}>
-          <option value="email">Enviar email</option><option value="whatsapp">Enviar WhatsApp</option><option value="estado">Cambiar su estado</option></select></label>
+          <option value="email">Enviar email</option><option value="whatsapp">Enviar WhatsApp</option>{a.cuando !== "estado" && <option value="estado">Cambiar su estado</option>}</select></label>
         {a.tipo === "estado"
           ? <label className="crece">Pasa a<select value={a.estado ?? ""} onChange={(e) => set({ estado: e.target.value || undefined })}>
               <option value="">Elige un estado…</option>{estados.map((x) => <option key={x.k} value={x.k}>{x.t}</option>)}</select></label>
@@ -421,7 +430,7 @@ function Tarea({ a, c, estados, set, borrar, enFinal }: { a: Accion; c: Contenid
           </div>
           <EditorGrupo g={a.si} c={c} onCambio={(g) => set({ si: g })} vacio="Sin condiciones de respuestas." />
         </details>
-      ) : (<>
+      ) : a.cuando === "estado" ? null : (<>
         <span className="frm-lbl">Cuándo</span>
         <div className="frm-fila">
           <label>Resultado<select value={a.resultado ?? "todos"} onChange={(e) => set({ resultado: e.target.value as Accion["resultado"] })}>
@@ -463,9 +472,16 @@ function Acciones({ c, cambiar, estados }: { c: Contenido; cambiar: (c: Contenid
   return (
     <div className="frm-campos">
       <h2>Tareas automáticas</h2>
-      <p className="frm-mut">Al enviar el formulario, la app manda un email o un WhatsApp, o cambia su estado, según el resultado. También se pueden poner dentro de cada pantalla final. Los emails salen del Gmail conectado en Conexiones (o de Resend) y los WhatsApp del número principal. Se guardan en cada respuesta. Funcionan con la versión publicada, así que publica después de cambiarlas.</p>
+      <p className="frm-mut">Al enviar el formulario, la app manda un email o un WhatsApp, o cambia su estado, según el resultado. También al cambiar su estado a mano (por ejemplo, un email al descartar). También se pueden poner dentro de cada pantalla final. Los emails salen del Gmail conectado en Conexiones (o de Resend) y los WhatsApp del número principal. Se guardan en cada respuesta. Funcionan con la versión publicada, así que publica después de cambiarlas.</p>
       {as.map((a, i) => <Tarea key={a.id} a={a} c={c} estados={estados} set={(x) => set(i, x)} borrar={() => cambiar({ ...c, acciones: as.filter((_, j) => j !== i) })} />)}
       <BotonesTarea alAnadir={(a) => cambiar({ ...c, acciones: [...as, a] })} />
+      {descarteDe(estados) && !as.some((a) => a.cuando === "estado" && a.alEstado === descarteDe(estados)) && (
+        <div className="frm-fila"><button type="button" className="btn mini" onClick={() => cambiar({ ...c, acciones: [...as, nuevaAccion("email", "persona", {
+          nombre: "Aviso de descarte", cuando: "estado", alEstado: descarteDe(estados)!, resultado: "todos",
+          asunto: "Tu candidatura en {formulario}",
+          texto: "Hola {nombre},\n\nGracias por tu tiempo y por el interés en formar parte del equipo. Hemos revisado tu candidatura con detenimiento y, en esta ocasión, no vamos a seguir adelante con el proceso.\n\nTe deseamos lo mejor y ojalá coincidamos en el futuro.\n\nUn abrazo,\nEquipo FitManPower",
+        })] })}>+ Email al descartar a alguien</button><small className="frm-mut">Se manda cuando el equipo la pasa a «{estados.find((e) => e.k === descarteDe(estados))?.t}» en Respuestas.</small></div>
+      )}
     </div>
   );
 }

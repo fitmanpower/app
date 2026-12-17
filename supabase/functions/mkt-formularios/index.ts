@@ -11,10 +11,11 @@
 // Panel (JWT):
 //   POST ?accion=asistente {empresa, mensajes:[{rol,t}], formulario?}  asistente que crea el formulario (nunca publica)
 //   POST ?accion=recalcular {formulario}                         vuelve a puntuar todas las respuestas con las reglas publicadas
+//   POST ?accion=al_estado {respuesta, estado}                   tareas de «al pasar a este estado» (p. ej. email al descartar)
 // Cron (x-sync-key):
 //   POST ?accion=recordatorios  manda los recordatorios a quien lo dejó a medias (email/WhatsApp con enlace para seguir)
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { accionesQueTocan, contacto, descartadaYa, perfilGanador, urlLanding, recordatoriosQueTocan, errorDe, kArch, kCom, normalizar, puntuar, recorrido, rellenar, versionPublica, type Contenido, type Respuestas } from "./motor.ts";
+import { accionesDeEstado, accionesQueTocan, contacto, descartadaYa, perfilGanador, urlLanding, recordatoriosQueTocan, errorDe, kArch, kCom, normalizar, puntuar, recorrido, rellenar, versionPublica, type Contenido, type Respuestas } from "./motor.ts";
 import { email, whatsapp } from "./avisos.ts";
 import { ia, json, LimiteIA, type Turno } from "./ia.ts";
 import { GUION_POR_DEFECTO, SISTEMA_ASISTENTE, sistemaRoleplay } from "./prompts.ts";
@@ -298,21 +299,22 @@ async function completar(r: Any, f: Form, c: Contenido, resp0: Respuestas, forza
 
 const APP_URL = "https://team.fitmanpower.com";
 
-async function ejecutarAcciones(r: Any, f: Form, c: Contenido, resp0: Respuestas, res: ReturnType<typeof puntuar>, tareas: ReturnType<typeof accionesQueTocan>) {
+async function ejecutarAcciones(r: Any, f: Form, c: Contenido, resp0: Respuestas, res: ReturnType<typeof puntuar>, tareas: ReturnType<typeof accionesQueTocan>, marca: { alEstado?: string; estado?: string } = {}) {
   const ct = contacto(c, resp0);
   const finTitulo = c.finales.find((x) => x.id === res.final)?.titulo ?? "";
   const vars: Record<string, string> = {
     nombre: ct.nombre ?? "", email: ct.email ?? "", telefono: ct.telefono ?? "", puntos: String(res.puntos),
-    resultado: res.eliminado ? "Descartado" : finTitulo, formulario: f.nombre,
+    resultado: res.eliminado ? "Descartado" : finTitulo, formulario: f.nombre, estado: marca.estado ?? "",
     enlace: `${APP_URL}/formularios/${f.id}/respuestas/${r.id}`,
   };
+  const extra = marca.alEstado ? { alEstado: marca.alEstado } : {};
   const log: Any[] = [];
   for (const t of tareas) {
     const texto = rellenar(t.texto, c, resp0, vars);
     const destinos = t.a === "persona" ? [t.tipo === "email" ? ct.email : ct.telefono] : String(t.para ?? "").split(/[,;\n]+/);
     for (const d0 of destinos) {
       const d = (d0 ?? "").trim();
-      if (!d) { log.push({ id: t.id, nombre: t.nombre ?? null, tipo: t.tipo, a: t.a, para: null, ok: false, error: "Sin destinatario", at: new Date().toISOString() }); continue; }
+      if (!d) { log.push({ id: t.id, ...extra, nombre: t.nombre ?? null, tipo: t.tipo, a: t.a, para: null, ok: false, error: "Sin destinatario", at: new Date().toISOString() }); continue; }
       let ok = false, err: string | null = null;
       try {
         ok = t.tipo === "email"
@@ -320,12 +322,33 @@ async function ejecutarAcciones(r: Any, f: Form, c: Contenido, resp0: Respuestas
           : await whatsapp(db, f.empresa_id, d, texto);
         if (!ok) err = t.tipo === "email" ? "No se pudo enviar el email (revisa Gmail o Resend en Conexiones)" : "No se pudo enviar el WhatsApp (revisa el número en Conexiones)";
       } catch (e) { err = (e as Error).message?.slice(0, 200) ?? "Error"; }
-      log.push({ id: t.id, nombre: t.nombre ?? null, tipo: t.tipo, a: t.a, para: d, ok, error: err, at: new Date().toISOString() });
+      log.push({ id: t.id, ...extra, nombre: t.nombre ?? null, tipo: t.tipo, a: t.a, para: d, ok, error: err, at: new Date().toISOString() });
     }
   }
   // Se suman a lo que ya hubiera (los recordatorios mandados mientras estaba a medias).
   const { data: ya } = await db.from("mkt_frm_respuestas").select("avisos").eq("id", r.id).maybeSingle();
   await db.from("mkt_frm_respuestas").update({ avisos: [...(Array.isArray(ya?.avisos) ? ya.avisos : []), ...log] }).eq("id", r.id);
+  return log;
+}
+
+/** El equipo ha pasado una respuesta a mano a otro estado: hace las tareas de ese estado (p. ej. el email de descarte).
+ *  Cada tarea se manda una sola vez por respuesta (si ya salió bien, no se repite aunque vuelva a ese estado). */
+async function alEstado(req: Request, b: Any) {
+  const u = await usuario(req);
+  if (!u) throw new Fallo("Sesión no válida", 401);
+  const { data: r } = await db.from("mkt_frm_respuestas").select("id,empresa_id,formulario_id,respuestas,params,estado,avisos,fase").eq("id", b.respuesta).maybeSingle();
+  if (!r || !(await esEditor(u.id, r.empresa_id))) throw new Fallo("Sin permiso", 403);
+  const estado = String(b.estado ?? "");
+  if (r.estado !== estado) throw new Fallo("La respuesta no está en ese estado.");
+  const { data: f } = await db.from("mkt_frm_formularios").select("id,empresa_id,nombre,slug,activo,borrador,publicado,publicado_at,estados").eq("id", r.formulario_id).maybeSingle();
+  if (!f) throw new Fallo("Formulario no encontrado", 404);
+  const c = normalizar(r.params?.prueba ? f.borrador : (f.publicado ?? f.borrador));
+  const ya = new Set((Array.isArray(r.avisos) ? r.avisos : []).filter((a: Any) => a.alEstado === estado && a.ok).map((a: Any) => a.id as string));
+  const tareas = accionesDeEstado(c, estado).filter((t) => !ya.has(t.id));
+  if (!tareas.length) return { enviadas: 0, avisos: [] };
+  const nombreEstado = (Array.isArray(f.estados) ? f.estados : []).find((x: Any) => x?.k === estado)?.t ?? estado;
+  const log = await ejecutarAcciones(r, f as Form, c, r.respuestas ?? {}, puntuar(c, r.respuestas ?? {}), tareas, { alEstado: estado, estado: nombreEstado });
+  return { enviadas: log.filter((x: Any) => x.ok).length, avisos: log };
 }
 
 // ─────────────────────────────── recordatorios (cron)
@@ -444,6 +467,7 @@ Deno.serve(async (req) => {
       case "enviar": { const o = await enviar(b); return resp(o, "error" in o ? 422 : 200); }
       case "asistente": return resp(await asistente(req, b));
       case "recalcular": return resp(await recalcular(req, b));
+      case "al_estado": return resp(await alEstado(req, b));
       case "recordatorios": return resp(await recordatorios(req));
     }
     return resp({ error: "Acción no válida" }, 400);
