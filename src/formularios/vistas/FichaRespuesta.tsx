@@ -12,6 +12,7 @@ import {
 import { esPantalla, extrasDe, normalizar, respondida, textoValor, type Pregunta } from "../motor";
 import { descarteDe, verEstado } from "../estados";
 import ChatWhatsApp from "./ChatWhatsApp";
+import { Enlazado, EnlacesDe } from "./Enlazado";
 import { Rico } from "../rico";
 
 const num = (n: number) => (Math.round(n * 10) / 10).toLocaleString("es-ES");
@@ -63,6 +64,7 @@ function BloqueLlamada({ r, cita, editor, guardar }: { r: RespuestaFila; cita: C
       </div>
       <label className="frm-nota">Comentarios de la llamada
         <textarea rows={3} disabled={!editor} value={nota} onChange={(e) => setNota(e.target.value)} onBlur={() => nota !== (l.nota ?? "") && poner({ nota })} placeholder="Cómo fue la llamada, puntos fuertes y débiles…" /></label>
+      <EnlacesDe texto={nota} />
     </div>
   );
 }
@@ -147,6 +149,7 @@ export function FichaRespuesta({ id, rid, lateral, onCerrar, onCambio }: Props) 
           {r.eliminado_auto && <p className="frm-aviso-elim">⛔ Las reglas del formulario lo marcaron como eliminado{descarteDe(f.estados) && r.estado !== descarteDe(f.estados) ? " (cambiado a mano)" : ""}.</p>}
           <label className="frm-nota">Comentarios del formulario <small>(solo los ve el equipo)</small>
             <textarea rows={3} value={nota} disabled={!editor} onChange={(e) => setNota(e.target.value)} onBlur={() => nota !== r.nota && guardar({ nota })} placeholder="Ej.: buena energía en el vídeo, flojo cerrando la llamada…" /></label>
+          <EnlacesDe texto={nota} />
         </div>
       )}
       {r.fase === "completa" && f.tipo === "contratacion" && <BloqueLlamada key={r.id + ":llamada"} r={r} cita={citaDe(citas, r)} editor={editor} guardar={guardar} />}
@@ -190,8 +193,8 @@ export function FichaRespuesta({ id, rid, lateral, onCerrar, onCambio }: Props) 
                 ) : misArch.length ? misArch.map((a) => <Medio key={a.id} a={a} />)
                   : p.tipo === "medios" && respondida(v) ? (
                     <div className="frm-medios-r">{(Array.isArray(v) ? v : [String(v)]).map((oid) => { const o = p.opciones?.find((x) => x.id === oid); return o ? <figure key={oid}>{o.media?.tipo === "video" ? <video src={o.media.url} muted /> : o.media?.url ? <img src={o.media.url} alt="" /> : null}<figcaption>{o.t}</figcaption></figure> : null; })}</div>
-                  ) : <p className="pre">{textoValor(p, v)}</p>}
-                {ex.comentario && <p className="pre frm-com"><b>Comentario:</b> {ex.comentario}</p>}
+                  ) : <p className="pre"><Enlazado texto={textoValor(p, v)} /></p>}
+                {ex.comentario && <p className="pre frm-com"><b>Comentario:</b> <Enlazado texto={ex.comentario} /></p>}
                 {adj.map((a) => <Medio key={a.id} a={a} />)}
                 {lineas.map((l, i) => <span key={i} className={"frm-linea " + EF[l.efecto].cls}>{EF[l.efecto].s}{l.efecto !== "eliminar" ? num(l.puntos) : ""} {l.detalle !== textoValor(p, v) ? l.detalle : ""}</span>)}
                 {p.cfg?.manual && respondida(v) && (

@@ -50,6 +50,11 @@ export function enLinea(s: string): Nodo[] {
       const m = /^\[([^\]\n]+)\]\((https?:\/\/[^\s)]+|mailto:[^\s)]+)\)/.exec(s.slice(i));
       if (m) { vaciar(); out.push({ t: "a", url: m[2], h: enLinea(m[1]) }); i += m[0].length; continue; }
     }
+    // Enlace suelto (https://… o www.…): también se puede clicar.
+    if ((s[i] === "h" || s[i] === "w") && (i === 0 || /[\s(«"']/.test(s[i - 1]))) {
+      const m = /^(?:https?:\/\/|www\.)[^\s<>"']+[^\s<>"'.,;:!?)\]]/i.exec(s.slice(i));
+      if (m) { vaciar(); out.push({ t: "a", url: /^https?:/i.test(m[0]) ? m[0] : "https://" + m[0], h: [{ t: "txt", v: m[0] }] }); i += m[0].length; continue; }
+    }
     let hecho = false;
     for (const [mk, t] of MARCAS) {
       if (!s.startsWith(mk, i)) continue;
@@ -173,7 +178,11 @@ export function deHtml(raiz: Element): string {
     const dentro = Array.from(el.childNodes).map(enLin).join("");
     const st = el.style;
     let s = dentro;
-    if (tag === "A" && /^(https?:|mailto:)/.test(el.getAttribute("href") ?? "") && dentro.trim()) s = `[${dentro.trim()}](${el.getAttribute("href")})`;
+    if (tag === "A" && /^(https?:|mailto:)/.test(el.getAttribute("href") ?? "") && dentro.trim()) {
+      const h = el.getAttribute("href")!, d = dentro.trim();
+      // Enlace suelto: se queda como texto (se vuelve a detectar al mostrarlo).
+      s = d === h || "https://" + d === h ? d : `[${d}](${h})`;
+    }
     if (tag === "S" || tag === "STRIKE" || tag === "DEL" || /line-through/.test(st?.textDecoration ?? "")) s = envolver("~~", s);
     if (tag === "U" || /underline/.test(st?.textDecoration ?? "")) s = envolver("__", s);
     if (tag === "I" || tag === "EM" || st?.fontStyle === "italic") s = envolver("*", s);

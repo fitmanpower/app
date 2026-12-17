@@ -2,21 +2,31 @@
 // Respuestas de un formulario: ordenables por columna, con filtros por estado, búsqueda, cambio rápido de estado y exportación.
 // Al pulsar una fila se abre la ficha en un panel lateral. En contratación salen además comentarios, WhatsApp y la llamada.
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import {
-  citaDe, ESTADOS_LLAMADA, guardarRevision, leerCitas, leerFormulario, leerRespuestas, situacionLlamada,
-  type CitaPersona, type Estado, type EstadoLlamada, type Formulario, type RespuestaFila,
+  citaDe, ESTADOS_LLAMADA, guardarRevision, leerCitas, leerConversacionesTel, leerFormulario, leerRespuestas, situacionLlamada, tel9De,
+  type CitaPersona, type ConvTel, type Estado, type EstadoLlamada, type Formulario, type RespuestaFila,
 } from "../datos";
 import { FichaRespuesta } from "./FichaRespuesta";
 import ChatWhatsApp from "./ChatWhatsApp";
+import { Enlazado } from "./Enlazado";
+import { Avatar } from "@/crm/vistas/PanelChat";
 import { descarteDe, verEstado, type EstadoDef } from "../estados";
 import { esPantalla, extrasDe, normalizar, textoValor, type Contenido, type Pregunta, type Respuestas } from "../motor";
 
 const fecha = (d: string) => new Date(d).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const num = (n: number) => (Math.round(n * 10) / 10).toLocaleString("es-ES");
 const corta = (d: string) => new Date(d).toLocaleString("es-ES", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-type Col = "n" | "persona" | "puntos" | "estado" | "com" | "llamada" | "lpuntos" | "fecha";
+type Col = "n" | "persona" | "puntos" | "estado" | "com" | "wa" | "llamada" | "lpuntos" | "fecha";
+type FiltroWa = "todas" | "sin_leer" | "sin_responder" | "con" | "sin";
+const FILTROS_WA: { k: FiltroWa; t: string }[] = [
+  { k: "sin_leer", t: "Con mensajes sin leer" }, { k: "sin_responder", t: "Esperando respuesta nuestra" },
+  { k: "con", t: "Con conversación" }, { k: "sin", t: "Sin conversación" },
+];
+/** Qué pasa con su WhatsApp: sin leer, nos ha escrito lo último (falta responder), hay conversación o no. */
+const cumpleWa = (k: FiltroWa, w?: ConvTel) => k === "todas" || (k === "sin_leer" ? (w?.sin_leer ?? 0) > 0
+  : k === "sin_responder" ? !!w?.msg_at && w.msg_nos === false : k === "con" ? !!w?.msg_at : !w?.msg_at);
 
 /** ¿Le falta puntuación a mano? (preguntas con «puntuar en la revisión» respondidas y sin nota). */
 export const faltaRevisar = (c: Contenido, r: RespuestaFila) =>
@@ -70,6 +80,9 @@ export function VistaRespuestas({ id }: { id: string }) {
   const [abierta, setAbierta] = useState<string | null>(null);
   const [citas, setCitas] = useState<CitaPersona[]>([]);
   const [chat, setChat] = useState<{ telefono: string; nombre: string | null } | null>(null);
+  const [fWa, setFWa] = useState<FiltroWa>("todas");
+  const [convs, setConvs] = useState<Map<string, ConvTel>>(new Map());
+  const waDe = (r: RespuestaFila) => convs.get(tel9De(r.telefono) ?? "");
 
   const leer = () => Promise.all([leerFormulario(id), leerRespuestas(id)]).then(([x, r]) => {
     setF(x); setRs(r);
@@ -77,6 +90,19 @@ export function VistaRespuestas({ id }: { id: string }) {
   }, (e) => setError(String(e.message ?? e)));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { leer(); }, [id]);
+
+  // WhatsApp de las personas de este formulario (por su teléfono): sin leer, foto y si falta responder. Se refresca cada 20 s.
+  const eid = f?.tipo === "contratacion" ? f.empresa_id : null;
+  const telsClave = useMemo(() => [...new Set((rs ?? []).map((r) => tel9De(r.telefono)).filter(Boolean))].sort().join(","), [rs]);
+  const leerWa = useCallback(() => {
+    if (!eid || !telsClave) return;
+    leerConversacionesTel(eid, telsClave.split(",")).then(setConvs, () => {});
+  }, [eid, telsClave]);
+  useEffect(() => {
+    leerWa();
+    const t = setInterval(() => { if (document.visibilityState === "visible") leerWa(); }, 20000);
+    return () => clearInterval(t);
+  }, [leerWa]);
 
   const c = useMemo(() => (f ? normalizar(f.publicado ?? f.borrador) : null), [f]);
   const contratacion = f?.tipo === "contratacion";
@@ -88,6 +114,7 @@ export function VistaRespuestas({ id }: { id: string }) {
     const l = rs.filter((r) => r.fase === fase && (pruebas || !r.params?.prueba) && (estado === "todos" || r.estado === estado)
       && (!contratacion || fLlamada === "todas" || sit.get(r.id)?.estado === fLlamada)
       && (fCom === "todas" || (fCom === "con") === !!r.nota?.trim())
+      && (!contratacion || cumpleWa(fWa, convs.get(tel9De(r.telefono) ?? "")))
       && (min == null || isNaN(min) || r.puntos_total >= min)
       && (!t || [r.nombre, r.email, r.telefono, r.nota, r.llamada?.nota, ...Object.values(r.ocultos ?? {}), ...c.preguntas.map((p) => textoValor(p, r.respuestas[p.id]))].some((x) => String(x ?? "").toLowerCase().includes(t))));
     const posEstado = (k: string) => { const i = (f?.estados ?? []).findIndex((e) => e.k === k); return i < 0 ? 99 : i; };
@@ -98,13 +125,19 @@ export function VistaRespuestas({ id }: { id: string }) {
         case "puntos": return r.puntos_total;
         case "estado": return posEstado(r.estado);
         case "com": return (r.nota ?? "").trim() ? 1 : 0;
+        case "wa": { const w = convs.get(tel9De(r.telefono) ?? ""); return (w?.sin_leer ?? 0) * 1e13 + (w?.msg_at ? new Date(w.msg_at).getTime() : 0); }
         case "llamada": { const x = sit.get(r.id); return posLlamada(x?.estado) * 1e13 + (x?.fecha ? new Date(x.fecha).getTime() : 0); }
         case "lpuntos": return r.llamada?.puntos ?? -1e9;
         default: return new Date(r.completada_at ?? r.created_at).getTime();
       }
     };
     return [...l].sort((a, b) => { const x = val(a), y = val(b); const d = x < y ? -1 : x > y ? 1 : 0; return orden.asc ? d : -d; });
-  }, [rs, c, f, q, estado, fase, pruebas, fLlamada, fCom, minPuntos, orden, sit, contratacion]);
+  }, [rs, c, f, q, estado, fase, pruebas, fLlamada, fCom, fWa, convs, minPuntos, orden, sit, contratacion]);
+  const cuentasWa = useMemo(() => {
+    const m: Record<string, number> = {};
+    for (const r of rs ?? []) if (r.fase === fase && (pruebas || !r.params?.prueba)) for (const x of FILTROS_WA) if (cumpleWa(x.k, convs.get(tel9De(r.telefono) ?? ""))) m[x.k] = (m[x.k] ?? 0) + 1;
+    return m;
+  }, [rs, convs, fase, pruebas]);
   const cuentasLlamada = useMemo(() => {
     const m: Record<string, number> = {};
     for (const r of rs ?? []) if (r.fase === "completa" && (pruebas || !r.params?.prueba)) { const k = sit.get(r.id)?.estado ?? "sin_agendar"; m[k] = (m[k] ?? 0) + 1; }
@@ -170,10 +203,12 @@ export function VistaRespuestas({ id }: { id: string }) {
       <div className="frm-filtros frm-filtros2">
         {contratacion && <label>Llamada<select value={fLlamada} onChange={(e) => setFLlamada(e.target.value as EstadoLlamada | "todas")}>
           <option value="todas">Todas</option>{ESTADOS_LLAMADA.map((e) => <option key={e.k} value={e.k}>{e.t} ({cuentasLlamada[e.k] ?? 0})</option>)}</select></label>}
+        {contratacion && <label>WhatsApp<select value={fWa} onChange={(e) => setFWa(e.target.value as FiltroWa)}>
+          <option value="todas">Todas</option>{FILTROS_WA.map((x) => <option key={x.k} value={x.k}>{x.t} ({cuentasWa[x.k] ?? 0})</option>)}</select></label>}
         <label>Comentarios<select value={fCom} onChange={(e) => setFCom(e.target.value as "todas" | "con" | "sin")}>
           <option value="todas">Todas</option><option value="con">Con comentarios</option><option value="sin">Sin comentarios</option></select></label>
         <label>Puntos desde<input type="number" value={minPuntos} onChange={(e) => setMinPuntos(e.target.value)} placeholder="—" /></label>
-        {(fLlamada !== "todas" || fCom !== "todas" || minPuntos) && <button type="button" className="btn mini ghost" onClick={() => { setFLlamada("todas"); setFCom("todas"); setMinPuntos(""); }}>Quitar filtros</button>}
+        {(fLlamada !== "todas" || fCom !== "todas" || fWa !== "todas" || minPuntos) && <button type="button" className="btn mini ghost" onClick={() => { setFLlamada("todas"); setFCom("todas"); setFWa("todas"); setMinPuntos(""); }}>Quitar filtros</button>}
       </div>
 
       {!lista.length ? <div className="empty">{rs.length ? "Nada con estos filtros." : "Todavía no hay respuestas."}</div> : (
@@ -182,7 +217,7 @@ export function VistaRespuestas({ id }: { id: string }) {
             <thead><tr>
               <th>#</th>{th("persona", "Persona")}{th("puntos", "Puntos", "n")}{th("estado", "Estado")}
               {contratacion && th("com", "Comentarios")}
-              {contratacion && <th>WhatsApp</th>}
+              {contratacion && th("wa", "WhatsApp")}
               {contratacion && th("llamada", "Llamada")}
               {contratacion && th("lpuntos", "Pts. llamada", "n")}
               {contratacion && <th>Comentarios llamada</th>}
@@ -209,8 +244,17 @@ export function VistaRespuestas({ id }: { id: string }) {
                       : <span className="pill">A medias</span>}
                     {r.eliminado_auto && <span className="frm-mut" title="Lo eliminó una regla"> ⛔</span>}
                   </td>
-                  {contratacion && <td className="frm-celda-txt" title={r.nota || ""}>{r.nota?.trim() ? r.nota : <span className="mut">—</span>}</td>}
-                  {contratacion && <td>{r.telefono ? <button type="button" className="btn mini frm-wa" onClick={() => setChat({ telefono: r.telefono!, nombre: r.nombre })} title={"Escribir por WhatsApp a " + r.telefono}>💬 WhatsApp</button> : <span className="mut">—</span>}</td>}
+                  {contratacion && <td className="frm-celda-txt" title={r.nota || ""}>{r.nota?.trim() ? <Enlazado texto={r.nota} /> : <span className="mut">—</span>}</td>}
+                  {contratacion && <td>{r.telefono ? (() => {
+                    const w = waDe(r);
+                    const n = w?.sin_leer ?? 0;
+                    const titulo = n ? `${n} ${n === 1 ? "mensaje" : "mensajes"} sin leer` : w?.msg_at ? (w.msg_nos === false ? "Te ha escrito: falta responder" : "Conversación al día") : "Aún no habéis hablado";
+                    return (
+                      <button type="button" className={"btn mini frm-wa" + (n ? " nuevo" : w?.msg_nos === false ? " pendiente" : "")} onClick={() => setChat({ telefono: r.telefono!, nombre: r.nombre })} title={titulo + " · " + r.telefono}>
+                        {w?.foto ? <Avatar mini nombre={r.nombre || "?"} foto={w.foto} /> : <span aria-hidden="true">💬</span>} WhatsApp
+                        {n > 0 ? <span className="frm-wa-bola" aria-label={titulo}>{n > 99 ? "99+" : n}</span> : w?.msg_nos === false ? <span className="frm-wa-bola punto" aria-label={titulo} /> : null}
+                      </button>);
+                  })() : <span className="mut">—</span>}</td>}
                   {contratacion && <td>{r.fase === "completa" && ll ? <>{editor
                     ? <select className={"frm-ll-sel ll-" + ll.color} value={r.llamada?.estado ?? s!.estado} onChange={(e) => cambiarLlamada(r, e.target.value as EstadoLlamada | "")} title={s?.deCalendario ? "Viene de Calendarios: cámbialo si quieres ponerlo a mano" : "Situación de la llamada"}>
                         {r.llamada?.estado && <option value="">↺ Según Calendarios</option>}
@@ -218,7 +262,7 @@ export function VistaRespuestas({ id }: { id: string }) {
                       </select>
                     : <span className={"est ll-" + ll.color}>{ll.t}</span>}{s?.fecha && s.estado !== "sin_agendar" && <small className="frm-ll-fecha">{corta(s.fecha)}{s.deCalendario ? " · Calendarios" : ""}</small>}</> : <span className="mut">—</span>}</td>}
                   {contratacion && <td className="n">{r.llamada?.puntos != null ? <b>{num(r.llamada.puntos)}</b> : <span className="mut">—</span>}</td>}
-                  {contratacion && <td className="frm-celda-txt" title={r.llamada?.nota || ""}>{r.llamada?.nota?.trim() ? r.llamada.nota : <span className="mut">—</span>}</td>}
+                  {contratacion && <td className="frm-celda-txt" title={r.llamada?.nota || ""}>{r.llamada?.nota?.trim() ? <Enlazado texto={r.llamada.nota} /> : <span className="mut">—</span>}</td>}
                   {!contratacion && conOcultos.slice(0, 2).map((o) => <td key={o.id} className="mut">{r.ocultos?.[o.nombre] || "—"}</td>)}
                   <td className="mut">{fecha(r.completada_at ?? r.created_at)}</td>
                 </tr>
@@ -236,7 +280,8 @@ export function VistaRespuestas({ id }: { id: string }) {
           </aside>
         </div>
       )}
-      {chat && f && <ChatWhatsApp empresa={f.empresa_id} telefono={chat.telefono} nombre={chat.nombre} onCerrar={() => setChat(null)} />}
+      {chat && f && <ChatWhatsApp empresa={f.empresa_id} telefono={chat.telefono} nombre={chat.nombre} conv={convs.get(tel9De(chat.telefono) ?? "") ?? null}
+        onCerrar={() => { setChat(null); leerWa(); }} />}
     </>
   );
 }
