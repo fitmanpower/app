@@ -428,3 +428,5 @@ main.cv-main{padding:0;max-width:none;margin:0}
 .gr-ancho{flex:1;min-width:220px}
 .gr-ed-pie{display:flex;flex-wrap:wrap;gap:8px;align-items:center;border-top:1px solid var(--line);padding-top:12px;margin-top:6px}
 .btn.mini{min-height:30px;padding:3px 10px;font-size:12.5px}
+.gr-grupo{border-top:1px solid var(--line);padding:10px 0}
+.gr-miembros{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:6px;font-size:13px}

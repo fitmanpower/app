@@ -32,7 +32,7 @@ type Linea = { s: number; q: string; t: string };
 type Grab = {
   id: string; empresa_id: string; cita_id: string | null; persona_id: string | null; equipo_id: string | null; proveedor: "meet" | "zoom"; reunion: string | null; codigo: string | null;
   url: string | null; estado: string; activacion: Record<string, any>; motivo: string | null; titulo: string | null; tipo_id: string | null; equipo_ids: string[]; cliente_id: string | null;
-  semana: number | null; es_equipo: boolean; invitados: { email: string; nombre?: string | null }[]; inicio: string | null; fin: string | null; duracion_s: number | null;
+  semana: number | null; es_equipo: boolean; grupo_id?: string | null; invitados: { email: string; nombre?: string | null }[]; inicio: string | null; fin: string | null; duracion_s: number | null;
   video: Record<string, any> | null; participantes: { nombre: string; email?: string | null }[]; transcripcion: Linea[]; resumen: Record<string, any> | null; analisis: Record<string, any> | null;
   intentos: number;
 };
@@ -297,8 +297,18 @@ async function etiquetar(g: Grab, eq: Persona[]) {
     if (cl && desde && g.inicio) semana = Math.max(1, Math.floor((Date.parse(g.inicio) - desde) / (7 * 864e5)) + 1);
     if (cl) cliente = { nombre: cl.nombre };
   }
-  const es_equipo = !g.cita_id && !persona_id && !cliente_id && inv.length > 0 && externos.length === 0;
-  return { persona_id, cliente_id, semana, es_equipo, equipo_ids, persona, cliente };
+  const es_equipo = g.es_equipo || (!g.cita_id && !persona_id && !cliente_id && inv.length > 0 && externos.length === 0);
+  // Reunión interna: de qué equipo es (el que tenga a más de los que estuvieron; se puede cambiar a mano).
+  let grupo_id: string | null = g.grupo_id ?? null;
+  if (es_equipo && !grupo_id) {
+    const { data: gr } = await db.from("mkt_grupos_equipo").select("id,miembros").eq("empresa_id", g.empresa_id).order("orden");
+    let mejor = 0;
+    for (const x of gr ?? []) {
+      const n = equipo_ids.filter((id) => (x.miembros ?? []).includes(id)).length;
+      if (n > mejor) { mejor = n; grupo_id = x.id; }
+    }
+  }
+  return { persona_id, cliente_id, semana, es_equipo, equipo_ids, persona, cliente, grupo_id: es_equipo ? grupo_id : null };
 }
 
 // ───── Análisis con IA según el tipo de llamada ─────
@@ -393,7 +403,7 @@ async function analizar(g: Grab, tipos: Tipo[], eq: Persona[], ctx: Awaited<Retu
 /** Etiqueta y analiza una grabación ya recogida. */
 async function procesar(g: Grab, eq: Persona[], tipos: Tipo[]) {
   const ctx = await etiquetar(g, eq);
-  const base = { persona_id: ctx.persona_id, cliente_id: ctx.cliente_id, semana: ctx.semana, es_equipo: ctx.es_equipo, equipo_ids: ctx.equipo_ids };
+  const base = { persona_id: ctx.persona_id, cliente_id: ctx.cliente_id, semana: ctx.semana, es_equipo: ctx.es_equipo, equipo_ids: ctx.equipo_ids, grupo_id: ctx.grupo_id };
   await db.from("mkt_grabaciones").update(base).eq("id", g.id);
   try {
     const a = await analizar({ ...g, ...base }, tipos, eq, ctx);

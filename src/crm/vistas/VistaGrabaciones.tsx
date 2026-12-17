@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { leerEquipo } from "@/ventas/datos";
 import type { Persona } from "@/ventas/logica";
-import { duracion, ESTADOS_GRAB, leerGrabaciones, leerTipos, POR_PAGINA_GRAB, TEMPERATURA, type FiltroGrab, type GrabacionFila, type TipoLlamada } from "../grabaciones";
+import { duracion, ESTADOS_GRAB, leerGrabaciones, leerGrupos, leerTipos, POR_PAGINA_GRAB, TEMPERATURA, type FiltroGrab, type GrabacionFila, type GrupoEquipo, type TipoLlamada } from "../grabaciones";
 import { fHora } from "../tipos";
 import { Cabecera, Chip, Paginas, useRetraso } from "./Cabecera";
 
@@ -33,11 +33,13 @@ export function VistaGrabaciones() {
   const [pagina, setPagina] = useState(0);
   const [tipos, setTipos] = useState<TipoLlamada[]>([]);
   const [eq, setEq] = useState<Persona[]>([]);
+  const [grupos, setGrupos] = useState<GrupoEquipo[]>([]);
   const [res, setRes] = useState<{ filas: GrabacionFila[]; total: number } | null>(null);
   const qd = useRetraso(q, 450);
 
   useEffect(() => {
     leerTipos(sesion.empresaId).then(setTipos, () => {});
+    leerGrupos(sesion.empresaId).then(setGrupos, () => {});
     leerEquipo(sesion.empresaId).then((l) => {
       setEq(l);
       // Un closer o coach empieza viendo sus llamadas.
@@ -59,7 +61,7 @@ export function VistaGrabaciones() {
 
   return (
     <>
-      <Cabecera extra={admin && <Link className="btn" href="/crm/grabaciones/tipos">⚙ Tipos de llamada</Link>} />
+      <Cabecera extra={admin && <Link className="btn" href="/crm/grabaciones/tipos">⚙ Tipos de llamada y equipos</Link>} />
       <div className="crm-bar">
         <input type="search" placeholder="Buscar en lo que se dijo: «precio», «mi pareja», un nombre…" value={q} onChange={(e) => { reset(); setQ(e.target.value); }} style={{ minWidth: 300 }} />
         <select value={tipo} onChange={(e) => { reset(); setTipo(e.target.value); }} aria-label="Tipo">
@@ -92,7 +94,7 @@ export function VistaGrabaciones() {
                   <tr key={g.id} className="clic" onClick={() => router.push(`/crm/grabacion/${g.id}`)}>
                     <td>{fHora(g.inicio)}<div className="m">{g.proveedor === "zoom" ? "Zoom" : "Meet"}{g.duracion_s ? " · " + duracion(g.duracion_s) : ""}</div></td>
                     <td className="n">
-                      {g.es_equipo ? "Reunión de equipo" : g.mkt_personas?.nombre ?? g.invitados?.[0]?.nombre ?? g.invitados?.[0]?.email ?? g.titulo ?? "—"}
+                      {g.es_equipo ? `Reunión de equipo${grupos.find((x) => x.id === g.grupo_id) ? " · " + grupos.find((x) => x.id === g.grupo_id)!.nombre : ""}` : g.mkt_personas?.nombre ?? g.invitados?.[0]?.nombre ?? g.invitados?.[0]?.email ?? g.titulo ?? "—"}
                       <div className="m">{[g.cliente_id && `Clienta${g.semana ? " · semana " + g.semana : ""}`, !g.es_equipo && g.titulo].filter(Boolean).join(" · ")}</div>
                       {g.trozo && <div className="gr-trozo">…{g.trozo.replace(/[«»]/g, "")}…</div>}
                     </td>

@@ -7,7 +7,7 @@ import { useMarketing } from "@/marketing/Contexto";
 import { leerEquipo } from "@/ventas/datos";
 import type { Persona } from "@/ventas/logica";
 import { leerPersonas } from "../datos";
-import { duracion, ESTADOS_GRAB, fnGrab, guardarGrabacion, leerGrabacion, leerTipos, mmss, TEMPERATURA, type Grabacion as G, type TipoLlamada } from "../grabaciones";
+import { duracion, ESTADOS_GRAB, fnGrab, guardarGrabacion, leerGrabacion, leerGrupos, leerTipos, mmss, TEMPERATURA, type Grabacion as G, type GrupoEquipo, type TipoLlamada } from "../grabaciones";
 import { fHora, nombreDe, type PersonaCrm } from "../tipos";
 import { Chip } from "./Cabecera";
 import { Nota } from "./VistaGrabaciones";
@@ -19,6 +19,7 @@ export function Grabacion({ id }: { id: string }) {
   const [g, setG] = useState<(G & { mkt_personas?: { nombre: string | null; instagram: string | null } | null }) | null | undefined>(undefined);
   const [tipos, setTipos] = useState<TipoLlamada[]>([]);
   const [eq, setEq] = useState<Persona[]>([]);
+  const [grupos, setGrupos] = useState<GrupoEquipo[]>([]);
   const [video, setVideo] = useState<string | null>(null);
   const [errVideo, setErrVideo] = useState<string | null>(null);
   const [pest, setPest] = useState<Pest>("resumen");
@@ -39,6 +40,7 @@ export function Grabacion({ id }: { id: string }) {
   useEffect(() => { cargar(); }, [cargar]);
   useEffect(() => {
     leerTipos(sesion.empresaId).then(setTipos, () => {});
+    leerGrupos(sesion.empresaId).then(setGrupos, () => {});
     leerEquipo(sesion.empresaId).then(setEq, () => {});
   }, [sesion.empresaId]);
 
@@ -68,7 +70,8 @@ export function Grabacion({ id }: { id: string }) {
   const r = g.resumen;
   const a = g.analisis;
   const nombreEq = (pid: string) => eq.find((p) => p.id === pid)?.nombre ?? "—";
-  const con = g.es_equipo ? "Reunión de equipo" : g.mkt_personas?.nombre ?? g.invitados?.[0]?.nombre ?? g.invitados?.[0]?.email ?? null;
+  const grupo = grupos.find((x) => x.id === g.grupo_id) ?? null;
+  const con = g.es_equipo ? `Reunión de equipo${grupo ? " · " + grupo.nombre : ""}` : g.mkt_personas?.nombre ?? g.invitados?.[0]?.nombre ?? g.invitados?.[0]?.email ?? null;
   const q = buscar.trim().toLowerCase();
   const hallados = q ? lineas.map((l, i) => ({ l, i })).filter(({ l }) => l.t.toLowerCase().includes(q) || l.q.toLowerCase().includes(q)) : null;
 
@@ -137,11 +140,11 @@ export function Grabacion({ id }: { id: string }) {
 
           <section className="crm-sec">
             <h2>🏷️ Etiquetas<span className="sp" />{editor && !editando && <button className="btn mini" onClick={() => setEditando(true)}>Cambiar</button>}</h2>
-            {editando ? <Etiquetas g={g} tipos={tipos} eq={eq} onListo={async (cambia) => { setEditando(false); if (cambia) { cargar(); if (g.estado === "lista") await analizar(); } }} /> : (
+            {editando ? <Etiquetas g={g} tipos={tipos} eq={eq} grupos={grupos} onListo={async (cambia) => { setEditando(false); if (cambia) { cargar(); if (g.estado === "lista") await analizar(); } }} /> : (
               <dl className="crm-dl">
                 <dt>Tipo</dt><dd>{tipo?.nombre ?? "Sin tipo"}</dd>
                 <dt>Equipo</dt><dd>{(g.equipo_ids?.length ? g.equipo_ids : g.equipo_id ? [g.equipo_id] : []).map(nombreEq).join(", ") || "—"}</dd>
-                <dt>Con</dt><dd>{g.es_equipo ? "Solo equipo (reunión interna)" : g.mkt_personas?.nombre ?? "Sin enlazar al CRM"}</dd>
+                <dt>Con</dt><dd>{g.es_equipo ? `Reunión interna del equipo ${grupo?.nombre ?? "(sin elegir: solo la ven admin y quienes estuvieron)"}` : g.mkt_personas?.nombre ?? "Sin enlazar al CRM"}</dd>
                 {g.cliente_id && <><dt>Semana</dt><dd>{g.semana ?? "—"}</dd></>}
                 {!!g.participantes?.length && <><dt>Hablaron</dt><dd>{g.participantes.map((p) => p.nombre).join(", ")}</dd></>}
               </dl>
@@ -248,12 +251,13 @@ function marcar(t: string, q: string) {
 }
 
 /** Cambiar las etiquetas: tipo, quién del equipo, con quién (lead o clienta del CRM) o reunión interna. */
-function Etiquetas({ g, tipos, eq, onListo }: { g: G & { mkt_personas?: { nombre: string | null } | null }; tipos: TipoLlamada[]; eq: Persona[]; onListo: (cambia: boolean) => void }) {
+function Etiquetas({ g, tipos, eq, grupos, onListo }: { g: G & { mkt_personas?: { nombre: string | null } | null }; tipos: TipoLlamada[]; eq: Persona[]; grupos: GrupoEquipo[]; onListo: (cambia: boolean) => void }) {
   const { sesion, aviso } = useMarketing();
   const [tipo, setTipo] = useState(g.tipo_id ?? "");
   const [equipo, setEquipo] = useState<string>(g.equipo_id ?? "");
   const [otros, setOtros] = useState<string[]>((g.equipo_ids ?? []).filter((x) => x !== g.equipo_id));
   const [interna, setInterna] = useState(g.es_equipo);
+  const [grupo, setGrupo] = useState(g.grupo_id ?? "");
   const [persona, setPersona] = useState<{ id: string; nombre: string } | null>(g.persona_id ? { id: g.persona_id, nombre: g.mkt_personas?.nombre ?? "Persona" } : null);
   const [q, setQ] = useState("");
   const [hall, setHall] = useState<PersonaCrm[]>([]);
@@ -270,7 +274,7 @@ function Etiquetas({ g, tipos, eq, onListo }: { g: G & { mkt_personas?: { nombre
     try {
       const ids = [...new Set([equipo, ...otros].filter(Boolean))];
       const cambiaPersona = (persona?.id ?? null) !== g.persona_id || interna !== g.es_equipo;
-      await guardarGrabacion(g.id, { tipo_id: tipo || null, equipo_id: equipo || null, equipo_ids: ids, es_equipo: interna, persona_id: interna ? null : persona?.id ?? null,
+      await guardarGrabacion(g.id, { tipo_id: tipo || null, equipo_id: equipo || null, equipo_ids: ids, es_equipo: interna, grupo_id: interna ? grupo || null : null, persona_id: interna ? null : persona?.id ?? null,
         // Con otra persona se vuelve a mirar si es clienta y en qué semana está.
         ...(cambiaPersona ? { cliente_id: null, semana: null } : {}) });
       aviso("Etiquetas guardadas");
@@ -297,6 +301,15 @@ function Etiquetas({ g, tipos, eq, onListo }: { g: G & { mkt_personas?: { nombre
         ))}
       </fieldset>
       <label className="gr-ck"><input type="checkbox" checked={interna} onChange={(e) => setInterna(e.target.checked)} />Reunión de equipo (sin lead ni clienta)</label>
+      {interna && (
+        <label>Qué equipo
+          <select value={grupo} onChange={(e) => setGrupo(e.target.value)}>
+            <option value="">Sin elegir (solo admin y quienes estuvieron)</option>
+            {grupos.map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}
+          </select>
+          <small className="m" style={{ fontWeight: 500 }}>Solo la verán las personas de ese equipo, quienes estuvieron y los administradores.</small>
+        </label>
+      )}
       {!interna && (
         <label>Lead o clienta
           {persona ? <span className="gr-per">{persona.nombre} <button type="button" className="crm-mas" onClick={() => setPersona(null)}>cambiar</button></span> : (

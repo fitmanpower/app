@@ -67,6 +67,31 @@ from public.mkt_empresas e cross join (values
 ) as t(clave, nombre, color, descripcion, analisis, criterios, comprobar, metricas, orden)
 on conflict (empresa_id, clave) do nothing;
 
+-- Equipos internos (Ventas, Coaches, Dirección…): cada reunión de equipo dice de qué equipo es,
+-- y solo la ven ese equipo, quienes estuvieron en ella y los administradores.
+create table if not exists public.mkt_grupos_equipo (
+  id uuid primary key default gen_random_uuid(),
+  empresa_id uuid not null references public.mkt_empresas(id) on delete cascade,
+  nombre text not null,
+  color text not null default '#8a8a8a',
+  miembros uuid[] not null default '{}',   -- ids de mkt_equipo
+  orden int not null default 0,
+  created_at timestamptz not null default now()
+);
+alter table public.mkt_grupos_equipo enable row level security;
+drop policy if exists leer on public.mkt_grupos_equipo;
+create policy leer on public.mkt_grupos_equipo for select to authenticated using (empresa_id in (select public.mkt_mis_empresas()));
+drop policy if exists crear on public.mkt_grupos_equipo;
+create policy crear on public.mkt_grupos_equipo for insert to authenticated with check (public.mkt_es_miembro(empresa_id, true));
+drop policy if exists editar on public.mkt_grupos_equipo;
+create policy editar on public.mkt_grupos_equipo for update to authenticated using (public.mkt_es_miembro(empresa_id, true));
+drop policy if exists borrar on public.mkt_grupos_equipo;
+create policy borrar on public.mkt_grupos_equipo for delete to authenticated using (public.mkt_es_miembro(empresa_id, true));
+insert into public.mkt_grupos_equipo (empresa_id, nombre, color, orden)
+select e.id, g.nombre, g.color, g.orden from public.mkt_empresas e
+cross join (values ('Ventas', '#f47230', 1), ('Coaches', '#1d8a4b', 2), ('Dirección', '#6a4ce2', 3)) as g(nombre, color, orden)
+where not exists (select 1 from public.mkt_grupos_equipo x where x.empresa_id = e.id);
+
 -- Qué tipo tienen las llamadas de cada calendario (vacío = Venta).
 alter table public.mkt_agendas add column if not exists tipo_llamada text;
 
@@ -93,6 +118,7 @@ create table if not exists public.mkt_grabaciones (
   cliente_id uuid references public.mkt_cl_clientes(id) on delete set null,
   semana int,
   es_equipo boolean not null default false,
+  grupo_id uuid references public.mkt_grupos_equipo(id) on delete set null,   -- de qué equipo es la reunión interna
   -- Invitados del calendario (para reconocer al lead o a la clienta): [{email, nombre}]
   invitados jsonb not null default '[]'::jsonb,
   inicio timestamptz,
@@ -127,8 +153,19 @@ create index if not exists mkt_grabaciones_pendientes on public.mkt_grabaciones 
 create index if not exists mkt_grabaciones_texto on public.mkt_grabaciones using gin (texto);
 
 alter table public.mkt_grabaciones enable row level security;
+-- ¿Puede ver esta reunión interna quien ha entrado? Admin, quien estuvo en ella o quien es de su equipo.
+create or replace function public.mkt_ve_reunion(eid uuid, grupo uuid, eq_ids uuid[])
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.mkt_miembros m where m.empresa_id = eid and m.user_id = auth.uid() and m.rol = 'admin')
+      or exists (select 1 from public.mkt_equipo e where e.empresa_id = eid and e.user_id = auth.uid()
+                 and (e.id = any(eq_ids) or e.id = any(coalesce((select g.miembros from public.mkt_grupos_equipo g where g.id = grupo), '{}'))));
+$$;
+revoke all on function public.mkt_ve_reunion(uuid, uuid, uuid[]) from public, anon;
+grant execute on function public.mkt_ve_reunion(uuid, uuid, uuid[]) to authenticated;
+
 drop policy if exists leer on public.mkt_grabaciones;
-create policy leer on public.mkt_grabaciones for select to authenticated using (empresa_id in (select public.mkt_mis_empresas()));
+create policy leer on public.mkt_grabaciones for select to authenticated
+  using (empresa_id in (select public.mkt_mis_empresas()) and (not es_equipo or public.mkt_ve_reunion(empresa_id, grupo_id, equipo_ids)));
 drop policy if exists editar on public.mkt_grabaciones;
 create policy editar on public.mkt_grabaciones for update to authenticated using (public.mkt_es_miembro(empresa_id, true));
 

@@ -24,7 +24,7 @@ export type EstadoGrab = "programada" | "esperando" | "lista" | "sin_grabacion" 
 export type Grabacion = {
   id: string; empresa_id: string; cita_id: string | null; persona_id: string | null; equipo_id: string | null; proveedor: "meet" | "zoom"; codigo: string | null; url: string | null;
   estado: EstadoGrab; activacion: { ok?: boolean; motivo?: string; at?: string }; motivo: string | null; titulo: string | null;
-  tipo_id: string | null; equipo_ids: string[]; cliente_id: string | null; semana: number | null; es_equipo: boolean; invitados: { email: string; nombre?: string | null }[];
+  tipo_id: string | null; equipo_ids: string[]; cliente_id: string | null; semana: number | null; es_equipo: boolean; grupo_id: string | null; invitados: { email: string; nombre?: string | null }[];
   inicio: string | null; fin: string | null; duracion_s: number | null; video: { tipo: string; ver?: string | null } | null;
   participantes: { nombre: string }[]; transcripcion: Linea[]; resumen: Resumen | null; analisis: Analisis | null; resumen_modelo: string | null; created_at: string;
 };
@@ -43,7 +43,7 @@ export const TEMPERATURA: Record<string, { t: string; c: string }> = { caliente:
 export const mmss = (s: number) => { const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0"); };
 export const duracion = (s: number | null) => (s ? (s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min` : `${Math.round(s / 60)} min`) : "—");
 
-const COLS = "id,empresa_id,cita_id,persona_id,equipo_id,proveedor,codigo,url,estado,activacion,motivo,titulo,tipo_id,equipo_ids,cliente_id,semana,es_equipo,invitados,inicio,fin,duracion_s,video,participantes,resumen,analisis,resumen_modelo,created_at,mkt_personas(nombre,instagram)";
+const COLS = "id,empresa_id,cita_id,persona_id,equipo_id,proveedor,codigo,url,estado,activacion,motivo,titulo,tipo_id,equipo_ids,cliente_id,semana,es_equipo,grupo_id,invitados,inicio,fin,duracion_s,video,participantes,resumen,analisis,resumen_modelo,created_at,mkt_personas(nombre,instagram)";
 export const POR_PAGINA_GRAB = 50;
 export type FiltroGrab = { q?: string; tipo?: string; equipo?: string; estado?: string; periodo?: "proximas" | "7" | "30" | "90" | "todas"; pagina?: number };
 
@@ -84,7 +84,7 @@ export async function grabacionesDePersona(pid: string): Promise<GrabacionFila[]
   fallo(error);
   return (data ?? []) as unknown as GrabacionFila[];
 }
-export async function guardarGrabacion(id: string, cambios: Partial<Pick<Grabacion, "tipo_id" | "persona_id" | "equipo_id" | "equipo_ids" | "es_equipo" | "cliente_id" | "semana">>) {
+export async function guardarGrabacion(id: string, cambios: Partial<Pick<Grabacion, "tipo_id" | "persona_id" | "equipo_id" | "equipo_ids" | "es_equipo" | "grupo_id" | "cliente_id" | "semana">>) {
   const { error } = await supabase().from("mkt_grabaciones").update(cambios).eq("id", id);
   fallo(error);
 }
@@ -104,6 +104,25 @@ export async function guardarTipo(t: Partial<TipoLlamada> & { empresa_id: string
 }
 export async function borrarTipo(id: string) {
   const { error } = await supabase().from("mkt_llamada_tipos").delete().eq("id", id);
+  fallo(error);
+}
+
+/** Equipos internos (Ventas, Coaches…): de qué equipo es cada reunión interna y quién puede verla. */
+export type GrupoEquipo = { id: string; empresa_id: string; nombre: string; color: string; miembros: string[]; orden: number };
+export async function leerGrupos(eid: string): Promise<GrupoEquipo[]> {
+  const { data, error } = await supabase().from("mkt_grupos_equipo").select("*").eq("empresa_id", eid).order("orden");
+  fallo(error);
+  return (data ?? []) as GrupoEquipo[];
+}
+export async function guardarGrupo(g: Partial<GrupoEquipo> & { empresa_id: string }) {
+  const { data, error } = g.id
+    ? await supabase().from("mkt_grupos_equipo").update(g).eq("id", g.id).select("*").single()
+    : await supabase().from("mkt_grupos_equipo").insert(g).select("*").single();
+  fallo(error);
+  return data as GrupoEquipo;
+}
+export async function borrarGrupo(id: string) {
+  const { error } = await supabase().from("mkt_grupos_equipo").delete().eq("id", id);
   fallo(error);
 }
 

@@ -4,9 +4,9 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
-import { guardarAgenda, leerAgendas } from "@/ventas/datos";
-import type { Agenda } from "@/ventas/logica";
-import { borrarTipo, guardarTipo, leerTipos, type Criterio, type Metrica, type TipoLlamada } from "../grabaciones";
+import { guardarAgenda, leerAgendas, leerEquipo } from "@/ventas/datos";
+import type { Agenda, Persona } from "@/ventas/logica";
+import { borrarGrupo, borrarTipo, guardarGrupo, guardarTipo, leerGrupos, leerTipos, type Criterio, type GrupoEquipo, type Metrica, type TipoLlamada } from "../grabaciones";
 
 const nuevoId = () => Math.random().toString(36).slice(2, 8);
 const clave = (t: string) => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 30) || "tipo";
@@ -39,7 +39,7 @@ export function TiposLlamada() {
   return (
     <div className="gr-tipos">
       <Link href="/crm/grabaciones" className="crm-volver">‹ Grabaciones</Link>
-      <h1>Tipos de llamada</h1>
+      <h1>Tipos de llamada y equipos</h1>
       <p className="crm-pronto">Cada llamada grabada se etiqueta con su tipo. La IA la analiza con lo que pongas aquí: qué mirar, la puntuación, los puntos a comprobar y las métricas que se rellenan solas después de cada llamada.</p>
       {tipos.map((t) => (
         <section key={t.id} className="crm-sec">
@@ -54,6 +54,8 @@ export function TiposLlamada() {
         </section>
       ))}
       <button className="btn" onClick={nuevo}>+ Añadir un tipo de llamada</button>
+
+      <Equipos />
 
       {!!agendas.length && (
         <section className="crm-sec" style={{ marginTop: 20 }}>
@@ -162,5 +164,45 @@ function EditorTipo({ t, onGuardado, onBorrado }: { t: TipoLlamada; onGuardado: 
         </> : <button className="btn ghost danger" onClick={() => setBorrar(true)}>Borrar tipo</button>}
       </div>
     </div>
+  );
+}
+
+/** Equipos internos: cada reunión de equipo dice de cuál es, y solo la ven sus miembros, quienes estuvieron y los administradores. */
+function Equipos() {
+  const { sesion, aviso } = useMarketing();
+  const [grupos, setGrupos] = useState<GrupoEquipo[] | null>(null);
+  const [eq, setEq] = useState<Persona[]>([]);
+  useEffect(() => {
+    leerGrupos(sesion.empresaId).then(setGrupos, (e) => aviso(e.message));
+    leerEquipo(sesion.empresaId).then((l) => setEq(l.filter((p) => p.activo)), () => {});
+  }, [sesion.empresaId, aviso]);
+  if (!grupos) return null;
+  const guardar = async (g: GrupoEquipo) => {
+    try { const x = await guardarGrupo(g); setGrupos(grupos.map((y) => (y.id === x.id ? x : y))); } catch (e) { aviso((e as Error).message); }
+  };
+  return (
+    <section className="crm-sec" style={{ marginTop: 20 }}>
+      <h2>👥 Equipos (reuniones internas)</h2>
+      <p className="crm-pronto" style={{ marginTop: 0 }}>Cada reunión de equipo se etiqueta con su equipo (se elige solo, por quién estuvo, y se puede cambiar). Solo la ven las personas de ese equipo, quienes estuvieron y los administradores.</p>
+      {grupos.map((g) => (
+        <div key={g.id} className="gr-grupo">
+          <div className="gr-ed-item">
+            <input type="color" value={g.color} onChange={(e) => setGrupos(grupos.map((y) => (y.id === g.id ? { ...y, color: e.target.value } : y)))} onBlur={() => guardar(g)} aria-label="Color" />
+            <input value={g.nombre} onChange={(e) => setGrupos(grupos.map((y) => (y.id === g.id ? { ...y, nombre: e.target.value } : y)))} onBlur={() => guardar(g)} aria-label="Nombre del equipo" />
+            <button className="btn ghost mini danger" onClick={async () => { try { await borrarGrupo(g.id); setGrupos(grupos.filter((y) => y.id !== g.id)); } catch (e) { aviso((e as Error).message); } }}>Quitar</button>
+          </div>
+          <div className="gr-miembros">
+            {eq.map((p) => (
+              <label key={p.id} className="gr-ck"><input type="checkbox" checked={g.miembros.includes(p.id)} onChange={(e) => {
+                const x = { ...g, miembros: e.target.checked ? [...g.miembros, p.id] : g.miembros.filter((m) => m !== p.id) };
+                setGrupos(grupos.map((y) => (y.id === g.id ? x : y))); void guardar(x);
+              }} />{p.nombre}</label>
+            ))}
+            {!eq.length && <span className="m">Añade a las personas en Calendarios › Disponibilidad.</span>}
+          </div>
+        </div>
+      ))}
+      <button className="crm-mas" onClick={async () => { try { setGrupos([...grupos, await guardarGrupo({ empresa_id: sesion.empresaId, nombre: "Nuevo equipo", color: "#8a8a8a", miembros: [], orden: grupos.length + 1 })]); } catch (e) { aviso((e as Error).message); } }}>+ Añadir equipo</button>
+    </section>
   );
 }
