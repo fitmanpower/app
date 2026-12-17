@@ -330,3 +330,9 @@ th[aria-sort] .frm-flecha{opacity:1;color:var(--ink)}
 .frm-chat-pie{display:block;padding:0 14px 10px;background:#f0f2f5;color:#667781;font-size:11.5px}
 button.frm-wa{cursor:pointer}
 .frm-ll-sel{font:inherit;font-size:12.5px;font-weight:700;border:0;border-radius:999px;padding:4px 8px;cursor:pointer}
+/* Descripción de la pregunta en la ficha de una respuesta */
+.frm-desc{margin:2px 0 8px;font-size:13.5px}
+.frm-desc summary{cursor:pointer;color:var(--mut,#667);font-weight:600;font-size:12.5px}
+.frm-desc>div{margin-top:6px;padding:8px 10px;border-left:3px solid var(--line,#e3e3dc);background:var(--soft,#f7f7f3);border-radius:6px}
+.frm-desc>div b{display:block;margin-bottom:3px}
+.frm-desc>div p{margin:3px 0}

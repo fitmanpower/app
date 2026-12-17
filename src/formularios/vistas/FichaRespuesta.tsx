@@ -12,6 +12,7 @@ import {
 import { esPantalla, extrasDe, normalizar, respondida, textoValor, type Pregunta } from "../motor";
 import { descarteDe, verEstado } from "../estados";
 import ChatWhatsApp from "./ChatWhatsApp";
+import { Rico } from "../rico";
 
 const num = (n: number) => (Math.round(n * 10) / 10).toLocaleString("es-ES");
 const fecha = (d: string) => new Date(d).toLocaleString("es-ES", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
@@ -154,6 +155,16 @@ export function FichaRespuesta({ id, rid, lateral, onCerrar, onCambio }: Props) 
         <section>
           <h2>Respuestas</h2>
           {c.preguntas.filter((p) => !esPantalla(p)).map((p) => {
+            // Lo que vio antes de responder: pantallas de información justo anteriores, la descripción y, en el test con IA, instrucciones y guion.
+            const pos = c.preguntas.indexOf(p);
+            const previas: typeof c.preguntas = [];
+            for (let j = pos - 1; j >= 0 && esPantalla(c.preguntas[j]); j--) previas.unshift(c.preguntas[j]);
+            const desc = [
+              ...previas.filter((q) => q.titulo || q.ayuda).map((q) => ({ k: q.id, t: q.titulo, x: q.ayuda ?? "" })),
+              ...(p.ayuda ? [{ k: "ayuda", t: "", x: p.ayuda }] : []),
+              ...(p.cfg?.instrucciones ? [{ k: "ins", t: "Instrucciones", x: p.cfg.instrucciones }] : []),
+              ...(p.cfg?.guion ? [{ k: "guion", t: "Guion del lead (no lo ve la persona)", x: p.cfg.guion }] : []),
+            ];
             const v = r.respuestas[p.id];
             const misArch = arch.filter((a) => a.pregunta_id === p.id && v && typeof v === "object" && "archivo" in v && a.id === v.archivo);
             const ex = extrasDe(p, r.respuestas);
@@ -163,6 +174,12 @@ export function FichaRespuesta({ id, rid, lateral, onCerrar, onCambio }: Props) 
             return (
               <article key={p.id} className={"frm-resp" + (respondida(v) || adj.length ? "" : " vacia")}>
                 <h3>{p.titulo || p.tipo}</h3>
+                {desc.length > 0 && (
+                  <details className="frm-desc">
+                    <summary>Ver descripción</summary>
+                    {desc.map((d) => <div key={d.k}>{d.t && <b>{d.t}</b>}{d.x && <Rico texto={d.x} />}</div>)}
+                  </details>
+                )}
                 {p.tipo === "roleplay" ? (
                   misInts.length ? misInts.map((it) => (
                     <details key={it.id} className="frm-chat" open={misInts.length === 1}>
