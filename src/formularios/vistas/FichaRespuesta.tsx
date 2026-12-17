@@ -116,7 +116,7 @@ export function FichaRespuesta({ id, rid, lateral, onCerrar, onCambio }: Props) 
   const sumaManual = Object.values(r.puntos_manual ?? {}).reduce((s, n) => s + (Number(n) || 0), 0);
 
   return (
-    <div className={"frm-ficha" + (lateral ? " lateral" : "")}>
+    <div className={"frm-ficha" + (lateral ? " frm-ficha-lat" : "")}>
       <div className="bar">
         {lateral
           ? <><button type="button" className="btn ghost mini" onClick={onCerrar} aria-label="Cerrar">✕ Cerrar</button>

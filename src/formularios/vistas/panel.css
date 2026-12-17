@@ -306,10 +306,10 @@ th[aria-sort] .frm-flecha{opacity:1;color:var(--ink)}
 .frm-panel-fondo{position:fixed;inset:0;z-index:150;background:rgba(0,0,0,.25);display:flex;justify-content:flex-end}
 .frm-panel-lat{width:min(760px,100%);height:100%;overflow-y:auto;background:var(--bg);color:var(--ink);box-shadow:-12px 0 40px rgba(0,0,0,.18);padding:14px 18px 30px;animation:frm-entra .18s ease-out}
 @keyframes frm-entra{from{transform:translateX(30px);opacity:.4}to{transform:none;opacity:1}}
-.frm-ficha.lateral .bar{position:sticky;top:-14px;background:var(--bg);z-index:2;padding:8px 0;margin-top:-8px}
-.frm-ficha.lateral .frm-ficha-cols{grid-template-columns:1fr}
-.frm-ficha.lateral .frm-ficha-cols aside{position:static}
-.frm-ficha.lateral h1{font-size:22px}
+.frm-ficha.frm-ficha-lat .bar{position:sticky;top:-14px;background:var(--bg);z-index:2;padding:8px 0;margin-top:-8px}
+.frm-ficha.frm-ficha-lat .frm-ficha-cols{grid-template-columns:1fr}
+.frm-ficha.frm-ficha-lat .frm-ficha-cols aside{position:static}
+.frm-ficha.frm-ficha-lat h1{font-size:22px}
 .frm-aviso{display:block;margin:6px 0;padding:8px 10px;border-radius:8px;background:#fff6e0;color:#8a5a00;font-size:13px}
 /* Ventana lateral de WhatsApp */
 .frm-chat-fondo{z-index:170}
@@ -349,3 +349,10 @@ button.frm-wa{cursor:pointer}
 .frm-wa-bola{position:absolute;top:-7px;right:-7px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#e5484d;color:#fff;font-size:11px;font-weight:700;line-height:18px;text-align:center;box-shadow:0 0 0 2px #fff}
 .frm-wa-bola.punto{min-width:12px;width:12px;height:12px;padding:0;top:-4px;right:-4px;background:#f9b900}
 .frm-wa.nuevo{box-shadow:0 0 0 2px rgba(229,72,77,.25)}
+/* Móvil: la respuesta y el chat ocupan toda la pantalla */
+@media (max-width:760px){
+  .frm-panel-fondo{z-index:200}
+  .frm-panel-lat,.frm-chat,.frm-chat.frm-chat-full{width:100%;height:100dvh;box-shadow:none;animation:none}
+  .frm-panel-lat{padding:10px 14px 30px}
+  .frm-ficha.frm-ficha-lat .bar{top:-10px}
+}

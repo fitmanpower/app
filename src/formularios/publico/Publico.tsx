@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { llamar, LOGO, subirFirmado, ErrorApi } from "../api";
 import {
-  errorDe, esPantalla, kArch, kCom, primera, progreso, puntuar, recorrido, respondida, siguiente, visible,
+  descartadaYa, errorDe, esFiltro, esPantalla, kArch, kCom, primera, progreso, puntuar, recorrido, respondida, siguiente, visible,
   type Contenido, type Pregunta, type Respuestas, type Valor,
 } from "../motor";
 import { Grabador, SubirArchivo, type Subida } from "./Grabador";
@@ -147,7 +147,17 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio }: { sl
     const e = esLocal && (["roleplay", "video", "audio", "archivo"].includes(p.tipo) || p.cfg?.adjunto) ? null : errorDe(p, resp[p.id], resp);
     if (e) { setErr(e); return; }
     setErr(null);
-    if (!esLocal) {
+    if (esLocal && esFiltro(p) && descartadaYa(c, resp)) { finalForzado.current = null; await enviar(resp); return; }
+    if (!esLocal && p.filtro) {
+      // Pregunta-filtro: se espera al servidor por si con esta respuesta queda descartada (entonces termina aquí).
+      setFase({ t: "enviando" });
+      try {
+        const t = await asegurarToken();
+        const j = await llamar<{ ok: boolean; final?: Final }>("guardar", { token: t, respuestas: resp }, !!prueba);
+        if (j.final) { try { localStorage.removeItem(clave(slug!)); } catch { /* */ } setFase({ t: "final", f: j.final }); return; }
+      } catch { /* si falla, sigue: al enviar se vuelve a comprobar */ }
+      setFase({ t: "preguntas" });
+    } else if (!esLocal) {
       asegurarToken().then((t) => llamar("guardar", { token: t, respuestas: resp }, !!prueba)).catch(() => {});
     }
     const s = siguiente(c, idx, resp);
