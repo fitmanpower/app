@@ -1,3 +1,3 @@
-import { TiposLlamada } from "@/crm/vistas/TiposLlamada";
+import { redirect } from "next/navigation";
 
-export default function Pagina() { return <TiposLlamada />; }
+export default function Pagina() { redirect("/llamadas/tipos"); }

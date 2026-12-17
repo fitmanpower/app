@@ -85,7 +85,7 @@ export const AREAS: Area[] = [
           "Las cuentas de los closers y coaches tienen que ser de Google Workspace con grabación (Business Standard o superior)",
           "Cada uno vuelve a iniciar sesión con Google en «Mi agenda» › Mis conexiones y acepta todas las casillas",
         ],
-        ir: { t: "Ver grabaciones", href: "/crm/grabaciones" },
+        ir: { t: "Ver grabaciones", href: "/llamadas" },
         comprobar: (d) => {
           const usanMeet = closers(d).filter((p) => (p.video?.proveedor ?? (p.google?.meet === false ? "ninguna" : "meet")) === "meet");
           const mal = usanMeet.filter((p) => !p.google?.conectado || d.sinGrabar?.some((x) => x.equipo_id === p.id));

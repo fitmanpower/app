@@ -150,7 +150,7 @@ export function Ficha({ id }: { id: string }) {
   const vistas = useApartadosCrm();
   const todoVe = vistas.includes("crm_todos");
   const ve = { setting: todoVe || vistas.includes("crm_setting"), llamadas: todoVe || vistas.includes("crm_llamadas"), cliente: todoVe || vistas.includes("crm_clientes"),
-    grabaciones: todoVe || vistas.includes("crm_grabaciones") || vistas.includes("crm_llamadas") };
+    grabaciones: todoVe || sesion.apartados.includes("crm_grabaciones") || vistas.includes("crm_llamadas") };
   const volver = "/crm";
   const chatArriba = useSearchParams().get("chat") === "1";
   const [p, setP] = useState<PersonaCrm | null | undefined>(undefined);
@@ -282,7 +282,7 @@ export function Ficha({ id }: { id: string }) {
                     {g.duracion_s && <span className="m">{duracion(g.duracion_s)}</span>}
                     {g.analisis && <span className="m">Nota {Math.round(g.analisis.total)}/{g.analisis.max}</span>}
                     <span style={{ flex: 1 }} />
-                    <Link className="btn mini" href={`/crm/grabacion/${g.id}`}>Ver llamada ›</Link>
+                    <Link className="btn mini" href={`/llamadas/grabacion/${g.id}`}>Ver llamada ›</Link>
                   </div>
                   {g.resumen?.resultado && <p style={{ margin: "4px 0", fontWeight: 700, fontSize: 13 }}>{g.resumen.resultado}{g.resumen.temperatura && <span className="m"> · {TEMPERATURA[g.resumen.temperatura]?.t}</span>}</p>}
                   {(g.resumen?.nota || g.resumen?.resumen) && <div className="crm-obs">{g.resumen.nota || g.resumen.resumen}</div>}

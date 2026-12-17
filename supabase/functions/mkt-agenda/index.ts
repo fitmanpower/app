@@ -8,6 +8,8 @@
 //   POST ?accion=recordatorios (cron, x-sync-key)    recordatorios + avisos por cambios (cola mkt_avisos_cola)
 //   POST ?accion=revisar {empresa, agenda, enlace?, dias?, desde?}  (JWT de admin/editor) «Revisar calendario»: cada hora libre o por qué no
 //   POST ?accion=panel_huecos|panel_mover {empresa, cita, equipo_id, fecha?, inicio, fuera?, motivo?}  (JWT de admin/editor) cambiar hora o closer desde la app
+//   POST ?accion=panel_crear {empresa, equipo_id, inicio, duracion_min, agenda?, enlace?, tipo?, nombre?, email?, telefono?, instagram?, persona_id?, nota?, avisar?}
+//        (JWT; admin/editor para cualquiera, «solo ver» solo para sí) añadir una llamada a mano: evento en su Google con Meet/Zoom y grabación automática.
 // Despliegue con verify_jwt = false (es pública). Escribe con service role.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { ACTIVAS, POR_REAGENDAR, aplica, estadoDe, calcularHuecos, revisarHuecos, conEnlace, conTelefono, elegirCloser, formPublico, motivosNoCualifica, notificacionesDe, origenDe, rellenar, textoDefecto, tituloAviso, tituloEvento, type Agenda, type Formulario, type Momento, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
@@ -618,6 +620,52 @@ Deno.serve(async (req) => {
       }
       return json({ dias: revisarHuecos(a, equipo, ocupado, new Date(), ZONA, dias, desde), closers: equipo.map((p) => ({ id: p.id, nombre: p.nombre })), avisos, zona: ZONA,
         reglas: { duracion_min: a.duracion_min, intervalo_min: a.intervalo_min, antelacion_h: a.antelacion_h, ventana_dias: a.ventana_dias, por_hueco: a.por_hueco } });
+    }
+
+    // ── Desde la app: añadir una llamada a mano (cualquier día y hora, sin mirar huecos) ──
+    if (accion === "panel_crear") {
+      const eid = String(body.empresa ?? "");
+      const jwt = req.headers.get("authorization")?.replace(/^Bearer /, "");
+      const { data: u } = jwt ? await db.auth.getUser(jwt) : { data: { user: null } };
+      if (!u?.user) return json({ error: "Sin sesión" }, 401);
+      const { data: m } = await db.from("mkt_miembros").select("rol").eq("empresa_id", eid).eq("user_id", u.user.id).maybeSingle();
+      if (!m) return json({ error: "Sin permiso" }, 403);
+      const { data: per } = await db.from("mkt_equipo").select("*").eq("empresa_id", eid).eq("id", String(body.equipo_id ?? "")).maybeSingle();
+      if (!per) return json({ error: "Elige quién hace la llamada" }, 400);
+      // Quien solo ve puede añadirse llamadas a sí mismo (Mi agenda).
+      if (m.rol === "lector" && per.user_id !== u.user.id) return json({ error: "Solo puedes añadir llamadas tuyas" }, 403);
+      const inicio = new Date(String(body.inicio ?? ""));
+      if (isNaN(+inicio)) return json({ error: "Fecha no válida" }, 400);
+      const dur = Math.min(480, Math.max(5, Math.round(Number(body.duracion_min) || 60)));
+      const fin = new Date(inicio.getTime() + dur * 60e3);
+      const { data: ag } = body.agenda ? await db.from("mkt_agendas").select("*").eq("empresa_id", eid).eq("id", String(body.agenda)).maybeSingle() : { data: null };
+      // Sin calendario: lo justo para crear el evento (título, tipo de llamada).
+      const a: Agenda = ag ? conEnlace(ag as Agenda, String(body.enlace ?? "")) : ({ id: "", empresa_id: eid, nombre: "Llamada", titulo_evento: null, tipo_llamada: null } as unknown as Agenda);
+      const tipo = String(body.tipo ?? "").trim();
+      if (tipo) a.tipo_llamada = tipo;
+      const txt = (k: string, n = 200) => (String(body[k] ?? "").trim().slice(0, n) || null);
+      let fijos = { nombre: txt("nombre"), email: txt("email")?.toLowerCase() ?? null, telefono: txt("telefono", 40), instagram: txt("instagram", 80) };
+      let persona_id: string | null = null;
+      if (body.persona_id) {
+        const { data: pe } = await db.from("mkt_personas").select("id,nombre,email,telefono,instagram").eq("empresa_id", eid).eq("id", String(body.persona_id)).maybeSingle();
+        if (pe) { persona_id = pe.id; fijos = { nombre: fijos.nombre ?? pe.nombre, email: fijos.email ?? pe.email, telefono: fijos.telefono ?? pe.telefono, instagram: fijos.instagram ?? pe.instagram }; }
+      }
+      const nota = txt("nota", 2000);
+      const respuestas = nota ? [{ id: "nota", titulo: "Nota", valor: nota }] : [];
+      const { data: cita, error } = await db.from("mkt_citas").insert({
+        empresa_id: eid, agenda_id: ag?.id ?? null, equipo_id: per.id, inicio: inicio.toISOString(), fin: fin.toISOString(), estado: "agendada", cualifica: null, motivos: [],
+        ...fijos, ...(persona_id ? { persona_id } : {}), respuestas, atribucion: { origen: "manual" }, enlace: ag ? (a as { enlace?: string | null }).enlace ?? null : null,
+        historial: [{ t: new Date().toISOString(), tipo: "creada_a_mano", por: "equipo", quien: u.user.email ?? null }],
+      }).select("id").single();
+      if (error) return json({ error: error.message }, 400);
+      const ev = await crearEvento(a, per as Persona, inicio, fin, { citaId: cita.id, estado: "agendada", ...fijos, motivos: [], respuestas });
+      if (ev) await db.from("mkt_citas").update({ google_event_id: ev.id, meet_url: ev.meet }).eq("id", cita.id);
+      // Avisos del calendario (confirmación al lead, Slack…) solo si se pide y hay calendario.
+      if (ag && body.avisar) {
+        const env = await avisar("reservada", cita.id);
+        await db.from("mkt_citas").update({ avisos: Object.fromEntries(Object.entries(env).map(([k, ok]) => [`reservada_${k}`, marca(ok)])) }).eq("id", cita.id);
+      }
+      return json({ ok: true, id: cita.id, meet_url: ev?.meet ?? null, sin_google: !per.google?.conectado });
     }
 
     // ── Desde la app (admin o editor): cambiar la hora y/o el closer de una llamada ──

@@ -7,7 +7,7 @@ import { useMarketing } from "@/marketing/Contexto";
 import { leerEquipo } from "@/ventas/datos";
 import type { Persona } from "@/ventas/logica";
 import { leerPersonas } from "../datos";
-import { duracion, ESTADOS_GRAB, fnGrab, guardarGrabacion, leerGrabacion, leerGrupos, leerTipos, mmss, TEMPERATURA, type Grabacion as G, type GrupoEquipo, type TipoLlamada } from "../grabaciones";
+import { duracion, ESTADOS_GRAB, fnGrab, guardarGrabacion, leerGrabacion, leerGrupos, leerTipos, mmss, PROVEEDOR, TEMPERATURA, type Grabacion as G, type GrupoEquipo, type TipoLlamada } from "../grabaciones";
 import { fHora, nombreDe, type PersonaCrm } from "../tipos";
 import { Chip } from "./Cabecera";
 import { Nota } from "./VistaGrabaciones";
@@ -63,7 +63,7 @@ export function Grabacion({ id }: { id: string }) {
   }, [activa, pest, buscar]);
 
   if (g === undefined) return <p className="crm-vacio">Cargando…</p>;
-  if (!g) return <p className="crm-vacio">No existe esta llamada. <Link href="/crm/grabaciones">Volver</Link></p>;
+  if (!g) return <p className="crm-vacio">No existe esta llamada. <Link href="/llamadas">Volver</Link></p>;
 
   const tipo = tipos.find((t) => t.id === g.tipo_id) ?? null;
   const e = ESTADOS_GRAB[g.estado];
@@ -81,6 +81,13 @@ export function Grabacion({ id }: { id: string }) {
     catch (x) { aviso((x as Error).message); }
     setOcupado(false);
   };
+  const automatizarYa = async () => {
+    if (g.automatizaciones?.some((h) => h.cumple) && !window.confirm("Algunas ya se hicieron en esta llamada. ¿Repetirlas todas (puede duplicar notas o avisos)?")) return;
+    setOcupado(true);
+    try { await fnGrab("automatizar", { empresa: g.empresa_id, id: g.id, forzar: true }); aviso("✓ Automatizaciones lanzadas"); cargar(); }
+    catch (x) { aviso((x as Error).message); }
+    setOcupado(false);
+  };
   const analizar = async () => {
     setOcupado(true);
     try { await fnGrab("analizar", { empresa: g.empresa_id, id: g.id }); aviso("✓ Analizada de nuevo"); cargar(); }
@@ -90,7 +97,7 @@ export function Grabacion({ id }: { id: string }) {
 
   return (
     <div className="gr">
-      <Link href="/crm/grabaciones" className="crm-volver">‹ Grabaciones</Link>
+      <Link href="/llamadas" className="crm-volver">‹ Grabaciones</Link>
       <div className="crm-per">
         <h1>{con ?? g.titulo ?? "Llamada"}</h1>
         {tipo && <Chip t={tipo.nombre} c={tipo.color} />}
@@ -99,7 +106,7 @@ export function Grabacion({ id }: { id: string }) {
         <div className="crm-datos">
           <span>{fHora(g.inicio)}</span>
           {g.duracion_s && <span>{duracion(g.duracion_s)}</span>}
-          <span>{g.proveedor === "zoom" ? "Zoom" : "Google Meet"}</span>
+          <span>{PROVEEDOR[g.proveedor] ?? g.proveedor}</span>
           <span>Equipo: {(g.equipo_ids?.length ? g.equipo_ids : g.equipo_id ? [g.equipo_id] : []).map(nombreEq).join(", ") || "—"}</span>
           {g.cliente_id && <span>Clienta{g.semana ? ` · semana ${g.semana}` : ""}</span>}
           {g.persona_id && <Link href={`/crm/persona/${g.persona_id}`}>Abrir ficha del CRM ›</Link>}
@@ -124,10 +131,11 @@ export function Grabacion({ id }: { id: string }) {
         <div className="gr-izq">
           {g.video ? (
             video ? (
-              <video ref={ref} className="gr-video" src={video} controls preload="metadata" playsInline onTimeUpdate={(ev) => setAhora(Math.floor(ev.currentTarget.currentTime))} />
+              <video ref={ref} className={"gr-video" + (g.video.tipo === "audio" ? " gr-audio" : "")} src={video} controls preload="metadata" playsInline onTimeUpdate={(ev) => setAhora(Math.floor(ev.currentTarget.currentTime))} />
             ) : <div className="gr-video gr-sin">{errVideo ? `No se pudo abrir el vídeo: ${errVideo}` : "Cargando vídeo…"}</div>
           ) : g.estado === "lista" ? <div className="gr-video gr-sin">Esta llamada no tiene vídeo (solo transcripción).</div> : null}
           {g.video?.ver && <a className="gr-ext" href={g.video.ver} target="_blank" rel="noreferrer">Abrir el original en {g.proveedor === "zoom" ? "Zoom" : "Drive"} ↗</a>}
+          {g.video?.tipo === "audio" && <p className="m">Solo audio: grabado con la extensión de Chrome.</p>}
 
           {!!r?.momentos?.length && (
             <section className="crm-sec">
@@ -151,6 +159,22 @@ export function Grabacion({ id }: { id: string }) {
             )}
             {editor && g.estado === "lista" && !editando && <button className="btn mini" disabled={ocupado} onClick={analizar} style={{ marginTop: 10 }}>{ocupado ? "Analizando…" : "↻ Volver a analizar con IA"}</button>}
           </section>
+
+          {(!!g.automatizaciones?.length || (editor && g.estado === "lista")) && (
+            <section className="crm-sec">
+              <h2>⚡ Automatizaciones<span className="sp" />{editor && g.estado === "lista" && <button className="btn mini" disabled={ocupado} onClick={automatizarYa}>{ocupado ? "…" : "Lanzar ahora"}</button>}</h2>
+              {!g.automatizaciones?.length ? <p className="m">Ninguna se ha lanzado en esta llamada. Se configuran en <Link href="/llamadas/automatizaciones">Llamadas › Automatizaciones</Link>.</p> : (
+                <ul className="gr-auto">
+                  {g.automatizaciones.map((h) => (
+                    <li key={h.id}>
+                      <b>{h.cumple ? (h.ok ? "✓" : "⚠") : "–"} {h.nombre}</b>
+                      {!h.cumple ? <span className="m"> · no se cumplían las condiciones</span> : h.acciones.map((x, i) => <div key={i} className="m" style={{ color: x.ok ? undefined : "#d93025" }}>{x.ok ? "· " : "✗ "}{x.detalle ?? x.tipo}</div>)}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
         </div>
 
         <div className="gr-der">
@@ -169,6 +193,7 @@ export function Grabacion({ id }: { id: string }) {
                 <Lista t="Puntos clave" l={r.puntos} />
                 <Lista t="Objeciones" l={r.objeciones} />
                 <Lista t="Siguientes pasos" l={r.siguientes} />
+                {Object.entries(r.informes ?? {}).map(([t, x]) => <div key={t} className="gr-nota-crm"><b>📄 {t}</b><p style={{ whiteSpace: "pre-wrap" }}>{x}</p></div>)}
                 {g.resumen_modelo && <p className="m">Hecho con IA ({g.resumen_modelo}).</p>}
               </div>
             )

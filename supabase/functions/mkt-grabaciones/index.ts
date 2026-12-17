@@ -8,14 +8,18 @@
 //        reuniones instantáneas de Zoom con la grabación en la nube por defecto de la cuenta) de las últimas 48 h.
 //   POST ?accion=recoger_una {empresa, id}   (JWT miembro) buscar ahora la grabación de una llamada
 //   POST ?accion=analizar {empresa, id}      (JWT editor) rehacer etiquetas y análisis (p. ej. tras cambiar el tipo)
+//   POST ?accion=automatizar {empresa, id, forzar?} (JWT editor) lanzar las automatizaciones de la llamada (forzar = repetir las hechas)
 //   POST ?accion=enlace_video {empresa, id}  (JWT miembro) enlace firmado (6 h) para ver el vídeo dentro de la app
 //   GET  ?accion=video&id&exp&f              el vídeo, por trozos (Range), leído del Drive del closer o de la nube de Zoom
 //   POST ?accion=zoom_estado|zoom_inicio|zoom_desconectar|video_guardar {token}  conexiones de cada persona (su enlace personal)
 //   POST ?accion=zoom_app_estado {empresa}   (JWT) ¿está la app de Zoom de la empresa? y la dirección de vuelta
 //   GET  /zoom                               vuelta de Zoom tras iniciar sesión
+//   POST ?accion=ext_yo|ext_inicio|ext_parte|ext_fin {token, …}  extensión de Chrome: graba el audio de cualquier Meet y lo sube por trozos (ext.ts)
 // Despliegue con verify_jwt = false (el vídeo se pide sin cabeceras): la función valida el JWT o la firma.
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { ia, json as jsonIA, LimiteIA } from "./ia.ts";
+import { automatizar } from "./auto.ts";
+import { extFin, extInicio, extParte, extYo, FalloExt, recogerExtension, urlAudio } from "./ext.ts";
 import { activarMeet, activarZoom, codigoMeet, MEET, proveedorDe, tokenGoogle, tokenZoom, ZOOM, type VideoCfg } from "./video.ts";
 
 const URL_SB = Deno.env.get("SUPABASE_URL")!;
@@ -32,7 +36,7 @@ class Fallo extends Error {}
 type Persona = { id: string; empresa_id: string; nombre: string; email: string | null; activo: boolean; zona?: string; google: Record<string, any> | null; video: VideoCfg | null; token_google: string };
 type Linea = { s: number; q: string; t: string };
 type Grab = {
-  id: string; empresa_id: string; cita_id: string | null; persona_id: string | null; equipo_id: string | null; proveedor: "meet" | "zoom"; reunion: string | null; codigo: string | null;
+  id: string; empresa_id: string; cita_id: string | null; persona_id: string | null; equipo_id: string | null; proveedor: "meet" | "zoom" | "extension"; reunion: string | null; codigo: string | null;
   url: string | null; estado: string; activacion: Record<string, any>; motivo: string | null; titulo: string | null; tipo_id: string | null; equipo_ids: string[]; cliente_id: string | null;
   semana: number | null; es_equipo: boolean; grupo_id?: string | null; invitados: { email: string; nombre?: string | null }[]; inicio: string | null; fin: string | null; duracion_s: number | null;
   video: Record<string, any> | null; participantes: { nombre: string; email?: string | null }[]; transcripcion: Linea[]; resumen: Record<string, any> | null; analisis: Record<string, any> | null;
@@ -154,8 +158,11 @@ async function buscarSueltas(p: Persona) {
         todas(`${MEET}/${r.name}/transcripts`, t, "transcripts").catch(() => []),
       ]);
       if (!grab.length && !trans.length) continue; // no se grabó: no se apunta
+      // Sala de una llamada del calendario usada otro día (p. ej. se adelantó): hereda con quién era y su tipo.
+      const { data: cal } = await db.from("mkt_grabaciones").select("titulo,persona_id,cliente_id,tipo_id,semana").eq("empresa_id", p.empresa_id).eq("reunion", r.space).not("cita_id", "is", null).limit(1).maybeSingle();
       nuevas.push({ empresa_id: p.empresa_id, equipo_id: p.id, equipo_ids: [p.id], proveedor: "meet", codigo: r.name, reunion: r.space,
-        url: sp.meetingUri ?? (codigo ? `https://meet.google.com/${codigo}` : null), titulo: "Meet sin calendario" + (codigo ? ` (${codigo})` : ""),
+        ...(cal ? { persona_id: cal.persona_id, cliente_id: cal.cliente_id, tipo_id: cal.tipo_id, semana: cal.semana } : {}),
+        url: sp.meetingUri ?? (codigo ? `https://meet.google.com/${codigo}` : null), titulo: cal?.titulo ? `${cal.titulo} (otro día)` : "Meet sin calendario" + (codigo ? ` (${codigo})` : ""),
         inicio: r.startTime, fin: r.endTime, activacion: { ok: true, suelta: true, at: new Date().toISOString() }, estado: "esperando", invitados: [] });
     }
   }
@@ -484,6 +491,14 @@ async function procesar(g: Grab, eq: Persona[], tipos: Tipo[]) {
   try {
     const a = await analizar({ ...g, ...base }, tipos, eq, ctx);
     if (a) await db.from("mkt_grabaciones").update({ tipo_id: a.tipo_id, resumen: a.resumen, analisis: a.analisis, resumen_modelo: a.modelo }).eq("id", g.id);
+    // Automatizaciones (Llamadas › Automatizaciones): CRM, estado de la llamada, alta, informes, Slack…
+    if (a) {
+      const tipo = tipos.find((t) => t.id === a.tipo_id) ?? null;
+      const equipo = ctx.equipo_ids.map((id) => eq.find((p) => p.id === id)?.nombre).filter(Boolean).join(", ");
+      const con = ctx.es_equipo ? "Reunión de equipo" : ctx.cliente?.nombre ?? ctx.persona?.nombre ?? g.titulo ?? "";
+      await automatizar(db, { ...g, ...base, tipo_id: a.tipo_id, resumen: a.resumen, analisis: a.analisis }, { tipoClave: tipo?.clave ?? null, tipoNombre: tipo?.nombre ?? null, equipo, con })
+        .catch((e) => console.error("automatizaciones", g.id, e));
+    }
     return { ok: true };
   } catch (e) {
     console.error("análisis", g.id, e);
@@ -519,7 +534,7 @@ async function recogerUna(g: Grab, eq: Persona[], tipos: Tipo[]): Promise<string
   const p = eq.find((x) => x.id === g.equipo_id);
   if (!p) { await db.from("mkt_grabaciones").update({ estado: "error", motivo: "La llamada no tiene closer o coach" }).eq("id", g.id); return "error"; }
   let r: Recogida;
-  try { r = g.proveedor === "zoom" ? await recogerZoom(g, p) : await recogerMeet(g, p); }
+  try { r = g.proveedor === "extension" ? await recogerExtension(db, g, p.nombre) : g.proveedor === "zoom" ? await recogerZoom(g, p) : await recogerMeet(g, p); }
   catch (e) { r = { e: "esperar", motivo: String((e as Error).message ?? e).slice(0, 200) }; }
   const fin = Date.parse(g.fin ?? "") || Date.now();
   if (r.e === "esperar") {
@@ -592,6 +607,11 @@ async function servirVideo(req: Request, url: URL) {
   const m = (req.headers.get("range") ?? "").match(/bytes=(\d*)-(\d*)/);
   let ini = m?.[1] ? Number(m[1]) : 0, fin = m?.[2] ? Number(m[2]) : ini + TROZO - 1;
   if (tam) fin = Math.min(fin, tam - 1, ini + TROZO - 1);
+  // Audio de la extensión de Chrome: enlace firmado del almacenamiento (el navegador pide los trozos él solo).
+  if (v.tipo === "audio" && v.path) {
+    const u = await urlAudio(db, v.path);
+    return u ? Response.redirect(u, 302) : new Response("No se pudo leer el audio", { status: 502, headers: CORS });
+  }
   let r: Response;
   if (v.tipo === "drive") {
     const t = await tokenGoogle(db, g.empresa_id, v.dueno);
@@ -668,6 +688,12 @@ Deno.serve(async (req) => {
       return json(await recoger());
     }
 
+    // Extensión de Chrome (con el código personal de cada uno).
+    if (accion === "ext_yo") return json(await extYo(db, body));
+    if (accion === "ext_inicio") return json(await extInicio(db, body));
+    if (accion === "ext_parte") return json(await extParte(db, body));
+    if (accion === "ext_fin") return json(await extFin(db, body));
+
     // Conexiones con el enlace personal (sirve en /g/<token>, Mi agenda y Conexiones).
     if (accion === "zoom_estado" || accion === "zoom_inicio" || accion === "zoom_desconectar" || accion === "video_guardar") {
       const p = await personaDeToken(String(body.token ?? ""));
@@ -738,9 +764,19 @@ Deno.serve(async (req) => {
       if (!r.ok) throw new Fallo("La IA no pudo analizarla ahora; prueba en un momento");
       return json({ ok: true });
     }
+    if (accion === "automatizar") {
+      await usuario(req, eid, true);
+      if (g.estado !== "lista" || !g.resumen || g.resumen.error) throw new Fallo("Aún no hay análisis de esta llamada");
+      const { eq, tipos } = await datosEmpresa(eid);
+      const ctx = await etiquetar(g as Grab, eq);
+      const tipo = tipos.find((t) => t.id === g.tipo_id) ?? null;
+      const equipo = ctx.equipo_ids.map((x) => eq.find((p) => p.id === x)?.nombre).filter(Boolean).join(", ");
+      const con = ctx.es_equipo ? "Reunión de equipo" : ctx.cliente?.nombre ?? ctx.persona?.nombre ?? g.titulo ?? "";
+      return json({ hechas: await automatizar(db, g, { tipoClave: tipo?.clave ?? null, tipoNombre: tipo?.nombre ?? null, equipo, con }, !!body.forzar) });
+    }
     return json({ error: "Acción no válida" }, 400);
   } catch (e) {
-    if (!(e instanceof Fallo)) console.error(accion, e);
+    if (!(e instanceof Fallo) && !(e instanceof FalloExt)) console.error(accion, e);
     return json({ error: String((e as Error).message ?? e) }, 400);
   }
 });
