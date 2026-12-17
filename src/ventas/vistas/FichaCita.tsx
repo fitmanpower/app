@@ -1,9 +1,10 @@
 "use client";
 // Ficha de una llamada (vista de calendario y lista de citas): todos los datos, el estado actual resaltado,
 // cambiar el estado, la hora o el closer. Todo cambio pide confirmación antes de guardarse.
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
-import { cambiarCita, huecosParaMover, leerCita, moverCita } from "../datos";
+import { cambiarCita, grabacionDeCita, huecosParaMover, leerCita, moverCita } from "../datos";
 import { ESTADOS_ELEGIBLES, estadoDe, origenDe, type Agenda, type Cita, type Persona } from "../logica";
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -38,6 +39,9 @@ export function FichaCita({ cita: inicial, agendas, equipo, onCerrar, onCambio }
 
   // Datos completos (token, historial…) por si la lista trajo menos.
   useEffect(() => { leerCita(inicial.id).then(setC, () => {}); }, [inicial.id]);
+  // Grabación de la llamada (se apunta al crear la videollamada): enlace directo desde el calendario.
+  const [grab, setGrab] = useState<Awaited<ReturnType<typeof grabacionDeCita>>>(null);
+  useEffect(() => { grabacionDeCita(inicial.id).then(setGrab, () => {}); }, [inicial.id]);
   useEffect(() => {
     if (!mover || !closer) return;
     let vivo = true;
@@ -145,7 +149,11 @@ export function FichaCita({ cita: inicial, agendas, equipo, onCerrar, onCambio }
             <div><dt>Setter</dt><dd>{c.setter || "—"}</dd></div>
             <div><dt>Calendario</dt><dd>{agenda?.nombre ?? "—"}{enlace ? ` · ${enlace.nombre}` : ""}</dd></div>
             <div><dt>Cualifica</dt><dd>{c.cualifica === false ? <span className="err">No: {c.motivos.join(" · ")}</span> : c.cualifica ? "Sí" : "—"}</dd></div>
-            {c.meet_url && <div><dt>Meet</dt><dd><a href={c.meet_url} target="_blank" rel="noreferrer">Unirse con Google Meet ↗</a></dd></div>}
+            {c.meet_url && <div><dt>Videollamada</dt><dd><a href={c.meet_url} target="_blank" rel="noreferrer">{/zoom\.us/.test(c.meet_url) ? "Unirse con Zoom ↗" : "Unirse con Google Meet ↗"}</a></dd></div>}
+            {grab && <div><dt>Grabación</dt><dd>
+              <Link href={`/llamadas/grabacion/${grab.id}`}>{grab.estado === "lista" ? "🎥 Ver grabación, transcripción y análisis ›" : grab.estado === "sin_grabacion" ? "Sin grabación ›" : grab.estado === "programada" ? "Se grabará sola ›" : "Recogiendo la grabación… ›"}</Link>
+              {grab.estado === "programada" && grab.activacion?.ok === false && <div className="fc-nota" style={{ color: "#d93025" }}>⚠ No se grabará: {grab.activacion.motivo}</div>}
+            </dd></div>}
             {gestionar && <div><dt>Enlace del lead</dt><dd><button type="button" className="fc-link" onClick={() => { navigator.clipboard?.writeText(gestionar); aviso("Enlace copiado"); }}>Copiar enlace para cambiar o cancelar</button></dd></div>}
             {c.zona && <div><dt>Zona del lead</dt><dd>{c.zona.replace(/_/g, " ")}</dd></div>}
           </dl>

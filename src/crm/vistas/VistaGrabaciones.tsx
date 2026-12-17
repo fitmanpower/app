@@ -1,15 +1,15 @@
 "use client";
-// CRM › Grabaciones: todas las llamadas grabadas (Meet o Zoom), con buscador en lo que se dijo, filtros por tipo, closer/coach y estado,
+// Llamadas › Grabaciones: todas las llamadas grabadas (Meet o Zoom), con buscador en lo que se dijo, filtros por tipo, closer/coach y estado,
 // y las que se quedaron sin grabar. Cada fila abre la página de la llamada.
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { leerEquipo } from "@/ventas/datos";
 import type { Persona } from "@/ventas/logica";
-import { duracion, ESTADOS_GRAB, leerGrabaciones, leerGrupos, leerTipos, POR_PAGINA_GRAB, TEMPERATURA, type FiltroGrab, type GrabacionFila, type GrupoEquipo, type TipoLlamada } from "../grabaciones";
+import { duracion, ESTADOS_GRAB, leerGrabaciones, leerGrupos, leerTipos, POR_PAGINA_GRAB, PROVEEDOR, TEMPERATURA, type FiltroGrab, type GrabacionFila, type GrupoEquipo, type TipoLlamada } from "../grabaciones";
 import { fHora } from "../tipos";
-import { Cabecera, Chip, Paginas, useRetraso } from "./Cabecera";
+import { Chip, Paginas, useRetraso } from "./Cabecera";
+import { CabeceraLlamadas } from "@/llamadas/Cabecera";
 
 const PERIODOS: { k: NonNullable<FiltroGrab["periodo"]>; t: string }[] = [
   { k: "7", t: "Últimos 7 días" }, { k: "30", t: "Últimos 30 días" }, { k: "90", t: "Últimos 90 días" }, { k: "todas", t: "Todas" }, { k: "proximas", t: "Próximas" },
@@ -61,7 +61,7 @@ export function VistaGrabaciones() {
 
   return (
     <>
-      <Cabecera extra={admin && <Link className="btn" href="/crm/grabaciones/tipos">⚙ Tipos de llamada y equipos</Link>} />
+      <CabeceraLlamadas />
       <div className="crm-bar">
         <input type="search" placeholder="Buscar en lo que se dijo: «precio», «mi pareja», un nombre…" value={q} onChange={(e) => { reset(); setQ(e.target.value); }} style={{ minWidth: 300 }} />
         <select value={tipo} onChange={(e) => { reset(); setTipo(e.target.value); }} aria-label="Tipo">
@@ -82,7 +82,7 @@ export function VistaGrabaciones() {
         {res && <span className="crm-tot">{res.total.toLocaleString("es-ES")} llamadas</span>}
       </div>
       {!res ? <p className="crm-vacio">Cargando…</p> : !res.filas.length ? (
-        <p className="crm-vacio">{q ? "Ninguna llamada dice eso." : "Aún no hay llamadas con esos filtros. Se apuntan solas al reservar o al crear una reunión de Meet o Zoom."}</p>
+        <p className="crm-vacio">{q ? "Ninguna llamada dice eso." : "Aún no hay llamadas con esos filtros. Se apuntan solas al reservar, al añadir una llamada en el calendario o al crear una reunión de Meet o Zoom."}</p>
       ) : (
         <div className="crm-scroll">
           <table className="crm-tabla">
@@ -91,8 +91,8 @@ export function VistaGrabaciones() {
               {res.filas.map((g) => {
                 const t = g.tipo_id ? tipoDe[g.tipo_id] : null, e = ESTADOS_GRAB[g.estado];
                 return (
-                  <tr key={g.id} className="clic" onClick={() => router.push(`/crm/grabacion/${g.id}`)}>
-                    <td>{fHora(g.inicio)}<div className="m">{g.proveedor === "zoom" ? "Zoom" : "Meet"}{g.duracion_s ? " · " + duracion(g.duracion_s) : ""}</div></td>
+                  <tr key={g.id} className="clic" onClick={() => router.push(`/llamadas/grabacion/${g.id}`)}>
+                    <td>{fHora(g.inicio)}<div className="m">{PROVEEDOR[g.proveedor] ?? g.proveedor}{g.duracion_s ? " · " + duracion(g.duracion_s) : ""}</div></td>
                     <td className="n">
                       {g.es_equipo ? `Reunión de equipo${grupos.find((x) => x.id === g.grupo_id) ? " · " + grupos.find((x) => x.id === g.grupo_id)!.nombre : ""}` : g.mkt_personas?.nombre ?? g.invitados?.[0]?.nombre ?? g.invitados?.[0]?.email ?? g.titulo ?? "—"}
                       <div className="m">{[g.cliente_id && `Clienta${g.semana ? " · semana " + g.semana : ""}`, !g.es_equipo && g.titulo].filter(Boolean).join(" · ")}</div>

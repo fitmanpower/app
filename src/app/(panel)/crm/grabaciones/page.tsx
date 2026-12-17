@@ -1,3 +1,4 @@
-import { VistaGrabaciones } from "@/crm/vistas/VistaGrabaciones";
+import { redirect } from "next/navigation";
 
-export default function Pagina() { return <VistaGrabaciones />; }
+// Las grabaciones tienen ahora su propio apartado en el menú: Llamadas.
+export default function Pagina() { redirect("/llamadas"); }

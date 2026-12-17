@@ -88,6 +88,28 @@ export async function moverCita(eid: string, cita: string, cambio: { inicio: str
   if (error || (data as { error?: string })?.error) throw new Error((data as { error?: string })?.error ?? (await errorDe(error)));
   return data as { inicio: string; fin: string; equipo_id: string };
 }
+export type NuevaLlamada = { equipo_id: string; inicio: string; duracion_min: number; agenda?: string | null; enlace?: string | null; tipo?: string | null;
+  nombre?: string; email?: string; telefono?: string; instagram?: string; persona_id?: string | null; nota?: string; avisar?: boolean };
+/** Añade una llamada a mano (cualquier día y hora): crea el evento en el Google del closer o coach con Meet/Zoom y la grabación automática. */
+export async function crearLlamada(eid: string, x: NuevaLlamada) {
+  const { data, error } = await supabase().functions.invoke("mkt-agenda?accion=panel_crear", { body: { empresa: eid, ...x } });
+  if (error || (data as { error?: string })?.error) throw new Error((data as { error?: string })?.error ?? (await errorDe(error)));
+  return data as { id: string; meet_url: string | null; sin_google: boolean };
+}
+/** Personas del CRM que encajan con un texto (nombre, email, teléfono o @instagram). */
+export async function buscarPersonas(eid: string, q: string) {
+  const t = q.trim().replace(/[%,()]/g, " ").trim();
+  if (t.length < 2) return [];
+  const { data, error } = await supabase().from("mkt_personas").select("id,nombre,email,telefono,instagram,etapa").eq("empresa_id", eid)
+    .or(`nombre.ilike.%${t}%,email.ilike.%${t}%,telefono.ilike.%${t}%,instagram.ilike.%${t}%`).order("ultimo_at", { ascending: false, nullsFirst: false }).limit(8);
+  fallo(error);
+  return (data ?? []) as { id: string; nombre: string | null; email: string | null; telefono: string | null; instagram: string | null; etapa: string | null }[];
+}
+/** Grabación de una llamada del calendario (si la hay). */
+export async function grabacionDeCita(cita: string) {
+  const { data } = await supabase().from("mkt_grabaciones").select("id,estado,activacion,motivo").eq("cita_id", cita).maybeSingle();
+  return data as { id: string; estado: string; activacion: { ok?: boolean; motivo?: string } | null; motivo: string | null } | null;
+}
 export type Revision = {
   dias: { fecha: string; horas: import("./logica").HuecoRevisado[] }[]; closers: { id: string; nombre: string }[]; avisos: string[]; zona: string;
   reglas: { duracion_min: number; intervalo_min: number; antelacion_h: number; ventana_dias: number; por_hueco: number };

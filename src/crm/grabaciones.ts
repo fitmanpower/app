@@ -12,7 +12,7 @@ export type TipoLlamada = {
 };
 export type Resumen = {
   resumen?: string; puntos?: string[]; objeciones?: string[]; siguientes?: string[]; resultado?: string; temperatura?: "caliente" | "templado" | "frio" | null;
-  nota?: string; momentos?: { s: number; t: string }[]; error?: string; reintentar?: boolean;
+  nota?: string; momentos?: { s: number; t: string }[]; error?: string; reintentar?: boolean; informes?: Record<string, string>;
 };
 export type Analisis = {
   tipo_id: string; total: number; max: number; at: string; modelo?: string;
@@ -22,12 +22,14 @@ export type Analisis = {
 };
 export type EstadoGrab = "programada" | "esperando" | "lista" | "sin_grabacion" | "error";
 export type Grabacion = {
-  id: string; empresa_id: string; cita_id: string | null; persona_id: string | null; equipo_id: string | null; proveedor: "meet" | "zoom"; codigo: string | null; url: string | null;
+  id: string; empresa_id: string; cita_id: string | null; persona_id: string | null; equipo_id: string | null; proveedor: "meet" | "zoom" | "extension"; codigo: string | null; url: string | null;
   estado: EstadoGrab; activacion: { ok?: boolean; motivo?: string; at?: string }; motivo: string | null; titulo: string | null;
   tipo_id: string | null; equipo_ids: string[]; cliente_id: string | null; semana: number | null; es_equipo: boolean; grupo_id: string | null; invitados: { email: string; nombre?: string | null }[];
   inicio: string | null; fin: string | null; duracion_s: number | null; video: { tipo: string; ver?: string | null } | null;
   participantes: { nombre: string }[]; transcripcion: Linea[]; resumen: Resumen | null; analisis: Analisis | null; resumen_modelo: string | null; created_at: string;
+  automatizaciones?: HechoAuto[];
 };
+export const PROVEEDOR: Record<string, string> = { meet: "Google Meet", zoom: "Zoom", extension: "Extensión de Chrome" };
 /** Lo que se lee para la lista (sin la transcripción, que pesa). */
 export type GrabacionFila = Omit<Grabacion, "transcripcion"> & { mkt_personas?: { nombre: string | null; instagram: string | null } | null; trozo?: string };
 
@@ -123,6 +125,29 @@ export async function guardarGrupo(g: Partial<GrupoEquipo> & { empresa_id: strin
 }
 export async function borrarGrupo(id: string) {
   const { error } = await supabase().from("mkt_grupos_equipo").delete().eq("id", id);
+  fallo(error);
+}
+
+/** Automatizaciones (Llamadas › Automatizaciones): cuando acaba de analizarse una llamada, si encaja, hace sus acciones. */
+export type CondAuto = { campo: string; op: string; valor?: string };
+export type AccionAuto = { tipo: string; valor?: string; texto?: string; campo?: string; url?: string; dias?: number; titulo?: string };
+export type Automatizacion = { id: string; empresa_id: string; nombre: string; activo: boolean; tipos: string[]; cuando: CondAuto[]; hacer: AccionAuto[]; orden: number };
+export type HechoAuto = { id: string; nombre: string; at: string; ok: boolean; cumple: boolean; acciones: { tipo: string; ok: boolean; detalle?: string }[] };
+export async function leerAutomatizaciones(eid: string): Promise<Automatizacion[]> {
+  const { data, error } = await supabase().from("mkt_llamada_automatizaciones").select("*").eq("empresa_id", eid).order("orden");
+  fallo(error);
+  return (data ?? []) as Automatizacion[];
+}
+export async function guardarAutomatizacion(a: Partial<Automatizacion> & { empresa_id: string }) {
+  const fila = { ...a, updated_at: new Date().toISOString() };
+  const { data, error } = a.id
+    ? await supabase().from("mkt_llamada_automatizaciones").update(fila).eq("id", a.id).select("*").single()
+    : await supabase().from("mkt_llamada_automatizaciones").insert(fila).select("*").single();
+  fallo(error);
+  return data as Automatizacion;
+}
+export async function borrarAutomatizacion(id: string) {
+  const { error } = await supabase().from("mkt_llamada_automatizaciones").delete().eq("id", id);
   fallo(error);
 }
 

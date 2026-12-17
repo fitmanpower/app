@@ -1,5 +1,5 @@
 "use client";
-// Cabecera del CRM: una pestaña por puesto (Todos, Setting, Llamadas, Grabaciones, Clientes). Cada uno ve solo las suyas.
+// Cabecera del CRM: una pestaña por puesto (Todos, Setting, Llamadas, Clientes; las grabaciones están en su propio apartado del menú). Cada uno ve solo las suyas.
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -10,7 +10,6 @@ export const VISTAS = [
   { k: "crm_todos", href: "/crm/todos", t: "Todas las personas" },
   { k: "crm_setting", href: "/crm/setting", t: "Setting" },
   { k: "crm_llamadas", href: "/crm/llamadas", t: "Llamadas" },
-  { k: "crm_grabaciones", href: "/crm/grabaciones", t: "Grabaciones" },
   { k: "crm_clientes", href: "/crm/clientes", t: "Clientes" },
 ];
 export const useVistasCrm = () => { const { sesion } = useMarketing(); return VISTAS.filter((v) => sesion.apartados.includes(v.k)); };

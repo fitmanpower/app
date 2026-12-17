@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>FitManPower Grabador</title>
+<style>
+body{font:14px/1.4 system-ui,sans-serif;width:300px;margin:0;padding:14px;color:#202124}
+h1{font-size:15px;margin:0 0 4px}p{margin:6px 0;color:#5f6368;font-size:12px}
+input[type=text]{width:100%;box-sizing:border-box;padding:7px 8px;border:1px solid #ccc;border-radius:8px;font:inherit;font-size:12px}
+button{margin-top:8px;padding:7px 12px;border:0;border-radius:8px;background:#202124;color:#fff;font:inherit;cursor:pointer}
+label{display:flex;gap:8px;align-items:center;margin-top:12px}
+#est{margin-top:8px;font-size:12px;font-weight:600}
+</style></head>
+<body>
+<h1>🎙️ FitManPower Grabador</h1>
+<p>Graba el audio de tus llamadas de Google Meet y lo manda a la app (Llamadas › Grabaciones), con transcripción y resumen.</p>
+<p>Tu código está en la app: <b>Mi agenda › Extensión de Chrome</b>.</p>
+<input id="tk" type="text" placeholder="Pega aquí tu código" autocomplete="off">
+<button id="ok">Guardar</button>
+<div id="est"></div>
+<label><input id="auto" type="checkbox"> Grabar solo todas mis llamadas de Meet</label>
+<p>Si lo quitas, en cada llamada sale un botón «● Grabar». Las llamadas que ya graba Meet (las del calendario de la app) no se graban dos veces.</p>
+<script src="popup.js"></script>
+</body></html>

@@ -1,11 +1,12 @@
 "use client";
-// CRM › Grabaciones › Tipos de llamada (admin): venta, follow up, onboarding, seguimiento, equipo… y los que se añadan.
+// Llamadas › Tipos de llamada (admin): venta, follow up, onboarding, seguimiento, equipo… y los que se añadan.
 // Cada tipo dice cómo reconocerlo y qué analiza la IA: instrucciones, puntuación por criterios, puntos a comprobar y métricas que se rellenan solas.
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { guardarAgenda, leerAgendas } from "@/ventas/datos";
 import type { Agenda } from "@/ventas/logica";
+import { CabeceraLlamadas } from "@/llamadas/Cabecera";
 import { borrarTipo, guardarTipo, leerTipos, type Criterio, type Metrica, type TipoLlamada } from "../grabaciones";
 
 const nuevoId = () => Math.random().toString(36).slice(2, 8);
@@ -38,8 +39,7 @@ export function TiposLlamada() {
 
   return (
     <div className="gr-tipos">
-      <Link href="/crm/grabaciones" className="crm-volver">‹ Grabaciones</Link>
-      <h1>Tipos de llamada y equipos</h1>
+      <CabeceraLlamadas />
       <p className="crm-pronto">Cada llamada grabada se etiqueta con su tipo. La IA la analiza con lo que pongas aquí: qué mirar, la puntuación, los puntos a comprobar y las métricas que se rellenan solas después de cada llamada.</p>
       {tipos.map((t) => (
         <section key={t.id} className="crm-sec">

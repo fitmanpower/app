@@ -10,6 +10,7 @@ import { leerAgendas, leerCitas, leerEquipo } from "../datos";
 import { ACTIVAS, ESTADOS_CITA, franjasDia, type Agenda, type Cita, type Franja, type Horario, type Persona } from "../logica";
 import { MisConexiones } from "@/ventas/MisConexiones";
 import { MiWhatsapp } from "@/crm/vistas/MiWhatsapp";
+import { NuevaLlamada } from "./NuevaLlamada";
 
 const DIAS = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
 const ORDEN_SEMANA = ["1", "2", "3", "4", "5", "6", "0"] as const;
@@ -26,6 +27,7 @@ export function VistaMiAgenda() {
   const [citas, setCitas] = useState<Cita[]>([]);
   const [agendas, setAgendas] = useState<Agenda[]>([]);
   const [semana, setSemana] = useState(false);
+  const [nueva, setNueva] = useState(false);
 
   const cargar = useCallback(() => {
     const e = sesion.empresaId;
@@ -118,8 +120,24 @@ export function VistaMiAgenda() {
 
       <MiWhatsapp empresa={sesion.empresaId} />
 
+      {yo.token_google && (
+        <details className="gd-card mia-con">
+          <summary><b>🎙️ Extensión de Chrome</b> · graba también los Meet que no están en el calendario</summary>
+          <ol className="mia-ext">
+            <li><a className="btn" href="/extension/fitmanpower-grabador.zip" download>Descargar la extensión</a> y descomprime el archivo en una carpeta que no vayas a borrar.</li>
+            <li>En Chrome abre <code>chrome://extensions</code>, activa «Modo de desarrollador» (arriba a la derecha) y pulsa «Cargar descomprimida». Elige esa carpeta.</li>
+            <li>Pulsa el icono de la extensión (la pieza de puzle › FitManPower Grabador), pega tu código y dale a Guardar:
+              <div className="mia-codigo"><code>{yo.token_google}</code><button type="button" className="btn mini" onClick={() => { void navigator.clipboard.writeText(yo.token_google!); aviso("Código copiado"); }}>Copiar</button></div>
+            </li>
+            <li>Listo: cuando entres a un Meet en Chrome sale «🔴 Grabando para FitManPower» abajo a la izquierda. Al colgar, la llamada aparece en Llamadas › Grabaciones con transcripción y resumen (solo audio).</li>
+          </ol>
+          <p className="meta">Tu código es personal: no lo compartas. Las llamadas que ya graba Meet (las del calendario de la app) no se graban dos veces.</p>
+        </details>
+      )}
+
       <section className="gd-card">
-        <h3>Mis próximas llamadas</h3>
+        <h3 style={{ display: "flex", alignItems: "center", gap: 8 }}>Mis próximas llamadas<span style={{ flex: 1 }} /><button type="button" className="btn primary" onClick={() => setNueva(true)}>＋ Añadir llamada</button></h3>
+        {nueva && <NuevaLlamada agendas={agendas} equipo={[yo]} soloYo={yo} onCerrar={() => setNueva(false)} onCreada={() => { setNueva(false); cargar(); }} />}
         {!citas.length ? <p className="meta">No tienes llamadas en los próximos 30 días.</p> : (
           <div className="mia-citas">
             {citas.map((c) => {
