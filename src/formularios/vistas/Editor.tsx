@@ -7,7 +7,7 @@ import { useMarketing } from "@/marketing/Contexto";
 import { llamar } from "../api";
 import { contarEstados, guardarFormulario, leerCarpetas, leerFormulario, publicar, slugValido, TIPOS_FORM, type Carpeta, type Formulario, type TipoForm } from "../datos";
 import type { EstadoDef } from "../estados";
-import { esPantalla, nid, nombreTipo, nuevaPregunta, TIPOS, type Accion, type Contenido, type Final, type Pregunta, type Regla, type TipoPregunta } from "../motor";
+import { esPantalla, nid, nombreTipo, nuevaPregunta, TIPOS, type Accion, type Contenido, type Final, type Pregunta, type Recordatorio, type Regla, type TipoPregunta } from "../motor";
 import { Publico } from "../publico/Publico";
 import { Asistente } from "./Asistente";
 import { EditorRico } from "./EditorRico";
@@ -16,7 +16,7 @@ import { EditorGrupo, resumenGrupo } from "./EditorGrupo";
 import { EditorPregunta } from "./EditorPregunta";
 import { enlacePublico } from "./VistaFormularios";
 
-type Sel = { t: "p"; id: string } | { t: "finales" } | { t: "reglas" } | { t: "ocultos" } | { t: "acciones" } | { t: "ajustes" };
+type Sel = { t: "p"; id: string } | { t: "finales" } | { t: "reglas" } | { t: "ocultos" } | { t: "acciones" } | { t: "recordatorios" } | { t: "ajustes" };
 
 /** Avisos antes de publicar (no bloquean). */
 function revisar(c: Contenido): string[] {
@@ -202,6 +202,7 @@ export function Editor({ id }: { id: string }) {
           <button type="button" aria-current={sel?.t === "reglas"} onClick={() => setSel({ t: "reglas" })}>⚖️ Reglas combinadas ({b.reglas?.length ?? 0})</button>
           <button type="button" aria-current={sel?.t === "ocultos"} onClick={() => setSel({ t: "ocultos" })}>🔗 Campos ocultos ({b.ocultos?.length ?? 0})</button>
           <button type="button" aria-current={sel?.t === "acciones"} onClick={() => setSel({ t: "acciones" })}>⚡ Tareas automáticas ({b.acciones?.length ?? 0})</button>
+          <button type="button" aria-current={sel?.t === "recordatorios"} onClick={() => setSel({ t: "recordatorios" })}>⏰ A medias: recordatorios ({b.recordatorios?.length ?? 0})</button>
           <button type="button" aria-current={sel?.t === "ajustes"} onClick={() => setSel({ t: "ajustes" })}>⚙ Enlace y ajustes</button>
         </div>
       </nav>
@@ -223,6 +224,7 @@ export function Editor({ id }: { id: string }) {
         {sel?.t === "reglas" && <ReglasGlobales c={b} cambiar={cambiar} />}
         {sel?.t === "ocultos" && <Ocultos c={b} cambiar={cambiar} />}
         {sel?.t === "acciones" && <Acciones c={b} cambiar={cambiar} />}
+        {sel?.t === "recordatorios" && <Recordatorios c={b} cambiar={cambiar} />}
         {sel?.t === "ajustes" && (
           <div className="frm-campos">
             <h2>Enlace y ajustes</h2>
@@ -401,6 +403,52 @@ function Acciones({ c, cambiar }: { c: Contenido; cambiar: (c: Contenido) => voi
         <button type="button" className="btn mini" onClick={() => cambiar({ ...c, acciones: [...as, nueva("email", "persona")] })}>+ Email a quien responde</button>
         <button type="button" className="btn mini" onClick={() => cambiar({ ...c, acciones: [...as, nueva("whatsapp", "persona")] })}>+ WhatsApp a quien responde</button>
         <button type="button" className="btn mini" onClick={() => cambiar({ ...c, acciones: [...as, nueva("email", "equipo")] })}>+ Aviso al equipo</button>
+      </div>
+    </div>
+  );
+}
+
+const HORAS = [[1, "1 hora"], [3, "3 horas"], [6, "6 horas"], [12, "12 horas"], [24, "1 día"], [48, "2 días"], [72, "3 días"], [168, "1 semana"]] as const;
+
+function Recordatorios({ c, cambiar }: { c: Contenido; cambiar: (c: Contenido) => void }) {
+  const rs = c.recordatorios ?? [];
+  const set = (i: number, x: Partial<Recordatorio>) => cambiar({ ...c, recordatorios: rs.map((a, j) => (j === i ? { ...a, ...x } : a)) });
+  const hayEmail = c.preguntas.some((p) => p.tipo === "email" || p.cfg?.campo === "email");
+  const hayTel = c.preguntas.some((p) => p.tipo === "telefono" || p.cfg?.campo === "telefono");
+  const nuevo = (tipo: Recordatorio["tipo"]): Recordatorio => ({
+    id: nid("rc"), activo: true, tipo, horas: rs.length ? 24 : 1, desde: new Date().toISOString(),
+    nombre: tipo === "email" ? "Email para terminar" : "WhatsApp para terminar",
+    ...(tipo === "email" ? { asunto: "{nombre}, te queda poco para terminar" } : {}),
+    texto: "Hola {nombre}, has empezado «{formulario}» pero no lo has terminado. Puedes seguir justo por donde lo dejaste aquí:\n{enlace}",
+  });
+  return (
+    <div className="frm-campos">
+      <h2>Recordatorios a quien lo deja a medias</h2>
+      <p className="frm-mut">Si alguien empieza el formulario y deja de responder, la app le manda un email o un WhatsApp pasado el tiempo que elijas, con un enlace para seguir por donde se quedó (aunque lo abra en otro móvil). Solo llega a quien ya haya escrito su email o su teléfono, así que conviene preguntarlos al principio. Cada recordatorio se manda una vez por persona, contando desde su última respuesta, y solo a quien deje de responder después de crearlo. Funcionan con la versión publicada.</p>
+      {(!hayEmail || !hayTel) && <p className="frm-aviso">{!hayEmail && !hayTel ? "Este formulario no pide email ni teléfono: no hay a quién mandar los recordatorios." : !hayEmail ? "Este formulario no pide email: solo funcionarán los de WhatsApp." : "Este formulario no pide teléfono: solo funcionarán los de email."}</p>}
+      {rs.map((a, i) => (
+        <section key={a.id} className={"frm-bloque" + (a.activo === false ? " off" : "")}>
+          <div className="bar">
+            <span>{a.tipo === "email" ? "✉️" : "💬"}</span>
+            <input type="text" className="crece" value={a.nombre ?? ""} onChange={(e) => set(i, { nombre: e.target.value })} placeholder="Nombre del recordatorio" />
+            <label className="frm-check"><input type="checkbox" checked={a.activo !== false} onChange={(e) => set(i, { activo: e.target.checked })} /> Activo</label>
+            <button type="button" className="btn mini danger" onClick={() => cambiar({ ...c, recordatorios: rs.filter((_, j) => j !== i) })}>Borrar</button>
+          </div>
+          <div className="frm-fila">
+            <label>Enviar<select value={a.tipo} onChange={(e) => set(i, { tipo: e.target.value as Recordatorio["tipo"] })}><option value="email">Email</option><option value="whatsapp">WhatsApp</option></select></label>
+            <label>Cuando lleve sin responder<select value={HORAS.some(([h]) => h === a.horas) ? a.horas : "otro"} onChange={(e) => e.target.value !== "otro" && set(i, { horas: Number(e.target.value) })}>
+              {HORAS.map(([h, t]) => <option key={h} value={h}>{t}</option>)}{!HORAS.some(([h]) => h === a.horas) && <option value="otro">{a.horas} horas</option>}</select></label>
+            <label>u horas exactas<input type="number" min={0.25} step={0.25} value={a.horas} onChange={(e) => set(i, { horas: Math.max(0.25, Number(e.target.value) || 1) })} /></label>
+          </div>
+          {a.tipo === "email" && <label>Asunto<input type="text" value={a.asunto ?? ""} onChange={(e) => set(i, { asunto: e.target.value })} /></label>}
+          <label>Mensaje<textarea rows={5} value={a.texto} onChange={(e) => set(i, { texto: e.target.value })} /></label>
+          <small className="frm-mut">Puedes usar {"{nombre}"} {"{formulario}"} {"{enlace}"} y *negrita*. {"{enlace}"} es el enlace para seguir por donde lo dejó: ponlo siempre.</small>
+          {!a.texto.includes("{enlace}") && <small className="frm-aviso">Falta {"{enlace}"}: sin él no podrá seguir donde lo dejó.</small>}
+        </section>
+      ))}
+      <div className="frm-fila">
+        <button type="button" className="btn mini" onClick={() => cambiar({ ...c, recordatorios: [...rs, nuevo("email")] })}>+ Recordatorio por email</button>
+        <button type="button" className="btn mini" onClick={() => cambiar({ ...c, recordatorios: [...rs, nuevo("whatsapp")] })}>+ Recordatorio por WhatsApp</button>
       </div>
     </div>
   );

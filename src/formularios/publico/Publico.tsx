@@ -47,7 +47,7 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio }: { sl
   const params = useMemo(() => {
     if (typeof window === "undefined") return {};
     const o: Record<string, string> = {};
-    new URLSearchParams(window.location.search).forEach((v, k) => { if (v && k !== "prueba") o[k] = v.slice(0, 300); });
+    new URLSearchParams(window.location.search).forEach((v, k) => { if (v && k !== "prueba" && k !== "seguir") o[k] = v.slice(0, 300); });
     return o;
   }, []);
 
@@ -58,6 +58,13 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio }: { sl
       setC(j.contenido); setEsPrueba(j.prueba);
       let previo: string | null = null;
       try { previo = localStorage.getItem(clave(slug)); } catch { /* sin almacenamiento */ }
+      // Enlace del recordatorio (?seguir=<token>): sigue por donde lo dejó, aunque sea en otro móvil u ordenador.
+      const seguir = new URLSearchParams(window.location.search).get("seguir");
+      if (seguir && /^[a-f0-9]{20,100}$/.test(seguir)) {
+        previo = seguir;
+        try { localStorage.setItem(clave(slug), seguir); } catch { /* */ }
+        try { const u = new URL(window.location.href); u.searchParams.delete("seguir"); window.history.replaceState(null, "", u.toString()); } catch { /* */ }
+      }
       if (previo) {
         try {
           const e = await llamar<{ token: string; respuestas: Respuestas; intentos: { pregunta: string; terminado: boolean }[] }>("empezar", { slug, prueba, token: previo, params }, !!prueba);

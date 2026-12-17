@@ -11,8 +11,10 @@
 // Panel (JWT):
 //   POST ?accion=asistente {empresa, mensajes:[{rol,t}], formulario?}  asistente que crea el formulario (nunca publica)
 //   POST ?accion=recalcular {formulario}                         vuelve a puntuar todas las respuestas con las reglas publicadas
+// Cron (x-sync-key):
+//   POST ?accion=recordatorios  manda los recordatorios a quien lo dejó a medias (email/WhatsApp con enlace para seguir)
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { accionesQueTocan, contacto, errorDe, kArch, kCom, normalizar, puntuar, recorrido, rellenar, versionPublica, type Contenido, type Respuestas } from "./motor.ts";
+import { accionesQueTocan, contacto, recordatoriosQueTocan, errorDe, kArch, kCom, normalizar, puntuar, recorrido, rellenar, versionPublica, type Contenido, type Respuestas } from "./motor.ts";
 import { email, whatsapp } from "./avisos.ts";
 import { ia, json, LimiteIA, type Turno } from "./ia.ts";
 import { GUION_POR_DEFECTO, SISTEMA_ASISTENTE, sistemaRoleplay } from "./prompts.ts";
@@ -96,6 +98,9 @@ const token = () => {
   return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 };
 
+/** Última actividad de quien responde (de aquí cuentan las horas de los recordatorios). */
+const tocar = (rid: string) => db.from("mkt_frm_respuestas").update({ actividad_at: new Date().toISOString() }).eq("id", rid);
+
 async function intentosDe(rid: string) {
   const { data } = await db.from("mkt_frm_intentos").select("id,pregunta_id,n,mensajes,terminado,motivo_fin").eq("respuesta_id", rid).order("n");
   return data ?? [];
@@ -114,6 +119,7 @@ async function empezar(req: Request, b: Any) {
   if (typeof b.token === "string" && b.token.length >= 20) {
     const { data: r } = await db.from("mkt_frm_respuestas").select("id,token,respuestas,fase,formulario_id").eq("token", b.token).maybeSingle();
     if (r && r.formulario_id === f.id && r.fase === "en_curso") {
+      await tocar(r.id);
       const ints = await intentosDe(r.id);
       return { token: r.token, respuestas: r.respuestas, intentos: ints.map((i) => ({ pregunta: i.pregunta_id, n: i.n, terminado: i.terminado })) };
     }
@@ -143,7 +149,7 @@ async function guardar(b: Any) {
   const nuevas = { ...r.respuestas, ...limpiarRespuestas(c, b.respuestas) };
   for (const p of c.preguntas) if (p.tipo === "roleplay" && r.respuestas[p.id]) nuevas[p.id] = r.respuestas[p.id];
   const ct = contacto(c, nuevas);
-  await db.from("mkt_frm_respuestas").update({ respuestas: nuevas, ...ct }).eq("id", r.id);
+  await db.from("mkt_frm_respuestas").update({ respuestas: nuevas, ...ct, actividad_at: new Date().toISOString() }).eq("id", r.id);
   return { ok: true };
 }
 
@@ -216,6 +222,7 @@ async function roleplay(b: Any) {
   if (b.paso !== "mensaje") throw new Fallo("Paso no válido");
   const texto = String(b.texto ?? "").trim().slice(0, 1500);
   if (!texto) throw new Fallo("Escribe un mensaje");
+  await tocar(r.id);
   const mensajes = [...(abierto.mensajes as Any[]), { rol: "setter", t: texto, at: new Date().toISOString() }];
   const suyos = mensajes.filter((m) => m.rol === "setter").length;
   const turnos: Turno[] = mensajes.map((m) => ({ rol: m.rol === "setter" ? "user" : "assistant", t: m.t }));
@@ -304,7 +311,63 @@ async function ejecutarAcciones(r: Any, f: Form, c: Contenido, resp0: Respuestas
       log.push({ id: t.id, nombre: t.nombre ?? null, tipo: t.tipo, a: t.a, para: d, ok, error: err, at: new Date().toISOString() });
     }
   }
-  await db.from("mkt_frm_respuestas").update({ avisos: log }).eq("id", r.id);
+  // Se suman a lo que ya hubiera (los recordatorios mandados mientras estaba a medias).
+  const { data: ya } = await db.from("mkt_frm_respuestas").select("avisos").eq("id", r.id).maybeSingle();
+  await db.from("mkt_frm_respuestas").update({ avisos: [...(Array.isArray(ya?.avisos) ? ya.avisos : []), ...log] }).eq("id", r.id);
+}
+
+// ─────────────────────────────── recordatorios (cron)
+
+/** Recorre los formularios activos con recordatorios y avisa a quien lo dejó a medias, con un enlace para seguir donde lo dejó. */
+async function recordatorios(req: Request) {
+  const { data: k } = await db.from("mkt_config").select("valor").eq("clave", "sync_key").maybeSingle();
+  if (!k?.valor || req.headers.get("x-sync-key") !== k.valor) throw new Fallo("No autorizado", 401);
+  const { data: fs } = await db.from("mkt_frm_formularios").select("id,empresa_id,nombre,slug,publicado").eq("activo", true).not("publicado", "is", null);
+  let enviados = 0, revisadas = 0;
+  for (const f of fs ?? []) {
+    const c = normalizar(f.publicado);
+    const rcs = (c.recordatorios ?? []).filter((x) => x.activo !== false && x.texto.trim());
+    if (!rcs.length) continue;
+    const ahora = Date.now();
+    const minH = Math.min(...rcs.map((x) => x.horas)), maxH = Math.max(...rcs.map((x) => x.horas));
+    const { data: rs } = await db.from("mkt_frm_respuestas").select("id,token,respuestas,params,email,telefono,nombre,actividad_at,avisos")
+      .eq("formulario_id", f.id).eq("fase", "en_curso")
+      .lte("actividad_at", new Date(ahora - minH * 3600000).toISOString())
+      .gte("actividad_at", new Date(ahora - (maxH + 72) * 3600000).toISOString())
+      .or("email.not.is.null,telefono.not.is.null").limit(300);
+    for (const r of rs ?? []) {
+      if (r.params?.prueba) continue;
+      revisadas++;
+      const avisos: Any[] = Array.isArray(r.avisos) ? r.avisos : [];
+      const ya = new Set(avisos.filter((a) => a.recordatorio).map((a) => a.id as string));
+      const tocan = recordatoriosQueTocan(c, r.actividad_at, ya, ahora);
+      if (!tocan.length) continue;
+      const at = new Date().toISOString();
+      const log: Any[] = tocan.slice(0, -1).map((x) => ({ id: x.id, recordatorio: true, saltado: true, nombre: x.nombre ?? null, tipo: x.tipo, a: "persona", para: null, ok: false, error: "Saltado (tocaba otro más tarde)", at }));
+      const x = tocan[tocan.length - 1];
+      const para = (x.tipo === "email" ? r.email : r.telefono) ?? "";
+      // Se apunta antes de mandar, para no repetirlo si dos pasadas coinciden.
+      await db.from("mkt_frm_respuestas").update({ avisos: [...avisos, ...log, { id: x.id, recordatorio: true, nombre: x.nombre ?? null, tipo: x.tipo, a: "persona", para: para || null, ok: false, error: "Enviando…", at }] }).eq("id", r.id);
+      const vars: Record<string, string> = {
+        nombre: r.nombre ?? "", email: r.email ?? "", telefono: r.telefono ?? "", formulario: f.nombre,
+        enlace: `${APP_URL}/f/${f.slug}?seguir=${r.token}`,
+      };
+      let ok = false, err: string | null = null;
+      if (!para) err = x.tipo === "email" ? "Aún no ha escrito su email" : "Aún no ha escrito su teléfono";
+      else {
+        try {
+          const texto = rellenar(x.texto, c, r.respuestas ?? {}, vars);
+          ok = x.tipo === "email"
+            ? await email(db, f.empresa_id, para, rellenar(x.asunto || `Termina «${f.nombre}»`, c, r.respuestas ?? {}, vars), texto)
+            : await whatsapp(db, f.empresa_id, para, texto);
+          if (!ok) err = x.tipo === "email" ? "No se pudo enviar el email (revisa Gmail o Resend en Conexiones)" : "No se pudo enviar el WhatsApp (revisa el número en Conexiones)";
+        } catch (e) { err = (e as Error).message?.slice(0, 200) ?? "Error"; }
+      }
+      if (ok) enviados++;
+      await db.from("mkt_frm_respuestas").update({ avisos: [...avisos, ...log, { id: x.id, recordatorio: true, nombre: x.nombre ?? null, tipo: x.tipo, a: "persona", para: para || null, ok, error: err, at: new Date().toISOString() }] }).eq("id", r.id);
+    }
+  }
+  return { revisadas, enviados };
 }
 
 // ─────────────────────────────── panel
@@ -369,6 +432,7 @@ Deno.serve(async (req) => {
       case "enviar": { const o = await enviar(b); return resp(o, "error" in o ? 422 : 200); }
       case "asistente": return resp(await asistente(req, b));
       case "recalcular": return resp(await recalcular(req, b));
+      case "recordatorios": return resp(await recordatorios(req));
     }
     return resp({ error: "Acción no válida" }, 400);
   } catch (e) {

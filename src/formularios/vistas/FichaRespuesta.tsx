@@ -11,6 +11,7 @@ import {
 } from "../datos";
 import { esPantalla, extrasDe, normalizar, respondida, textoValor, type Pregunta } from "../motor";
 import { descarteDe, verEstado } from "../estados";
+import ChatWhatsApp from "./ChatWhatsApp";
 
 const num = (n: number) => (Math.round(n * 10) / 10).toLocaleString("es-ES");
 const fecha = (d: string) => new Date(d).toLocaleString("es-ES", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
@@ -73,6 +74,7 @@ export function FichaRespuesta({ id, rid, lateral, onCerrar, onCambio }: Props) 
   const [arch, setArch] = useState<Archivo[]>([]);
   const [ints, setInts] = useState<Intento[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [chat, setChat] = useState(false);
   const [nota, setNota] = useState("");
   const [borrar, setBorrar] = useState(false);
   const [citas, setCitas] = useState<CitaPersona[]>([]);
@@ -127,7 +129,8 @@ export function FichaRespuesta({ id, rid, lateral, onCerrar, onCambio }: Props) 
         <div>
           <h1>{r.nombre || r.email || "Sin nombre"}</h1>
           <p className="sub">{[r.email, r.telefono].filter(Boolean).join(" · ")}</p>
-          {r.telefono && <a className="btn mini frm-wa" href={`https://wa.me/${r.telefono.replace(/[^\d]/g, "")}`} target="_blank" rel="noopener">💬 Hablar por WhatsApp</a>}
+          {r.telefono && <button type="button" className="btn mini frm-wa" onClick={() => setChat(true)}>💬 Hablar por WhatsApp</button>}
+          {chat && r.telefono && f && <ChatWhatsApp empresa={f.empresa_id} telefono={r.telefono} nombre={r.nombre} onCerrar={() => setChat(false)} />}
           <p className="frm-mut">{r.fase === "completa" ? `Enviado el ${fecha(r.completada_at ?? r.created_at)}` : `A medias · empezó el ${fecha(r.created_at)}`}{r.params?.prueba ? " · PRUEBA" : ""}</p>
         </div>
         <div className="frm-total"><b>{num(r.puntos_total)}</b><span>puntos</span><small>{num(r.puntos_auto)} automáticos{manuales.length ? ` + ${num(sumaManual)} de la revisión` : ""}</small></div>
@@ -195,13 +198,13 @@ export function FichaRespuesta({ id, rid, lateral, onCerrar, onCambio }: Props) 
           )}
           {Object.keys(r.dims ?? {}).length > 0 && <><h3>Perfiles</h3><ul className="frm-desglose">{Object.entries(r.dims).sort((a, b) => b[1] - a[1]).map(([k, v]) => <li key={k}><span className="v">{num(v)}</span><span>{k}</span></li>)}</ul></>}
           {r.final_id && <p className="frm-mut">Pantalla final: «{c.finales.find((x) => x.id === r.final_id)?.titulo ?? r.final_id}»</p>}
-          {!!r.avisos?.length && (<>
-            <h2>Tareas automáticas</h2>
+          {!!r.avisos?.some((x) => !x.saltado) && (<>
+            <h2>Tareas automáticas y recordatorios</h2>
             <ul className="frm-avisos">
-              {r.avisos.map((x, i) => (
+              {r.avisos.filter((x) => !x.saltado).map((x, i) => (
                 <li key={i} className={x.ok ? "ok" : "ko"}>
                   <span>{x.tipo === "email" ? "✉️" : "💬"}</span>
-                  <span><b>{x.nombre || (x.tipo === "email" ? "Email" : "WhatsApp")}</b> → {x.para ?? "—"}<br />
+                  <span><b>{x.recordatorio ? "⏰ " : ""}{x.nombre || (x.recordatorio ? "Recordatorio" : x.tipo === "email" ? "Email" : "WhatsApp")}</b> → {x.para ?? "—"}<br />
                     <small>{x.ok ? "Enviado" : x.error ?? "No enviado"} · {new Date(x.at).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" })}</small></span>
                 </li>
               ))}

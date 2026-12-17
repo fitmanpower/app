@@ -97,12 +97,25 @@ export type Accion = {
   min?: number | null; max?: number | null;         // rango de puntos
 };
 
+/** Recordatorio a quien deja el formulario a medias: email o WhatsApp X horas después de su última respuesta,
+ *  con un enlace para seguir por donde lo dejó. Solo llega a quien ya ha escrito su email o su teléfono.
+ *  En el texto: {nombre}, {formulario}, {enlace} (enlace para continuar) y {r:<id de pregunta>}. */
+export type Recordatorio = {
+  id: string; activo?: boolean; nombre?: string;
+  tipo: "email" | "whatsapp";
+  horas: number;                                    // horas sin actividad antes de mandarlo
+  asunto?: string;                                  // email
+  texto: string;
+  desde?: string;                                   // ISO: solo a quien dejó de responder después de crearlo (no se manda a abandonos antiguos)
+};
+
 export type Contenido = {
   preguntas: Pregunta[];
   finales: Final[];
   reglas?: Regla[];            // reglas globales (combinaciones de varias preguntas)
   ocultos?: Oculto[];          // campos ocultos que se leen del enlace (?origen=…&campana=…)
   acciones?: Accion[];         // tareas automáticas al enviar (emails y WhatsApp); nunca llegan a la página pública
+  recordatorios?: Recordatorio[]; // a quien lo deja a medias; nunca llegan a la página pública
   /** diseno: «pasos» = una pregunta por pantalla (tipo Typeform, por defecto) · «simple» = todo en una página, como el de agendar llamada. */
   ajustes?: { color?: string; atras?: boolean; numeros?: boolean; dims?: string[]; diseno?: "pasos" | "simple" };
 };
@@ -477,9 +490,15 @@ export function normalizar(x: unknown): Contenido {
       ...(numOpt(x.min) != null ? { min: numOpt(x.min) } : {}), ...(numOpt(x.max) != null ? { max: numOpt(x.max) } : {}),
     } as Accion;
   });
+  const recordatorios: Recordatorio[] = (Array.isArray(c0.recordatorios) ? c0.recordatorios : []).filter((x) => x && (x.tipo === "email" || x.tipo === "whatsapp")).slice(0, 10).map((x) => ({
+    id: uid(x.id, "rc"), activo: x.activo !== false, ...(x.nombre ? { nombre: str(x.nombre, 80) } : {}), tipo: x.tipo,
+    horas: Math.max(0.25, Math.min(num(x.horas) ?? 24, 24 * 30)),
+    ...(x.asunto ? { asunto: str(x.asunto, 200) } : {}), texto: str(x.texto, 4000),
+    ...(typeof x.desde === "string" && !isNaN(Date.parse(x.desde)) ? { desde: new Date(x.desde).toISOString() } : {}),
+  }));
   const a = (c0.ajustes ?? {}) as Contenido["ajustes"] & object;
   return {
-    preguntas, finales, reglas, ocultos, ...(acciones.length ? { acciones } : {}),
+    preguntas, finales, reglas, ocultos, ...(acciones.length ? { acciones } : {}), ...(recordatorios.length ? { recordatorios } : {}),
     ajustes: { atras: a.atras !== false, ...(a.numeros ? { numeros: true } : {}), ...(a.diseno === "simple" ? { diseno: "simple" as const } : {}), ...(Array.isArray(a.dims) ? { dims: a.dims.map((d) => str(d, 40)).filter(Boolean) } : {}) },
   };
 }
@@ -518,6 +537,17 @@ export function accionesQueTocan(c: Contenido, r: Respuestas, res: { puntos: num
     && (!x.final || x.final === res.final)
     && (x.min == null || res.puntos >= x.min) && (x.max == null || res.puntos <= x.max)
     && cumpleGrupo(x.si, r));
+}
+
+/** Recordatorios que le tocan ya a una respuesta a medias: activos, con su tiempo cumplido (y como mucho 3 días tarde),
+ *  no mandados antes y creados antes de que la persona dejara de responder. Las horas cuentan desde su última actividad. */
+export function recordatoriosQueTocan(c: Contenido, actividad: string, enviados: Set<string>, ahora = Date.now()): Recordatorio[] {
+  const t = Date.parse(actividad);
+  if (isNaN(t)) return [];
+  const horas = (ahora - t) / 3600000;
+  return (c.recordatorios ?? []).filter((x) => x.activo !== false && x.texto.trim() && !enviados.has(x.id)
+    && horas >= x.horas && horas <= x.horas + 72 && (!x.desde || t >= Date.parse(x.desde)))
+    .sort((a, b) => a.horas - b.horas); // si coinciden varios (p. ej. tras una caída) se manda solo el último y los demás se saltan
 }
 
 /** Cambia {nombre}, {puntos}, {r:id}… por su valor. */
