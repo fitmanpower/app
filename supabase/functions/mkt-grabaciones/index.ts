@@ -4,6 +4,8 @@
 //        2) Recoge la grabación y la transcripción de las que ya acabaron, las etiqueta (closer/coach, lead o clienta y su semana,
 //           reunión de equipo) y la IA las analiza según su tipo (resumen, puntuación, puntos a comprobar y métricas).
 //        3) Marca las que no se grabaron (o a las que no entró nadie).
+//        También apunta las reuniones SIN calendario que se grabaron (Meet abierto «sin más» con la grabación automática de Workspace,
+//        reuniones instantáneas de Zoom con la grabación en la nube por defecto de la cuenta) de las últimas 48 h.
 //   POST ?accion=recoger_una {empresa, id}   (JWT miembro) buscar ahora la grabación de una llamada
 //   POST ?accion=analizar {empresa, id}      (JWT editor) rehacer etiquetas y análisis (p. ej. tras cambiar el tipo)
 //   POST ?accion=enlace_video {empresa, id}  (JWT miembro) enlace firmado (6 h) para ver el vídeo dentro de la app
@@ -117,6 +119,78 @@ async function prepararProximas(p: Persona) {
   return nuevas.length;
 }
 
+// ───── 1b) Reuniones sin calendario (un Meet abierto «sin más», una reunión instantánea de Zoom) ─────
+// Si se grabaron (la grabación automática de Workspace o de la cuenta de Zoom), se apuntan aquí para recogerlas igual que las demás.
+const SUELTAS_ATRAS = 48 * 3600e3;
+async function buscarSueltas(p: Persona) {
+  const prov = proveedorDe(p);
+  const nuevas: Record<string, unknown>[] = [];
+  const desde = new Date(Date.now() - SUELTAS_ATRAS);
+  /** ¿Ya está apuntada? (por su código o, si es la misma sala, el mismo día) */
+  const yaEsta = async (proveedor: string, codigos: string[], sala: string | null, inicio: string) => {
+    const { data: a } = await db.from("mkt_grabaciones").select("id").eq("empresa_id", p.empresa_id).eq("proveedor", proveedor).in("codigo", codigos).limit(1);
+    if (a?.length) return true;
+    if (!sala) return false;
+    const ref = Date.parse(inicio);
+    const { data: b } = await db.from("mkt_grabaciones").select("id,inicio").eq("empresa_id", p.empresa_id).eq("proveedor", proveedor).eq("reunion", sala);
+    return (b ?? []).some((x) => Math.abs(Date.parse(x.inicio ?? "") - ref) < 20 * 3600e3);
+  };
+  if (prov === "meet" && p.google?.conectado) {
+    const t = await tokenGoogle(db, p.empresa_id, p.id);
+    if (!t) return 0;
+    const recs = await todas(`${MEET}/conferenceRecords?filter=${encodeURIComponent(`start_time>="${desde.toISOString()}"`)}`, t, "conferenceRecords").catch(() => []);
+    for (const r of recs) {
+      if (!r.endTime || !r.space) continue;
+      if (await yaEsta("meet", [r.name], r.space, r.startTime)) continue;
+      const { j: sp } = await getJ(`${MEET}/${r.space}`, t);
+      const codigo = sp.meetingCode ? String(sp.meetingCode).toLowerCase() : null;
+      // Una reunión del calendario que esté apuntada con su código y otra hora se deja para su fila.
+      if (codigo && await yaEsta("meet", [codigo], null, r.startTime)) {
+        const { data: f } = await db.from("mkt_grabaciones").select("inicio").eq("empresa_id", p.empresa_id).eq("proveedor", "meet").eq("codigo", codigo).maybeSingle();
+        if (f && Math.abs(Date.parse(f.inicio ?? "") - Date.parse(r.startTime)) < 20 * 3600e3) continue;
+      }
+      const [grab, trans] = await Promise.all([
+        todas(`${MEET}/${r.name}/recordings`, t, "recordings").catch(() => []),
+        todas(`${MEET}/${r.name}/transcripts`, t, "transcripts").catch(() => []),
+      ]);
+      if (!grab.length && !trans.length) continue; // no se grabó: no se apunta
+      nuevas.push({ empresa_id: p.empresa_id, equipo_id: p.id, equipo_ids: [p.id], proveedor: "meet", codigo: r.name, reunion: r.space,
+        url: sp.meetingUri ?? (codigo ? `https://meet.google.com/${codigo}` : null), titulo: "Meet sin calendario" + (codigo ? ` (${codigo})` : ""),
+        inicio: r.startTime, fin: r.endTime, activacion: { ok: true, suelta: true, at: new Date().toISOString() }, estado: "esperando", invitados: [] });
+    }
+  }
+  if (prov === "zoom" && p.video?.zoom?.conectado) {
+    const t = await tokenZoom(db, p.empresa_id, p.id);
+    if (!t) return 0;
+    // Grabación en la nube por defecto en TODA su cuenta de Zoom (también las reuniones instantáneas). Una vez; si Zoom no deja, se reintenta en otra vuelta.
+    if (!p.video?.zoom?.auto_cuenta) {
+      const r = await fetch(`${ZOOM}/users/me/settings`, { method: "PATCH", headers: { authorization: `Bearer ${t}`, "content-type": "application/json" },
+        body: JSON.stringify({ recording: { auto_recording: "cloud", cloud_recording: true } }) });
+      if (r.ok || r.status === 204) await db.from("mkt_equipo").update({ video: { ...(p.video ?? {}), zoom: { ...(p.video?.zoom ?? {}), auto_cuenta: true } } }).eq("id", p.id);
+      else console.error("zoom ajustes", p.id, r.status, await r.text().catch(() => ""));
+    }
+    const dia = (d: Date) => d.toISOString().slice(0, 10);
+    const { j } = await getJ(`${ZOOM}/users/me/recordings?page_size=100&from=${dia(desde)}&to=${dia(new Date())}`, t);
+    for (const m of (j.meetings ?? []) as any[]) {
+      if (!m.uuid || !m.start_time) continue;
+      const ini = Date.parse(m.start_time);
+      if (ini < desde.getTime()) continue;
+      if (await yaEsta("zoom", [String(m.uuid)], String(m.id), m.start_time)) continue;
+      // Las del calendario se apuntan con el número de la reunión.
+      const { data: f } = await db.from("mkt_grabaciones").select("inicio").eq("empresa_id", p.empresa_id).eq("proveedor", "zoom").eq("codigo", String(m.id)).maybeSingle();
+      if (f && Math.abs(Date.parse(f.inicio ?? "") - ini) < 20 * 3600e3) continue;
+      nuevas.push({ empresa_id: p.empresa_id, equipo_id: p.id, equipo_ids: [p.id], proveedor: "zoom", codigo: String(m.uuid), reunion: String(m.uuid), url: m.share_url ?? null,
+        titulo: m.topic || "Zoom sin calendario", inicio: new Date(ini).toISOString(), fin: new Date(ini + (m.duration ?? 0) * 60e3).toISOString(),
+        activacion: { ok: true, suelta: true, at: new Date().toISOString() }, estado: "esperando", invitados: [] });
+    }
+  }
+  if (nuevas.length) {
+    const { error } = await db.from("mkt_grabaciones").upsert(nuevas, { onConflict: "empresa_id,proveedor,codigo", ignoreDuplicates: true });
+    if (error) console.error("sueltas", p.id, error.message);
+  }
+  return nuevas.length;
+}
+
 // ───── 2) Recoger lo que dejó Meet o Zoom ─────
 type Recogida =
   | { e: "esperar"; motivo?: string }
@@ -226,7 +300,9 @@ function leerVtt(vtt: string): Linea[] {
 async function recogerZoom(g: Grab, p: Persona): Promise<Recogida> {
   const t = await tokenZoom(db, g.empresa_id, p.id);
   if (!t) return { e: "esperar", motivo: "No se puede usar el Zoom de " + p.nombre + ": que lo vuelva a conectar" };
-  const id = g.reunion ?? g.codigo;
+  const id0 = String(g.reunion ?? g.codigo ?? "");
+  // Un UUID de Zoom que empieza por «/» o lleva «//» va codificado dos veces.
+  const id = /^\/|\/\//.test(id0) ? encodeURIComponent(encodeURIComponent(id0)) : encodeURIComponent(id0);
   const { ok, status, j } = await getJ(`${ZOOM}/meetings/${id}/recordings`, t);
   if (!ok) {
     if (status === 404) {
@@ -470,11 +546,12 @@ async function recogerUna(g: Grab, eq: Persona[], tipos: Tipo[]): Promise<string
 
 async function recoger() {
   const limite = Date.now() + 240e3;
-  const res = { proximas: 0, revisadas: 0, listas: 0, sin_grabar: 0 };
+  const res = { proximas: 0, sueltas: 0, revisadas: 0, listas: 0, sin_grabar: 0 };
   const { data: eqs } = await db.from("mkt_equipo").select("id,empresa_id,nombre,email,activo,google,video,token_google").eq("activo", true);
   for (const p of (eqs ?? []) as Persona[]) {
     if (Date.now() > limite - 150e3) break;
     res.proximas += await prepararProximas(p).catch((e) => { console.error("próximas", p.id, e); return 0; });
+    res.sueltas += await buscarSueltas(p).catch((e) => { console.error("sueltas", p.id, e); return 0; });
   }
   // Las que ya acabaron (hace más de 10 min) y aún no tienen grabación; las que más tiempo llevan sin mirar, primero.
   const { data: pend } = await db.from("mkt_grabaciones").select("*").in("estado", ["programada", "esperando"])
