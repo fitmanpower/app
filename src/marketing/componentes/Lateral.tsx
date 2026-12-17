@@ -1,5 +1,5 @@
 "use client";
-// Menú lateral de la app. Se irá llenando por áreas: hoy Marketing (Instagram y cada embudo) y Configuración.
+// Menú lateral de la app, por áreas. Configuración es un único apartado abajo, con sus propias pestañas.
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -82,6 +82,7 @@ export function Lateral() {
     <>
       <button type="button" className="lat-movil btn" aria-expanded={abierto} onClick={() => setAbierto(!abierto)}>☰ Menú</button>
       <button type="button" className="lat-mostrar" onClick={cambiarOculto} title="Mostrar el menú" aria-label="Mostrar el menú">☰</button>
+      {abierto && <div className="lat-velo" onClick={() => setAbierto(false)} aria-hidden />}
       <aside className={"lateral" + (abierto ? " abierto" : "")} aria-label="Menú principal">
         <div className="lat-top">
           <Link href="/marketing/hoy" className="lat-marca" aria-label="FitManPower"><img src={LOGO} alt="FitManPower" /></Link>
@@ -110,16 +111,18 @@ export function Lateral() {
           {item("/ventas/mi-agenda", "Mi agenda", ruta === "/ventas/mi-agenda", <span className="lat-ico" aria-hidden>🙋</span>)}
           {item("/ventas/calendario", "Calendarios", ruta.startsWith("/ventas") && ruta !== "/ventas/mi-agenda", <span className="lat-ico" aria-hidden>📅</span>)}
 
-          {(admin || ve("/configuracion/conexiones")) && <div className="lat-sec">Configuración</div>}
-          {admin && item("/configuracion/usuarios", "Usuarios", ruta === "/configuracion/usuarios", <span className="lat-ico" aria-hidden>👥</span>)}
-          {admin && item("/configuracion/puesta-en-marcha", "Puesta en marcha", ruta === "/configuracion/puesta-en-marcha", <span className="lat-ico" aria-hidden>🚀</span>, pm && pm.hechos < pm.total ? <span className="lat-cont">{pm.hechos}/{pm.total}</span> : null)}
-          {admin && item("/configuracion/claves-api", "Claves API", ruta === "/configuracion/claves-api", <span className="lat-ico" aria-hidden>🔑</span>)}
-          {item("/configuracion/conexiones", "Conexiones", ruta.startsWith("/configuracion/conexiones"), <span className="lat-ico" aria-hidden>🔌</span>)}
-
           {ve("/formularios") && <div className="lat-sec">Herramientas</div>}
           {item("/formularios", "Formularios", ruta.startsWith("/formularios"), <span className="lat-ico" aria-hidden>📝</span>)}
         </nav>
-        <a className="lat-i lat-salir" href="/salir">Salir</a>
+        <div className="lat-pie">
+          {(admin || ve("/configuracion/conexiones")) && (
+            <Link href={admin ? "/configuracion/usuarios" : "/configuracion/conexiones"} className="lat-i" aria-current={ruta.startsWith("/configuracion") ? "page" : undefined}>
+              <span className="lat-ico" aria-hidden>⚙️</span>Configuración
+              {admin && pm && pm.hechos < pm.total ? <span className="lat-cont">{pm.hechos}/{pm.total}</span> : null}
+            </Link>
+          )}
+          <a className="lat-i lat-salir" href="/salir">Salir</a>
+        </div>
       </aside>
     </>
   );
