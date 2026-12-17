@@ -1,14 +1,22 @@
 "use client";
-// Respuestas de un formulario: ordenadas por puntuación, con filtros por estado, búsqueda, cambio rápido de estado y exportación.
+// Respuestas de un formulario: ordenables por columna, con filtros por estado, búsqueda, cambio rápido de estado y exportación.
+// Al pulsar una fila se abre la ficha en un panel lateral. En contratación salen además comentarios, WhatsApp y la llamada.
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
-import { guardarRevision, leerFormulario, leerRespuestas, type Estado, type Formulario, type RespuestaFila } from "../datos";
+import {
+  citaDe, ESTADOS_LLAMADA, guardarRevision, leerCitas, leerFormulario, leerRespuestas, situacionLlamada,
+  type CitaPersona, type Estado, type EstadoLlamada, type Formulario, type RespuestaFila,
+} from "../datos";
+import { FichaRespuesta } from "./FichaRespuesta";
 import { descarteDe, verEstado, type EstadoDef } from "../estados";
 import { esPantalla, extrasDe, normalizar, textoValor, type Contenido, type Pregunta, type Respuestas } from "../motor";
 
 const fecha = (d: string) => new Date(d).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const num = (n: number) => (Math.round(n * 10) / 10).toLocaleString("es-ES");
+const corta = (d: string) => new Date(d).toLocaleString("es-ES", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const wa = (t: string) => `https://wa.me/${t.replace(/[^\d]/g, "")}`;
+type Col = "n" | "persona" | "puntos" | "estado" | "com" | "llamada" | "lpuntos" | "fecha";
 
 /** ¿Le falta puntuación a mano? (preguntas con «puntuar en la revisión» respondidas y sin nota). */
 export const faltaRevisar = (c: Contenido, r: RespuestaFila) =>
@@ -23,17 +31,20 @@ function celda(p: Pregunta, r: Respuestas) {
   return t;
 }
 
-function csv(c: Contenido, rs: RespuestaFila[], f: Formulario) {
+function csv(c: Contenido, rs: RespuestaFila[], f: Formulario, sit: Map<string, ReturnType<typeof situacionLlamada>>) {
+  const con = f.tipo === "contratacion";
   const ps = c.preguntas.filter((p) => !esPantalla(p));
   const ocultos = [...new Set(rs.flatMap((r) => Object.keys(r.ocultos ?? {})))];
-  const cab = ["Fecha", "Estado", "Puntos total", "Puntos automáticos", "Puntos revisión", "Eliminado por reglas", "Nombre", "Email", "Teléfono", ...ocultos, ...ps.map((p) => p.titulo || p.tipo), "Nota interna", "Ficha"];
+  const cab = ["Fecha", "Estado", "Puntos total", "Puntos automáticos", "Puntos revisión", "Eliminado por reglas", "Nombre", "Email", "Teléfono", ...ocultos, ...ps.map((p) => p.titulo || p.tipo), "Comentarios", ...(con ? ["Llamada", "Fecha llamada", "Puntos llamada", "Comentarios llamada"] : []), "Ficha"];
   const esc = (v: unknown) => { const s = String(v ?? ""); return /[";\n,]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   const filas = rs.map((r) => [
     new Date(r.completada_at ?? r.created_at).toLocaleString("es-ES"), r.fase === "completa" ? verEstado(f.estados, r.estado).t : "a medias", num(r.puntos_total), num(r.puntos_auto),
     num(r.puntos_total - r.puntos_auto), r.eliminado_auto ? "sí" : "no", r.nombre, r.email, r.telefono,
     ...ocultos.map((k) => r.ocultos?.[k] ?? ""),
     ...ps.map((p) => celda(p, r.respuestas)),
-    r.nota, `${window.location.origin}/formularios/${f.id}/respuestas/${r.id}`,
+    r.nota,
+    ...(con ? [ESTADOS_LLAMADA.find((e) => e.k === sit.get(r.id)?.estado)?.t ?? "", sit.get(r.id)?.fecha ? new Date(sit.get(r.id)!.fecha!).toLocaleString("es-ES") : "", r.llamada?.puntos ?? "", r.llamada?.nota ?? ""] : []),
+    `${window.location.origin}/formularios/${f.id}/respuestas/${r.id}`,
   ].map(esc).join(";"));
   // Punto y coma + BOM: Excel en español lo abre bien con tildes.
   const blob = new Blob(["﻿" + [cab.map(esc).join(";"), ...filas].join("\r\n")], { type: "text/csv;charset=utf-8" });
@@ -52,18 +63,52 @@ export function VistaRespuestas({ id }: { id: string }) {
   const [fase, setFase] = useState<"completa" | "en_curso">("completa");
   const [q, setQ] = useState("");
   const [pruebas, setPruebas] = useState(false);
+  const [orden, setOrden] = useState<{ k: Col; asc: boolean }>({ k: "puntos", asc: false });
+  const [fLlamada, setFLlamada] = useState<EstadoLlamada | "todas">("todas");
+  const [fCom, setFCom] = useState<"todas" | "con" | "sin">("todas");
+  const [minPuntos, setMinPuntos] = useState("");
+  const [abierta, setAbierta] = useState<string | null>(null);
+  const [citas, setCitas] = useState<CitaPersona[]>([]);
 
-  const leer = () => Promise.all([leerFormulario(id), leerRespuestas(id)]).then(([x, r]) => { setF(x); setRs(r); }, (e) => setError(String(e.message ?? e)));
+  const leer = () => Promise.all([leerFormulario(id), leerRespuestas(id)]).then(([x, r]) => {
+    setF(x); setRs(r);
+    if (x?.tipo === "contratacion") leerCitas(x.empresa_id).then(setCitas, () => setCitas([]));
+  }, (e) => setError(String(e.message ?? e)));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { leer(); }, [id]);
 
   const c = useMemo(() => (f ? normalizar(f.publicado ?? f.borrador) : null), [f]);
+  const contratacion = f?.tipo === "contratacion";
+  const sit = useMemo(() => new Map((rs ?? []).map((r) => [r.id, situacionLlamada(r, citaDe(citas, r))])), [rs, citas]);
   const lista = useMemo(() => {
     if (!rs || !c) return [];
     const t = q.trim().toLowerCase();
-    return rs.filter((r) => r.fase === fase && (pruebas || !r.params?.prueba) && (estado === "todos" || r.estado === estado)
-      && (!t || [r.nombre, r.email, r.telefono, r.nota, ...Object.values(r.ocultos ?? {}), ...c.preguntas.map((p) => textoValor(p, r.respuestas[p.id]))].some((x) => String(x ?? "").toLowerCase().includes(t))));
-  }, [rs, c, q, estado, fase, pruebas]);
+    const min = minPuntos.trim() === "" ? null : Number(minPuntos);
+    const l = rs.filter((r) => r.fase === fase && (pruebas || !r.params?.prueba) && (estado === "todos" || r.estado === estado)
+      && (!contratacion || fLlamada === "todas" || sit.get(r.id)?.estado === fLlamada)
+      && (fCom === "todas" || (fCom === "con") === !!r.nota?.trim())
+      && (min == null || isNaN(min) || r.puntos_total >= min)
+      && (!t || [r.nombre, r.email, r.telefono, r.nota, r.llamada?.nota, ...Object.values(r.ocultos ?? {}), ...c.preguntas.map((p) => textoValor(p, r.respuestas[p.id]))].some((x) => String(x ?? "").toLowerCase().includes(t))));
+    const posEstado = (k: string) => { const i = (f?.estados ?? []).findIndex((e) => e.k === k); return i < 0 ? 99 : i; };
+    const posLlamada = (k?: string) => ESTADOS_LLAMADA.findIndex((e) => e.k === k);
+    const val = (r: RespuestaFila): number | string => {
+      switch (orden.k) {
+        case "persona": return (r.nombre || r.email || "").toLowerCase();
+        case "puntos": return r.puntos_total;
+        case "estado": return posEstado(r.estado);
+        case "com": return (r.nota ?? "").trim() ? 1 : 0;
+        case "llamada": { const x = sit.get(r.id); return posLlamada(x?.estado) * 1e13 + (x?.fecha ? new Date(x.fecha).getTime() : 0); }
+        case "lpuntos": return r.llamada?.puntos ?? -1e9;
+        default: return new Date(r.completada_at ?? r.created_at).getTime();
+      }
+    };
+    return [...l].sort((a, b) => { const x = val(a), y = val(b); const d = x < y ? -1 : x > y ? 1 : 0; return orden.asc ? d : -d; });
+  }, [rs, c, f, q, estado, fase, pruebas, fLlamada, fCom, minPuntos, orden, sit, contratacion]);
+  const cuentasLlamada = useMemo(() => {
+    const m: Record<string, number> = {};
+    for (const r of rs ?? []) if (r.fase === "completa" && (pruebas || !r.params?.prueba)) { const k = sit.get(r.id)?.estado ?? "sin_agendar"; m[k] = (m[k] ?? 0) + 1; }
+    return m;
+  }, [rs, sit, pruebas]);
   const cuentas = useMemo(() => {
     const m: Record<string, number> = { todos: 0 };
     for (const r of rs ?? []) if (r.fase === "completa" && (pruebas || !r.params?.prueba)) { m.todos++; m[r.estado] = (m[r.estado] ?? 0) + 1; }
@@ -75,6 +120,14 @@ export function VistaRespuestas({ id }: { id: string }) {
     const extra = Object.keys(cuentas).filter((k) => k !== "todos" && !f.estados.some((e) => e.k === k)).map((k) => verEstado(f.estados, k));
     return [...f.estados, ...extra];
   }, [f, cuentas]);
+
+  const actualizar = (rid: string, nuevo: RespuestaFila | null) => setRs((x) => (nuevo ? x?.map((y) => (y.id === rid ? nuevo : y)) : x?.filter((y) => y.id !== rid)) ?? null);
+  const ordenarPor = (k: Col) => setOrden((o) => (o.k === k ? { k, asc: !o.asc } : { k, asc: k === "persona" || k === "estado" || k === "llamada" }));
+  const th = (k: Col, children: React.ReactNode, className?: string) => (
+    <th key={k} className={className} aria-sort={orden.k === k ? (orden.asc ? "ascending" : "descending") : undefined}>
+      <button type="button" className="frm-th" onClick={() => ordenarPor(k)}>{children}<span className="frm-flecha">{orden.k === k ? (orden.asc ? "▲" : "▼") : "↕"}</span></button>
+    </th>
+  );
 
   const cambiarEstado = async (r: RespuestaFila, e: Estado) => {
     setRs((x) => x?.map((y) => (y.id === r.id ? { ...y, estado: e } : y)) ?? null);
@@ -93,7 +146,7 @@ export function VistaRespuestas({ id }: { id: string }) {
         <h1>{f.nombre}</h1><span className="sp" />
         <Link href={`/formularios/${id}`} className="btn mini">Editar</Link>
         <button type="button" className="btn mini" onClick={() => leer()}>Actualizar</button>
-        <button type="button" className="btn mini" onClick={() => csv(c, lista, f)} disabled={!lista.length}>Exportar CSV ({lista.length})</button>
+        <button type="button" className="btn mini" onClick={() => csv(c, lista, f, sit)} disabled={!lista.length}>Exportar CSV ({lista.length})</button>
       </div>
       <div className="frm-filtros">
         <div className="frm-seg" role="tablist">
@@ -105,16 +158,37 @@ export function VistaRespuestas({ id }: { id: string }) {
         <input type="search" className="frm-buscar" placeholder="Buscar nombre, email, respuesta…" value={q} onChange={(e) => setQ(e.target.value)} />
         <label className="frm-check"><input type="checkbox" checked={pruebas} onChange={(e) => setPruebas(e.target.checked)} /> Ver pruebas</label>
       </div>
+      <div className="frm-filtros frm-filtros2">
+        {contratacion && <label>Llamada<select value={fLlamada} onChange={(e) => setFLlamada(e.target.value as EstadoLlamada | "todas")}>
+          <option value="todas">Todas</option>{ESTADOS_LLAMADA.map((e) => <option key={e.k} value={e.k}>{e.t} ({cuentasLlamada[e.k] ?? 0})</option>)}</select></label>}
+        <label>Comentarios<select value={fCom} onChange={(e) => setFCom(e.target.value as "todas" | "con" | "sin")}>
+          <option value="todas">Todas</option><option value="con">Con comentarios</option><option value="sin">Sin comentarios</option></select></label>
+        <label>Puntos desde<input type="number" value={minPuntos} onChange={(e) => setMinPuntos(e.target.value)} placeholder="—" /></label>
+        {(fLlamada !== "todas" || fCom !== "todas" || minPuntos) && <button type="button" className="btn mini ghost" onClick={() => { setFLlamada("todas"); setFCom("todas"); setMinPuntos(""); }}>Quitar filtros</button>}
+      </div>
 
       {!lista.length ? <div className="empty">{rs.length ? "Nada con estos filtros." : "Todavía no hay respuestas."}</div> : (
-        <div className="frm-tabla-w">
-          <table className="frm-tabla">
-            <thead><tr><th>#</th><th>Persona</th><th className="n">Puntos</th><th>Estado</th>{conOcultos.slice(0, 2).map((o) => <th key={o.id}>{o.nombre}</th>)}<th>Fecha</th></tr></thead>
+        <div className={"frm-tabla-w" + (abierta ? " con-panel" : "")}>
+          <table className="frm-tabla frm-tabla-clic">
+            <thead><tr>
+              <th>#</th>{th("persona", "Persona")}{th("puntos", "Puntos", "n")}{th("estado", "Estado")}
+              {contratacion && th("com", "Comentarios")}
+              {contratacion && <th>WhatsApp</th>}
+              {contratacion && th("llamada", "Llamada")}
+              {contratacion && th("lpuntos", "Pts. llamada", "n")}
+              {contratacion && <th>Comentarios llamada</th>}
+              {!contratacion && conOcultos.slice(0, 2).map((o) => <th key={o.id}>{o.nombre}</th>)}
+              {th("fecha", "Fecha")}
+            </tr></thead>
             <tbody>
-              {lista.map((r, i) => (
-                <tr key={r.id} className={r.estado === descarteDe(f.estados) ? "elim" : ""}>
+              {lista.map((r, i) => {
+                const s = sit.get(r.id);
+                const ll = ESTADOS_LLAMADA.find((e) => e.k === s?.estado);
+                return (
+                <tr key={r.id} className={(r.estado === descarteDe(f.estados) ? "elim" : "") + (abierta === r.id ? " sel" : "")}
+                  onClick={(e) => { if ((e.target as HTMLElement).closest("a,button,select,input,label")) return; setAbierta(r.id); }}>
                   <td className="mut">{i + 1}</td>
-                  <td><Link href={`/formularios/${id}/respuestas/${r.id}`} className="frm-persona"><b>{r.nombre || r.email || "Sin nombre"}</b>
+                  <td><Link href={`/formularios/${id}/respuestas/${r.id}`} className="frm-persona" onClick={(e) => { if (!e.metaKey && !e.ctrlKey) { e.preventDefault(); setAbierta(r.id); } }}><b>{r.nombre || r.email || "Sin nombre"}</b>
                     <span>{[r.email, r.telefono].filter(Boolean).join(" · ")}</span>
                     {r.params?.prueba && <span className="pill">Prueba</span>}</Link></td>
                   <td className="n"><b>{num(r.puntos_total)}</b>{faltaRevisar(c, r) && r.fase === "completa" && <span className="frm-falta" title="Tiene preguntas para puntuar a mano">✍ por revisar</span>}</td>
@@ -126,12 +200,26 @@ export function VistaRespuestas({ id }: { id: string }) {
                       : <span className="pill">A medias</span>}
                     {r.eliminado_auto && <span className="frm-mut" title="Lo eliminó una regla"> ⛔</span>}
                   </td>
-                  {conOcultos.slice(0, 2).map((o) => <td key={o.id} className="mut">{r.ocultos?.[o.nombre] || "—"}</td>)}
+                  {contratacion && <td className="frm-celda-txt" title={r.nota || ""}>{r.nota?.trim() ? r.nota : <span className="mut">—</span>}</td>}
+                  {contratacion && <td>{r.telefono ? <a className="btn mini frm-wa" href={wa(r.telefono)} target="_blank" rel="noopener" title={"Abrir WhatsApp con " + r.telefono}>💬 WhatsApp</a> : <span className="mut">—</span>}</td>}
+                  {contratacion && <td>{r.fase === "completa" && ll ? <><span className={"est ll-" + ll.color}>{ll.t}</span>{s?.fecha && s.estado !== "sin_agendar" && <small className="frm-ll-fecha">{corta(s.fecha)}{s.deCalendario ? " · Calendarios" : ""}</small>}</> : <span className="mut">—</span>}</td>}
+                  {contratacion && <td className="n">{r.llamada?.puntos != null ? <b>{num(r.llamada.puntos)}</b> : <span className="mut">—</span>}</td>}
+                  {contratacion && <td className="frm-celda-txt" title={r.llamada?.nota || ""}>{r.llamada?.nota?.trim() ? r.llamada.nota : <span className="mut">—</span>}</td>}
+                  {!contratacion && conOcultos.slice(0, 2).map((o) => <td key={o.id} className="mut">{r.ocultos?.[o.nombre] || "—"}</td>)}
                   <td className="mut">{fecha(r.completada_at ?? r.created_at)}</td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
+        </div>
+      )}
+      {abierta && (
+        <div className="frm-panel-fondo" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) setAbierta(null); }}
+          onKeyDown={(e) => { if (e.key === "Escape") setAbierta(null); }}>
+          <aside className="frm-panel-lat" role="dialog" aria-label="Respuesta">
+            <FichaRespuesta id={id} rid={abierta} lateral onCerrar={() => setAbierta(null)} onCambio={(n) => actualizar(abierta, n)} />
+          </aside>
         </div>
       )}
     </>

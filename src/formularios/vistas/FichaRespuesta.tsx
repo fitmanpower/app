@@ -6,8 +6,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import {
-  borrarRespuesta, guardarRevision, leerArchivos, leerFormulario, leerIntentos, leerRespuesta, urlArchivo,
-  type Archivo, type Estado, type Formulario, type Intento, type RespuestaFila,
+  borrarRespuesta, citaDe, ESTADOS_LLAMADA, guardarRevision, leerArchivos, leerCitas, leerFormulario, leerIntentos, leerRespuesta, situacionLlamada, urlArchivo,
+  type Archivo, type CitaPersona, type Estado, type EstadoLlamada, type Formulario, type Intento, type Llamada, type RespuestaFila,
 } from "../datos";
 import { esPantalla, extrasDe, normalizar, respondida, textoValor, type Pregunta } from "../motor";
 import { descarteDe, verEstado } from "../estados";
@@ -28,7 +28,44 @@ function Medio({ a }: { a: Archivo }) {
   );
 }
 
-export function FichaRespuesta({ id, rid }: { id: string; rid: string }) {
+type Props = {
+  id: string; rid: string;
+  /** Abierta en el panel lateral de la lista de respuestas (más estrecha, con botón de cerrar). */
+  lateral?: boolean; onCerrar?: () => void;
+  /** Avisa a la lista de cada cambio (null = borrada). */
+  onCambio?: (r: RespuestaFila | null) => void;
+};
+
+/** Situación, fecha, comentarios y puntos de la llamada (entrevista). */
+function BloqueLlamada({ r, cita, editor, guardar }: { r: RespuestaFila; cita: CitaPersona | null; editor: boolean; guardar: (x: { llamada: Llamada }) => void }) {
+  const l = r.llamada ?? {};
+  const sit = situacionLlamada(r, cita);
+  const [nota, setNota] = useState(l.nota ?? "");
+  const poner = (x: Partial<Llamada>) => guardar({ llamada: { ...l, ...x } });
+  const local = (d: string | null) => (d ? new Date(new Date(d).getTime() - new Date(d).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "");
+  return (
+    <div className="frm-llamada">
+      <h2>📞 Llamada</h2>
+      <div className="frm-seg">
+        {ESTADOS_LLAMADA.map((e) => (
+          <button key={e.k} type="button" disabled={!editor} aria-pressed={sit.estado === e.k} className={sit.estado === e.k ? "ll-" + e.color : ""}
+            onClick={() => poner({ estado: e.k as EstadoLlamada })}>{e.t}</button>
+        ))}
+      </div>
+      {cita && <p className="frm-mut">{sit.deCalendario ? "Según Calendarios: " : "En Calendarios: "}cita el {new Date(cita.inicio).toLocaleString("es-ES", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}{l.estado ? <> · <button type="button" className="frm-link" disabled={!editor} onClick={() => poner({ estado: null })}>usar la de Calendarios</button></> : null}</p>}
+      <div className="frm-fila">
+        <label>Fecha y hora<input type="datetime-local" disabled={!editor} value={local(l.fecha ?? (sit.deCalendario ? sit.fecha : null))}
+          onChange={(e) => poner({ fecha: e.target.value ? new Date(e.target.value).toISOString() : null })} /></label>
+        <label>Puntos de la llamada<input type="number" disabled={!editor} defaultValue={l.puntos ?? ""} key={r.id + ":lp"}
+          onBlur={(e) => { const v = e.target.value === "" ? null : Number(e.target.value); if (v !== (l.puntos ?? null)) poner({ puntos: v }); }} placeholder="Ej.: 8" /></label>
+      </div>
+      <label className="frm-nota">Comentarios de la llamada
+        <textarea rows={3} disabled={!editor} value={nota} onChange={(e) => setNota(e.target.value)} onBlur={() => nota !== (l.nota ?? "") && poner({ nota })} placeholder="Cómo fue la llamada, puntos fuertes y débiles…" /></label>
+    </div>
+  );
+}
+
+export function FichaRespuesta({ id, rid, lateral, onCerrar, onCambio }: Props) {
   const { editor, aviso } = useMarketing();
   const router = useRouter();
   const [f, setF] = useState<Formulario | null>(null);
@@ -38,11 +75,13 @@ export function FichaRespuesta({ id, rid }: { id: string; rid: string }) {
   const [error, setError] = useState<string | null>(null);
   const [nota, setNota] = useState("");
   const [borrar, setBorrar] = useState(false);
+  const [citas, setCitas] = useState<CitaPersona[]>([]);
 
   useEffect(() => {
     Promise.all([leerFormulario(id), leerRespuesta(rid), leerArchivos(rid), leerIntentos(rid)]).then(([a, b, c, d]) => {
       if (!a || !b) { setError("No se encuentra esta respuesta."); return; }
-      setF(a); setR(b); setArch(c); setInts(d); setNota(b.nota ?? "");
+      setF(a); setR(b); setArch(c); setInts(d); setNota(b.nota ?? ""); setBorrar(false);
+      if (a.tipo === "contratacion") leerCitas(a.empresa_id).then(setCitas, () => setCitas([]));
     }, (e) => setError(String(e.message ?? e)));
   }, [id, rid]);
 
@@ -50,12 +89,17 @@ export function FichaRespuesta({ id, rid }: { id: string; rid: string }) {
   if (error) return <div className="empty">{error}</div>;
   if (!f || !r || !c) return <div className="empty">Cargando…</div>;
 
-  const guardar = async (x: Partial<Pick<RespuestaFila, "estado" | "nota" | "puntos_manual">>) => {
+  const guardar = async (x: Partial<Pick<RespuestaFila, "estado" | "nota" | "puntos_manual" | "llamada">>) => {
     const antes = r;
     const manual = x.puntos_manual ?? r.puntos_manual;
     const sumaManual = Object.values(manual ?? {}).reduce((s, n) => s + (Number(n) || 0), 0);
-    setR({ ...r, ...x, puntos_total: r.puntos_auto + sumaManual });
-    try { await guardarRevision(r.id, x); } catch (e) { setR(antes); aviso("No se pudo guardar: " + (e as Error).message); }
+    const nuevo = { ...r, ...x, puntos_total: r.puntos_auto + sumaManual };
+    setR(nuevo); onCambio?.(nuevo);
+    try { await guardarRevision(r.id, x); } catch (e) { setR(antes); onCambio?.(antes); aviso("No se pudo guardar: " + (e as Error).message); }
+  };
+  const quitar = async () => {
+    await borrarRespuesta(r.id);
+    if (lateral) { onCambio?.(null); onCerrar?.(); } else router.push(`/formularios/${id}/respuestas`);
   };
   const ponerManual = (p: Pregunta, v: string) => {
     const m = { ...(r.puntos_manual ?? {}) };
@@ -67,18 +111,23 @@ export function FichaRespuesta({ id, rid }: { id: string; rid: string }) {
   const sumaManual = Object.values(r.puntos_manual ?? {}).reduce((s, n) => s + (Number(n) || 0), 0);
 
   return (
-    <div className="frm-ficha">
+    <div className={"frm-ficha" + (lateral ? " lateral" : "")}>
       <div className="bar">
-        <Link href={`/formularios/${id}/respuestas`} className="btn ghost mini">← Respuestas de {f.nombre}</Link><span className="sp" />
+        {lateral
+          ? <><button type="button" className="btn ghost mini" onClick={onCerrar} aria-label="Cerrar">✕ Cerrar</button>
+              <Link href={`/formularios/${id}/respuestas/${r.id}`} className="btn ghost mini">Abrir en grande ↗</Link></>
+          : <Link href={`/formularios/${id}/respuestas`} className="btn ghost mini">← Respuestas de {f.nombre}</Link>}
+        <span className="sp" />
         {editor && (borrar
-          ? <><span className="frm-mut">¿Borrar esta respuesta?</span><button type="button" className="btn mini danger" onClick={async () => { await borrarRespuesta(r.id); router.push(`/formularios/${id}/respuestas`); }}>Sí, borrar</button><button type="button" className="btn mini ghost" onClick={() => setBorrar(false)}>No</button></>
+          ? <><span className="frm-mut">¿Borrar esta respuesta?</span><button type="button" className="btn mini danger" onClick={quitar}>Sí, borrar</button><button type="button" className="btn mini ghost" onClick={() => setBorrar(false)}>No</button></>
           : <button type="button" className="btn mini ghost" onClick={() => setBorrar(true)}>Borrar</button>)}
       </div>
 
       <div className="frm-ficha-cab">
         <div>
           <h1>{r.nombre || r.email || "Sin nombre"}</h1>
-          <p className="sub">{[r.email, r.telefono].filter(Boolean).join(" · ")}{r.telefono && <> · <a href={`https://wa.me/${r.telefono.replace(/[^\d]/g, "")}`} target="_blank" rel="noopener">WhatsApp</a></>}</p>
+          <p className="sub">{[r.email, r.telefono].filter(Boolean).join(" · ")}</p>
+          {r.telefono && <a className="btn mini frm-wa" href={`https://wa.me/${r.telefono.replace(/[^\d]/g, "")}`} target="_blank" rel="noopener">💬 Hablar por WhatsApp</a>}
           <p className="frm-mut">{r.fase === "completa" ? `Enviado el ${fecha(r.completada_at ?? r.created_at)}` : `A medias · empezó el ${fecha(r.created_at)}`}{r.params?.prueba ? " · PRUEBA" : ""}</p>
         </div>
         <div className="frm-total"><b>{num(r.puntos_total)}</b><span>puntos</span><small>{num(r.puntos_auto)} automáticos{manuales.length ? ` + ${num(sumaManual)} de la revisión` : ""}</small></div>
@@ -92,12 +141,13 @@ export function FichaRespuesta({ id, rid }: { id: string; rid: string }) {
             ))}
           </div>
           {r.eliminado_auto && <p className="frm-aviso-elim">⛔ Las reglas del formulario lo marcaron como eliminado{descarteDe(f.estados) && r.estado !== descarteDe(f.estados) ? " (cambiado a mano)" : ""}.</p>}
-          <label className="frm-nota">Nota interna <small>(solo la ve el equipo)</small>
+          <label className="frm-nota">Comentarios del formulario <small>(solo los ve el equipo)</small>
             <textarea rows={3} value={nota} disabled={!editor} onChange={(e) => setNota(e.target.value)} onBlur={() => nota !== r.nota && guardar({ nota })} placeholder="Ej.: buena energía en el vídeo, flojo cerrando la llamada…" /></label>
         </div>
       )}
+      {r.fase === "completa" && f.tipo === "contratacion" && <BloqueLlamada key={r.id + ":llamada"} r={r} cita={citaDe(citas, r)} editor={editor} guardar={guardar} />}
 
-      <div className="frm-ficha-cols">
+      <div className="frm-ficha-cols" key={r.id}>
         <section>
           <h2>Respuestas</h2>
           {c.preguntas.filter((p) => !esPantalla(p)).map((p) => {

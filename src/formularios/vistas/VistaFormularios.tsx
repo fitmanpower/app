@@ -175,8 +175,9 @@ export function VistaFormularios() {
               </div>
               <div className="frm-enlace"><code>/f/{f.slug}</code>{f.publicado && <button type="button" className="btn mini" onClick={() => copiar(f.slug)}>Copiar enlace</button>}</div>
               <Link href={`/formularios/${f.id}/respuestas`} className="frm-cuenta"><b>{c?.completas ?? 0}</b> respuestas{c?.enCurso ? ` · ${c.enCurso} a medias` : ""}{c?.ultima ? ` · última ${fecha(c.ultima)}` : ""}</Link>
-              {editor && (
-                <div className="frm-acc">
+              <div className="frm-acc">
+                <Link className="btn mini primary" href={`/formularios/${f.id}/respuestas`}>📋 Respuestas{c?.completas ? ` (${c.completas})` : ""}</Link>
+              {editor && (<>
                   <Link className="btn mini" href={`/formularios/${f.id}`}>Editar</Link>
                   <button type="button" className="btn mini" onClick={() => dup(f)}>Duplicar</button>
                   {f.publicado && <button type="button" className="btn mini" onClick={() => activar(f)}>{f.activo ? "Desactivar" : "Activar"}</button>}
@@ -184,8 +185,8 @@ export function VistaFormularios() {
                     <option value="">Sin carpeta</option>{carpetas.map((c) => <option key={c.id} value={c.id}>📁 {c.nombre}</option>)}
                   </select>
                   <button type="button" className="btn mini danger" onClick={() => borrar(f)}>Borrar</button>
-                </div>
-              )}
+              </>)}
+              </div>
             </div>
           );
         })}
