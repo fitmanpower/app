@@ -26,9 +26,42 @@ export type RespuestaFila = {
   nombre: string | null; email: string | null; telefono: string | null;
   puntos_auto: number; puntos_manual: Record<string, number>; puntos_total: number; eliminado_auto: boolean;
   desglose: Linea[]; dims: Record<string, number>; final_id: string | null; estado: Estado; nota: string;
+  /** Llamada / entrevista (sobre todo en contratación): situación, fecha, comentarios y puntos. */
+  llamada?: Llamada | null;
   avisos?: { id: string; nombre: string | null; tipo: "email" | "whatsapp"; a: "persona" | "equipo"; para: string | null; ok: boolean; error: string | null; at: string }[];
   created_at: string; completada_at: string | null; updated_at: string;
 };
+export type EstadoLlamada = "sin_agendar" | "agendada" | "hecha" | "no_vino" | "cancelada";
+export const ESTADOS_LLAMADA: { k: EstadoLlamada; t: string; color: string }[] = [
+  { k: "sin_agendar", t: "Sin agendar", color: "gris" }, { k: "agendada", t: "Agendada", color: "azul" },
+  { k: "hecha", t: "Hecha", color: "verde" }, { k: "no_vino", t: "No se presentó", color: "rojo" }, { k: "cancelada", t: "Cancelada", color: "gris" },
+];
+export type Llamada = { estado?: EstadoLlamada | null; fecha?: string | null; nota?: string; puntos?: number | null };
+/** Cita de Calendarios de la misma persona (por email o teléfono), para saber si ya ha agendado. */
+export type CitaPersona = { id: string; inicio: string; estado: string; email: string | null; telefono: string | null };
+export async function leerCitas(eid: string): Promise<CitaPersona[]> {
+  const { data, error } = await sb().from("mkt_citas").select("id,inicio,estado,email,telefono").eq("empresa_id", eid).order("inicio", { ascending: false }).limit(5000);
+  fallo(error);
+  return (data ?? []) as CitaPersona[];
+}
+const tel9 = (t: string | null | undefined) => (t ?? "").replace(/\D/g, "").slice(-9);
+/** Busca la cita más reciente de la persona. */
+export function citaDe(citas: CitaPersona[], r: Pick<RespuestaFila, "email" | "telefono">): CitaPersona | null {
+  const e = r.email?.trim().toLowerCase(), t = tel9(r.telefono);
+  return citas.find((c) => (e && c.email?.trim().toLowerCase() === e) || (t.length === 9 && tel9(c.telefono) === t)) ?? null;
+}
+/** Situación de la llamada: la puesta a mano manda; si no, la de su cita en Calendarios; si no, sin agendar. */
+export function situacionLlamada(r: RespuestaFila, cita: CitaPersona | null): { estado: EstadoLlamada; fecha: string | null; deCalendario: boolean } {
+  const l = r.llamada ?? {};
+  if (l.estado) return { estado: l.estado, fecha: l.fecha ?? cita?.inicio ?? null, deCalendario: false };
+  if (cita) {
+    const e: EstadoLlamada = ["cancelada", "pendiente_reagenda", "no_cualifica_pre"].includes(cita.estado) ? "cancelada"
+      : cita.estado === "no_asiste" ? "no_vino" : ["realizada", "realizada_no_cualifica", "cerrada", "no_cerrada"].includes(cita.estado) ? "hecha" : "agendada";
+    return { estado: e, fecha: l.fecha ?? cita.inicio, deCalendario: true };
+  }
+  return { estado: "sin_agendar", fecha: l.fecha ?? null, deCalendario: false };
+}
+
 export type Archivo = { id: string; pregunta_id: string; tipo: "video" | "audio" | "archivo"; ruta: string; nombre: string | null; mime: string | null; bytes: number | null; segundos: number | null; grabado: boolean };
 export type Intento = { id: string; pregunta_id: string; n: number; mensajes: { rol: "lead" | "setter"; t: string; at?: string }[]; terminado: boolean; motivo_fin: string | null; created_at: string; terminado_at: string | null };
 
@@ -162,7 +195,7 @@ export async function urlArchivo(ruta: string): Promise<string | null> {
   const { data } = await sb().storage.from(BUCKET).createSignedUrl(ruta, 3600);
   return data?.signedUrl ?? null;
 }
-export async function guardarRevision(id: string, c: Partial<Pick<RespuestaFila, "estado" | "nota" | "puntos_manual">>) {
+export async function guardarRevision(id: string, c: Partial<Pick<RespuestaFila, "estado" | "nota" | "puntos_manual" | "llamada">>) {
   const { error } = await sb().from("mkt_frm_respuestas").update(c).eq("id", id);
   fallo(error);
 }

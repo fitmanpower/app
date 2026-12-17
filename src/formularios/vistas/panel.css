@@ -273,3 +273,40 @@
 .frm-rico-b.b-insertUnorderedList{font-size:20px;line-height:1}
 .frm-rico-area ul ul{list-style:circle}.frm-rico-area ul ul ul{list-style:square}
 .frm-rico-area ul ul,.frm-rico-area ol ol,.frm-rico-area ul ol,.frm-rico-area ol ul{margin:0}
+/* Lista de respuestas: columnas ordenables, contratación y panel lateral */
+.frm-th{border:0;background:none;padding:0;font:inherit;color:inherit;text-transform:inherit;letter-spacing:inherit;cursor:pointer;display:inline-flex;gap:4px;align-items:center;white-space:nowrap}
+.frm-th:hover{color:var(--ink)}
+.frm-flecha{font-size:9px;opacity:.55}
+th[aria-sort] .frm-flecha{opacity:1;color:var(--ink)}
+.frm-tabla-clic tbody tr{cursor:pointer}
+.frm-tabla-clic tbody tr:hover td{background:var(--soft)}
+.frm-tabla-clic tbody tr.sel td{background:color-mix(in srgb,var(--y,#f5c400) 18%,transparent)}
+.frm-celda-txt{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px}
+.frm-filtros2{gap:14px}
+.frm-filtros2 label{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:700;color:var(--mut)}
+.frm-filtros2 select,.frm-filtros2 input{min-height:32px;border:1px solid var(--line);border-radius:8px;padding:4px 8px;font:inherit;font-size:13px;background:var(--bg);color:var(--ink)}
+.frm-filtros2 input{width:80px}
+.frm-wa{white-space:nowrap;background:#25d366 !important;border-color:#25d366 !important;color:#fff !important}
+.frm-ll-fecha{display:block;color:var(--mut);font-size:11.5px;margin-top:3px;white-space:nowrap}
+.ll-gris{background:#f1f1ec;color:#555}
+.ll-azul{background:#e5efff;color:#1d4ed8}
+.ll-verde{background:#e5f5ea;color:#1c6b37}
+.ll-rojo{background:#fde8e6;color:#a1261b}
+.frm-seg button.ll-azul[aria-pressed=true]{background:#2563eb;color:#fff}
+.frm-seg button.ll-verde[aria-pressed=true]{background:#16a34a;color:#fff}
+.frm-seg button.ll-rojo[aria-pressed=true]{background:#dc2626;color:#fff}
+.frm-llamada{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:0 0 16px;display:flex;flex-direction:column;gap:10px}
+.frm-llamada h2{margin:0;font-size:16px}
+.frm-llamada .frm-fila{display:flex;gap:12px;flex-wrap:wrap}
+.frm-llamada .frm-fila label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-weight:700;color:var(--mut);flex:1 1 160px}
+.frm-llamada input{min-height:36px;border:1px solid var(--line);border-radius:8px;padding:4px 8px;font:inherit;background:var(--bg);color:var(--ink)}
+.frm-link{border:0;background:none;padding:0;font:inherit;color:inherit;text-decoration:underline;cursor:pointer}
+.frm-ficha-cab .frm-wa{display:inline-flex;margin-top:6px}
+/* Panel lateral */
+.frm-panel-fondo{position:fixed;inset:0;z-index:150;background:rgba(0,0,0,.25);display:flex;justify-content:flex-end}
+.frm-panel-lat{width:min(760px,100%);height:100%;overflow-y:auto;background:var(--bg);color:var(--ink);box-shadow:-12px 0 40px rgba(0,0,0,.18);padding:14px 18px 30px;animation:frm-entra .18s ease-out}
+@keyframes frm-entra{from{transform:translateX(30px);opacity:.4}to{transform:none;opacity:1}}
+.frm-ficha.lateral .bar{position:sticky;top:-14px;background:var(--bg);z-index:2;padding:8px 0;margin-top:-8px}
+.frm-ficha.lateral .frm-ficha-cols{grid-template-columns:1fr}
+.frm-ficha.lateral .frm-ficha-cols aside{position:static}
+.frm-ficha.lateral h1{font-size:22px}
