@@ -166,7 +166,7 @@ function AppZoom() {
             <li>Entra en <a href="https://marketplace.zoom.us/develop/create" target="_blank" rel="noopener noreferrer">Zoom Marketplace › Develop › Build App ↗</a> y crea una <b>General App</b> gestionada por el usuario (<i>User-managed</i>).</li>
             <li>En «OAuth Redirect URL» y en «OAuth Allow List» pega:
               <span className="copiar"><code>{e.redirect_uri}</code><button type="button" className="btn ghost" onClick={() => copiar(e.redirect_uri)}>Copiar</button></span></li>
-            <li>En «Scopes» añade: <code>meeting:write:meeting</code>, <code>meeting:update:meeting</code>, <code>meeting:read:list_meetings</code>, <code>meeting:read:past_meeting</code>, <code>cloud_recording:read:list_recording_files</code> y <code>user:read:user</code>.</li>
+            <li>En «Scopes» añade: <code>meeting:write:meeting</code>, <code>meeting:update:meeting</code>, <code>meeting:read:list_meetings</code>, <code>meeting:read:past_meeting</code>, <code>cloud_recording:read:list_recording_files</code>, <code>cloud_recording:read:list_user_recordings</code>, <code>user:read:user</code> y <code>user:update:settings</code> (para grabar también las reuniones instantáneas).</li>
             <li>En la cuenta de Zoom: Ajustes › Grabación › activa <b>Grabación en la nube</b> y <b>Crear transcripción de audio</b>.</li>
             <li>Copia el <b>Client ID</b> y el <b>Client Secret</b> de la app y pégalos aquí:</li>
           </ol>

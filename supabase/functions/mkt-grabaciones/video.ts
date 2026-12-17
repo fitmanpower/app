@@ -4,7 +4,7 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 
 export type Proveedor = "meet" | "zoom" | "ninguna";
-export type VideoCfg = { proveedor?: Proveedor; zoom?: { conectado?: boolean; email?: string | null; error?: string | null } };
+export type VideoCfg = { proveedor?: Proveedor; zoom?: { conectado?: boolean; email?: string | null; error?: string | null; auto_cuenta?: boolean } };
 type PersonaVideo = { id: string; empresa_id: string; google?: { conectado?: boolean; meet?: boolean } | null; video?: VideoCfg | null };
 
 export const MEET = "https://meet.googleapis.com/v2";
