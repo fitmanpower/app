@@ -381,7 +381,7 @@ async function transcribirMensaje(eid: string, mid: string, adj: string) {
 }
 /** Pide a Evolution el archivo de un mensaje y lo sube a Storage sin cargarlo entero en memoria:
  *  lee la respuesta JSON por trozos, decodifica el campo "base64" sobre la marcha y lo envía en streaming. */
-async function evoAStorage(s: { url: string; key: string }, inst: string, mid: string, mp4: boolean, ruta: string, tipo: string, cuenta?: (bytes: number) => void): Promise<boolean> {
+async function evoAStorage(s: { url: string; key: string }, inst: string, mid: string, mp4: boolean, ruta: string, tipo: string): Promise<boolean> {
   const r = await fetch(`${s.url}/chat/getBase64FromMediaMessage/${encodeURIComponent(inst)}`, {
     method: "POST", headers: { apikey: s.key, "content-type": "application/json" },
     body: JSON.stringify({ message: { key: { id: mid.slice(3) } }, convertToMp4: mp4 }),
@@ -407,12 +407,10 @@ async function evoAStorage(s: { url: string; key: string }, inst: string, mid: s
         }
         const q = t.indexOf('"');
         if (q >= 0) { t = t.slice(0, q); fin = true; }
-        // Lo normal es base64 limpio: limpiar solo si hace falta (ahorra CPU en vídeos grandes).
-        if (/[^A-Za-z0-9+/=]/.test(t)) t = t.replace(/\\\//g, "/").replace(/[^A-Za-z0-9+/=]/g, "");
-        t = resto + t;
+        t = resto + t.replace(/\\\//g, "/").replace(/[^A-Za-z0-9+/=]/g, "");
         const corte = fin ? t.length : t.length - (t.length % 4);
         resto = t.slice(corte);
-        if (corte) { alguno = true; const u = bytes(t.slice(0, corte)); cuenta?.(u.length); ctl.enqueue(u); return; }
+        if (corte) { alguno = true; ctl.enqueue(bytes(t.slice(0, corte))); return; }
       }
     },
     cancel() { lector.cancel().catch(() => {}); },
@@ -428,7 +426,7 @@ async function evoAStorage(s: { url: string; key: string }, inst: string, mid: s
 }
 /** Copia a Storage el archivo de un mensaje que solo está en el servidor de WhatsApp y apunta el mensaje a la copia
  *  (adjunto «st:…»): así sigue en la app aunque se desvincule el número o se borre la instancia. Devuelve la ruta, o null si el servidor ya no lo tiene. */
-async function copiarMedia(eid: string, mid: string, adj: string, s?: { url: string; key: string }, cuenta?: (bytes: number) => void): Promise<string | null> {
+async function copiarMedia(eid: string, mid: string, adj: string, s?: { url: string; key: string }): Promise<string | null> {
   if (!adj.startsWith("evo:")) return adj.startsWith("st:") ? adj.slice(3).split("|")[0] : null;
   await asegurarBucket();
   const [inst, mime = "", nombre = "", seg = ""] = adj.slice(4).split("|");
@@ -440,47 +438,37 @@ async function copiarMedia(eid: string, mid: string, adj: string, s?: { url: str
   if (!ya?.length) {
     const sv = s ?? await servidor(eid);
     // Por trozos: un vídeo de clienta en base64 no cabe en la memoria de la función si se carga entero.
-    let hecho = await evoAStorage(sv, inst, mid, audio, ruta, tipo, cuenta).catch(() => false);
-    if (!hecho && audio) { ruta = ruta.replace(/\.m4a$/, ""); tipo = mime || "audio/ogg"; hecho = await evoAStorage(sv, inst, mid, false, ruta, tipo, cuenta).catch(() => false); }
+    let hecho = await evoAStorage(sv, inst, mid, audio, ruta, tipo).catch(() => false);
+    if (!hecho && audio) { ruta = ruta.replace(/\.m4a$/, ""); tipo = mime || "audio/ogg"; hecho = await evoAStorage(sv, inst, mid, false, ruta, tipo).catch(() => false); }
     if (!hecho) return null;
   }
   await db.from("mkt_mensajes").update({ adjunto: `st:${ruta}|${tipo}|${nombre}|${seg}` }).eq("empresa_id", eid).eq("mid", mid).like("adjunto", "evo:%");
   return ruta;
 }
-/** Copia a la app los archivos que aún solo están en el servidor (cron cada minuto, por tandas, más recientes primero).
- *  Cada función tiene 2 s de CPU: si se pasa, la cortan entera. Por eso cada archivo se «aparta» antes de copiarlo
- *  (media_falla = 1970): si un vídeo grande corta la tanda, la siguiente sigue con los demás. Cuando ya no quedan,
- *  los apartados se reintentan de uno en uno, solos en su llamada (si tampoco cabe, quedan marcados con la fecha). */
-const APARTADO = "1970-01-01T00:00:00Z";
+/** Copia a la app los archivos que aún solo están en el servidor (cron cada pocos minutos, por tandas, más recientes primero). */
 async function guardarMediaPendiente(): Promise<Record<string, number>> {
   const t0 = Date.now();
-  let copiados = 0, perdidos = 0, mb = 0;
+  let copiados = 0, perdidos = 0;
   const fallidos: string[] = [];
+  const { data } = await db.from("mkt_mensajes").select("mid,empresa_id,adjunto").like("adjunto", "evo:%").is("borrado_at", null).is("media_falla", null).order("at", { ascending: false }).limit(60);
   const sv = new Map<string, { url: string; key: string } | null>();
-  const pend = () => db.from("mkt_mensajes").select("mid,empresa_id,adjunto").like("adjunto", "evo:%").is("borrado_at", null);
-  let { data } = await pend().is("media_falla", null).order("at", { ascending: false }).limit(40);
-  let solo = false;
-  if (!data?.length) { ({ data } = await pend().eq("media_falla", APARTADO).order("at", { ascending: false }).limit(1)); solo = true; }
   for (const m of data ?? []) {
-    if (Date.now() - t0 > 100000 || mb > 12) break;
+    if (Date.now() - t0 > 100000) break;
     if (!sv.has(m.empresa_id)) sv.set(m.empresa_id, await servidor(m.empresa_id).catch(() => null));
     const s = sv.get(m.empresa_id);
     if (!s) continue;
-    await db.from("mkt_mensajes").update({ media_falla: solo ? new Date().toISOString() : APARTADO }).eq("mid", m.mid);
-    const r = await copiarMedia(m.empresa_id, m.mid, String(m.adjunto), s, (n) => { mb += n / 1e6; }).catch((e) => { console.error("wa copiar", m.mid, String(e)); return undefined; });
-    if (r) { copiados++; await db.from("mkt_mensajes").update({ media_falla: null }).eq("mid", m.mid); }
+    const r = await copiarMedia(m.empresa_id, m.mid, String(m.adjunto), s).catch((e) => { console.error("wa copiar", m.mid, String(e)); return undefined; });
+    if (r) copiados++;
     else if (r === null) fallidos.push(m.mid);
-    else if (!solo) await db.from("mkt_mensajes").update({ media_falla: null }).eq("mid", m.mid); // error pasajero: se reintenta
   }
   // Los que el servidor ya no tiene se marcan para no reintentarlo cada vez; solo si el servidor responde
   // (si está caído, se reintenta en la siguiente tanda).
   const vivo = async () => { for (const x of sv.values()) if (x && await evo(x, "/").then(() => true, () => false)) return true; return false; };
-  if (fallidos.length) {
-    const marca = (copiados || await vivo()) ? new Date().toISOString() : null;
-    if (marca) perdidos = fallidos.length;
-    await db.from("mkt_mensajes").update({ media_falla: marca }).in("mid", fallidos);
+  if (fallidos.length && (copiados || await vivo())) {
+    perdidos = fallidos.length;
+    await db.from("mkt_mensajes").update({ media_falla: new Date().toISOString() }).in("mid", fallidos);
   }
-  const { count } = await db.from("mkt_mensajes").select("mid", { count: "exact", head: true }).like("adjunto", "evo:%").is("borrado_at", null).or(`media_falla.is.null,media_falla.eq.${APARTADO}`);
+  const { count } = await db.from("mkt_mensajes").select("mid", { count: "exact", head: true }).like("adjunto", "evo:%").is("borrado_at", null).is("media_falla", null);
   return { copiados, perdidos, quedan: count ?? 0 };
 }
 const tipoDe = (mime: string) => (mime.startsWith("image/") ? "image" : mime.startsWith("video/") ? "video" : mime.startsWith("audio/") ? "audio" : "document");
