@@ -165,5 +165,5 @@ export const PLANTILLAS_CATEGORIA: PlantillaCat[] = [
   { k: "seguimiento", t: "Revisión semanal de clientas", sub: "Peso, glucosa, adherencia, ejercicio, energía y fotos. Resta puntos cuando algo va mal: arriba de la lista, quien necesita atención.", tipo: "clientes", contenido: c(SEGUIMIENTO) },
   { k: "mejora", t: "Propuesta de mejora del equipo", sub: "Problema, propuesta, impacto, urgencia y esfuerzo. Las propuestas salen ordenadas por prioridad.", tipo: "interno", contenido: c(MEJORA) },
   { k: "evento", t: "Inscripción a evento", sub: "Datos, presencial u online, acompañantes y alergias. Para organizar asistentes.", tipo: "eventos", contenido: c(EVENTO) },
-  { k: "test", t: "Test con resultado por perfil", sub: "Lead magnet tipo «¿Qué tipo de comedora eres?»: cada respuesta suma a un perfil y el resultado final depende del perfil que más suma.", tipo: "lead_magnet", contenido: c(TEST) },
+  { k: "test", t: "Test con resultado por perfil", sub: "Lead magnet o VSL con test tipo «¿Qué tipo de comedora eres?»: cada respuesta suma a un perfil y, según el que más suma, enseña su resultado y lleva a su landing (pon el enlace en cada pantalla final).", tipo: "lead_magnet", contenido: c(TEST) },
 ];

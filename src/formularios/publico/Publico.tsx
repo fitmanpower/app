@@ -5,14 +5,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { llamar, LOGO, subirFirmado, ErrorApi } from "../api";
 import {
-  descartadaYa, errorDe, esFiltro, esPantalla, kArch, kCom, primera, progreso, puntuar, recorrido, respondida, siguiente, visible,
+  contacto, descartadaYa, errorDe, esFiltro, esPantalla, kArch, kCom, perfilGanador, primera, progreso, puntuar, recorrido, respondida, siguiente, urlLanding, visible,
   type Contenido, type Pregunta, type Respuestas, type Valor,
 } from "../motor";
 import { Grabador, SubirArchivo, type Subida } from "./Grabador";
 import { Roleplay, type RespRP } from "./Roleplay";
 import { Rico } from "../rico";
 
-type Final = { titulo: string; texto: string; boton?: { t: string; url: string } | null; imagen?: string | null; debug?: string };
+type Final = { titulo: string; texto: string; boton?: { t: string; url: string } | null; imagen?: string | null; debug?: string; landing?: { url: string; segundos: number } | null };
 type Fase = { t: "cargando" } | { t: "error"; msg: string } | { t: "preguntas" } | { t: "enviando" } | { t: "final"; f: Final };
 const LETRAS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 const clave = (slug: string) => `fmp-form-${slug}`;
@@ -123,8 +123,9 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio }: { sl
     if (esLocal) {
       const res = puntuar(c, resp, finalForzado.current);
       const f = c.finales.find((x) => x.id === res.final);
+      const url = f ? urlLanding(f, { perfil: perfilGanador(res.dims), puntos: res.puntos, contacto: contacto(c, resp) }) : null;
       setFase({ t: "final", f: { titulo: f?.titulo ?? "¡Gracias!", texto: f?.texto ?? "", boton: f?.boton, imagen: f?.imagen,
-        debug: `Vista previa · ${res.puntos} puntos${res.eliminado ? " · ELIMINADO" : ""}${Object.keys(res.dims).length ? " · perfiles: " + Object.entries(res.dims).map(([k, v]) => `${k} ${v}`).join(", ") : ""}${f ? ` · final «${f.titulo}»` : ""}` } });
+        debug: `Vista previa · ${res.puntos} puntos${res.eliminado ? " · ELIMINADO" : ""}${Object.keys(res.dims).length ? " · perfiles: " + Object.entries(res.dims).map(([k, v]) => `${k} ${v}`).join(", ") : ""}${f ? ` · final «${f.titulo}»` : ""}${url ? ` · llevaría a ${url}` : ""}` } });
       return;
     }
     setFase({ t: "enviando" });
@@ -243,6 +244,7 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio }: { sl
         <h1 className="ff-titulo">{fase.f.titulo}</h1>
         {fase.f.texto && <Rico className="ff-ayuda" texto={fase.f.texto} />}
         {fase.f.boton?.url && <a className="ff-btn" href={fase.f.boton.url} target="_top" rel="noopener">{fase.f.boton.t || "Continuar"}</a>}
+        {fase.f.landing && <Landing {...fase.f.landing} hayBoton={!!fase.f.boton?.url} />}
         {fase.f.debug && <p className="ff-debug">{fase.f.debug}</p>}
         {esLocal && <button type="button" className="ff-btn-sec" onClick={() => { setR({}); setHist([]); setIdx(primera(c, {})); setFase({ t: "preguntas" }); }}>Volver a empezar</button>}
       </div></div>
@@ -494,4 +496,26 @@ function CampoBase({ p, valor, poner, elegir, subir, local, ponerYPasar, rolepla
     }
   }
   return null;
+}
+
+/** Lleva a la landing del resultado tras unos segundos (o al momento), con un enlace por si el navegador no lo hace. */
+function Landing({ url, segundos, hayBoton }: { url: string; segundos: number; hayBoton: boolean }) {
+  const [quedan, setQuedan] = useState(segundos);
+  useEffect(() => {
+    const ir = () => { try { (window.top ?? window).location.href = url; } catch { window.location.href = url; } };
+    if (segundos <= 0) { ir(); return; }
+    const t0 = Date.now();
+    const iv = window.setInterval(() => {
+      const q = Math.max(0, segundos - Math.floor((Date.now() - t0) / 1000));
+      setQuedan(q);
+      if (q <= 0) { window.clearInterval(iv); ir(); }
+    }, 250);
+    return () => window.clearInterval(iv);
+  }, [url, segundos]);
+  return (
+    <p className="ff-ayuda ff-landing">
+      {quedan > 0 ? <>Te llevamos a tu resultado en {quedan} s…</> : <>Te llevamos a tu resultado…</>}{" "}
+      {!hayBoton && <a href={url} target="_top" rel="noopener">Ir ahora</a>}
+    </p>
+  );
 }

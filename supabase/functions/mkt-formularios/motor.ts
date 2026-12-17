@@ -80,6 +80,9 @@ export type Final = {
   dim?: string | null;        // test por perfiles: se elige si esta dimensión es la que más suma
   resultado?: "todos" | "pasa" | "eliminado"; // solo para quien pasa o para quien queda descartado
   imagen?: string;
+  /** Llevar a una landing al terminar (p. ej. la VSL de su perfil). segundos: espera antes de llevarla (0 = al momento).
+   *  datos: añade también nombre, email y teléfono al enlace (para rellenar el formulario de la landing). */
+  landing?: { url: string; segundos?: number; datos?: boolean } | null;
 };
 
 export type Oculto = { id: string; nombre: string; param: string };
@@ -379,7 +382,7 @@ export function puntuar(c: Contenido, r0: Respuestas, finalForzado?: string | nu
  *  si no, la primera cuyas condiciones, rango de puntos, perfil y resultado encajan; si no, la primera sin condiciones. */
 export function elegirFinal(c: Contenido, r: Respuestas, puntos: number, dims: Record<string, number>, forzado?: string | null, eliminado = false): string | null {
   if (forzado && c.finales.some((f) => f.id === forzado)) return forzado;
-  const top = Object.entries(dims).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  const top = perfilGanador(dims);
   const encaja = (f: Final) =>
     cumpleGrupo(f.si, r) && (f.min == null || puntos >= f.min) && (f.max == null || puntos <= f.max) && (!f.dim || f.dim === top)
     && (f.resultado !== "pasa" || !eliminado) && (f.resultado !== "eliminado" || eliminado);
@@ -455,6 +458,7 @@ export function normalizar(x: unknown): Contenido {
     ...(numOpt(f.min) != null ? { min: numOpt(f.min) } : {}), ...(numOpt(f.max) != null ? { max: numOpt(f.max) } : {}),
     ...(f.dim ? { dim: str(f.dim, 40) } : {}), ...(f.imagen ? { imagen: str(f.imagen, 1000) } : {}),
     ...(f.resultado === "pasa" || f.resultado === "eliminado" ? { resultado: f.resultado } : {}),
+    ...(f.landing && typeof f.landing.url === "string" && f.landing.url.trim() ? { landing: { url: str(f.landing.url.trim(), 1000), segundos: Math.max(0, Math.min(num(f.landing.segundos) ?? 3, 30)), ...(f.landing.datos ? { datos: true } : {}) } } : {}),
     si: f.si ?? null,
   }));
   if (!finales.length) finales.push({ id: uid("final", "f"), titulo: "¡Gracias!", texto: "Hemos recibido tus respuestas." });
@@ -531,6 +535,26 @@ export function versionPublica(c: Contenido): Contenido {
     ocultos: c.ocultos,
     ajustes: { atras: c.ajustes?.atras, numeros: c.ajustes?.numeros, diseno: c.ajustes?.diseno },
   };
+}
+
+/** Perfil que más suma (tests por perfiles), o null. */
+export function perfilGanador(dims: Record<string, number>): string | null {
+  return Object.entries(dims).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+}
+
+/** Enlace de la landing de una pantalla final: añade perfil, puntos, los parámetros con los que llegó (utm, origen…)
+ *  y, si se pide, sus datos de contacto. No pisa los parámetros que ya lleve el enlace. null si el enlace no es válido. */
+export function urlLanding(f: Final, x: { perfil: string | null; puntos: number; params?: Record<string, string>; contacto?: { nombre: string | null; email: string | null; telefono: string | null } }): string | null {
+  if (!f.landing?.url) return null;
+  let u: URL;
+  try { u = new URL(/^https?:\/\//i.test(f.landing.url) ? f.landing.url : "https://" + f.landing.url); } catch { return null; }
+  if (!/^https?:$/.test(u.protocol)) return null;
+  const poner = (k: string, v: string | null | undefined) => { if (v != null && v !== "" && !u.searchParams.has(k)) u.searchParams.set(k, v); };
+  poner("perfil", x.perfil);
+  poner("puntos", String(x.puntos));
+  for (const [k, v] of Object.entries(x.params ?? {})) if (k !== "prueba" && k !== "seguir") poner(k, v);
+  if (f.landing.datos && x.contacto) { poner("nombre", x.contacto.nombre); poner("email", x.contacto.email); poner("telefono", x.contacto.telefono); }
+  return u.toString();
 }
 
 /** Datos de contacto de una respuesta (para la lista y la búsqueda). */

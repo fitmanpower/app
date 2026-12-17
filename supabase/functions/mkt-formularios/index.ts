@@ -14,7 +14,7 @@
 // Cron (x-sync-key):
 //   POST ?accion=recordatorios  manda los recordatorios a quien lo dejó a medias (email/WhatsApp con enlace para seguir)
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { accionesQueTocan, contacto, descartadaYa, recordatoriosQueTocan, errorDe, kArch, kCom, normalizar, puntuar, recorrido, rellenar, versionPublica, type Contenido, type Respuestas } from "./motor.ts";
+import { accionesQueTocan, contacto, descartadaYa, perfilGanador, urlLanding, recordatoriosQueTocan, errorDe, kArch, kCom, normalizar, puntuar, recorrido, rellenar, versionPublica, type Contenido, type Respuestas } from "./motor.ts";
 import { email, whatsapp } from "./avisos.ts";
 import { ia, json, LimiteIA, type Turno } from "./ia.ts";
 import { GUION_POR_DEFECTO, SISTEMA_ASISTENTE, sistemaRoleplay } from "./prompts.ts";
@@ -290,7 +290,10 @@ async function completar(r: Any, f: Form, c: Contenido, resp0: Respuestas, forza
     if (er?.waitUntil) er.waitUntil(trabajo); else await trabajo;
   }
   const fin = c.finales.find((x) => x.id === res.final) ?? { titulo: "¡Gracias!", texto: "Hemos recibido tus respuestas." };
-  return { final: { titulo: fin.titulo, texto: fin.texto ?? "", boton: (fin as Any).boton ?? null, imagen: (fin as Any).imagen ?? null } };
+  // Landing del resultado (tests para VSL): el enlace lleva su perfil, sus puntos y los parámetros con los que llegó.
+  const url = "landing" in fin ? urlLanding(fin, { perfil: perfilGanador(res.dims), puntos: res.puntos, params: r.params ?? {}, contacto: contacto(c, resp0) }) : null;
+  const landing = url ? { url, segundos: (fin as Any).landing?.segundos ?? 3 } : null;
+  return { final: { titulo: fin.titulo, texto: fin.texto ?? "", boton: (fin as Any).boton ?? null, imagen: (fin as Any).imagen ?? null, landing } };
 }
 
 const APP_URL = "https://team.fitmanpower.com";
