@@ -1,7 +1,7 @@
 "use client";
-// Detalles básicos › Atribución: qué reglas decide si una reserva es de la IA o de un setter (y cuánto cobra).
-// Las reglas se guardan aparte (mkt_atribucion_reglas) para que varios calendarios compartan las mismas;
-// la primera vez se crean «General» y «Webinar» con las reglas de comisión del 16/12/2026.
+// Detalles básicos › Atribución: a quién se atribuye cada reserva (un setter, una IA concreta o repartida entre
+// varios setters). Las comisiones van aparte, en el equipo. Las reglas se guardan aparte (mkt_atribucion_reglas)
+// para que varios calendarios compartan las mismas; la primera vez se crean «General» y «Webinar».
 import { useEffect, useState } from "react";
 import { borrarReglasAtrib, guardarReglasAtrib, leerReglasAtrib, type ReglasGuardadas } from "../datos";
 import { reglasCompletas, REGLAS_GENERAL, REGLAS_WEBINAR, type ReglasAtrib } from "../atribucion";
@@ -19,7 +19,7 @@ export function ReglasAtribucion({ empresa, valor, onCambio, editor, setters, av
       const g = await guardarReglasAtrib(empresa, { nombre: REGLAS_GENERAL.nombre, cfg: REGLAS_GENERAL });
       await guardarReglasAtrib(empresa, { nombre: REGLAS_WEBINAR.nombre, cfg: { ...REGLAS_WEBINAR, setters } });
       await leer(); if (!valor) onCambio(g);
-      aviso("Creadas las reglas General y Webinar con tus reglas de comisión. Revísalas.");
+      aviso("Creadas las reglas General y Webinar. Revísalas.");
     } catch (e) { aviso("No se pudieron crear: " + (e as Error).message); }
   };
   const guardar = async () => {
@@ -40,7 +40,7 @@ export function ReglasAtribucion({ empresa, valor, onCambio, editor, setters, av
   return <div className="gat">
     <p className="ge-lbl">Criterios de atribución</p>
     {lista && !lista.length ? <>
-      <p className="ge-sub-t">Deciden si la reserva la consiguió la IA o un setter, mirando quién escribió en la conversación antes de reservar, y cuánto cobra cada uno.</p>
+      <p className="ge-sub-t">Deciden a quién se atribuye cada reserva (un setter, una IA o repartida entre varios setters) mirando quién escribió en la conversación antes de reservar.</p>
       {editor && <button type="button" className="gl-nuevo" onClick={crearBase}>+ Crear las reglas (General y Webinar)</button>}
     </> : <>
       <div className="gat-fila">
@@ -70,12 +70,12 @@ export function ReglasAtribucion({ empresa, valor, onCambio, editor, setters, av
   </div>;
 }
 
-const eur = (n: number) => `${n} €`;
 function Resumen({ r }: { r: ReglasAtrib }) {
   return <ul className="gat-res">
-    <li><b>Humano</b> si un setter escribió más que cerrar la agenda: {eur(r.importes.humano_uno)} (si fueron los dos, {eur(r.importes.humano_varios)} cada uno).</li>
-    <li><b>IA</b> si ningún setter hizo más que cerrar: {eur(r.importes.ia)} {r.reparto_ia === "todos" ? "repartidos entre todos los setters" : "al dueño del prompt de esa conversación"}.</li>
-    <li>No cuentan: {[!r.cuentan.grupo && "mensajes de grupo", !r.cuentan.automaticos && "mensajes automáticos o programados", "la IA", "solo cerrar la agenda"].filter(Boolean).join(", ")}.</li>
+    <li><b>A un setter</b> si escribió al menos {r.participa.min_mensajes} mensaje(s) que no sean solo proponer o cerrar la llamada{r.participa.antes_propuesta ? ", antes de que se hiciera la propuesta" : ""}.</li>
+    <li><b>Si participan varios:</b> {r.varios === "repartida" ? "repartida entre ellos" : "al que más escribió"}.</li>
+    <li><b>Si no participa ningún setter:</b> {r.sin_setter === "ia" ? "a la IA que llevó la conversación" : `repartida entre ${r.setters.length ? r.setters.join(", ") : "los setters que elijas"}`}.</li>
+    <li>No cuentan: {[!r.cuentan.grupo && "mensajes de grupo", !r.cuentan.automaticos && "mensajes automáticos o programados"].filter(Boolean).join(", ") || "nada excluido"}.</li>
   </ul>;
 }
 
@@ -87,45 +87,36 @@ function EditorReglas({ x, set, setters }: { x: Ed; set: (v: Ed) => void; setter
   return <div className="gat-ed">
     <label className="ge-campo">Nombre<input type="text" value={x.nombre} onChange={(e) => set({ ...x, nombre: e.target.value })} /></label>
 
-    <p className="ge-lbl">1 · Qué cuenta como participar</p>
-    <p className="ge-sub-t">Se miran los mensajes que mandamos al lead en los {c.ventana_dias} días antes de reservar. Un setter participa si escribió algo más que cerrar la agenda: preguntar, cualificar, responder una objeción o proponer la llamada. La IA nunca cuenta como setter, aunque empiece la conversación.</p>
-    <label className="ge-campo">Días que se miran antes de la reserva<input type="number" min={1} value={c.ventana_dias} onChange={(e) => cfg({ ventana_dias: n(e.target.value) || 30 })} /></label>
-    <label className="nl-check"><input type="checkbox" checked={c.cuentan.grupo} onChange={(e) => cfg({ cuentan: { ...c.cuentan, grupo: e.target.checked } })} /> Cuentan los mensajes de grupo (p. ej. el grupo de WhatsApp del webinar)</label>
-    <label className="nl-check"><input type="checkbox" checked={c.cuentan.automaticos} onChange={(e) => cfg({ cuentan: { ...c.cuentan, automaticos: e.target.checked } })} /> Cuentan los mensajes automáticos o programados</label>
-
-    <p className="ge-lbl">2 · Qué es «solo cerrar la agenda»</p>
-    <p className="ge-sub-t">Un mensaje corto que manda el enlace, ofrece horas o confirma la cita. Si tiene otra pregunta (que no sea de horas o días), ya no es solo cerrar.</p>
-    <label className="nl-check"><input type="checkbox" checked={c.cierre.enlace} onChange={(e) => cfg({ cierre: { ...c.cierre, enlace: e.target.checked } })} /> Mandar un enlace es cerrar</label>
-    <label className="ge-campo">Frases de cierre (una por línea)<textarea rows={5} value={c.cierre.frases.join("\n")} onChange={(e) => cfg({ cierre: { ...c.cierre, frases: e.target.value.split("\n") } })} /></label>
-    <label className="ge-campo">Un mensaje más largo de estos caracteres nunca es solo cerrar<input type="number" min={20} value={c.cierre.max_caracteres} onChange={(e) => cfg({ cierre: { ...c.cierre, max_caracteres: n(e.target.value) || 280 } })} /></label>
-
-    <p className="ge-lbl">3 · Cuánto cobra cada uno (por venta)</p>
-    <div className="ge-2">
-      <label className="ge-campo">Humano, 1 setter<input type="number" min={0} value={c.importes.humano_uno} onChange={(e) => cfg({ importes: { ...c.importes, humano_uno: n(e.target.value) } })} /></label>
-      <label className="ge-campo">Humano, 2 setters (cada uno)<input type="number" min={0} value={c.importes.humano_varios} onChange={(e) => cfg({ importes: { ...c.importes, humano_varios: n(e.target.value) } })} /></label>
+    <p className="ge-lbl">1 · Cuándo es de un setter</p>
+    <div className="ge-frase">
+      <b>Si un setter escribió al menos</b>
+      <input type="number" min={1} value={c.participa.min_mensajes} onChange={(e) => cfg({ participa: { ...c.participa, min_mensajes: Math.max(1, n(e.target.value)) } })} />
+      <b>mensaje(s) que no sean solo proponer o cerrar la llamada</b>
     </div>
-    <div className="ge-2">
-      <label className="ge-campo">Reserva de IA<input type="number" min={0} value={c.importes.ia} onChange={(e) => cfg({ importes: { ...c.importes, ia: n(e.target.value) } })} /></label>
-      <label className="ge-campo">Redondear a múltiplos de<input type="number" min={0} value={c.redondeo} onChange={(e) => cfg({ redondeo: n(e.target.value) })} /></label>
-    </div>
+    <label className="nl-check"><input type="checkbox" checked={c.participa.antes_propuesta} onChange={(e) => cfg({ participa: { ...c.participa, antes_propuesta: e.target.checked } })} /> Solo cuenta lo que escribió ANTES de que se hiciera la propuesta (si entra cuando la propuesta ya está hecha, no es suya)</label>
+    <p className="ge-sub-t">Se miran los mensajes de los últimos <input type="number" className="gat-mini" min={1} value={c.ventana_dias} onChange={(e) => cfg({ ventana_dias: n(e.target.value) || 30 })} /> días antes de reservar. Solo se sabe quién escribió si el setter escribe desde la app.</p>
+
+    <p className="ge-lbl">2 · Si participan varios setters</p>
     <div className="ge-radios">
-      <label><input type="radio" checked={c.reparto_ia === "dueno_prompt"} onChange={() => cfg({ reparto_ia: "dueno_prompt" })} /> La IA cobra para el dueño del prompt de esa conversación</label>
-      <label><input type="radio" checked={c.reparto_ia === "todos"} onChange={() => cfg({ reparto_ia: "todos" })} /> La IA se reparte a partes iguales entre todos los setters (webinar)</label>
+      <label><input type="radio" checked={c.varios === "repartida"} onChange={() => cfg({ varios: "repartida" })} /> Repartida entre los que participaron</label>
+      <label><input type="radio" checked={c.varios === "el_que_mas"} onChange={() => cfg({ varios: "el_que_mas" })} /> Para el que más escribió</label>
     </div>
-    {c.reparto_ia === "dueno_prompt" ? <>
-      <p className="ge-sub-t">Dueño de cada prompt de IA:</p>
-      {c.prompts.map((p, i) => <div className="gat-fila" key={i}>
-        <input type="text" value={p.nombre} placeholder="Prompt (p. ej. CLD)" onChange={(e) => cfg({ prompts: c.prompts.map((q, j) => j === i ? { ...q, nombre: e.target.value } : q) })} />
-        <select value={p.setter} onChange={(e) => cfg({ prompts: c.prompts.map((q, j) => j === i ? { ...q, setter: e.target.value } : q) })}>
-          <option value="">— Setter —</option>
-          {[...new Set([...setters, p.setter].filter(Boolean))].map((s) => <option key={s} value={s}>{s}</option>)}
-        </select>
-        <button type="button" className="btn ghost" onClick={() => cfg({ prompts: c.prompts.filter((_, j) => j !== i) })}>✕</button>
-      </div>)}
-      <button type="button" className="btn ghost" onClick={() => cfg({ prompts: [...c.prompts, { nombre: "", setter: "" }] })}>+ Prompt</button>
-    </> : <>
-      <p className="ge-sub-t">Setters entre los que se reparte:</p>
-      <div className="ge-radios">{[...new Set([...setters, ...c.setters])].map((s) => <label key={s}><input type="checkbox" checked={c.setters.includes(s)} onChange={(e) => cfg({ setters: e.target.checked ? [...c.setters, s] : c.setters.filter((y) => y !== s) })} /> {s}</label>)}</div>
-    </>}
+
+    <p className="ge-lbl">3 · Si no participa ningún setter</p>
+    <div className="ge-radios">
+      <label><input type="radio" checked={c.sin_setter === "ia"} onChange={() => cfg({ sin_setter: "ia" })} /> Para la IA que llevó la conversación (cuando haya varias IA o una por cuenta, se ve cuál)</label>
+      <label><input type="radio" checked={c.sin_setter === "repartida"} onChange={() => cfg({ sin_setter: "repartida" })} /> Repartida entre estos setters (p. ej. webinar)</label>
+    </div>
+    {c.sin_setter === "repartida" && <div className="ge-radios">{[...new Set([...setters, ...c.setters])].map((s) => <label key={s}><input type="checkbox" checked={c.setters.includes(s)} onChange={(e) => cfg({ setters: e.target.checked ? [...c.setters, s] : c.setters.filter((y) => y !== s) })} /> {s}</label>)}</div>}
+
+    <details className="gat-avz">
+      <summary>Más opciones</summary>
+      <label className="nl-check"><input type="checkbox" checked={c.cuentan.grupo} onChange={(e) => cfg({ cuentan: { ...c.cuentan, grupo: e.target.checked } })} /> Cuentan los mensajes de grupo (p. ej. el grupo de WhatsApp del webinar)</label>
+      <label className="nl-check"><input type="checkbox" checked={c.cuentan.automaticos} onChange={(e) => cfg({ cuentan: { ...c.cuentan, automaticos: e.target.checked } })} /> Cuentan los mensajes automáticos o programados</label>
+      <p className="ge-sub-t">«Solo proponer o cerrar» = un mensaje corto que manda el enlace, ofrece horas o confirma. Si lleva otra pregunta (que no sea de horas o días), sí cuenta.</p>
+      <label className="nl-check"><input type="checkbox" checked={c.cierre.enlace} onChange={(e) => cfg({ cierre: { ...c.cierre, enlace: e.target.checked } })} /> Mandar un enlace es proponer</label>
+      <label className="ge-campo">Frases de propuesta o cierre (una por línea)<textarea rows={4} value={c.cierre.frases.join("\n")} onChange={(e) => cfg({ cierre: { ...c.cierre, frases: e.target.value.split("\n") } })} /></label>
+      <label className="ge-campo">Un mensaje de más de estos caracteres siempre cuenta<input type="number" min={20} value={c.cierre.max_caracteres} onChange={(e) => cfg({ cierre: { ...c.cierre, max_caracteres: n(e.target.value) || 280 } })} /></label>
+    </details>
   </div>;
 }

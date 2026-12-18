@@ -29,22 +29,31 @@ async function atribuirCita(citaId: string, reglasId: string) {
   if (c.persona_id) {
     const desde = new Date(Date.parse(c.created_at) - r.ventana_dias * 864e5).toISOString();
     const [{ data: ms }, { data: eq }] = await Promise.all([
-      db.from("mkt_mensajes").select("at,texto,origen,enviado_por,canal,contacto").eq("persona_id", c.persona_id).eq("nos", true)
+      db.from("mkt_mensajes").select("at,texto,origen,enviado_por,canal,contacto,autor").eq("persona_id", c.persona_id).eq("nos", true)
         .neq("canal", "NOTA").is("borrado_at", null).gte("at", desde).lte("at", c.created_at).order("at").limit(500),
       db.from("mkt_equipo").select("nombre,user_id").eq("empresa_id", c.empresa_id).not("user_id", "is", null),
     ]);
     const nombre = new Map((eq ?? []).map((p) => [p.user_id as string, p.nombre as string]));
     msgs = (ms ?? []).map((m) => ({
       at: m.at, texto: m.texto ?? "",
-      autor: m.enviado_por ? nombre.get(m.enviado_por) ?? "Equipo" : m.origen === "ia" ? "IA" : null,
+      // La IA se identifica por su nombre (cuando haya varias) o por la cuenta desde la que escribe.
+      autor: m.enviado_por ? nombre.get(m.enviado_por) ?? "Equipo" : m.origen === "ia" ? (m.autor ? `IA · ${m.autor}` : "IA") : null,
       grupo: typeof m.contacto === "string" && m.contacto.endsWith("@g.us"),
       automatico: m.origen === "auto" || m.origen === "programado",
     }));
   }
-  const prompt = (c.atribucion as Record<string, string> | null)?.prompt ?? null;
-  const res = atribuir(msgs, c.created_at, r, prompt);
+  const res = atribuir(msgs, c.created_at, r);
   if (!c.persona_id) res.porque.unshift("La reserva aún no está unida a una ficha con conversación");
   await db.from("mkt_citas").update({ atribucion_setter: res }).eq("id", citaId);
+}
+
+/** Busca la respuesta más reciente del candidato (email o últimos 9 dígitos del teléfono) y la guarda en la llamada. */
+async function unirCandidato(citaId: string, formId: string, email: string | null, tel: string | null) {
+  const t9 = (tel ?? "").replace(/\D/g, "").slice(-9);
+  if (!email && t9.length < 9) return;
+  const { data } = await db.from("mkt_frm_respuestas").select("id,email,telefono").eq("formulario_id", formId).order("created_at", { ascending: false }).limit(500);
+  const r = (data ?? []).find((x) => (email && (x.email ?? "").toLowerCase() === email.toLowerCase()) || (t9.length === 9 && String(x.telefono ?? "").replace(/\D/g, "").endsWith(t9)));
+  if (r) await db.from("mkt_citas").update({ candidato_respuesta_id: r.id }).eq("id", citaId);
 }
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -902,6 +911,8 @@ Deno.serve(async (req) => {
       if (a.setter === "Atribución automática" && (a as { atribucion_id?: string | null }).atribucion_id) {
         await atribuirCita(cita.id, (a as { atribucion_id: string }).atribucion_id).catch((e) => console.error("atribucion", e));
       }
+      // Contratación: une la reserva a la respuesta del candidato en el formulario de preselección (mismo email o teléfono).
+      if (a.tipo === "contratacion" && a.frm_preseleccion_id) await unirCandidato(cita.id, a.frm_preseleccion_id, fijos.email ?? null, fijos.telefono ?? null).catch((e) => console.error("candidato", e));
 
       // Evento en el Google Calendar del closer, con Meet (si la cita sigue en pie).
       let meet: string | null = null;

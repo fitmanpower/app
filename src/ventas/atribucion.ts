@@ -1,9 +1,8 @@
-// Atribución de reservas: decide si una llamada la agendó la IA o un setter (y cuál) según quién escribió
-// en la conversación antes de reservar, y cuánto cobra cada uno. Las reglas son editables (tabla
-// mkt_atribucion_reglas) y cada calendario elige qué reglas usa (mkt_agendas.atribucion_id).
-// Por defecto siguen las reglas de comisión de setters del 16/12/2026 (General y Webinar).
+// Atribución de reservas: decide A QUIÉN se atribuye la llamada (un setter, una IA concreta o repartida entre
+// varios setters) según quién escribió en la conversación antes de reservar. No calcula comisiones: eso va en
+// el apartado de comisiones del equipo. Las reglas son editables (mkt_atribucion_reglas) y cada calendario
+// elige cuáles usa (mkt_agendas.atribucion_id).
 
-/** Un mensaje enviado por nosotros en la conversación del lead. */
 export type MensajeAtrib = {
   at: string;
   /** Nombre del setter que lo escribió, «IA» si lo escribió el prompt de IA, null si no se sabe. */
@@ -19,26 +18,31 @@ export type ReglasAtrib = {
   nombre: string;
   /** Días antes de la reserva que se miran. */
   ventana_dias: number;
-  /** Qué cuenta como participar. Lo que esté en false no cuenta. */
+  /** Qué mensajes cuentan. Lo que esté en false no cuenta. */
   cuentan: { grupo: boolean; automaticos: boolean };
-  /** Mensajes que solo cierran la agenda (enviar el enlace, ofrecer horas, confirmar): no cuentan como participar. */
+  /** Cuánto tiene que participar un setter para que la llamada sea suya. */
+  participa: {
+    /** Mínimo de mensajes que no sean solo proponer o cerrar la llamada. */
+    min_mensajes: number;
+    /** true = solo cuentan los mensajes escritos ANTES de que se hiciera la propuesta (se mandara el enlace). */
+    antes_propuesta: boolean;
+  };
+  /** Mensajes que solo proponen o cierran la llamada (enlace, horas, confirmar): no cuentan como participar. */
   cierre: { frases: string[]; enlace: boolean; max_caracteres: number };
-  /** Reserva de IA: al dueño del prompt de esa conversación o repartida entre todos los setters. */
-  reparto_ia: "dueno_prompt" | "todos";
-  importes: { ia: number; humano_uno: number; humano_varios: number };
-  /** Redondeo de importes (múltiplos de este número). */
-  redondeo: number;
-  /** Dueño de cada prompt de IA (p. ej. CLD → setter X). */
-  prompts: { nombre: string; setter: string }[];
-  /** Setters entre los que se reparte la IA cuando reparto_ia = todos. */
+  /** Si participan varios setters: repartida entre ellos o al que más escribió. */
+  varios: "repartida" | "el_que_mas";
+  /** Si no participa ningún setter: a la IA que escribió, o repartida entre unos setters (p. ej. webinar). */
+  sin_setter: "ia" | "repartida";
+  /** Setters entre los que se reparte cuando sin_setter = repartida. */
   setters: string[];
 };
 
 export type ResultadoAtrib = {
-  tipo: "ia" | "humano";
-  /** Setters que cobran y cuánto. */
-  pagos: { setter: string; importe: number }[];
-  /** Setters que escribieron más que cerrar la agenda. */
+  /** setter = un setter; ia = una IA concreta; repartida = entre varios setters. */
+  tipo: "setter" | "ia" | "repartida";
+  /** A quién se atribuye (nombres de setters o de la IA). */
+  a: string[];
+  /** Setters que participaron lo suficiente. */
   participan: string[];
   porque: string[];
   /** Mensajes sin autor conocido (si hay, el resultado puede estar mal). */
@@ -55,12 +59,12 @@ export const FRASES_CIERRE = [
 
 export const REGLAS_GENERAL: ReglasAtrib = {
   nombre: "General", ventana_dias: 30, cuentan: { grupo: false, automaticos: false },
+  participa: { min_mensajes: 1, antes_propuesta: false },
   cierre: { frases: FRASES_CIERRE, enlace: true, max_caracteres: 280 },
-  reparto_ia: "dueno_prompt", importes: { ia: 30, humano_uno: 95, humano_varios: 50 }, redondeo: 5,
-  prompts: [{ nombre: "CLD", setter: "" }, { nombre: "FITMAN", setter: "" }], setters: [],
+  varios: "repartida", sin_setter: "ia", setters: [],
 };
 
-export const REGLAS_WEBINAR: ReglasAtrib = { ...REGLAS_GENERAL, nombre: "Webinar", reparto_ia: "todos" };
+export const REGLAS_WEBINAR: ReglasAtrib = { ...REGLAS_GENERAL, nombre: "Webinar", sin_setter: "repartida" };
 
 const norm = (t: string) => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 
@@ -77,64 +81,71 @@ export function esCierre(texto: string, r: ReglasAtrib): boolean {
   return (conEnlace || conFrase) && !otraPregunta;
 }
 
-const redondear = (n: number, paso: number) => (paso > 0 ? Math.round(n / paso) * paso : Math.round(n * 100) / 100);
-
 /**
- * Atribuye una reserva. `prompt` = nombre del prompt de IA que llevaba la conversación (para el dueño).
- * Solo mira los mensajes anteriores a `reservada` dentro de la ventana.
+ * Atribuye una reserva mirando los mensajes anteriores a `reservada` dentro de la ventana.
+ * La IA se identifica por el autor de sus mensajes (p. ej. «IA» o «IA · FitManPower»).
  */
-export function atribuir(mensajes: MensajeAtrib[], reservada: string, r: ReglasAtrib, prompt?: string | null): ResultadoAtrib {
+export function atribuir(mensajes: MensajeAtrib[], reservada: string, r: ReglasAtrib): ResultadoAtrib {
   const fin = Date.parse(reservada), ini = fin - r.ventana_dias * 864e5;
   const porque: string[] = [];
-  const antes = mensajes.filter((m) => { const t = Date.parse(m.at); return t <= fin && t >= ini; });
+  const antes = mensajes.filter((m) => { const t = Date.parse(m.at); return t <= fin && t >= ini; }).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   const validos = antes.filter((m) => (r.cuentan.grupo || !m.grupo) && (r.cuentan.automaticos || !m.automatico));
   const ignorados = antes.length - validos.length;
   if (ignorados) porque.push(`${ignorados} mensaje(s) de grupo o automáticos no cuentan`);
   const sinAutor = validos.filter((m) => !m.autor).length;
   if (sinAutor) porque.push(`${sinAutor} mensaje(s) sin autor conocido`);
+  const esIA = (a: string | null) => !!a && /^IA\b/.test(a);
 
-  const porSetter = new Map<string, { total: number; mas: number }>();
+  // Momento de la propuesta: primer mensaje que propone o cierra la llamada (de quien sea).
+  const propuesta = validos.find((m) => m.autor && esCierre(m.texto, r));
+  const tProp = propuesta ? Date.parse(propuesta.at) : Infinity;
+  if (r.participa.antes_propuesta && propuesta) porque.push(`La propuesta la hizo ${propuesta.autor} el ${propuesta.at.slice(0, 10)}: solo cuenta lo escrito antes`);
+
+  const porSetter = new Map<string, { total: number; cuenta: number }>();
   for (const m of validos) {
-    if (!m.autor || m.autor === "IA") continue;
-    const x = porSetter.get(m.autor) ?? { total: 0, mas: 0 };
-    x.total++; if (!esCierre(m.texto, r)) x.mas++;
+    if (!m.autor || esIA(m.autor)) continue;
+    const x = porSetter.get(m.autor) ?? { total: 0, cuenta: 0 };
+    x.total++;
+    if (!esCierre(m.texto, r) && (!r.participa.antes_propuesta || Date.parse(m.at) < tProp)) x.cuenta++;
     porSetter.set(m.autor, x);
   }
-  const participan = [...porSetter].filter(([, x]) => x.mas > 0).map(([s]) => s);
-  for (const [s, x] of porSetter) if (!x.mas) porque.push(`${s} solo cerró la agenda (${x.total} mensaje(s))`);
+  const min = Math.max(1, r.participa.min_mensajes || 1);
+  const participan = [...porSetter].filter(([, x]) => x.cuenta >= min).sort((a, b) => b[1].cuenta - a[1].cuenta).map(([s]) => s);
+  for (const [s, x] of porSetter) if (x.cuenta < min) porque.push(x.cuenta ? `${s} escribió ${x.cuenta} mensaje(s) que cuentan (hacen falta ${min})` : `${s} solo propuso o cerró la llamada`);
 
   const base = { participan, sin_autor: sinAutor, reglas: r.nombre, at: new Date().toISOString() };
-  if (participan.length === 1) {
-    porque.push(`${participan[0]} escribió más que cerrar la agenda`);
-    return { ...base, tipo: "humano", pagos: [{ setter: participan[0], importe: redondear(r.importes.humano_uno, r.redondeo) }], porque };
+  if (participan.length === 1 || (participan.length > 1 && r.varios === "el_que_mas")) {
+    porque.push(participan.length === 1 ? `${participan[0]} participó en la conversación` : `Participaron ${participan.join(" y ")}: se atribuye al que más escribió`);
+    return { ...base, tipo: "setter", a: [participan[0]], porque };
   }
   if (participan.length > 1) {
-    porque.push(`${participan.join(" y ")} escribieron más que cerrar la agenda`);
-    return { ...base, tipo: "humano", pagos: participan.map((s) => ({ setter: s, importe: redondear(r.importes.humano_varios, r.redondeo) })), porque };
+    porque.push(`Participaron ${participan.join(" y ")}: repartida`);
+    return { ...base, tipo: "repartida", a: participan, porque };
   }
-  porque.push("Ningún setter escribió más que cerrar la agenda: reserva de IA");
-  if (r.reparto_ia === "todos") {
+  porque.push("Ningún setter participó lo suficiente");
+  if (r.sin_setter === "repartida") {
     const todos = r.setters.filter(Boolean);
-    if (!todos.length) { porque.push("No hay setters para repartir la IA"); return { ...base, tipo: "ia", pagos: [], porque }; }
-    const cada = redondear(r.importes.ia / todos.length, r.redondeo);
-    porque.push(`IA repartida entre ${todos.length} setter(s)`);
-    return { ...base, tipo: "ia", pagos: todos.map((s) => ({ setter: s, importe: cada })), porque };
+    if (!todos.length) { porque.push("No hay setters elegidos para repartir"); return { ...base, tipo: "repartida", a: [], porque }; }
+    porque.push(`Repartida entre ${todos.join(", ")}`);
+    return { ...base, tipo: "repartida", a: todos, porque };
   }
-  const dueno = r.prompts.find((p) => prompt && norm(p.nombre) === norm(prompt))?.setter;
-  if (!dueno) { porque.push(prompt ? `El prompt «${prompt}» no tiene dueño` : "No se sabe qué prompt llevaba la conversación"); return { ...base, tipo: "ia", pagos: [], porque }; }
-  porque.push(`Prompt «${prompt}» de ${dueno}`);
-  return { ...base, tipo: "ia", pagos: [{ setter: dueno, importe: redondear(r.importes.ia, r.redondeo) }], porque };
+  const ias = [...new Set(validos.filter((m) => esIA(m.autor)).map((m) => m.autor!))];
+  const ia = ias.at(-1) ?? "IA";
+  porque.push(ias.length ? `Escribió ${ias.join(", ")}` : "No hay mensajes de IA: se atribuye a la IA por defecto");
+  return { ...base, tipo: "ia", a: [ia], porque };
 }
 
 /** Rellena lo que falte con los valores por defecto (reglas guardadas antiguas o a medias). */
-export function reglasCompletas(x: Partial<ReglasAtrib> | null | undefined): ReglasAtrib {
+export function reglasCompletas(x: Partial<ReglasAtrib> & { reparto_ia?: string } | null | undefined): ReglasAtrib {
   const d = REGLAS_GENERAL, o = x ?? {};
   return {
     ...d, ...o,
     cuentan: { ...d.cuentan, ...(o.cuentan ?? {}) },
+    participa: { ...d.participa, ...(o.participa ?? {}) },
     cierre: { ...d.cierre, ...(o.cierre ?? {}) },
-    importes: { ...d.importes, ...(o.importes ?? {}) },
-    prompts: Array.isArray(o.prompts) ? o.prompts : d.prompts,
+    varios: o.varios ?? d.varios,
+    // Reglas antiguas: «repartir la IA entre todos» = repartida.
+    sin_setter: o.sin_setter ?? (o.reparto_ia === "todos" ? "repartida" : "ia"),
     setters: Array.isArray(o.setters) ? o.setters : d.setters,
   };
 }
