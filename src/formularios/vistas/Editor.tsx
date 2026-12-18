@@ -584,12 +584,18 @@ function EditorScorecard({ c, cambiar, tipo, irA }: { c: Contenido; cambiar: (c:
   // Qué puntúa la IA: las preguntas del formulario, una scorecard de Sistemas o criterios propios.
   const [quiereSistema, setQuiereSistema] = useState(false);
   const modo: "preguntas" | "sistema" | "propios" | null = sc?.fuente === "preguntas" ? "preguntas" : sc?.sistemaId || quiereSistema ? "sistema" : sc && (ks.length || sc.instrucciones) ? "propios" : null;
+  // Con «Las preguntas de este formulario», la scorecard de Sistemas da el perfil ideal y qué valorar (contexto para la IA).
+  const ponerContexto = (id: string) => { const x: Scorecard = { criterios: [], ...sc, fuente: "preguntas" }; if (id) x.sistemaId = id; else delete x.sistemaId; cambiar({ ...c, scorecard: x }); };
   const deFormulario = criteriosDePreguntas(c);
   const elegirModo = (m: "preguntas" | "sistema" | "propios") => {
     setQuiereSistema(m === "sistema");
     const base: Scorecard = { activa: true, auto: tipo === "contratacion", ...sc, criterios: sc?.criterios ?? [] };
     delete base.fuente; delete base.sistemaId;
-    if (m === "preguntas") cambiar({ ...c, scorecard: { ...base, fuente: "preguntas" } });
+    if (m === "preguntas") {
+      // En contratación se enlaza sola la scorecard de Sistemas pensada para contratar (si hay una).
+      const deSistemas = sc?.sistemaId ?? (tipo === "contratacion" ? recomendadas[0]?.id : undefined);
+      cambiar({ ...c, scorecard: { ...base, fuente: "preguntas", ...(deSistemas ? { sistemaId: deSistemas } : {}) } });
+    }
     else if (m === "propios") { if (base.criterios.length) cambiar({ ...c, scorecard: base }); else plantilla(tipo === "contratacion" ? SC_SETTER : SC_GENERAL); }
     else cambiar({ ...c, scorecard: base });
   };
@@ -600,7 +606,7 @@ function EditorScorecard({ c, cambiar, tipo, irA }: { c: Contenido; cambiar: (c:
 
       <div className="frm-campos" style={{ gap: 6 }}>
         <b>Qué puntúa la IA</b>
-        <label className="frm-check"><input type="radio" checked={modo === "preguntas"} onChange={() => elegirModo("preguntas")} /> <span><b>Las preguntas de este formulario</b> (recomendado) · las que tienen «Puntuación de la revisión», con su máximo y lo que hay que valorar. La IA propone la nota de cada una y tú pones la tuya, que es la que suma al total.</span></label>
+        <label className="frm-check"><input type="radio" checked={modo === "preguntas"} onChange={() => elegirModo("preguntas")} /> <span><b>Las preguntas de este formulario</b> (recomendado) · las que tienen «Puntuación de la revisión». La IA y tú ponéis a cada una una nota del 1 al 10 con su porqué; su máximo es lo que pesa en el total. Puedes enlazar una scorecard de Sistemas para decirle a la IA qué buscáis.</span></label>
         <label className="frm-check"><input type="radio" checked={modo === "sistema"} onChange={() => elegirModo("sistema")} /> <span><b>Una scorecard de Sistemas</b> · criterios generales que se comparten entre formularios y llamadas.</span></label>
         <label className="frm-check"><input type="radio" checked={modo === "propios"} onChange={() => elegirModo("propios")} /> <span><b>Criterios propios</b> · una lista de criterios solo para este formulario.</span></label>
       </div>
@@ -620,7 +626,23 @@ function EditorScorecard({ c, cambiar, tipo, irA }: { c: Contenido; cambiar: (c:
         <>
           <label className="frm-check"><input type="checkbox" checked={sc?.activa !== false} onChange={(e) => set({ activa: e.target.checked })} /> Activa</label>
           <label className="frm-check"><input type="checkbox" checked={!!sc?.auto} onChange={(e) => set({ auto: e.target.checked })} /> Evaluar sola cada respuesta nueva al recibirla (si no, con el botón «Evaluar con IA» de cada ficha). Las descartadas por los filtros no se evalúan.</label>
-          <label>Qué buscáis (contexto para la IA)<textarea rows={3} value={sc?.instrucciones ?? ""} onChange={(e) => set({ instrucciones: e.target.value })} placeholder="Ej.: buscamos setters que conecten con el lead, pregunten antes de vender y consigan la llamada sin presionar…" /></label>
+          <label>Scorecard de Sistemas (perfil ideal y qué valorar)
+            <select value={sc?.sistemaId ?? ""} onChange={(e) => ponerContexto(e.target.value)}>
+              <option value="">— Ninguna —</option>
+              {recomendadas.length > 0 && <optgroup label={tipo === "contratacion" ? "Para contratación" : "Scorecards"}>{recomendadas.map((x) => <option key={x.id} value={x.id}>{x.titulo}</option>)}</optgroup>}
+              {otras.length > 0 && <optgroup label="Otras">{otras.map((x) => <option key={x.id} value={x.id}>{x.titulo}</option>)}</optgroup>}
+            </select>
+          </label>
+          {sis ? (
+            <section className="frm-bloque">
+              <div className="bar"><b className="crece">🎯 {sis.titulo}</b><Link className="btn mini" href={`/sistemas/${sis.id}`}>Editar en Sistemas ↗</Link></div>
+              <p className="frm-mut" style={{ margin: "4px 0" }}>La IA puntúa cada pregunta con lo que dice esta scorecard: sus instrucciones y lo que valora en cada criterio.</p>
+              <ul className="frm-mut" style={{ margin: 0, paddingLeft: 18 }}>
+                {sis.scorecard.criterios.map((k) => <li key={k.id}><b>{k.nombre}</b>{k.que ? ` · ${k.que}` : ""}</li>)}
+              </ul>
+            </section>
+          ) : sc?.sistemaId && scs ? <p className="frm-aviso">Esa scorecard ya no existe o está archivada. Elige otra.</p> : null}
+          <label>{sis ? "Contexto extra para este formulario (opcional)" : "Qué buscáis (contexto para la IA)"}<textarea rows={3} value={sc?.instrucciones ?? ""} onChange={(e) => set({ instrucciones: e.target.value })} placeholder="Ej.: buscamos setters que conecten con el lead, pregunten antes de vender y consigan la llamada sin presionar…" /></label>
           <h3>Preguntas que se puntúan <small className="frm-mut">· total {deFormulario.reduce((s2, k) => s2 + k.max, 0)} puntos</small></h3>
           {!deFormulario.length ? (
             <p className="frm-aviso">Ninguna pregunta tiene «Puntuación de la revisión». Ábrela en cada pregunta que quieras puntuar (respuesta larga, roleplay, vídeo…) y pon su máximo y qué valorar.</p>

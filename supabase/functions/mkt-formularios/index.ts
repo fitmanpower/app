@@ -376,7 +376,17 @@ async function scorecardDe(eid: string, c: Contenido) {
   const sc = c.scorecard;
   if (!sc) return null;
   // Las preguntas del propio formulario (las que tienen «Puntuación de la revisión»; vídeos y audios los puntúa solo una persona).
-  if (sc.fuente === "preguntas") { const crit = criteriosIA(c); return crit.length ? { ...sc, criterios: crit } : null; }
+  if (sc.fuente === "preguntas") {
+    const crit = criteriosIA(c);
+    if (!crit.length) return null;
+    // Scorecard de Sistemas enlazada: sus instrucciones y lo que valora en cada criterio son el contexto con que se puntúa cada pregunta.
+    if (!sc.sistemaId) return { ...sc, criterios: crit };
+    const { data: s } = await db.from("mkt_sistemas").select("titulo,scorecard").eq("id", sc.sistemaId).eq("empresa_id", eid).maybeSingle();
+    const ks = Array.isArray(s?.scorecard?.criterios) ? (s!.scorecard.criterios as Any[]) : [];
+    const valora = ks.length ? "Lo que valoramos (scorecard «" + (s?.titulo ?? "") + "»):\n" + ks.map((k) => `- ${k.nombre}${k.que ? ": " + k.que : ""}`).join("\n") : "";
+    const instr = [s?.scorecard?.instrucciones, valora, sc.instrucciones].map((x: unknown) => (typeof x === "string" ? x.trim() : "")).filter(Boolean).join("\n\n");
+    return { ...sc, instrucciones: instr, criterios: crit };
+  }
   if (!sc.sistemaId) return sc.criterios.length ? sc : null;
   const { data: s } = await db.from("mkt_sistemas").select("titulo,scorecard").eq("id", sc.sistemaId).eq("empresa_id", eid).maybeSingle();
   const crit = Array.isArray(s?.scorecard?.criterios) ? s!.scorecard.criterios : [];
