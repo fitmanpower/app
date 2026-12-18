@@ -9,6 +9,36 @@ import { MOMENTOS_EMBUDO, type Enlace } from "@/ventas/logica";
 type Opcion = { slug: string; t: string; momento?: string | null };
 const codigo = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => "abcdefghijkmnpqrstuvwxyz23456789"[b % 32]).join("");
 
+/** Antes de enviar un mensaje desde el chat: cada enlace de reserva (/r/<calendario>) que no sea ya personal se cambia
+ *  por el enlace personal de este lead (mismo calendario y parámetros, + ?l=<código>), para saber cuándo lo abre y que
+ *  no tenga que volver a escribir sus datos. Si algo falla, el mensaje sale tal cual. */
+export async function personalizarEnlaces(texto: string, d: { empresa: string; personaId: string; canal: "IG" | "WA" | null }): Promise<string> {
+  const hosts = new Set([window.location.host, "agenda.fitmanpower.com"]);
+  const re = /https?:\/\/([^\s/]+)\/r\/([a-z0-9-]+)(\?[^\s]*)?/gi;
+  const encontrados = [...texto.matchAll(re)].filter((m) => hosts.has(m[1].toLowerCase()) && !new URLSearchParams(m[3] ?? "").has("l"));
+  if (!encontrados.length) return texto;
+  let momentos: Record<string, string> = {};
+  try {
+    const { data } = await supabase().from("mkt_agendas").select("enlaces").eq("empresa_id", d.empresa);
+    for (const a of data ?? []) for (const e of (a.enlaces ?? []) as Enlace[]) if (e.momento) momentos = { ...momentos, [e.slug]: e.momento };
+  } catch { /* sin momento */ }
+  const { data: u } = await supabase().auth.getUser();
+  let out = texto;
+  for (const m of encontrados) {
+    try {
+      const q = new URLSearchParams(m[3] ?? "");
+      const c = codigo();
+      const slug = m[2].toLowerCase();
+      const { error } = await supabase().from("mkt_enlaces_lead").insert({ codigo: c, empresa_id: d.empresa, persona_id: d.personaId, slug,
+        momento: q.get("momento") || momentos[slug] || null, canal: d.canal, creado_por: u.user?.id });
+      if (error) continue;
+      q.set("l", c);
+      out = out.replace(m[0], `https://${m[1]}/r/${slug}?${q.toString()}`);
+    } catch { /* este se queda como estaba */ }
+  }
+  return out;
+}
+
 export function BotonEnlaceReserva({ empresa, personaId, canal, alCrear, disabled }: { empresa: string; personaId: string; canal: "IG" | "WA" | null; alCrear: (url: string) => void; disabled?: boolean }) {
   const [abierto, setAbierto] = useState(false);
   const [ops, setOps] = useState<Opcion[] | null>(null);

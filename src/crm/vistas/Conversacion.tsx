@@ -2,7 +2,7 @@
 // Conversación de la persona dentro de la app, como en Instagram: los mensajes guardados salen al instante, los nuevos llegan
 // solos (webhook de Meta o de nuestro servidor de WhatsApp) y se puede escribir desde aquí, por Instagram o por WhatsApp.
 // Con «grupo» enseña un grupo de WhatsApp. Si la llamada viene de la hoja, también el documento con la conversación.
-import { BotonEnlaceReserva } from "./EnlaceReserva";
+import { BotonEnlaceReserva, personalizarEnlaces } from "./EnlaceReserva";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { IcoCarita, IcoCheck, IcoNota, IcoPapelera, IcoChincheta, IcoChispa, IcoClip, IcoEnviar, IcoResponder } from "./Iconos";
@@ -208,12 +208,15 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
       setMsgs((x) => (x ?? []).map((y) => (y.mid === local.mid ? { ...y, fallo: (e as Error).message } : y)));
     }
   };
-  const enviar = () => {
-    const t = texto.trim();
-    if (!t) return;
+  const enviar = async () => {
+    const t0 = texto.trim();
+    if (!t0) return;
+    const resp = !nota && canal === "WA" ? respondiendo : null;
     setTexto("");
     setRespondiendo(null);
-    void mandar(t, nota, !nota && canal === "WA" ? respondiendo : null);
+    // Un enlace de reserva pegado a mano se cambia solo por el enlace personal de este lead (para saber cuándo lo abre).
+    const t = !nota && !grupo ? await personalizarEnlaces(t0, { empresa: sesion.empresaId, personaId, canal }).catch(() => t0) : t0;
+    void mandar(t, nota, resp);
   };
 
   if (!fuentes.length) return <aside className={"crm-chat" + (alto ? " alto" : "")}><div className="crm-chat-cab"><b>Conversación</b></div><p className="crm-vacio">No hay conversación de esta persona.</p></aside>;
