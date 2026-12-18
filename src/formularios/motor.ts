@@ -52,7 +52,8 @@ export type CfgPregunta = {
   comentario?: boolean | string;                          // elegir: caja de comentario opcional en la misma pantalla (texto = su etiqueta)
   adjunto?: boolean;                                      // escribir: deja adjuntar un archivo en la misma pantalla (vale como respuesta)
   // Puntuación manual desde la revisión (vídeo, audio, roleplay, respuesta larga…)
-  manual?: { max: number; criterios?: string } | null;
+  /** competencias: ids de los criterios de la scorecard de Sistemas que mide esta pregunta (para el resumen por competencia). */
+  manual?: { max: number; criterios?: string; competencias?: string[] } | null;
   // Roleplay con IA
   guion?: string;          // quién es el lead, su situación, objeciones, cómo se comporta
   primerMensaje?: string;  // con qué abre el lead

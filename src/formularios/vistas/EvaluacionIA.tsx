@@ -106,7 +106,7 @@ export function BloqueIA({ ia, respuesta, empresa, editor, scorecard, onCambio, 
       )}
       {ia?.resumen && <p className="frm-ia-resumen">{ia.resumen}</p>}
       {!ia && !error && <p className="frm-mut">{porPreguntas ? "La IA aún no la ha evaluado. Puedes poner tus notas en cada pregunta igualmente." : "La IA aún no la ha evaluado. Puedes poner tu nota igualmente."}</p>}
-      {porPreguntas && criterios.length > 0 && <ResumenPreguntas criterios={criterios} ia={ia} manual={manual} />}
+      {porPreguntas && criterios.length > 0 && <ResumenPreguntas criterios={criterios} ia={ia} manual={manual} contenido={contenido} sistemaId={scorecard?.sistemaId} />}
       {!porPreguntas && criterios.length > 0 && (
         <EvaluacionScorecard criterios={criterios} ia={ia} origen="formulario" refId={respuesta} empresaId={empresa} scorecardId={scorecard?.sistemaId ?? null}
           puedeEditar={editor} sinIA={ia ? "La IA no puntuó este criterio" : "Sin evaluar"} inicial={humana}
@@ -127,30 +127,63 @@ export function BloqueIA({ ia, respuesta, empresa, editor, scorecard, onCambio, 
   );
 }
 
-/** Resumen de la scorecard por preguntas: una fila por pregunta con la barra de la IA y la tuya (del 1 al 10).
- *  Solo se ve aquí; las notas se ponen en cada pregunta, más abajo. Pulsar una fila lleva a la pregunta. */
-function ResumenPreguntas({ criterios, ia, manual }: { criterios: CriterioSc[]; ia?: Ev | null; manual?: Record<string, number> | null }) {
+/** Competencias de la scorecard de Sistemas enlazada (sus criterios). */
+function useCompetencias(sid: string | undefined): CriterioSc[] {
+  const [l, setL] = useState<{ id: string; c: CriterioSc[] } | null>(null);
+  useEffect(() => {
+    if (!sid) return;
+    let vivo = true;
+    leerSistema(sid).then((s) => vivo && setL({ id: sid, c: s?.scorecard.criterios ?? [] }), () => vivo && setL({ id: sid, c: [] }));
+    return () => { vivo = false; };
+  }, [sid]);
+  return sid && l?.id === sid ? l.c : [];
+}
+
+/** Resumen de la scorecard arriba de cada respuesta: una barra por competencia (la media, según su peso, de las preguntas
+ *  que la miden) para la IA y para ti, del 1 al 10. Debajo, desplegable, pregunta a pregunta. Las notas se ponen en cada pregunta. */
+function ResumenPreguntas({ criterios, ia, manual, contenido, sistemaId }: { criterios: CriterioSc[]; ia?: Ev | null; manual?: Record<string, number> | null; contenido?: Contenido | null; sistemaId?: string }) {
+  const comps = useCompetencias(sistemaId);
   const diez = (p: number, max: number) => (max ? Math.round((p / max) * 100) / 10 : 0);
+  const notaIA = (k: CriterioSc) => { const a = ia?.criterios.find((x) => x.id === k.id); return a ? a.puntos : k.soloPersona && typeof manual?.[k.id] === "number" ? manual[k.id] : null; };
+  const notaTu = (k: CriterioSc) => (typeof manual?.[k.id] === "number" ? manual[k.id] : null);
+  const media = (ks: CriterioSc[], f: (k: CriterioSc) => number | null) => {
+    let p = 0, m = 0;
+    for (const k of ks) { const v = f(k); if (v != null) { p += v; m += k.max; } }
+    return m ? diez(p, m) : null;
+  };
+  const midenDe = (cid: string) => criterios.filter((k) => contenido?.preguntas.find((p) => p.id === k.id)?.cfg?.manual?.competencias?.includes(cid));
+  const conPreguntas = comps.map((cp) => ({ cp, ks: midenDe(cp.id) }));
+  const hayMapa = conPreguntas.some((x) => x.ks.length);
   const barra = (v: number | null, cls: string) => (
     <span className={"frm-res-v " + cls}>
       <span className="sis-barra"><i style={{ width: (v == null ? 0 : v * 10) + "%" }} /></span>
       <b>{v == null ? "—" : n1(v)}</b>
     </span>
   );
+  const filasPreguntas = criterios.map((k) => (
+    <a key={k.id} className="frm-res-f" href={"#preg-" + k.id}>
+      <span className="t">{k.nombre}{k.soloPersona ? " 🎥" : ""}</span>
+      {barra(notaIA(k) == null ? null : diez(notaIA(k)!, k.max), "ia")}
+      {barra(notaTu(k) == null ? null : diez(notaTu(k)!, k.max), "tu")}
+    </a>
+  ));
   return (
     <div className="frm-res">
-      <div className="frm-res-f cab"><span>Pregunta</span><span>🧠 IA</span><span>👤 Tú</span></div>
-      {criterios.map((k) => {
-        const a = ia?.criterios.find((x) => x.id === k.id);
-        const h = manual?.[k.id];
-        return (
-          <a key={k.id} className="frm-res-f" href={"#preg-" + k.id}>
-            <span className="t">{k.nombre}{k.soloPersona ? " 🎥" : ""}</span>
-            {barra(a ? diez(a.puntos, k.max) : null, "ia")}
-            {barra(typeof h === "number" ? diez(h, k.max) : null, "tu")}
-          </a>
-        );
-      })}
+      {hayMapa ? <>
+        <div className="frm-res-f cab"><span>Competencia</span><span>🧠 IA</span><span>👤 Tú</span></div>
+        {conPreguntas.map(({ cp, ks }) => (
+          <div key={cp.id} className="frm-res-f" title={ks.length ? "La miden: " + ks.map((k) => k.nombre).join(" · ") : "Ninguna pregunta la mide"}>
+            <span className="t">{cp.nombre}{!ks.length && <small className="frm-mut"> · sin preguntas</small>}</span>
+            {barra(ks.length ? media(ks, notaIA) : null, "ia")}
+            {barra(ks.length ? media(ks, notaTu) : null, "tu")}
+          </div>
+        ))}
+        <details className="frm-res-det"><summary>Ver pregunta a pregunta</summary>{filasPreguntas}</details>
+      </> : <>
+        <div className="frm-res-f cab"><span>Pregunta</span><span>🧠 IA</span><span>👤 Tú</span></div>
+        {filasPreguntas}
+        {sistemaId && <small className="frm-mut">Para verlo por competencia, marca en el editor (Evaluación) qué competencias mide cada pregunta.</small>}
+      </>}
       <small className="frm-mut">Notas del 1 al 10. Se ponen en cada pregunta, más abajo; aquí solo se ve el resumen.</small>
     </div>
   );
