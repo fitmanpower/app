@@ -117,12 +117,20 @@ export type Accion = {
  *  En el texto: {nombre}, {formulario}, {enlace} (enlace para continuar) y {r:<id de pregunta>}. */
 export type Recordatorio = {
   id: string; activo?: boolean; nombre?: string;
-  tipo: "email" | "whatsapp";
+  /** instagram: solo si la persona ya tiene conversación de Instagram y escribió en las últimas 24 h (norma de Meta). */
+  tipo: "email" | "whatsapp" | "instagram";
   horas: number;                                    // horas sin actividad antes de mandarlo
   asunto?: string;                                  // email
-  texto: string;
+  texto: string;                                    // con modo «ia»: ejemplo o base (opcional)
   desde?: string;                                   // ISO: solo a quien dejó de responder después de crearlo (no se manda a abandonos antiguos)
+  /** WhatsApp: desde qué número (id de la conexión «wa_…»); vacío = el principal. */
+  numero?: string;
+  /** fijo = se manda el texto tal cual; ia = la IA lo escribe para esa persona con sus respuestas (y su conversación). */
+  modo?: "fijo" | "ia";
+  ia?: { instrucciones?: string; conversacion?: boolean };
 };
+/** Se puede mandar: texto escrito o, si lo escribe la IA, con instrucciones o texto de base. */
+export const recordatorioListo = (x: Recordatorio) => !!(x.texto.trim() || (x.modo === "ia" && x.ia?.instrucciones?.trim()));
 
 /** Evaluación con IA (scorecard): criterios con su máximo y qué se valora; la IA puntúa cada uno y explica por qué. */
 export type Criterio = { id: string; nombre: string; max: number; que?: string; /** vídeo o audio: la IA no lo puede ver, lo puntúa solo una persona */ soloPersona?: boolean };
@@ -558,8 +566,10 @@ export function normalizar(x: unknown): Contenido {
       ...(x.cuando === "estado" && x.tipo !== "estado" ? { cuando: "estado", ...(x.alEstado ? { alEstado: str(x.alEstado, 40) } : {}) } : {}),
     } as Accion;
   });
-  const recordatorios: Recordatorio[] = (Array.isArray(c0.recordatorios) ? c0.recordatorios : []).filter((x) => x && (x.tipo === "email" || x.tipo === "whatsapp")).slice(0, 10).map((x) => ({
+  const recordatorios: Recordatorio[] = (Array.isArray(c0.recordatorios) ? c0.recordatorios : []).filter((x) => x && (x.tipo === "email" || x.tipo === "whatsapp" || x.tipo === "instagram")).slice(0, 10).map((x) => ({
     id: uid(x.id, "rc"), activo: x.activo !== false, ...(x.nombre ? { nombre: str(x.nombre, 80) } : {}), tipo: x.tipo,
+    ...(x.tipo === "whatsapp" && typeof x.numero === "string" && /^wa_[\w-]{1,40}$/.test(x.numero) ? { numero: x.numero } : {}),
+    ...(x.modo === "ia" ? { modo: "ia" as const, ia: { ...(x.ia?.instrucciones ? { instrucciones: str(x.ia.instrucciones, 2000) } : {}), ...(x.ia?.conversacion ? { conversacion: true } : {}) } } : {}),
     horas: Math.max(0.25, Math.min(num(x.horas) ?? 24, 24 * 30)),
     ...(x.asunto ? { asunto: str(x.asunto, 200) } : {}), texto: str(x.texto, 4000),
     ...(typeof x.desde === "string" && !isNaN(Date.parse(x.desde)) ? { desde: new Date(x.desde).toISOString() } : {}),
@@ -664,7 +674,7 @@ export function recordatoriosQueTocan(c: Contenido, actividad: string, enviados:
   const t = Date.parse(actividad);
   if (isNaN(t)) return [];
   const horas = (ahora - t) / 3600000;
-  return (c.recordatorios ?? []).filter((x) => x.activo !== false && x.texto.trim() && !enviados.has(x.id)
+  return (c.recordatorios ?? []).filter((x) => x.activo !== false && recordatorioListo(x) && !enviados.has(x.id)
     && horas >= x.horas && horas <= x.horas + 72 && (!x.desde || t >= Date.parse(x.desde)))
     .sort((a, b) => a.horas - b.horas); // si coinciden varios (p. ej. tras una caída) se manda solo el último y los demás se saltan
 }

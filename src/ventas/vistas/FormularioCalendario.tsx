@@ -9,6 +9,7 @@ import { supabase } from "@/lib/supabase";
 import { crearFormulario, leerFormularios as leerFrm, type Formulario as Frm } from "@/formularios/datos";
 import { esPantalla, nid, respondida, type Contenido, type Pregunta as PreguntaFrm } from "@/formularios/motor";
 import { PreguntasCalendario } from "./PreguntasCalendario";
+import { AMediasCalendario } from "./AMediasCalendario";
 import { EditorFormulario } from "./VistaFormularios";
 import { guardarAgenda } from "../datos";
 import { CAMPOS_CONTACTO, pasosDe, PASOS_RESERVA, type PideCampo, type Agenda, type AccionNoCualifica, type Formulario, type PasoReserva, type Prellamada } from "../logica";
@@ -101,7 +102,7 @@ export function FormularioCalendario({ x, set, editor, aviso, viejos }: Props) {
     {elegido && <>
       <p className="ge-lbl gfc-tit">2 · Preguntas y qué pasa con cada respuesta</p>
       <p className="meta">En cada opción eliges si <b style={{ color: "#16a34a" }}>Cualifica</b>, <b style={{ color: "#f97316" }}>Requiere setteo</b> (un setter habla antes con el lead) o <b style={{ color: "#dc2626" }}>No cualifica</b>. En las de escribir puedes dejar que decida la IA. Qué ve el lead y qué se hace en cada caso va en «Página de confirmación» y «Notificaciones».{elegido.agenda_id !== x.id && " Este formulario es compartido: los cambios valen para todos los que lo usan."}</p>
-      <PreguntasCalendario key={elegido.id + (elegido.updated_at ?? "")} f={elegido} editor={editor} aviso={aviso} onGuardado={leer} />
+      <PreguntasCalendario key={elegido.id} f={elegido} editor={editor} aviso={aviso} onGuardado={leer} />
     </>}
 
     <p className="ge-lbl gfc-tit">3 · Diseño</p>
@@ -141,9 +142,14 @@ export function FormularioCalendario({ x, set, editor, aviso, viejos }: Props) {
           ? "🧩 Datos de contacto y preguntas van seguidos: salen juntos en una sola pantalla (contacto arriba, preguntas debajo). Igualmente se sabe quién lo deja a medias: los datos se guardan al rellenarlos y las respuestas, mientras escribe."
           : x.apariencia?.diseno_form === "pasos" ? "Con el diseño paso a paso, contacto y preguntas van en pantallas separadas." : "Con el calendario en medio, contacto y preguntas van en pantallas separadas. Si los pones seguidos, salen juntos en una sola pantalla."}</p>;
       })()}
-      <small className="meta">Con los datos de contacto antes que las preguntas, a quien lo deja a medias se le puede repescar (recordatorios en el formulario, pestaña «Recordatorios»).</small>
+      <small className="meta">Con los datos de contacto antes que las preguntas, a quien lo deja a medias se le puede repescar (punto 5).</small>
       <p className="gfc-nota">💡 Los datos de contacto que ya tengamos se rellenan solos: si el enlace lleva <code>?nombre=</code>, <code>?email=</code> o <code>?telefono=</code> (como el enlace personal que se manda desde el chat), salen escritos, y si están los tres el lead se salta ese paso.</p>
 
+    </>}
+
+    {elegido && <>
+      <p className="ge-lbl gfc-tit">5 · Si lo deja a medias</p>
+      <AMediasCalendario key={elegido.id} f={elegido} editor={editor} aviso={aviso} onGuardado={leer} />
     </>}
   </>;
 }

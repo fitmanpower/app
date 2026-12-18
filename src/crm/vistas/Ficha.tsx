@@ -141,6 +141,11 @@ function historial(p: PersonaCrm, todo: TodoPersona): Evento[] {
     ev.push({ at: c.created_at, t: "Reserva llamada en la app", d: [viaTxt(c.via) && `por ${viaTxt(c.via)}`, c.enlace].filter(Boolean).join(" · ") || undefined, c: "#f47230" });
     ev.push({ at: c.inicio, t: `Llamada: ${estadoDe(c.estado).t}`, c: estadoDe(c.estado).color ?? "#8a8a8a" });
   }
+  // Lo que ha hecho en la app (enlace, datos, preguntas, a medias…); la reserva ya sale arriba con la cita.
+  for (const a of todo.actividad ?? []) if (!a.texto.startsWith("📅")) {
+    const [t, ...d] = a.texto.split("\n");
+    ev.push({ at: a.at, t: t.slice(0, 160), d: d.join(" ").slice(0, 200) || undefined, c: "#94a3b8" });
+  }
   void p;
   return ev.filter((e) => e.at).sort((a, b) => b.at.localeCompare(a.at));
 }

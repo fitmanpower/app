@@ -7,8 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "copiar-logica-agenda": "cp src/ventas/logica.ts supabase/functions/mkt-agenda/logica.ts && cp src/ventas/atribucion.ts supabase/functions/mkt-agenda/atribucion.ts",
-    "copiar-motor-formularios": "cp src/formularios/motor.ts supabase/functions/mkt-formularios/motor.ts",
+    "copiar-logica-agenda": "cp src/ventas/logica.ts supabase/functions/mkt-agenda/logica.ts && cp src/ventas/atribucion.ts supabase/functions/mkt-agenda/atribucion.ts && cp supabase/functions/_compartido/actividad.ts supabase/functions/mkt-agenda/actividad.ts",
+    "copiar-motor-formularios": "cp src/formularios/motor.ts supabase/functions/mkt-formularios/motor.ts && cp supabase/functions/_compartido/actividad.ts supabase/functions/mkt-formularios/actividad.ts",
     "copiar-video": "cp supabase/functions/mkt-grabaciones/video.ts supabase/functions/mkt-agenda/video.ts",
     "copiar-tablas-asistente": "cp src/asistente/tablas.ts supabase/functions/mkt-asistente/tablas.ts"
   },

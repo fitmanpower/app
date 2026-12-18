@@ -11,6 +11,7 @@
 //   POST ?accion=panel_crear {empresa, equipo_id, inicio, duracion_min, agenda?, enlace?, tipo?, nombre?, email?, telefono?, instagram?, persona_id?, nota?, avisar?}
 //        (JWT; admin/editor para cualquiera, «solo ver» solo para sí) añadir una llamada a mano: evento en su Google con Meet/Zoom y grabación automática.
 // Despliegue con verify_jwt = false (es pública). Escribe con service role.
+import { notaLead } from "./actividad.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { MENSAJE_GRACIAS, TITULO_GRACIAS, paginaFin, type ResultadoReserva, porcentajesCierre, modoDe, PASOS_DEFECTO, pasosDe, type Prellamada, ACTIVAS, POR_REAGENDAR, aplica, estadoDe, calcularHuecos, revisarHuecos, conEnlace, conTelefono, elegirCloser, formPublico, motivosNoCualifica, notificacionesDe, origenDe, rellenar, textoDefecto, tituloAviso, tituloEvento, type Agenda, type Formulario, type Momento, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
 import { activarMeet, apuntarGrabacion, codigoMeet, crearZoom, proveedorDe } from "./video.ts";
@@ -650,6 +651,7 @@ Deno.serve(async (req) => {
         await tocarEvento(cita.empresa_id, cl as Persona | null, cita.google_event_id, "cancelar");
         await db.from("mkt_citas").update({ estado: "cancelada", updated_at: new Date().toISOString(),
           historial: [...historial, { t: new Date().toISOString(), tipo: "cancelada", por: "lead", motivo }] }).eq("id", cita.id);
+        await notaLead(db, cita.empresa_id, cita as CitaFila & { persona_id?: string | null }, `🚫 Ha cancelado su llamada del ${fechaTxt(new Date(cita.inicio))}. Motivo: «${motivo}»`, { minutos: 5 });
         await procesarCola();
         return json({ ok: true });
       }
@@ -677,6 +679,8 @@ Deno.serve(async (req) => {
         Object.assign(cambios, { equipo_id: closerId, google_event_id: ev?.id ?? null, meet_url: ev?.meet ?? null });
       }
       await db.from("mkt_citas").update(cambios).eq("id", cita.id);
+      await notaLead(db, cita.empresa_id, cita as CitaFila & { persona_id?: string | null },
+        `🔁 ${reagenda ? "Ha elegido nueva hora" : "Ha cambiado su llamada"}: ${reagenda ? "" : "del " + fechaTxt(new Date(cita.inicio)) + " "}al ${fechaTxt(inicio)} con ${nuevo.nombre.split(" ")[0]}. Motivo: «${motivo}»`, { minutos: 5 });
       await procesarCola();
       return json({ ok: true, inicio: inicio.toISOString(), fin: fin.toISOString(), closer: nuevo.nombre.split(" ")[0] });
     }
@@ -807,6 +811,13 @@ Deno.serve(async (req) => {
 
     if (accion === "info") {
       if (!body.prueba) await db.rpc("mkt_agenda_contar", { aid: a.id, que: "visita" });
+      // Si sabemos quién es (enlace personal con sus datos o enlace de un recordatorio), queda la nota en su conversación.
+      if (!body.prueba) {
+        const qn = body.quien ?? {};
+        const rs = body.seguir ? await respuestaFrm(frm, body.seguir) : null;
+        const ct = { nombre: limpio(qn.nombre) ?? rs?.nombre, email: limpio(qn.email) ?? rs?.email, telefono: limpio(qn.telefono, 40) ?? rs?.telefono, instagram: limpio(qn.instagram, 80) };
+        if (ct.email || ct.telefono || ct.instagram) await notaLead(db, a.empresa_id, ct, `👀 Ha abierto el enlace para reservar «${a.nombre}»${rs ? " (desde el recordatorio, para seguir donde lo dejó)" : ""}.`, { minutos: 60, crear: false });
+      }
       return json({ nombre: a.nombre, descripcion: a.descripcion, duracion_min: a.duracion_min, zona: ZONA, formulario: f ? formPublico(f) : null, apariencia: a.apariencia ?? null,
         // Formulario nuevo: la página carga sus preguntas de mkt-formularios con este slug. pasos = orden de la reserva.
         frm: frm ? { slug: frm.slug } : null, pasos: frm ? pasosDe(a) : PASOS_DEFECTO, whatsapp: frm ? pre.whatsapp ?? null : f?.ajustes?.whatsapp ?? null });
@@ -821,8 +832,14 @@ Deno.serve(async (req) => {
       const ct = body.contacto ?? {};
       const contacto = Object.fromEntries(Object.entries({ nombre: limpio(ct.nombre), email: limpio(ct.email)?.toLowerCase() ?? null, telefono: limpio(ct.telefono, 40) }).filter(([, v]) => v));
       const r = await respuestaFrm(frm, body.token);
+      // Deja sus datos (con un teléfono válido): nota en su conversación (se crea su ficha si no la tenía).
+      const notaDatos = async (x: { nombre?: string | null; email?: string | null; telefono?: string | null }) => {
+        if (paso === "contacto" && String(x.telefono ?? "").replace(/\D/g, "").length >= 9 && !body.prueba)
+          await notaLead(db, a.empresa_id, { ...x, instagram: limpio(ct.instagram, 80) }, `✍️ Ha dejado sus datos para reservar «${a.nombre}» (aún no ha reservado).`, { minutos: 120 });
+      };
       if (r) {
         await db.from("mkt_frm_respuestas").update({ agenda_id: a.id, ...(paso ? { paso } : {}), ...contacto, actividad_at: new Date().toISOString() }).eq("id", r.id);
+        await notaDatos({ nombre: r.nombre, email: r.email, telefono: r.telefono, ...contacto });
         return json({ token: r.token });
       }
       const params: Record<string, string> = {};
@@ -831,6 +848,7 @@ Deno.serve(async (req) => {
       const { error } = await db.from("mkt_frm_respuestas").insert({ empresa_id: a.empresa_id, formulario_id: frm.id, token: t, version: frm.publicado_at, params,
         agenda_id: a.id, paso, ...contacto, user_agent: String(req.headers.get("user-agent") ?? "").slice(0, 300) });
       if (error) return json({ error: error.message }, 400);
+      await notaDatos(contacto);
       return json({ token: t });
     }
 
@@ -846,6 +864,11 @@ Deno.serve(async (req) => {
       const r = await respuestaFrm(frm, body.token);
       const q = cualificacionDe(r?.fase === "completa" ? r : null);
       const bloquear = q.c === "no_cualifica" && pre.no_cualifica === "bloquear";
+      if (r?.fase === "completa" && !body.prueba) {
+        const txt = { cualifica: "✅ Cualifica", setteo: "◐ Requiere setteo", no_cualifica: "❌ No cualifica" }[q.c];
+        await notaLead(db, a.empresa_id, { nombre: r.nombre, email: r.email, telefono: r.telefono },
+          `📝 Ha respondido las preguntas de «${a.nombre}»: ${txt}${q.motivos.length ? "\n· " + q.motivos.slice(0, 6).join("\n· ") : ""}${bloquear ? "\n(No se le deja reservar.)" : ""}`, { minutos: 30, crear: false });
+      }
       return json({ bloquear, mensaje: bloquear ? (pre.mensaje_bloqueo || "Por lo que nos cuentas, ahora mismo no es el momento de una llamada. Si tienes dudas, escríbenos.") : null });
     }
 
@@ -927,6 +950,11 @@ Deno.serve(async (req) => {
       if (error) throw new Error(error.message);
       // instagram va solo a la cita (la respuesta del formulario no tiene esa columna).
       if (rf) { const { instagram: _ig, ...ct } = fijos; await db.from("mkt_frm_respuestas").update({ cita_id: cita.id, paso: "reservada", agenda_id: a.id, ...ct }).eq("id", rf.id); }
+      // Nota en su conversación (y la llamada queda unida a su ficha).
+      const pidNota = await notaLead(db, a.empresa_id, { nombre: fijos.nombre, email: fijos.email, telefono: fijos.telefono, instagram: fijos.instagram },
+        `📅 Ha reservado llamada en «${a.nombre}»: ${fechaTxt(inicio)} con ${closer.nombre.split(" ")[0]}` +
+        (estado === "cancelada" ? " (cancelada al momento: no cualifica)" : estado === "pendiente_setteo" ? " · pendiente de setteo" : "") + ".", { minutos: 5 });
+      if (pidNota) await db.from("mkt_citas").update({ persona_id: pidNota }).eq("id", cita.id).is("persona_id", null);
       if (a.setter === "Atribución automática" && (a as { atribucion_id?: string | null }).atribucion_id) {
         await atribuirCita(cita.id, (a as { atribucion_id: string }).atribucion_id).catch((e) => console.error("atribucion", e));
       }

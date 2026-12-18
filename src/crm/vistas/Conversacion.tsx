@@ -126,7 +126,8 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
   const [equipo, setEquipo] = useState<Map<string, string>>(new Map());
   useEffect(() => { let vivo = true; nombresEquipo(sesion.empresaId).then((m) => vivo && setEquipo(m)); return () => { vivo = false; }; }, [sesion.empresaId]);
   const autorNos = (m: MensajeGuardado) => {
-    if (m.origen === "ia" || m.origen === "bot") return "IA";
+    if (m.origen === "ia") return "IA";
+    if (m.origen === "bot") return "Automático";
     if (m.enviado_por) return (equipo.get(m.enviado_por) ?? "").trim().split(/\s+/)[0] || "Equipo";
     return m.origen === "app" ? "Equipo" : "Fuera de la app";
   };
@@ -279,7 +280,7 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
                     )}
                     {editor && !m.borrado_at && (m.canal === "NOTA" ? !m.mid.startsWith("local") : m.canal === "WA" && m.mid?.startsWith("wa:") && (m.nos || grupo)) && <button type="button" className="wa-pin wa-borrar" onClick={() => void borrar(m)} title={m.canal === "NOTA" ? "Borrar nota" : "Eliminar para todos"} aria-label="Borrar mensaje"><IcoPapelera t={14} /></button>}
                     {editor && m.mid && !m.mid.startsWith("local") && <button type="button" className="wa-pin" onClick={() => anclar(m, !m.anclado_at)} title={m.anclado_at ? "Desanclar" : "Anclar para todo el equipo"} aria-label={m.anclado_at ? "Desanclar" : "Anclar"}><IcoChincheta t={14} /></button>}
-                    {m.canal === "NOTA" && <span className="x">{m.origen === "ia" ? <><IcoChispa t={12} /> Resumen IA · nota interna</> : <><IcoNota t={12} /> Nota interna · {autorNos(m)}</>}</span>}
+                    {m.canal === "NOTA" && <span className="x">{m.origen === "ia" ? <><IcoChispa t={12} /> Resumen IA · nota interna</> : m.origen === "lead" ? <><IcoNota t={12} /> Lo que ha hecho el lead · nota interna</> : <><IcoNota t={12} /> Nota interna · {autorNos(m)}</>}</span>}
                     {nombre && !seguido && <span className="autor">{nombre}{m.autor && m.autor_tel ? <small> +{m.autor_tel}</small> : null}</span>}
                     {m.story && <span className="x">↩︎ Responde a una story</span>}
                     {m.cita && (() => {
