@@ -46,6 +46,12 @@ export type RepartoCfg = {
   /** Qué es un lead «bueno»: cualifica según el formulario (defecto), puntuación por encima de la media del formulario, o puntuación mínima. */
   criterio?: "cualifica" | "media" | "minimo";
   minimo?: number;
+  /** Con «media» o «mínimo»: además tiene que cualificar según el formulario (si no, basta con que no sea «no cualifica»). */
+  con_cualifica?: boolean;
+  /** Para repartir por igual (y desempatar): llamadas de los últimos N días (defecto 30, incluye las ya agendadas)… */
+  llamadas_dias?: number;
+  /** …de este calendario (defecto) o de todos los calendarios. */
+  llamadas_de?: "calendario" | "todos";
   /** Días hacia atrás para calcular el % de cierre (defecto 90). */
   dias?: number;
 };

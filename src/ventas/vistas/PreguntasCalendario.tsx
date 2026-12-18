@@ -104,9 +104,13 @@ export function PreguntasCalendario({ f, editor, aviso, onGuardado }: { f: Frm; 
                     🤖 Que la IA lea su respuesta y decida si cualifica
                   </label>
                   {p.cfg?.ia && <>
-                    <textarea rows={3} value={p.cfg.ia.criterio} disabled={!editor} onChange={(e) => cambiar(p.id, { cfg: { ...(p.cfg ?? {}), ia: { criterio: e.target.value } } })}
+                    <textarea rows={3} value={p.cfg.ia.criterio} disabled={!editor} onChange={(e) => cambiar(p.id, { cfg: { ...(p.cfg ?? {}), ia: { ...p.cfg?.ia, criterio: e.target.value } } })}
                       placeholder="Ej.: Cualifica si trabaja por cuenta ajena o es autónomo con ingresos. Requiere setteo si no queda claro a qué se dedica. No cualifica si es estudiante o está en paro." />
-                    <small className="meta">Al enviar, la IA lo lee y elige Cualifica, Requiere setteo o No cualifica, con el motivo (sale en el aviso y en la ficha). Si duda o falla, queda en «Requiere setteo».</small>
+                    <label className="ck" style={{ flexDirection: "row" }}>
+                      <input type="checkbox" checked={!!p.cfg.ia.conversacion} disabled={!editor} onChange={(e) => cambiar(p.id, { cfg: { ...(p.cfg ?? {}), ia: { criterio: p.cfg?.ia?.criterio ?? "", conversacion: e.target.checked || undefined } } })} />
+                      Tener en cuenta también lo que ha hablado antes con nosotros (Instagram o WhatsApp)
+                    </label>
+                    <small className="meta">Al enviar, la IA lo lee y elige Cualifica, Requiere setteo o No cualifica, con el motivo (sale en el aviso y en la ficha). Si duda o falla, queda en «Requiere setteo». La conversación solo se encuentra si ya tenemos su teléfono o email (datos de contacto antes de las preguntas).</small>
                   </>}
                 </div>
               )}
