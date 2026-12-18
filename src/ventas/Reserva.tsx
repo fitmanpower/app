@@ -3,14 +3,27 @@
 // 1) fecha y hora (panel izquierdo con logo y detalles, calendario del mes, horas a la derecha),
 // 2) «Introduzca los detalles» (todo el formulario en una pantalla) y 3) confirmación.
 // Las reglas de cualificación se comprueban en el servidor (el lead nunca las ve).
-import { useEffect, useMemo, useState } from "react";
+//
+// Con un formulario del apartado Formularios (frm), el orden de los pasos lo elige el calendario (calendario, datos de contacto
+// y preguntas, en cualquier orden). Cada paso se guarda en la respuesta del formulario: así se ve hasta dónde llega la gente
+// y se puede repescar a quien lo deja a medias (el enlace del recordatorio trae ?seguir=<token>).
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FN_AGENDA } from "./datos";
 import { esColor, htmlDe } from "./textoRico";
-import { anchoLogo, type Apariencia, type Pregunta } from "./logica";
+import { anchoLogo, PASOS_DEFECTO, type Apariencia, type PasoReserva, type Pregunta } from "./logica";
+import { Publico, type EnCalendario } from "@/formularios/publico/Publico";
 
-type Info = { nombre: string; descripcion: string; duracion_min: number; zona: string; logo?: string; apariencia?: Apariencia | null; formulario: { preguntas: Pregunta[]; ajustes: { whatsapp?: string } } | null };
+type Info = { nombre: string; descripcion: string; duracion_min: number; zona: string; logo?: string; apariencia?: Apariencia | null; formulario: { preguntas: Pregunta[]; ajustes: { whatsapp?: string } } | null;
+  frm?: { slug: string } | null; pasos?: PasoReserva[]; whatsapp?: string | null };
 type Hueco = { inicio: string };
-type Paso = { t: "cargando" } | { t: "error"; msg: string } | { t: "fecha" } | { t: "datos" } | { t: "bloqueado"; msg: string } | { t: "hecho"; titulo: string; msg: string; meet?: string; inicio?: string; fin?: string; calendario?: string; closer?: string; whatsapp?: string };
+type Paso = { t: "cargando" } | { t: "error"; msg: string } | { t: "fecha" } | { t: "datos" } | { t: "contacto" } | { t: "frm" } | { t: "bloqueado"; msg: string } | { t: "hecho"; titulo: string; msg: string; meet?: string; inicio?: string; fin?: string; calendario?: string; closer?: string; whatsapp?: string };
+/** Datos de contacto del paso propio (con formulario nuevo): los tres obligatorios. */
+const CONTACTO: Pregunta[] = [
+  { id: "nombre", tipo: "texto", titulo: "Nombre completo", obligatoria: true, campo: "nombre" },
+  { id: "email", tipo: "email", titulo: "Email", obligatoria: true, campo: "email" },
+  { id: "telefono", tipo: "telefono", titulo: "Teléfono (WhatsApp)", obligatoria: true, campo: "telefono" },
+];
+const pasoDe = (b: PasoReserva, frm: boolean): Paso => (b === "calendario" ? { t: "fecha" } : !frm ? { t: "datos" } : b === "contacto" ? { t: "contacto" } : { t: "frm" });
 
 const LOGO = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/mkt-portadas/marca/logo.webp`;
 const DIAS = ["Lun.", "Mar.", "Mié.", "Jue.", "Vie.", "Sáb.", "Dom."];
@@ -85,7 +98,14 @@ export function Reserva({ slug }: { slug: string }) {
   const [pi, setPi] = useState(0); // diseño por pasos: pregunta que se ve
   const listaZonas = useMemo(() => zonas(), []);
 
-  const preguntas = info?.formulario?.preguntas ?? [];
+  const frm = info?.frm ?? null;
+  // Formulario antiguo: calendario y luego todo el formulario. Formulario nuevo: el orden que diga el calendario.
+  const orden: PasoReserva[] = frm ? info?.pasos ?? PASOS_DEFECTO : ["calendario", "preguntas"];
+  const [bi, setBi] = useState(0); // paso del recorrido en el que está
+  const [token, setToken] = useState<string | null>(null); // respuesta del formulario nuevo
+  const [hechos, setHechos] = useState<Set<PasoReserva>>(new Set()); // pasos ya hechos (al retomar desde un recordatorio)
+  const tokenRef = useRef<string | null>(null);
+  const preguntas = frm ? CONTACTO : info?.formulario?.preguntas ?? [];
   const visibles = preguntas.filter((p) => p.tipo !== "oculto");
   const atribucion = useMemo(() => {
     if (typeof window === "undefined") return {};
@@ -95,7 +115,30 @@ export function Reserva({ slug }: { slug: string }) {
   }, []);
 
   useEffect(() => {
-    llamar("info", { slug }).then((j: Info) => { setInfo(j); setPaso({ t: "fecha" }); }, (e) => setPaso({ t: "error", msg: e.message }));
+    llamar("info", { slug }).then(async (j: Info) => {
+      setInfo(j);
+      const ord = j.frm ? j.pasos ?? PASOS_DEFECTO : ["calendario" as const];
+      // Enlace de un recordatorio (?seguir=<token>): se retoma con sus datos y sus respuestas.
+      const seguir = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("seguir") : null;
+      if (j.frm && seguir && /^[a-f0-9]{20,100}$/.test(seguir)) {
+        try {
+          const r = await llamar("retomar", { slug, token: seguir });
+          if (r.token) {
+            tokenRef.current = r.token; setToken(r.token);
+            setResp((x) => ({ ...x, nombre: r.nombre ?? "", email: r.email ?? "", telefono: r.telefono ?? "" }));
+            const h = new Set<PasoReserva>();
+            if (r.nombre && r.email && r.telefono) h.add("contacto");
+            if (r.completa) h.add("preguntas"); else try { localStorage.setItem(`fmp-form-${j.frm.slug}`, r.token); } catch { /* */ }
+            setHechos(h);
+            const k = ord.findIndex((b) => !h.has(b));
+            setBi(Math.max(0, k)); setPaso(pasoDe(ord[Math.max(0, k)], true));
+          }
+        } catch { /* empieza de cero */ }
+        try { const u = new URL(window.location.href); u.searchParams.delete("seguir"); window.history.replaceState(null, "", u.toString()); } catch { /* */ }
+        return;
+      }
+      setPaso(pasoDe(ord[0], !!j.frm));
+    }, (e) => setPaso({ t: "error", msg: e.message }));
   }, [slug]);
 
   useEffect(() => {
@@ -149,11 +192,86 @@ export function Reserva({ slug }: { slug: string }) {
     const e = p ? errorDe(p) : "";
     if (e) { setErrores({ ...errores, [p.id]: e }); return; }
     setAviso(null);
-    if (pi < visibles.length - 1) setPi(pi + 1); else agendar();
+    if (pi < visibles.length - 1) setPi(pi + 1); else if (frm) contactoHecho(); else agendar();
+  };
+  /** Paso «Datos de contacto» (formulario nuevo): se guardan en la respuesta (ya se le puede repescar) y sigue. */
+  const contactoHecho = async () => {
+    const err: Record<string, string> = {};
+    for (const p of visibles) { const e = errorDe(p); if (e) err[p.id] = e; }
+    setErrores(err);
+    if (Object.keys(err).length) { if (pasos) { const k = visibles.findIndex((p) => err[p.id]); if (k >= 0) setPi(k); } setAviso("Revisa los campos marcados"); return; }
+    setEnviando(true);
+    await apuntar("contacto", { nombre: String(resp.nombre ?? ""), email: String(resp.email ?? ""), telefono: String(resp.telefono ?? "") });
+    setEnviando(false); setPi(0);
+    avanzar();
   };
 
-  const agendar = async () => {
-    if (!hora) return;
+  /** Guarda en la respuesta el paso hecho (y los datos de contacto); sin respuesta aún, la crea. */
+  const apuntar = useCallback(async (p: PasoReserva | "hora", contacto?: Record<string, string>) => {
+    if (!frm) return null;
+    try {
+      const j = await llamar("paso", { slug, token: tokenRef.current, paso: p, contacto, params: atribucion });
+      if (j.token) { tokenRef.current = j.token; setToken(j.token); }
+      return j.token ?? null;
+    } catch { return null; }
+  }, [frm, slug, atribucion]);
+
+  /** Va al paso k. Antes de las preguntas deja el token a mano para que el formulario siga con la misma respuesta (no crea otra). */
+  const irA = (k: number) => {
+    if (orden[k] === "preguntas" && frm && tokenRef.current) try { localStorage.setItem(`fmp-form-${frm.slug}`, tokenRef.current); } catch { /* */ }
+    setAviso(null); setBi(k); setPaso(pasoDe(orden[k], !!frm));
+  };
+  /** Pasa al siguiente paso del recorrido (saltando los ya hechos); tras el último, reserva. */
+  const avanzar = (desde = bi, horaYa = hora) => {
+    let k = desde + 1;
+    while (k < orden.length && hechos.has(orden[k])) k++;
+    if (k >= orden.length) { agendar(horaYa); return; }
+    if (orden[k] === "calendario" && horaYa) { avanzar(k, horaYa); return; }
+    irA(k);
+  };
+  const volver = () => {
+    let k = bi - 1;
+    while (k >= 0 && hechos.has(orden[k])) k--;
+    if (k < 0) return;
+    irA(k);
+  };
+
+  const terminoPreguntas = useRef<((t: string) => void) | null>(null);
+  const enCalendario: EnCalendario = useMemo(() => ({
+    diseno: info?.apariencia?.diseno_form === "pasos" ? "pasos" : "simple",
+    alEmpezar: (t) => { if (!tokenRef.current) { tokenRef.current = t; setToken(t); apuntar("preguntas"); } },
+    alTerminar: (t) => { tokenRef.current = t; setToken(t); terminoPreguntas.current?.(t); },
+  }), [info?.apariencia?.diseno_form, apuntar]);
+  // Al terminar las preguntas: se apunta, se mira si se le deja reservar y sigue con el paso que toque.
+  useEffect(() => { terminoPreguntas.current = async (t: string) => {
+    await apuntar("preguntas");
+    setHechos((h) => new Set(h).add("preguntas"));
+    try {
+      const c = await llamar("comprobar", { slug, token: t });
+      if (c.bloquear) { setPaso({ t: "bloqueado", msg: c.mensaje }); return; }
+    } catch { /* sigue: al reservar se vuelve a mirar */ }
+    avanzar();
+  }; });
+
+  const agendar = async (horaYa = hora) => {
+    if (!horaYa) { const k = orden.indexOf("calendario"); setBi(k); setPaso({ t: "fecha" }); return; }
+    if (frm) {
+      setEnviando(true); setAviso(null);
+      try {
+        const contacto = { nombre: String(resp.nombre ?? ""), email: String(resp.email ?? ""), telefono: String(resp.telefono ?? "") };
+        const j = await llamar("reservar", { slug, inicio: horaYa, token: tokenRef.current, contacto, atribucion, zona });
+        if (j.url) { window.location.assign(j.url); return; }
+        setPaso({ t: "hecho", titulo: j.titulo, msg: j.mensaje, meet: j.meet_url, inicio: j.inicio, fin: j.fin, calendario: j.calendario, closer: j.closer, whatsapp: j.whatsapp });
+      } catch (e) {
+        const msg = (e as Error).message;
+        if (/ya no está libre/.test(msg)) { setHuecos(null); setHora(null); setMarcada(null); setBi(orden.indexOf("calendario")); setPaso({ t: "fecha" }); }
+        else if (/Faltan respuestas/.test(msg)) { setHechos((h) => { const n = new Set(h); n.delete("preguntas"); return n; }); irA(orden.indexOf("preguntas")); }
+        setAviso(msg);
+      }
+      setEnviando(false);
+      return;
+    }
+    const hora = horaYa;
     const err: Record<string, string> = {};
     for (const p of visibles) { const e = errorDe(p); if (e) err[p.id] = e; }
     setErrores(err);
@@ -177,7 +295,8 @@ export function Reserva({ slug }: { slug: string }) {
     setEnviando(false);
   };
 
-  const wa = waUrl(info?.formulario?.ajustes?.whatsapp);
+  const ultimoAntes = frm ? orden.slice(bi + 1).some((b) => !hechos.has(b) && !(b === "calendario" && hora)) : false;
+  const wa = waUrl((frm ? info?.whatsapp : info?.formulario?.ajustes?.whatsapp) ?? undefined);
   const ap = info?.apariencia ?? {};
   const logo = ap.logo && /^https:\/\//.test(ap.logo) ? ap.logo : info?.logo || LOGO;
   const estilo = (esColor(ap.color) ? { "--acento": ap.color } : {}) as React.CSSProperties;
@@ -225,19 +344,28 @@ export function Reserva({ slug }: { slug: string }) {
       </div>
     );
 
+  if (paso.t === "frm" && frm)
+    return (
+      <div className="gh-frm" style={estilo}>
+        {bi > 0 && <button type="button" className="gh-frm-volver" onClick={volver}>← Volver</button>}
+        {aviso && <p className="gh-err gh-frm-aviso">{aviso}</p>}
+        <Publico slug={frm.slug} enCalendario={enCalendario} />
+      </div>
+    );
+
   return (
     <div className="gh-fondo" style={estilo}>
       <div className="gh-pila">
       {paso.t === "fecha" && avisoArriba}
       <div className="gh-card">
         <aside className="gh-izq">
-          {paso.t === "fecha" ? <img className="gh-logo" src={logo} alt="FitManPower" style={{ width: anchoLogo(ap.logo_ancho) }} />
-            : <button type="button" className="gh-volver" aria-label="Volver" onClick={() => { setPaso({ t: "fecha" }); setAviso(null); }}>
+          {bi === 0 ? <img className="gh-logo" src={logo} alt="FitManPower" style={{ width: anchoLogo(ap.logo_ancho) }} />
+            : <button type="button" className="gh-volver" aria-label="Volver" onClick={volver}>
                 <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M19 12H5M11 6l-6 6 6 6" /></svg></button>}
           <div className="gh-det"><IcoReloj /><span>{durTxt(info.duracion_min)}</span></div>
-          <div className="gh-det"><IcoCal /><span>{rango ?? (marcada ? `${horaDe(marcada, zona)} - ${finTxt(marcada)} , ${fechaLarga(marcada, zona)}` : diaSel ? fechaLarga(diaSel + "T12:00:00Z", "UTC") : "")}</span></div>
-          {paso.t === "datos" && <div className="gh-det"><IcoMundo /><span>{zona} ({desfase(zona).replace(":00", "").replace(/([+-])0/, "$1")})</span></div>}
-          {paso.t === "fecha" && info.descripcion && <div className="gh-desc rico" dangerouslySetInnerHTML={{ __html: htmlDe(info.descripcion) }} />}
+          {(paso.t === "fecha" || hora) && <div className="gh-det"><IcoCal /><span>{rango ?? (marcada ? `${horaDe(marcada, zona)} - ${finTxt(marcada)} , ${fechaLarga(marcada, zona)}` : diaSel ? fechaLarga(diaSel + "T12:00:00Z", "UTC") : "")}</span></div>}
+          {paso.t !== "fecha" && hora && <div className="gh-det"><IcoMundo /><span>{zona} ({desfase(zona).replace(":00", "").replace(/([+-])0/, "$1")})</span></div>}
+          {(paso.t === "fecha" || bi === 0) && info.descripcion && <div className="gh-desc rico" dangerouslySetInnerHTML={{ __html: htmlDe(info.descripcion) }} />}
         </aside>
 
         {paso.t === "fecha" && (
@@ -270,7 +398,7 @@ export function Reserva({ slug }: { slug: string }) {
                 {(diaSel ? porDia.get(diaSel) ?? [] : []).map((h) => marcada === h.inicio ? (
                   <div key={h.inicio} className="gh-hora-sel">
                     <span>{horaDe(h.inicio, zona)}</span>
-                    <button type="button" onClick={() => { setHora(h.inicio); setPaso({ t: "datos" }); }}>Seleccionar</button>
+                    <button type="button" onClick={() => { setHora(h.inicio); apuntar("hora"); avanzar(bi, h.inicio); }}>Seleccionar</button>
                   </div>
                 ) : <button type="button" key={h.inicio} className="gh-hora" onClick={() => setMarcada(h.inicio)}>{horaDe(h.inicio, zona)}</button>)}
               </div>
@@ -279,11 +407,11 @@ export function Reserva({ slug }: { slug: string }) {
           </section>
         )}
 
-        {paso.t === "datos" && (
+        {(paso.t === "datos" || paso.t === "contacto") && (
           <section className="gh-der gh-form">
-            <h2>Introduzca los detalles</h2>
+            <h2>{paso.t === "contacto" ? "Tus datos de contacto" : "Introduzca los detalles"}</h2>
             {pasos && <div className="gh-pasos" aria-label="Progreso"><span>Pregunta {pi + 1} de {visibles.length}</span><i><b style={{ width: `${((pi + 1) / visibles.length) * 100}%` }} /></i></div>}
-            <form className={"gh-campos" + (pasos ? " gh-uno" : "")} onSubmit={(e) => { e.preventDefault(); if (pasos) siguientePaso(); else agendar(); }} noValidate>
+            <form className={"gh-campos" + (pasos ? " gh-uno" : "")} onSubmit={(e) => { e.preventDefault(); if (pasos) siguientePaso(); else if (frm) contactoHecho(); else agendar(); }} noValidate>
               {(pasos ? visibles.slice(pi, pi + 1) : visibles).map((p) => {
                 const v = resp[p.id];
                 const set = (x: string | string[]) => { setResp({ ...resp, [p.id]: x }); if (errores[p.id]) setErrores({ ...errores, [p.id]: "" }); };
@@ -327,9 +455,10 @@ export function Reserva({ slug }: { slug: string }) {
               {pasos ? (
                 <div className="gh-pasos-bts">
                   {pi > 0 && <button type="button" className="gh-btn gh-btn-2" onClick={() => { setAviso(null); setPi(pi - 1); }}>Atrás</button>}
-                  <button type="button" className="gh-btn" disabled={enviando} onClick={siguientePaso}>{enviando ? "Agendando…" : pi < visibles.length - 1 ? "Siguiente →" : "Agendar Llamada"}</button>
+                  <button type="button" className="gh-btn" disabled={enviando} onClick={siguientePaso}>{enviando ? (frm ? "Guardando…" : "Agendando…") : pi < visibles.length - 1 || ultimoAntes ? "Siguiente →" : "Agendar Llamada"}</button>
                 </div>
-              ) : <button type="button" className="gh-btn" disabled={enviando} onClick={agendar}>{enviando ? "Agendando…" : "Agendar Llamada"}</button>}
+              ) : frm ? <button type="button" className="gh-btn" disabled={enviando} onClick={contactoHecho}>{enviando ? "Guardando…" : ultimoAntes ? "Siguiente →" : "Agendar Llamada"}</button>
+                : <button type="button" className="gh-btn" disabled={enviando} onClick={() => agendar()}>{enviando ? "Agendando…" : "Agendar Llamada"}</button>}
             </div>
           </section>
         )}

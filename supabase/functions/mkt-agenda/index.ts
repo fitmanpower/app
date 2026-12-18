@@ -12,7 +12,7 @@
 //        (JWT; admin/editor para cualquiera, «solo ver» solo para sí) añadir una llamada a mano: evento en su Google con Meet/Zoom y grabación automática.
 // Despliegue con verify_jwt = false (es pública). Escribe con service role.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { ACTIVAS, POR_REAGENDAR, aplica, estadoDe, calcularHuecos, revisarHuecos, conEnlace, conTelefono, elegirCloser, formPublico, motivosNoCualifica, notificacionesDe, origenDe, rellenar, textoDefecto, tituloAviso, tituloEvento, type Agenda, type Formulario, type Momento, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
+import { PASOS_DEFECTO, pasosDe, type Prellamada, ACTIVAS, POR_REAGENDAR, aplica, estadoDe, calcularHuecos, revisarHuecos, conEnlace, conTelefono, elegirCloser, formPublico, motivosNoCualifica, notificacionesDe, origenDe, rellenar, textoDefecto, tituloAviso, tituloEvento, type Agenda, type Formulario, type Momento, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
 import { activarMeet, apuntarGrabacion, codigoMeet, crearZoom, proveedorDe } from "./video.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -31,7 +31,46 @@ async function agendaDe(slugIn: string) {
   const form = (f as Formulario) ?? null;
   // El teléfono siempre es obligatorio.
   const conTel = form ? { ...form, preguntas: conTelefono(form.preguntas ?? []) } : { id: "", empresa_id: a.empresa_id, nombre: "", preguntas: conTelefono([{ id: "nombre", tipo: "texto", titulo: "Nombre completo", obligatoria: true, campo: "nombre" }]), ajustes: {} } as Formulario;
-  return { a: conEnlace(a as Agenda, slug), f: conTel };
+  // Formulario del apartado Formularios (un solo motor): solo si está activo y publicado; si no, sigue el antiguo.
+  const { data: frm } = a.frm_id ? await db.from("mkt_frm_formularios").select("id,slug,activo,publicado,publicado_at").eq("id", a.frm_id).maybeSingle() : { data: null };
+  const nuevo = frm && frm.activo && frm.publicado ? frm as FrmForm : null;
+  return { a: conEnlace(a as Agenda, slug), f: conTel, frm: nuevo };
+}
+
+// ───── Formularios del apartado Formularios dentro de la reserva ─────
+type FrmForm = { id: string; slug: string; activo: boolean; publicado: { preguntas?: FrmPregunta[] }; publicado_at: string | null };
+type FrmPregunta = { id: string; tipo: string; titulo: string; opciones?: { id: string; t: string }[]; cfg?: { campo?: string } };
+type Linea = { p?: string; titulo: string; detalle: string; efecto: string };
+const nuevoToken = () => Array.from(crypto.getRandomValues(new Uint8Array(24)), (x) => x.toString(16).padStart(2, "0")).join("");
+const limpio = (v: unknown, n = 200) => (typeof v === "string" && v.trim() ? v.trim().slice(0, n) : null);
+
+/** Respuesta del formulario por su token, solo si es del formulario de este calendario. */
+async function respuestaFrm(frm: FrmForm | null, token: unknown) {
+  if (!frm || typeof token !== "string" || !/^[a-f0-9]{20,100}$/.test(token)) return null;
+  const { data } = await db.from("mkt_frm_respuestas").select("*").eq("token", token).maybeSingle();
+  return data && data.formulario_id === frm.id ? data : null;
+}
+
+/** Cualificación de una respuesta ya enviada: «Elimina» = no cualifica; «Requiere setteo» = setteo. Con los motivos. */
+function cualificacionDe(r: { eliminado_auto?: boolean; desglose?: Linea[] } | null): { c: "cualifica" | "setteo" | "no_cualifica"; motivos: string[] } {
+  const lineas = Array.isArray(r?.desglose) ? r!.desglose! : [];
+  const motivo = (l: Linea) => `${l.titulo}: ${l.detalle}`;
+  if (r?.eliminado_auto) return { c: "no_cualifica", motivos: lineas.filter((l) => l.efecto === "eliminar").map(motivo) };
+  const st = lineas.filter((l) => l.efecto === "setteo");
+  return st.length ? { c: "setteo", motivos: st.map((l) => "Requiere setteo · " + motivo(l)) } : { c: "cualifica", motivos: [] };
+}
+
+/** Respuestas legibles (título + texto de la opción) para la ficha de la llamada, Slack y Google. */
+function respuestasLegibles(frm: FrmForm, r: Record<string, unknown>) {
+  const out: { id: string; titulo: string; valor: string | string[] }[] = [];
+  for (const p of frm.publicado?.preguntas ?? []) {
+    if (p.tipo === "bienvenida" || p.tipo === "info") continue;
+    const v = r[p.id];
+    if (v == null || v === "" || (Array.isArray(v) && !v.length)) continue;
+    const txt = (x: unknown) => p.opciones?.find((o) => o.id === x)?.t ?? (typeof x === "object" ? ((x as { nombre?: string }).nombre ?? "Archivo") : String(x));
+    out.push({ id: p.id, titulo: p.titulo, valor: Array.isArray(v) ? v.map((x) => txt(x).slice(0, 300)) : txt(v).slice(0, 3000) });
+  }
+  return out;
 }
 
 // ───── Google Calendar de cada closer ─────
@@ -136,7 +175,7 @@ async function crearEvento(a: Agenda, closer: Persona, inicio: Date, fin: Date, 
         body: JSON.stringify({
           summary: titulo,
           description: [
-            ...[zoom && `Zoom: ${zoom.url}`, x.motivos.length ? `⚠️ NO CUALIFICA: ${x.motivos.join(" · ")}` : "", x.telefono && `Teléfono: ${x.telefono}`, x.email && `Email: ${x.email}`, x.instagram && `Instagram: ${x.instagram}`].filter(Boolean),
+            ...[zoom && `Zoom: ${zoom.url}`, x.motivos.length ? (x.motivos.every((m) => m.startsWith("Requiere setteo")) ? `🟠 REQUIERE SETTEO: ${x.motivos.map((m) => m.replace("Requiere setteo · ", "")).join(" · ")}` : `⚠️ NO CUALIFICA: ${x.motivos.join(" · ")}`) : "", x.telefono && `Teléfono: ${x.telefono}`, x.email && `Email: ${x.email}`, x.instagram && `Instagram: ${x.instagram}`].filter(Boolean),
             "",
             ...x.respuestas.filter((r) => r.valor && r.valor.length).map((r) => `${r.titulo}: ${Array.isArray(r.valor) ? r.valor.join(", ") : r.valor}`),
           ].join("\n"),
@@ -393,7 +432,7 @@ function fichaDe(cita: CitaFila, agenda: Agenda | null, closer: Persona | null, 
   const origen = [...origenDe(atr), ...ocultas.filter(([k]) => !origenDe(atr).some(([k2]) => k2 === k))];
   return [
     cab,
-    cita.motivos?.length ? `*No cualifica por:* ${cita.motivos.join(" · ")}` : "",
+    cita.motivos?.length ? (cita.motivos.every((m: string) => m.startsWith("Requiere setteo")) ? `*Requiere setteo:* ${cita.motivos.map((m: string) => m.replace("Requiere setteo · ", "")).join(" · ")}` : `*No cualifica por:* ${cita.motivos.join(" · ")}`) : "",
     form && `*Formulario*\n${form}`,
     origen.length ? `*Origen*\n${origen.map(([k, v]) => `• _${k}:_ ${v}`).join("\n")}` : "*Origen:* sin datos en el enlace",
   ].filter(Boolean).join("\n\n");
@@ -717,10 +756,51 @@ Deno.serve(async (req) => {
       return json({ ok: true, inicio: inicio.toISOString(), fin: fin.toISOString(), equipo_id: destino });
     }
 
-    const { a, f } = await agendaDe(body.slug);
+    const { a, f, frm } = await agendaDe(body.slug);
+    const pre: Prellamada = (a as Agenda & { prellamada?: Prellamada }).prellamada ?? {};
 
     if (accion === "info") {
-      return json({ nombre: a.nombre, descripcion: a.descripcion, duracion_min: a.duracion_min, zona: ZONA, formulario: f ? formPublico(f) : null, apariencia: a.apariencia ?? null });
+      if (!body.prueba) await db.rpc("mkt_agenda_contar", { aid: a.id, que: "visita" });
+      return json({ nombre: a.nombre, descripcion: a.descripcion, duracion_min: a.duracion_min, zona: ZONA, formulario: f ? formPublico(f) : null, apariencia: a.apariencia ?? null,
+        // Formulario nuevo: la página carga sus preguntas de mkt-formularios con este slug. pasos = orden de la reserva.
+        frm: frm ? { slug: frm.slug } : null, pasos: frm ? pasosDe(a) : PASOS_DEFECTO, whatsapp: frm ? pre.whatsapp ?? null : f?.ajustes?.whatsapp ?? null });
+    }
+
+    // El lead avanza un paso (eligió hora, dio sus datos o empezó/terminó las preguntas): se guarda en su respuesta
+    // para medir hasta dónde llega la gente y para repescar a quien lo deja a medias. Sin token, se crea la respuesta.
+    if (accion === "paso") {
+      if (!frm) return json({ ok: true });
+      const paso = ["calendario", "contacto", "preguntas"].includes(body.paso) ? body.paso : null;
+      if (body.paso === "hora") { await db.rpc("mkt_agenda_contar", { aid: a.id, que: "hora" }); if (!body.token) return json({ ok: true }); }
+      const ct = body.contacto ?? {};
+      const contacto = Object.fromEntries(Object.entries({ nombre: limpio(ct.nombre), email: limpio(ct.email)?.toLowerCase() ?? null, telefono: limpio(ct.telefono, 40) }).filter(([, v]) => v));
+      const r = await respuestaFrm(frm, body.token);
+      if (r) {
+        await db.from("mkt_frm_respuestas").update({ agenda_id: a.id, ...(paso ? { paso } : {}), ...contacto, actividad_at: new Date().toISOString() }).eq("id", r.id);
+        return json({ token: r.token });
+      }
+      const params: Record<string, string> = {};
+      for (const [k, v] of Object.entries(body.params ?? {}).slice(0, 40)) if (typeof v === "string" && /^[\w-]{1,60}$/.test(k)) params[k] = v.slice(0, 300);
+      const t = nuevoToken();
+      const { error } = await db.from("mkt_frm_respuestas").insert({ empresa_id: a.empresa_id, formulario_id: frm.id, token: t, version: frm.publicado_at, params,
+        agenda_id: a.id, paso, ...contacto, user_agent: String(req.headers.get("user-agent") ?? "").slice(0, 300) });
+      if (error) return json({ error: error.message }, 400);
+      return json({ token: t });
+    }
+
+    // Enlace de un recordatorio (?seguir=<token>): datos de contacto y si ya terminó las preguntas.
+    if (accion === "retomar") {
+      const r = await respuestaFrm(frm, body.token);
+      if (!r || r.cita_id) return json({ token: null });
+      return json({ token: r.token, nombre: r.nombre, email: r.email, telefono: r.telefono, completa: r.fase === "completa" });
+    }
+
+    // Cualificación del formulario nuevo, en cuanto termina las preguntas (por si no se le deja reservar).
+    if (accion === "comprobar" && frm) {
+      const r = await respuestaFrm(frm, body.token);
+      const q = cualificacionDe(r?.fase === "completa" ? r : null);
+      const bloquear = q.c === "no_cualifica" && pre.no_cualifica === "bloquear";
+      return json({ bloquear, mensaje: bloquear ? (pre.mensaje_bloqueo || "Por lo que nos cuentas, ahora mismo no es el momento de una llamada. Si tienes dudas, escríbenos.") : null });
     }
 
     if (accion === "comprobar") {
@@ -736,14 +816,22 @@ Deno.serve(async (req) => {
 
     if (accion === "reservar") {
       const r = (body.respuestas ?? {}) as Record<string, string | string[]>;
-      const preguntas = f?.preguntas ?? [];
+      const preguntas = frm ? [] : f?.preguntas ?? [];
       for (const p of preguntas) {
         const v = r[p.id];
         if (p.obligatoria && p.tipo !== "oculto" && (!v || (Array.isArray(v) ? !v.length : !String(v).trim()))) return json({ error: `Falta responder: ${p.titulo}` }, 400);
       }
-      const motivos = f ? motivosNoCualifica(preguntas, r) : [];
-      const accionNo = f?.ajustes?.si_no_cualifica ?? "avisar";
-      if (motivos.length && accionNo === "bloquear") return json({ error: "No es posible reservar con estas respuestas" }, 400);
+      // Formulario nuevo: las respuestas ya están guardadas (y puntuadas) en su respuesta; aquí se lee cómo ha quedado.
+      const rf = frm ? await respuestaFrm(frm, body.token) : null;
+      if (frm && (!rf || rf.fase !== "completa")) return json({ error: "Faltan respuestas del formulario. Vuelve a las preguntas, por favor." }, 400);
+      if (rf?.cita_id) return json({ error: "Ya tienes una llamada reservada con estas respuestas." }, 409);
+      const q = frm ? cualificacionDe(rf) : null;
+      const motivos = q ? q.motivos : f ? motivosNoCualifica(preguntas, r) : [];
+      const noCualifica = q ? q.c === "no_cualifica" : motivos.length > 0;
+      const accionNo = (frm ? pre.no_cualifica : f?.ajustes?.si_no_cualifica) ?? "avisar";
+      if (noCualifica && accionNo === "bloquear") return json({ error: "No es posible reservar con estas respuestas" }, 400);
+      const ctFrm = rf ? { nombre: limpio(body.contacto?.nombre) ?? rf.nombre, email: (limpio(body.contacto?.email) ?? rf.email)?.toLowerCase() ?? null, telefono: limpio(body.contacto?.telefono, 40) ?? rf.telefono } : null;
+      if (ctFrm && String(ctFrm.telefono ?? "").replace(/\D/g, "").length < 8) return json({ error: "Falta tu teléfono" }, 400);
 
       const { huecos, equipo } = await huecosDe(a);
       const h = huecos.find((x) => x.inicio === new Date(body.inicio).toISOString());
@@ -754,16 +842,19 @@ Deno.serve(async (req) => {
       const closerId = elegirCloser(a, h.libres, cuenta)!;
       const closer = equipo.find((p) => p.id === closerId)!;
 
-      const { respuestas, fijos } = ordenar(preguntas, r);
+      const ord = ordenar(preguntas, r);
+      const respuestas = rf ? respuestasLegibles(frm!, rf.respuestas ?? {}) : ord.respuestas;
+      const fijos: Record<string, string> = rf ? Object.fromEntries(Object.entries(ctFrm!).filter(([, v]) => v)) as Record<string, string> : ord.fijos;
       const inicio = new Date(h.inicio), fin = new Date(inicio.getTime() + a.duracion_min * 60e3);
       const atribucion = Object.fromEntries(Object.entries(body.atribucion ?? {}).slice(0, 20).map(([k, v]) => [k.slice(0, 40), String(v).slice(0, 200)]));
-      const estado = motivos.length ? (accionNo === "cancelar" ? "cancelada" : "pendiente_setteo") : "agendada";
+      const estado = noCualifica ? (accionNo === "cancelar" ? "cancelada" : "pendiente_setteo") : q?.c === "setteo" ? "pendiente_setteo" : "agendada";
       const { data: cita, error } = await db.from("mkt_citas").insert({
         empresa_id: a.empresa_id, agenda_id: a.id, equipo_id: closerId, inicio: inicio.toISOString(), fin: fin.toISOString(), estado,
-        cualifica: f ? motivos.length === 0 : null, motivos, nombre: fijos.nombre ?? null, email: fijos.email ?? null, telefono: fijos.telefono ?? null,
+        cualifica: frm || f ? !noCualifica : null, motivos, ...(q ? { cualificacion: q.c, frm_respuesta_id: rf!.id } : {}), nombre: fijos.nombre ?? null, email: fijos.email ?? null, telefono: fijos.telefono ?? null,
         instagram: fijos.instagram ?? null, respuestas, atribucion, setter: a.setter, enlace: a.enlace, zona: zonaValida(body.zona),
       }).select("id").single();
       if (error) throw new Error(error.message);
+      if (rf) await db.from("mkt_frm_respuestas").update({ cita_id: cita.id, paso: "reservada", agenda_id: a.id, ...fijos }).eq("id", rf.id);
 
       // Evento en el Google Calendar del closer, con Meet (si la cita sigue en pie).
       let meet: string | null = null;
@@ -781,7 +872,7 @@ Deno.serve(async (req) => {
 
       const msg = a.gracias?.mensaje || "Te escribiremos por WhatsApp para confirmar la llamada. Asegúrate de estar en un lugar tranquilo y conéctate 5 minutos antes.";
       return json({ ok: true, titulo: a.gracias?.titulo || "¡Tu llamada está reservada!", mensaje: msg, url: a.gracias?.url || null, meet_url: meet,
-        inicio: inicio.toISOString(), fin: fin.toISOString(), calendario: a.nombre, closer: closer.nombre.split(" ")[0], whatsapp: f?.ajustes?.whatsapp ?? null });
+        inicio: inicio.toISOString(), fin: fin.toISOString(), calendario: a.nombre, closer: closer.nombre.split(" ")[0], whatsapp: (frm ? pre.whatsapp : f?.ajustes?.whatsapp) ?? null });
     }
     return json({ error: "Acción no válida" }, 400);
   } catch (e) {

@@ -52,7 +52,7 @@ export type DiaExtra = {
   franjas?: Franja[]; // horario del día extra; vacío = el horario normal de cada closer
 };
 export type Agenda = {
-  id: string; empresa_id: string; nombre: string; slug: string; fuente: string; descripcion: string; activo: boolean;
+  id: string; empresa_id: string; nombre: string; slug: string; fuente: string; tipo?: string; descripcion: string; activo: boolean;
   duracion_min: number; intervalo_min: number; antelacion_h: number; ventana_dias: number; solo_dias_disponibles: boolean;
   por_hueco: number; reparto: "disponibilidad" | "equitativo"; miembros: Miembro[]; formulario_id: string | null;
   setter: string | null; recordatorios: Recordatorio[]; gracias: { titulo?: string; mensaje?: string; url?: string }; pago: { importe?: number; nota?: string };
@@ -64,7 +64,33 @@ export type Agenda = {
   apariencia?: Apariencia | null;
   /** Solo lo pone un enlace: limita las horas que se ofrecen. */
   limite_horario?: Horario | null;
+  /** Formulario del apartado Formularios (mkt_frm_formularios) que rellena el lead. Si está, manda sobre formulario_id (el antiguo). */
+  frm_id?: string | null;
+  /** Orden de los pasos de la reserva. */
+  pasos?: PasoReserva[] | null;
+  /** Qué pasa según la cualificación de las respuestas (más adelante: apartado Prellamada). */
+  prellamada?: Prellamada | null;
 };
+export type PasoReserva = "calendario" | "contacto" | "preguntas";
+export const PASOS_RESERVA: { k: PasoReserva; t: string; d: string }[] = [
+  { k: "calendario", t: "Calendario", d: "Elige día y hora" },
+  { k: "contacto", t: "Datos de contacto", d: "Nombre, email y teléfono" },
+  { k: "preguntas", t: "Preguntas", d: "El formulario" },
+];
+export const PASOS_DEFECTO: PasoReserva[] = ["calendario", "contacto", "preguntas"];
+/** Orden válido (los tres pasos, cada uno una vez); si no, el de siempre. */
+export const pasosDe = (a: Pick<Agenda, "pasos">): PasoReserva[] => {
+  const p = (a.pasos ?? []).filter((x) => PASOS_DEFECTO.includes(x));
+  return p.length === 3 && new Set(p).size === 3 ? p : PASOS_DEFECTO;
+};
+/** Cualificación de las respuestas: cualifica, requiere setteo o no cualifica. */
+export type Cualificacion = "cualifica" | "setteo" | "no_cualifica";
+export const CUALIFICACION: Record<Cualificacion, { t: string; color: string }> = {
+  cualifica: { t: "Cualifica", color: "#16a34a" }, setteo: { t: "Requiere setteo", color: "#f97316" }, no_cualifica: { t: "No cualifica", color: "#dc2626" },
+};
+/** Qué se hace tras el formulario. no_cualifica: avisar = mantener la cita como «pendiente de setteo» y avisar · cancelar · bloquear = no dejar reservar.
+ *  Requiere setteo: siempre mantiene la cita como «pendiente de setteo» y avisa. */
+export type Prellamada = { no_cualifica?: AccionNoCualifica; mensaje_bloqueo?: string; whatsapp?: string };
 export type Apariencia = { logo?: string; /** Ancho del logo en px (por defecto 100). */ logo_ancho?: number; color?: string; aviso?: string; aviso_fondo?: string;
   /** Diseño del formulario tras elegir hora: «simple» = todas las preguntas juntas (por defecto) · «pasos» = una pregunta cada vez, tipo Typeform. */
   diseno_form?: "simple" | "pasos" };

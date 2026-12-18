@@ -176,7 +176,8 @@ export function Editor({ id }: { id: string }) {
                   <span className="frm-t">{q.titulo || <i>{nombreTipo(q.tipo)}</i>}</span>
                   <span className="frm-marcas">{q.mostrarSi && <span title="Solo se muestra con condiciones">👁</span>}{q.saltos?.length ? <span title="Tiene saltos">↪</span> : null}
                     {q.opciones?.some((o) => o.efecto === "eliminar") || q.reglas?.some((r) => r.efecto === "eliminar") ? <span title="Puede eliminar">⛔</span> : null}
-                    {q.opciones?.some((o) => o.efecto === "sumar" || o.efecto === "restar") || q.reglas?.some((r) => r.efecto !== "eliminar") ? <span title="Puntúa">±</span> : null}
+                    {q.opciones?.some((o) => o.efecto === "setteo") || q.reglas?.some((r) => r.efecto === "setteo") ? <span title="Puede pedir setteo">🟠</span> : null}
+                    {q.opciones?.some((o) => o.efecto === "sumar" || o.efecto === "restar") || q.reglas?.some((r) => r.efecto === "sumar" || r.efecto === "restar") ? <span title="Puntúa">±</span> : null}
                     {q.cfg?.manual && <span title="Se puntúa a mano">✍</span>}</span>
                 </button>
               </li>
@@ -338,8 +339,8 @@ function ReglasGlobales({ c, cambiar }: { c: Contenido; cambiar: (c: Contenido) 
           <EditorGrupo g={r.si} c={c} incluirPropia onCambio={(g) => set(i, { si: g ?? { modo: "todas", c: [] } })} />
           <div className="frm-fila">
             <span className="frm-cond-y">entonces</span>
-            <select value={r.efecto} onChange={(e) => set(i, { efecto: e.target.value as Regla["efecto"] })}><option value="sumar">Suma puntos</option><option value="restar">Resta puntos</option><option value="eliminar">Elimina</option></select>
-            {r.efecto !== "eliminar" && <input type="number" className="frm-num" min={0} value={r.puntos ?? 0} onChange={(e) => set(i, { puntos: Math.abs(Number(e.target.value)) })} />}
+            <select value={r.efecto} onChange={(e) => set(i, { efecto: e.target.value as Regla["efecto"] })}><option value="sumar">Suma puntos</option><option value="restar">Resta puntos</option><option value="eliminar">Elimina (no cualifica)</option><option value="setteo">Requiere setteo</option></select>
+            {(r.efecto === "sumar" || r.efecto === "restar") && <input type="number" className="frm-num" min={0} value={r.puntos ?? 0} onChange={(e) => set(i, { puntos: Math.abs(Number(e.target.value)) })} />}
             <input type="text" value={r.motivo ?? ""} onChange={(e) => set(i, { motivo: e.target.value })} placeholder="Motivo (sale en el desglose)" />
             <button type="button" className="frm-x" onClick={() => cambiar({ ...c, reglas: reglas.filter((_, j) => j !== i) })} aria-label="Quitar">×</button>
           </div>

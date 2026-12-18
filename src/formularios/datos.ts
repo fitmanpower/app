@@ -17,6 +17,8 @@ export type Carpeta = { id: string; empresa_id: string; nombre: string; orden: n
 export type Formulario = {
   id: string; empresa_id: string; nombre: string; tipo: TipoForm; slug: string; activo: boolean;
   carpeta_id: string | null; estados: EstadoDef[];
+  /** Formulario creado solo para un calendario (no se ofrece en los demás). */
+  agenda_id?: string | null;
   borrador: Contenido; publicado: Contenido | null; publicado_at: string | null; created_at: string; updated_at: string;
 };
 /** Clave de un estado de la clasificación del formulario (ver estados.ts). */
@@ -109,11 +111,11 @@ export async function contarRespuestas(eid: string): Promise<Map<string, { compl
   return m;
 }
 
-export async function crearFormulario(eid: string, d: { nombre: string; tipo: TipoForm; contenido: Contenido; slug?: string; carpeta_id?: string | null; estados?: EstadoDef[] }): Promise<string> {
+export async function crearFormulario(eid: string, d: { nombre: string; tipo: TipoForm; contenido: Contenido; slug?: string; carpeta_id?: string | null; estados?: EstadoDef[]; agenda_id?: string | null }): Promise<string> {
   const slug = await slugLibre(d.slug || slugDe(d.nombre));
   const { data, error } = await sb().from("mkt_frm_formularios").insert({
     empresa_id: eid, nombre: d.nombre, tipo: d.tipo, slug, borrador: d.contenido, activo: false,
-    carpeta_id: d.carpeta_id ?? null, estados: d.estados ?? PRESETS[d.tipo] ?? PRESETS.otro,
+    carpeta_id: d.carpeta_id ?? null, estados: d.estados ?? PRESETS[d.tipo] ?? PRESETS.otro, ...(d.agenda_id ? { agenda_id: d.agenda_id } : {}),
   }).select("id").single();
   fallo(error);
   return data!.id;
