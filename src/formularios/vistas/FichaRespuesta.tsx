@@ -126,7 +126,7 @@ export function FichaRespuesta({ id, rid, lateral, onCerrar, onCambio }: Props) 
   };
   const manuales = c.preguntas.filter((p) => p.cfg?.manual && respondida(r.respuestas[p.id]));
   const sumaManual = Object.values(r.puntos_manual ?? {}).reduce((s, n) => s + (Number(n) || 0), 0);
-  const hayScorecard = !!normalizar(f.borrador).scorecard?.criterios.length;
+  const scorecard = normalizar(f.borrador).scorecard ?? null;
 
   return (
     <div className={"frm-ficha" + (lateral ? " frm-ficha-lat" : "")}>
@@ -153,7 +153,7 @@ export function FichaRespuesta({ id, rid, lateral, onCerrar, onCambio }: Props) 
       </div>
 
       {r.fase === "completa" && (
-        <BloqueIA ia={r.ia} respuesta={r.id} editor={editor} hayScorecard={hayScorecard}
+        <BloqueIA ia={r.ia} respuesta={r.id} empresa={f.empresa_id} editor={editor} scorecard={scorecard}
           onCambio={(ia) => { const x = { ...r, ia }; setR(x); onCambio?.(x); }} />
       )}
 

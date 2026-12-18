@@ -9,12 +9,14 @@ import { contarEstados, guardarFormulario, leerCarpetas, leerFormulario, publica
 import { descarteDe, type EstadoDef } from "../estados";
 import { esPantalla, nid, nombreTipo, nuevaPregunta, TIPOS, type Accion, type Contenido, type Final, type Pregunta, type Criterio, type Recordatorio, type Regla, type Scorecard, type TipoPregunta } from "../motor";
 import { Publico } from "../publico/Publico";
-import { Asistente } from "./Asistente";
 import { EditorRico } from "./EditorRico";
 import { EditorEstados } from "./EditorEstados";
 import { EditorGrupo, resumenGrupo } from "./EditorGrupo";
 import { EditorPregunta } from "./EditorPregunta";
 import { enlacePublico } from "./VistaFormularios";
+import { leerSistemas, type Sistema } from "@/sistemas/datos";
+import { useAsistente } from "@/asistente/Contexto";
+import { pantallaEditor } from "./asistenteEditor";
 
 type Sel = { t: "p"; id: string } | { t: "finales" } | { t: "reglas" } | { t: "ocultos" } | { t: "acciones" } | { t: "recordatorios" } | { t: "scorecard" } | { t: "ajustes" };
 
@@ -32,37 +34,37 @@ function revisar(c: Contenido): string[] {
 }
 
 export function Editor({ id }: { id: string }) {
-  const { sesion, editor, aviso } = useMarketing();
+  const { editor, aviso } = useMarketing();
   const [f, setF] = useState<Formulario | null>(null);
   const [b, setB] = useState<Contenido | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sel, setSel] = useState<Sel | null>(null);
   const [estado, setEstado] = useState<"guardado" | "pendiente" | "guardando" | "error">("guardado");
   const [anadir, setAnadir] = useState(false);
-  const [asis, setAsis] = useState(false);
   const [vista, setVista] = useState(true);
   const [confirmar, setConfirmar] = useState(false);
   const [slug, setSlug] = useState("");
   const [carpetas, setCarpetas] = useState<Carpeta[]>([]);
   const [enUso, setEnUso] = useState<Record<string, number>>({});
-  const deshacer = useRef<Contenido | null>(null);
+  const bRef = useRef<Contenido | null>(null);
+  const { registrar, abrir: abrirAsistente, abierto: asisAbierto, alternar: alternarAsis } = useAsistente();
   const t = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     leerFormulario(id).then((x) => {
       if (!x) { setError("Este formulario no existe o no es de tu empresa."); return; }
-      setF(x); setB(x.borrador); setSlug(x.slug);
+      setF(x); setB(x.borrador); bRef.current = x.borrador; setSlug(x.slug);
       const p0 = x.borrador.preguntas.find((p) => !esPantalla(p)) ?? x.borrador.preguntas[0];
       if (p0) setSel({ t: "p", id: p0.id });
-      if (new URLSearchParams(window.location.search).get("asistente") === "1") setAsis(true);
+      if (new URLSearchParams(window.location.search).get("asistente") === "1") abrirAsistente("Quiero montar este formulario con tu ayuda.");
       leerCarpetas(x.empresa_id).then(setCarpetas, () => {});
       contarEstados(id).then(setEnUso, () => {});
     }, (e) => setError(String(e.message ?? e)));
-  }, [id]);
+  }, [id, abrirAsistente]);
 
   // Guardado automático del borrador.
   const cambiar = (nb: Contenido) => {
-    setB(nb); setEstado("pendiente");
+    setB(nb); bRef.current = nb; setEstado("pendiente");
     if (t.current) clearTimeout(t.current);
     t.current = setTimeout(async () => {
       setEstado("guardando");
@@ -78,6 +80,21 @@ export function Editor({ id }: { id: string }) {
 
   const sinPublicar = useMemo(() => !!f && !!b && (!f.publicado || JSON.stringify(f.publicado) !== JSON.stringify(b)), [f, b]);
   const avisos = useMemo(() => (b ? revisar(b) : []), [b]);
+
+  const guardarDatos = async (x: { nombre?: string; tipo?: TipoForm; slug?: string; carpeta_id?: string | null; estados?: EstadoDef[] }) => {
+    if (!f) return;
+    try { await guardarFormulario(id, x); setF({ ...f, ...x }); if (x.slug) aviso("Enlace cambiado"); if (x.estados) aviso("Clasificación guardada"); if (x.carpeta_id !== undefined) aviso("Carpeta cambiada"); }
+    catch (e) { aviso((e as Error).message); if (x.slug) setSlug(f.slug); }
+  };
+
+  // El asistente de IA (panel global) puede cambiar todo el borrador y los datos del formulario. Nunca publica.
+  useEffect(() => {
+    registrar(f && b ? pantallaEditor({
+      f, b: () => bRef.current ?? b, carpetas, enlace: enlacePublico(f.slug), sinPublicar, editor,
+      cambiar, guardarDatos, aviso, elegir: (pid) => setSel({ t: "p", id: pid }),
+    }) : null);
+  });
+  useEffect(() => () => registrar(null), [registrar]);
 
   if (error) return <div className="empty">{error}</div>;
   if (!f || !b) return <div className="empty">Cargando formulario…</div>;
@@ -113,10 +130,6 @@ export function Editor({ id }: { id: string }) {
     aviso("Pregunta borrada", () => cambiar(antes));
   };
 
-  const guardarDatos = async (x: { nombre?: string; tipo?: TipoForm; slug?: string; carpeta_id?: string | null; estados?: EstadoDef[] }) => {
-    try { await guardarFormulario(id, x); setF({ ...f, ...x }); if (x.slug) aviso("Enlace cambiado"); if (x.estados) aviso("Clasificación guardada"); if (x.carpeta_id !== undefined) aviso("Carpeta cambiada"); }
-    catch (e) { aviso((e as Error).message); if (x.slug) setSlug(f.slug); }
-  };
   const hacerPublicar = async () => {
     try {
       if (t.current) clearTimeout(t.current);
@@ -131,25 +144,17 @@ export function Editor({ id }: { id: string }) {
     try { const j = await llamar<{ recalculadas: number }>("recalcular", { formulario: id }, true); aviso(`Puntuación recalculada en ${j.recalculadas} respuestas`); }
     catch (e) { aviso("No se pudo recalcular: " + (e as Error).message); }
   };
-  const usarPropuesta = (x: { nombre: string; tipo?: TipoForm; contenido: Contenido }) => {
-    deshacer.current = b;
-    cambiar(x.contenido);
-    const p0 = x.contenido.preguntas[0];
-    if (p0) setSel({ t: "p", id: p0.id });
-    if (x.nombre && /^formulario nuevo$/i.test(f.nombre)) guardarDatos({ nombre: x.nombre.slice(0, 120), ...(x.tipo && TIPOS_FORM.some((k) => k.k === x.tipo) ? { tipo: x.tipo } : {}) });
-    aviso("Borrador sustituido por la propuesta del asistente", () => { if (deshacer.current) cambiar(deshacer.current); });
-  };
 
   const numero = (q: Pregunta) => b.preguntas.slice(0, b.preguntas.indexOf(q) + 1).filter((x) => !esPantalla(x)).length;
 
   return (
-    <div className={"frm-editor" + (asis ? " con-asis" : "") + (vista ? " con-vista" : "")}>
+    <div className={"frm-editor" + (vista && !asisAbierto ? " con-vista" : "")}>
       <div className="frm-cab">
         <Link href="/formularios" className="btn ghost mini">← Formularios</Link>
         <input className="frm-nombre" value={f.nombre} onChange={(e) => setF({ ...f, nombre: e.target.value })} onBlur={(e) => e.target.value.trim() && guardarDatos({ nombre: e.target.value.trim() })} aria-label="Nombre del formulario" />
         <span className={"frm-guardado " + estado}>{estado === "guardado" ? "Guardado" : estado === "guardando" ? "Guardando…" : estado === "pendiente" ? "Cambios…" : "Error al guardar"}</span>
         <span className="sp" />
-        <button type="button" className={"btn mini" + (asis ? " on" : "")} onClick={() => setAsis(!asis)}>✨ Asistente</button>
+        <button type="button" className={"btn mini" + (asisAbierto ? " on" : "")} onClick={alternarAsis} title="El asistente puede cambiar todo el formulario: pantallas, finales, tareas, recordatorios, scorecard, ajustes… (nunca publica)">✨ Asistente</button>
         <button type="button" className={"btn mini" + (vista ? " on" : "")} onClick={() => setVista(!vista)}>Vista previa</button>
         <a className="btn mini" href={`/f/${f.slug}?prueba=1`} target="_blank" rel="noopener" title="Abre el formulario de verdad (vídeo, test con IA…) sin publicarlo. Tu respuesta queda marcada como prueba.">Probar ↗</a>
         <Link className="btn mini" href={`/formularios/${id}/respuestas`}>Respuestas</Link>
@@ -203,7 +208,7 @@ export function Editor({ id }: { id: string }) {
           <button type="button" aria-current={sel?.t === "ocultos"} onClick={() => setSel({ t: "ocultos" })}>🔗 Campos ocultos ({b.ocultos?.length ?? 0})</button>
           <button type="button" aria-current={sel?.t === "acciones"} onClick={() => setSel({ t: "acciones" })}>⚡ Tareas automáticas ({b.acciones?.length ?? 0})</button>
           <button type="button" aria-current={sel?.t === "recordatorios"} onClick={() => setSel({ t: "recordatorios" })}>⏰ A medias: recordatorios ({b.recordatorios?.length ?? 0})</button>
-          <button type="button" aria-current={sel?.t === "scorecard"} onClick={() => setSel({ t: "scorecard" })}>🧠 Evaluación con IA{b.scorecard?.criterios.length ? ` (${b.scorecard.criterios.length})` : ""}</button>
+          <button type="button" aria-current={sel?.t === "scorecard"} onClick={() => setSel({ t: "scorecard" })}>🧠 Evaluación con IA{b.scorecard?.sistemaId ? " (Sistemas)" : b.scorecard?.criterios.length ? ` (${b.scorecard.criterios.length})` : ""}</button>
           <button type="button" aria-current={sel?.t === "ajustes"} onClick={() => setSel({ t: "ajustes" })}>⚙ Enlace y ajustes</button>
         </div>
       </nav>
@@ -265,13 +270,12 @@ export function Editor({ id }: { id: string }) {
         {!sel && <div className="empty">Elige una pantalla a la izquierda o añade una pregunta.</div>}
       </section>
 
-      {vista && !asis && (
+      {vista && !asisAbierto && (
         <aside className="frm-vista" aria-label="Vista previa">
           <div className="frm-movil"><Publico contenido={b} nombre={f.nombre} inicio={p?.id ?? null} /></div>
           <small className="frm-mut">Vista previa: no guarda nada; al final te dice los puntos y la pantalla final. Para grabar vídeo o hacer el test con IA, usa «Probar».</small>
         </aside>
       )}
-      {asis && <Asistente empresa={sesion.empresaId} actual={b} hayContenido={b.preguntas.length > 1} onAplicar={usarPropuesta} onCerrar={() => setAsis(false)} />}
     </div>
   );
 }
@@ -557,19 +561,55 @@ const SC_GENERAL: Scorecard = {
 };
 
 function EditorScorecard({ c, cambiar, tipo }: { c: Contenido; cambiar: (c: Contenido) => void; tipo: TipoForm }) {
+  const { sesion } = useMarketing();
+  const [scs, setScs] = useState<Sistema[] | null>(null);
+  useEffect(() => { leerSistemas(sesion.empresaId, "scorecard").then((l) => setScs(l.filter((x) => !x.archivado)), () => setScs([])); }, [sesion.empresaId]);
   const sc = c.scorecard;
   const set = (x: Partial<Scorecard>) => cambiar({ ...c, scorecard: { criterios: [], ...sc, ...x } });
   const ks = sc?.criterios ?? [];
   const setK = (i: number, x: Partial<Criterio>) => set({ criterios: ks.map((k, j) => (j === i ? { ...k, ...x } : k)) });
   const total = ks.reduce((s, k) => s + (Number(k.max) || 0), 0);
   const plantilla = (x: Scorecard) => cambiar({ ...c, scorecard: { ...x, criterios: x.criterios.map((k) => ({ ...k, id: nid("k") })) } });
+  const sis = sc?.sistemaId ? scs?.find((x) => x.id === sc.sistemaId) ?? null : null;
+  const recomendadas = (scs ?? []).filter((x) => tipo !== "contratacion" || x.usos.includes("contratacion"));
+  const otras = (scs ?? []).filter((x) => !recomendadas.includes(x));
+  const det = sc?.detectorIA;
+  const setDet = (x: Partial<NonNullable<Scorecard["detectorIA"]>>) => set({ detectorIA: { activo: true, umbral: 70, efecto: "avisar", ...det, ...x } });
+  const elegirSistema = (id: string) => {
+    if (!id) { const x = { ...(sc ?? { criterios: [] }) }; delete x.sistemaId; cambiar({ ...c, scorecard: x }); return; }
+    cambiar({ ...c, scorecard: { activa: true, auto: tipo === "contratacion", ...sc, criterios: sc?.criterios ?? [], sistemaId: id } });
+  };
   return (
     <div className="frm-campos">
       <h2>Evaluación con IA (scorecard)</h2>
-      <p className="frm-mut">Define qué valoráis y cuánto vale cada cosa. La IA lee las respuestas de cada persona (y las conversaciones del roleplay) y pone una nota a cada criterio con su porqué, un resumen y una recomendación: avanzar, con dudas o descartar. La ves en la ficha de cada respuesta y en la lista. Los vídeos y audios todavía no los puede ver. Es una ayuda para decidir: no cambia los puntos ni el estado.</p>
-      {!sc ? (
+      <p className="frm-mut">Define qué valoráis y cuánto vale cada cosa. La IA lee las respuestas de cada persona (y las conversaciones del roleplay) y pone una nota a cada criterio con su porqué, un resumen y una recomendación: avanzar, con dudas o descartar. Al lado, quien revisa pone su nota y sus notas en cada criterio. Los vídeos y audios todavía no los puede ver. Es una ayuda para decidir: no cambia los puntos ni el estado.</p>
+
+      <label>Scorecard de Sistemas
+        <select value={sc?.sistemaId ?? ""} onChange={(e) => elegirSistema(e.target.value)}>
+          <option value="">— Ninguna: usar criterios propios de este formulario —</option>
+          {recomendadas.length > 0 && <optgroup label={tipo === "contratacion" ? "Para contratación" : "Scorecards"}>{recomendadas.map((x) => <option key={x.id} value={x.id}>{x.titulo}</option>)}</optgroup>}
+          {otras.length > 0 && <optgroup label="Otras">{otras.map((x) => <option key={x.id} value={x.id}>{x.titulo}</option>)}</optgroup>}
+        </select>
+      </label>
+      <p className="frm-mut">Las scorecards se crean en <Link href="/sistemas">Sistemas</Link> y se pueden usar en varios formularios y en tipos de llamada. Si cambias una allí, cambia en todos.</p>
+
+      {sc?.sistemaId ? (
+        <>
+          <label className="frm-check"><input type="checkbox" checked={sc.activa !== false} onChange={(e) => set({ activa: e.target.checked })} /> Activa</label>
+          <label className="frm-check"><input type="checkbox" checked={!!sc.auto} onChange={(e) => set({ auto: e.target.checked })} /> Evaluar sola cada respuesta nueva al recibirla (si no, con el botón «Evaluar con IA» de cada ficha). Las descartadas por los filtros no se evalúan.</label>
+          {!scs ? <p className="frm-mut">Cargando…</p> : !sis ? <p className="frm-aviso">Esa scorecard ya no existe o está archivada. Elige otra.</p> : (
+            <section className="frm-bloque">
+              <div className="bar"><b className="crece">🎯 {sis.titulo}</b><Link className="btn mini" href={`/sistemas/${sis.id}`}>Editar en Sistemas ↗</Link></div>
+              <ul className="frm-mut" style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+                {sis.scorecard.criterios.map((k) => <li key={k.id}><b>{k.nombre}</b> · máx. {k.max}{k.que ? ` · ${k.que}` : ""}</li>)}
+              </ul>
+            </section>
+          )}
+          <label>Contexto extra para este formulario (opcional)<textarea rows={3} value={sc.instrucciones ?? ""} onChange={(e) => set({ instrucciones: e.target.value })} placeholder="Se añade a lo que dice la scorecard de Sistemas. Ej.: este proceso es para el turno de tarde" /></label>
+        </>
+      ) : !sc || (!ks.length && !sc.instrucciones) ? (
         <div className="frm-fila">
-          <button type="button" className="btn mini" onClick={() => plantilla(tipo === "contratacion" ? SC_SETTER : SC_GENERAL)}>+ Crear scorecard{tipo === "contratacion" ? " (con la de setters)" : ""}</button>
+          <button type="button" className="btn mini" onClick={() => plantilla(tipo === "contratacion" ? SC_SETTER : SC_GENERAL)}>+ Criterios propios{tipo === "contratacion" ? " (con la de setters)" : ""}</button>
           {tipo === "contratacion" ? <button type="button" className="btn mini" onClick={() => plantilla(SC_GENERAL)}>+ Empezar con una general</button> : <button type="button" className="btn mini" onClick={() => plantilla(SC_SETTER)}>+ Usar la de setters</button>}
         </div>
       ) : (
@@ -593,9 +633,29 @@ function EditorScorecard({ c, cambiar, tipo }: { c: Contenido; cambiar: (c: Cont
             <button type="button" className="btn mini" onClick={() => set({ criterios: [...ks, { id: nid("k"), nombre: "", max: 10 }] })}>+ Criterio</button>
             <button type="button" className="btn mini danger" onClick={() => { if (window.confirm("¿Quitar la scorecard de este formulario?")) { const x = { ...c }; delete x.scorecard; cambiar(x); } }}>Quitar scorecard</button>
           </div>
-          <p className="frm-mut">Los cambios de la scorecard sirven ya para el botón «Evaluar con IA» de las fichas (aunque no publiques). La evaluación automática al recibir respuestas usa la versión publicada.</p>
         </>
       )}
+
+      {sc && (sc.sistemaId || ks.length > 0) && (
+        <section className="frm-bloque">
+          <h3 style={{ marginTop: 0 }}>🤖 Detector de IA</h3>
+          <p className="frm-mut">La IA estima si la persona ha usado ChatGPT u otra IA para rellenar el formulario o el roleplay. Mira cómo está escrito y cómo se escribió: si pegó el texto en vez de teclearlo, cuántas teclas pulsó y cuánto tardó en cada pregunta (no se guarda lo que teclea, solo esas cuentas).</p>
+          <label className="frm-check"><input type="checkbox" checked={!!det?.activo} onChange={(e) => setDet({ activo: e.target.checked })} /> Detectar respuestas hechas con IA</label>
+          {det?.activo && (
+            <div className="frm-fila">
+              <label>Desde un<input type="number" min={10} max={100} step={5} value={det.umbral} onChange={(e) => setDet({ umbral: Math.max(10, Math.min(100, Number(e.target.value) || 70)) })} style={{ width: 70 }} />% de probabilidad</label>
+              <label>Qué hacer
+                <select value={det.efecto} onChange={(e) => setDet({ efecto: e.target.value as "avisar" | "descartar" })}>
+                  <option value="avisar">Solo avisar (aviso en rojo en la ficha y en la lista)</option>
+                  <option value="descartar">Recomendar descartar aunque tenga buena nota</option>
+                </select>
+              </label>
+            </div>
+          )}
+          <p className="frm-mut">Las señales de escritura se recogen en las respuestas nuevas; las anteriores se juzgan solo por cómo están escritas.</p>
+        </section>
+      )}
+      <p className="frm-mut">Los cambios de la scorecard sirven ya para el botón «Evaluar con IA» de las fichas (aunque no publiques). La evaluación automática al recibir respuestas usa la versión publicada.</p>
     </div>
   );
 }

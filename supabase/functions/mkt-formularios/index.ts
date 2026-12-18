@@ -4,11 +4,11 @@
 // Públicas (la persona que responde, /f/<slug>):
 //   POST ?accion=info     {slug, prueba?}                       formulario publicado (sin reglas ni guion); con prueba + JWT de editor, el borrador
 //   POST ?accion=empezar  {slug, prueba?, token?, params, ocultos, ua}  crea (o retoma) la respuesta → {token, respuestas, intentos}
-//   POST ?accion=guardar  {token, respuestas}                   guarda lo que lleva (para seguir luego y ver abandonos)
+//   POST ?accion=guardar  {token, respuestas, senales?}                   guarda lo que lleva (para seguir luego y ver abandonos)
 //   POST ?accion=subir    {token, pregunta, tipo, mime, nombre, bytes, segundos?, grabado?}  URL firmada para subir vídeo/audio/archivo
 //   POST ?accion=roleplay {token, pregunta, paso: empezar|mensaje|terminar, texto?: string | string[]}  test con IA: la IA hace de lead
 //        (texto puede ser varios mensajes seguidos de la persona; el lead contesta a todos juntos)
-//   POST ?accion=enviar   {token, respuestas, final?}           comprueba, puntúa en el servidor y devuelve la pantalla final
+//   POST ?accion=enviar   {token, respuestas, final?, senales?}           comprueba, puntúa en el servidor y devuelve la pantalla final
 // Panel (JWT):
 //   POST ?accion=asistente {empresa, mensajes:[{rol,t}], formulario?}  asistente que crea el formulario (nunca publica)
 //   POST ?accion=recalcular {formulario}                         vuelve a puntuar todas las respuestas con las reglas publicadas
@@ -17,7 +17,7 @@
 // Cron (x-sync-key):
 //   POST ?accion=recordatorios  manda los recordatorios a quien lo dejó a medias (email/WhatsApp con enlace para seguir)
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { accionesDeEstado, accionesQueTocan, limpiarEvaluacion, textoParaIA, contacto, descartadaYa, perfilGanador, urlLanding, recordatoriosQueTocan, errorDe, kArch, kCom, normalizar, puntuar, recorrido, rellenar, versionPublica, type Contenido, type Respuestas } from "./motor.ts";
+import { accionesDeEstado, accionesQueTocan, limpiarEvaluacion, limpiarSenales, textoParaIA, contacto, descartadaYa, perfilGanador, urlLanding, recordatoriosQueTocan, errorDe, kArch, kCom, normalizar, puntuar, recorrido, rellenar, versionPublica, type Contenido, type Respuestas } from "./motor.ts";
 import { email, whatsapp } from "./avisos.ts";
 import { ia, json, LimiteIA, type Turno } from "./ia.ts";
 import { GUION_POR_DEFECTO, SISTEMA_ASISTENTE, sistemaEvaluar, sistemaRoleplay } from "./prompts.ts";
@@ -151,10 +151,11 @@ async function guardar(b: Any) {
   if (r.fase !== "en_curso") return { ok: true };
   const nuevas = { ...r.respuestas, ...limpiarRespuestas(c, b.respuestas) };
   for (const p of c.preguntas) if (p.tipo === "roleplay" && r.respuestas[p.id]) nuevas[p.id] = r.respuestas[p.id];
+  if (b.senales) r.senales = limpiarSenales(b.senales, r.senales);
   // No pasa un filtro: se termina aquí mismo, queda descartada y ve la pantalla final de descartadas.
   if (descartadaYa(c, nuevas)) return { ok: true, ...(await completar(r, f, c, nuevas, null)) };
   const ct = contacto(c, nuevas);
-  await db.from("mkt_frm_respuestas").update({ respuestas: nuevas, ...ct, actividad_at: new Date().toISOString() }).eq("id", r.id);
+  await db.from("mkt_frm_respuestas").update({ respuestas: nuevas, ...ct, actividad_at: new Date().toISOString(), ...(b.senales ? { senales: r.senales } : {}) }).eq("id", r.id);
   return { ok: true };
 }
 
@@ -265,6 +266,7 @@ async function enviar(b: Any) {
   if (r.fase === "completa") throw new Fallo("Este formulario ya se ha enviado.");
   const resp0: Respuestas = { ...r.respuestas, ...limpiarRespuestas(c, b.respuestas) };
   for (const p of c.preguntas) if (p.tipo === "roleplay") resp0[p.id] = r.respuestas[p.id] ?? null;
+  if (b.senales) r.senales = limpiarSenales(b.senales, r.senales);
   // Comprueba las obligatorias del camino que ha hecho.
   const forzado = typeof b.final === "string" ? b.final : null;
   const { vistas } = recorrido(c, resp0);
@@ -290,7 +292,7 @@ async function completar(r: Any, f: Form, c: Contenido, resp0: Respuestas, forza
   // «Cambiar estado» de la pantalla final (o de la tarea que toque): manda sobre el estado de entrada; si hay varias, la última.
   const aEstado = todas.filter((x) => x.tipo === "estado").pop()?.estado ?? null;
   const { error } = await db.from("mkt_frm_respuestas").update({
-    respuestas: resp0, fase: "completa", completada_at: new Date().toISOString(), ...contacto(c, resp0),
+    respuestas: resp0, fase: "completa", completada_at: new Date().toISOString(), ...contacto(c, resp0), ...(r.senales ? { senales: r.senales } : {}),
     puntos_auto: puntosAuto, eliminado_auto: res.eliminado, estado: aEstado ?? (res.eliminado && cl.descarte ? cl.descarte : cl.inicial),
     desglose: auto, dims: res.dims, final_id: res.final,
   }).eq("id", r.id).eq("fase", "en_curso");
@@ -298,7 +300,7 @@ async function completar(r: Any, f: Form, c: Contenido, resp0: Respuestas, forza
   // Tareas automáticas (emails y WhatsApp): se hacen después de contestar, sin hacer esperar a la persona.
   const tareas = todas.filter((x) => x.tipo !== "estado");
   // Evaluación con IA automática (si la scorecard lo pide): también después de contestar.
-  const evaluarYa = !!(c.scorecard?.activa !== false && c.scorecard?.auto && c.scorecard.criterios.length && !res.eliminado);
+  const evaluarYa = !!(c.scorecard?.activa !== false && c.scorecard?.auto && (c.scorecard.criterios.length || c.scorecard.sistemaId) && !res.eliminado);
   if (tareas.length || evaluarYa) {
     const trabajo = Promise.all([
       tareas.length ? ejecutarAcciones(r, f, c, resp0, res, tareas).catch((e) => console.error("acciones", e)) : null,
@@ -369,13 +371,27 @@ async function alEstado(req: Request, b: Any) {
   return { enviadas: log.filter((x: Any) => x.ok).length, avisos: log };
 }
 
+/** Scorecard con la que se evalúa: la de Sistemas si el formulario la usa (sus criterios mandan), si no la propia del formulario. */
+async function scorecardDe(eid: string, c: Contenido) {
+  const sc = c.scorecard;
+  if (!sc) return null;
+  if (!sc.sistemaId) return sc.criterios.length ? sc : null;
+  const { data: s } = await db.from("mkt_sistemas").select("titulo,scorecard").eq("id", sc.sistemaId).eq("empresa_id", eid).maybeSingle();
+  const crit = Array.isArray(s?.scorecard?.criterios) ? s!.scorecard.criterios : [];
+  if (!crit.length) return sc.criterios.length ? sc : null;
+  const instr = [s!.scorecard.instrucciones, sc.instrucciones].map((x: unknown) => (typeof x === "string" ? x.trim() : "")).filter(Boolean).join("\n\n");
+  return { ...sc, instrucciones: instr, criterios: crit };
+}
+
 /** Pasa las respuestas (y los roleplays) a la IA con la scorecard y guarda su evaluación en la respuesta. */
 async function evaluarRespuesta(rid: string, f: Pick<Form, "empresa_id" | "nombre">, c: Contenido, resp0: Respuestas) {
-  const sc = c.scorecard;
+  const sc = await scorecardDe(f.empresa_id, c);
   if (!sc || !sc.criterios.length) throw new Fallo("Este formulario no tiene scorecard: añádela en el editor (Evaluación con IA).");
   const roleplays: Record<string, { n: number; mensajes: { rol: string; t: string }[] }[]> = {};
   for (const i of await intentosDe(rid)) (roleplays[i.pregunta_id] ??= []).push({ n: i.n, mensajes: (i.mensajes ?? []) as Any[] });
-  const doc = textoParaIA(c, resp0, roleplays).slice(0, 60000);
+  // Señales de escritura (texto pegado, teclas, tiempo) para el detector de IA.
+  const senales = sc.detectorIA?.activo ? ((await db.from("mkt_frm_respuestas").select("senales").eq("id", rid).maybeSingle()).data?.senales ?? null) : null;
+  const doc = textoParaIA(c, resp0, roleplays, senales).slice(0, 60000);
   const o = await ia(db, f.empresa_id, sistemaEvaluar(f.nombre, sc), [{ rol: "user", t: `RESPUESTAS DE LA PERSONA:\n\n${doc || "(No hay respuestas)"}` }], { json: true, max: 8000, esfuerzo: "medium" });
   let out: Any;
   try { out = json(o.texto); } catch { throw new Fallo("La IA ha devuelto algo que no se entiende; vuelve a intentarlo.", 502); }

@@ -513,7 +513,21 @@ async function datosEmpresa(eid: string) {
     db.from("mkt_equipo").select("id,empresa_id,nombre,email,activo,google,video,token_google").eq("empresa_id", eid),
     db.from("mkt_llamada_tipos").select("*").eq("empresa_id", eid).order("orden"),
   ]);
-  return { eq: (eq ?? []) as Persona[], tipos: (tipos ?? []) as Tipo[] };
+  // Los tipos que usan una scorecard de Sistemas se puntúan con sus criterios (y su «qué buscamos» se suma a las instrucciones).
+  const ts = (tipos ?? []) as (Tipo & { scorecard_id?: string | null })[];
+  const sids = [...new Set(ts.map((t) => t.scorecard_id).filter(Boolean))] as string[];
+  if (sids.length) {
+    const { data: scs } = await db.from("mkt_sistemas").select("id,scorecard").in("id", sids);
+    for (const t of ts) {
+      const s = (scs ?? []).find((x) => x.id === t.scorecard_id);
+      const crit = Array.isArray(s?.scorecard?.criterios) ? s!.scorecard.criterios : [];
+      if (!crit.length) continue;
+      t.criterios = crit;
+      const extra = typeof s!.scorecard.instrucciones === "string" ? s!.scorecard.instrucciones.trim() : "";
+      if (extra && !(t.analisis ?? "").includes(extra)) t.analisis = [t.analisis, extra].filter(Boolean).join("\n");
+    }
+  }
+  return { eq: (eq ?? []) as Persona[], tipos: ts as Tipo[] };
 }
 
 const NO_HECHAS = ["cancelada", "pendiente_reagenda", "reagendada"];

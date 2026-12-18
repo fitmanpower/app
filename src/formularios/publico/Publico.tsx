@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { llamar, LOGO, subirFirmado, ErrorApi } from "../api";
 import {
   contacto, descartadaYa, errorDe, esFiltro, esPantalla, kArch, kCom, perfilGanador, primera, progreso, puntuar, recorrido, respondida, siguiente, urlLanding, visible,
-  type Contenido, type Pregunta, type Respuestas, type Valor,
+  type Contenido, type Pregunta, type Respuestas, type Senales, type Valor,
 } from "../motor";
 import { Grabador, SubirArchivo, type Subida } from "./Grabador";
 import { Roleplay, type RespRP, type LlamarRP } from "./Roleplay";
@@ -33,6 +33,9 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio }: { sl
   const [esPrueba, setEsPrueba] = useState(false);
   const empezando = useRef<Promise<string> | null>(null);
   const finalForzado = useRef<string | null>(null);
+  // Señales de escritura por pregunta (texto pegado, teclas, tiempo): las usa el detector de IA de la evaluación. No guardan lo que se escribe.
+  const senales = useRef<Senales>({});
+  const enPantalla = useRef<{ id: string; t: number } | null>(null);
 
   // Vista previa: al elegir una pregunta en el editor, se salta a ella (ajuste durante el render, sin efecto).
   const [inicioVisto, setInicioVisto] = useState<string | null | undefined>(undefined);
@@ -103,6 +106,32 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio }: { sl
     return empezando.current;
   }, [token, slug, prueba, params]);
 
+  useEffect(() => {
+    if (esLocal) return;
+    const de = (e: Event) => (e.target as HTMLElement | null)?.closest?.("[data-preg]")?.getAttribute("data-preg") ?? null;
+    const sn = (id: string) => (senales.current[id] ??= {});
+    const pegar = (e: ClipboardEvent) => { const id = de(e); if (!id) return; const n = e.clipboardData?.getData("text")?.length ?? 0; if (!n) return; const x = sn(id); x.pegado = (x.pegado ?? 0) + n; x.pegados = (x.pegados ?? 0) + 1; };
+    const tecla = (e: KeyboardEvent) => { const id = de(e); if (!id || e.ctrlKey || e.metaKey) return; if (e.key.length === 1 || e.key === "Backspace" || e.key === "Enter") { const x = sn(id); x.teclas = (x.teclas ?? 0) + 1; } };
+    document.addEventListener("paste", pegar, true);
+    document.addEventListener("keydown", tecla, true);
+    return () => { document.removeEventListener("paste", pegar, true); document.removeEventListener("keydown", tecla, true); };
+  }, [esLocal]);
+  /** Suma el tiempo de la pregunta en pantalla (en el diseño de una pregunta por pantalla). */
+  const cerrarTiempo = useCallback(() => {
+    const a = enPantalla.current;
+    if (!a) return;
+    const x = (senales.current[a.id] ??= {});
+    x.ms = (x.ms ?? 0) + (Date.now() - a.t);
+    enPantalla.current = { id: a.id, t: Date.now() };
+  }, []);
+  const pid = c && !simple && fase.t === "preguntas" ? c.preguntas[idx]?.id ?? null : null;
+  useEffect(() => {
+    if (esLocal || !pid) return;
+    enPantalla.current = { id: pid, t: Date.now() };
+    return () => { cerrarTiempo(); enPantalla.current = null; };
+  }, [pid, esLocal, cerrarTiempo]);
+  const conSenales = () => { cerrarTiempo(); return Object.keys(senales.current).length ? { senales: senales.current } : {}; };
+
   const p: Pregunta | undefined = c?.preguntas[idx];
   const valor = p ? r[p.id] : undefined;
   const pct = c ? (fase.t === "final" ? 1 : progreso(c, idx, r)) : 0;
@@ -131,7 +160,7 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio }: { sl
     setFase({ t: "enviando" });
     try {
       const t = await asegurarToken();
-      const j = await llamar<{ final: Final }>("enviar", { token: t, respuestas: resp, final: finalForzado.current }, !!prueba);
+      const j = await llamar<{ final: Final }>("enviar", { token: t, respuestas: resp, final: finalForzado.current, ...conSenales() }, !!prueba);
       try { localStorage.removeItem(clave(slug!)); } catch { /* */ }
       setFase({ t: "final", f: j.final });
     } catch (e) {
@@ -154,12 +183,12 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio }: { sl
       setFase({ t: "enviando" });
       try {
         const t = await asegurarToken();
-        const j = await llamar<{ ok: boolean; final?: Final }>("guardar", { token: t, respuestas: resp }, !!prueba);
+        const j = await llamar<{ ok: boolean; final?: Final }>("guardar", { token: t, respuestas: resp, ...conSenales() }, !!prueba);
         if (j.final) { try { localStorage.removeItem(clave(slug!)); } catch { /* */ } setFase({ t: "final", f: j.final }); return; }
       } catch { /* si falla, sigue: al enviar se vuelve a comprobar */ }
       setFase({ t: "preguntas" });
     } else if (!esLocal) {
-      asegurarToken().then((t) => llamar("guardar", { token: t, respuestas: resp }, !!prueba)).catch(() => {});
+      asegurarToken().then((t) => llamar("guardar", { token: t, respuestas: resp, ...conSenales() }, !!prueba)).catch(() => {});
     }
     const s = siguiente(c, idx, resp);
     if ("fin" in s) { finalForzado.current = s.final ?? null; await enviar(resp); return; }
@@ -270,7 +299,7 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio }: { sl
             <section key={q.id} id={"q-" + q.id} className={"ff-simple-p" + (errs[q.id] ? " con-error" : "")}>
               <h3 className="ff-simple-t"><span className="ff-num">{++n}</span>{q.titulo || "Pregunta sin título"}{q.obligatoria && <span className="ff-ob">*</span>}</h3>
               {q.ayuda && <Rico className="ff-ayuda" texto={q.ayuda} />}
-              <div className="ff-campo">
+              <div className="ff-campo" data-preg={q.id}>
                 <Campo p={q} valor={r[q.id]} local={esLocal} abierto={abiertos.has(q.id)} r={r} ponerExtra={ponerExtra}
                   poner={(v) => { setErrs((x) => { const y = { ...x }; delete y[q.id]; return y; }); setR((x) => ({ ...x, [q.id]: v })); }}
                   ponerYPasar={(v) => setR((x) => ({ ...x, [q.id]: v }))}
@@ -312,7 +341,7 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio }: { sl
           </h1>
           {p.ayuda && <Rico className="ff-ayuda" texto={p.ayuda} />}
 
-          <div className="ff-campo">
+          <div className="ff-campo" data-preg={p.id}>
             <Campo p={p} valor={valor} poner={poner} elegir={elegir} subir={subir} local={esLocal} ponerYPasar={ponerYPasar}
               abierto={abiertos.has(p.id)} r={r} ponerExtra={ponerExtra}
               roleplay={roleplayDe(p)} />
