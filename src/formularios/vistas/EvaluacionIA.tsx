@@ -62,11 +62,13 @@ export function useCriterios(sc: Scorecard | undefined | null, c?: Contenido | n
   return sis?.id === sid ? (sis.criterios.length ? sis.criterios : sc.criterios) : null;
 }
 
-export function BloqueIA({ ia, respuesta, empresa, editor, scorecard, onCambio, humana, contenido }: {
+export function BloqueIA({ ia, respuesta, empresa, editor, scorecard, onCambio, humana, contenido, manual }: {
   ia?: Ev | null; respuesta: string; empresa: string; editor: boolean; scorecard?: Scorecard | null; onCambio: (ia: Ev) => void;
   humana?: EvalHumana | null;
   /** Formulario (para saber qué preguntas puntúa). Si puntúa sus preguntas, las notas se ponen en cada pregunta, no aquí. */
   contenido?: Contenido | null;
+  /** Tus notas de cada pregunta (puntos de la «Puntuación de la revisión»), para el resumen con barras. */
+  manual?: Record<string, number> | null;
 }) {
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -104,7 +106,7 @@ export function BloqueIA({ ia, respuesta, empresa, editor, scorecard, onCambio, 
       )}
       {ia?.resumen && <p className="frm-ia-resumen">{ia.resumen}</p>}
       {!ia && !error && <p className="frm-mut">{porPreguntas ? "La IA aún no la ha evaluado. Puedes poner tus notas en cada pregunta igualmente." : "La IA aún no la ha evaluado. Puedes poner tu nota igualmente."}</p>}
-      {porPreguntas && <p className="frm-mut">Cada pregunta lleva su nota del 1 al 10 (la tuya y la de la IA, con su porqué) en «Respuestas», más abajo.</p>}
+      {porPreguntas && criterios.length > 0 && <ResumenPreguntas criterios={criterios} ia={ia} manual={manual} />}
       {!porPreguntas && criterios.length > 0 && (
         <EvaluacionScorecard criterios={criterios} ia={ia} origen="formulario" refId={respuesta} empresaId={empresa} scorecardId={scorecard?.sistemaId ?? null}
           puedeEditar={editor} sinIA={ia ? "La IA no puntuó este criterio" : "Sin evaluar"} inicial={humana}
@@ -122,5 +124,34 @@ export function BloqueIA({ ia, respuesta, empresa, editor, scorecard, onCambio, 
         </>
       )}
     </section>
+  );
+}
+
+/** Resumen de la scorecard por preguntas: una fila por pregunta con la barra de la IA y la tuya (del 1 al 10).
+ *  Solo se ve aquí; las notas se ponen en cada pregunta, más abajo. Pulsar una fila lleva a la pregunta. */
+function ResumenPreguntas({ criterios, ia, manual }: { criterios: CriterioSc[]; ia?: Ev | null; manual?: Record<string, number> | null }) {
+  const diez = (p: number, max: number) => (max ? Math.round((p / max) * 100) / 10 : 0);
+  const barra = (v: number | null, cls: string) => (
+    <span className={"frm-res-v " + cls}>
+      <span className="sis-barra"><i style={{ width: (v == null ? 0 : v * 10) + "%" }} /></span>
+      <b>{v == null ? "—" : n1(v)}</b>
+    </span>
+  );
+  return (
+    <div className="frm-res">
+      <div className="frm-res-f cab"><span>Pregunta</span><span>🧠 IA</span><span>👤 Tú</span></div>
+      {criterios.map((k) => {
+        const a = ia?.criterios.find((x) => x.id === k.id);
+        const h = manual?.[k.id];
+        return (
+          <a key={k.id} className="frm-res-f" href={"#preg-" + k.id}>
+            <span className="t">{k.nombre}{k.soloPersona ? " 🎥" : ""}</span>
+            {barra(a ? diez(a.puntos, k.max) : null, "ia")}
+            {barra(typeof h === "number" ? diez(h, k.max) : null, "tu")}
+          </a>
+        );
+      })}
+      <small className="frm-mut">Notas del 1 al 10. Se ponen en cada pregunta, más abajo; aquí solo se ve el resumen.</small>
+    </div>
   );
 }
