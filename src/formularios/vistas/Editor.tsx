@@ -9,12 +9,13 @@ import { contarEstados, guardarFormulario, leerCarpetas, leerFormulario, publica
 import { descarteDe, type EstadoDef } from "../estados";
 import { esPantalla, nid, nombreTipo, nuevaPregunta, TIPOS, type Accion, type Contenido, type Final, type Pregunta, type Criterio, type Recordatorio, type Regla, type Scorecard, type TipoPregunta } from "../motor";
 import { Publico } from "../publico/Publico";
-import { Asistente } from "./Asistente";
 import { EditorRico } from "./EditorRico";
 import { EditorEstados } from "./EditorEstados";
 import { EditorGrupo, resumenGrupo } from "./EditorGrupo";
 import { EditorPregunta } from "./EditorPregunta";
 import { enlacePublico } from "./VistaFormularios";
+import { useAsistente } from "@/asistente/Contexto";
+import { pantallaEditor } from "./asistenteEditor";
 
 type Sel = { t: "p"; id: string } | { t: "finales" } | { t: "reglas" } | { t: "ocultos" } | { t: "acciones" } | { t: "recordatorios" } | { t: "scorecard" } | { t: "ajustes" };
 
@@ -32,37 +33,37 @@ function revisar(c: Contenido): string[] {
 }
 
 export function Editor({ id }: { id: string }) {
-  const { sesion, editor, aviso } = useMarketing();
+  const { editor, aviso } = useMarketing();
   const [f, setF] = useState<Formulario | null>(null);
   const [b, setB] = useState<Contenido | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sel, setSel] = useState<Sel | null>(null);
   const [estado, setEstado] = useState<"guardado" | "pendiente" | "guardando" | "error">("guardado");
   const [anadir, setAnadir] = useState(false);
-  const [asis, setAsis] = useState(false);
   const [vista, setVista] = useState(true);
   const [confirmar, setConfirmar] = useState(false);
   const [slug, setSlug] = useState("");
   const [carpetas, setCarpetas] = useState<Carpeta[]>([]);
   const [enUso, setEnUso] = useState<Record<string, number>>({});
-  const deshacer = useRef<Contenido | null>(null);
+  const bRef = useRef<Contenido | null>(null);
+  const { registrar, abrir: abrirAsistente, abierto: asisAbierto, alternar: alternarAsis } = useAsistente();
   const t = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     leerFormulario(id).then((x) => {
       if (!x) { setError("Este formulario no existe o no es de tu empresa."); return; }
-      setF(x); setB(x.borrador); setSlug(x.slug);
+      setF(x); setB(x.borrador); bRef.current = x.borrador; setSlug(x.slug);
       const p0 = x.borrador.preguntas.find((p) => !esPantalla(p)) ?? x.borrador.preguntas[0];
       if (p0) setSel({ t: "p", id: p0.id });
-      if (new URLSearchParams(window.location.search).get("asistente") === "1") setAsis(true);
+      if (new URLSearchParams(window.location.search).get("asistente") === "1") abrirAsistente("Quiero montar este formulario con tu ayuda.");
       leerCarpetas(x.empresa_id).then(setCarpetas, () => {});
       contarEstados(id).then(setEnUso, () => {});
     }, (e) => setError(String(e.message ?? e)));
-  }, [id]);
+  }, [id, abrirAsistente]);
 
   // Guardado automático del borrador.
   const cambiar = (nb: Contenido) => {
-    setB(nb); setEstado("pendiente");
+    setB(nb); bRef.current = nb; setEstado("pendiente");
     if (t.current) clearTimeout(t.current);
     t.current = setTimeout(async () => {
       setEstado("guardando");
@@ -78,6 +79,21 @@ export function Editor({ id }: { id: string }) {
 
   const sinPublicar = useMemo(() => !!f && !!b && (!f.publicado || JSON.stringify(f.publicado) !== JSON.stringify(b)), [f, b]);
   const avisos = useMemo(() => (b ? revisar(b) : []), [b]);
+
+  const guardarDatos = async (x: { nombre?: string; tipo?: TipoForm; slug?: string; carpeta_id?: string | null; estados?: EstadoDef[] }) => {
+    if (!f) return;
+    try { await guardarFormulario(id, x); setF({ ...f, ...x }); if (x.slug) aviso("Enlace cambiado"); if (x.estados) aviso("Clasificación guardada"); if (x.carpeta_id !== undefined) aviso("Carpeta cambiada"); }
+    catch (e) { aviso((e as Error).message); if (x.slug) setSlug(f.slug); }
+  };
+
+  // El asistente de IA (panel global) puede cambiar todo el borrador y los datos del formulario. Nunca publica.
+  useEffect(() => {
+    registrar(f && b ? pantallaEditor({
+      f, b: () => bRef.current ?? b, carpetas, enlace: enlacePublico(f.slug), sinPublicar, editor,
+      cambiar, guardarDatos, aviso, elegir: (pid) => setSel({ t: "p", id: pid }),
+    }) : null);
+  });
+  useEffect(() => () => registrar(null), [registrar]);
 
   if (error) return <div className="empty">{error}</div>;
   if (!f || !b) return <div className="empty">Cargando formulario…</div>;
@@ -113,10 +129,6 @@ export function Editor({ id }: { id: string }) {
     aviso("Pregunta borrada", () => cambiar(antes));
   };
 
-  const guardarDatos = async (x: { nombre?: string; tipo?: TipoForm; slug?: string; carpeta_id?: string | null; estados?: EstadoDef[] }) => {
-    try { await guardarFormulario(id, x); setF({ ...f, ...x }); if (x.slug) aviso("Enlace cambiado"); if (x.estados) aviso("Clasificación guardada"); if (x.carpeta_id !== undefined) aviso("Carpeta cambiada"); }
-    catch (e) { aviso((e as Error).message); if (x.slug) setSlug(f.slug); }
-  };
   const hacerPublicar = async () => {
     try {
       if (t.current) clearTimeout(t.current);
@@ -131,25 +143,17 @@ export function Editor({ id }: { id: string }) {
     try { const j = await llamar<{ recalculadas: number }>("recalcular", { formulario: id }, true); aviso(`Puntuación recalculada en ${j.recalculadas} respuestas`); }
     catch (e) { aviso("No se pudo recalcular: " + (e as Error).message); }
   };
-  const usarPropuesta = (x: { nombre: string; tipo?: TipoForm; contenido: Contenido }) => {
-    deshacer.current = b;
-    cambiar(x.contenido);
-    const p0 = x.contenido.preguntas[0];
-    if (p0) setSel({ t: "p", id: p0.id });
-    if (x.nombre && /^formulario nuevo$/i.test(f.nombre)) guardarDatos({ nombre: x.nombre.slice(0, 120), ...(x.tipo && TIPOS_FORM.some((k) => k.k === x.tipo) ? { tipo: x.tipo } : {}) });
-    aviso("Borrador sustituido por la propuesta del asistente", () => { if (deshacer.current) cambiar(deshacer.current); });
-  };
 
   const numero = (q: Pregunta) => b.preguntas.slice(0, b.preguntas.indexOf(q) + 1).filter((x) => !esPantalla(x)).length;
 
   return (
-    <div className={"frm-editor" + (asis ? " con-asis" : "") + (vista ? " con-vista" : "")}>
+    <div className={"frm-editor" + (vista && !asisAbierto ? " con-vista" : "")}>
       <div className="frm-cab">
         <Link href="/formularios" className="btn ghost mini">← Formularios</Link>
         <input className="frm-nombre" value={f.nombre} onChange={(e) => setF({ ...f, nombre: e.target.value })} onBlur={(e) => e.target.value.trim() && guardarDatos({ nombre: e.target.value.trim() })} aria-label="Nombre del formulario" />
         <span className={"frm-guardado " + estado}>{estado === "guardado" ? "Guardado" : estado === "guardando" ? "Guardando…" : estado === "pendiente" ? "Cambios…" : "Error al guardar"}</span>
         <span className="sp" />
-        <button type="button" className={"btn mini" + (asis ? " on" : "")} onClick={() => setAsis(!asis)}>✨ Asistente</button>
+        <button type="button" className={"btn mini" + (asisAbierto ? " on" : "")} onClick={alternarAsis} title="El asistente puede cambiar todo el formulario: pantallas, finales, tareas, recordatorios, scorecard, ajustes… (nunca publica)">✨ Asistente</button>
         <button type="button" className={"btn mini" + (vista ? " on" : "")} onClick={() => setVista(!vista)}>Vista previa</button>
         <a className="btn mini" href={`/f/${f.slug}?prueba=1`} target="_blank" rel="noopener" title="Abre el formulario de verdad (vídeo, test con IA…) sin publicarlo. Tu respuesta queda marcada como prueba.">Probar ↗</a>
         <Link className="btn mini" href={`/formularios/${id}/respuestas`}>Respuestas</Link>
@@ -265,13 +269,12 @@ export function Editor({ id }: { id: string }) {
         {!sel && <div className="empty">Elige una pantalla a la izquierda o añade una pregunta.</div>}
       </section>
 
-      {vista && !asis && (
+      {vista && !asisAbierto && (
         <aside className="frm-vista" aria-label="Vista previa">
           <div className="frm-movil"><Publico contenido={b} nombre={f.nombre} inicio={p?.id ?? null} /></div>
           <small className="frm-mut">Vista previa: no guarda nada; al final te dice los puntos y la pantalla final. Para grabar vídeo o hacer el test con IA, usa «Probar».</small>
         </aside>
       )}
-      {asis && <Asistente empresa={sesion.empresaId} actual={b} hayContenido={b.preguntas.length > 1} onAplicar={usarPropuesta} onCerrar={() => setAsis(false)} />}
     </div>
   );
 }
