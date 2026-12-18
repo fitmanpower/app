@@ -126,13 +126,27 @@ export type Scorecard = {
   auto?: boolean;            // evaluar sola cada respuesta al recibirla
   instrucciones?: string;    // perfil ideal / contexto para la IA
   criterios: Criterio[];
+  /** Scorecard de Sistemas (mkt_sistemas): si está, sus criterios e instrucciones mandan (las de aquí se añaden como contexto). */
+  sistemaId?: string;
+  /** Detector de IA: la IA estima si las respuestas están escritas con IA (texto y señales de escritura: pegado, tiempo…). */
+  detectorIA?: DetectorIA;
 };
+export type DetectorIA = {
+  activo: boolean;
+  umbral: number;                       // % de probabilidad desde el que se considera «hecho con IA»
+  efecto: "avisar" | "descartar";       // descartar = la recomendación pasa a «descartar» (no cambia puntos ni estado)
+};
+/** Señales de escritura de cada pregunta (las manda la página pública): caracteres pegados, veces que pegó, teclas y tiempo en pantalla. */
+export type Senal = { pegado?: number; pegados?: number; teclas?: number; ms?: number };
+export type Senales = Record<string, Senal>;
 /** Lo que devuelve la IA para una respuesta (se guarda en mkt_frm_respuestas.ia). */
 export type EvaluacionIA = {
   at: string; modelo?: string; total: number; max: number;
   criterios: { id: string; nombre: string; puntos: number; max: number; porque: string }[];
   resumen: string; fuertes: string[]; flojos: string[];
   recomendacion: "avanzar" | "dudas" | "descartar";
+  /** Detector de IA: probabilidad (0-100) de que lo haya escrito con IA, por qué, y si eso cambió la recomendación. */
+  iaGenerada?: { prob: number; porque: string; descarta?: boolean };
 };
 
 export type Contenido = {
@@ -530,8 +544,14 @@ export function normalizar(x: unknown): Contenido {
   const criterios: Criterio[] = (Array.isArray(sc0?.criterios) ? sc0!.criterios : []).filter((x) => x && str(x.nombre).trim()).slice(0, 20).map((x) => ({
     id: uid(x.id, "k"), nombre: str(x.nombre, 80), max: Math.max(1, Math.min(Math.round(num(x.max) ?? 10), 100)), ...(x.que ? { que: str(x.que, 1000) } : {}),
   }));
-  const scorecard: Scorecard | null = sc0 && (criterios.length || sc0.instrucciones)
-    ? { activa: sc0.activa !== false, ...(sc0.auto ? { auto: true } : {}), ...(sc0.instrucciones ? { instrucciones: str(sc0.instrucciones, 4000) } : {}), criterios }
+  const d0 = sc0?.detectorIA;
+  const detectorIA: DetectorIA | null = d0 && typeof d0 === "object"
+    ? { activo: d0.activo !== false, umbral: Math.max(10, Math.min(Math.round(num(d0.umbral) ?? 70), 100)), efecto: d0.efecto === "descartar" ? "descartar" : "avisar" }
+    : null;
+  const sistemaId = typeof sc0?.sistemaId === "string" && /^[0-9a-f-]{36}$/i.test(sc0.sistemaId) ? sc0.sistemaId : null;
+  const scorecard: Scorecard | null = sc0 && (criterios.length || sc0.instrucciones || sistemaId || detectorIA)
+    ? { activa: sc0.activa !== false, ...(sc0.auto ? { auto: true } : {}), ...(sc0.instrucciones ? { instrucciones: str(sc0.instrucciones, 4000) } : {}), criterios,
+        ...(sistemaId ? { sistemaId } : {}), ...(detectorIA ? { detectorIA } : {}) }
     : null;
   const a = (c0.ajustes ?? {}) as Contenido["ajustes"] & object;
   return {
@@ -626,16 +646,18 @@ export function recordatoriosQueTocan(c: Contenido, actividad: string, enviados:
 // ───────────────────────────────── evaluación con IA
 
 /** Las respuestas de una persona en texto, para que la IA las lea (pregunta, respuesta, comentario y conversaciones del roleplay). */
-export function textoParaIA(c: Contenido, r: Respuestas, roleplays: Record<string, { n: number; mensajes: { rol: string; t: string }[] }[]> = {}): string {
+export function textoParaIA(c: Contenido, r: Respuestas, roleplays: Record<string, { n: number; mensajes: { rol: string; t: string }[] }[]> = {}, senales?: Senales | null): string {
   const out: string[] = [];
   for (const p of c.preguntas) {
     if (esPantalla(p)) continue;
     const v = r[p.id];
+    const sn = senales ? textoSenal(senales[p.id]) : "";
     if (p.tipo === "roleplay") {
       const ints = roleplays[p.id] ?? [];
       const l = [`### ${p.titulo || "Roleplay"} (test con IA: la candidata hace de setter y la IA de lead)`];
       if (!ints.length) l.push("(No lo hizo)");
       for (const i of ints) l.push(`Intento ${i.n}:`, ...i.mensajes.map((m) => `${m.rol === "setter" ? "CANDIDATA" : "LEAD"}: ${m.t}`));
+      if (sn) l.push(sn);
       out.push(l.join("\n"));
       continue;
     }
@@ -644,9 +666,34 @@ export function textoParaIA(c: Contenido, r: Respuestas, roleplays: Record<strin
     const ex = extrasDe(p, r);
     if (ex.comentario) t += `\nComentario: ${ex.comentario}`;
     if (ex.adjunto) t += `\n(Adjuntó un archivo: ${ex.adjunto.nombre ?? "archivo"})`;
+    if (sn) t += `\n${sn}`;
     out.push(`### ${p.titulo}\n${t}`);
   }
   return out.join("\n\n");
+}
+
+/** Señales de escritura de una pregunta, en una línea para la IA (vacío si no hay nada que decir). */
+export function textoSenal(x?: Senal | null): string {
+  if (!x) return "";
+  const l: string[] = [];
+  if (x.pegado) l.push(`pegó ${x.pegado} caracteres${x.pegados && x.pegados > 1 ? ` en ${x.pegados} veces` : ""}`);
+  if (x.teclas != null) l.push(`pulsó ${x.teclas} teclas`);
+  if (x.ms) l.push(`estuvo ${Math.round(x.ms / 1000)} s en la pregunta`);
+  return l.length ? `[Señales de escritura: ${l.join(", ")}]` : "";
+}
+/** Limpia lo que manda la página pública (solo números razonables, como mucho 200 preguntas). */
+export function limpiarSenales(x: unknown, previas?: Senales | null): Senales {
+  const out: Senales = { ...(previas ?? {}) };
+  if (!x || typeof x !== "object") return out;
+  const n = (v: unknown, max: number) => { const k = num(v); return k == null ? undefined : Math.max(0, Math.min(Math.round(k), max)); };
+  for (const [k, v] of Object.entries(x as Record<string, unknown>).slice(0, 200)) {
+    if (!/^[\w-]{1,60}$/.test(k) || !v || typeof v !== "object") continue;
+    const o = v as Record<string, unknown>;
+    const s: Senal = { pegado: n(o.pegado, 1e6), pegados: n(o.pegados, 1e4), teclas: n(o.teclas, 1e6), ms: n(o.ms, 864e5) };
+    for (const c of Object.keys(s) as (keyof Senal)[]) if (s[c] === undefined) delete s[c];
+    if (Object.keys(s).length) out[k] = s;
+  }
+  return out;
 }
 
 /** Deja la evaluación de la IA dentro de la scorecard: puntos entre 0 y el máximo de cada criterio, total y recomendación válida. */
@@ -659,11 +706,22 @@ export function limpiarEvaluacion(sc: Scorecard, x: unknown, modelo?: string): E
     return { id: k.id, nombre: k.nombre, max: k.max, puntos: Math.max(0, Math.min(k.max, Math.round((n ?? 0) * 10) / 10)), porque: str(e?.porque, 600) };
   });
   const lst = (v: unknown) => (Array.isArray(v) ? v.map((s) => str(s, 200)).filter(Boolean).slice(0, 6) : []);
-  const rec = o.recomendacion === "avanzar" || o.recomendacion === "descartar" ? o.recomendacion : "dudas";
+  let rec: EvaluacionIA["recomendacion"] = o.recomendacion === "avanzar" || o.recomendacion === "descartar" ? o.recomendacion : "dudas";
+  // Detector de IA: si está activo, la IA devuelve ia_generada {probabilidad, porque}.
+  let iaGenerada: EvaluacionIA["iaGenerada"];
+  const det = sc.detectorIA;
+  if (det?.activo) {
+    const g = (o.ia_generada ?? {}) as Record<string, unknown>;
+    const prob = Math.max(0, Math.min(100, Math.round(num(g.probabilidad) ?? 0)));
+    const descarta = det.efecto === "descartar" && prob >= det.umbral;
+    if (descarta) rec = "descartar";
+    iaGenerada = { prob, porque: str(g.porque, 600), ...(descarta ? { descarta: true } : {}) };
+  }
   return {
     at: new Date().toISOString(), ...(modelo ? { modelo } : {}),
     total: Math.round(criterios.reduce((s, k) => s + k.puntos, 0) * 10) / 10, max: criterios.reduce((s, k) => s + k.max, 0),
     criterios, resumen: str(o.resumen, 1500), fuertes: lst(o.fuertes), flojos: lst(o.flojos), recomendacion: rec,
+    ...(iaGenerada ? { iaGenerada } : {}),
   };
 }
 

@@ -8,6 +8,7 @@ import { guardarAgenda, leerAgendas } from "@/ventas/datos";
 import type { Agenda } from "@/ventas/logica";
 import { CabeceraLlamadas } from "@/llamadas/Cabecera";
 import { borrarTipo, guardarTipo, leerTipos, type Criterio, type Metrica, type TipoLlamada } from "../grabaciones";
+import { leerSistemas, type Sistema } from "@/sistemas/datos";
 
 const nuevoId = () => Math.random().toString(36).slice(2, 8);
 const clave = (t: string) => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 30) || "tipo";
@@ -18,10 +19,12 @@ export function TiposLlamada() {
   const [tipos, setTipos] = useState<TipoLlamada[] | null>(null);
   const [agendas, setAgendas] = useState<Agenda[]>([]);
   const [abierto, setAbierto] = useState<string | null>(null);
+  const [scs, setScs] = useState<Sistema[]>([]);
   const cargar = () => leerTipos(sesion.empresaId).then(setTipos, (e) => aviso(e.message));
   useEffect(() => {
     leerTipos(sesion.empresaId).then(setTipos, (e) => aviso(e.message));
     leerAgendas(sesion.empresaId).then(setAgendas, () => {});
+    leerSistemas(sesion.empresaId, "scorecard").then((l) => setScs(l.filter((x) => !x.archivado)), () => {});
   }, [sesion.empresaId, aviso]);
 
   if (!admin) return <p className="crm-vacio">Solo un administrador puede cambiar los tipos de llamada.</p>;
@@ -47,10 +50,10 @@ export function TiposLlamada() {
             <i className="gr-punto" style={{ background: t.color }} />{t.nombre}
             {!t.activo && <span className="m"> · desactivado</span>}
             <span className="sp" />
-            <span className="m" style={{ fontWeight: 500 }}>{t.criterios.length} criterios · {t.comprobar.length} puntos · {t.metricas.length} métricas</span>
+            <span className="m" style={{ fontWeight: 500 }}>{t.scorecard_id ? `🎯 ${scs.find((x) => x.id === t.scorecard_id)?.titulo ?? "Scorecard"}` : `${t.criterios.length} criterios`} · {t.comprobar.length} puntos · {t.metricas.length} métricas</span>
             <span aria-hidden>{abierto === t.id ? "▴" : "▾"}</span>
           </h2>
-          {abierto === t.id && <EditorTipo t={t} onGuardado={(x) => setTipos(tipos.map((y) => (y.id === x.id ? x : y)))} onBorrado={() => { setAbierto(null); void cargar(); }} />}
+          {abierto === t.id && <EditorTipo t={t} scs={scs} onGuardado={(x) => setTipos(tipos.map((y) => (y.id === x.id ? x : y)))} onBorrado={() => { setAbierto(null); void cargar(); }} />}
         </section>
       ))}
       <button className="btn" onClick={nuevo}>+ Añadir un tipo de llamada</button>
@@ -82,7 +85,7 @@ export function TiposLlamada() {
   );
 }
 
-function EditorTipo({ t, onGuardado, onBorrado }: { t: TipoLlamada; onGuardado: (t: TipoLlamada) => void; onBorrado: () => void }) {
+function EditorTipo({ t, scs, onGuardado, onBorrado }: { t: TipoLlamada; scs: Sistema[]; onGuardado: (t: TipoLlamada) => void; onBorrado: () => void }) {
   const { aviso } = useMarketing();
   const [x, setX] = useState<TipoLlamada>(t);
   const [cambios, setCambios] = useState(false);
@@ -121,7 +124,22 @@ function EditorTipo({ t, onGuardado, onBorrado }: { t: TipoLlamada; onGuardado: 
         <textarea rows={3} value={x.analisis ?? ""} onChange={(e) => set({ analisis: e.target.value })} placeholder="Ej.: mira si el closer descubre el dolor, cómo trata las objeciones y si pide el cierre" />
       </label>
 
-      <h3>Puntuación <span className="m">(total {total} puntos)</span></h3>
+      <h3>Puntuación {!x.scorecard_id && <span className="m">(total {total} puntos)</span>}</h3>
+      <label>Scorecard
+        <select value={x.scorecard_id ?? ""} onChange={(e) => set({ scorecard_id: e.target.value || null })}>
+          <option value="">— Criterios propios de este tipo —</option>
+          {scs.map((s) => <option key={s.id} value={s.id}>{s.titulo}{s.usos.includes("llamadas") ? "" : " (no marcada para llamadas)"}</option>)}
+        </select>
+      </label>
+      {x.scorecard_id ? (() => {
+        const s = scs.find((y) => y.id === x.scorecard_id);
+        return s ? (
+          <div className="crm-pronto">
+            🎯 Usa la scorecard <b>{s.titulo}</b> de Sistemas ({s.scorecard.criterios.reduce((a, k) => a + k.max, 0)} puntos): <Link href={`/sistemas/${s.id}`}>editarla ↗</Link>
+            <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>{s.scorecard.criterios.map((k) => <li key={k.id}>{k.nombre} · máx. {k.max}</li>)}</ul>
+          </div>
+        ) : <p className="crm-pronto">Esa scorecard ya no existe o está archivada.</p>;
+      })() : <>
       {x.criterios.map((k, i) => (
         <div key={k.id} className="gr-ed-item">
           <input value={k.nombre} placeholder="Criterio" onChange={(e) => setCrit(i, { nombre: e.target.value })} />
@@ -131,6 +149,7 @@ function EditorTipo({ t, onGuardado, onBorrado }: { t: TipoLlamada; onGuardado: 
         </div>
       ))}
       <button className="crm-mas" onClick={() => set({ criterios: [...x.criterios, { id: nuevoId(), nombre: "", max: 10, que: "" }] })}>+ Añadir criterio</button>
+      </>}
 
       <h3>Puntos a comprobar <span className="m">(¿se hizo? sí o no, con el momento de la llamada)</span></h3>
       {x.comprobar.map((k, i) => (

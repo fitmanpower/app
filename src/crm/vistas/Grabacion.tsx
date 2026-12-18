@@ -11,6 +11,8 @@ import { duracion, ESTADOS_GRAB, fnGrab, guardarGrabacion, leerGrabacion, leerGr
 import { fHora, nombreDe, type PersonaCrm } from "../tipos";
 import { Chip } from "./Cabecera";
 import { Nota } from "./VistaGrabaciones";
+import { leerSistema, type CriterioSc } from "@/sistemas/datos";
+import { EvaluacionScorecard } from "@/sistemas/Evaluacion";
 
 type Pest = "resumen" | "analisis" | "transcripcion";
 
@@ -53,6 +55,12 @@ export function Grabacion({ id }: { id: string }) {
     seguir.current = true;
   };
 
+  // Criterios de la scorecard del tipo (la de Sistemas si el tipo usa una).
+  const tipoG = tipos.find((t) => t.id === g?.tipo_id) ?? null;
+  const [critSis, setCritSis] = useState<{ id: string; criterios: CriterioSc[] } | null>(null);
+  const sid = tipoG?.scorecard_id ?? null;
+  useEffect(() => { if (sid) leerSistema(sid).then((s) => setCritSis({ id: sid, criterios: s?.scorecard.criterios ?? [] }), () => {}); }, [sid]);
+
   const lineas = useMemo(() => g?.transcripcion ?? [], [g]);
   const activa = useMemo(() => { let i = -1; for (let k = 0; k < lineas.length && lineas[k].s <= ahora; k++) i = k; return i; }, [lineas, ahora]);
   // La transcripción acompaña al vídeo (si no se está moviendo a mano).
@@ -69,6 +77,12 @@ export function Grabacion({ id }: { id: string }) {
   const e = ESTADOS_GRAB[g.estado];
   const r = g.resumen;
   const a = g.analisis;
+  // Puntuación con la scorecard del tipo: la IA a un lado y la persona al otro.
+  const crit: CriterioSc[] = sid && critSis?.id === sid && critSis.criterios.length ? critSis.criterios : tipo?.criterios.length ? tipo.criterios : a?.criterios.map((k) => ({ id: k.id, nombre: k.nombre, max: k.max })) ?? [];
+  const puntuar = crit.length > 0 && (
+    <EvaluacionScorecard criterios={crit} ia={a} origen="llamada" refId={g.id} empresaId={g.empresa_id} scorecardId={sid} puedeEditar={editor}
+      titulo="Puntuación" sinIA={a ? "La IA no puntuó este criterio" : "Aún sin análisis de la IA"} />
+  );
   const nombreEq = (pid: string) => eq.find((p) => p.id === pid)?.nombre ?? "—";
   const grupo = grupos.find((x) => x.id === g.grupo_id) ?? null;
   const con = g.es_equipo ? `Reunión de equipo${grupo ? " · " + grupo.nombre : ""}` : g.mkt_personas?.nombre ?? g.invitados?.[0]?.nombre ?? g.invitados?.[0]?.email ?? null;
@@ -200,20 +214,14 @@ export function Grabacion({ id }: { id: string }) {
           )}
 
           {pest === "analisis" && (
-            !a ? <p className="crm-pronto">{tipo ? "El análisis aparecerá cuando se recoja la grabación." : "Ponle un tipo de llamada (Etiquetas) para puntuarla con sus criterios."}</p> : (
+            !a ? (
               <div className="gr-res">
-                {!!a.criterios.length && (
-                  <section>
-                    <h3>Puntuación <Nota total={a.total} max={a.max} /></h3>
-                    {a.criterios.map((k) => (
-                      <div key={k.id} className="gr-crit">
-                        <div className="gr-crit-cab"><b>{k.nombre}</b><span>{k.puntos} / {k.max}</span></div>
-                        <div className="gr-barra"><i style={{ width: `${k.max ? (k.puntos / k.max) * 100 : 0}%` }} /></div>
-                        {k.porque && <p className="m">{k.porque}</p>}
-                      </div>
-                    ))}
-                  </section>
-                )}
+                <p className="crm-pronto">{tipo ? "El análisis de la IA aparecerá cuando se recoja la grabación." : "Ponle un tipo de llamada (Etiquetas) para puntuarla con sus criterios."}</p>
+                {puntuar}
+              </div>
+            ) : (
+              <div className="gr-res">
+                {puntuar}
                 {!!a.comprobar.length && (
                   <section>
                     <h3>Puntos a comprobar ({a.comprobar.filter((c) => c.ok).length}/{a.comprobar.length})</h3>

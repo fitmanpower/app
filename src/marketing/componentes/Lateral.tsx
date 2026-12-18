@@ -114,6 +114,9 @@ export function Lateral() {
           {item("/ventas/mi-agenda", "Mi agenda", ruta === "/ventas/mi-agenda", <span className="lat-ico" aria-hidden>🙋</span>)}
           {item("/ventas/calendario", "Calendarios", ruta.startsWith("/ventas") && ruta !== "/ventas/mi-agenda", <span className="lat-ico" aria-hidden>📅</span>)}
 
+          {ve("/sistemas") && <div className="lat-sec">Sistemas</div>}
+          {item("/sistemas", "SOPs, playbooks y scorecards", ruta.startsWith("/sistemas"), <span className="lat-ico" aria-hidden>🧭</span>)}
+
           {ve("/formularios") && <div className="lat-sec">Herramientas</div>}
           {item("/formularios", "Formularios", ruta.startsWith("/formularios"), <span className="lat-ico" aria-hidden>📝</span>)}
         </nav>
