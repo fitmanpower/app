@@ -446,6 +446,18 @@ main.cv-main{padding:0;max-width:none;margin:0}
 .crm-enl-pop select,.crm-enl-pop input{font:inherit;font-weight:400}
 .crm-enl-b{display:flex;gap:6px;justify-content:flex-end}
 .crm-enl-pop .err{color:#b91c1c}
+.wa-icono.crm-enl-btn{width:32px}
+.crm-enl-pop input[type=search]{padding:6px 8px;border:1px solid var(--line,#e5e7eb);border-radius:8px}
+.crm-enl-lista{display:flex;flex-direction:column;max-height:280px;overflow:auto;margin:0 -6px}
+.crm-enl-g{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;padding:6px 6px 2px}
+.crm-enl-op{display:flex;align-items:center;border-radius:8px}
+.crm-enl-op:hover{background:#f3f4f6}
+.crm-enl-t{all:unset;cursor:pointer;flex:1;padding:7px 6px;display:flex;flex-direction:column;gap:1px;min-width:0}
+.crm-enl-t small{font-size:11px}
+.crm-enl-t:disabled{cursor:default;opacity:.6}
+.crm-enl-pin{all:unset;cursor:pointer;padding:4px 8px;color:#d1d5db;font-size:15px}
+.crm-enl-pin.on{color:#eab308}
+.crm-enl-pin:hover{color:#eab308}
 /* 🔗 Duplicados (Duplicados.tsx) */
 .crm-dup{border:1px solid var(--line,#e5e7eb);border-radius:12px;padding:12px;margin:8px 0;display:flex;flex-direction:column;gap:8px;background:#fff}
 .crm-dup-cab{display:flex;justify-content:space-between;align-items:center}
