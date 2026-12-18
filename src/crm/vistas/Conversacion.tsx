@@ -2,6 +2,7 @@
 // Conversación de la persona dentro de la app, como en Instagram: los mensajes guardados salen al instante, los nuevos llegan
 // solos (webhook de Meta o de nuestro servidor de WhatsApp) y se puede escribir desde aquí, por Instagram o por WhatsApp.
 // Con «grupo» enseña un grupo de WhatsApp. Si la llamada viene de la hoja, también el documento con la conversación.
+import { BotonEnlaceReserva } from "./EnlaceReserva";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { IcoCarita, IcoCheck, IcoNota, IcoPapelera, IcoChincheta, IcoChispa, IcoClip, IcoEnviar, IcoResponder } from "./Iconos";
@@ -340,6 +341,8 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
                   <button type="button" className="wa-icono" disabled={enviando} onClick={() => archivoRef.current?.click()} title="Enviar foto, vídeo o documento" aria-label="Adjuntar"><IcoClip /></button>
                   <input ref={archivoRef} type="file" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void subir(f, f.name); }} />
                 </>}
+                {!nota && !grupo && <BotonEnlaceReserva empresa={sesion.empresaId} personaId={personaId} canal={canal} disabled={!v.puede}
+                  alCrear={(url) => { setTexto((t) => (t.trim() ? t.replace(/\s*$/, "\n") : "") + url); cajaTexto.current?.focus(); }} />}
                 <BotonEmojis disabled={!v.puede && !nota} alElegir={ponerEmoji} />
                 <textarea ref={cajaTexto} value={texto} onChange={(e) => setTexto(e.target.value)}
                   placeholder={nota ? "Escribe la nota" : v.puede ? "Escribe un mensaje" : "No se puede escribir ahora"}
