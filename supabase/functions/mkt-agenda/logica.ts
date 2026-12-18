@@ -90,7 +90,14 @@ export type DiaExtra = {
   cuenta_nombre?: string;
   /** true = el día extra solo ofrece esa misma franja. */
   solo_franja?: boolean;
+  /** Varias condiciones: se abre otro día si se cumple CUALQUIERA. Vacío = la condición de arriba (menos_de, en_dias, cuenta_franja). */
+  condiciones?: CondicionExtra[];
 };
+/** «Si quedan menos de X horas libres [en los próximos N días] [en esta franja]». */
+export type CondicionExtra = { menos_de?: number; en_dias?: number; cuenta_franja?: Franja | null; cuenta_nombre?: string };
+export function condicionesExtra(x: DiaExtra): CondicionExtra[] {
+  return x.condiciones?.length ? x.condiciones : [{ menos_de: x.menos_de, en_dias: x.en_dias, cuenta_franja: x.cuenta_franja, cuenta_nombre: x.cuenta_nombre }];
+}
 export type Agenda = {
   id: string; empresa_id: string; nombre: string; slug: string; fuente: string; tipo?: string; descripcion: string; activo: boolean;
   duracion_min: number; intervalo_min: number; antelacion_h: number; ventana_dias: number; solo_dias_disponibles: boolean;
@@ -342,22 +349,28 @@ export function calcularHuecos(a: Agenda, equipo: Persona[], ocupado: Ocupado[],
   // Día extra: si quedan pocos huecos, se abren más días (con las reglas del calendario).
   const x = a.dia_extra;
   if (x?.activo) {
-    const umbral = Math.max(1, x.menos_de ?? 1), max = Math.max(1, x.max ?? 1);
-    // Huecos que cuentan: los de los próximos N días (si se eligió) o todos. Los de los días extra siempre suman.
-    const limite = x.en_dias && x.en_dias > 0 ? aUtc(sumarDias(fechaEn(new Date(minimo), zonaAgenda), x.en_dias), "00:00", zonaAgenda).getTime() : Infinity;
-    // Franja que cuenta (p. ej. «la tarde»): solo los huecos que empiezan dentro de ella, en hora de la agenda.
-    const cf = x.cuenta_franja?.[0] && x.cuenta_franja?.[1] ? x.cuenta_franja : null;
-    const enFranja = (t: number) => {
-      if (!cf) return true;
-      const o = partes(new Date(t), zonaAgenda), hm = `${o.hour}:${o.minute}`;
-      return hm >= cf[0] && hm < cf[1];
-    };
-    const cuenta = (ts: number[]) => ts.filter(enFranja).length;
-    const base = cuenta([...huecos.keys()].filter((t) => t < limite));
+    const max = Math.max(1, x.max ?? 1);
+    const inicioCal = fechaEn(new Date(minimo), zonaAgenda);
+    const franjaDe = (c: CondicionExtra) => (c.cuenta_franja?.[0] && c.cuenta_franja?.[1] ? c.cuenta_franja : null);
+    // Cada condición: huecos que cuentan = los de los próximos N días (si se eligió) o todos, dentro de su franja
+    // (p. ej. «la tarde», hora de la agenda). Los de los días extra siempre suman.
+    const conds = condicionesExtra(x).map((c) => {
+      const cf = franjaDe(c);
+      const limite = c.en_dias && c.en_dias > 0 ? aUtc(sumarDias(inicioCal, c.en_dias), "00:00", zonaAgenda).getTime() : Infinity;
+      const enFranja = (t: number) => {
+        if (!cf) return true;
+        const o = partes(new Date(t), zonaAgenda), hm = `${o.hour}:${o.minute}`;
+        return hm >= cf[0] && hm < cf[1];
+      };
+      return { umbral: Math.max(1, c.menos_de ?? 1), limite, enFranja };
+    });
+    // Franja del día nuevo si «solo esa franja»: la de la primera condición que tenga franja.
+    const cf = condicionesExtra(x).map(franjaDe).find(Boolean) ?? null;
     const previos = new Set(huecos.keys());
-    const nuevos = () => cuenta([...huecos.keys()].filter((t) => !previos.has(t)));
+    const base = conds.map((c) => [...previos].filter((t) => t < c.limite && c.enFranja(t)).length);
+    const falta = () => conds.some((c, i) => base[i] + [...huecos.keys()].filter((t) => !previos.has(t) && c.enFranja(t)).length < c.umbral);
     let abiertos = 0;
-    for (let j = 0; j < 21 && abiertos < max && base + nuevos() < umbral; j++, dia = sumarDias(dia, 1)) {
+    for (let j = 0; j < 21 && abiertos < max && falta(); j++, dia = sumarDias(dia, 1)) {
       if (x.dias?.length && !x.dias.includes(diaSemana(dia))) continue;
       const franjasExtra = (p: Persona): Franja[] => {
         const ex = p.excepciones?.find((e) => e.fecha === dia);

@@ -11,7 +11,7 @@ import { FormularioCalendario, SiNoCualifica } from "./FormularioCalendario";
 import { MetricasCalendario } from "./MetricasCalendario";
 import { EditorConfirmacion } from "./EditorConfirmacion";
 import { origenesActuales, sistemaDe, sistemasDe, TIPOS_CALENDARIO } from "@/marketing/logica/origenes";
-import { MIN_LLAMADAS_CIERRE, MODOS_AGENDA, modoDe, notificacionesDe, porcentajesCierre, PREGUNTA_TELEFONO, slugDe, TITULO_EVENTO, type Agenda, type DiaExtra, type Enlace, type Formulario, type Franja, type Horario, type Persona, type Recordatorio } from "../logica";
+import { MIN_LLAMADAS_CIERRE, MODOS_AGENDA, modoDe, notificacionesDe, porcentajesCierre, PREGUNTA_TELEFONO, slugDe, TITULO_EVENTO, type Agenda, type CondicionExtra, condicionesExtra, type DiaExtra, type Enlace, type Formulario, type Franja, type Horario, type Persona, type Recordatorio } from "../logica";
 import { Franjas } from "./VistaEquipo";
 import { RevisarCalendario } from "./RevisarCalendario";
 import { EditorAvisos } from "./EditorAvisos";
@@ -534,45 +534,70 @@ function Enlaces({ x, set, equipo, editor, copiar, abierto }: { x: Agenda; set: 
 
 const DIAS_SEM: [string, string][] = [["1", "L"], ["2", "M"], ["3", "X"], ["4", "J"], ["5", "V"], ["6", "S"], ["0", "D"]];
 const FRANJAS_TIPO: { t: string; f: Franja }[] = [{ t: "Mañana", f: ["08:00", "14:00"] }, { t: "Tarde", f: ["14:00", "21:00"] }];
+function CondicionExtraFila({ c, editor, onChange }: { c: CondicionExtra; editor: boolean; onChange: (c: CondicionExtra) => void }) {
+  const set = (d: Partial<CondicionExtra>) => onChange({ ...c, ...d });
+  const cf = c.cuenta_franja ?? null;
+  return <>
+    <div className="ge-frase">
+      <b>Si quedan menos de</b>
+      <input type="number" min={1} value={c.menos_de ?? 1} disabled={!editor} onChange={(e) => set({ menos_de: Math.max(1, Number(e.target.value)) })} />
+      <b title="Cada hora que ve el lead cuenta como una (10:00, 10:30…)">horas para elegir</b>
+      <select value={c.en_dias === 1 ? "manana" : c.en_dias ? "prox" : "todo"} disabled={!editor} onChange={(e) => set({ en_dias: e.target.value === "manana" ? 1 : e.target.value === "prox" ? 2 : 0 })}>
+        <option value="todo">en todo el calendario</option><option value="manana">en el primer día que se puede reservar</option><option value="prox">en los próximos…</option>
+      </select>
+      {!!c.en_dias && c.en_dias > 1 && <><input type="number" min={1} max={30} value={c.en_dias} disabled={!editor} onChange={(e) => set({ en_dias: Math.max(1, Number(e.target.value)) })} /><b>días</b></>}
+      <select value={cf ? (FRANJAS_TIPO.find((y) => y.t === c.cuenta_nombre) ? c.cuenta_nombre : "otra") : "dia"} disabled={!editor} onChange={(e) => {
+        const y = FRANJAS_TIPO.find((z) => z.t === e.target.value);
+        if (e.target.value === "dia") set({ cuenta_franja: null, cuenta_nombre: "" });
+        else if (y) set({ cuenta_franja: y.f, cuenta_nombre: y.t });
+        else set({ cuenta_franja: cf ?? ["16:00", "20:00"], cuenta_nombre: "Franja" });
+      }}>
+        <option value="dia">a cualquier hora</option>
+        {FRANJAS_TIPO.map((y) => <option key={y.t} value={y.t}>por la {y.t.toLowerCase()}</option>)}
+        <option value="otra">en esta franja…</option>
+      </select>
+    </div>
+    {cf && <div className="ge-frase ge-frase-sub">
+      <span>Para ti, «{c.cuenta_nombre || "franja"}» es de</span>
+      <input type="time" value={cf[0]} disabled={!editor} onChange={(e) => set({ cuenta_franja: [e.target.value, cf[1]] })} />
+      <span>a</span>
+      <input type="time" value={cf[1]} disabled={!editor} onChange={(e) => set({ cuenta_franja: [cf[0], e.target.value] })} />
+      <small>(hora de España). Solo cuentan las horas libres que empiezan en esta franja.</small>
+    </div>}
+  </>;
+}
+const condTxt = (c: CondicionExtra) => {
+  const cf = c.cuenta_franja?.[0] && c.cuenta_franja?.[1] ? c.cuenta_franja : null, n = (c.cuenta_nombre || "").toLowerCase();
+  return `quedan menos de ${c.menos_de ?? 1} horas libres${cf ? ` ${!n || n === "franja" ? `entre ${cf[0]} y ${cf[1]}` : `por la ${n}`}` : ""}${c.en_dias === 1 ? " en el primer día que se puede reservar" : c.en_dias ? ` en los próximos ${c.en_dias} días` : ""}`;
+};
+
 function DiaExtraEditor({ v, editor, onChange }: { v: DiaExtra; editor: boolean; onChange: (v: DiaExtra) => void }) {
   const set = (c: Partial<DiaExtra>) => onChange({ ...v, ...c });
   const franja = v.franjas?.[0];
-  const cf = v.cuenta_franja ?? null;
-  const nombreCf = cf ? (v.cuenta_nombre || "esa franja").toLowerCase() : "";
+  const conds = condicionesExtra(v);
+  // Se guardan en `condiciones`; la primera también arriba (compatibilidad con lo ya guardado).
+  const setConds = (cs: CondicionExtra[]) => {
+    const p = cs[0] ?? {};
+    set({ condiciones: cs, menos_de: p.menos_de, en_dias: p.en_dias, cuenta_franja: p.cuenta_franja ?? null, cuenta_nombre: p.cuenta_nombre ?? "" });
+  };
+  const cf = conds.map((c) => (c.cuenta_franja?.[0] && c.cuenta_franja?.[1] ? c : null)).find(Boolean) ?? null;
+  const nombreCf = cf ? (cf.cuenta_nombre || "esa franja").toLowerCase() : "";
   const diasTxt = v.dias?.length ? DIAS_SEM.filter(([k]) => v.dias!.includes(k)).map(([, t]) => t).join(", ") : "cualquier día";
   return (
     <div className="ge-extra">
       <label className="ge-switch"><input type="checkbox" checked={!!v.activo} disabled={!editor} onChange={(e) => set({ activo: e.target.checked })} /><span />Abrir más días cuando se llene</label>
       <p className="meta">Para que nadie se quede sin poder agendar: si quedan pocas horas libres, la app abre automáticamente el siguiente día (más allá de los días por delante). Cuando vuelve a haber horas, ese día deja de ofrecerse.</p>
       {v.activo && <>
+        {conds.map((c, i) => <div key={i} className="ge-cond">
+          {i > 0 && <div className="ge-cond-o">o</div>}
+          <div className="ge-cond-fila">
+            <div><CondicionExtraFila c={c} editor={editor} onChange={(n) => setConds(conds.map((y, j) => (j === i ? n : y)))} /></div>
+            {editor && conds.length > 1 && <button type="button" className="ge-cond-x" title="Quitar esta condición" onClick={() => setConds(conds.filter((_, j) => j !== i))}>✕</button>}
+          </div>
+        </div>)}
+        {editor && <button type="button" className="btn ghost ge-cond-mas" onClick={() => setConds([...conds, { menos_de: 4 }])}>+ Añadir otra condición (se abre si se cumple cualquiera)</button>}
         <div className="ge-frase">
-          <b>Cuando queden menos de</b>
-          <input type="number" min={1} value={v.menos_de ?? 1} disabled={!editor} onChange={(e) => set({ menos_de: Math.max(1, Number(e.target.value)) })} />
-          <b title="Cada hora que ve el lead cuenta como una (10:00, 10:30…)">horas para elegir</b>
-          <select value={v.en_dias ? "prox" : "todo"} disabled={!editor} onChange={(e) => set({ en_dias: e.target.value === "prox" ? 2 : 0 })}>
-            <option value="todo">en todo el calendario</option><option value="prox">en los próximos…</option>
-          </select>
-          {!!v.en_dias && <><input type="number" min={1} max={30} value={v.en_dias} disabled={!editor} onChange={(e) => set({ en_dias: Math.max(1, Number(e.target.value)) })} /><b>días</b></>}
-          <select value={cf ? (FRANJAS_TIPO.find((y) => y.t === v.cuenta_nombre) ? v.cuenta_nombre : "otra") : "dia"} disabled={!editor} onChange={(e) => {
-            const y = FRANJAS_TIPO.find((z) => z.t === e.target.value);
-            if (e.target.value === "dia") set({ cuenta_franja: null, cuenta_nombre: "", solo_franja: false });
-            else if (y) set({ cuenta_franja: y.f, cuenta_nombre: y.t });
-            else set({ cuenta_franja: cf ?? ["16:00", "20:00"], cuenta_nombre: "Franja" });
-          }}>
-            <option value="dia">a cualquier hora</option>
-            {FRANJAS_TIPO.map((y) => <option key={y.t} value={y.t}>por la {y.t.toLowerCase()}</option>)}
-            <option value="otra">en esta franja…</option>
-          </select>
-        </div>
-        {cf && <div className="ge-frase ge-frase-sub">
-          <span>Para ti, «{v.cuenta_nombre || "franja"}» es de</span>
-          <input type="time" value={cf[0]} disabled={!editor} onChange={(e) => set({ cuenta_franja: [e.target.value, cf[1]] })} />
-          <span>a</span>
-          <input type="time" value={cf[1]} disabled={!editor} onChange={(e) => set({ cuenta_franja: [cf[0], e.target.value] })} />
-          <small>(hora de España). Solo cuentan las horas libres que empiezan en esta franja.</small>
-        </div>}
-        <div className="ge-frase">
-          <b>abrir hasta</b>
+          <b>Entonces, abrir hasta</b>
           <input type="number" min={1} max={7} value={v.max ?? 1} disabled={!editor} onChange={(e) => set({ max: Math.max(1, Number(e.target.value)) })} />
           <b>días más, solo estos días de la semana:</b>
           <div className="ge-dias">{DIAS_SEM.map(([k, t]) => {
@@ -587,7 +612,7 @@ function DiaExtraEditor({ v, editor, onChange }: { v: DiaExtra; editor: boolean;
         <div className="ge-campo">En ese día nuevo se ofrece
           <div className="ge-radios">
             <label><input type="radio" checked={!franja && !v.solo_franja} disabled={!editor} onChange={() => set({ franjas: [], solo_franja: false })} /> El horario normal de cada persona</label>
-            {cf && <label><input type="radio" checked={!franja && !!v.solo_franja} disabled={!editor} onChange={() => set({ franjas: [], solo_franja: true })} /> Solo {nombreCf === "franja" ? "esa franja" : `la ${nombreCf}`} ({cf[0]}–{cf[1]}), dentro de su horario</label>}
+            {cf?.cuenta_franja && <label><input type="radio" checked={!franja && !!v.solo_franja} disabled={!editor} onChange={() => set({ franjas: [], solo_franja: true })} /> Solo {nombreCf === "franja" ? "esa franja" : `la ${nombreCf}`} ({cf.cuenta_franja[0]}–{cf.cuenta_franja[1]}), dentro de su horario</label>}
             <label><input type="radio" checked={!!franja} disabled={!editor} onChange={() => set({ franjas: [["10:00", "14:00"]], solo_franja: false })} /> Este horario:</label>
           </div>
           {franja && <div className="ge-horas">
@@ -596,7 +621,7 @@ function DiaExtraEditor({ v, editor, onChange }: { v: DiaExtra; editor: boolean;
             <input type="time" value={franja[1]} disabled={!editor} onChange={(e) => set({ franjas: [[franja[0], e.target.value]] })} />
           </div>}
         </div>
-        <p className="ge-resumen">En resumen: si quedan menos de {v.menos_de ?? 1} horas libres{cf ? ` ${nombreCf === "franja" ? `entre ${cf[0]} y ${cf[1]}` : `por la ${nombreCf}`}` : ""}{v.en_dias ? ` en los próximos ${v.en_dias} días` : ""}, se abre{(v.max ?? 1) > 1 ? `n hasta ${v.max} días más` : " 1 día más"} ({diasTxt}). Nunca se abre un día que la persona haya cerrado a propósito.</p>
+        <p className="ge-resumen">En resumen: si {conds.map(condTxt).join(" o si ")}, se abre{(v.max ?? 1) > 1 ? `n hasta ${v.max} días más` : " 1 día más"} ({diasTxt}). Nunca se abre un día que la persona haya cerrado a propósito.</p>
       </>}
     </div>
   );

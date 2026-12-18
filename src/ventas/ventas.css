@@ -701,3 +701,13 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 .gta-linea{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-weight:400}
 .gta-linea input{width:70px}
 .gta-sub{margin-left:26px;display:flex;flex-direction:column;gap:6px}
+/* El select de minutos/horas ocupaba todo el ancho (width:100% de .ge-campo) y no quedaba sitio para escribir. */
+.ge-aviso{min-width:170px}
+.ge-campo .ge-aviso input{min-width:60px;flex:1;width:auto}
+.ge-campo .ge-aviso select,.gen-opc .ge-campo .ge-aviso select{flex:none;width:auto;border:0;border-left:1px solid #d0d5dd;border-radius:0}
+.ge-cond-fila{display:flex;align-items:flex-start;gap:8px}
+.ge-cond-fila>div{flex:1;min-width:0}
+.ge-cond-x{border:0;background:none;color:#98a2b3;cursor:pointer;font-size:14px;padding:12px 4px}
+.ge-cond-x:hover{color:#d92d20}
+.ge-cond-o{font-size:12px;font-weight:600;color:#667085;text-transform:uppercase;margin:2px 0 -4px}
+.ge-cond-mas{margin:2px 0 10px;font-size:13px}
