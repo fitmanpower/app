@@ -606,12 +606,12 @@ function DiaExtraEditor({ v, editor, onChange }: { v: DiaExtra; editor: boolean;
 const REPARTOS: { k: Agenda["reparto"]; t: string; como: string[] }[] = [
   { k: "disponibilidad", t: "Optimizar para la disponibilidad", como: [
     "Para cada hora, la app mira quién está libre: tiene horario ese día, no tiene otra llamada en la app y no tiene nada ocupado en su Google Calendar (también eventos personales).",
-    "Si a esa hora hay varios libres, la llamada va al de prioridad más alta; si empatan, al que menos llamadas ha tenido en este calendario en los últimos 30 días.",
+    "Si a esa hora hay varios libres, la llamada va al de prioridad más alta; si empatan, al que menos llamadas lleva (últimos 30 días, o los que elijas en «equitativa»).",
     "Así se aprovechan al máximo las horas libres, pero quien tenga más horario o más prioridad se lleva más llamadas.",
   ] },
   { k: "equitativo", t: "Optimizar para una distribución equitativa", como: [
     "Para cada hora se miran igual las personas libres (horario, llamadas de la app y Google Calendar).",
-    "Entre las libres, la llamada va a quien menos llamadas ha tenido en este calendario en los últimos 30 días; si empatan, al de más prioridad.",
+    "Entre las libres, la llamada va a quien menos llamadas lleva en los últimos días que elijas abajo (cuentan también las que ya tiene agendadas; las canceladas no). Si empatan, al de más prioridad.",
     "Las horas que se ofrecen al lead son las mismas que con «disponibilidad»: solo cambia a quién se asigna cada reserva.",
   ] },
   { k: "cualificacion", t: "Distribuir por cualificación", como: [
@@ -619,7 +619,7 @@ const REPARTOS: { k: Agenda["reparto"]; t: string; como: string[] }[] = [
     "Si el lead CUALIFICA (según el formulario), la llamada va primero a quien mejor cierra; si «requiere setteo» o no cualifica, va primero a los demás, para guardar las horas de los mejores.",
     "Automático: «mejor» = más % de cierre (cerradas ÷ cerradas + no cerradas) en los últimos días que elijas. Con menos de " + MIN_LLAMADAS_CIERRE + " llamadas terminadas se le pone la media del equipo, para no premiar ni castigar por una o dos llamadas.",
     "Manual: tú pones el orden. El lead bueno va al 1.º si está libre a esa hora; si no, al 2.º; si no, al 3.º… Los que no están en el orden van después. El resto de leads van al revés (primero quien no está en el orden), para guardar las horas de los mejores.",
-    "Qué es un lead «bueno» lo eliges tú: que cualifique, que tenga más puntuación que la media o un mínimo de puntos.",
+    "Qué es un lead «bueno» lo eliges tú: que cualifique, que tenga más puntuación (que la media o un mínimo), o las dos cosas.",
     "Si empatan, manda la prioridad de cada persona y después quien menos llamadas lleva.",
   ] },
 ];
@@ -647,18 +647,32 @@ function TipoAgendamiento({ x, set, editor, num, equipo, cierre }: { x: Agenda; 
         {REPARTOS.map((r) => <label key={r.k}><input type="radio" checked={x.reparto === r.k} disabled={!editor} onChange={() => set("reparto", r.k)} /> {r.t}</label>)}
       </div>
       <div className="gta-como"><b>{reparto.t}</b><ul>{reparto.como.map((t, i) => <li key={i}>{t}</li>)}</ul>
+        {x.reparto === "equitativo" && <div className="gta-cual">
+          <label className="ge-campo">Al que menos llamadas lleva en los últimos
+            <span className="gta-linea"><input type="number" min={1} max={365} value={cfg.llamadas_dias || 30} disabled={!editor} onChange={(e) => setCfg({ llamadas_dias: Math.max(1, Math.min(365, Number(e.target.value) || 30)) })} /> días, contando
+              <select value={cfg.llamadas_de ?? "calendario"} disabled={!editor} onChange={(e) => setCfg({ llamadas_de: e.target.value as "calendario" | "todos" })}>
+                <option value="calendario">solo las de este calendario</option><option value="todos">las de todos los calendarios</option></select></span>
+          </label>
+        </div>}
         {x.reparto === "cualificacion" && <div className="gta-cual">
           <div className="ge-radios">
             <label><input type="radio" checked={cfg.modo !== "manual"} disabled={!editor} onChange={() => setCfg({ modo: "auto" })} /> Automático, por % de cierre de los últimos <input type="number" min={7} max={365} value={cfg.dias || 90} disabled={!editor} onChange={(e) => setCfg({ dias: Math.max(7, Number(e.target.value)) })} /> días</label>
             <label><input type="radio" checked={cfg.modo === "manual"} disabled={!editor} onChange={() => setCfg({ modo: "manual" })} /> Manual: elijo un orden (a X si está libre; si no, a Y; si no, a Z)</label>
           </div>
           <p className="ge-lbl">¿Qué leads van a los mejores?</p>
-          <div className="ge-radios">
-            <label><input type="radio" checked={(cfg.criterio ?? "cualifica") === "cualifica"} disabled={!editor} onChange={() => setCfg({ criterio: "cualifica" })} /> Los que cualifican según el formulario</label>
-            <label><input type="radio" checked={cfg.criterio === "media"} disabled={!editor} onChange={() => setCfg({ criterio: "media" })} /> Los que tienen más puntuación que la media (de las respuestas de los últimos {cfg.dias || 90} días)</label>
-            <label><input type="radio" checked={cfg.criterio === "minimo"} disabled={!editor} onChange={() => setCfg({ criterio: "minimo" })} /> Los que tienen al menos <input type="number" value={cfg.minimo ?? 0} disabled={!editor} onChange={(e) => setCfg({ criterio: "minimo", minimo: Number(e.target.value) })} /> puntos</label>
-          </div>
-          {cfg.criterio && cfg.criterio !== "cualifica" && <small className="meta">Los puntos salen de las opciones del formulario (suma o resta puntos). Los que no cualifican nunca cuentan como buenos. Con menos de 5 respuestas para hacer la media, se usa «cualifica».</small>}
+          {(() => {
+            const pts = cfg.criterio === "media" || cfg.criterio === "minimo";
+            const cual = !pts || !!cfg.con_cualifica;
+            return <div className="ge-radios">
+              <label><input type="checkbox" checked={cual} disabled={!editor || !pts} onChange={() => setCfg({ con_cualifica: !cual })} /> Que cualifiquen según el formulario</label>
+              <label><input type="checkbox" checked={pts} disabled={!editor} onChange={() => setCfg(pts ? { criterio: "cualifica", con_cualifica: undefined } : { criterio: cfg.minimo ? "minimo" : "media", con_cualifica: true })} /> Que tengan más puntuación:</label>
+              {pts && <div className="gta-sub">
+                <label><input type="radio" checked={cfg.criterio === "media"} disabled={!editor} onChange={() => setCfg({ criterio: "media" })} /> más que la media (de las respuestas de los últimos {cfg.dias || 90} días)</label>
+                <label><input type="radio" checked={cfg.criterio === "minimo"} disabled={!editor} onChange={() => setCfg({ criterio: "minimo" })} /> al menos <input type="number" value={cfg.minimo ?? 0} disabled={!editor} onChange={(e) => setCfg({ criterio: "minimo", minimo: Number(e.target.value) })} /> puntos</label>
+              </div>}
+            </div>;
+          })()}
+          {(cfg.criterio === "media" || cfg.criterio === "minimo") && <small className="meta">Con las dos marcadas, tiene que cumplir las dos. Los puntos salen de las opciones del formulario que suman o restan; no dependen de si cualifica, pero quien no cualifica nunca cuenta como bueno. Con menos de 5 respuestas para hacer la media, se usa «cualifica».</small>}
           <table className="gta-tabla"><thead><tr><th>Persona</th><th>% de cierre</th><th>Llamadas terminadas</th>{cfg.modo === "manual" && <th>Orden para los buenos</th>}</tr></thead>
             <tbody>{x.miembros.map((m) => {
               const p = equipo.find((q) => q.id === m.equipo_id), c = cierre?.[m.equipo_id];

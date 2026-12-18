@@ -882,7 +882,11 @@ Deno.serve(async (req) => {
       const { huecos, equipo } = await huecosDe(a);
       const h = huecos.find((x) => x.inicio === new Date(body.inicio).toISOString());
       if (!h) return json({ error: "Esa hora ya no está libre. Elige otra, por favor." }, 409);
-      const { data: recientes } = await db.from("mkt_citas").select("equipo_id").eq("agenda_id", a.id).gte("created_at", new Date(Date.now() - 30 * 864e5).toISOString());
+      // Llamadas que lleva cada uno: las de los últimos N días (y las ya agendadas), de este calendario o de todos.
+      const rc = a.reparto_cfg ?? {};
+      let qr = db.from("mkt_citas").select("equipo_id").neq("estado", "cancelada").gte("inicio", new Date(Date.now() - Math.max(1, rc.llamadas_dias || 30) * 864e5).toISOString());
+      qr = rc.llamadas_de === "todos" ? qr.in("equipo_id", a.miembros.map((m) => m.equipo_id)) : qr.eq("agenda_id", a.id);
+      const { data: recientes } = await qr;
       const cuenta: Record<string, number> = {};
       for (const c of recientes ?? []) if (c.equipo_id) cuenta[c.equipo_id] = (cuenta[c.equipo_id] ?? 0) + 1;
       // Reparto por cualificación: % de cierre de cada persona (cerradas ÷ cerradas + no cerradas) en los últimos N días.
@@ -903,6 +907,8 @@ Deno.serve(async (req) => {
           const xs = (otras ?? []).map((o) => Number(o.puntos_total ?? 0));
           leadCualifica = xs.length >= 5 ? pts > xs.reduce((s2, v) => s2 + v, 0) / xs.length : q.c === "cualifica";
         }
+        // «Que cualifique Y tenga más puntos»: las dos cosas.
+        if (a.reparto_cfg?.con_cualifica && q.c !== "cualifica") leadCualifica = false;
       }
       const closerId = elegirCloser(a, h.libres, cuenta, { cualifica: leadCualifica, cierre })!;
       const closer = equipo.find((p) => p.id === closerId)!;

@@ -62,7 +62,7 @@ export type CfgPregunta = {
   espera?: number;         // segundos que el lead espera antes de contestar, por si la persona manda varios mensajes (por defecto 8; 0 = al momento)
   instrucciones?: string;  // lo que lee la persona antes de empezar
   /** Calendarios: la IA lee lo que escribe (p. ej. su profesión) y, con este criterio, decide si cualifica, requiere setteo o no cualifica. */
-  ia?: { criterio: string } | null;
+  ia?: { criterio: string; conversacion?: boolean } | null; // conversacion: la IA lee también lo que ha hablado antes por Instagram o WhatsApp
 };
 
 export type Pregunta = {
