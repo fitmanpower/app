@@ -102,6 +102,12 @@ const token = () => {
 };
 
 /** Última actividad de quien responde (de aquí cuentan las horas de los recordatorios). */
+/** Datos de contacto que salen de las respuestas, sin pisar con vacío los que ya tiene
+ *  (en los calendarios el nombre, email y teléfono se piden en su propio paso, fuera de las preguntas). */
+const contactoNoVacio = (c: Contenido, r: Respuestas) => Object.fromEntries(Object.entries(contacto(c, r)).filter(([, v]) => v));
+/** Contacto de las respuestas o, si no lo tienen, el guardado en la fila (paso «Datos de contacto» de un calendario). */
+const contactoDe = (c: Contenido, resp: Respuestas, r: Any) => { const x = contacto(c, resp); return { nombre: x.nombre ?? r.nombre ?? null, email: x.email ?? r.email ?? null, telefono: x.telefono ?? r.telefono ?? null }; };
+
 const tocar = (rid: string) => db.from("mkt_frm_respuestas").update({ actividad_at: new Date().toISOString() }).eq("id", rid);
 
 async function intentosDe(rid: string) {
@@ -154,7 +160,7 @@ async function guardar(b: Any) {
   if (b.senales) r.senales = limpiarSenales(b.senales, r.senales);
   // No pasa un filtro: se termina aquí mismo, queda descartada y ve la pantalla final de descartadas.
   if (descartadaYa(c, nuevas)) return { ok: true, ...(await completar(r, f, c, nuevas, null)) };
-  const ct = contacto(c, nuevas);
+  const ct = contactoNoVacio(c, nuevas);
   await db.from("mkt_frm_respuestas").update({ respuestas: nuevas, ...ct, actividad_at: new Date().toISOString(), ...(b.senales ? { senales: r.senales } : {}) }).eq("id", r.id);
   return { ok: true };
 }
@@ -292,7 +298,7 @@ async function completar(r: Any, f: Form, c: Contenido, resp0: Respuestas, forza
   // «Cambiar estado» de la pantalla final (o de la tarea que toque): manda sobre el estado de entrada; si hay varias, la última.
   const aEstado = todas.filter((x) => x.tipo === "estado").pop()?.estado ?? null;
   const { error } = await db.from("mkt_frm_respuestas").update({
-    respuestas: resp0, fase: "completa", completada_at: new Date().toISOString(), ...contacto(c, resp0), ...(r.senales ? { senales: r.senales } : {}),
+    respuestas: resp0, fase: "completa", completada_at: new Date().toISOString(), ...contactoNoVacio(c, resp0), ...(r.senales ? { senales: r.senales } : {}),
     puntos_auto: puntosAuto, eliminado_auto: res.eliminado, estado: aEstado ?? (res.eliminado && cl.descarte ? cl.descarte : cl.inicial),
     desglose: auto, dims: res.dims, final_id: res.final,
   }).eq("id", r.id).eq("fase", "en_curso");
@@ -312,7 +318,7 @@ async function completar(r: Any, f: Form, c: Contenido, resp0: Respuestas, forza
   }
   const fin = c.finales.find((x) => x.id === res.final) ?? { titulo: "¡Gracias!", texto: "Hemos recibido tus respuestas." };
   // Landing del resultado (tests para VSL): el enlace lleva su perfil, sus puntos y los parámetros con los que llegó.
-  const url = "landing" in fin ? urlLanding(fin, { perfil: perfilGanador(res.dims), puntos: res.puntos, params: r.params ?? {}, contacto: contacto(c, resp0) }) : null;
+  const url = "landing" in fin ? urlLanding(fin, { perfil: perfilGanador(res.dims), puntos: res.puntos, params: r.params ?? {}, contacto: contactoDe(c, resp0, r) }) : null;
   const landing = url ? { url, segundos: (fin as Any).landing?.segundos ?? 3 } : null;
   return { final: { titulo: fin.titulo, texto: fin.texto ?? "", boton: (fin as Any).boton ?? null, imagen: (fin as Any).imagen ?? null, landing } };
 }
@@ -320,7 +326,7 @@ async function completar(r: Any, f: Form, c: Contenido, resp0: Respuestas, forza
 const APP_URL = "https://team.fitmanpower.com";
 
 async function ejecutarAcciones(r: Any, f: Form, c: Contenido, resp0: Respuestas, res: ReturnType<typeof puntuar>, tareas: ReturnType<typeof accionesQueTocan>, marca: { alEstado?: string; estado?: string } = {}) {
-  const ct = contacto(c, resp0);
+  const ct = contactoDe(c, resp0, r);
   const finTitulo = c.finales.find((x) => x.id === res.final)?.titulo ?? "";
   const vars: Record<string, string> = {
     nombre: ct.nombre ?? "", email: ct.email ?? "", telefono: ct.telefono ?? "", puntos: String(res.puntos),
@@ -434,13 +440,15 @@ async function recordatorios(req: Request) {
   if (!k?.valor || req.headers.get("x-sync-key") !== k.valor) throw new Fallo("No autorizado", 401);
   const { data: fs } = await db.from("mkt_frm_formularios").select("id,empresa_id,nombre,slug,publicado").eq("activo", true).not("publicado", "is", null);
   let enviados = 0, revisadas = 0;
+  const { data: ags } = await db.from("mkt_agendas").select("id,slug").not("frm_id", "is", null);
+  const agendas = new Map((ags ?? []).map((a) => [a.id as string, a.slug as string]));
   for (const f of fs ?? []) {
     const c = normalizar(f.publicado);
     const rcs = (c.recordatorios ?? []).filter((x) => x.activo !== false && x.texto.trim());
     if (!rcs.length) continue;
     const ahora = Date.now();
     const minH = Math.min(...rcs.map((x) => x.horas)), maxH = Math.max(...rcs.map((x) => x.horas));
-    const { data: rs } = await db.from("mkt_frm_respuestas").select("id,token,respuestas,params,email,telefono,nombre,actividad_at,avisos")
+    const { data: rs } = await db.from("mkt_frm_respuestas").select("id,token,respuestas,params,email,telefono,nombre,actividad_at,avisos,agenda_id")
       .eq("formulario_id", f.id).eq("fase", "en_curso")
       .lte("actividad_at", new Date(ahora - minH * 3600000).toISOString())
       .gte("actividad_at", new Date(ahora - (maxH + 72) * 3600000).toISOString())
@@ -460,7 +468,8 @@ async function recordatorios(req: Request) {
       await db.from("mkt_frm_respuestas").update({ avisos: [...avisos, ...log, { id: x.id, recordatorio: true, nombre: x.nombre ?? null, tipo: x.tipo, a: "persona", para: para || null, ok: false, error: "Enviando…", at }] }).eq("id", r.id);
       const vars: Record<string, string> = {
         nombre: r.nombre ?? "", email: r.email ?? "", telefono: r.telefono ?? "", formulario: f.nombre,
-        enlace: `${APP_URL}/f/${f.slug}?seguir=${r.token}`,
+        // Si empezó desde un calendario, el enlace lleva a su página de reserva (sigue por donde lo dejó y elige hora).
+        enlace: r.agenda_id && agendas.get(r.agenda_id) ? `${APP_URL}/r/${agendas.get(r.agenda_id)}?seguir=${r.token}` : `${APP_URL}/f/${f.slug}?seguir=${r.token}`,
       };
       let ok = false, err: string | null = null;
       if (!para) err = x.tipo === "email" ? "Aún no ha escrito su email" : "Aún no ha escrito su teléfono";

@@ -17,11 +17,15 @@ type Fase = { t: "cargando" } | { t: "error"; msg: string } | { t: "preguntas" }
 const LETRAS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 const clave = (slug: string) => `fmp-form-${slug}`;
 
-export function Publico({ slug, prueba, contenido: local, nombre, inicio }: { slug?: string; prueba?: boolean; contenido?: Contenido; nombre?: string; inicio?: string | null }) {
+/** Dentro de la reserva de un calendario: avisa al crear la respuesta y al terminar (en vez de enseñar la pantalla final,
+ *  la reserva sigue con el paso que toque). `diseno` = el que elige el calendario. */
+export type EnCalendario = { alEmpezar?: (token: string) => void; alTerminar: (token: string) => void; diseno?: "simple" | "pasos" };
+
+export function Publico({ slug, prueba, contenido: local, nombre, inicio, enCalendario }: { slug?: string; prueba?: boolean; contenido?: Contenido; nombre?: string; inicio?: string | null; enCalendario?: EnCalendario }) {
   const esLocal = !!local;
   const [remoto, setC] = useState<Contenido | null>(null);
   const c = local ?? remoto;
-  const simple = c?.ajustes?.diseno === "simple";
+  const simple = (enCalendario?.diseno ?? c?.ajustes?.diseno) === "simple";
   const [fase, setFase] = useState<Fase>(local ? { t: "preguntas" } : { t: "cargando" });
   const [idx, setIdx] = useState(0);
   const [hist, setHist] = useState<number[]>([]);
@@ -99,12 +103,13 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio }: { sl
         setToken(e.token);
         setR((x) => ({ ...e.respuestas, ...x }));
         try { localStorage.setItem(clave(slug!), e.token); } catch { /* */ }
+        enCalendario?.alEmpezar?.(e.token);
         return e.token;
       });
       empezando.current.catch(() => { empezando.current = null; });
     }
     return empezando.current;
-  }, [token, slug, prueba, params]);
+  }, [token, slug, prueba, params, enCalendario]);
 
   useEffect(() => {
     if (esLocal) return;
@@ -162,6 +167,7 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio }: { sl
       const t = await asegurarToken();
       const j = await llamar<{ final: Final }>("enviar", { token: t, respuestas: resp, final: finalForzado.current, ...conSenales() }, !!prueba);
       try { localStorage.removeItem(clave(slug!)); } catch { /* */ }
+      if (enCalendario) { enCalendario.alTerminar(t); return; }
       setFase({ t: "final", f: j.final });
     } catch (e) {
       const d = (e as ErrorApi).datos;
@@ -184,7 +190,7 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio }: { sl
       try {
         const t = await asegurarToken();
         const j = await llamar<{ ok: boolean; final?: Final }>("guardar", { token: t, respuestas: resp, ...conSenales() }, !!prueba);
-        if (j.final) { try { localStorage.removeItem(clave(slug!)); } catch { /* */ } setFase({ t: "final", f: j.final }); return; }
+        if (j.final) { try { localStorage.removeItem(clave(slug!)); } catch { /* */ } if (enCalendario) { enCalendario.alTerminar(t); return; } setFase({ t: "final", f: j.final }); return; }
       } catch { /* si falla, sigue: al enviar se vuelve a comprobar */ }
       setFase({ t: "preguntas" });
     } else if (!esLocal) {
@@ -317,7 +323,7 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio }: { sl
           ))}
           {err && <p className="ff-error" role="alert">⚠ {err}</p>}
           <div className="ff-acciones">
-            <button type="button" className="ff-btn" disabled={fase.t === "enviando"} onClick={enviarSimple}>{fase.t === "enviando" ? "Enviando…" : "Enviar"}</button>
+            <button type="button" className="ff-btn" disabled={fase.t === "enviando"} onClick={enviarSimple}>{fase.t === "enviando" ? "Enviando…" : enCalendario ? "Continuar →" : "Enviar"}</button>
           </div>
         </div>
       </div>
@@ -352,7 +358,7 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio }: { sl
           <div className="ff-acciones">
             {(pantalla || !["unica", "sino", "desplegable", "roleplay"].includes(p.tipo) || varias || respondida(valor) || (p.tipo === "roleplay" && (!p.obligatoria || esLocal))) && (
               <button type="button" className="ff-btn" disabled={fase.t === "enviando"} onClick={() => avanzar()}>
-                {fase.t === "enviando" ? "Enviando…" : pantalla ? (p.cfg?.boton || (p.tipo === "bienvenida" ? "Empezar" : "Seguir")) : "fin" in siguiente(c, idx, r) ? "Enviar" : "OK ✓"}
+                {fase.t === "enviando" ? "Enviando…" : pantalla ? (p.cfg?.boton || (p.tipo === "bienvenida" ? "Empezar" : "Seguir")) : "fin" in siguiente(c, idx, r) ? (enCalendario ? "Continuar →" : "Enviar") : "OK ✓"}
                 {pantalla && fase.t !== "enviando" && <span className="ff-flecha" aria-hidden>→</span>}
               </button>
             )}

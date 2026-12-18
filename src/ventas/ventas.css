@@ -591,3 +591,27 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 .mia-ext{margin:10px 0 6px;padding-left:20px;display:flex;flex-direction:column;gap:8px;font-size:13px}
 .mia-codigo{display:flex;gap:8px;align-items:center;margin-top:6px}
 .mia-codigo code{background:var(--soft,#f3f3f3);padding:4px 8px;border-radius:6px;font-size:12px;user-select:all}
+/* Formulario del calendario (motor de Formularios) */
+.gfc-capa{position:fixed;inset:0;z-index:60;background:#fff;display:flex;flex-direction:column}
+.gfc-capa-cab{display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid #e5e7eb}
+.gfc-capa-cab .sp,.gfc-orden .sp{flex:1}
+.gfc-capa .frm-main{flex:1;overflow:auto}
+.gfc-frm{border:1px solid #e5e7eb;border-radius:10px;padding:12px 14px;margin:10px 0;background:#fafafa}
+.gfc-warn{color:#b45309;margin:6px 0;font-size:13px}
+.gfc-bts{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.gfc-viejo{margin:12px 0;border:1px dashed #d1d5db;border-radius:10px;padding:10px 12px}
+.gfc-viejo summary{cursor:pointer;font-weight:600}
+.gfc-orden{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:6px}
+.gfc-orden li{display:flex;align-items:center;gap:10px;border:1px solid #e5e7eb;border-radius:10px;padding:8px 12px;background:#fff}
+.gfc-n{width:24px;height:24px;border-radius:50%;background:#f9b900;color:#111;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:13px}
+.gfc-cual p{margin:6px 0}
+.gfc-pt{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px}
+.gfc-embudo{display:flex;flex-direction:column;gap:6px;margin:6px 0}
+.gfc-e{display:grid;grid-template-columns:minmax(160px,34%) 1fr 90px;gap:10px;align-items:center;font-size:14px}
+.gfc-e.sub{font-size:12px;color:#6b7280}
+.gfc-e-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gfc-e-b{height:12px;background:#f3f4f6;border-radius:999px;overflow:hidden}
+.gfc-e-b i{display:block;height:100%;background:#f9b900;border-radius:999px}
+.gfc-e.sub .gfc-e-b i{background:#fcd968}
+.gfc-e-n{text-align:right;font-weight:600}
+.gfc-e-n small{font-weight:400;color:#6b7280}

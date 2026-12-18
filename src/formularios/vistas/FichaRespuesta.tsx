@@ -21,7 +21,7 @@ import { Rico } from "../rico";
 
 const num = (n: number) => (Math.round(n * 10) / 10).toLocaleString("es-ES");
 const fecha = (d: string) => new Date(d).toLocaleString("es-ES", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
-const EF: Record<string, { s: string; cls: string }> = { sumar: { s: "+", cls: "good" }, restar: { s: "−", cls: "bad" }, eliminar: { s: "⛔", cls: "elim" } };
+const EF: Record<string, { s: string; cls: string }> = { sumar: { s: "+", cls: "good" }, restar: { s: "−", cls: "bad" }, eliminar: { s: "⛔", cls: "elim" }, setteo: { s: "🟠 Requiere setteo", cls: "elim" } };
 
 function Medio({ a }: { a: Archivo }) {
   const [url, setUrl] = useState<string | null>(null);
@@ -285,7 +285,7 @@ export function FichaRespuesta({ id, rid, lateral, onCerrar, onCambio }: Props) 
                   ) : <p className="pre"><Enlazado texto={textoValor(p, v)} /></p>}
                 {ex.comentario && <p className="pre frm-com"><b>Comentario:</b> <Enlazado texto={ex.comentario} /></p>}
                 {adj.map((a) => <Medio key={a.id} a={a} />)}
-                {lineas.map((l, i) => <span key={i} className={"frm-linea " + EF[l.efecto].cls}>{EF[l.efecto].s}{l.efecto !== "eliminar" ? num(l.puntos) : ""} {l.detalle !== textoValor(p, v) ? l.detalle : ""}</span>)}
+                {lineas.map((l, i) => <span key={i} className={"frm-linea " + EF[l.efecto].cls}>{EF[l.efecto].s}{l.efecto === "sumar" || l.efecto === "restar" ? num(l.puntos) : ""} {l.detalle !== textoValor(p, v) ? l.detalle : ""}</span>)}
                 {p.cfg?.manual && porPreguntas && (respondida(v) || misInts.length > 0) && (
                   <NotaPregunta key={hum?.rid === rid ? "h" : "0"} max={p.cfg.manual.max} ia={r.ia?.criterios.find((k) => k.id === p.id) ?? null} puntos={r.puntos_manual?.[p.id]}
                     nota={humana?.criterios?.[p.id]?.nota ?? ""} editor={editor} soloPersona={p.tipo === "video" || p.tipo === "audio"}
@@ -306,7 +306,7 @@ export function FichaRespuesta({ id, rid, lateral, onCerrar, onCambio }: Props) 
           <h2>Puntuación</h2>
           {!r.desglose?.length && !manuales.length ? <p className="frm-mut">Ninguna respuesta suma, resta ni elimina.</p> : (
             <ul className="frm-desglose">
-              {r.desglose?.map((l, i) => <li key={i} className={EF[l.efecto].cls}><span className="v">{EF[l.efecto].s}{l.efecto !== "eliminar" ? num(l.puntos) : ""}</span><span><b>{l.titulo}</b> {l.detalle}{l.dim ? ` · ${l.dim}` : ""}</span></li>)}
+              {r.desglose?.map((l, i) => <li key={i} className={EF[l.efecto].cls}><span className="v">{EF[l.efecto].s}{l.efecto === "sumar" || l.efecto === "restar" ? num(l.puntos) : ""}</span><span><b>{l.titulo}</b> {l.detalle}{l.dim ? ` · ${l.dim}` : ""}</span></li>)}
               {manuales.map((p) => <li key={p.id} className={r.puntos_manual?.[p.id] != null ? "good" : "pend"}><span className="v">{r.puntos_manual?.[p.id] != null ? `+${num(r.puntos_manual[p.id])}` : "?"}</span><span><b>{p.titulo}</b> revisión</span></li>)}
               <li className="tot"><span className="v">{num(r.puntos_total)}</span><span>Total</span></li>
             </ul>

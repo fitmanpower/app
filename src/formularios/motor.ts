@@ -14,7 +14,8 @@ export type TipoPregunta =
   | "archivo" | "video" | "audio"                                 // subir o grabar
   | "roleplay";                                                   // test con IA: la IA hace de lead y la persona de setter
 
-export type Efecto = "nada" | "sumar" | "restar" | "eliminar";
+/** «setteo» = Requiere setteo (formularios de calendario): no descarta, pero la llamada queda pendiente de que un setter hable antes con la persona. */
+export type Efecto = "nada" | "sumar" | "restar" | "eliminar" | "setteo";
 export type Op = "es" | "no_es" | "incluye" | "no_incluye" | "mayor" | "menor" | "entre" | "contiene" | "respondida" | "vacia";
 export type Condicion = { p: string; op: Op; v?: string | number | null; v2?: number | null };
 /** Grupo de condiciones: «todas» (Y) o «alguna» (O). Sin condiciones = siempre. */
@@ -359,7 +360,7 @@ export function errorDe(p: Pregunta, v: Valor | undefined, todas?: Respuestas): 
 // ───────────────────────────────── puntuación
 
 export type Linea = { p?: string; titulo: string; detalle: string; efecto: Exclude<Efecto, "nada">; puntos: number; dim?: string | null };
-export type Resultado = { puntos: number; eliminado: boolean; lineas: Linea[]; dims: Record<string, number>; final: string | null; vistas: string[] };
+export type Resultado = { puntos: number; eliminado: boolean; setteo: boolean; lineas: Linea[]; dims: Record<string, number>; final: string | null; vistas: string[] };
 
 const textoValor = (p: Pregunta, v: Valor | undefined): string => {
   if (!respondida(v)) return "—";
@@ -389,7 +390,7 @@ export function puntuar(c: Contenido, r0: Respuestas, finalForzado?: string | nu
   const dims: Record<string, number> = {};
   const aplicar = (l: Linea) => {
     lineas.push(l);
-    if (l.dim && l.efecto !== "eliminar") dims[l.dim] = (dims[l.dim] ?? 0) + (l.efecto === "restar" ? -l.puntos : l.puntos);
+    if (l.dim && (l.efecto === "sumar" || l.efecto === "restar")) dims[l.dim] = (dims[l.dim] ?? 0) + (l.efecto === "restar" ? -l.puntos : l.puntos);
   };
   for (const p of c.preguntas) {
     if (!rec.vistas.includes(p.id)) continue;
@@ -414,7 +415,8 @@ export function puntuar(c: Contenido, r0: Respuestas, finalForzado?: string | nu
   }
   const puntos = lineas.reduce((s, l) => s + (l.efecto === "sumar" ? l.puntos : l.efecto === "restar" ? -l.puntos : 0), 0);
   const eliminado = lineas.some((l) => l.efecto === "eliminar");
-  return { puntos, eliminado, lineas, dims, final: elegirFinal(c, r, puntos, dims, finalForzado ?? rec.final, eliminado), vistas: rec.vistas };
+  const setteo = !eliminado && lineas.some((l) => l.efecto === "setteo");
+  return { puntos, eliminado, setteo, lineas, dims, final: elegirFinal(c, r, puntos, dims, finalForzado ?? rec.final, eliminado), vistas: rec.vistas };
 }
 
 /** Pantalla final: la forzada por un salto; si no, a quien queda descartado la primera «solo descartados» que encaje;
@@ -433,7 +435,7 @@ export function elegirFinal(c: Contenido, r: Respuestas, puntos: number, dims: R
 // ───────────────────────────────── limpieza (lo que llega de la IA o de la base de datos)
 
 const TIPOS_OK = new Set(TIPOS.map((t) => t.k));
-const EFECTOS = new Set(["nada", "sumar", "restar", "eliminar"]);
+const EFECTOS = new Set(["nada", "sumar", "restar", "eliminar", "setteo"]);
 const OPS_OK = new Set(OPS.map((o) => o.k));
 const str = (v: unknown, n = 2000) => (typeof v === "string" ? v.slice(0, n) : v == null ? "" : String(v).slice(0, n));
 const numOpt = (v: unknown) => (num(v) == null ? undefined : num(v)!);

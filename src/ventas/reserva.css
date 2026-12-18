@@ -146,3 +146,7 @@
 .gh-pasos-bts{display:flex;gap:10px}
 .gh-pasos-bts{width:100%}
 .gh-pasos-bts .gh-btn{flex:1;white-space:nowrap;width:auto}
+/* Preguntas del formulario nuevo (motor de Formularios) a pantalla completa dentro de la reserva */
+.gh-frm{position:relative;min-height:100vh}
+.gh-frm-volver{position:fixed;bottom:16px;left:16px;z-index:30;background:#fff;border:1px solid #e5e7eb;border-radius:999px;padding:6px 14px;font-weight:600;cursor:pointer}
+.gh-frm-aviso{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);z-index:30;background:#fff;padding:8px 14px;border-radius:10px;box-shadow:0 4px 18px rgba(0,0,0,.12)}

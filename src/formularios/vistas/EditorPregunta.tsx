@@ -10,7 +10,7 @@ import { EditorRico } from "./EditorRico";
 
 type Props = { p: Pregunta; c: Contenido; onCambio: (p: Pregunta) => void };
 const EFECTOS: { k: Efecto; t: string }[] = [
-  { k: "nada", t: "No afecta" }, { k: "sumar", t: "Suma puntos" }, { k: "restar", t: "Resta puntos" }, { k: "eliminar", t: "Elimina" },
+  { k: "nada", t: "No afecta" }, { k: "sumar", t: "Suma puntos" }, { k: "restar", t: "Resta puntos" }, { k: "eliminar", t: "Elimina (no cualifica)" }, { k: "setteo", t: "Requiere setteo" },
 ];
 
 export function EditorPregunta({ p, c, onCambio }: Props) {
@@ -209,8 +209,8 @@ function Puntos({ p, c, set, cfg }: { p: Pregunta; c: Contenido; set: (x: Partia
             <div className="frm-fila">
               <span className="frm-cond-y">entonces</span>
               <select value={r.efecto} onChange={(e) => cambiarR(i, { efecto: e.target.value as Regla["efecto"] })}>{EFECTOS.filter((x) => x.k !== "nada").map((x) => <option key={x.k} value={x.k}>{x.t}</option>)}</select>
-              {r.efecto !== "eliminar" && <input type="number" className="frm-num" min={0} value={r.puntos ?? 0} onChange={(e) => cambiarR(i, { puntos: Math.abs(Number(e.target.value)) })} />}
-              {dims.length > 0 && r.efecto !== "eliminar" && <select value={r.dim ?? ""} onChange={(e) => cambiarR(i, { dim: e.target.value || null })}><option value="">Total</option>{dims.map((d) => <option key={d} value={d}>{d}</option>)}</select>}
+              {(r.efecto === "sumar" || r.efecto === "restar") && <input type="number" className="frm-num" min={0} value={r.puntos ?? 0} onChange={(e) => cambiarR(i, { puntos: Math.abs(Number(e.target.value)) })} />}
+              {dims.length > 0 && (r.efecto === "sumar" || r.efecto === "restar") && <select value={r.dim ?? ""} onChange={(e) => cambiarR(i, { dim: e.target.value || null })}><option value="">Total</option>{dims.map((d) => <option key={d} value={d}>{d}</option>)}</select>}
               <input type="text" value={r.motivo ?? ""} onChange={(e) => cambiarR(i, { motivo: e.target.value })} placeholder="Motivo (sale en el desglose)" />
               <button type="button" className="frm-x" onClick={() => set({ reglas: reglas.filter((_, j) => j !== i) })} aria-label="Quitar">×</button>
             </div>

@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useMarketing } from "@/marketing/Contexto";
 import { borrarAgenda, guardarAgenda, guardarFormulario, leerAgendas, leerEquipo, leerFormularios } from "../datos";
-import { EditorFormulario } from "./VistaFormularios";
+import { FormularioCalendario } from "./FormularioCalendario";
 import { origenesActuales, sistemaDe, sistemasDe, TIPOS_CALENDARIO } from "@/marketing/logica/origenes";
 import { notificacionesDe, PREGUNTA_TELEFONO, slugDe, TITULO_EVENTO, type Agenda, type DiaExtra, type Enlace, type Formulario, type Horario, type Persona, type Recordatorio } from "../logica";
 import { Franjas } from "./VistaEquipo";
@@ -193,7 +193,7 @@ export function VistaAgendas() {
 type Seccion = "basicos" | "enlaces" | "cualifica" | "personal" | "disponibilidad" | "reglas" | "formulario" | "notificaciones";
 const SECCIONES: { k: Seccion; t: string; avanzada?: boolean; consejo: string }[] = [
   { k: "basicos", t: "Detalles básicos", consejo: "Utiliza un nombre de reunión y una descripción claros para que los reservadores sepan exactamente lo que están programando." },
-  { k: "cualifica", t: "Formulario", consejo: "Marca en cada respuesta si cualifica o no y elige qué pasa: lo normal es mantener la cita y avisar a Slack para settear." },
+  { k: "cualifica", t: "Formulario", consejo: "Elige un formulario de Formularios o crea uno solo para este calendario. Con los datos de contacto antes de las preguntas puedes repescar a quien lo deja a medias." },
   { k: "personal", t: "Personal & ubicación", consejo: "Las configuraciones de prioridad influyen en la distribución de las reuniones cuando hay varios closers disponibles." },
   { k: "disponibilidad", t: "Disponibilidad", consejo: "El horario de cada closer se cambia en Configuración › Disponibilidad. Su Google Calendar oculta las horas ocupadas." },
   { k: "reglas", t: "Reglas de reserva", consejo: "Aumentar el aviso mínimo de programación evita reservas de última hora." },
@@ -202,7 +202,7 @@ const SECCIONES: { k: Seccion; t: string; avanzada?: boolean; consejo: string }[
   { k: "enlaces", t: "Enlaces de reserva", avanzada: true, consejo: "Un calendario por origen; cada enlace es una variante con sus closers, setter, horario o reglas. Lo que dejes igual sigue al calendario: si cambias los closers del calendario, cambian en todos los enlaces que no tengan los suyos." },
 ];
 
-function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, onFormNuevo, seccion, enlace }: { a: Agenda; equipo: Persona[]; forms: Formulario[]; editor: boolean; aviso: (t: string) => void; onCerrar: () => void; copiar: (s: string) => void; onFormNuevo: () => Promise<unknown>; seccion?: Seccion; enlace?: string }) {
+function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, seccion, enlace }: { a: Agenda; equipo: Persona[]; forms: Formulario[]; editor: boolean; aviso: (t: string) => void; onCerrar: () => void; copiar: (s: string) => void; onFormNuevo: () => Promise<unknown>; seccion?: Seccion; enlace?: string }) {
   const [x, setX] = useState<Agenda>(a);
   const [sec, setSec] = useState<Seccion>(seccion ?? "basicos");
   const [avanzada, setAvanzada] = useState(!!SECCIONES.find((s) => s.k === seccion)?.avanzada);
@@ -269,36 +269,7 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, onFormNuevo
 
           {sec === "enlaces" && <Enlaces x={x} set={set} equipo={equipo} editor={editor} copiar={copiar} abierto={enlace} />}
 
-          {sec === "cualifica" && <>
-            <h3>Formulario</h3><p className="ge-sub-t">Las preguntas que responde el lead después de elegir hora. En cada respuesta marcas si cualifica, y abajo eliges qué pasa si no (lo normal: mantener la cita y avisar a Slack para settear).</p>
-            <p className="ge-lbl">Diseño</p>
-            <div className="ge-radios">
-              <label><input type="radio" checked={(x.apariencia?.diseno_form ?? "simple") === "simple"} disabled={!editor} onChange={() => set("apariencia", { ...(x.apariencia ?? {}), diseno_form: "simple" })} /> Simple: todas las preguntas juntas (como ahora)</label>
-              <label><input type="radio" checked={x.apariencia?.diseno_form === "pasos"} disabled={!editor} onChange={() => set("apariencia", { ...(x.apariencia ?? {}), diseno_form: "pasos" })} /> Paso a paso: una pregunta cada vez, con barra de avance (tipo Typeform)</label>
-            </div>
-            <p className="ge-lbl">Qué formulario usa</p>
-            <div className="ge-radios ge-fila-form">
-              <label className="ge-campo">Formulario de este calendario
-                <select value={x.formulario_id ?? ""} disabled={!editor} onChange={(e) => set("formulario_id", e.target.value || null)}>
-                  <option value="">— Ninguno —</option>
-                  {forms.map((y) => <option key={y.id} value={y.id}>{y.nombre}</option>)}
-                </select>
-                <small>Puedes crear uno nuevo aquí abajo o elegir uno ya hecho. Si eliges el de otro calendario, se comparte: los cambios valen para los dos.</small></label>
-            </div>
-            {(() => {
-              const f = forms.find((y) => y.id === x.formulario_id);
-              if (f) return <EditorFormulario key={f.id} f={f} editor={editor} aviso={aviso} onCerrar={() => {}} incrustado />;
-              return editor ? (
-                <button type="button" className="gl-nuevo" onClick={async () => {
-                  try {
-                    const id = await guardarFormulario({ empresa_id: x.empresa_id, nombre: `Formulario ${x.nombre}`, preguntas: [{ id: "nombre", tipo: "texto", titulo: "Nombre completo", obligatoria: true, campo: "nombre" }, { id: "email", tipo: "email", titulo: "Email", obligatoria: true, campo: "email" }, PREGUNTA_TELEFONO], ajustes: { si_no_cualifica: "avisar" } });
-                    await guardarAgenda({ id: x.id, empresa_id: x.empresa_id, formulario_id: id });
-                    await onFormNuevo(); set("formulario_id", id); aviso("Formulario creado");
-                  } catch (e) { aviso("No se pudo crear: " + (e as Error).message); }
-                }}>+ Crear el formulario de este calendario</button>
-              ) : <p className="meta">Este calendario aún no tiene formulario.</p>;
-            })()}
-          </>}
+          {sec === "cualifica" && <FormularioCalendario x={x} set={set} editor={editor} aviso={aviso} viejos={forms} />}
 
           {sec === "personal" && <>
             <h3>Personal & ubicación de la reunión</h3><p className="ge-sub-t">Asigna personal a este calendario y establece dónde se llevarán a cabo las reuniones.</p>
