@@ -89,13 +89,13 @@ export async function moverCita(eid: string, cita: string, cambio: { inicio: str
   if (error || (data as { error?: string })?.error) throw new Error((data as { error?: string })?.error ?? (await errorDe(error)));
   return data as { inicio: string; fin: string; equipo_id: string };
 }
-export type NuevaLlamada = { equipo_id: string; inicio: string; duracion_min: number; agenda?: string | null; enlace?: string | null; tipo?: string | null;
+export type NuevaLlamada = { equipo_id?: string; slug?: string; inicio: string; duracion_min: number; agenda?: string | null; enlace?: string | null; tipo?: string | null;
   nombre?: string; email?: string; telefono?: string; instagram?: string; persona_id?: string | null; nota?: string; avisar?: boolean };
 /** Añade una llamada a mano (cualquier día y hora): crea el evento en el Google del closer o coach con Meet/Zoom y la grabación automática. */
 export async function crearLlamada(eid: string, x: NuevaLlamada) {
   const { data, error } = await supabase().functions.invoke("mkt-agenda?accion=panel_crear", { body: { empresa: eid, ...x } });
   if (error || (data as { error?: string })?.error) throw new Error((data as { error?: string })?.error ?? (await errorDe(error)));
-  return data as { id: string; meet_url: string | null; sin_google: boolean };
+  return data as { id: string; meet_url: string | null; sin_google: boolean; closer?: string };
 }
 /** Personas del CRM que encajan con un texto (nombre, email, teléfono o @instagram). */
 export async function buscarPersonas(eid: string, q: string) {
