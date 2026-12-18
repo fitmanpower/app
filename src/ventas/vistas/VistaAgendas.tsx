@@ -9,7 +9,7 @@ import { useMarketing } from "@/marketing/Contexto";
 import { borrarAgenda, guardarAgenda, guardarFormulario, leerAgendas, leerEquipo, leerFormularios } from "../datos";
 import { FormularioCalendario } from "./FormularioCalendario";
 import { origenesActuales, sistemaDe, sistemasDe, TIPOS_CALENDARIO } from "@/marketing/logica/origenes";
-import { notificacionesDe, PREGUNTA_TELEFONO, slugDe, TITULO_EVENTO, type Agenda, type DiaExtra, type Enlace, type Formulario, type Horario, type Persona, type Recordatorio } from "../logica";
+import { MODOS_AGENDA, modoDe, notificacionesDe, PREGUNTA_TELEFONO, slugDe, TITULO_EVENTO, type Agenda, type DiaExtra, type Enlace, type Formulario, type Horario, type Persona, type Recordatorio } from "../logica";
 import { Franjas } from "./VistaEquipo";
 import { RevisarCalendario } from "./RevisarCalendario";
 import { EditorAvisos } from "./EditorAvisos";
@@ -275,11 +275,7 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, seccion, en
 
           {sec === "personal" && <>
             <h3>Personal & ubicación de la reunión</h3><p className="ge-sub-t">Asigna personal a este calendario y establece dónde se llevarán a cabo las reuniones.</p>
-            <p className="ge-lbl">Distribución de reuniones</p>
-            <div className="ge-radios">
-              <label><input type="radio" checked={x.reparto === "disponibilidad"} disabled={!editor} onChange={() => set("reparto", "disponibilidad")} /> Optimizar para la disponibilidad</label>
-              <label><input type="radio" checked={x.reparto === "equitativo"} disabled={!editor} onChange={() => set("reparto", "equitativo")} /> Optimizar para una distribución equitativa</label>
-            </div>
+            <TipoAgendamiento x={x} set={set} editor={editor} num={num} />
             <label className="ge-campo">Nombre del evento en Google Calendar<input type="text" value={x.titulo_evento ?? ""} disabled={!editor} placeholder={TITULO_EVENTO} onChange={(e) => set("titulo_evento", e.target.value || null)} />
               <small>Así se llama la llamada en el calendario del closer y del lead. Puedes usar {"{lead}"} (nombre del lead), {"{calendario}"} y {"{closer}"}. Vacío = «{TITULO_EVENTO}».</small></label>
             <p className="ge-lbl">Selecciona personal y asigna ubicación de la conferencia</p>
@@ -519,4 +515,44 @@ function DiaExtraEditor({ v, editor, onChange }: { v: DiaExtra; editor: boolean;
       </div>}
     </div>
   );
+}
+
+/** Personal › Tipo de agendamiento y, si toca, cómo se reparten las llamadas. Cada opción explica exactamente qué hace. */
+const REPARTOS: { k: Agenda["reparto"]; t: string; como: string[] }[] = [
+  { k: "disponibilidad", t: "Optimizar para la disponibilidad", como: [
+    "Para cada hora, la app mira quién está libre: tiene horario ese día, no tiene otra llamada en la app y no tiene nada ocupado en su Google Calendar (también eventos personales).",
+    "Si a esa hora hay varios libres, la llamada va al de prioridad más alta; si empatan, al que menos llamadas ha tenido en este calendario en los últimos 30 días.",
+    "Así se aprovechan al máximo las horas libres, pero quien tenga más horario o más prioridad se lleva más llamadas.",
+  ] },
+  { k: "equitativo", t: "Optimizar para una distribución equitativa", como: [
+    "Para cada hora se miran igual las personas libres (horario, llamadas de la app y Google Calendar).",
+    "Entre las libres, la llamada va a quien menos llamadas ha tenido en este calendario en los últimos 30 días; si empatan, al de más prioridad.",
+    "Las horas que se ofrecen al lead son las mismas que con «disponibilidad»: solo cambia a quién se asigna cada reserva.",
+  ] },
+];
+function TipoAgendamiento({ x, set, editor, num }: { x: Agenda; set: <K extends keyof Agenda>(k: K, v: Agenda[K]) => void; editor: boolean; num: (k: "por_hueco", u: string) => React.ReactNode }) {
+  const modo = modoDe(x), m = MODOS_AGENDA.find((y) => y.k === modo)!;
+  const reparto = REPARTOS.find((r) => r.k === x.reparto) ?? REPARTOS[0];
+  return <>
+    <p className="ge-lbl">Tipo de agendamiento</p>
+    <div className="gta-modos">
+      {MODOS_AGENDA.map((y) => <label key={y.k} className={"gta-modo" + (y.k === modo ? " on" : "")}>
+        <input type="radio" checked={y.k === modo} disabled={!editor} onChange={() => set("modo", y.k)} />
+        <b>{y.t}</b><span>{y.corto}</span>
+      </label>)}
+    </div>
+    <div className="gta-como"><b>Cómo funciona</b><ul>{m.como.map((t, i) => <li key={i}>{t}</li>)}</ul>
+      {modo === "individual" && x.miembros.length > 1 && <p className="gfc-warn">Hay {x.miembros.length} personas en este calendario: en «Individual» deja solo una.</p>}
+      {modo === "colectivo" && x.miembros.length < 2 && <p className="gfc-warn">Añade al menos dos personas para una llamada colectiva.</p>}
+    </div>
+    {modo === "grupal" && <label className="ge-campo">Máximo de leads por hora (por persona){num("por_hueco", "")}</label>}
+    {(modo === "rotativo" || modo === "grupal") && <>
+      <p className="ge-lbl">Cómo se reparten las llamadas</p>
+      <div className="ge-radios">
+        {REPARTOS.map((r) => <label key={r.k}><input type="radio" checked={x.reparto === r.k} disabled={!editor} onChange={() => set("reparto", r.k)} /> {r.t}</label>)}
+      </div>
+      <div className="gta-como"><b>{reparto.t}</b><ul>{reparto.como.map((t, i) => <li key={i}>{t}</li>)}</ul>
+        <p className="meta">¿Ves una hora ocupada que crees libre? Pulsa el botón «Revisar calendario» (el de la caja) en la lista de calendarios: dice por qué cada hora está libre u ocupada para cada persona.</p></div>
+    </>}
+  </>;
 }

@@ -628,3 +628,11 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 .gat-pie{display:flex;gap:8px;align-items:center;margin-top:14px}
 .gat-pie .sp{flex:1}
 .gat-borrar{color:#b91c1c}
+/* Personal › Tipo de agendamiento */
+.gta-modos{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin:6px 0 10px}
+.gta-modo{display:flex;flex-direction:column;gap:3px;border:1px solid #e5e7eb;border-radius:10px;padding:10px 12px;cursor:pointer;background:#fff;font-size:13px}
+.gta-modo input{position:absolute;opacity:0;pointer-events:none}
+.gta-modo b{font-size:14px}.gta-modo span{color:#6b7280}
+.gta-modo.on{border-color:#f9b900;background:#fffaf0;box-shadow:0 0 0 1px #f9b900}
+.gta-como{border:1px solid #fde6a3;background:#fffdf5;border-radius:10px;padding:10px 14px;margin:6px 0 12px;font-size:13.5px}
+.gta-como ul{margin:6px 0 4px;padding-left:18px;line-height:1.5}

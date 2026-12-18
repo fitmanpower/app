@@ -12,7 +12,7 @@
 //        (JWT; admin/editor para cualquiera, «solo ver» solo para sí) añadir una llamada a mano: evento en su Google con Meet/Zoom y grabación automática.
 // Despliegue con verify_jwt = false (es pública). Escribe con service role.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { PASOS_DEFECTO, pasosDe, type Prellamada, ACTIVAS, POR_REAGENDAR, aplica, estadoDe, calcularHuecos, revisarHuecos, conEnlace, conTelefono, elegirCloser, formPublico, motivosNoCualifica, notificacionesDe, origenDe, rellenar, textoDefecto, tituloAviso, tituloEvento, type Agenda, type Formulario, type Momento, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
+import { modoDe, PASOS_DEFECTO, pasosDe, type Prellamada, ACTIVAS, POR_REAGENDAR, aplica, estadoDe, calcularHuecos, revisarHuecos, conEnlace, conTelefono, elegirCloser, formPublico, motivosNoCualifica, notificacionesDe, origenDe, rellenar, textoDefecto, tituloAviso, tituloEvento, type Agenda, type Formulario, type Momento, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
 import { activarMeet, apuntarGrabacion, codigoMeet, crearZoom, proveedorDe } from "./video.ts";
 import { atribuir, reglasCompletas, type MensajeAtrib } from "./atribucion.ts";
 
@@ -183,7 +183,9 @@ function ordenar(preguntas: Pregunta[], r: Record<string, string | string[]>) {
 }
 
 // ───── Evento en el Google Calendar del closer (con Meet o Zoom, y la grabación automática) ─────
-type DatosEvento = { citaId: string; estado?: string; nombre?: string | null; email?: string | null; telefono?: string | null; instagram?: string | null; motivos: string[]; respuestas: { titulo: string; valor: string | string[] }[] };
+type DatosEvento = { citaId: string; estado?: string; nombre?: string | null; email?: string | null; telefono?: string | null; instagram?: string | null; motivos: string[]; respuestas: { titulo: string; valor: string | string[] }[];
+  /** Llamada colectiva: el resto de personas del calendario, invitadas al evento. */
+  otros?: Persona[] };
 async function crearEvento(a: Agenda, closer: Persona, inicio: Date, fin: Date, x: DatosEvento): Promise<{ id: string | null; meet: string | null } | null> {
   const prov = proveedorDe(closer);
   const titulo = tituloEvento(a.titulo_evento, { lead: x.nombre, calendario: a.nombre, closer: closer.nombre });
@@ -201,6 +203,7 @@ async function crearEvento(a: Agenda, closer: Persona, inicio: Date, fin: Date, 
       const invitados = [
         x.email && { email: x.email, displayName: x.nombre, responseStatus: "accepted" },
         closer.email && closer.google?.email && closer.email.toLowerCase() !== closer.google.email.toLowerCase() && { email: closer.email, displayName: closer.nombre, responseStatus: "accepted" },
+        ...(x.otros ?? []).map((o) => { const e = o.google?.email || o.email; return e && { email: e, displayName: o.nombre, responseStatus: "accepted" }; }),
       ].filter(Boolean);
       const r = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calDe(closer.google))}/events?conferenceDataVersion=1&sendUpdates=all`, {
         method: "POST", headers: { authorization: `Bearer ${t}`, "content-type": "application/json" },
@@ -894,7 +897,8 @@ Deno.serve(async (req) => {
       // Evento en el Google Calendar del closer, con Meet (si la cita sigue en pie).
       let meet: string | null = null;
       if (estado !== "cancelada") {
-        const ev = await crearEvento(a, closer, inicio, fin, { citaId: cita.id, estado, ...fijos, motivos, respuestas });
+        const otros = modoDe(a) === "colectivo" ? equipo.filter((p) => p.id !== closerId && a.miembros.some((m) => m.equipo_id === p.id)) : [];
+        const ev = await crearEvento(a, closer, inicio, fin, { citaId: cita.id, estado, ...fijos, motivos, respuestas, otros });
         if (ev) { meet = ev.meet; await db.from("mkt_citas").update({ google_event_id: ev.id, meet_url: meet }).eq("id", cita.id); }
       }
 
