@@ -2,6 +2,7 @@
 import { supabase } from "@/lib/supabase";
 import { fallo } from "@/marketing/datos/sesion";
 import type { Agenda, Cita, Formulario, Persona } from "./logica";
+import type { ReglasAtrib } from "./atribucion";
 
 export const FN_AGENDA = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/mkt-agenda`;
 
@@ -134,3 +135,25 @@ export async function leerCita(id: string): Promise<Cita> {
 
 /** Enlace para que un closer conecte su Google Calendar (no necesita cuenta en la app). */
 export const enlaceGoogle = (p: Persona) => `${typeof window !== "undefined" ? window.location.origin : ""}/g/${p.token_google}`;
+
+// ── Reglas de atribución (mkt_atribucion_reglas) ──
+export type ReglasGuardadas = { id: string; empresa_id: string; nombre: string; cfg: Partial<ReglasAtrib> };
+export async function leerReglasAtrib(eid: string): Promise<ReglasGuardadas[]> {
+  const { data, error } = await supabase().from("mkt_atribucion_reglas").select("id,empresa_id,nombre,cfg").eq("empresa_id", eid).order("created_at");
+  if (error) throw error;
+  return (data ?? []) as ReglasGuardadas[];
+}
+export async function guardarReglasAtrib(eid: string, x: { id?: string; nombre: string; cfg: ReglasAtrib }): Promise<string> {
+  if (x.id) {
+    const { error } = await supabase().from("mkt_atribucion_reglas").update({ nombre: x.nombre, cfg: x.cfg, updated_at: new Date().toISOString() }).eq("id", x.id);
+    if (error) throw error;
+    return x.id;
+  }
+  const { data, error } = await supabase().from("mkt_atribucion_reglas").insert({ empresa_id: eid, nombre: x.nombre, cfg: x.cfg }).select("id").single();
+  if (error) throw error;
+  return data.id as string;
+}
+export async function borrarReglasAtrib(id: string) {
+  const { error } = await supabase().from("mkt_atribucion_reglas").delete().eq("id", id);
+  if (error) throw error;
+}

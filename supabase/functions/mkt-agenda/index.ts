@@ -14,6 +14,38 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { PASOS_DEFECTO, pasosDe, type Prellamada, ACTIVAS, POR_REAGENDAR, aplica, estadoDe, calcularHuecos, revisarHuecos, conEnlace, conTelefono, elegirCloser, formPublico, motivosNoCualifica, notificacionesDe, origenDe, rellenar, textoDefecto, tituloAviso, tituloEvento, type Agenda, type Formulario, type Momento, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
 import { activarMeet, apuntarGrabacion, codigoMeet, crearZoom, proveedorDe } from "./video.ts";
+import { atribuir, reglasCompletas, type MensajeAtrib } from "./atribucion.ts";
+
+/** Atribución automática: con las reglas del calendario, mira quién escribió al lead antes de reservar
+ *  (mensajes enviados desde la app guardan enviado_por) y guarda el resultado en mkt_citas.atribucion. */
+async function atribuirCita(citaId: string, reglasId: string) {
+  const [{ data: c }, { data: rg }] = await Promise.all([
+    db.from("mkt_citas").select("id,empresa_id,persona_id,created_at,atribucion").eq("id", citaId).maybeSingle(),
+    db.from("mkt_atribucion_reglas").select("nombre,cfg").eq("id", reglasId).maybeSingle(),
+  ]);
+  if (!c || !rg) return;
+  const r = reglasCompletas({ ...(rg.cfg ?? {}), nombre: rg.nombre });
+  let msgs: MensajeAtrib[] = [];
+  if (c.persona_id) {
+    const desde = new Date(Date.parse(c.created_at) - r.ventana_dias * 864e5).toISOString();
+    const [{ data: ms }, { data: eq }] = await Promise.all([
+      db.from("mkt_mensajes").select("at,texto,origen,enviado_por,canal,contacto").eq("persona_id", c.persona_id).eq("nos", true)
+        .neq("canal", "NOTA").is("borrado_at", null).gte("at", desde).lte("at", c.created_at).order("at").limit(500),
+      db.from("mkt_equipo").select("nombre,user_id").eq("empresa_id", c.empresa_id).not("user_id", "is", null),
+    ]);
+    const nombre = new Map((eq ?? []).map((p) => [p.user_id as string, p.nombre as string]));
+    msgs = (ms ?? []).map((m) => ({
+      at: m.at, texto: m.texto ?? "",
+      autor: m.enviado_por ? nombre.get(m.enviado_por) ?? "Equipo" : m.origen === "ia" ? "IA" : null,
+      grupo: typeof m.contacto === "string" && m.contacto.endsWith("@g.us"),
+      automatico: m.origen === "auto" || m.origen === "programado",
+    }));
+  }
+  const prompt = (c.atribucion as Record<string, string> | null)?.prompt ?? null;
+  const res = atribuir(msgs, c.created_at, r, prompt);
+  if (!c.persona_id) res.porque.unshift("La reserva aún no está unida a una ficha con conversación");
+  await db.from("mkt_citas").update({ atribucion_setter: res }).eq("id", citaId);
+}
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type, apikey, x-client-info" };
@@ -855,6 +887,9 @@ Deno.serve(async (req) => {
       }).select("id").single();
       if (error) throw new Error(error.message);
       if (rf) await db.from("mkt_frm_respuestas").update({ cita_id: cita.id, paso: "reservada", agenda_id: a.id, ...fijos }).eq("id", rf.id);
+      if (a.setter === "Atribución automática" && (a as { atribucion_id?: string | null }).atribucion_id) {
+        await atribuirCita(cita.id, (a as { atribucion_id: string }).atribucion_id).catch((e) => console.error("atribucion", e));
+      }
 
       // Evento en el Google Calendar del closer, con Meet (si la cita sigue en pie).
       let meet: string | null = null;
