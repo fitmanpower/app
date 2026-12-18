@@ -19,7 +19,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { accionesDeEstado, criteriosIA, accionesQueTocan, limpiarEvaluacion, limpiarSenales, textoParaIA, contacto, descartadaYa, perfilGanador, urlLanding, recordatoriosQueTocan, recordatorioListo, type Recordatorio, errorDe, kArch, kCom, normalizar, puntuar, recorrido, conIA, preguntasIA, textoValor, type Linea, rellenar, versionPublica, type Contenido, type Respuestas } from "./motor.ts";
 import { email, whatsapp } from "./avisos.ts";
-import { enviarInstagram, notaLead } from "./actividad.ts";
+import { enviarInstagram, notaLead, ultimoCanal } from "./actividad.ts";
 import { ia, json, LimiteIA, type Turno } from "./ia.ts";
 import { GUION_POR_DEFECTO, SISTEMA_ASISTENTE, sistemaEvaluar, sistemaRoleplay } from "./prompts.ts";
 
@@ -525,7 +525,16 @@ async function recordatorios(req: Request) {
       if (!tocan.length) continue;
       const at = new Date().toISOString();
       const log: Any[] = tocan.slice(0, -1).map((x) => ({ id: x.id, recordatorio: true, saltado: true, nombre: x.nombre ?? null, tipo: x.tipo, a: "persona", para: null, ok: false, error: "Saltado (tocaba otro más tarde)", at }));
-      const x = tocan[tocan.length - 1];
+      const x0 = tocan[tocan.length - 1];
+      // «Por donde estabais hablando»: el último canal de su conversación (y su número de WhatsApp); si no hay, WhatsApp o email.
+      let x: Recordatorio = x0;
+      if (x0.tipo === "conversacion") {
+        const u = await ultimoCanal(db, f.empresa_id, { nombre: r.nombre, email: r.email, telefono: r.telefono }).catch(() => null);
+        const tel = String(r.telefono ?? "").replace(/\D/g, "").length >= 8;
+        x = u?.canal === "IG" && u.ig24h ? { ...x0, tipo: "instagram" }
+          : u?.canal === "WA" && tel ? { ...x0, tipo: "whatsapp", ...(u.numero ? { numero: u.numero } : {}) }
+          : tel ? { ...x0, tipo: "whatsapp" } : { ...x0, tipo: "email" };
+      }
       const para = (x.tipo === "email" ? r.email : x.tipo === "whatsapp" ? r.telefono : r.telefono || r.email) ?? "";
       // Se apunta antes de mandar, para no repetirlo si dos pasadas coinciden.
       await db.from("mkt_frm_respuestas").update({ avisos: [...avisos, ...log, { id: x.id, recordatorio: true, nombre: x.nombre ?? null, tipo: x.tipo, a: "persona", para: para || null, ok: false, error: "Enviando…", at }] }).eq("id", r.id);
@@ -556,7 +565,7 @@ async function recordatorios(req: Request) {
       const canal = x.tipo === "email" ? "email" : x.tipo === "whatsapp" ? "WhatsApp" : "Instagram";
       await notaLead(db, f.empresa_id, { nombre: r.nombre, email: r.email, telefono: r.telefono },
         `⏸ Lo dejó a medias (${r.agenda_id ? "reserva" : "formulario «" + f.nombre + "»"}${r.paso ? ", en el paso «" + r.paso + "»" : ""}).\n` +
-        (ok ? `📨 Recordatorio automático por ${canal}${x.modo === "ia" ? " (escrito por la IA)" : ""}:\n«${texto.slice(0, 1500)}»` : `⚠ No se le pudo mandar el recordatorio por ${canal}: ${err ?? "error"}`),
+        (ok ? `📨 Recordatorio automático por ${canal}${x0.tipo === "conversacion" ? " (por donde estabais hablando)" : ""}${x.modo === "ia" ? " (escrito por la IA)" : ""}:\n«${texto.slice(0, 1500)}»` : `⚠ No se le pudo mandar el recordatorio por ${canal}: ${err ?? "error"}`),
         { minutos: 5, crear: !!r.agenda_id }); // fuera de un calendario (p. ej. candidatos) solo si ya tiene ficha
       await db.from("mkt_frm_respuestas").update({ avisos: [...avisos, ...log, { id: x.id, recordatorio: true, nombre: x.nombre ?? null, tipo: x.tipo, a: "persona", para: para || null, ok, error: err, at: new Date().toISOString() }] }).eq("id", r.id);
     }

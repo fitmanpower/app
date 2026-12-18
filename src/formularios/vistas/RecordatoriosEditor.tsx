@@ -7,8 +7,8 @@ import { supabase } from "@/lib/supabase";
 import { nid, type Recordatorio } from "../motor";
 
 const HORAS = [[0.25, "15 minutos"], [0.5, "30 minutos"], [1, "1 hora"], [3, "3 horas"], [6, "6 horas"], [12, "12 horas"], [24, "1 día"], [48, "2 días"], [72, "3 días"], [168, "1 semana"]] as const;
-const ICONO: Record<Recordatorio["tipo"], string> = { email: "✉️", whatsapp: "💬", instagram: "📸" };
-const NOMBRE: Record<Recordatorio["tipo"], string> = { email: "Email", whatsapp: "WhatsApp", instagram: "Instagram" };
+const ICONO: Record<Recordatorio["tipo"], string> = { email: "✉️", whatsapp: "💬", instagram: "📸", conversacion: "🔁" };
+const NOMBRE: Record<Recordatorio["tipo"], string> = { email: "Email", whatsapp: "WhatsApp", instagram: "Instagram", conversacion: "Mensaje" };
 const INSTRUCCIONES = "Escríbele un mensaje corto y cercano, como lo haría el setter, para que termine y reserve su llamada. Si en la conversación dijo algo concreto (una duda, su objetivo), menciónalo. Sin presionar.";
 
 export type NumeroWa = { id: string; nombre: string };
@@ -28,8 +28,8 @@ export function useNumerosWa(empresa: string): NumeroWa[] {
 export function nuevoRecordatorio(tipo: Recordatorio["tipo"], primero: boolean): Recordatorio {
   return {
     id: nid("rc"), activo: true, tipo, horas: primero ? 1 : 24, desde: new Date().toISOString(),
-    nombre: `${NOMBRE[tipo]} para terminar`,
-    ...(tipo === "email" ? { asunto: "{nombre}, te queda poco para terminar" } : {}),
+    nombre: tipo === "conversacion" ? "Seguir la conversación" : `${NOMBRE[tipo]} para terminar`,
+    ...(tipo === "email" || tipo === "conversacion" ? { asunto: "{nombre}, te queda poco para terminar" } : {}),
     texto: "Hola {nombre}, has empezado «{formulario}» pero no lo has terminado. Puedes seguir justo por donde lo dejaste aquí:\n{enlace}",
   };
 }
@@ -56,16 +56,17 @@ export function RecordatoriosEditor({ rs, poner, numeros, editor = true, calenda
               {HORAS.map(([h, t]) => <option key={h} value={h}>{t}</option>)}{!HORAS.some(([h]) => h === a.horas) && <option value="otro">{a.horas} horas</option>}</select></label>
             <label>u horas exactas<input type="number" min={0.25} step={0.25} value={a.horas} disabled={!editor} onChange={(e) => set(i, { horas: Math.max(0.25, Number(e.target.value) || 1) })} /></label>
             <label>Y mandar por<select value={a.tipo} disabled={!editor} onChange={(e) => set(i, { tipo: e.target.value as Recordatorio["tipo"] })}>
-              <option value="whatsapp">WhatsApp</option><option value="instagram">Instagram</option><option value="email">Email</option></select></label>
+              <option value="conversacion">Por donde estabais hablando</option><option value="whatsapp">WhatsApp</option><option value="instagram">Instagram</option><option value="email">Email</option></select></label>
             {a.tipo === "whatsapp" && <label>Desde el número<select value={a.numero ?? ""} disabled={!editor} onChange={(e) => set(i, { numero: e.target.value || undefined })}>
               <option value="">El principal</option>{numeros.map((n) => <option key={n.id} value={n.id}>{n.nombre}</option>)}</select></label>}
           </div>
+          {a.tipo === "conversacion" && <small className="frm-mut">Sigue la conversación por el último canal por el que hablasteis: Instagram (si escribió en las últimas 24 horas) o WhatsApp, desde el mismo número. Si no teníais conversación, va por WhatsApp y, si no dejó teléfono, por email.</small>}
           {a.tipo === "instagram" && <small className="frm-mut">Solo llega a quien ya tiene conversación con vosotros por Instagram y os escribió en las últimas 24 horas (norma de Instagram). Si no, queda apuntado como no enviado.</small>}
           <div className="ge-radios rce-modo">
             <label><input type="radio" checked={!ia} disabled={!editor} onChange={() => set(i, { modo: "fijo" })} /> Texto fijo</label>
             <label><input type="radio" checked={ia} disabled={!editor} onChange={() => set(i, { modo: "ia", ia: { instrucciones: a.ia?.instrucciones ?? INSTRUCCIONES, conversacion: a.ia?.conversacion ?? true } })} /> Lo escribe la IA para cada persona</label>
           </div>
-          {a.tipo === "email" && <label>Asunto<input type="text" value={a.asunto ?? ""} disabled={!editor} onChange={(e) => set(i, { asunto: e.target.value })} /></label>}
+          {(a.tipo === "email" || a.tipo === "conversacion") && <label>Asunto{a.tipo === "conversacion" ? " (si acaba yendo por email)" : ""}<input type="text" value={a.asunto ?? ""} disabled={!editor} onChange={(e) => set(i, { asunto: e.target.value })} /></label>}
           {ia ? <>
             <label>Qué tiene que escribir la IA<textarea rows={3} value={a.ia?.instrucciones ?? ""} disabled={!editor} onChange={(e) => set(i, { ia: { ...a.ia, instrucciones: e.target.value } })} /></label>
             <label className="frm-check"><input type="checkbox" checked={!!a.ia?.conversacion} disabled={!editor} onChange={(e) => set(i, { ia: { ...a.ia, conversacion: e.target.checked } })} /> Antes de escribir, la IA lee su conversación con vosotros (Instagram y WhatsApp)</label>
@@ -80,7 +81,8 @@ export function RecordatoriosEditor({ rs, poner, numeros, editor = true, calenda
       );
     })}
     {editor && <div className="frm-fila">
-      <button type="button" className="btn mini" onClick={() => poner([...rs, nuevoRecordatorio("whatsapp", !rs.length)])}>+ Mensaje por WhatsApp</button>
+      <button type="button" className="btn mini" onClick={() => poner([...rs, nuevoRecordatorio("conversacion", !rs.length)])}>+ Por donde estabais hablando</button>
+      <button type="button" className="btn mini" onClick={() => poner([...rs, nuevoRecordatorio("whatsapp", !rs.length)])}>+ Por WhatsApp</button>
       <button type="button" className="btn mini" onClick={() => poner([...rs, nuevoRecordatorio("instagram", !rs.length)])}>+ Por Instagram</button>
       <button type="button" className="btn mini" onClick={() => poner([...rs, nuevoRecordatorio("email", !rs.length)])}>+ Por email</button>
     </div>}
