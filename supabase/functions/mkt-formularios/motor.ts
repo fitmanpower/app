@@ -129,7 +129,8 @@ export type Scorecard = {
   auto?: boolean;            // evaluar sola cada respuesta al recibirla
   instrucciones?: string;    // perfil ideal / contexto para la IA
   criterios: Criterio[];
-  /** Scorecard de Sistemas (mkt_sistemas): si está, sus criterios e instrucciones mandan (las de aquí se añaden como contexto). */
+  /** Scorecard de Sistemas (mkt_sistemas): si está, sus criterios e instrucciones mandan (las de aquí se añaden como contexto).
+   *  Con fuente «preguntas», solo da el contexto: se puntúan las preguntas. */
   sistemaId?: string;
   /** Detector de IA: la IA estima si las respuestas están escritas con IA (texto y señales de escritura: pegado, tiempo…). */
   detectorIA?: DetectorIA;
@@ -552,7 +553,8 @@ export function normalizar(x: unknown): Contenido {
     ? { activo: d0.activo !== false, umbral: Math.max(10, Math.min(Math.round(num(d0.umbral) ?? 70), 100)), efecto: d0.efecto === "descartar" ? "descartar" : "avisar" }
     : null;
   const sistemaId = typeof sc0?.sistemaId === "string" && /^[0-9a-f-]{36}$/i.test(sc0.sistemaId) ? sc0.sistemaId : null;
-  const fuente = sc0?.fuente === "preguntas" && !sistemaId ? "preguntas" as const : null;
+  // «preguntas» + sistemaId: se puntúan las preguntas y la scorecard de Sistemas da el contexto (perfil ideal, qué valora).
+  const fuente = sc0?.fuente === "preguntas" ? "preguntas" as const : null;
   const scorecard: Scorecard | null = sc0 && (criterios.length || sc0.instrucciones || sistemaId || detectorIA || fuente)
     ? { activa: sc0.activa !== false, ...(sc0.auto ? { auto: true } : {}), ...(sc0.instrucciones ? { instrucciones: str(sc0.instrucciones, 4000) } : {}), criterios,
         ...(fuente ? { fuente } : {}), ...(sistemaId ? { sistemaId } : {}), ...(detectorIA ? { detectorIA } : {}) }
