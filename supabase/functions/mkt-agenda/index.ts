@@ -668,15 +668,6 @@ Deno.serve(async (req) => {
       const { data: ag } = await db.from("mkt_agendas").select("*").eq("id", c.agenda_id).maybeSingle();
       return json({ enviados: ag ? await enviarPixeles(db, ag as Agenda, String(body.cita), { tipo: "estado", estado: c.estado }) : 0 });
     }
-    // La llamada ha cambiado de estado (lo avisa un trigger de la base de datos): envíos a píxeles configurados para ese estado.
-    if (accion === "pixel") {
-      const { data: k } = await db.from("mkt_config").select("valor").eq("clave", "sync_key").maybeSingle();
-      if (!k?.valor || req.headers.get("x-sync-key") !== k.valor) return json({ error: "No autorizado" }, 401);
-      const { data: c } = await db.from("mkt_citas").select("agenda_id,estado").eq("id", String(body.cita ?? "")).maybeSingle();
-      if (!c?.agenda_id || c.estado !== body.estado) return json({ enviados: 0 });
-      const { data: ag } = await db.from("mkt_agendas").select("*").eq("id", c.agenda_id).maybeSingle();
-      return json({ enviados: ag ? await enviarPixeles(db, ag as Agenda, String(body.cita), { tipo: "estado", estado: c.estado }) : 0 });
-    }
     // ── Acceso a la app: el admin invita (JWT) o la persona pide su enlace desde /login ──
     if (accion === "invitar") {
       const eid = String(body.empresa ?? "");
@@ -1017,11 +1008,13 @@ Deno.serve(async (req) => {
       const fijos: Record<string, string> = rf ? Object.fromEntries(Object.entries(ctFrm!).filter(([, v]) => v)) as Record<string, string> : ord.fijos;
       const inicio = new Date(h.inicio), fin = new Date(inicio.getTime() + a.duracion_min * 60e3);
       const atribucion = Object.fromEntries(Object.entries(body.atribucion ?? {}).slice(0, 20).map(([k, v]) => [k.slice(0, 40), String(v).slice(0, 200)]));
+      // Momento del embudo: el del enlace o, si el mismo enlace sale en varios sitios, ?momento= en la dirección.
+      const momento = String(a.momento || atribucion.momento || "").slice(0, 80) || null;
       const estado = noCualifica ? (accionNo === "cancelar" ? "cancelada" : "pendiente_setteo") : q?.c === "setteo" ? "pendiente_setteo" : "agendada";
       const { data: cita, error } = await db.from("mkt_citas").insert({
         empresa_id: a.empresa_id, agenda_id: a.id, equipo_id: closerId, inicio: inicio.toISOString(), fin: fin.toISOString(), estado,
         cualifica: frm || f ? !noCualifica : null, motivos, ...(q ? { cualificacion: q.c, frm_respuesta_id: rf!.id } : {}), nombre: fijos.nombre ?? null, email: fijos.email ?? null, telefono: fijos.telefono ?? null,
-        instagram: fijos.instagram ?? null, respuestas, atribucion, setter: a.setter, enlace: a.enlace, zona: zonaValida(body.zona),
+        instagram: fijos.instagram ?? null, respuestas, atribucion, setter: a.setter, enlace: a.enlace, momento, zona: zonaValida(body.zona),
         pixel_ctx: pixelCtx(req, body.px),
       }).select("id").single();
       if (error) throw new Error(error.message);
@@ -1030,8 +1023,9 @@ Deno.serve(async (req) => {
       // Nota en su conversación (y la llamada queda unida a su ficha).
       const pidNota = await notaLead(db, a.empresa_id, { nombre: fijos.nombre, email: fijos.email, telefono: fijos.telefono, instagram: fijos.instagram },
         `📅 Ha reservado llamada en «${a.nombre}»: ${fechaTxt(inicio)} con ${closer.nombre.split(" ")[0]}` +
-        (estado === "cancelada" ? " (cancelada al momento: no cualifica)" : estado === "pendiente_setteo" ? " · pendiente de setteo" : "") + ".", { minutos: 5 });
+        (estado === "cancelada" ? " (cancelada al momento: no cualifica)" : estado === "pendiente_setteo" ? " · pendiente de setteo" : "") + (momento ? ` · 📍 ${momento}` : "") + ".", { minutos: 5 });
       if (pidNota) await db.from("mkt_citas").update({ persona_id: pidNota }).eq("id", cita.id).is("persona_id", null);
+      if (pidNota && momento) await db.from("mkt_personas").update({ momento_embudo: momento }).eq("id", pidNota);
       if (a.setter === "Atribución automática" && (a as { atribucion_id?: string | null }).atribucion_id) {
         await atribuirCita(cita.id, (a as { atribucion_id: string }).atribucion_id).catch((e) => console.error("atribucion", e));
       }

@@ -77,7 +77,11 @@ export type Enlace = {
   limite_horario?: Horario;
   /** Contratación: formulario de preselección de este enlace (un calendario de contratación, un enlace por puesto/formulario). */
   frm_preseleccion_id?: string | null;
+  /** Momento del embudo en el que se manda este enlace (en clase, setter, email, grupo de WhatsApp…): se guarda en la llamada y en la ficha del lead. */
+  momento?: string | null;
 };
+/** Momentos del embudo de partida para los enlaces (se puede escribir cualquier otro). */
+export const MOMENTOS_EMBUDO = ["En la clase en directo", "Grabación de la clase", "Grupo de WhatsApp", "Email", "Setter por DM", "Setter por WhatsApp", "Bio de Instagram", "Stories", "Página de ventas / VSL", "Anuncio", "Repesca"];
 /** Abrir días extra automáticamente cuando el calendario se queda sin huecos. */
 export type DiaExtra = {
   activo?: boolean; menos_de?: number; max?: number;
@@ -99,6 +103,8 @@ export function condicionesExtra(x: DiaExtra): CondicionExtra[] {
   return x.condiciones?.length ? x.condiciones : [{ menos_de: x.menos_de, en_dias: x.en_dias, cuenta_franja: x.cuenta_franja, cuenta_nombre: x.cuenta_nombre }];
 }
 export type Agenda = {
+  /** Solo lo pone un enlace (ver Enlace.momento). */
+  momento?: string | null;
   id: string; empresa_id: string; nombre: string; slug: string; fuente: string; tipo?: string; descripcion: string; activo: boolean;
   duracion_min: number; intervalo_min: number; antelacion_h: number; ventana_dias: number; solo_dias_disponibles: boolean;
   por_hueco: number; reparto: Reparto; miembros: Miembro[];
@@ -296,7 +302,7 @@ export type Cita = {
   /** A quién se atribuye la reserva (ver atribucion.ts). Las antiguas traían tipo «humano» y pagos. */
   atribucion_setter?: { tipo: "setter" | "ia" | "repartida" | "humano"; a?: string[]; pagos?: { setter: string; importe: number }[]; porque: string[]; sin_autor: number; reglas: string } | null;
   meet_url: string | null; created_at: string;
-  token?: string; zona?: string | null; enlace?: string | null; google_event_id?: string | null; updated_at?: string;
+  token?: string; zona?: string | null; enlace?: string | null; momento?: string | null; google_event_id?: string | null; updated_at?: string;
   /** Cambios de la llamada: {t, tipo: reagendada|cancelada|cambio_closer, por: lead|equipo, motivo, antes, quien…}. */
   historial?: { t: string; tipo: string; por?: string; motivo?: string | null; antes?: string; quien?: string | null; closer_antes?: string; closer?: string }[] | null;
 };

@@ -138,7 +138,7 @@ function historial(p: PersonaCrm, todo: TodoPersona): Evento[] {
     if (l.inicio_programa) ev.push({ at: l.inicio_programa + "T12:00:00", t: "Empieza el programa", d: l.coach ?? undefined, c: "#1d8a4b" });
   }
   for (const c of todo.citas) {
-    ev.push({ at: c.created_at, t: "Reserva llamada en la app", d: [viaTxt(c.via) && `por ${viaTxt(c.via)}`, c.enlace].filter(Boolean).join(" · ") || undefined, c: "#f47230" });
+    ev.push({ at: c.created_at, t: "Reserva llamada en la app", d: [viaTxt(c.via) && `por ${viaTxt(c.via)}`, c.enlace, c.momento && `📍 ${c.momento}`].filter(Boolean).join(" · ") || undefined, c: "#f47230" });
     ev.push({ at: c.inicio, t: `Llamada: ${estadoDe(c.estado).t}`, c: estadoDe(c.estado).color ?? "#8a8a8a" });
   }
   // Lo que ha hecho en la app (enlace, datos, preguntas, a medias…); la reserva ya sale arriba con la cita.
@@ -268,7 +268,7 @@ export function Ficha({ id }: { id: string }) {
               {todo?.citas.map((c) => (
                 <div key={c.id} className="crm-llam">
                   <div className="crm-llam-cab"><b>{fHora(c.inicio)}</b><Chip t={estadoDe(c.estado).t} c={estadoDe(c.estado).color ?? "#8a8a8a"} /><span className="m">Reservada en la app</span></div>
-                  <Dl filas={[["Reservó", fHora(c.created_at)], ["Agendó por", viaTxt(c.via) ?? "—"], ["Setter", c.setter], ["Enlace", c.enlace]]} />
+                  <Dl filas={[["Reservó", fHora(c.created_at)], ["Agendó por", viaTxt(c.via) ?? "—"], ["Setter", c.setter], ["Enlace", c.enlace], ["Momento del embudo", c.momento]]} />
                 </div>
               ))}
               {llamadas.map((l) => <Llamada key={l.id} l={l} veNotas />)}

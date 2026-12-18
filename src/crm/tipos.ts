@@ -10,6 +10,7 @@ export type PersonaCrm = {
   msg_at?: string | null; msg_texto?: string | null; msg_nos?: boolean | null; msg_lead_at?: string | null; sin_leer?: number;
   agenda_via?: string | null; ciclo_at?: string | null; foto?: string | null; foto_at?: string | null;
   captacion?: string | null; subsistema?: string | null;
+  /** Momento del embudo en el que agendó (el del enlace de reserva). */ momento_embudo?: string | null;
   fuente_manual?: string | null; seguimiento_at?: string | null; seguimiento_nota?: string | null;
 };
 
