@@ -139,8 +139,13 @@ export const SISTEMAS_SERIE: Sistema[] = [
   { k: "referidos", nombre: "Referidos", icono: "🤝", frases: ["me ha recomendado", "me recomendó", "me ha hablado de ti"], utm: ["referido"], como: "Le ha recomendado otra persona." },
 ];
 /** Tipos de calendario: solo los de Leads llevan sistema de captación y cuentan en las métricas. */
+/** Tipos de calendario (mkt_agendas.tipo). Solo «leads» (venta) lleva sistema de captación y cuenta en las métricas de ventas. */
 export const TIPOS_CALENDARIO = [
-  { k: "leads", t: "Leads" }, { k: "clientes", t: "Clientes" }, { k: "contratacion", t: "Contratación" }, { k: "otro", t: "Otro" },
+  { k: "leads", t: "Venta (leads)", d: "Llamadas de venta con leads. Llevan sistema de captación y cuentan en las métricas de ventas." },
+  { k: "equipo", t: "Reunión de equipo", d: "Reuniones internas (setters, closers…). En Personal elige quién va; con «Colectiva» salen solo las horas en que estáis libres todos." },
+  { k: "contratacion", t: "Contratación", d: "Entrevistas a candidatos. Elige el formulario de preselección: la reserva se une a la respuesta del candidato (por email o teléfono)." },
+  { k: "clientes", t: "Clientes", d: "Llamadas con clientes (seguimiento, revisiones…)." },
+  { k: "otro", t: "Otro", d: "Cualquier otra cosa." },
 ];
 export const sistemasDe = (cfg?: OrigenesCfg) => (cfg?.sistemas?.length ? cfg.sistemas : SISTEMAS_SERIE);
 export const sistemaDe = (cfg: OrigenesCfg | undefined, k: string | null) =>

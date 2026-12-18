@@ -7,7 +7,8 @@ import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useMarketing } from "@/marketing/Contexto";
 import { borrarAgenda, guardarAgenda, guardarFormulario, guardarPersona, leerAgendas, leerEquipo, leerFormularios } from "../datos";
-import { FormularioCalendario } from "./FormularioCalendario";
+import { FormularioCalendario, SiNoCualifica } from "./FormularioCalendario";
+import { MetricasCalendario } from "./MetricasCalendario";
 import { origenesActuales, sistemaDe, sistemasDe, TIPOS_CALENDARIO } from "@/marketing/logica/origenes";
 import { MIN_LLAMADAS_CIERRE, MODOS_AGENDA, modoDe, notificacionesDe, porcentajesCierre, PREGUNTA_TELEFONO, slugDe, TITULO_EVENTO, type Agenda, type DiaExtra, type Enlace, type Formulario, type Franja, type Horario, type Persona, type Recordatorio } from "../logica";
 import { Franjas } from "./VistaEquipo";
@@ -15,6 +16,7 @@ import { RevisarCalendario } from "./RevisarCalendario";
 import { EditorAvisos } from "./EditorAvisos";
 import { EditorDescripcion } from "./EditorDescripcion";
 import { ReglasAtribucion } from "./ReglasAtribucion";
+import { leerFormularios as leerFrm, type Formulario as Frm } from "@/formularios/datos";
 
 /** Dirección pública de reserva (agenda.fitmanpower.com cuando esté el DNS; mientras, la de la app). */
 export const urlReserva = (slug: string) => `${typeof window !== "undefined" ? window.location.origin : ""}/r/${slug}`;
@@ -95,6 +97,7 @@ export function VistaAgendas() {
   const [origen, setOrigen] = useState("");
   const [abiertos, setAbiertos] = useState<string[]>([]);
   const [revisar, setRevisar] = useState<{ a: Agenda; enlace: string | null } | null>(null);
+  const [metricas, setMetricas] = useState<string | null>(null);
   const [estado, setEstado] = useState("todo");
   const [busca, setBusca] = useState("");
   const leer = () => Promise.all([leerAgendas(sesion.empresaId), leerEquipo(sesion.empresaId), leerFormularios(sesion.empresaId)])
@@ -131,6 +134,7 @@ export function VistaAgendas() {
           </select>
           <span className="sp" />
           <input type="search" placeholder="Nombre del calendario" value={busca} onChange={(e) => setBusca(e.target.value)} />
+          {agendas.length > 0 && <button className="btn ghost" type="button" onClick={() => setMetricas((filas[0] ?? agendas[0]).id)}>📊 Métricas</button>}
           {editor && <button className="gl-nuevo" type="button" onClick={crear}>+ Nuevo calendario</button>}
         </div>
         <div className="gl-tabla">
@@ -155,6 +159,7 @@ export function VistaAgendas() {
                     <td className="gl-fecha">{fechaTxt(x.updated_at)}</td>
                     <td className="gl-acc">
                       <button type="button" title="Revisar calendario: horas libres y por qué no" aria-label="Revisar calendario" onClick={() => setRevisar({ a: x, enlace: null })}><IcoCaja /></button>
+                      <button type="button" title="Métricas: hasta dónde llega la gente" aria-label="Métricas" onClick={() => setMetricas(x.id)}>📊</button>
                       <button type="button" title="Editar" aria-label="Editar" onClick={() => setAbierta({ id: x.id })}><IcoLapiz /></button>
                       <button type="button" title="Copiar enlace de reserva" aria-label="Copiar enlace" onClick={() => copiar(x.slug)}><IcoCompartir /></button>
                       <a title="Abrir página de reserva" aria-label="Abrir página de reserva" href={`/r/${x.slug}`} target="_blank" rel="noreferrer"><IcoVer /></a>
@@ -186,6 +191,7 @@ export function VistaAgendas() {
           </table>
         </div>
       </section>
+      {metricas && <MetricasCalendario agendas={agendas} inicial={metricas} onCerrar={() => setMetricas(null)} />}
       {revisar && <RevisarCalendario eid={sesion.empresaId} agenda={revisar.a} enlace={revisar.enlace} onCerrar={() => setRevisar(null)} />}
     </div>
   );
@@ -268,7 +274,8 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, seccion, en
             <label className="ge-campo">URL personalizada<div className="ge-url"><span>/r/</span><input type="text" value={x.slug} disabled={!editor} onChange={(e) => set("slug", e.target.value)} /></div></label>
             <div className="ge-2">
               <label className="ge-campo">Tipo de calendario<select value={x.tipo ?? "leads"} disabled={!editor} onChange={(e) => set("tipo", e.target.value)}>{TIPOS_CALENDARIO.map((t) => <option key={t.k} value={t.k}>{t.t}</option>)}</select>
-                <small>Solo los de Leads llevan sistema de captación y cuentan en las métricas de ventas.</small></label>
+                <small>{TIPOS_CALENDARIO.find((t) => t.k === (x.tipo ?? "leads"))?.d}</small></label>
+              {x.tipo === "contratacion" && <FormPreseleccion x={x} set={set} editor={editor} />}
               {(x.tipo ?? "leads") === "leads" && <label className="ge-campo">Sistema de captación<select value={x.fuente} disabled={!editor} onChange={(e) => set("fuente", e.target.value)}>
                 {!sistemasDe(origenesActuales()).some((s) => s.k === x.fuente) && <option value={x.fuente}>{origenDe({ fuente: x.fuente })} (antiguo)</option>}
                 {sistemasDe(origenesActuales()).filter((s) => s.activo !== false || s.k === x.fuente).map((s) => <option key={s.k} value={s.k}>{s.icono} {s.nombre}</option>)}
@@ -388,8 +395,10 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, seccion, en
             {x.gracias?.url ? <label className="ge-campo">Dirección de la página<input type="url" value={x.gracias.url} disabled={!editor} onChange={(e) => set("gracias", { ...x.gracias, url: e.target.value })} /></label> : <>
               <label className="ge-campo">Título<input type="text" value={x.gracias?.titulo ?? ""} disabled={!editor} placeholder="¡Tu llamada está reservada!" onChange={(e) => set("gracias", { ...x.gracias, titulo: e.target.value })} /></label>
               <label className="ge-campo">Texto<textarea rows={4} value={x.gracias?.mensaje ?? ""} disabled={!editor} placeholder="Te escribiremos por WhatsApp para confirmar la llamada. Asegúrate de estar en un lugar tranquilo y conéctate 5 minutos antes." onChange={(e) => set("gracias", { ...x.gracias, mensaje: e.target.value })} /></label>
-              <p className="meta">El botón «Confirmar por WhatsApp» usa el número del formulario (sección Formulario).</p>
+              <p className="meta">El botón «Confirmar por WhatsApp» usa el número de «WhatsApp para dudas» (abajo).</p>
             </>}
+            <p className="ge-lbl gfc-tit">Si no cualifica</p>
+            <SiNoCualifica x={x} set={set} editor={editor} />
           </>}
 
           {sec === "notificaciones" && <>
@@ -647,4 +656,17 @@ function TipoAgendamiento({ x, set, editor, num, equipo, cierre }: { x: Agenda; 
         <p className="meta">¿Ves una hora ocupada que crees libre? Pulsa el botón «Revisar calendario» (el de la caja) en la lista de calendarios: dice por qué cada hora está libre u ocupada para cada persona.</p></div>
     </>}
   </>;
+}
+
+/** Contratación: formulario de preselección de los candidatos (va aparte de la reserva). La reserva se une a su respuesta por email o teléfono. */
+function FormPreseleccion({ x, set, editor }: { x: Agenda; set: <K extends keyof Agenda>(k: K, v: Agenda[K]) => void; editor: boolean }) {
+  const [forms, setForms] = useState<Frm[] | null>(null);
+  useEffect(() => { leerFrm(x.empresa_id).then(setForms, () => setForms([])); }, [x.empresa_id]);
+  const lista = (forms ?? []).filter((f) => f.tipo === "contratacion" || f.id === x.frm_preseleccion_id);
+  return <label className="ge-campo">Formulario de preselección
+    <select value={x.frm_preseleccion_id ?? ""} disabled={!editor || !forms} onChange={(e) => set("frm_preseleccion_id", e.target.value || null)}>
+      <option value="">— Ninguno —</option>
+      {lista.map((f) => <option key={f.id} value={f.id}>{f.nombre}</option>)}
+    </select>
+    <small>Al reservar, la llamada se une a la respuesta del candidato en ese formulario (mismo email o teléfono) y en sus Respuestas se ve la llamada.</small></label>;
 }

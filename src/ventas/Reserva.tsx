@@ -137,6 +137,23 @@ export function Reserva({ slug }: { slug: string }) {
         try { const u = new URL(window.location.href); u.searchParams.delete("seguir"); window.history.replaceState(null, "", u.toString()); } catch { /* */ }
         return;
       }
+      // Datos que ya tenemos del lead (enlace personal desde el chat, ficha…): se rellenan solos y,
+      // si están los tres, se salta el paso de contacto.
+      const q = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : new URLSearchParams();
+      const ya = { nombre: (q.get("nombre") ?? q.get("name") ?? "").slice(0, 120).trim(), email: (q.get("email") ?? "").slice(0, 160).trim(), telefono: (q.get("telefono") ?? q.get("phone") ?? q.get("tel") ?? "").slice(0, 40).trim() };
+      if (ya.nombre || ya.email || ya.telefono) setResp((x) => ({ ...x, ...Object.fromEntries(Object.entries(ya).filter(([, v]) => v)) }));
+      const completos = !!ya.nombre && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ya.email) && ya.telefono.replace(/\D/g, "").length >= 8;
+      if (j.frm && completos && ord.includes("contacto")) {
+        try {
+          const r = await llamar("paso", { slug, token: null, paso: "contacto", contacto: ya, params: Object.fromEntries(q.entries()) });
+          if (r.token) { tokenRef.current = r.token; setToken(r.token); }
+        } catch { /* se guardará al reservar */ }
+        const h = new Set<PasoReserva>(["contacto"]);
+        setHechos(h);
+        const k = Math.max(0, ord.findIndex((b) => !h.has(b)));
+        setBi(k); setPaso(pasoDe(ord[k], true));
+        return;
+      }
       setPaso(pasoDe(ord[0], !!j.frm));
     }, (e) => setPaso({ t: "error", msg: e.message }));
   }, [slug]);

@@ -54,8 +54,6 @@ export function FormularioCalendario({ x, set, editor, aviso, viejos }: Props) {
   const [modo, setModo] = useState<"existente" | "propio" | null>(null);
   const modoVisto = modo ?? (elegido ? (elegido.agenda_id === x.id ? "propio" : "existente") : null);
   const viejo = viejos.find((f) => f.id === x.formulario_id) ?? null;
-  const pre: Prellamada = x.prellamada ?? {};
-  const setPre = (c: Partial<Prellamada>) => set("prellamada", { ...pre, ...c });
   const orden = pasosDe(x);
 
   const crearPropio = async () => {
@@ -74,10 +72,10 @@ export function FormularioCalendario({ x, set, editor, aviso, viejos }: Props) {
       <div className="gfc-capa-cab">
         <b>Formulario de «{x.nombre}»</b>
         <span className="sp" />
-        <span className="meta">Se guarda solo. Pulsa «Publicar» arriba para que lo vean los leads.</span>
+        <span className="meta">Se guarda solo. Pulsa «Publicar» para que lo vean los leads.</span>
         <button type="button" className="gl-nuevo" onClick={() => { setEditando(null); leer(); }}>✓ Volver al calendario</button>
       </div>
-      <main className="frm-main"><EditorFrm id={editando} /></main>
+      <main className="frm-main"><EditorFrm id={editando} onVolver={() => { setEditando(null); leer(); }} /></main>
     </div>
   );
 
@@ -85,7 +83,7 @@ export function FormularioCalendario({ x, set, editor, aviso, viejos }: Props) {
     <h3>Formulario</h3>
     <p className="ge-sub-t">Las preguntas que responde el lead al reservar. Cada respuesta puede dejarle como <b>Cualifica</b>, <b>Requiere setteo</b> o <b>No cualifica</b>.</p>
 
-    <p className="ge-lbl">1 · ¿Qué formulario usa?</p>
+    <p className="ge-lbl gfc-tit">1 · ¿Qué formulario usa?</p>
     <div className="ge-radios">
       <label><input type="radio" checked={modoVisto === "existente"} disabled={!editor} onChange={() => setModo("existente")} /> Uno ya hecho del apartado Formularios</label>
       <label><input type="radio" checked={modoVisto === "propio"} disabled={!editor} onChange={() => { setModo("propio"); if (propio) set("frm_id", propio.id); }} /> Crear uno solo para este calendario</label>
@@ -113,14 +111,14 @@ export function FormularioCalendario({ x, set, editor, aviso, viejos }: Props) {
       </details>
     )}
 
-    <p className="ge-lbl">2 · Diseño</p>
+    <p className="ge-lbl gfc-tit">2 · Diseño</p>
     <div className="ge-radios">
       <label><input type="radio" checked={(x.apariencia?.diseno_form ?? "simple") === "simple"} disabled={!editor} onChange={() => set("apariencia", { ...(x.apariencia ?? {}), diseno_form: "simple" })} /> Simple: todas las preguntas juntas</label>
       <label><input type="radio" checked={x.apariencia?.diseno_form === "pasos"} disabled={!editor} onChange={() => set("apariencia", { ...(x.apariencia ?? {}), diseno_form: "pasos" })} /> Paso a paso: una pregunta cada vez, con barra de avance (tipo Typeform)</label>
     </div>
 
     {x.frm_id && <>
-      <p className="ge-lbl">3 · Orden de los pasos</p>
+      <p className="ge-lbl gfc-tit">3 · Orden de los pasos</p>
       <ol className="gfc-orden">
         {orden.map((k, i) => {
           const d = PASOS_RESERVA.find((p) => p.k === k)!;
@@ -130,26 +128,48 @@ export function FormularioCalendario({ x, set, editor, aviso, viejos }: Props) {
               <button type="button" className="btn ghost" disabled={i === orden.length - 1} onClick={() => mover(i + 1)} aria-label="Bajar">↓</button></>}</li>;
         })}
       </ol>
+      {elegido && (!elegido.publicado || !elegido.activo) && <p className="gfc-warn">⚠ Este orden se aplica cuando el formulario esté publicado. Ahora mismo la página de reserva usa el formulario antiguo, que va siempre «calendario y luego preguntas». Pulsa «Editar preguntas aquí» y luego «Publicar».</p>}
       <small className="meta">Con los datos de contacto antes que las preguntas, a quien lo deja a medias se le puede repescar (recordatorios en el formulario, pestaña «Recordatorios»).</small>
+      <p className="gfc-nota">💡 Los datos de contacto que ya tengamos se rellenan solos: si el enlace lleva <code>?nombre=</code>, <code>?email=</code> o <code>?telefono=</code> (como el enlace personal que se manda desde el chat), salen escritos, y si están los tres el lead se salta ese paso.</p>
 
-      <p className="ge-lbl">4 · Según las respuestas</p>
-      <div className="gfc-cual">
-        <p><span className="gfc-pt" style={{ background: "#16a34a" }} /> <b>Cualifica:</b> reserva normal.</p>
-        <p><span className="gfc-pt" style={{ background: "#f97316" }} /> <b>Requiere setteo:</b> la llamada queda «pendiente de setteo» y se avisa al setter. En cada opción del formulario: «Requiere setteo».</p>
-        <p><span className="gfc-pt" style={{ background: "#dc2626" }} /> <b>No cualifica</b> (opción «Elimina»):</p>
-        {NO_CUALIFICA.map((a) => (
-          <label key={a.k} className="ck ven-accion"><input type="radio" name={"nc-" + x.id} checked={(pre.no_cualifica ?? "avisar") === a.k} disabled={!editor}
-            onChange={() => setPre({ no_cualifica: a.k })} /> <span><b>{a.t}</b><br />{a.d}</span></label>
-        ))}
-        {pre.no_cualifica === "bloquear" && <label className="ge-campo">Mensaje que verá<input type="text" value={pre.mensaje_bloqueo ?? ""} disabled={!editor} placeholder="Ahora mismo no podemos ofrecerte una llamada…" onChange={(e) => setPre({ mensaje_bloqueo: e.target.value })} /></label>}
-        <label className="ge-campo">WhatsApp para dudas (número con prefijo)<input type="text" value={pre.whatsapp ?? ""} disabled={!editor} placeholder="+34 600 000 000" onChange={(e) => setPre({ whatsapp: e.target.value })} /></label>
-        <small className="meta">Pronto: apartado «Prellamada» para elegir más cosas en cada caso (otra landing, mensajes del setter o del closer…).</small>
-      </div>
-
-      <p className="ge-lbl">5 · Hasta dónde llega la gente (últimos 30 días)</p>
-      {elegido ? <Embudo agenda={x} f={elegido} /> : <p className="meta">Cargando…</p>}
+      <p className="ge-lbl gfc-tit">4 · Según las respuestas</p>
+      <p className="meta">En cada opción de las preguntas eliges a cuál de estos tres resultados lleva. Qué ve el lead y qué se hace en cada caso se configura después, en «Página de confirmación» y «Notificaciones».</p>
+      <Resultados f={elegido} onEditar={editor && elegido ? () => setEditando(elegido.id) : undefined} />
     </>}
   </>;
+}
+
+/** Los tres resultados posibles y cuántas opciones del formulario llevan a cada uno. */
+function Resultados({ f, onEditar }: { f: Frm | null; onEditar?: () => void }) {
+  const ops = (f ? (f.publicado ?? f.borrador).preguntas : []).flatMap((p) => p.opciones ?? []);
+  const n = (e: string) => ops.filter((o) => o.efecto === e).length;
+  const filas = [
+    { c: "#16a34a", t: "Cualifica", d: "Reserva normal.", k: ops.length - n("eliminar") - n("setteo"), o: "el resto de opciones" },
+    { c: "#f97316", t: "Requiere setteo", d: "La llamada queda pendiente de que un setter hable antes con el lead.", k: n("setteo"), o: "opción «Requiere setteo»" },
+    { c: "#dc2626", t: "No cualifica", d: "Por defecto se mantiene la cita y se avisa al setter.", k: n("eliminar"), o: "opción «Elimina»" },
+  ];
+  return (
+    <div className="gfc-res">
+      {filas.map((r) => <div key={r.t} className="gfc-res-f"><span className="gfc-pt" style={{ background: r.c }} /><b>{r.t}</b><span className="meta">{r.d}</span><span className="sp" /><span className="gfc-res-n">{r.k} {r.k === 1 ? "opción" : "opciones"} · {r.o}</span></div>)}
+      {onEditar && <button type="button" className="btn ghost" onClick={onEditar}>✏️ Elegir en las preguntas</button>}
+    </div>
+  );
+}
+
+/** «Si no cualifica»: qué pasa con la reserva. Va en «Página de confirmación». */
+export function SiNoCualifica({ x, set, editor }: { x: Agenda; set: Props["set"]; editor: boolean }) {
+  const pre: Prellamada = x.prellamada ?? {};
+  const setPre = (c: Partial<Prellamada>) => set("prellamada", { ...pre, ...c });
+  return (
+    <div className="gfc-cual">
+      {NO_CUALIFICA.map((a) => (
+        <label key={a.k} className="ck ven-accion"><input type="radio" name={"nc-" + x.id} checked={(pre.no_cualifica ?? "avisar") === a.k} disabled={!editor}
+          onChange={() => setPre({ no_cualifica: a.k })} /> <span><b>{a.t}</b><br />{a.d}</span></label>
+      ))}
+      {pre.no_cualifica === "bloquear" && <label className="ge-campo">Mensaje que verá<input type="text" value={pre.mensaje_bloqueo ?? ""} disabled={!editor} placeholder="Ahora mismo no podemos ofrecerte una llamada…" onChange={(e) => setPre({ mensaje_bloqueo: e.target.value })} /></label>}
+      <label className="ge-campo">WhatsApp para dudas (número con prefijo)<input type="text" value={pre.whatsapp ?? ""} disabled={!editor} placeholder="+34 600 000 000" onChange={(e) => setPre({ whatsapp: e.target.value })} /></label>
+    </div>
+  );
 }
 
 function EstadoFrm({ f, onEditar }: { f: Frm; onEditar?: () => void }) {
@@ -171,19 +191,27 @@ function EstadoFrm({ f, onEditar }: { f: Frm; onEditar?: () => void }) {
 
 type Fila = { fase: string; paso: string | null; respuestas: Record<string, unknown>; cita_id: string | null; email: string | null; telefono: string | null; params: Record<string, string> | null };
 
-/** Embudo del calendario: visitas → hora → datos → cada pregunta → preguntas terminadas → reservas. */
-function Embudo({ agenda, f }: { agenda: Agenda; f: Frm }) {
-  const [filas, setFilas] = useState<Fila[] | null>(null);
-  const [vis, setVis] = useState({ visitas: 0, horas: 0 });
+/** Embudo del calendario entre dos días (incluidos): visitas → hora → datos → cada pregunta → preguntas terminadas → reservas. */
+export function Embudo({ agenda, f, desde, hasta }: { agenda: Agenda; f: Frm | null; desde: string; hasta: string }) {
+  const clave = `${agenda.id}|${desde}|${hasta}`;
+  const [res, setRes] = useState<{ k: string; filas: Fila[]; vis: { visitas: number; horas: number } } | null>(null);
   useEffect(() => {
-    const desde = new Date(Date.now() - 30 * 864e5);
-    supabase().from("mkt_frm_respuestas").select("fase,paso,respuestas,cita_id,email,telefono,params").eq("agenda_id", agenda.id).gte("created_at", desde.toISOString()).limit(5000)
-      .then(({ data }) => setFilas(((data ?? []) as Fila[]).filter((r) => !r.params?.prueba)));
-    supabase().from("mkt_agenda_visitas").select("visitas,horas").eq("agenda_id", agenda.id).gte("dia", desde.toISOString().slice(0, 10))
-      .then(({ data }) => setVis((data ?? []).reduce((s, d) => ({ visitas: s.visitas + d.visitas, horas: s.horas + d.horas }), { visitas: 0, horas: 0 })));
-  }, [agenda.id]);
-  const pregs = useMemo(() => (f.publicado ?? f.borrador).preguntas.filter((p) => !esPantalla(p)), [f]);
-  if (!filas) return <p className="meta">Cargando…</p>;
+    let vivo = true;
+    const fin = new Date(new Date(hasta + "T00:00:00").getTime() + 864e5).toISOString();
+    Promise.all([
+      supabase().from("mkt_frm_respuestas").select("fase,paso,respuestas,cita_id,email,telefono,params").eq("agenda_id", agenda.id)
+        .gte("created_at", new Date(desde + "T00:00:00").toISOString()).lt("created_at", fin).limit(10000),
+      supabase().from("mkt_agenda_visitas").select("visitas,horas").eq("agenda_id", agenda.id).gte("dia", desde).lte("dia", hasta),
+    ]).then(([r, v]) => vivo && setRes({
+      k: clave,
+      filas: ((r.data ?? []) as Fila[]).filter((x) => !x.params?.prueba),
+      vis: (v.data ?? []).reduce((s, d) => ({ visitas: s.visitas + d.visitas, horas: s.horas + d.horas }), { visitas: 0, horas: 0 }),
+    }));
+    return () => { vivo = false; };
+  }, [agenda.id, desde, hasta, clave]);
+  const pregs = useMemo(() => (f ? (f.publicado ?? f.borrador).preguntas.filter((p) => !esPantalla(p)) : []), [f]);
+  if (!res || res.k !== clave) return <p className="meta">Cargando…</p>;
+  const { filas, vis } = res;
   const datos = filas.filter((r) => r.email || r.telefono).length;
   const empezaron = filas.filter((r) => Object.keys(r.respuestas ?? {}).length > 0).length;
   const terminaron = filas.filter((r) => r.fase === "completa").length;
@@ -205,7 +233,7 @@ function Embudo({ agenda, f }: { agenda: Agenda; f: Frm }) {
           <span className="gfc-e-n">{l.n}{vis.visitas > 0 && i > 0 ? <small> · {Math.round((l.n / vis.visitas) * 100)}%</small> : null}</span>
         </div>
       ))}
-      <p className="meta">{repescar} {repescar === 1 ? "persona dejó" : "personas dejaron"} sus datos sin reservar: se les puede repescar con los recordatorios del formulario. Las visitas cuentan desde hoy (antes no se medían).</p>
+      <p className="meta">{repescar} {repescar === 1 ? "persona dejó" : "personas dejaron"} sus datos sin reservar: se les puede repescar con los recordatorios del formulario. Las visitas y los pasos se miden desde el 18 de diciembre y solo con el formulario nuevo publicado.</p>
     </div>
   );
 }

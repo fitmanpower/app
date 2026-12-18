@@ -33,7 +33,8 @@ function revisar(c: Contenido): string[] {
   return a;
 }
 
-export function Editor({ id }: { id: string }) {
+/** onVolver: el editor va dentro de otra pantalla (p. ej. un calendario): «Volver» cierra en vez de ir a Formularios. */
+export function Editor({ id, onVolver }: { id: string; onVolver?: () => void }) {
   const { editor, aviso } = useMarketing();
   const [f, setF] = useState<Formulario | null>(null);
   const [b, setB] = useState<Contenido | null>(null);
@@ -150,14 +151,14 @@ export function Editor({ id }: { id: string }) {
   return (
     <div className={"frm-editor" + (vista && !asisAbierto ? " con-vista" : "")}>
       <div className="frm-cab">
-        <Link href="/formularios" className="btn ghost mini">← Formularios</Link>
+        {onVolver ? <button type="button" className="btn ghost mini" onClick={onVolver}>← Volver al calendario</button> : <Link href="/formularios" className="btn ghost mini">← Formularios</Link>}
         <input className="frm-nombre" value={f.nombre} onChange={(e) => setF({ ...f, nombre: e.target.value })} onBlur={(e) => e.target.value.trim() && guardarDatos({ nombre: e.target.value.trim() })} aria-label="Nombre del formulario" />
         <span className={"frm-guardado " + estado}>{estado === "guardado" ? "Guardado" : estado === "guardando" ? "Guardando…" : estado === "pendiente" ? "Cambios…" : "Error al guardar"}</span>
         <span className="sp" />
         <button type="button" className={"btn mini" + (asisAbierto ? " on" : "")} onClick={alternarAsis} title="El asistente puede cambiar todo el formulario: pantallas, finales, tareas, recordatorios, scorecard, ajustes… (nunca publica)">✨ Asistente</button>
         <button type="button" className={"btn mini" + (vista ? " on" : "")} onClick={() => setVista(!vista)}>Vista previa</button>
         <a className="btn mini" href={`/f/${f.slug}?prueba=1`} target="_blank" rel="noopener" title="Abre el formulario de verdad (vídeo, test con IA…) sin publicarlo. Tu respuesta queda marcada como prueba.">Probar ↗</a>
-        <Link className="btn mini" href={`/formularios/${id}/respuestas`}>Respuestas</Link>
+        {onVolver ? <a className="btn mini" href={`/formularios/${id}/respuestas`} target="_blank" rel="noopener">Respuestas ↗</a> : <Link className="btn mini" href={`/formularios/${id}/respuestas`}>Respuestas</Link>}
         {editor && (confirmar
           ? <span className="frm-confirmar">{avisos.length > 0 && <span className="frm-mut">{avisos.length} aviso(s) ·</span>}<button type="button" className="btn primary mini" onClick={hacerPublicar}>Sí, publicar</button><button type="button" className="btn ghost mini" onClick={() => setConfirmar(false)}>No</button></span>
           : <button type="button" className="btn primary mini" disabled={!sinPublicar} onClick={() => setConfirmar(true)}>{!f.publicado ? "Publicar" : sinPublicar ? "Publicar cambios" : "Publicado"}</button>)}

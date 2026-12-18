@@ -219,8 +219,11 @@ export function FichaCita({ cita: inicial, agendas, equipo, onCerrar, onCambio }
 
         {c.atribucion_setter && (
           <section className="fc-sec">
-            <h4>Atribución · {c.atribucion_setter.tipo === "ia" ? "🤖 Reserva de IA" : "🙋 Reserva de setter"}</h4>
-            <p>{c.atribucion_setter.pagos.length ? c.atribucion_setter.pagos.map((p) => `${p.setter}: ${p.importe} €`).join(" · ") : "Nadie cobra todavía (revisa el porqué)."}</p>
+            {(() => {
+              const at = c.atribucion_setter!, quien = at.a ?? at.pagos?.map((p) => p.setter) ?? [];
+              return <><h4>Atribución · {at.tipo === "ia" ? "🤖 IA" : at.tipo === "repartida" ? "👥 Repartida" : "🙋 Setter"}</h4>
+                <p>{quien.length ? quien.join(" · ") : "Sin atribuir (revisa el porqué)."}</p></>;
+            })()}
             <ul className="meta">{c.atribucion_setter.porque.map((t, i) => <li key={i}>{t}</li>)}</ul>
             <p className="meta">Reglas «{c.atribucion_setter.reglas}»{c.atribucion_setter.sin_autor ? ` · ⚠️ ${c.atribucion_setter.sin_autor} mensaje(s) enviados fuera de la app: no se sabe quién los escribió` : ""}</p>
           </section>

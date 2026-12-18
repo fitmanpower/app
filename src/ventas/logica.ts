@@ -102,6 +102,8 @@ export type Agenda = {
   limite_horario?: Horario | null;
   /** Formulario del apartado Formularios (mkt_frm_formularios) que rellena el lead. Si está, manda sobre formulario_id (el antiguo). */
   frm_id?: string | null;
+  /** Contratación: formulario de preselección del candidato (mkt_frm_formularios). */
+  frm_preseleccion_id?: string | null;
   /** Orden de los pasos de la reserva. */
   pasos?: PasoReserva[] | null;
   /** Qué pasa según la cualificación de las respuestas (más adelante: apartado Prellamada). */
@@ -139,7 +141,8 @@ export type Cita = {
   estado: string; cualifica: boolean | null; motivos: string[]; nombre: string | null; email: string | null; telefono: string | null;
   instagram: string | null; respuestas: Respuesta[]; atribucion: Record<string, string>; setter: string | null;
   /** Resultado de la atribución automática (IA o setter y cuánto cobra), ver atribucion.ts. */
-  atribucion_setter?: { tipo: "ia" | "humano"; pagos: { setter: string; importe: number }[]; porque: string[]; sin_autor: number; reglas: string } | null;
+  /** A quién se atribuye la reserva (ver atribucion.ts). Las antiguas traían tipo «humano» y pagos. */
+  atribucion_setter?: { tipo: "setter" | "ia" | "repartida" | "humano"; a?: string[]; pagos?: { setter: string; importe: number }[]; porque: string[]; sin_autor: number; reglas: string } | null;
   meet_url: string | null; created_at: string;
   token?: string; zona?: string | null; enlace?: string | null; google_event_id?: string | null; updated_at?: string;
   /** Cambios de la llamada: {t, tipo: reagendada|cancelada|cambio_closer, por: lead|equipo, motivo, antes, quien…}. */
