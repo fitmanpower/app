@@ -668,6 +668,15 @@ Deno.serve(async (req) => {
       const { data: ag } = await db.from("mkt_agendas").select("*").eq("id", c.agenda_id).maybeSingle();
       return json({ enviados: ag ? await enviarPixeles(db, ag as Agenda, String(body.cita), { tipo: "estado", estado: c.estado }) : 0 });
     }
+    // La llamada ha cambiado de estado (lo avisa un trigger de la base de datos): envíos a píxeles configurados para ese estado.
+    if (accion === "pixel") {
+      const { data: k } = await db.from("mkt_config").select("valor").eq("clave", "sync_key").maybeSingle();
+      if (!k?.valor || req.headers.get("x-sync-key") !== k.valor) return json({ error: "No autorizado" }, 401);
+      const { data: c } = await db.from("mkt_citas").select("agenda_id,estado").eq("id", String(body.cita ?? "")).maybeSingle();
+      if (!c?.agenda_id || c.estado !== body.estado) return json({ enviados: 0 });
+      const { data: ag } = await db.from("mkt_agendas").select("*").eq("id", c.agenda_id).maybeSingle();
+      return json({ enviados: ag ? await enviarPixeles(db, ag as Agenda, String(body.cita), { tipo: "estado", estado: c.estado }) : 0 });
+    }
     // ── Acceso a la app: el admin invita (JWT) o la persona pide su enlace desde /login ──
     if (accion === "invitar") {
       const eid = String(body.empresa ?? "");
