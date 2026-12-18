@@ -12,7 +12,7 @@
 //        (JWT; admin/editor para cualquiera, «solo ver» solo para sí) añadir una llamada a mano: evento en su Google con Meet/Zoom y grabación automática.
 // Despliegue con verify_jwt = false (es pública). Escribe con service role.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { porcentajesCierre, modoDe, PASOS_DEFECTO, pasosDe, type Prellamada, ACTIVAS, POR_REAGENDAR, aplica, estadoDe, calcularHuecos, revisarHuecos, conEnlace, conTelefono, elegirCloser, formPublico, motivosNoCualifica, notificacionesDe, origenDe, rellenar, textoDefecto, tituloAviso, tituloEvento, type Agenda, type Formulario, type Momento, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
+import { MENSAJE_GRACIAS, TITULO_GRACIAS, paginaFin, type ResultadoReserva, porcentajesCierre, modoDe, PASOS_DEFECTO, pasosDe, type Prellamada, ACTIVAS, POR_REAGENDAR, aplica, estadoDe, calcularHuecos, revisarHuecos, conEnlace, conTelefono, elegirCloser, formPublico, motivosNoCualifica, notificacionesDe, origenDe, rellenar, textoDefecto, tituloAviso, tituloEvento, type Agenda, type Formulario, type Momento, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
 import { activarMeet, apuntarGrabacion, codigoMeet, crearZoom, proveedorDe } from "./video.ts";
 import { atribuir, reglasCompletas, type MensajeAtrib } from "./atribucion.ts";
 
@@ -941,8 +941,10 @@ Deno.serve(async (req) => {
       const leadEmail = notificacionesDe(a).find((n) => n.momento === "reservada" && n.canal === "email" && n.para === "lead" && n.id in env);
       await db.from("mkt_citas").update({ avisos: { ...(leadEmail ? { confirmacion: marca(env[leadEmail.id]) } : {}), ...Object.fromEntries(Object.entries(env).map(([k, ok]) => [`reservada_${k}`, marca(ok)])), ...ya } }).eq("id", cita.id);
 
-      const msg = a.gracias?.mensaje || "Te escribiremos por WhatsApp para confirmar la llamada. Asegúrate de estar en un lugar tranquilo y conéctate 5 minutos antes.";
-      return json({ ok: true, titulo: a.gracias?.titulo || "¡Tu llamada está reservada!", mensaje: msg, url: a.gracias?.url || null, meet_url: meet,
+      const msg = a.gracias?.mensaje || MENSAJE_GRACIAS;
+      const res: ResultadoReserva = q ? q.c : noCualifica ? "no_cualifica" : "cualifica";
+      const pf = paginaFin(a.gracias, res);
+      return json({ ok: true, titulo: a.gracias?.titulo || TITULO_GRACIAS, mensaje: msg, url: pf.url, bloques: pf.bloques, resultado: res, nombre: fijos.nombre ?? null, meet_url: meet,
         inicio: inicio.toISOString(), fin: fin.toISOString(), calendario: a.nombre, closer: closer.nombre.split(" ")[0], whatsapp: (frm ? pre.whatsapp : f?.ajustes?.whatsapp) ?? null });
     }
     return json({ error: "Acción no válida" }, 400);

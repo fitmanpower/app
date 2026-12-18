@@ -10,13 +10,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FN_AGENDA } from "./datos";
 import { esColor, htmlDe } from "./textoRico";
-import { anchoLogo, PASOS_DEFECTO, type Apariencia, type PasoReserva, type Pregunta } from "./logica";
+import { anchoLogo, bloquesDefecto, PASOS_DEFECTO, type Apariencia, type BloqueFin, type PasoReserva, type Pregunta } from "./logica";
 import { Publico, type EnCalendario } from "@/formularios/publico/Publico";
 
 type Info = { nombre: string; descripcion: string; duracion_min: number; zona: string; logo?: string; apariencia?: Apariencia | null; formulario: { preguntas: Pregunta[]; ajustes: { whatsapp?: string } } | null;
   frm?: { slug: string } | null; pasos?: PasoReserva[]; whatsapp?: string | null };
 type Hueco = { inicio: string };
-type Paso = { t: "cargando" } | { t: "error"; msg: string } | { t: "fecha" } | { t: "datos" } | { t: "contacto" } | { t: "frm" } | { t: "bloqueado"; msg: string } | { t: "hecho"; titulo: string; msg: string; meet?: string; inicio?: string; fin?: string; calendario?: string; closer?: string; whatsapp?: string };
+type Paso = { t: "cargando" } | { t: "error"; msg: string } | { t: "fecha" } | { t: "datos" } | { t: "contacto" } | { t: "frm" } | { t: "bloqueado"; msg: string } | { t: "hecho"; titulo: string; msg: string; meet?: string; inicio?: string; fin?: string; calendario?: string; closer?: string; whatsapp?: string; bloques?: BloqueFin[]; nombre?: string };
 /** Datos de contacto del paso propio (con formulario nuevo): los tres obligatorios. */
 const CONTACTO: Pregunta[] = [
   { id: "nombre", tipo: "texto", titulo: "Nombre completo", obligatoria: true, campo: "nombre" },
@@ -80,6 +80,45 @@ function descargarIcs(inicio: string, fin: string, meet?: string) {
   a.href = URL.createObjectURL(new Blob([ics], { type: "text/calendar;charset=utf-8" }));
   a.download = "llamada-fitmanpower.ics";
   document.body.appendChild(a); a.click(); a.remove();
+}
+
+type DatosFin = { inicio?: string; fin?: string; meet?: string; closer?: string; whatsapp?: string; nombre?: string };
+const idVideo = (u: string) => {
+  const yt = u.match(/(?:youtu\.be\/|v=|shorts\/|embed\/)([\w-]{11})/); if (yt) return `https://www.youtube.com/embed/${yt[1]}`;
+  const vi = u.match(/vimeo\.com\/(\d+)/); if (vi) return `https://player.vimeo.com/video/${vi[1]}`;
+  const lo = u.match(/loom\.com\/share\/(\w+)/); if (lo) return `https://www.loom.com/embed/${lo[1]}`;
+  return null;
+};
+/** Página de confirmación hecha de bloques (la usa la reserva y la vista previa del editor). Textos con {nombre}, {fecha}, {hora}, {closer}. */
+export function FinBloques({ bloques, d, zona, duracion }: { bloques: BloqueFin[]; d: DatosFin; zona: string; duracion: number }) {
+  const vars = (t: string) => t.replace(/\{(nombre|fecha|hora|closer)\}/g, (_, k: string) =>
+    k === "nombre" ? (d.nombre ?? "").split(" ")[0] : k === "closer" ? d.closer ?? "" : !d.inicio ? "" : k === "fecha" ? fechaLarga(d.inicio, zona) : horaDe(d.inicio, zona));
+  const okUrl = (u?: string) => (u && /^https:\/\//.test(u) ? u : null);
+  return <>{bloques.map((b) => {
+    switch (b.t) {
+      case "titulo": return <div key={b.id}><div className="gh-check"><svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="#fff" strokeWidth="3"><path d="m5 12 5 5 9-10" /></svg></div><h2>{vars(b.texto || "¡Tu llamada está reservada!")}</h2></div>;
+      case "cita": return d.inicio ? <div key={b.id} className="gh-conf">
+        <p className="gh-fin-det"><IcoCal /> <b>{horaDe(d.inicio, zona)} – {horaDe(d.fin ?? d.inicio, zona)}, {fechaLarga(d.inicio, zona)}</b></p>
+        <p className="gh-fin-det"><IcoMundo /> {zona.replace(/_/g, " ")}</p>
+        <p className="gh-fin-det"><IcoReloj /> {durTxt(duracion)} · Videollamada{d.closer ? ` con ${d.closer}` : ""}</p>
+      </div> : null;
+      case "texto": return b.texto ? <p key={b.id} className="gh-fin-msg">{vars(b.texto)}</p> : null;
+      case "calendario": return d.inicio ? <div key={b.id} className="gh-addcal">
+        <p className="gh-addcal-t">📅 <b>Último paso:</b> guarda la llamada en tu calendario para no olvidarla</p>
+        <a className="gh-addcal-btn" target="_blank" rel="noreferrer" href={urlGoogleCal(d.inicio, d.fin ?? d.inicio, d.meet)}>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.2"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4M12 13v5M9.5 15.5h5" /></svg>
+          Añadir a Google Calendar</a>
+        <button type="button" className="gh-addcal-2" onClick={() => descargarIcs(d.inicio!, d.fin ?? d.inicio!, d.meet)}>Apple, Outlook u otro calendario</button>
+        {d.meet && <p className="gh-addcal-n">También te hemos enviado la invitación a tu email.</p>}
+      </div> : null;
+      case "meet": return d.meet ? <div key={b.id} className="gh-conf-btns"><a className="gh-btn" href={d.meet} target="_blank" rel="noreferrer">{b.texto || "Enlace de la videollamada"}</a></div> : null;
+      case "whatsapp": return d.whatsapp ? <div key={b.id} className="gh-conf-btns"><a className="gh-btn gh-btn-2" href={`https://wa.me/${d.whatsapp.replace(/[^\d]/g, "")}?text=${encodeURIComponent(`¡Hola! Acabo de reservar mi llamada${d.inicio ? ` para el ${fechaLarga(d.inicio, zona)} a las ${horaDe(d.inicio, zona)}` : ""}. CONFIRMO`)}`}>{b.texto || "Confirmar por WhatsApp"}</a></div> : null;
+      case "boton": return okUrl(b.url) ? <div key={b.id} className="gh-conf-btns"><a className="gh-btn" href={b.url} target="_blank" rel="noreferrer">{vars(b.texto || "Abrir")}</a></div> : null;
+      case "video": { const v = b.url ? idVideo(b.url) : null; return v ? <div key={b.id} className="gh-video"><iframe src={v} title="Vídeo" allow="autoplay; fullscreen; picture-in-picture" allowFullScreen /></div> : null; }
+      case "imagen": return okUrl(b.url) ? <img key={b.id} className="gh-img" src={b.url} alt="" /> : null; // eslint-disable-line @next/next/no-img-element
+      default: return null;
+    }
+  })}</>;
 }
 
 export function Reserva({ slug }: { slug: string }) {
@@ -278,7 +317,7 @@ export function Reserva({ slug }: { slug: string }) {
         const contacto = { nombre: String(resp.nombre ?? ""), email: String(resp.email ?? ""), telefono: String(resp.telefono ?? "") };
         const j = await llamar("reservar", { slug, inicio: horaYa, token: tokenRef.current, contacto, atribucion, zona });
         if (j.url) { window.location.assign(j.url); return; }
-        setPaso({ t: "hecho", titulo: j.titulo, msg: j.mensaje, meet: j.meet_url, inicio: j.inicio, fin: j.fin, calendario: j.calendario, closer: j.closer, whatsapp: j.whatsapp });
+        setPaso({ t: "hecho", titulo: j.titulo, msg: j.mensaje, meet: j.meet_url, inicio: j.inicio, fin: j.fin, calendario: j.calendario, closer: j.closer, whatsapp: j.whatsapp, bloques: j.bloques, nombre: j.nombre ?? String(resp.nombre ?? "") });
       } catch (e) {
         const msg = (e as Error).message;
         if (/ya no está libre/.test(msg)) { setHuecos(null); setHora(null); setMarcada(null); setBi(orden.indexOf("calendario")); setPaso({ t: "fecha" }); }
@@ -303,7 +342,7 @@ export function Reserva({ slug }: { slug: string }) {
       if (c.bloquear) { setPaso({ t: "bloqueado", msg: c.mensaje }); setEnviando(false); return; }
       const j = await llamar("reservar", { slug, inicio: hora, respuestas, atribucion, zona });
       if (j.url) { window.location.assign(j.url); return; }
-      setPaso({ t: "hecho", titulo: j.titulo, msg: j.mensaje, meet: j.meet_url, inicio: j.inicio, fin: j.fin, calendario: j.calendario, closer: j.closer, whatsapp: j.whatsapp });
+      setPaso({ t: "hecho", titulo: j.titulo, msg: j.mensaje, meet: j.meet_url, inicio: j.inicio, fin: j.fin, calendario: j.calendario, closer: j.closer, whatsapp: j.whatsapp, bloques: j.bloques, nombre: j.nombre ?? String(resp.nombre ?? "") });
     } catch (e) {
       const msg = (e as Error).message;
       if (/ya no está libre/.test(msg)) { setHuecos(null); setHora(null); setMarcada(null); setPaso({ t: "fecha" }); }
@@ -330,28 +369,8 @@ export function Reserva({ slug }: { slug: string }) {
         <div className="gh-card gh-solo gh-fin">
           <img className="gh-logo" src={logo} alt="FitManPower" style={{ width: anchoLogo(ap.logo_ancho) }} />
           {paso.t === "hecho" ? <>
-            <div className="gh-check"><svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="#fff" strokeWidth="3"><path d="m5 12 5 5 9-10" /></svg></div>
-            <h2>{paso.titulo}</h2>
-            <div className="gh-conf">
-              {paso.inicio && <p className="gh-fin-det"><IcoCal /> <b>{horaDe(paso.inicio, zona)} – {horaDe(paso.fin ?? paso.inicio, zona)}, {fechaLarga(paso.inicio, zona)}</b></p>}
-              <p className="gh-fin-det"><IcoMundo /> {zona.replace(/_/g, " ")}</p>
-              <p className="gh-fin-det"><IcoReloj /> {durTxt(info.duracion_min)} · Videollamada por Google Meet{paso.closer ? ` con ${paso.closer}` : ""}</p>
-            </div>
-            {paso.msg && <p className="gh-fin-msg">{paso.msg}</p>}
-            {paso.inicio && (
-              <div className="gh-addcal">
-                <p className="gh-addcal-t">📅 <b>Último paso:</b> guarda la llamada en tu calendario para no olvidarla</p>
-                <a className="gh-addcal-btn" target="_blank" rel="noreferrer" href={urlGoogleCal(paso.inicio, paso.fin ?? paso.inicio, paso.meet)}>
-                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.2"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4M12 13v5M9.5 15.5h5" /></svg>
-                  Añadir a Google Calendar</a>
-                <button type="button" className="gh-addcal-2" onClick={() => descargarIcs(paso.inicio!, paso.fin ?? paso.inicio!, paso.meet)}>Apple, Outlook u otro calendario</button>
-                {paso.meet && <p className="gh-addcal-n">También te hemos enviado la invitación a tu email.</p>}
-              </div>
-            )}
-            <div className="gh-conf-btns">
-              {paso.meet && <a className="gh-btn" href={paso.meet} target="_blank" rel="noreferrer">Enlace de la videollamada</a>}
-              {paso.whatsapp && <a className="gh-btn gh-btn-2" href={waUrl(paso.whatsapp)?.replace(encodeURIComponent("¡Hola! Estaba intentando reservar una llamada y necesito ayuda."), encodeURIComponent(`¡Hola! Acabo de reservar mi llamada${paso.inicio ? ` para el ${fechaLarga(paso.inicio, zona)} a las ${horaDe(paso.inicio, zona)}` : ""}. CONFIRMO`)) ?? "#"}>Confirmar por WhatsApp</a>}
-            </div>
+            <FinBloques bloques={paso.bloques?.length ? paso.bloques : bloquesDefecto({ titulo: paso.titulo, mensaje: paso.msg })} zona={zona} duracion={info.duracion_min}
+              d={{ inicio: paso.inicio, fin: paso.fin, meet: paso.meet, closer: paso.closer, whatsapp: paso.whatsapp, nombre: paso.nombre }} />
           </> : <>
             <h2>Gracias por tus respuestas</h2>
             <p className="gh-fin-msg">{paso.msg}</p>
