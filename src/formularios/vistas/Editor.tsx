@@ -587,6 +587,15 @@ function EditorScorecard({ c, cambiar, tipo, irA }: { c: Contenido; cambiar: (c:
   // Con «Las preguntas de este formulario», la scorecard de Sistemas da el perfil ideal y qué valorar (contexto para la IA).
   const ponerContexto = (id: string) => { const x: Scorecard = { criterios: [], ...sc, fuente: "preguntas" }; if (id) x.sistemaId = id; else delete x.sistemaId; cambiar({ ...c, scorecard: x }); };
   const deFormulario = criteriosDePreguntas(c);
+  // Qué competencias de la scorecard de Sistemas mide cada pregunta: arriba de cada respuesta se ve el resumen por competencia.
+  const competenciasDe = (pid: string) => c.preguntas.find((p) => p.id === pid)?.cfg?.manual?.competencias ?? [];
+  const ponerCompetencia = (pid: string, cid: string, si: boolean) => cambiar({
+    ...c, preguntas: c.preguntas.map((p) => {
+      if (p.id !== pid || !p.cfg?.manual) return p;
+      const l = (p.cfg.manual.competencias ?? []).filter((x) => x !== cid);
+      return { ...p, cfg: { ...p.cfg, manual: { ...p.cfg.manual, competencias: si ? [...l, cid] : l } } };
+    }),
+  });
   const elegirModo = (m: "preguntas" | "sistema" | "propios") => {
     setQuiereSistema(m === "sistema");
     const base: Scorecard = { activa: true, auto: tipo === "contratacion", ...sc, criterios: sc?.criterios ?? [] };
@@ -654,12 +663,21 @@ function EditorScorecard({ c, cambiar, tipo, irA }: { c: Contenido; cambiar: (c:
                     <button type="button" className="frm-link" onClick={() => irA?.(k.id)}>{k.nombre}</button> · máx. {k.max}
                     {k.soloPersona && <span className="frm-mut"> · 🎥 la IA no ve vídeos ni audios: la nota la pones tú</span>}
                     {k.que && <div className="frm-mut">{k.que.replace(/^Puntúa la respuesta a esta pregunta del formulario\.\s*/, "")}</div>}
+                    {sis && sis.scorecard.criterios.length > 0 && (
+                      <div className="frm-comp">
+                        <span className="frm-mut">Mide:</span>
+                        {sis.scorecard.criterios.map((cr) => {
+                          const on = competenciasDe(k.id).includes(cr.id);
+                          return <button key={cr.id} type="button" className={"frm-comp-b" + (on ? " on" : "")} aria-pressed={on} onClick={() => ponerCompetencia(k.id, cr.id, !on)}>{cr.nombre}</button>;
+                        })}
+                      </div>
+                    )}
                   </li>
                 ))}
               </ul>
             </section>
           )}
-          <p className="frm-mut">Para cambiar el máximo o qué valorar, edítalo en la propia pregunta («Puntuación de la revisión»).</p>
+          <p className="frm-mut">Para cambiar el máximo o qué valorar, edítalo en la propia pregunta («Puntuación de la revisión»). {sis ? "Marca en cada pregunta qué competencias de la scorecard mide: arriba de cada respuesta verás la nota por competencia (la media de sus preguntas)." : ""}</p>
         </>
       ) : modo === "sistema" && !sc?.sistemaId ? null : sc?.sistemaId ? (
         <>
