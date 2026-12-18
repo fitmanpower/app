@@ -91,12 +91,11 @@ export async function enviarPixeles(db: SupabaseClient, a: Agenda, citaId: strin
   if (!c) return 0;
   const cita = c as Cita;
   const cualifica = cita.cualificacion ? cita.cualificacion === "cualifica" : cita.cualifica;
-  const momento = m.tipo === "reserva" ? "reserva" : m.estado;
   const log: Record<string, any> = { ...(cita.pixeles_log ?? {}) };
-  const tocan = pixelesQueTocan(a.pixeles, m, cualifica).filter((p) => !log[`${p.id}:${momento}`]?.ok);
+  const tocan = pixelesQueTocan(a.pixeles, m, cualifica).filter((t) => !log[`${t.p.id}:${t.momento}`]?.ok);
   if (!tocan.length) return 0;
   let n = 0;
-  for (const p of tocan) {
+  for (const { p, momento } of tocan) {
     let o: { ok: boolean; error?: string };
     try { o = p.tipo === "meta" ? await aMeta(db, cita, a, p, momento) : await aWebhook(db, cita, a, p, momento); }
     catch (e) { o = { ok: false, error: String((e as Error).message ?? e).slice(0, 200) }; }

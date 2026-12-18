@@ -746,6 +746,7 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 
 /* Enviar a píxeles */
 .px-estados{display:flex;flex-wrap:wrap;gap:4px 14px;margin:4px 0}
+.px-sub{margin-left:24px;font-size:13px}
 .px-mas{display:flex;gap:14px;flex-wrap:wrap}
 .px-token{display:flex;gap:8px;align-items:center}
 .px-token input{flex:1;min-width:0}
