@@ -57,6 +57,7 @@ export type CfgPregunta = {
   primerMensaje?: string;  // con qué abre el lead
   intentos?: number;       // máximo de intentos (por defecto 2)
   turnos?: number;         // máximo de mensajes de la persona por intento (por defecto 20)
+  espera?: number;         // segundos que el lead espera antes de contestar, por si la persona manda varios mensajes (por defecto 8; 0 = al momento)
   instrucciones?: string;  // lo que lee la persona antes de empezar
 };
 
