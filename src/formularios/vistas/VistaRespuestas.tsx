@@ -187,18 +187,23 @@ export function VistaRespuestas({ id }: { id: string }) {
   };
 
   /** Evalúa con IA, de una en una, las respuestas de la lista que aún no tienen evaluación. */
-  const evaluarFaltan = async () => {
-    const faltan = lista.filter((r) => r.fase === "completa" && !r.ia);
-    if (!faltan.length || !window.confirm(`¿Evaluar con IA ${faltan.length} ${faltan.length === 1 ? "respuesta" : "respuestas"}? Tarda unos segundos cada una.`)) return;
-    setEvaluando({ hechas: 0, total: faltan.length });
-    let ok = 0, err = "";
-    for (const [i, r] of faltan.entries()) {
-      try { const ia = await evaluarIA(r.id); ok++; setRs((l) => (l ?? []).map((x) => (x.id === r.id ? { ...x, ia } : x))); }
-      catch (e) { err = (e as Error).message; if (/límite|limite|quota/i.test(err)) break; }
-      setEvaluando({ hechas: i + 1, total: faltan.length });
-    }
+  /** Evalúa con IA las respuestas de la lista (las que faltan o, con «todas», también las ya evaluadas: p. ej. tras cambiar la scorecard). De 3 en 3. */
+  const evaluarLista = async (todas: boolean) => {
+    const cola = lista.filter((r) => r.fase === "completa" && (todas || !r.ia));
+    if (!cola.length || !window.confirm(`¿${todas ? "Volver a evaluar" : "Evaluar"} con IA ${cola.length} ${cola.length === 1 ? "respuesta" : "respuestas"} de la lista? Tarda unos segundos cada una.`)) return;
+    setEvaluando({ hechas: 0, total: cola.length });
+    let ok = 0, hechas = 0, err = "", parar = false;
+    const sig = [...cola];
+    const trabajador = async () => {
+      for (let r = sig.shift(); r && !parar; r = sig.shift()) {
+        try { const ia = await evaluarIA(r.id); ok++; const id = r.id; setRs((l) => (l ?? []).map((x) => (x.id === id ? { ...x, ia } : x))); }
+        catch (e) { err = (e as Error).message; if (/límite|limite|quota/i.test(err)) parar = true; }
+        setEvaluando({ hechas: ++hechas, total: cola.length });
+      }
+    };
+    await Promise.all([trabajador(), trabajador(), trabajador()]);
     setEvaluando(null);
-    aviso(`Evaluadas ${ok} de ${faltan.length}.` + (err ? " Último error: " + err : ""));
+    aviso(`Evaluadas ${ok} de ${cola.length}.` + (err ? " Último error: " + err : ""));
   };
   const cambiarEstado = async (r: RespuestaFila, e: Estado) => {
     setRs((x) => x?.map((y) => (y.id === r.id ? { ...y, estado: e } : y)) ?? null);
@@ -246,8 +251,12 @@ export function VistaRespuestas({ id }: { id: string }) {
           <option value="todas">Todas</option><option value="con">Con comentarios</option><option value="sin">Sin comentarios</option></select></label>
         {conIA && <label>IA<select value={fIA} onChange={(e) => setFIA(e.target.value as typeof fIA)}>
           <option value="todas">Todas</option>{(["avanzar", "dudas", "descartar"] as const).map((k) => <option key={k} value={k}>{RECOMENDACION[k].t}</option>)}<option value="sin">Sin evaluar</option><option value="ia_detectada">🤖 Parece hecho con IA</option></select></label>}
-        {editor && hayScorecard && fase === "completa" && <button type="button" className="btn mini" disabled={!!evaluando || !lista.some((r) => !r.ia)} onClick={evaluarFaltan}>
-          {evaluando ? `Evaluando ${evaluando.hechas}/${evaluando.total}…` : `🧠 Evaluar con IA (${lista.filter((r) => !r.ia).length} sin evaluar)`}</button>}
+        {editor && hayScorecard && fase === "completa" && (evaluando
+          ? <button type="button" className="btn mini" disabled>{`Evaluando ${evaluando.hechas}/${evaluando.total}…`}</button>
+          : <>
+            {lista.some((r) => !r.ia) && <button type="button" className="btn mini" onClick={() => evaluarLista(false)}>{`🧠 Evaluar con IA (${lista.filter((r) => !r.ia).length} sin evaluar)`}</button>}
+            <button type="button" className="btn mini ghost" disabled={!lista.length} onClick={() => evaluarLista(true)} title="Vuelve a evaluar todas las de la lista (p. ej. después de cambiar la scorecard o activar el detector de IA)">{`🧠 Evaluar todas (${lista.length})`}</button>
+          </>)}
         <label>Puntos desde<input type="number" value={minPuntos} onChange={(e) => setMinPuntos(e.target.value)} placeholder="—" /></label>
         {(fLlamada !== "todas" || fCom !== "todas" || fWa !== "todas" || fIA !== "todas" || minPuntos) && <button type="button" className="btn mini ghost" onClick={() => { setFLlamada("todas"); setFCom("todas"); setFWa("todas"); setFIA("todas"); setMinPuntos(""); }}>Quitar filtros</button>}
       </div>
