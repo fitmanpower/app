@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FN_AGENDA } from "./datos";
 import { esColor, htmlDe } from "./textoRico";
 import { anchoLogo, bloquesDefecto, PASOS_DEFECTO, type Apariencia, type BloqueFin, type PasoReserva, type Pregunta } from "./logica";
-import { Publico, type EnCalendario } from "@/formularios/publico/Publico";
+import { Publico, despertarFormularios, precargarFormulario, type EnCalendario } from "@/formularios/publico/Publico";
 
 type Info = { nombre: string; descripcion: string; duracion_min: number; zona: string; logo?: string; apariencia?: Apariencia | null; formulario: { preguntas: Pregunta[]; ajustes: { whatsapp?: string } } | null;
   frm?: { slug: string } | null; pasos?: PasoReserva[]; whatsapp?: string | null };
@@ -153,8 +153,15 @@ export function Reserva({ slug }: { slug: string }) {
     return out;
   }, []);
 
+  // Carga rápida: a la vez se piden los datos del calendario, las horas libres y se despierta la función de formularios;
+  // en cuanto se sabe el formulario, se precargan sus preguntas.
+  const huecosYa = useRef<Promise<{ huecos: Hueco[] }> | null>(null);
   useEffect(() => {
+    huecosYa.current = llamar("huecos", { slug });
+    huecosYa.current.catch(() => { huecosYa.current = null; });
+    despertarFormularios();
     llamar("info", { slug }).then(async (j: Info) => {
+      if (j.frm) precargarFormulario(j.frm.slug).catch(() => {});
       setInfo(j);
       const ord = j.frm ? j.pasos ?? PASOS_DEFECTO : ["calendario" as const];
       // Enlace de un recordatorio (?seguir=<token>): se retoma con sus datos y sus respuestas.
@@ -199,7 +206,7 @@ export function Reserva({ slug }: { slug: string }) {
 
   useEffect(() => {
     if (paso.t !== "fecha" || huecos) return;
-    llamar("huecos", { slug }).then((j: { huecos: Hueco[] }) => setHuecos(j.huecos), (e) => setPaso({ t: "error", msg: e.message }));
+    (huecosYa.current ?? llamar("huecos", { slug })).then((j: { huecos: Hueco[] }) => setHuecos(j.huecos), (e) => setPaso({ t: "error", msg: e.message }));
   }, [paso, huecos, slug]);
 
   const porDia = useMemo(() => {

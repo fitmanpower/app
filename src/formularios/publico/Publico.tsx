@@ -17,6 +17,20 @@ type Fase = { t: "cargando" } | { t: "error"; msg: string } | { t: "preguntas" }
 const LETRAS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 const clave = (slug: string) => `fmp-form-${slug}`;
 
+// Precarga (página de reserva): las preguntas se piden en cuanto se sabe qué formulario es, aunque el lead esté aún
+// en otro paso, para que al llegar a las preguntas salgan al momento.
+const precargas = new Map<string, Promise<{ contenido: Contenido; prueba: boolean }>>();
+export function precargarFormulario(slug: string) {
+  if (!precargas.has(slug)) {
+    const p = llamar<{ contenido: Contenido; prueba: boolean }>("info", { slug });
+    p.catch(() => precargas.delete(slug));
+    precargas.set(slug, p);
+  }
+  return precargas.get(slug)!;
+}
+/** Despierta la función de formularios (la primera llamada tras un rato parado tarda ~1,5 s). */
+export function despertarFormularios() { llamar("ping", {}).catch(() => {}); }
+
 /** Dentro de la reserva de un calendario: avisa al crear la respuesta y al terminar (en vez de enseñar la pantalla final,
  *  la reserva sigue con el paso que toque). `diseno` = el que elige el calendario. */
 export type EnCalendario = { alEmpezar?: (token: string) => void; alTerminar: (token: string) => void; diseno?: "simple" | "pasos" };
@@ -63,7 +77,7 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio, enCale
   // Carga del formulario (y, si este navegador lo había empezado, se retoma).
   useEffect(() => {
     if (esLocal || !slug) return;
-    llamar<{ contenido: Contenido; prueba: boolean }>("info", { slug, prueba }, !!prueba).then(async (j) => {
+    (prueba ? llamar<{ contenido: Contenido; prueba: boolean }>("info", { slug, prueba }, true) : precargarFormulario(slug)).then(async (j) => {
       setC(j.contenido); setEsPrueba(j.prueba);
       let previo: string | null = null;
       try { previo = localStorage.getItem(clave(slug)); } catch { /* sin almacenamiento */ }

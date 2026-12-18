@@ -587,6 +587,7 @@ Deno.serve(async (req) => {
   const b = await req.json().catch(() => ({}));
   try {
     switch (accion) {
+      case "ping": return resp({ ok: true }); // solo despierta la función (página de reserva)
       case "info": return resp(await info(req, b));
       case "empezar": return resp(await empezar(req, b));
       case "guardar": return resp(await guardar(b));
