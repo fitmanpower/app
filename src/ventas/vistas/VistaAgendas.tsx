@@ -103,7 +103,7 @@ export function VistaAgendas() {
                       {nEnl > 0 ? <button type="button" className="gl-plegar" aria-expanded={abierto} title={abierto ? "Ocultar enlaces" : "Ver enlaces"}
                         onClick={() => setAbiertos((v) => (abierto ? v.filter((k) => k !== x.id) : [...v, x.id]))}>{abierto ? "⌄" : "›"}</button> : <span className="gl-plegar" />}
                       <span><button type="button" className="gl-nom" onClick={() => setAbierta({ id: x.id })}>{x.nombre}</button>
-                        <span className="gl-id">/r/{x.slug} · principal{nEnl ? <> · <button type="button" className="gl-nenl" onClick={() => setAbiertos((v) => (abierto ? v.filter((k) => k !== x.id) : [...v, x.id]))}>{nEnl} {nEnl === 1 ? "enlace" : "enlaces"}</button></> : null}</span></span>
+                        <span className="gl-id"><button type="button" className="gl-copiar" title="Copiar enlace de reserva" onClick={() => copiar(x.slug)}>📋 Copiar enlace</button> /r/{x.slug} · principal{nEnl ? <> · <button type="button" className="gl-nenl" onClick={() => setAbiertos((v) => (abierto ? v.filter((k) => k !== x.id) : [...v, x.id]))}>{nEnl} {nEnl === 1 ? "enlace" : "enlaces"}</button></> : null}</span></span>
                     </div></td>
                     <td>{origenDe(x.fuente)}</td>
                     <td>{nombres(x.miembros)}</td>
@@ -121,7 +121,7 @@ export function VistaAgendas() {
                     const on = x.activo && e.activo !== false, cambios = cambiosDe(e, equipo);
                     return (
                       <tr key={x.id + e.slug} className="gl-enl">
-                        <td><button type="button" className="gl-nom" onClick={() => setAbierta({ id: x.id, sec: "enlaces", enlace: e.slug })}>↳ {e.nombre}</button><span className="gl-id">/r/{e.slug}</span></td>
+                        <td><button type="button" className="gl-nom" onClick={() => setAbierta({ id: x.id, sec: "enlaces", enlace: e.slug })}>↳ {e.nombre}</button><span className="gl-id"><button type="button" className="gl-copiar" title="Copiar enlace de reserva" onClick={() => copiar(e.slug)}>📋 Copiar enlace</button> /r/{e.slug}</span></td>
                         <td />
                         <td>{e.miembros?.length ? nombres(e.miembros) : <span className="gl-igual">igual</span>}</td>
                         <td className="gl-reglas">{cambios.filter((c) => !c.startsWith("Closers")).join(" · ") || <span className="gl-igual">igual que el calendario</span>}</td>
@@ -220,7 +220,21 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, onFormNuevo
           {sec === "enlaces" && <Enlaces x={x} set={set} equipo={equipo} editor={editor} copiar={copiar} abierto={enlace} />}
 
           {sec === "cualifica" && <>
-            <h3>Formulario</h3><p className="ge-sub-t">Las preguntas que responde el lead después de elegir hora. Cada calendario tiene el suyo. En cada respuesta marcas si cualifica, y abajo eliges qué pasa si no (lo normal: mantener la cita y avisar a Slack para settear).</p>
+            <h3>Formulario</h3><p className="ge-sub-t">Las preguntas que responde el lead después de elegir hora. En cada respuesta marcas si cualifica, y abajo eliges qué pasa si no (lo normal: mantener la cita y avisar a Slack para settear).</p>
+            <p className="ge-lbl">Diseño</p>
+            <div className="ge-radios">
+              <label><input type="radio" checked={(x.apariencia?.diseno_form ?? "simple") === "simple"} disabled={!editor} onChange={() => set("apariencia", { ...(x.apariencia ?? {}), diseno_form: "simple" })} /> Simple: todas las preguntas juntas (como ahora)</label>
+              <label><input type="radio" checked={x.apariencia?.diseno_form === "pasos"} disabled={!editor} onChange={() => set("apariencia", { ...(x.apariencia ?? {}), diseno_form: "pasos" })} /> Paso a paso: una pregunta cada vez, con barra de avance (tipo Typeform)</label>
+            </div>
+            <p className="ge-lbl">Qué formulario usa</p>
+            <div className="ge-radios ge-fila-form">
+              <label className="ge-campo">Formulario de este calendario
+                <select value={x.formulario_id ?? ""} disabled={!editor} onChange={(e) => set("formulario_id", e.target.value || null)}>
+                  <option value="">— Ninguno —</option>
+                  {forms.map((y) => <option key={y.id} value={y.id}>{y.nombre}</option>)}
+                </select>
+                <small>Puedes crear uno nuevo aquí abajo o elegir uno ya hecho. Si eliges el de otro calendario, se comparte: los cambios valen para los dos.</small></label>
+            </div>
             {(() => {
               const f = forms.find((y) => y.id === x.formulario_id);
               if (f) return <EditorFormulario key={f.id} f={f} editor={editor} aviso={aviso} onCerrar={() => {}} incrustado />;

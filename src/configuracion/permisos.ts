@@ -1,20 +1,30 @@
-// Permisos por puesto: cada usuario tiene un puesto (que marca qué apartados ve) y se le pueden añadir o quitar apartados.
+// Permisos por puesto: cada usuario tiene un puesto y todos los del mismo puesto ven lo mismo y tienen el mismo permiso.
+// Los puestos los crea el admin en Configuración › Usuarios (tabla mkt_puestos); PUESTOS son los de partida.
 // El nivel (admin / editor / lector) dice si puede cambiar cosas; los apartados, qué partes de la app ve.
+import { supabase } from "@/lib/supabase";
 
 export type Apartado = { k: string; t: string; rutas: string[] };
 export const APARTADOS: Apartado[] = [
   { k: "instagram", t: "Instagram", rutas: ["/marketing/hoy", "/marketing/planificar", "/marketing/perfil", "/marketing/contenidos", "/marketing/stories"] },
   { k: "embudos", t: "Embudos (webinar…)", rutas: ["/marketing/embudos"] },
+  { k: "formularios", t: "Formularios (selección, tests…)", rutas: ["/formularios"] },
   { k: "mi_agenda", t: "Mi agenda", rutas: ["/ventas/mi-agenda"] },
   { k: "calendarios", t: "Calendarios", rutas: ["/ventas"] },
   { k: "conexiones", t: "Conexiones", rutas: ["/configuracion/conexiones"] },
   { k: "clientes", t: "Planificador clientes", rutas: ["/clientes"] },
-  { k: "conversaciones", t: "Conversaciones", rutas: ["/conversaciones"] },
+  // Conversaciones por puesto: Setting (chats individuales), Closer (solo quien ha agendado) y Servicio › Soporte (grupos con clientas).
+  { k: "conversaciones", t: "Setting · Conversaciones", rutas: ["/conversaciones"] },
+  { k: "conv_closer", t: "Closer · Prellamadas y follow-ups", rutas: ["/closer"] },
+  { k: "soporte", t: "Servicio · Soporte", rutas: ["/servicio/soporte"] },
   // CRM: cada puesto ve su parte (la ficha de la persona, /crm/persona, la ve quien tenga cualquiera de las cuatro).
   { k: "crm_todos", t: "CRM · Todos", rutas: ["/crm/todos"] },
   { k: "crm_setting", t: "CRM · Setting", rutas: ["/crm/setting"] },
   { k: "crm_llamadas", t: "CRM · Llamadas", rutas: ["/crm/llamadas"] },
   { k: "crm_clientes", t: "CRM · Clientes (coach)", rutas: ["/crm/clientes"] },
+  // Llamadas grabadas (venta, follow up, onboarding, seguimiento…), con su propio apartado en el menú; la clave sigue siendo la de antes.
+  { k: "crm_grabaciones", t: "Grabaciones", rutas: ["/llamadas", "/crm/grabaciones", "/crm/grabacion"] },
+  // Sistemas del negocio: SOPs, playbooks y scorecards (cada documento puede ser solo para algunos puestos).
+  { k: "sistemas", t: "Sistemas (SOPs, playbooks, scorecards)", rutas: ["/sistemas"] },
 ];
 export const CRM_APARTADOS = ["crm_todos", "crm_setting", "crm_llamadas", "crm_clientes"];
 export type Nivel = "admin" | "editor" | "lector";
@@ -23,20 +33,20 @@ export const NIVELES: { k: Nivel; t: string; d: string }[] = [
   { k: "editor", t: "Puede editar", d: "Cambia cosas en sus apartados" },
   { k: "lector", t: "Solo ver", d: "Ve sus apartados; en Mi agenda gestiona su horario y sus llamadas" },
 ];
-export type Puesto = { k: string; t: string; nivel: Nivel; apartados: string[] };
+export type Puesto = { k: string; t: string; nivel: Nivel; apartados: string[]; id?: string; orden?: number };
 export const PUESTOS: Puesto[] = [
   { k: "admin", t: "Administrador", nivel: "admin", apartados: APARTADOS.map((a) => a.k) },
-  { k: "closer", t: "Closer", nivel: "lector", apartados: ["mi_agenda", "crm_llamadas"] },
+  { k: "closer", t: "Closer", nivel: "lector", apartados: ["mi_agenda", "conv_closer", "crm_llamadas", "crm_grabaciones"] },
   { k: "setter", t: "Setter", nivel: "editor", apartados: ["calendarios", "mi_agenda", "conversaciones", "crm_setting"] },
-  { k: "marketing", t: "Marketing", nivel: "editor", apartados: ["instagram", "embudos"] },
-  { k: "coach", t: "Coach", nivel: "lector", apartados: ["mi_agenda", "clientes", "crm_clientes"] },
+  { k: "marketing", t: "Marketing", nivel: "editor", apartados: ["instagram", "embudos", "formularios"] },
+  { k: "coach", t: "Coach", nivel: "lector", apartados: ["mi_agenda", "soporte", "clientes", "crm_clientes", "crm_grabaciones"] },
 ];
 
-/** Apartados que ve una persona: los suyos; si no tiene, los de su puesto; si no tiene puesto (usuarios antiguos), todos salvo los de solo ver (Mi agenda). */
-export function apartadosDe(rol: string, puesto: string | null | undefined, apartados: string[] | null | undefined): string[] {
+/** Apartados que ve una persona: los de su puesto (puestos = los de la empresa); si no tiene puesto (usuarios antiguos), todos salvo los de solo ver (Mi agenda). */
+export function apartadosDe(rol: string, puesto: string | null | undefined, apartados: string[] | null | undefined, puestos: Puesto[] = PUESTOS): string[] {
   if (rol === "admin") return APARTADOS.map((a) => a.k);
   if (apartados?.length) return apartados;
-  const p = PUESTOS.find((x) => x.k === puesto);
+  const p = puestos.find((x) => x.k === puesto);
   if (p) return p.apartados;
   return rol === "lector" ? ["mi_agenda"] : APARTADOS.map((a) => a.k);
 }
@@ -49,3 +59,31 @@ export function apartadoDeRuta(ruta: string): string | null {
 }
 /** Primera página que puede ver. */
 export const inicioDe = (aps: string[]) => APARTADOS.find((a) => aps.includes(a.k))?.rutas[0] ?? "/ventas/mi-agenda";
+
+type FilaPuesto = { id: string; clave: string; nombre: string; nivel: Nivel; apartados: string[]; orden: number };
+const dePuesto = (f: FilaPuesto): Puesto => ({ id: f.id, k: f.clave, t: f.nombre, nivel: f.nivel, apartados: f.apartados ?? [], orden: f.orden });
+/** Puestos de la empresa (si aún no hay ninguno guardado, los de partida). */
+export async function leerPuestos(eid: string): Promise<Puesto[]> {
+  const { data, error } = await supabase().from("mkt_puestos").select("id,clave,nombre,nivel,apartados,orden").eq("empresa_id", eid).order("orden");
+  if (error || !data?.length) return PUESTOS;
+  return (data as FilaPuesto[]).map(dePuesto);
+}
+export async function guardarPuesto(eid: string, p: Puesto): Promise<Puesto> {
+  const fila = { empresa_id: eid, clave: p.k, nombre: p.t.trim() || "Puesto", nivel: p.nivel, apartados: p.apartados, orden: p.orden ?? 0 };
+  const { data, error } = p.id
+    ? await supabase().from("mkt_puestos").update(fila).eq("id", p.id).select("id,clave,nombre,nivel,apartados,orden").single()
+    : await supabase().from("mkt_puestos").insert(fila).select("id,clave,nombre,nivel,apartados,orden").single();
+  if (error) throw new Error(error.message);
+  return dePuesto(data as FilaPuesto);
+}
+export async function borrarPuesto(id: string) {
+  const { error } = await supabase().from("mkt_puestos").delete().eq("id", id);
+  if (error) throw new Error(error.message);
+}
+/** Clave nueva para un puesto a partir de su nombre (sin repetir). */
+export function slugPuesto(nombre: string, usadas: string[]) {
+  const base = nombre.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 30) || "puesto";
+  let k = base, i = 2;
+  while (usadas.includes(k)) k = `${base}_${i++}`;
+  return k;
+}

@@ -8,6 +8,7 @@ import { useMarketing } from "@/marketing/Contexto";
 import { estadoDe } from "@/ventas/logica";
 import { buscarCliente, guardarPersona, leerPersona, leerTodoPersona, type Reel, type TodoPersona } from "../datos";
 import { cerradaSi, colorEstado, entre, euros, fDia, fHora, fuenteTxt, nombreDe, viaDe, viaTxt, type LlamadaCrm, type PersonaCrm, type Via } from "../tipos";
+import { duracion, ESTADOS_GRAB, grabacionesDePersona, TEMPERATURA, type GrabacionFila } from "../grabaciones";
 import { Chip, Etapa, useApartadosCrm } from "./Cabecera";
 import { Conversacion } from "./Conversacion";
 
@@ -148,7 +149,8 @@ export function Ficha({ id }: { id: string }) {
   const { sesion, editor, aviso } = useMarketing();
   const vistas = useApartadosCrm();
   const todoVe = vistas.includes("crm_todos");
-  const ve = { setting: todoVe || vistas.includes("crm_setting"), llamadas: todoVe || vistas.includes("crm_llamadas"), cliente: todoVe || vistas.includes("crm_clientes") };
+  const ve = { setting: todoVe || vistas.includes("crm_setting"), llamadas: todoVe || vistas.includes("crm_llamadas"), cliente: todoVe || vistas.includes("crm_clientes"),
+    grabaciones: todoVe || sesion.apartados.includes("crm_grabaciones") || vistas.includes("crm_llamadas") };
   const volver = "/crm";
   const chatArriba = useSearchParams().get("chat") === "1";
   const [p, setP] = useState<PersonaCrm | null | undefined>(undefined);
@@ -156,6 +158,8 @@ export function Ficha({ id }: { id: string }) {
   const [notas, setNotas] = useState("");
   const [clientePorEmail, setClientePorEmail] = useState<{ id: string; nombre: string } | null>(null);
   const [reelVer, setReelVer] = useState<Reel | null>(null);
+  const [grabs, setGrabs] = useState<GrabacionFila[]>([]);
+  useEffect(() => { grabacionesDePersona(id).then(setGrabs, () => setGrabs([])); }, [id]);
 
   useEffect(() => {
     leerPersona(id).then((x) => {
@@ -169,7 +173,8 @@ export function Ficha({ id }: { id: string }) {
   }, [p, sesion.empresaId]);
   const cliente = p?.cliente_id ? { id: p.cliente_id, nombre: nombreDe(p) } : clientePorEmail;
 
-  const ev = useMemo(() => (p && todo ? historial(p, todo) : []), [p, todo]);
+  const ev = useMemo(() => (p && todo ? [...historial(p, todo), ...grabs.filter((g) => g.estado === "lista" && g.inicio).map((g) => ({
+    at: g.inicio!, t: `Llamada grabada${g.resumen?.resultado ? ": " + g.resumen.resultado : ""}`, d: g.semana ? `semana ${g.semana}` : undefined, c: "#6a4ce2" }))].sort((a, b) => b.at.localeCompare(a.at)) : []), [p, todo, grabs]);
   if (p === undefined) return <p className="crm-vacio">Cargando…</p>;
   if (!p) return <p className="crm-vacio">No existe esta persona. <Link href={volver}>Volver</Link></p>;
   if (!vistas.length) return <p className="crm-vacio">No tienes acceso al CRM.</p>;
@@ -262,6 +267,28 @@ export function Ficha({ id }: { id: string }) {
                 </div>
               ))}
               {llamadas.map((l) => <Llamada key={l.id} l={l} veNotas />)}
+            </section>
+          )}
+
+          {ve.grabaciones && !!grabs.length && (
+            <section className="crm-sec">
+              <h2>🎥 Llamadas grabadas <span className="m" style={{ fontWeight: 500 }}>({grabs.length})</span></h2>
+              {grabs.map((g) => (
+                <div key={g.id} className="crm-llam">
+                  <div className="crm-llam-cab">
+                    <b>{fHora(g.inicio)}</b>
+                    <Chip t={ESTADOS_GRAB[g.estado].t} c={ESTADOS_GRAB[g.estado].c} />
+                    {g.semana && <span className="m">Semana {g.semana}</span>}
+                    {g.duracion_s && <span className="m">{duracion(g.duracion_s)}</span>}
+                    {g.analisis && <span className="m">Nota {Math.round(g.analisis.total)}/{g.analisis.max}</span>}
+                    <span style={{ flex: 1 }} />
+                    <Link className="btn mini" href={`/llamadas/grabacion/${g.id}`}>Ver llamada ›</Link>
+                  </div>
+                  {g.resumen?.resultado && <p style={{ margin: "4px 0", fontWeight: 700, fontSize: 13 }}>{g.resumen.resultado}{g.resumen.temperatura && <span className="m"> · {TEMPERATURA[g.resumen.temperatura]?.t}</span>}</p>}
+                  {(g.resumen?.nota || g.resumen?.resumen) && <div className="crm-obs">{g.resumen.nota || g.resumen.resumen}</div>}
+                  {g.estado === "sin_grabacion" && g.motivo && <p className="crm-pronto">{g.motivo}</p>}
+                </div>
+              ))}
             </section>
           )}
 

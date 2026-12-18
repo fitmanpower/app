@@ -345,3 +345,96 @@ main.cv-main{padding:0;max-width:none;margin:0}
 .wa-borrado{display:inline-flex;align-items:center;gap:4px;color:var(--wa-mut);font-size:13.5px}
 .wa-cancelar{background:transparent;color:var(--wa-mut)}
 .wa-cancelar:hover{color:#c62828}
+.cv-titulo{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.cv-titulo .btn{padding:6px 12px;font-size:13px}
+.cv-nueva{max-width:420px;display:flex;flex-direction:column;gap:10px}
+.cv-nueva h2{margin:0;font-size:18px}
+.cv-nueva label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600}
+.cv-nueva input,.cv-nueva textarea{font:inherit;font-weight:400;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:inherit}
+.cv-nueva .error{color:#c62828;font-size:13px;margin:0}
+.cv-nueva-pie{display:flex;justify-content:flex-end;gap:8px}
+/* Checks de nuestros mensajes (un check enviado, dos entregado, dos azules leído) */
+.crm-msg .h .wa-check{display:inline-flex;vertical-align:-1px;margin-left:3px;color:var(--wa-mut,#667781)}
+.crm-msg .h .wa-check.leido{color:#53bdeb}
+/* Botón de emojis de la barra de escribir */
+.wa-emojis{position:relative;flex:none}
+.wa-emojis-panel{position:absolute;bottom:48px;left:0;z-index:20;width:min(340px,calc(100vw - 24px));background:var(--bg);border:1px solid var(--line);border-radius:12px;box-shadow:0 4px 18px rgba(11,20,26,.22);padding:6px 8px 8px;display:flex;flex-direction:column}
+.wa-emojis-tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);padding-bottom:4px}
+.wa-emojis-tabs button{all:unset;cursor:pointer;font-size:18px;line-height:1;padding:6px;border-radius:8px;opacity:.6}
+.wa-emojis-tabs button.on{opacity:1;background:color-mix(in srgb,var(--y) 25%,transparent)}
+.wa-emojis-tabs button:hover{opacity:1}
+.wa-emojis-t{font-size:12px;font-weight:600;color:var(--mut);margin:6px 2px 4px}
+.wa-emojis-rejilla{display:grid;grid-template-columns:repeat(8,1fr);gap:2px;max-height:220px;overflow-y:auto}
+.wa-emojis-rejilla button{all:unset;cursor:pointer;font-size:22px;line-height:1;text-align:center;padding:5px 0;border-radius:8px}
+.wa-emojis-rejilla button:hover,.wa-emojis-rejilla button:focus-visible{background:var(--soft)}
+
+/* Grabaciones de llamadas (gr-) */
+.gr-nota{display:inline-flex;align-items:baseline;gap:1px;border:1.5px solid;border-radius:8px;padding:1px 7px;font-weight:800;font-size:13px}
+.gr-nota small{font-size:10px;font-weight:700;opacity:.8}
+.gr-trozo{font-size:12px;color:var(--mut);margin-top:4px;max-width:520px;font-style:italic}
+.gr-cuerpo{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(320px,1fr);gap:20px;align-items:start}
+@media (max-width:1050px){.gr-cuerpo{grid-template-columns:1fr}}
+.gr-izq{position:sticky;top:12px;display:flex;flex-direction:column;gap:12px}
+@media (max-width:1050px){.gr-izq{position:static}}
+.gr-video{width:100%;aspect-ratio:16/9;background:#000;border-radius:12px;display:block}
+.gr-sin{display:flex;align-items:center;justify-content:center;color:#ddd;font-size:13px;padding:20px;text-align:center}
+.gr-ext{font-size:12px;color:var(--mut);align-self:flex-end}
+.gr-momentos{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+.gr-momentos button{background:none;border:0;text-align:left;padding:5px 6px;border-radius:6px;cursor:pointer;font-size:13px;color:var(--ink);width:100%}
+.gr-momentos button:hover{background:var(--soft)}
+.gr-momentos b{display:inline-block;min-width:46px;color:#6a4ce2}
+.gr-tabs{margin:0 0 12px}
+.gr-tabs .crm-tab{border:0;background:none;cursor:pointer}
+.gr-tabs .crm-tab.on{background:var(--ink);color:var(--bg)}
+.gr-res{font-size:14px;line-height:1.5}
+.gr-res h3{font-size:13px;margin:16px 0 6px;display:flex;align-items:center;gap:8px}
+.gr-res ul{margin:0;padding-left:18px}
+.gr-res section{margin-bottom:10px}
+.gr-resultado{font-weight:800;font-size:15px;margin:0 0 8px}
+.gr-nota-crm{background:var(--soft);border-radius:10px;padding:10px 12px;margin:10px 0}
+.gr-nota-crm p{margin:4px 0 0}
+.gr-crit{margin:8px 0}
+.gr-crit-cab{display:flex;justify-content:space-between;font-size:13px}
+.gr-barra{height:7px;background:var(--line);border-radius:4px;overflow:hidden;margin:4px 0}
+.gr-barra i{display:block;height:100%;background:#6a4ce2;border-radius:4px}
+.gr-check{list-style:none;padding:0!important;margin:0;display:flex;flex-direction:column;gap:8px}
+.gr-check li{display:grid;grid-template-columns:22px 1fr auto;gap:8px;align-items:start;font-size:13px}
+.gr-check p{margin:2px 0 0}
+.gr-buscar{width:100%;margin:0 0 8px}
+.gr-trans{max-height:calc(100vh - 230px);overflow-y:auto;display:flex;flex-direction:column;gap:2px;border:1px solid var(--line);border-radius:10px;padding:6px}
+.gr-linea{display:grid;grid-template-columns:46px 1fr;gap:8px;text-align:left;background:none;border:0;padding:6px 8px;border-radius:8px;cursor:pointer;font-size:13.5px;line-height:1.45;color:var(--ink)}
+.gr-linea:hover{background:var(--soft)}
+.gr-linea.on{background:light-dark(#efeaff,#2a2340)}
+.gr-linea b{color:#6a4ce2;margin-right:4px}
+.gr-t{color:var(--mut);font-size:12px;font-variant-numeric:tabular-nums;padding-top:2px}
+.gr-linea mark{background:#ffe27a;color:#000;border-radius:3px}
+.gr-etq{display:flex;flex-direction:column;gap:10px;font-size:13px}
+.gr-etq label{display:flex;flex-direction:column;gap:4px;font-weight:700}
+.gr-etq fieldset{border:1px solid var(--line);border-radius:8px;padding:6px 10px;display:flex;flex-wrap:wrap;gap:4px 14px}
+.gr-etq legend{font-weight:700;font-size:12px;color:var(--mut)}
+.gr-ck{display:flex!important;flex-direction:row!important;align-items:center;gap:6px;font-weight:500!important}
+.gr-per{font-weight:600}
+.gr-hall{list-style:none;margin:4px 0 0;padding:0;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.gr-hall button{width:100%;text-align:left;background:none;border:0;padding:7px 10px;cursor:pointer;font-size:13px;color:var(--ink)}
+.gr-hall button:hover{background:var(--soft)}
+.gr-tipos{max-width:980px}
+.gr-punto{width:12px;height:12px;border-radius:50%;display:inline-block}
+.gr-ed{display:flex;flex-direction:column;gap:10px;font-size:13px}
+.gr-ed label{display:flex;flex-direction:column;gap:4px;font-weight:700}
+.gr-ed label small{font-weight:500;color:var(--mut)}
+.gr-ed h3{font-size:13px;margin:10px 0 0}
+.gr-ed-fila{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
+.gr-ed-item{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.gr-ancho{flex:1;min-width:220px}
+.gr-ed-pie{display:flex;flex-wrap:wrap;gap:8px;align-items:center;border-top:1px solid var(--line);padding-top:12px;margin-top:6px}
+.btn.mini{min-height:30px;padding:3px 10px;font-size:12.5px}
+.gr-grupo{border-top:1px solid var(--line);padding:10px 0}
+.gr-miembros{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:6px;font-size:13px}
+.gr-video.gr-audio{aspect-ratio:auto;height:54px;background:var(--soft)}
+.gr-auto{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px;font-size:13px}
+.au-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.au-chip{border:1.5px solid var(--line,#ddd);background:none;border-radius:999px;padding:3px 10px;font-size:12px;cursor:pointer;color:var(--ink)}
+.au-chip.on{color:#fff;font-weight:700}
+.au-accion{border:1px solid var(--line,#e5e5e5);border-radius:10px;padding:8px 10px;margin-bottom:8px;display:flex;flex-direction:column;gap:6px}
+.au-ayuda{font-size:12px;margin:0}
+.au-texto{width:100%;font:inherit;font-size:13px;border:1px solid var(--line,#ddd);border-radius:8px;padding:6px 8px;resize:vertical}

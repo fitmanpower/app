@@ -8,6 +8,7 @@ import { leerAgendas, leerCitas, leerEquipo, revisarCalendario, type Revision } 
 import { ESTADOS_ELEGIBLES, aUtc, estadoDe, franjasDia, type Agenda, type Cita, type HuecoRevisado, type Persona } from "../logica";
 import { Filtros, pasaFiltros, useFiltros, verBloqueos } from "./Filtros";
 import { FichaCita } from "./FichaCita";
+import { NuevaLlamada } from "./NuevaLlamada";
 
 /** Bloqueo: hora ocupada en el Google Calendar de un closer, o día que ha cerrado. */
 type Bloqueo = { equipo_id: string; inicio: string; fin: string; tipo: "google" | "cerrado" };
@@ -42,6 +43,8 @@ export function VistaSemana() {
   const quien = f.quien;
   const [verDisp, setVerDisp] = useState(false);
   const [sel, setSel] = useState<Cita | null>(null);
+  const [nueva, setNueva] = useState(false);
+  const [recarga, setRecarga] = useState(0);
   const [google, setGoogle] = useState<Bloqueo[]>([]);
   const [ahora, setAhora] = useState(() => new Date());
   const [desde, hasta] = useMemo(() => rango(modo, ref), [modo, ref]);
@@ -57,7 +60,7 @@ export function VistaSemana() {
     // Horas ocupadas en el Google Calendar de cada closer conectado.
     supabase().functions.invoke("mkt-conexiones?accion=ocupado", { body: { empresa: sesion.empresaId, desde: desde.toISOString(), hasta: hasta.toISOString() } })
       .then(({ data }) => setGoogle(((data as { ocupado?: Omit<Bloqueo, "tipo">[] } | null)?.ocupado ?? []).map((o) => ({ ...o, tipo: "google" as const }))), () => setGoogle([]));
-  }, [sesion.empresaId, desde, hasta, aviso]);
+  }, [sesion.empresaId, desde, hasta, aviso, recarga]);
 
   useEffect(() => {
     if (!claveRev) return;
@@ -152,6 +155,7 @@ export function VistaSemana() {
         <button type="button" className="gc-fl" aria-label="Anterior" onClick={() => mover(-1)}>‹</button>
         <button type="button" className="gc-fl" aria-label="Siguiente" onClick={() => mover(1)}>›</button>
         <h2 className="gc-tit">{titulo}</h2>
+        <button type="button" className="btn primary gc-nueva" onClick={() => setNueva(true)}>＋ Llamada</button>
         <Filtros f={f} setF={setF} agendas={agendas} equipo={equipo} conBloqueo />
         <label className={"gc-sel gc-disp" + (verDisp ? " on" : "")} title="Ver las franjas horarias en las que trabaja cada closer">
           <input type="checkbox" checked={verDisp} onChange={(e) => setVerDisp(e.target.checked)} /> Disponibilidad
@@ -244,6 +248,7 @@ export function VistaSemana() {
         </div>
       )}
 
+      {nueva && <NuevaLlamada agendas={agendas} equipo={equipo} dia={modo === "dia" ? ref : undefined} onCerrar={() => setNueva(false)} onCreada={() => { setNueva(false); setRecarga((n) => n + 1); }} />}
       {sel && <FichaCita key={sel.id} cita={sel} agendas={agendas} equipo={equipo} onCerrar={() => setSel(null)} onCambio={cambio} />}
     </div>
   );

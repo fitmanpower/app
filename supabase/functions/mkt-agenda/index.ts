@@ -8,9 +8,12 @@
 //   POST ?accion=recordatorios (cron, x-sync-key)    recordatorios + avisos por cambios (cola mkt_avisos_cola)
 //   POST ?accion=revisar {empresa, agenda, enlace?, dias?, desde?}  (JWT de admin/editor) «Revisar calendario»: cada hora libre o por qué no
 //   POST ?accion=panel_huecos|panel_mover {empresa, cita, equipo_id, fecha?, inicio, fuera?, motivo?}  (JWT de admin/editor) cambiar hora o closer desde la app
+//   POST ?accion=panel_crear {empresa, equipo_id, inicio, duracion_min, agenda?, enlace?, tipo?, nombre?, email?, telefono?, instagram?, persona_id?, nota?, avisar?}
+//        (JWT; admin/editor para cualquiera, «solo ver» solo para sí) añadir una llamada a mano: evento en su Google con Meet/Zoom y grabación automática.
 // Despliegue con verify_jwt = false (es pública). Escribe con service role.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { ACTIVAS, POR_REAGENDAR, aplica, estadoDe, calcularHuecos, revisarHuecos, conEnlace, conTelefono, elegirCloser, formPublico, motivosNoCualifica, notificacionesDe, origenDe, rellenar, textoDefecto, tituloAviso, tituloEvento, type Agenda, type Formulario, type Momento, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
+import { activarMeet, apuntarGrabacion, codigoMeet, crearZoom, proveedorDe } from "./video.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type, apikey, x-client-info" };
@@ -108,37 +111,58 @@ function ordenar(preguntas: Pregunta[], r: Record<string, string | string[]>) {
   return { respuestas, fijos };
 }
 
-// ───── Evento en el Google Calendar del closer (con Meet) ─────
+// ───── Evento en el Google Calendar del closer (con Meet o Zoom, y la grabación automática) ─────
 type DatosEvento = { citaId: string; estado?: string; nombre?: string | null; email?: string | null; telefono?: string | null; instagram?: string | null; motivos: string[]; respuestas: { titulo: string; valor: string | string[] }[] };
-async function crearEvento(a: Agenda, closer: Persona, inicio: Date, fin: Date, x: DatosEvento): Promise<{ id: string; meet: string | null } | null> {
-  if (!closer.google?.conectado) return null;
-  try {
+async function crearEvento(a: Agenda, closer: Persona, inicio: Date, fin: Date, x: DatosEvento): Promise<{ id: string | null; meet: string | null } | null> {
+  const prov = proveedorDe(closer);
+  const titulo = tituloEvento(a.titulo_evento, { lead: x.nombre, calendario: a.nombre, closer: closer.nombre });
+  // Zoom: la reunión se crea primero (con grabación en la nube automática) y su enlace va en el evento.
+  let zoom: { id: string; url: string } | null = null;
+  if (prov === "zoom") {
+    const z = await crearZoom(db, a.empresa_id, closer.id, titulo, inicio, fin).catch((e) => ({ error: String(e) }));
+    if ("id" in z) zoom = z; else console.error("zoom", z.error);
+  }
+  let ev: { id: string; meet: string | null } | null = null;
+  if (closer.google?.conectado) try {
     const t = await tokenGoogle(a.empresa_id, closer.id);
-    if (!t) return null;
-    // Invitados: el lead (ya aceptada, para que le salga confirmada) y, si la cuenta de Google es compartida, el email del closer.
-    const invitados = [
-      x.email && { email: x.email, displayName: x.nombre, responseStatus: "accepted" },
-      closer.email && closer.google?.email && closer.email.toLowerCase() !== closer.google.email.toLowerCase() && { email: closer.email, displayName: closer.nombre, responseStatus: "accepted" },
-    ].filter(Boolean);
-    const ev = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calDe(closer.google))}/events?conferenceDataVersion=1&sendUpdates=all`, {
-      method: "POST", headers: { authorization: `Bearer ${t}`, "content-type": "application/json" },
-      body: JSON.stringify({
-        summary: tituloEvento(a.titulo_evento, { lead: x.nombre, calendario: a.nombre, closer: closer.nombre }),
-        description: [
-          ...[x.motivos.length ? `⚠️ NO CUALIFICA: ${x.motivos.join(" · ")}` : "", x.telefono && `Teléfono: ${x.telefono}`, x.email && `Email: ${x.email}`, x.instagram && `Instagram: ${x.instagram}`].filter(Boolean),
-          "",
-          ...x.respuestas.filter((r) => r.valor && r.valor.length).map((r) => `${r.titulo}: ${Array.isArray(r.valor) ? r.valor.join(", ") : r.valor}`),
-        ].join("\n"),
-        start: { dateTime: inicio.toISOString() }, end: { dateTime: fin.toISOString() },
-        attendees: invitados, guestsCanInviteOthers: false, ...(x.estado ? { colorId: estadoDe(x.estado).google } : {}),
-        // Google Meet automático salvo que la persona lo haya apagado en sus conexiones.
-        ...(closer.google?.meet === false ? {} : { conferenceData: { createRequest: { requestId: x.citaId + "-" + inicio.getTime(), conferenceSolutionKey: { type: "hangoutsMeet" } } } }),
-      }),
-    });
-    const j = await ev.json();
-    if (!j.id) { console.error("evento google", j.error); return null; }
-    return { id: j.id, meet: j.hangoutLink ?? j.conferenceData?.entryPoints?.find((e: any) => e.entryPointType === "video")?.uri ?? null };
-  } catch (e) { console.error("evento google", e); return null; }
+    if (t) {
+      // Invitados: el lead (ya aceptada, para que le salga confirmada) y, si la cuenta de Google es compartida, el email del closer.
+      const invitados = [
+        x.email && { email: x.email, displayName: x.nombre, responseStatus: "accepted" },
+        closer.email && closer.google?.email && closer.email.toLowerCase() !== closer.google.email.toLowerCase() && { email: closer.email, displayName: closer.nombre, responseStatus: "accepted" },
+      ].filter(Boolean);
+      const r = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calDe(closer.google))}/events?conferenceDataVersion=1&sendUpdates=all`, {
+        method: "POST", headers: { authorization: `Bearer ${t}`, "content-type": "application/json" },
+        body: JSON.stringify({
+          summary: titulo,
+          description: [
+            ...[zoom && `Zoom: ${zoom.url}`, x.motivos.length ? `⚠️ NO CUALIFICA: ${x.motivos.join(" · ")}` : "", x.telefono && `Teléfono: ${x.telefono}`, x.email && `Email: ${x.email}`, x.instagram && `Instagram: ${x.instagram}`].filter(Boolean),
+            "",
+            ...x.respuestas.filter((r) => r.valor && r.valor.length).map((r) => `${r.titulo}: ${Array.isArray(r.valor) ? r.valor.join(", ") : r.valor}`),
+          ].join("\n"),
+          start: { dateTime: inicio.toISOString() }, end: { dateTime: fin.toISOString() },
+          attendees: invitados, guestsCanInviteOthers: false, ...(x.estado ? { colorId: estadoDe(x.estado).google } : {}),
+          ...(zoom ? { location: zoom.url } : {}),
+          // Google Meet automático si la persona usa Meet (Mis conexiones › Videollamada).
+          ...(prov === "meet" ? { conferenceData: { createRequest: { requestId: x.citaId + "-" + inicio.getTime(), conferenceSolutionKey: { type: "hangoutsMeet" } } } } : {}),
+        }),
+      });
+      const j = await r.json();
+      if (!j.id) console.error("evento google", j.error);
+      else ev = { id: j.id, meet: j.hangoutLink ?? j.conferenceData?.entryPoints?.find((e: any) => e.entryPointType === "video")?.uri ?? null };
+      // Meet: la sala queda con grabación y transcripción automáticas (no depende de que el closer pulse «Grabar»).
+      if (prov === "meet" && ev?.meet) {
+        const act = await activarMeet(t, ev.meet).catch((e) => ({ ok: false, motivo: String(e), space: undefined, codigo: undefined }));
+        if (!act.ok) console.error("grabación meet", act.motivo);
+        await apuntarGrabacion(db, { empresa_id: a.empresa_id, cita_id: x.citaId, equipo_id: closer.id, proveedor: "meet", codigo: act.codigo ?? codigoMeet(ev.meet), reunion: act.space ?? null,
+          url: ev.meet, titulo, inicio, fin, activacion: act, invitados: x.email ? [{ email: x.email, nombre: x.nombre }] : [], tipo_clave: a.tipo_llamada });
+      }
+    }
+  } catch (e) { console.error("evento google", e); }
+  if (zoom) await apuntarGrabacion(db, { empresa_id: a.empresa_id, cita_id: x.citaId, equipo_id: closer.id, proveedor: "zoom", codigo: zoom.id, reunion: zoom.id, url: zoom.url,
+    titulo, inicio, fin, activacion: { ok: true }, invitados: x.email ? [{ email: x.email, nombre: x.nombre }] : [], tipo_clave: a.tipo_llamada }).catch((e) => console.error("grabación zoom", e));
+  if (!ev && !zoom) return null;
+  return { id: ev?.id ?? null, meet: zoom?.url ?? ev?.meet ?? null };
 }
 /** Mueve o borra el evento de una llamada en el Google Calendar de su closer (sin que Google mande su propio email). */
 /** Título tachado (así se ve una llamada cancelada en Google Calendar). */
@@ -596,6 +620,52 @@ Deno.serve(async (req) => {
       }
       return json({ dias: revisarHuecos(a, equipo, ocupado, new Date(), ZONA, dias, desde), closers: equipo.map((p) => ({ id: p.id, nombre: p.nombre })), avisos, zona: ZONA,
         reglas: { duracion_min: a.duracion_min, intervalo_min: a.intervalo_min, antelacion_h: a.antelacion_h, ventana_dias: a.ventana_dias, por_hueco: a.por_hueco } });
+    }
+
+    // ── Desde la app: añadir una llamada a mano (cualquier día y hora, sin mirar huecos) ──
+    if (accion === "panel_crear") {
+      const eid = String(body.empresa ?? "");
+      const jwt = req.headers.get("authorization")?.replace(/^Bearer /, "");
+      const { data: u } = jwt ? await db.auth.getUser(jwt) : { data: { user: null } };
+      if (!u?.user) return json({ error: "Sin sesión" }, 401);
+      const { data: m } = await db.from("mkt_miembros").select("rol").eq("empresa_id", eid).eq("user_id", u.user.id).maybeSingle();
+      if (!m) return json({ error: "Sin permiso" }, 403);
+      const { data: per } = await db.from("mkt_equipo").select("*").eq("empresa_id", eid).eq("id", String(body.equipo_id ?? "")).maybeSingle();
+      if (!per) return json({ error: "Elige quién hace la llamada" }, 400);
+      // Quien solo ve puede añadirse llamadas a sí mismo (Mi agenda).
+      if (m.rol === "lector" && per.user_id !== u.user.id) return json({ error: "Solo puedes añadir llamadas tuyas" }, 403);
+      const inicio = new Date(String(body.inicio ?? ""));
+      if (isNaN(+inicio)) return json({ error: "Fecha no válida" }, 400);
+      const dur = Math.min(480, Math.max(5, Math.round(Number(body.duracion_min) || 60)));
+      const fin = new Date(inicio.getTime() + dur * 60e3);
+      const { data: ag } = body.agenda ? await db.from("mkt_agendas").select("*").eq("empresa_id", eid).eq("id", String(body.agenda)).maybeSingle() : { data: null };
+      // Sin calendario: lo justo para crear el evento (título, tipo de llamada).
+      const a: Agenda = ag ? conEnlace(ag as Agenda, String(body.enlace ?? "")) : ({ id: "", empresa_id: eid, nombre: "Llamada", titulo_evento: null, tipo_llamada: null } as unknown as Agenda);
+      const tipo = String(body.tipo ?? "").trim();
+      if (tipo) a.tipo_llamada = tipo;
+      const txt = (k: string, n = 200) => (String(body[k] ?? "").trim().slice(0, n) || null);
+      let fijos = { nombre: txt("nombre"), email: txt("email")?.toLowerCase() ?? null, telefono: txt("telefono", 40), instagram: txt("instagram", 80) };
+      let persona_id: string | null = null;
+      if (body.persona_id) {
+        const { data: pe } = await db.from("mkt_personas").select("id,nombre,email,telefono,instagram").eq("empresa_id", eid).eq("id", String(body.persona_id)).maybeSingle();
+        if (pe) { persona_id = pe.id; fijos = { nombre: fijos.nombre ?? pe.nombre, email: fijos.email ?? pe.email, telefono: fijos.telefono ?? pe.telefono, instagram: fijos.instagram ?? pe.instagram }; }
+      }
+      const nota = txt("nota", 2000);
+      const respuestas = nota ? [{ id: "nota", titulo: "Nota", valor: nota }] : [];
+      const { data: cita, error } = await db.from("mkt_citas").insert({
+        empresa_id: eid, agenda_id: ag?.id ?? null, equipo_id: per.id, inicio: inicio.toISOString(), fin: fin.toISOString(), estado: "agendada", cualifica: null, motivos: [],
+        ...fijos, ...(persona_id ? { persona_id } : {}), respuestas, atribucion: { origen: "manual" }, enlace: ag ? (a as { enlace?: string | null }).enlace ?? null : null,
+        historial: [{ t: new Date().toISOString(), tipo: "creada_a_mano", por: "equipo", quien: u.user.email ?? null }],
+      }).select("id").single();
+      if (error) return json({ error: error.message }, 400);
+      const ev = await crearEvento(a, per as Persona, inicio, fin, { citaId: cita.id, estado: "agendada", ...fijos, motivos: [], respuestas });
+      if (ev) await db.from("mkt_citas").update({ google_event_id: ev.id, meet_url: ev.meet }).eq("id", cita.id);
+      // Avisos del calendario (confirmación al lead, Slack…) solo si se pide y hay calendario.
+      if (ag && body.avisar) {
+        const env = await avisar("reservada", cita.id);
+        await db.from("mkt_citas").update({ avisos: Object.fromEntries(Object.entries(env).map(([k, ok]) => [`reservada_${k}`, marca(ok)])) }).eq("id", cita.id);
+      }
+      return json({ ok: true, id: cita.id, meet_url: ev?.meet ?? null, sin_google: !per.google?.conectado });
     }
 
     // ── Desde la app (admin o editor): cambiar la hora y/o el closer de una llamada ──

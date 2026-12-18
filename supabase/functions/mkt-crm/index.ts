@@ -4,6 +4,9 @@
 //   POST ?accion=enviar        (JWT de un miembro que puede editar, body {empresa, persona, texto}) escribe al lead por Instagram.
 //                              Con canal 'WA' (y persona o grupo) escribe por WhatsApp desde nuestro servidor Evolution.
 //                              Meta solo deja escribir en las 24 h siguientes a su último mensaje (hasta 7 días con la etiqueta HUMAN_AGENT).
+//                              Con telefono (sin persona) empieza una conversación nueva. uso = setting | closer elige el número de ese apartado;
+//                              desde Closer solo se escribe a quien ha agendado una llamada con ese closer.
+//   POST ?accion=crear_grupo   (JWT editor, body {empresa, nombre, telefonos[]}) grupo de soporte desde el número principal
 //   POST ?accion=borrar        (JWT de un miembro que puede editar, body {empresa, mid}) borra una nota interna o un mensaje de WhatsApp para todos
 //   POST ?accion=reaccionar    (JWT de un miembro que puede editar, body {empresa, mid, emoji}) reacciona a un mensaje de WhatsApp
 //                              (emoji vacío = quitar la reacción) y la guarda en mkt_mensajes.reacciones.
@@ -117,6 +120,47 @@ async function fotos(eid: string, pids: string[], jids: string[]) {
   return out;
 }
 
+// ───── Número de WhatsApp según el apartado (Setting, Closer o Soporte) ─────
+type NumWa = { herramienta: string; datos: Record<string, any> };
+const usoDe = (n: NumWa) => String(n.datos?.uso || "setting");
+async function numerosEvo(eid: string): Promise<NumWa[]> {
+  const { data } = await db.from("mkt_credenciales").select("herramienta,datos").eq("empresa_id", eid).like("herramienta", "wa\\_%");
+  return ((data ?? []) as NumWa[]).filter((n) => n.datos?.modo === "evo" && n.datos?.instancia);
+}
+async function esAdmin(eid: string, uid: string) {
+  const { data } = await db.from("mkt_miembros").select("rol").eq("empresa_id", eid).eq("user_id", uid).maybeSingle();
+  return data?.rol === "admin";
+}
+async function miEquipo(eid: string, uid: string): Promise<string[]> {
+  const { data } = await db.from("mkt_equipo").select("id").eq("empresa_id", eid).eq("user_id", uid);
+  return (data ?? []).map((e: any) => String(e.id));
+}
+/** Setting escribe por los números de setting; Closer por el suyo (o cualquiera de closer); los grupos, por el que ya está en el grupo. */
+async function elegirNumero(eid: string, uid: string, contacto: string, uso: string) {
+  const evos = await numerosEvo(eid);
+  let cand = evos;
+  if (uso === "closer") {
+    cand = evos.filter((n) => usoDe(n) === "closer");
+    if (!cand.length) throw new Error("No hay ningún número de closer conectado (Conexiones › WhatsApp, uso «Closer»)");
+    const eq = await miEquipo(eid, uid);
+    const mios = cand.filter((n) => eq.includes(String(n.datos?.equipo_id ?? "")));
+    if (mios.length) cand = mios;
+  } else if (!contacto.endsWith("@g.us")) {
+    cand = evos.filter((n) => usoDe(n) === "setting");
+    if (!cand.length) throw new Error("No hay ningún número de setting conectado (Conexiones › WhatsApp)");
+  }
+  const { data: ult } = await db.from("mkt_mensajes").select("numero").eq("empresa_id", eid).eq("canal", "WA").eq("contacto", contacto).not("numero", "is", null).order("at", { ascending: false }).limit(1);
+  return cand.find((x) => x.herramienta === ult?.[0]?.numero) ?? cand.find((x) => x.datos?.principal) ?? cand[0] ?? null;
+}
+/** El closer solo escribe a quien ha agendado con él (los administradores, a quien haya agendado con cualquiera). */
+async function puedeCloser(eid: string, uid: string, pid: string | null) {
+  if (!pid) return false;
+  let q = db.from("mkt_citas").select("id").eq("empresa_id", eid).eq("persona_id", pid).limit(1);
+  if (!(await esAdmin(eid, uid))) { const eq = await miEquipo(eid, uid); if (!eq.length) return false; q = q.in("equipo_id", eq); }
+  const { data } = await q;
+  return !!data?.length;
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
   const accion = new URL(req.url).searchParams.get("accion");
@@ -206,6 +250,7 @@ Deno.serve(async (req) => {
     if (accion === "enviar" && body.canal === "WA") {
       // WhatsApp por nuestro servidor (Evolution): a una persona (por su teléfono) o a un grupo.
       const eid = String(body.empresa ?? ""), pid = String(body.persona ?? ""), grupo = String(body.grupo ?? ""), texto = String(body.texto ?? "").trim();
+      const uso = ["closer", "soporte"].includes(String(body.uso)) ? String(body.uso) : "setting";
       const uid = await miembro(req, eid, true);
       if (!texto) return json({ error: "Escribe un mensaje" }, 400);
       if (texto.length > 4000) return json({ error: "Mensaje demasiado largo" }, 400);
@@ -213,6 +258,14 @@ Deno.serve(async (req) => {
       if (grupo) {
         if (!/^[0-9-]+@g\.us$/.test(grupo)) return json({ error: "Grupo no válido" }, 400);
         contacto = grupo;
+      } else if (!pid && body.telefono) {
+        // Conversación nueva a un teléfono (si son 9 cifras, se entiende España).
+        let tel = String(body.telefono).replace(/\D/g, "").replace(/^00/, "");
+        if (tel.length === 9) tel = "34" + tel;
+        if (tel.length < 10 || tel.length > 15) return json({ error: "Teléfono no válido: ponlo con prefijo, p. ej. +34 600 000 000" }, 400);
+        contacto = tel;
+        const { data: per } = await db.from("mkt_personas").select("id").eq("empresa_id", eid).eq("tel9", tel.slice(-9)).limit(1);
+        persona = per?.[0]?.id ?? null;
       } else {
         const { data: per } = await db.from("mkt_personas").select("id,telefono").eq("id", pid).eq("empresa_id", eid).maybeSingle();
         if (!per) return json({ error: "Persona no encontrada" }, 400);
@@ -221,11 +274,9 @@ Deno.serve(async (req) => {
         contacto = u?.[0]?.contacto ?? String(per.telefono ?? "").replace(/\D/g, "");
         if (contacto.length < 8) return json({ error: "Esta persona no tiene teléfono" }, 400);
       }
-      // Por el mismo número por el que hablamos la última vez; si no, el principal.
-      const { data: ult } = await db.from("mkt_mensajes").select("numero").eq("empresa_id", eid).eq("canal", "WA").eq("contacto", contacto).not("numero", "is", null).order("at", { ascending: false }).limit(1);
-      const { data: nums } = await db.from("mkt_credenciales").select("herramienta,datos").eq("empresa_id", eid).like("herramienta", "wa\\_%");
-      const evos = (nums ?? []).filter((n: any) => n.datos?.modo === "evo" && n.datos?.instancia);
-      const n = evos.find((x: any) => x.herramienta === ult?.[0]?.numero) ?? evos.find((x: any) => x.datos?.principal) ?? evos[0];
+      if (uso === "closer" && !grupo && !(await puedeCloser(eid, uid, persona))) return json({ error: "Desde Closer solo se puede escribir a personas que han agendado una llamada contigo" }, 403);
+      // Por el número de su apartado: el mismo que la última vez si es de ese apartado; si no, el principal.
+      const n = await elegirNumero(eid, uid, contacto, uso);
       if (!n) return json({ error: "No hay ningún número de WhatsApp en el servidor propio (Conexiones › WhatsApp)" }, 400);
       const { data: sv } = await db.from("mkt_credenciales").select("secreto,datos").eq("empresa_id", eid).eq("herramienta", "evolution").maybeSingle();
       if (!sv?.datos?.url) return json({ error: "Servidor de WhatsApp sin conectar" }, 400);
@@ -241,10 +292,39 @@ Deno.serve(async (req) => {
       const j = await r.json().catch(() => ({}));
       if (!r.ok) return json({ error: `WhatsApp: ${String(j?.response?.message ?? j?.message ?? r.status).slice(0, 200)}` }, 400);
       const fila = { mid: `wa:${j?.key?.id ?? crypto.randomUUID()}`, empresa_id: eid, canal: "WA", contacto, numero: n.herramienta, conv_id: n.datos.instancia,
-        persona_id: persona, at: new Date().toISOString(), nos: true, texto, origen: "app", enviado_por: uid,
+        persona_id: persona, at: new Date().toISOString(), nos: true, texto, origen: "app", enviado_por: uid, estado: "enviado",
         cita: cm ? { mid: cm.mid, texto: String(cm.transcripcion || cm.texto || "Mensaje").slice(0, 300), autor: cm.nos ? null : (cm.autor_tel || null), n: cm.nos ? null : (cm.autor || null), nos: !!cm.nos } : null };
       await db.from("mkt_mensajes").upsert(fila, { onConflict: "mid", ignoreDuplicates: true });
+      // Si el aviso de WhatsApp llegó antes, el mensaje ya estaba como «fuera de la app»: se apunta quién lo envió.
+      await db.from("mkt_mensajes").update({ origen: "app", enviado_por: uid }).eq("mid", fila.mid).is("enviado_por", null);
+      // Conversación nueva: la persona la crea o la encuentra el disparador de mkt_mensajes.
+      if (!fila.persona_id && !grupo) {
+        const { data: g } = await db.from("mkt_mensajes").select("persona_id").eq("mid", fila.mid).maybeSingle();
+        fila.persona_id = g?.persona_id ?? null;
+      }
       return json({ ok: true, mensaje: fila });
+    }
+    if (accion === "crear_grupo") {
+      // Grupo de soporte: lo crea el número principal con la clienta y su coach.
+      const eid = String(body.empresa ?? ""), nombre = String(body.nombre ?? "").trim().slice(0, 100);
+      await miembro(req, eid, true);
+      if (!nombre) return json({ error: "Pon un nombre al grupo" }, 400);
+      const tels = (Array.isArray(body.telefonos) ? body.telefonos : []).map((t: unknown) => { let x = String(t).replace(/\D/g, "").replace(/^00/, ""); if (x.length === 9) x = "34" + x; return x; })
+        .filter((x: string) => x.length >= 10 && x.length <= 15);
+      if (!tels.length) return json({ error: "Pon al menos el teléfono de la clienta, con prefijo" }, 400);
+      const evos = await numerosEvo(eid);
+      const n = evos.find((x) => x.datos?.principal) ?? evos.find((x) => usoDe(x) === "setting") ?? evos[0];
+      if (!n) return json({ error: "No hay ningún número de WhatsApp en el servidor propio" }, 400);
+      const { data: sv } = await db.from("mkt_credenciales").select("secreto,datos").eq("empresa_id", eid).eq("herramienta", "evolution").maybeSingle();
+      if (!sv?.datos?.url) return json({ error: "Servidor de WhatsApp sin conectar" }, 400);
+      const r = await fetch(`${String(sv.datos.url).replace(/\/+$/, "")}/group/create/${encodeURIComponent(n.datos.instancia)}`, {
+        method: "POST", headers: { apikey: sv.secreto, "content-type": "application/json" }, body: JSON.stringify({ subject: nombre, participants: tels }),
+      });
+      const j = await r.json().catch(() => ({}));
+      const jid = String(j?.id ?? j?.groupJid ?? j?.gid ?? j?.groupMetadata?.id ?? "");
+      if (!r.ok || !jid.endsWith("@g.us")) return json({ error: `WhatsApp no creó el grupo: ${String(j?.response?.message ?? j?.message ?? r.status).slice(0, 200)}` }, 400);
+      await db.from("mkt_wa_grupos").upsert({ empresa_id: eid, jid, nombre, numero: n.herramienta, msg_at: new Date().toISOString(), msg_texto: "Grupo creado", msg_nos: true }, { onConflict: "empresa_id,jid" });
+      return json({ ok: true, jid });
     }
     if (accion === "enviar") {
       const eid = String(body.empresa ?? ""), pid = String(body.persona ?? ""), texto = String(body.texto ?? "").trim();
@@ -269,8 +349,9 @@ Deno.serve(async (req) => {
         const fuera = j.error.code === 10 || j.error.error_subcode === 2534022;
         return json({ error: fuera ? "Fuera de la ventana de Instagram: solo se puede escribir en las 24 h siguientes a su último mensaje" : `Instagram: ${j.error.message}` }, 400);
       }
-      const fila = { mid: j.message_id, empresa_id: eid, canal: "IG", contacto: per.ig_id, persona_id: pid, at: new Date().toISOString(), nos: true, texto, origen: "app", enviado_por: uid };
+      const fila = { mid: j.message_id, empresa_id: eid, canal: "IG", contacto: per.ig_id, persona_id: pid, at: new Date().toISOString(), nos: true, texto, origen: "app", enviado_por: uid, estado: "enviado" };
       await db.from("mkt_mensajes").upsert(fila, { onConflict: "mid", ignoreDuplicates: true });
+      await db.from("mkt_mensajes").update({ origen: "app", enviado_por: uid }).eq("mid", fila.mid).is("enviado_por", null);
       return json({ ok: true, mensaje: fila });
     }
     return json({ error: "Acción no válida" }, 400);
