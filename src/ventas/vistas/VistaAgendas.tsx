@@ -701,7 +701,7 @@ function TipoAgendamiento({ x, set, editor, num, equipo, cierre }: { x: Agenda; 
           </div>
           <p className="ge-lbl">¿Qué leads van a los mejores?</p>
           {(() => {
-            const pts = cfg.criterio === "media" || cfg.criterio === "minimo";
+            const pts = cfg.criterio === "media" || cfg.criterio === "minimo" || cfg.criterio === "nota";
             const cual = !pts || !!cfg.con_cualifica;
             return <div className="ge-radios">
               <label><input type="checkbox" checked={cual} disabled={!editor || !pts} onChange={() => setCfg({ con_cualifica: !cual })} /> Que cualifiquen según el formulario</label>
@@ -709,9 +709,11 @@ function TipoAgendamiento({ x, set, editor, num, equipo, cierre }: { x: Agenda; 
               {pts && <div className="gta-sub">
                 <label><input type="radio" checked={cfg.criterio === "media"} disabled={!editor} onChange={() => setCfg({ criterio: "media" })} /> más que la media (de las respuestas de los últimos {cfg.dias || 90} días)</label>
                 <label><input type="radio" checked={cfg.criterio === "minimo"} disabled={!editor} onChange={() => setCfg({ criterio: "minimo" })} /> al menos <input type="number" value={cfg.minimo ?? 0} disabled={!editor} onChange={(e) => setCfg({ criterio: "minimo", minimo: Number(e.target.value) })} /> puntos</label>
+                <label><input type="radio" checked={cfg.criterio === "nota"} disabled={!editor} onChange={() => setCfg({ criterio: "nota" })} /> nota de lead (aprende de quién compra) de al menos <input type="number" min={0} max={10} step={0.5} value={cfg.nota_min ?? 6} disabled={!editor} onChange={(e) => setCfg({ criterio: "nota", nota_min: Number(e.target.value) })} /> sobre 10</label>
               </div>}
             </div>;
           })()}
+          {cfg.criterio === "nota" && <small className="meta">La nota mira, en las llamadas ya hechas de este calendario, qué respuestas tenían los que compraron y los que no (5 = como la media). Mientras haya menos de 10 llamadas hechas, se usa «cualifica».</small>}
           {(cfg.criterio === "media" || cfg.criterio === "minimo") && <small className="meta">Con las dos marcadas, tiene que cumplir las dos. Los puntos salen de las opciones del formulario que suman o restan; no dependen de si cualifica, pero quien no cualifica nunca cuenta como bueno. Con menos de 5 respuestas para hacer la media, se usa «cualifica».</small>}
           <table className="gta-tabla"><thead><tr><th>Persona</th><th>% de cierre</th><th>Llamadas terminadas</th>{cfg.modo === "manual" && <th>Orden para los buenos</th>}</tr></thead>
             <tbody>{x.miembros.map((m) => {
