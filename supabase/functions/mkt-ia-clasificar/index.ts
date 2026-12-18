@@ -4,7 +4,7 @@
 // ?modo=duracion: solo apunta la duración de los reels que no la tienen (de la cabecera del vídeo; Instagram no la da por API).
 // Protegida con la cabecera x-sync-key. Clave de Gemini en el secreto GEMINI_API_KEY.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { modelosGemini, olvidarSiRetirado, probarOtro } from "./gemini-modelos.ts";
+import { modelosGemini, olvidarSiRetirado } from "./gemini-modelos.ts";
 
 const G = "https://graph.facebook.com/v23.0";
 const GM = "https://generativelanguage.googleapis.com";
@@ -179,7 +179,8 @@ Deno.serve(async (req) => {
         try { out = await clasificar(file, mime, prompt(ideas, estilos, m.caption || ""), mo); modelo = mo; break; }
         catch (e: any) {
           if (e instanceof Cuota) { agotados.add(mo); cuotas++; ultimo = e; continue; }
-          if (!probarOtro(e.status ?? 0, String(e.message))) throw e;
+          // Modelo retirado, inexistente o caído: el siguiente. Otro fallo (vídeo no válido…) se apunta en el reel.
+          if (!(e.status >= 500 || e.status === 404 || /no longer available|not found|deprecated/i.test(String(e.message)))) throw e;
           ultimo = e;
         }
       }
