@@ -93,7 +93,7 @@
 .gh-btn{display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:6px;background:var(--acento,#f9b900);color:#fff;font:inherit;font-size:13px;font-weight:600;padding:0 14px;height:34px;cursor:pointer;text-decoration:none}
 .gh-btn:disabled{opacity:.6;cursor:default}
 .gh-fin h2{font-size:20px;font-weight:600;margin:8px 0 14px}
-.gh-check{width:64px;height:64px;border-radius:50%;background:var(--acento,#f9b900);display:flex;align-items:center;justify-content:center}
+.gh-check{width:64px;height:64px;border-radius:50%;background:var(--acento,#f9b900);display:flex;align-items:center;justify-content:center;margin:0 auto}
 .gh-fin-det{display:flex;gap:8px;align-items:center;font-size:13px;color:#5b6474;margin:4px 0}
 .gh-fin-msg{font-size:14px;color:#1d2433;white-space:pre-line;max-width:460px;line-height:1.5;margin:14px 0 10px}
 .gh-spin{width:28px;height:28px;border-radius:50%;border:3px solid var(--acento-2,#fde6a3);border-top-color:var(--acento,#f9b900);animation:gh-gira .8s linear infinite}
