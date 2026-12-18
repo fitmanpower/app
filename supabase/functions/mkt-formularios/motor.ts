@@ -121,13 +121,16 @@ export type Recordatorio = {
 };
 
 /** Evaluación con IA (scorecard): criterios con su máximo y qué se valora; la IA puntúa cada uno y explica por qué. */
-export type Criterio = { id: string; nombre: string; max: number; que?: string };
+export type Criterio = { id: string; nombre: string; max: number; que?: string; /** vídeo o audio: la IA no lo puede ver, lo puntúa solo una persona */ soloPersona?: boolean };
 export type Scorecard = {
   activa?: boolean;
+  /** «preguntas» = se puntúan las preguntas del propio formulario que tienen «Puntuación de la revisión» (la IA propone y la persona pone la nota). */
+  fuente?: "preguntas";
   auto?: boolean;            // evaluar sola cada respuesta al recibirla
   instrucciones?: string;    // perfil ideal / contexto para la IA
   criterios: Criterio[];
-  /** Scorecard de Sistemas (mkt_sistemas): si está, sus criterios e instrucciones mandan (las de aquí se añaden como contexto). */
+  /** Scorecard de Sistemas (mkt_sistemas): si está, sus criterios e instrucciones mandan (las de aquí se añaden como contexto).
+   *  Con fuente «preguntas», solo da el contexto: se puntúan las preguntas. */
   sistemaId?: string;
   /** Detector de IA: la IA estima si las respuestas están escritas con IA (texto y señales de escritura: pegado, tiempo…). */
   detectorIA?: DetectorIA;
@@ -550,9 +553,11 @@ export function normalizar(x: unknown): Contenido {
     ? { activo: d0.activo !== false, umbral: Math.max(10, Math.min(Math.round(num(d0.umbral) ?? 70), 100)), efecto: d0.efecto === "descartar" ? "descartar" : "avisar" }
     : null;
   const sistemaId = typeof sc0?.sistemaId === "string" && /^[0-9a-f-]{36}$/i.test(sc0.sistemaId) ? sc0.sistemaId : null;
-  const scorecard: Scorecard | null = sc0 && (criterios.length || sc0.instrucciones || sistemaId || detectorIA)
+  // «preguntas» + sistemaId: se puntúan las preguntas y la scorecard de Sistemas da el contexto (perfil ideal, qué valora).
+  const fuente = sc0?.fuente === "preguntas" ? "preguntas" as const : null;
+  const scorecard: Scorecard | null = sc0 && (criterios.length || sc0.instrucciones || sistemaId || detectorIA || fuente)
     ? { activa: sc0.activa !== false, ...(sc0.auto ? { auto: true } : {}), ...(sc0.instrucciones ? { instrucciones: str(sc0.instrucciones, 4000) } : {}), criterios,
-        ...(sistemaId ? { sistemaId } : {}), ...(detectorIA ? { detectorIA } : {}) }
+        ...(fuente ? { fuente } : {}), ...(sistemaId ? { sistemaId } : {}), ...(detectorIA ? { detectorIA } : {}) }
     : null;
   const a = (c0.ajustes ?? {}) as Contenido["ajustes"] & object;
   return {
@@ -695,6 +700,22 @@ export function limpiarSenales(x: unknown, previas?: Senales | null): Senales {
     if (Object.keys(s).length) out[k] = s;
   }
   return out;
+}
+
+/** Las preguntas del formulario que se puntúan en la revisión (las que tienen «Puntuación de la revisión»), como criterios de la evaluación.
+ *  El id del criterio es el de la pregunta, así la nota de la persona es la misma «Puntuación de la revisión» que suma al total. */
+export function criteriosDePreguntas(c: Contenido): Criterio[] {
+  return c.preguntas.filter((p) => !esPantalla(p) && p.cfg?.manual && p.cfg.manual.max > 0).map((p) => ({
+    id: p.id, nombre: str(p.titulo, 200) || nombreTipo(p.tipo), max: p.cfg!.manual!.max,
+    que: ["Puntúa la respuesta a esta pregunta del formulario.", p.cfg!.manual!.criterios ?? ""].filter(Boolean).join(" "),
+    ...(p.tipo === "video" || p.tipo === "audio" ? { soloPersona: true } : {}),
+  }));
+}
+/** Criterios con los que puntúa la IA (sin los de Sistemas, que se leen aparte): los propios o las preguntas del formulario. */
+export function criteriosIA(c: Contenido): Criterio[] {
+  const sc = c.scorecard;
+  if (!sc) return [];
+  return sc.fuente === "preguntas" ? criteriosDePreguntas(c).filter((k) => !k.soloPersona) : sc.criterios;
 }
 
 /** Deja la evaluación de la IA dentro de la scorecard: puntos entre 0 y el máximo de cada criterio, total y recomendación válida. */

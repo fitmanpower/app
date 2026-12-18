@@ -13,7 +13,9 @@ import {
 import { esPantalla, extrasDe, normalizar, respondida, textoValor, type Pregunta } from "../motor";
 import { descarteDe, verEstado } from "../estados";
 import ChatWhatsApp from "./ChatWhatsApp";
-import { BloqueIA } from "./EvaluacionIA";
+import { aDiez, BloqueIA, dePuntos, totalesPreguntas } from "./EvaluacionIA";
+import { guardarEvaluacion, leerEvaluacion, type EvalHumana } from "@/sistemas/datos";
+import { supabase } from "@/lib/supabase";
 import { Enlazado, EnlacesDe } from "./Enlazado";
 import { Rico } from "../rico";
 
@@ -29,6 +31,39 @@ function Medio({ a }: { a: Archivo }) {
     <div className="frm-medio-r">
       {a.tipo === "video" ? <video src={url} controls playsInline preload="metadata" /> : a.tipo === "audio" ? <audio src={url} controls preload="metadata" /> : null}
       <span className="frm-mut">{a.grabado ? "Grabado en el formulario" : "Archivo subido"}{a.segundos ? ` · ${Math.round(a.segundos)} s` : ""}{a.bytes ? ` · ${(a.bytes / 1048576).toFixed(1)} MB` : ""} · <a href={url} target="_blank" rel="noopener" download={a.nombre ?? undefined}>Descargar</a></span>
+    </div>
+  );
+}
+
+/** Nota de una pregunta del 1 al 10: la de la IA con su porqué y la tuya con tus notas. Se pone mientras se lee la respuesta. */
+function NotaPregunta({ max, ia, puntos, nota, editor, soloPersona, onPuntos, onNota }: {
+  max: number; ia?: { puntos: number; porque?: string } | null; puntos: number | null | undefined; nota: string; editor: boolean; soloPersona?: boolean;
+  onPuntos: (v: number | null) => void; onNota: (t: string) => void;
+}) {
+  const [t, setT] = useState(nota);
+  const mia = puntos == null ? null : aDiez(puntos, max);
+  const suya = ia ? aDiez(ia.puntos, max) : null;
+  const lejos = mia != null && suya != null && Math.abs(mia - suya) >= 3;
+  return (
+    <div className="frm-nota10">
+      <div className="frm-nota10-ia">
+        <b>🧠 IA</b>{" "}
+        {suya != null ? <><span className="frm-nota10-v">{num(suya)}</span><small>/10</small>{ia?.porque && <p>{ia.porque}</p>}</>
+          : <small className="frm-mut">{soloPersona ? "La IA no ve vídeos ni audios: aquí solo cuenta tu nota." : "Sin nota de la IA todavía."}</small>}
+      </div>
+      <div className="frm-nota10-tu">
+        <b>👤 Tú</b>
+        <div className="frm-nota10-btns" role="group" aria-label="Tu nota del 1 al 10">
+          {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => (
+            <button key={n} type="button" disabled={!editor} aria-pressed={mia === n} className={mia === n ? "on" : ""}
+              onClick={() => onPuntos(mia === n ? null : dePuntos(n, max))}>{n}</button>
+          ))}
+          {lejos && <span className="sis-ev-dif" title="Tu nota y la de la IA se separan mucho">≠ IA</span>}
+        </div>
+        <textarea rows={2} disabled={!editor} value={t} onChange={(e) => setT(e.target.value)} onBlur={() => t !== nota && onNota(t)}
+          placeholder={editor ? "Tus notas sobre esta respuesta (por qué esta nota)" : ""} />
+        <small className="frm-mut">Pesa {num(max)} puntos en el total{mia != null ? ` · suma ${num(puntos!)}` : ""}</small>
+      </div>
     </div>
   );
 }
@@ -83,6 +118,11 @@ export function FichaRespuesta({ id, rid, lateral, onCerrar, onCambio }: Props) 
   const [nota, setNota] = useState("");
   const [borrar, setBorrar] = useState(false);
   const [citas, setCitas] = useState<CitaPersona[]>([]);
+  // Tu evaluación de esta respuesta (las notas de texto de cada pregunta), guardada con la respuesta a la que pertenece.
+  const [hum, setHum] = useState<{ rid: string; e: EvalHumana | null } | null>(null);
+  useEffect(() => { leerEvaluacion("formulario", rid).then((e) => setHum({ rid, e }), () => setHum({ rid, e: null })); }, [rid]);
+  const humana = hum?.rid === rid ? hum.e : null;
+  const setHumana = (e: EvalHumana) => setHum({ rid: e.ref_id, e });
 
   useEffect(() => {
     Promise.all([leerFormulario(id), leerRespuesta(rid), leerArchivos(rid), leerIntentos(rid)]).then(([a, b, c, d]) => {
@@ -124,9 +164,31 @@ export function FichaRespuesta({ id, rid, lateral, onCerrar, onCambio }: Props) 
     else m[p.id] = Math.max(-1000, Math.min(Number(v), p.cfg?.manual?.max ?? 1000));
     guardar({ puntos_manual: m });
   };
+  /** Tus notas por pregunta (texto) se guardan en la evaluación de la persona; los puntos, en la «Puntuación de la revisión». */
+  const guardarNotaPregunta = async (pid: string, texto: string) => {
+    const criterios = { ...(humana?.criterios ?? {}) };
+    const t = texto.trim();
+    if (t) criterios[pid] = { ...(criterios[pid] ?? { puntos: null }), nota: t };
+    else if (criterios[pid]) criterios[pid] = { puntos: criterios[pid].puntos };
+    try {
+      const { data } = await supabase().auth.getUser();
+      const g = await guardarEvaluacion({
+        empresa_id: f.empresa_id, scorecard_id: scorecard?.sistemaId ?? null, origen: "formulario", ref_id: r.id, periodo: "",
+        criterios, nota: humana?.nota ?? null, total: humana?.total ?? null, max: humana?.max ?? null,
+        evaluador: data.user?.user_metadata?.full_name ?? data.user?.email ?? null,
+      });
+      setHumana(g);
+    } catch (e) { aviso("No se pudo guardar la nota: " + (e as Error).message); }
+  };
+  const ponerNota10 = (pid: string, v: number | null) => {
+    const m = { ...(r.puntos_manual ?? {}) };
+    if (v == null) delete m[pid]; else m[pid] = v;
+    guardar({ puntos_manual: m });
+  };
   const manuales = c.preguntas.filter((p) => p.cfg?.manual && respondida(r.respuestas[p.id]));
   const sumaManual = Object.values(r.puntos_manual ?? {}).reduce((s, n) => s + (Number(n) || 0), 0);
   const scorecard = normalizar(f.borrador).scorecard ?? null;
+  const porPreguntas = scorecard?.fuente === "preguntas";
 
   return (
     <div className={"frm-ficha" + (lateral ? " frm-ficha-lat" : "")}>
@@ -149,11 +211,20 @@ export function FichaRespuesta({ id, rid, lateral, onCerrar, onCambio }: Props) 
           {chat && r.telefono && f && <ChatWhatsApp empresa={f.empresa_id} telefono={r.telefono} nombre={r.nombre} onCerrar={() => setChat(false)} />}
           <p className="frm-mut">{r.fase === "completa" ? `Enviado el ${fecha(r.completada_at ?? r.created_at)}` : `A medias · empezó el ${fecha(r.created_at)}`}{r.params?.prueba ? " · PRUEBA" : ""}</p>
         </div>
-        <div className="frm-total"><b>{num(r.puntos_total)}</b><span>puntos</span><small>{num(r.puntos_auto)} automáticos{manuales.length ? ` + ${num(sumaManual)} de la revisión` : ""}</small></div>
+        {porPreguntas ? (() => {
+          const t = totalesPreguntas(c, r);
+          return (
+            <div className="frm-totales">
+              <div className="frm-total"><b>{num(t.tu)}</b><span>👤 Tú</span><small>{num(r.puntos_auto)} automáticos + {num(sumaManual)} de tus notas</small></div>
+              <div className="frm-total ia"><b>{t.ia != null ? num(t.ia) : "—"}</b><span>🧠 IA</span><small>{t.ia != null ? `${num(r.puntos_auto)} automáticos + ${num(t.ia - r.puntos_auto)} de sus notas` : "Sin evaluar"}</small></div>
+            </div>
+          );
+        })() : <div className="frm-total"><b>{num(r.puntos_total)}</b><span>puntos</span><small>{num(r.puntos_auto)} automáticos{manuales.length ? ` + ${num(sumaManual)} de la revisión` : ""}</small></div>}
       </div>
 
       {r.fase === "completa" && (
         <BloqueIA ia={r.ia} respuesta={r.id} empresa={f.empresa_id} editor={editor} scorecard={scorecard}
+          contenido={c} humana={porPreguntas ? humana : undefined}
           onCambio={(ia) => { const x = { ...r, ia }; setR(x); onCambio?.(x); }} />
       )}
 
@@ -215,7 +286,13 @@ export function FichaRespuesta({ id, rid, lateral, onCerrar, onCambio }: Props) 
                 {ex.comentario && <p className="pre frm-com"><b>Comentario:</b> <Enlazado texto={ex.comentario} /></p>}
                 {adj.map((a) => <Medio key={a.id} a={a} />)}
                 {lineas.map((l, i) => <span key={i} className={"frm-linea " + EF[l.efecto].cls}>{EF[l.efecto].s}{l.efecto !== "eliminar" ? num(l.puntos) : ""} {l.detalle !== textoValor(p, v) ? l.detalle : ""}</span>)}
-                {p.cfg?.manual && respondida(v) && (
+                {p.cfg?.manual && porPreguntas && (respondida(v) || misInts.length > 0) && (
+                  <NotaPregunta key={hum?.rid === rid ? "h" : "0"} max={p.cfg.manual.max} ia={r.ia?.criterios.find((k) => k.id === p.id) ?? null} puntos={r.puntos_manual?.[p.id]}
+                    nota={humana?.criterios?.[p.id]?.nota ?? ""} editor={editor} soloPersona={p.tipo === "video" || p.tipo === "audio"}
+                    onPuntos={(x) => ponerNota10(p.id, x)} onNota={(x) => guardarNotaPregunta(p.id, x)} />
+                )}
+                {p.cfg?.manual?.criterios && porPreguntas && (respondida(v) || misInts.length > 0) && <small className="frm-mut">Qué valorar: {p.cfg.manual.criterios}</small>}
+                {p.cfg?.manual && !porPreguntas && respondida(v) && (
                   <div className="frm-manual">
                     <label>Puntuación de la revisión <input type="number" min={0} max={p.cfg.manual.max} disabled={!editor} defaultValue={r.puntos_manual?.[p.id] ?? ""} onBlur={(e) => ponerManual(p, e.target.value)} /> / {p.cfg.manual.max}</label>
                     {p.cfg.manual.criterios && <small className="frm-mut">Qué valorar: {p.cfg.manual.criterios}</small>}

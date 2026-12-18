@@ -2,6 +2,7 @@
 // y si no, Gemini (secreto GEMINI_API_KEY, el mismo que usan las demás funciones de IA de la app).
 import Anthropic from "npm:@anthropic-ai/sdk@1";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
+import { modelosGemini, olvidarSiRetirado, pensarGemini, probarOtro } from "./gemini-modelos.ts";
 
 export type Turno = { rol: "user" | "assistant"; t: string };
 export type Opciones = { json?: boolean; max?: number; esfuerzo?: "low" | "medium" | "high" };
@@ -9,7 +10,6 @@ export type Salida = { texto: string; modelo: string };
 
 const GM = "https://generativelanguage.googleapis.com";
 const GEMINI = Deno.env.get("GEMINI_API_KEY") ?? "";
-const MODELOS_GEMINI = ["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-flash-lite", "gemini-flash-lite-latest"];
 const CLAUDE = "claude-opus-5-5";
 
 export class LimiteIA extends Error {}
@@ -53,15 +53,15 @@ export async function ia(db: SupabaseClient, empresa: string, sistema: string, t
       const texto = (r.content ?? []).filter((b: any) => b.type === "text").map((b: any) => b.text).join("");
       return { texto, modelo: r.model ?? CLAUDE };
     } catch (e) {
-      if (e instanceof Anthropic.RateLimitError) throw new LimiteIA("Claude ha llegado a su límite; prueba en un momento.");
+      if (e instanceof Anthropic.RateLimitError && !GEMINI) throw new LimiteIA("Claude ha llegado a su límite; prueba en un momento.");
       if (e instanceof Anthropic.AuthenticationError) throw new Error("La clave de Claude guardada en Conexiones no es válida.");
       if (!GEMINI) throw e;
-      // Si Claude falla por otra cosa, se prueba con Gemini.
+      // Si Claude falla (límite, caída…), se prueba con Gemini: modelo de reserva.
     }
   }
   if (!GEMINI) throw new Error("Falta conectar una IA: guarda la clave de Claude en Conexiones (o el secreto GEMINI_API_KEY).");
   let ultimo = "", limite = false;
-  for (const mo of MODELOS_GEMINI) {
+  for (const mo of await modelosGemini(GEMINI)) {
     const r = await fetch(`${GM}/v1beta/models/${mo}:generateContent`, {
       method: "POST", signal: AbortSignal.timeout(op.json ? 90000 : 25000),
       headers: { "x-goog-api-key": GEMINI, "Content-Type": "application/json" },
@@ -71,7 +71,7 @@ export async function ia(db: SupabaseClient, empresa: string, sistema: string, t
         generationConfig: {
           temperature: op.json ? 0.3 : 0.8, maxOutputTokens: op.max ?? 16000,
           ...(op.json ? { responseMimeType: "application/json" } : {}),
-          ...(mo.startsWith("gemini-2.5") ? { thinkingConfig: { thinkingBudget: op.json ? 2048 : 0 } } : {}),
+          ...pensarGemini(mo, op.json ? 2048 : 0),
         },
       }),
     }).catch(() => null);
@@ -85,8 +85,9 @@ export async function ia(db: SupabaseClient, empresa: string, sistema: string, t
       ultimo = "respuesta vacía"; continue;
     }
     ultimo = j.error?.message ?? `HTTP ${r.status}`;
-    if (r.status === 429) { limite = true; continue; }
-    if (![404, 500, 503].includes(r.status)) break;
+    olvidarSiRetirado(ultimo);
+    if (r.status === 429) { limite = true; continue; } // cada modelo tiene su cupo: se prueba el siguiente
+    if (!probarOtro(r.status, ultimo)) break;
   }
   if (limite) throw new LimiteIA("La IA ha llegado a su límite gratuito; prueba en un rato.");
   throw new Error("La IA no respondió: " + ultimo.slice(0, 200));

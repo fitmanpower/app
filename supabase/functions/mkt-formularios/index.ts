@@ -17,7 +17,7 @@
 // Cron (x-sync-key):
 //   POST ?accion=recordatorios  manda los recordatorios a quien lo dejó a medias (email/WhatsApp con enlace para seguir)
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { accionesDeEstado, accionesQueTocan, limpiarEvaluacion, limpiarSenales, textoParaIA, contacto, descartadaYa, perfilGanador, urlLanding, recordatoriosQueTocan, errorDe, kArch, kCom, normalizar, puntuar, recorrido, rellenar, versionPublica, type Contenido, type Respuestas } from "./motor.ts";
+import { accionesDeEstado, criteriosIA, accionesQueTocan, limpiarEvaluacion, limpiarSenales, textoParaIA, contacto, descartadaYa, perfilGanador, urlLanding, recordatoriosQueTocan, errorDe, kArch, kCom, normalizar, puntuar, recorrido, rellenar, versionPublica, type Contenido, type Respuestas } from "./motor.ts";
 import { email, whatsapp } from "./avisos.ts";
 import { ia, json, LimiteIA, type Turno } from "./ia.ts";
 import { GUION_POR_DEFECTO, SISTEMA_ASISTENTE, sistemaEvaluar, sistemaRoleplay } from "./prompts.ts";
@@ -300,7 +300,7 @@ async function completar(r: Any, f: Form, c: Contenido, resp0: Respuestas, forza
   // Tareas automáticas (emails y WhatsApp): se hacen después de contestar, sin hacer esperar a la persona.
   const tareas = todas.filter((x) => x.tipo !== "estado");
   // Evaluación con IA automática (si la scorecard lo pide): también después de contestar.
-  const evaluarYa = !!(c.scorecard?.activa !== false && c.scorecard?.auto && (c.scorecard.criterios.length || c.scorecard.sistemaId) && !res.eliminado);
+  const evaluarYa = !!(c.scorecard?.activa !== false && c.scorecard?.auto && (c.scorecard.criterios.length || c.scorecard.sistemaId || c.scorecard.fuente === "preguntas") && !res.eliminado);
   if (tareas.length || evaluarYa) {
     const trabajo = Promise.all([
       tareas.length ? ejecutarAcciones(r, f, c, resp0, res, tareas).catch((e) => console.error("acciones", e)) : null,
@@ -375,6 +375,18 @@ async function alEstado(req: Request, b: Any) {
 async function scorecardDe(eid: string, c: Contenido) {
   const sc = c.scorecard;
   if (!sc) return null;
+  // Las preguntas del propio formulario (las que tienen «Puntuación de la revisión»; vídeos y audios los puntúa solo una persona).
+  if (sc.fuente === "preguntas") {
+    const crit = criteriosIA(c);
+    if (!crit.length) return null;
+    // Scorecard de Sistemas enlazada: sus instrucciones y lo que valora en cada criterio son el contexto con que se puntúa cada pregunta.
+    if (!sc.sistemaId) return { ...sc, criterios: crit };
+    const { data: s } = await db.from("mkt_sistemas").select("titulo,scorecard").eq("id", sc.sistemaId).eq("empresa_id", eid).maybeSingle();
+    const ks = Array.isArray(s?.scorecard?.criterios) ? (s!.scorecard.criterios as Any[]) : [];
+    const valora = ks.length ? "Lo que valoramos (scorecard «" + (s?.titulo ?? "") + "»):\n" + ks.map((k) => `- ${k.nombre}${k.que ? ": " + k.que : ""}`).join("\n") : "";
+    const instr = [s?.scorecard?.instrucciones, valora, sc.instrucciones].map((x: unknown) => (typeof x === "string" ? x.trim() : "")).filter(Boolean).join("\n\n");
+    return { ...sc, instrucciones: instr, criterios: crit };
+  }
   if (!sc.sistemaId) return sc.criterios.length ? sc : null;
   const { data: s } = await db.from("mkt_sistemas").select("titulo,scorecard").eq("id", sc.sistemaId).eq("empresa_id", eid).maybeSingle();
   const crit = Array.isArray(s?.scorecard?.criterios) ? s!.scorecard.criterios : [];
@@ -386,7 +398,9 @@ async function scorecardDe(eid: string, c: Contenido) {
 /** Pasa las respuestas (y los roleplays) a la IA con la scorecard y guarda su evaluación en la respuesta. */
 async function evaluarRespuesta(rid: string, f: Pick<Form, "empresa_id" | "nombre">, c: Contenido, resp0: Respuestas) {
   const sc = await scorecardDe(f.empresa_id, c);
-  if (!sc || !sc.criterios.length) throw new Fallo("Este formulario no tiene scorecard: añádela en el editor (Evaluación con IA).");
+  if (!sc || !sc.criterios.length) throw new Fallo(c.scorecard?.fuente === "preguntas"
+    ? "Ninguna pregunta (que no sea vídeo o audio) tiene «Puntuación de la revisión»: ponla en las preguntas que quieras que puntúe la IA."
+    : "Este formulario no tiene scorecard: añádela en el editor (Evaluación con IA).");
   const roleplays: Record<string, { n: number; mensajes: { rol: string; t: string }[] }[]> = {};
   for (const i of await intentosDe(rid)) (roleplays[i.pregunta_id] ??= []).push({ n: i.n, mensajes: (i.mensajes ?? []) as Any[] });
   // Señales de escritura (texto pegado, teclas, tiempo) para el detector de IA.
