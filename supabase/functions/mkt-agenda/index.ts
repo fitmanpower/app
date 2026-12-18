@@ -888,6 +888,16 @@ Deno.serve(async (req) => {
     const { a, f, frm } = await agendaDe(body.slug);
     const pre: Prellamada = (a as Agenda & { prellamada?: Prellamada }).prellamada ?? {};
 
+    // Clic del lead en un botón de la página de confirmación → nota en su conversación.
+    if (accion === "clic") {
+      const { data: c } = await db.from("mkt_citas").select("id,persona_id,nombre,email,telefono,instagram,created_at").eq("id", String(body.cita ?? "")).eq("agenda_id", a.id).maybeSingle();
+      if (c && Date.now() - Date.parse(c.created_at) < 3 * 864e5) {
+        await notaLead(db, a.empresa_id, { persona_id: c.persona_id, email: c.email, telefono: c.telefono, instagram: c.instagram },
+          `🖱 Ha pulsado «${String(body.que ?? "un botón").slice(0, 80)}» en la página de confirmación.`, { minutos: 10, crear: false });
+      }
+      return json({ ok: true });
+    }
+
     if (accion === "info") {
       if (!body.prueba) await db.rpc("mkt_agenda_contar", { aid: a.id, que: "visita" });
       // Enlace personal del lead (?l=…, creado desde su chat): sus datos para no pedírselos y nota «ha abierto su enlace».
@@ -1009,6 +1019,11 @@ Deno.serve(async (req) => {
       let leadCualifica: boolean | null = q ? q.c === "cualifica" : (frm || f) ? !noCualifica : null;
       // Lead «bueno» por puntuación (no tan absoluto como cualifica sí/no): por encima de la media del formulario o de un mínimo.
       const crit = a.reparto_cfg?.criterio;
+      // Nota de lead que aprende de quién compra (en las llamadas hechas de este calendario).
+      const respPre = rf ? respuestasLegibles(frm!, rf.respuestas ?? {}) : ordenar(preguntas, r).respuestas;
+      const { data: nl } = await db.rpc("mkt_nota_lead_calc", { aid: a.id, resp: respPre }).then((x) => x, () => ({ data: null }));
+      const notaCalc = nl as { nota: number | null; frase: string } | null;
+      if (a.reparto === "cualificacion" && crit === "nota" && notaCalc?.nota != null && leadCualifica !== false) leadCualifica = notaCalc.nota >= Number(a.reparto_cfg?.nota_min ?? 6);
       if (a.reparto === "cualificacion" && rf && q && q.c !== "no_cualifica" && (crit === "media" || crit === "minimo")) {
         const pts = Number(rf.puntos_total ?? 0);
         if (crit === "minimo") leadCualifica = pts >= Number(a.reparto_cfg?.minimo ?? 0);
@@ -1036,7 +1051,7 @@ Deno.serve(async (req) => {
       const { data: cita, error } = await db.from("mkt_citas").insert({
         empresa_id: a.empresa_id, agenda_id: a.id, equipo_id: closerId, inicio: inicio.toISOString(), fin: fin.toISOString(), estado,
         cualifica: frm || f ? !noCualifica : null, motivos, ...(q ? { cualificacion: q.c, frm_respuesta_id: rf!.id } : {}), nombre: fijos.nombre ?? null, email: fijos.email ?? null, telefono: fijos.telefono ?? null,
-        instagram: fijos.instagram ?? null, respuestas, atribucion, setter: a.setter, enlace: a.enlace, momento, ...(elr ? { persona_id: elr.persona_id } : {}), zona: zonaValida(body.zona),
+        instagram: fijos.instagram ?? null, respuestas, atribucion, setter: a.setter, enlace: a.enlace, momento, ...(elr ? { persona_id: elr.persona_id } : {}), nota_lead: notaCalc?.nota ?? null, nota_frase: notaCalc?.frase ?? null, zona: zonaValida(body.zona),
         pixel_ctx: pixelCtx(req, body.px),
       }).select("id").single();
       if (error) throw new Error(error.message);
@@ -1045,7 +1060,7 @@ Deno.serve(async (req) => {
       // Nota en su conversación (y la llamada queda unida a su ficha).
       const pidNota = await notaLead(db, a.empresa_id, { nombre: fijos.nombre, email: fijos.email, telefono: fijos.telefono, instagram: fijos.instagram },
         `📅 Ha reservado llamada en «${a.nombre}»: ${fechaTxt(inicio)} con ${closer.nombre.split(" ")[0]}` +
-        (estado === "cancelada" ? " (cancelada al momento: no cualifica)" : estado === "pendiente_setteo" ? " · pendiente de setteo" : "") + (momento ? ` · 📍 ${momento}` : "") + ".", { minutos: 5 });
+        (estado === "cancelada" ? " (cancelada al momento: no cualifica)" : estado === "pendiente_setteo" ? " · pendiente de setteo" : "") + (momento ? ` · 📍 ${momento}` : "") + (notaCalc?.nota != null ? ` · nota de lead ${String(notaCalc.nota).replace(".", ",")}/10` : "") + ".", { minutos: 5 });
       if (pidNota) await db.from("mkt_citas").update({ persona_id: pidNota }).eq("id", cita.id).is("persona_id", null);
       if (elr) await db.from("mkt_enlaces_lead").update({ cita_id: cita.id }).eq("codigo", elr.codigo);
       if (pidNota && momento) await db.from("mkt_personas").update({ momento_embudo: momento }).eq("id", pidNota);
@@ -1082,7 +1097,7 @@ Deno.serve(async (req) => {
       const msg = a.gracias?.mensaje || MENSAJE_GRACIAS;
       const res: ResultadoReserva = q ? q.c : noCualifica ? "no_cualifica" : "cualifica";
       const pf = paginaFin(a.gracias, res);
-      return json({ ok: true, titulo: a.gracias?.titulo || TITULO_GRACIAS, mensaje: msg, url: pf.url, bloques: pf.bloques, resultado: res, nombre: fijos.nombre ?? null, meet_url: meet,
+      return json({ ok: true, cita: cita.id, titulo: a.gracias?.titulo || TITULO_GRACIAS, mensaje: msg, url: pf.url, bloques: pf.bloques, resultado: res, nombre: fijos.nombre ?? null, meet_url: meet,
         inicio: inicio.toISOString(), fin: fin.toISOString(), calendario: a.nombre, closer: closer.nombre.split(" ")[0], whatsapp: (frm ? pre.whatsapp : f?.ajustes?.whatsapp) ?? null });
     }
     return json({ error: "Acción no válida" }, 400);

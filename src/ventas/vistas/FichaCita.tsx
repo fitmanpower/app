@@ -149,6 +149,7 @@ export function FichaCita({ cita: inicial, agendas, equipo, onCerrar, onCambio }
             <div><dt>Setter</dt><dd>{c.setter || "—"}</dd></div>
             <div><dt>Calendario</dt><dd>{agenda?.nombre ?? "—"}{enlace ? ` · ${enlace.nombre}` : ""}</dd></div>
             {c.momento && <div><dt>Momento del embudo</dt><dd>📍 {c.momento}</dd></div>}
+            {(c.nota_lead != null || c.nota_frase) && <div><dt>Nota de lead</dt><dd>{c.nota_lead != null && <b>{String(c.nota_lead).replace(".", ",")}/10 </b>}<span className="meta">{c.nota_frase}</span></dd></div>}
             <div><dt>Cualifica</dt><dd>{c.cualifica === false ? <span className="err">No: {c.motivos.join(" · ")}</span> : c.cualifica ? "Sí" : "—"}</dd></div>
             {c.meet_url && <div><dt>Videollamada</dt><dd><a href={c.meet_url} target="_blank" rel="noreferrer">{/zoom\.us/.test(c.meet_url) ? "Unirse con Zoom ↗" : "Unirse con Google Meet ↗"}</a></dd></div>}
             {grab && <div><dt>Grabación</dt><dd>

@@ -44,8 +44,10 @@ export type RepartoCfg = {
   /** Manual: orden para los leads buenos (el 1.º si está libre; si no, el 2.º…). Los que no estén van después. */
   preferidos?: string[];
   /** Qué es un lead «bueno»: cualifica según el formulario (defecto), puntuación por encima de la media del formulario, o puntuación mínima. */
-  criterio?: "cualifica" | "media" | "minimo";
+  criterio?: "cualifica" | "media" | "minimo" | "nota";
   minimo?: number;
+  /** Con «nota»: nota de lead mínima (0–10) que aprende de quién compra (defecto 6). */
+  nota_min?: number;
   /** Con «media» o «mínimo»: además tiene que cualificar según el formulario (si no, basta con que no sea «no cualifica»). */
   con_cualifica?: boolean;
   /** Para repartir por igual (y desempatar): llamadas de los últimos N días (defecto 30, incluye las ya agendadas)… */
@@ -302,7 +304,8 @@ export type Cita = {
   /** A quién se atribuye la reserva (ver atribucion.ts). Las antiguas traían tipo «humano» y pagos. */
   atribucion_setter?: { tipo: "setter" | "ia" | "repartida" | "humano"; a?: string[]; pagos?: { setter: string; importe: number }[]; porque: string[]; sin_autor: number; reglas: string } | null;
   meet_url: string | null; created_at: string;
-  token?: string; zona?: string | null; enlace?: string | null; momento?: string | null; google_event_id?: string | null; updated_at?: string;
+  token?: string; zona?: string | null; enlace?: string | null; momento?: string | null;
+  /** Nota de lead (0–10) que aprende de las respuestas de quien compra, y por qué. */ nota_lead?: number | null; nota_frase?: string | null; google_event_id?: string | null; updated_at?: string;
   /** Cambios de la llamada: {t, tipo: reagendada|cancelada|cambio_closer, por: lead|equipo, motivo, antes, quien…}. */
   historial?: { t: string; tipo: string; por?: string; motivo?: string | null; antes?: string; quien?: string | null; closer_antes?: string; closer?: string }[] | null;
 };

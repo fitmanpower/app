@@ -18,7 +18,7 @@ type Info = { nombre: string; descripcion: string; duracion_min: number; zona: s
   /** Enlace personal del lead (?l=…): los datos que ya tenemos, para rellenarlos y no volver a pedirlos. */
   quien?: { nombre?: string | null; email?: string | null; telefono?: string | null; instagram?: string | null } | null };
 type Hueco = { inicio: string };
-type Paso = { t: "cargando" } | { t: "error"; msg: string } | { t: "fecha" } | { t: "datos" } | { t: "contacto" } | { t: "frm" } | { t: "bloqueado"; msg: string } | { t: "hecho"; titulo: string; msg: string; meet?: string; inicio?: string; fin?: string; calendario?: string; closer?: string; whatsapp?: string; bloques?: BloqueFin[]; nombre?: string };
+type Paso = { t: "cargando" } | { t: "error"; msg: string } | { t: "fecha" } | { t: "datos" } | { t: "contacto" } | { t: "frm" } | { t: "bloqueado"; msg: string } | { t: "hecho"; titulo: string; msg: string; meet?: string; inicio?: string; fin?: string; calendario?: string; closer?: string; whatsapp?: string; bloques?: BloqueFin[]; nombre?: string; cita?: string };
 /** Datos de contacto del paso propio (con formulario nuevo): los tres obligatorios. */
 const juntosEn = (orden: PasoReserva[], diseno?: string | null) => {
   const c = orden.indexOf("contacto"), p = orden.indexOf("preguntas");
@@ -102,7 +102,8 @@ function datosPixel(): { fbp?: string; fbc?: string; url?: string } {
   return { fbp: ck("_fbp"), fbc: ck("_fbc") ?? (fbclid ? `fb.1.${Date.now()}.${fbclid}` : undefined), url: u.toString() };
 }
 
-export function FinBloques({ bloques, d, zona, duracion }: { bloques: BloqueFin[]; d: DatosFin; zona: string; duracion: number }) {
+export function FinBloques({ bloques, d, zona, duracion, alClic }: { bloques: BloqueFin[]; d: DatosFin; zona: string; duracion: number;
+  /** Cada botón o enlace que pulsa el lead (queda como nota en su conversación). */ alClic?: (que: string) => void }) {
   const vars = (t: string) => t.replace(/\{(nombre|fecha|hora|closer)\}/g, (_, k: string) =>
     k === "nombre" ? (d.nombre ?? "").split(" ")[0] : k === "closer" ? d.closer ?? "" : !d.inicio ? "" : k === "fecha" ? fechaLarga(d.inicio, zona) : horaDe(d.inicio, zona));
   const okUrl = (u?: string) => (u && /^https:\/\//.test(u) ? u : null);
@@ -138,7 +139,11 @@ export function FinBloques({ bloques, d, zona, duracion }: { bloques: BloqueFin[
       default: return null;
     }
   };
-  return <>{bloques.map((b) => {
+  const clic = (e: React.MouseEvent) => {
+    const el = (e.target as HTMLElement).closest("a,button");
+    if (el && alClic) alClic((el.textContent || "").trim().slice(0, 80) || "un botón");
+  };
+  return <div style={{ display: "contents" }} onClickCapture={clic}>{bloques.map((b) => {
     const c = contenido(b);
     if (!c) return null;
     if (!grandeDe(b)) return <div key={b.id} className={CON_BOTON.includes(b.t) && b.t !== "calendario" ? "gh-conf-btns" : undefined}>{c}</div>;
@@ -148,7 +153,7 @@ export function FinBloques({ bloques, d, zona, duracion }: { bloques: BloqueFin[
       {cab && <div className="gh-addcal-t rico" dangerouslySetInnerHTML={{ __html: htmlDe(vars(cab)) }} />}
       {c}
     </div>;
-  })}</>;
+  })}</div>;
 }
 
 export function Reserva({ slug }: { slug: string }) {
@@ -379,7 +384,7 @@ export function Reserva({ slug }: { slug: string }) {
         const contacto = { nombre: String(resp.nombre ?? ""), email: String(resp.email ?? ""), telefono: String(resp.telefono ?? ""), instagram: String(resp.instagram ?? "") };
         const j = await llamar("reservar", { slug, inicio: horaYa, token: tokenRef.current, contacto, atribucion, zona, px: datosPixel() });
         if (j.url) { window.location.assign(j.url); return; }
-        setPaso({ t: "hecho", titulo: j.titulo, msg: j.mensaje, meet: j.meet_url, inicio: j.inicio, fin: j.fin, calendario: j.calendario, closer: j.closer, whatsapp: j.whatsapp, bloques: j.bloques, nombre: j.nombre ?? String(resp.nombre ?? "") });
+        setPaso({ t: "hecho", titulo: j.titulo, msg: j.mensaje, meet: j.meet_url, inicio: j.inicio, fin: j.fin, calendario: j.calendario, closer: j.closer, whatsapp: j.whatsapp, bloques: j.bloques, nombre: j.nombre ?? String(resp.nombre ?? ""), cita: j.cita });
       } catch (e) {
         const msg = (e as Error).message;
         if (/ya no está libre/.test(msg)) { setHuecos(null); setHora(null); setMarcada(null); setBi(orden.indexOf("calendario")); setPaso({ t: "fecha" }); }
@@ -404,7 +409,7 @@ export function Reserva({ slug }: { slug: string }) {
       if (c.bloquear) { setPaso({ t: "bloqueado", msg: c.mensaje }); setEnviando(false); return; }
       const j = await llamar("reservar", { slug, inicio: hora, respuestas, atribucion, zona, px: datosPixel() });
       if (j.url) { window.location.assign(j.url); return; }
-      setPaso({ t: "hecho", titulo: j.titulo, msg: j.mensaje, meet: j.meet_url, inicio: j.inicio, fin: j.fin, calendario: j.calendario, closer: j.closer, whatsapp: j.whatsapp, bloques: j.bloques, nombre: j.nombre ?? String(resp.nombre ?? "") });
+      setPaso({ t: "hecho", titulo: j.titulo, msg: j.mensaje, meet: j.meet_url, inicio: j.inicio, fin: j.fin, calendario: j.calendario, closer: j.closer, whatsapp: j.whatsapp, bloques: j.bloques, nombre: j.nombre ?? String(resp.nombre ?? ""), cita: j.cita });
     } catch (e) {
       const msg = (e as Error).message;
       if (/ya no está libre/.test(msg)) { setHuecos(null); setHora(null); setMarcada(null); setPaso({ t: "fecha" }); }
@@ -490,7 +495,8 @@ export function Reserva({ slug }: { slug: string }) {
           <img className="gh-logo" src={logo} alt="FitManPower" style={{ width: anchoLogo(ap.logo_ancho) }} />
           {paso.t === "hecho" ? <>
             <FinBloques bloques={paso.bloques?.length ? paso.bloques : bloquesDefecto({ titulo: paso.titulo, mensaje: paso.msg })} zona={zona} duracion={info.duracion_min}
-              d={{ inicio: paso.inicio, fin: paso.fin, meet: paso.meet, closer: paso.closer, whatsapp: paso.whatsapp, nombre: paso.nombre }} />
+              d={{ inicio: paso.inicio, fin: paso.fin, meet: paso.meet, closer: paso.closer, whatsapp: paso.whatsapp, nombre: paso.nombre }}
+              alClic={paso.cita ? (que) => { fetch(`${FN_AGENDA}?accion=clic`, { method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify({ slug, cita: paso.cita, que }) }).catch(() => {}); } : undefined} />
           </> : <>
             <h2>Gracias por tus respuestas</h2>
             <p className="gh-fin-msg">{paso.msg}</p>

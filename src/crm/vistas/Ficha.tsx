@@ -268,7 +268,7 @@ export function Ficha({ id }: { id: string }) {
               {todo?.citas.map((c) => (
                 <div key={c.id} className="crm-llam">
                   <div className="crm-llam-cab"><b>{fHora(c.inicio)}</b><Chip t={estadoDe(c.estado).t} c={estadoDe(c.estado).color ?? "#8a8a8a"} /><span className="m">Reservada en la app</span></div>
-                  <Dl filas={[["Reservó", fHora(c.created_at)], ["Agendó por", viaTxt(c.via) ?? "—"], ["Setter", c.setter], ["Enlace", c.enlace], ["Momento del embudo", c.momento]]} />
+                  <Dl filas={[["Reservó", fHora(c.created_at)], ["Agendó por", viaTxt(c.via) ?? "—"], ["Setter", c.setter], ["Enlace", c.enlace], ["Momento del embudo", c.momento], ["Nota de lead", c.nota_lead != null ? `${String(c.nota_lead).replace(".", ",")}/10 · ${c.nota_frase ?? ""}` : c.nota_frase]]} />
                 </div>
               ))}
               {llamadas.map((l) => <Llamada key={l.id} l={l} veNotas />)}
