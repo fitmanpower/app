@@ -12,6 +12,7 @@
 //        (JWT; admin/editor para cualquiera, «solo ver» solo para sí) añadir una llamada a mano: evento en su Google con Meet/Zoom y grabación automática.
 // Despliegue con verify_jwt = false (es pública). Escribe con service role.
 import { notaLead } from "./actividad.ts";
+import { enviarPixeles } from "./pixeles.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { MENSAJE_GRACIAS, TITULO_GRACIAS, paginaFin, type ResultadoReserva, porcentajesCierre, modoDe, PASOS_DEFECTO, pasosDe, type Prellamada, ACTIVAS, POR_REAGENDAR, aplica, estadoDe, calcularHuecos, revisarHuecos, conEnlace, conTelefono, elegirCloser, formPublico, motivosNoCualifica, notificacionesDe, origenDe, rellenar, textoDefecto, tituloAviso, tituloEvento, type Agenda, type Formulario, type Momento, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
 import { activarMeet, apuntarGrabacion, codigoMeet, crearZoom, proveedorDe } from "./video.ts";
@@ -589,6 +590,14 @@ async function procesarCola() {
   return { cola: hechos };
 }
 
+/** Datos del navegador del lead al reservar, para que Meta lo empareje mejor (IP, navegador, cookies _fbp/_fbc y la página). */
+function pixelCtx(req: Request, px: any): Record<string, string> {
+  const s = (v: unknown, n = 300) => (typeof v === "string" && v.trim() ? v.trim().slice(0, n) : null);
+  const ip = s(req.headers.get("x-forwarded-for")?.split(",")[0], 60) ?? s(req.headers.get("cf-connecting-ip"), 60);
+  const o: Record<string, string | null> = { ip, ua: s(req.headers.get("user-agent")), fbp: s(px?.fbp, 120), fbc: s(px?.fbc, 300), url: s(px?.url, 500) };
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v)) as Record<string, string>;
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
   const accion = new URL(req.url).searchParams.get("accion");
@@ -601,6 +610,15 @@ Deno.serve(async (req) => {
       if (!k?.valor || req.headers.get("x-sync-key") !== k.valor) return json({ error: "No autorizado" }, 401);
       const cola = await procesarCola();
       return json({ ...(await enviarRecordatorios()), ...cola });
+    }
+    // La llamada ha cambiado de estado (lo avisa un trigger de la base de datos): envíos a píxeles configurados para ese estado.
+    if (accion === "pixel") {
+      const { data: k } = await db.from("mkt_config").select("valor").eq("clave", "sync_key").maybeSingle();
+      if (!k?.valor || req.headers.get("x-sync-key") !== k.valor) return json({ error: "No autorizado" }, 401);
+      const { data: c } = await db.from("mkt_citas").select("agenda_id,estado").eq("id", String(body.cita ?? "")).maybeSingle();
+      if (!c?.agenda_id || c.estado !== body.estado) return json({ enviados: 0 });
+      const { data: ag } = await db.from("mkt_agendas").select("*").eq("id", c.agenda_id).maybeSingle();
+      return json({ enviados: ag ? await enviarPixeles(db, ag as Agenda, String(body.cita), { tipo: "estado", estado: c.estado }) : 0 });
     }
     // ── Acceso a la app: el admin invita (JWT) o la persona pide su enlace desde /login ──
     if (accion === "invitar") {
@@ -946,6 +964,7 @@ Deno.serve(async (req) => {
         empresa_id: a.empresa_id, agenda_id: a.id, equipo_id: closerId, inicio: inicio.toISOString(), fin: fin.toISOString(), estado,
         cualifica: frm || f ? !noCualifica : null, motivos, ...(q ? { cualificacion: q.c, frm_respuesta_id: rf!.id } : {}), nombre: fijos.nombre ?? null, email: fijos.email ?? null, telefono: fijos.telefono ?? null,
         instagram: fijos.instagram ?? null, respuestas, atribucion, setter: a.setter, enlace: a.enlace, zona: zonaValida(body.zona),
+        pixel_ctx: pixelCtx(req, body.px),
       }).select("id").single();
       if (error) throw new Error(error.message);
       // instagram va solo a la cita (la respuesta del formulario no tiene esa columna).
@@ -975,6 +994,13 @@ Deno.serve(async (req) => {
       const ya = Object.fromEntries(notificacionesDe(a).filter((n) => n.momento === "recordatorio" && Date.now() >= inicio.getTime() - (n.antes_min ?? 0) * 60e3).map((n) => [`n_${n.id}`, "confirmacion"]));
       const leadEmail = notificacionesDe(a).find((n) => n.momento === "reservada" && n.canal === "email" && n.para === "lead" && n.id in env);
       await db.from("mkt_citas").update({ avisos: { ...(leadEmail ? { confirmacion: marca(env[leadEmail.id]) } : {}), ...Object.fromEntries(Object.entries(env).map(([k, ok]) => [`reservada_${k}`, marca(ok)])), ...ya } }).eq("id", cita.id);
+
+      // Envíos a píxeles «al reservar» (Meta, webhooks…), sin hacer esperar al lead.
+      if (a.pixeles?.length) {
+        const px = enviarPixeles(db, a, cita.id, { tipo: "reserva" }).catch((e) => console.error("pixeles", e));
+        const er = (globalThis as any).EdgeRuntime;
+        if (er?.waitUntil) er.waitUntil(px); else await px;
+      }
 
       const msg = a.gracias?.mensaje || MENSAJE_GRACIAS;
       const res: ResultadoReserva = q ? q.c : noCualifica ? "no_cualifica" : "cualifica";
