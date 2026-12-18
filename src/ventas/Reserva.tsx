@@ -23,6 +23,10 @@ const CONTACTO: Pregunta[] = [
   { id: "email", tipo: "email", titulo: "Email", obligatoria: true, campo: "email" },
   { id: "telefono", tipo: "telefono", titulo: "Teléfono (WhatsApp)", obligatoria: true, campo: "telefono" },
 ];
+const juntosEn = (orden: PasoReserva[], diseno?: string | null) => {
+  const c = orden.indexOf("contacto"), p = orden.indexOf("preguntas");
+  return diseno !== "pasos" && c >= 0 && p >= 0 && Math.abs(c - p) === 1;
+};
 const pasoDe = (b: PasoReserva, frm: boolean): Paso => (b === "calendario" ? { t: "fecha" } : !frm ? { t: "datos" } : b === "contacto" ? { t: "contacto" } : { t: "frm" });
 
 const LOGO = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/mkt-portadas/marca/logo.webp`;
@@ -140,6 +144,8 @@ export function Reserva({ slug }: { slug: string }) {
   const frm = info?.frm ?? null;
   // Formulario antiguo: calendario y luego todo el formulario. Formulario nuevo: el orden que diga el calendario.
   const orden: PasoReserva[] = frm ? info?.pasos ?? PASOS_DEFECTO : ["calendario", "preguntas"];
+  // Contacto y preguntas seguidos con el diseño simple: salen juntos en una sola pantalla (si hay calendario en medio, no).
+  const juntos = !!frm && juntosEn(orden, info?.apariencia?.diseno_form);
   const [bi, setBi] = useState(0); // paso del recorrido en el que está
   const [token, setToken] = useState<string | null>(null); // respuesta del formulario nuevo
   const [hechos, setHechos] = useState<Set<PasoReserva>>(new Set()); // pasos ya hechos (al retomar desde un recordatorio)
@@ -199,6 +205,9 @@ export function Reserva({ slug }: { slug: string }) {
         const k = Math.max(0, ord.findIndex((b) => !h.has(b)));
         setBi(k); setPaso(pasoDe(ord[k], true));
         return;
+      }
+      if (j.frm && juntosEn(ord, j.apariencia?.diseno_form) && (ord[0] === "contacto" || ord[0] === "preguntas")) {
+        setBi(Math.max(ord.indexOf("contacto"), ord.indexOf("preguntas"))); setPaso({ t: "frm" }); return;
       }
       setPaso(pasoDe(ord[0], !!j.frm));
     }, (e) => setPaso({ t: "error", msg: e.message }));
@@ -281,6 +290,11 @@ export function Reserva({ slug }: { slug: string }) {
 
   /** Va al paso k. Antes de las preguntas deja el token a mano para que el formulario siga con la misma respuesta (no crea otra). */
   const irA = (k: number) => {
+    if (juntos && (orden[k] === "contacto" || orden[k] === "preguntas") && !hechos.has("contacto") && !hechos.has("preguntas")) {
+      // Contacto y preguntas seguidos (diseño simple): una sola pantalla; bi = el último de los dos, para seguir después.
+      if (frm && tokenRef.current) try { localStorage.setItem(`fmp-form-${frm.slug}`, tokenRef.current); } catch { /* */ }
+      setAviso(null); setBi(Math.max(orden.indexOf("contacto"), orden.indexOf("preguntas"))); setPaso({ t: "frm" }); return;
+    }
     if (orden[k] === "preguntas" && frm && tokenRef.current) try { localStorage.setItem(`fmp-form-${frm.slug}`, tokenRef.current); } catch { /* */ }
     setAviso(null); setBi(k); setPaso(pasoDe(orden[k], !!frm));
   };
@@ -300,10 +314,14 @@ export function Reserva({ slug }: { slug: string }) {
   };
 
   const terminoPreguntas = useRef<((t: string) => void) | null>(null);
+  const antesDeEnviar = useRef<(() => Promise<boolean>) | null>(null);
   const enCalendario: EnCalendario = useMemo(() => ({
     diseno: info?.apariencia?.diseno_form === "pasos" ? "pasos" : "simple",
+    token: () => tokenRef.current,
+    antesDeEnviar: async () => (antesDeEnviar.current ? antesDeEnviar.current() : true),
     alEmpezar: (t) => { if (!tokenRef.current) { tokenRef.current = t; setToken(t); apuntar("preguntas"); } },
     alTerminar: (t) => { tokenRef.current = t; setToken(t); terminoPreguntas.current?.(t); },
+  // eslint-disable-next-line react-hooks/preserve-manual-memoization -- apuntar es estable (useCallback); las funciones nuevas leen refs
   }), [info?.apariencia?.diseno_form, apuntar]);
   // Al terminar las preguntas: se apunta, se mira si se le deja reservar y sigue con el paso que toque.
   useEffect(() => { terminoPreguntas.current = async (t: string) => {
@@ -358,6 +376,64 @@ export function Reserva({ slug }: { slug: string }) {
     setEnviando(false);
   };
 
+  /** Un campo de contacto (o del formulario antiguo) en la tarjeta. */
+  const campo = (p: Pregunta) => {
+    const v = resp[p.id];
+    const set = (x: string | string[]) => { setResp({ ...resp, [p.id]: x }); if (errores[p.id]) setErrores({ ...errores, [p.id]: "" }); };
+    return (
+      <div key={p.id} className={"gh-campo" + (errores[p.id] ? " mal" : "")}>
+        <label htmlFor={"c-" + p.id}>{p.titulo}{p.obligatoria && " *"}</label>
+        {p.ayuda && <p className="gh-ayuda">{p.ayuda}</p>}
+        {p.tipo === "opcion" && (
+          <select id={"c-" + p.id} value={String(v ?? "")} onChange={(e) => set(e.target.value)}>
+            <option value="" />
+            {(p.opciones ?? []).map((o, k) => <option key={k} value={o.t}>{o.t}</option>)}
+          </select>
+        )}
+        {p.tipo === "multiple" && (
+          <div className="gh-checks">{(p.opciones ?? []).map((o, k) => {
+            const on = Array.isArray(v) && v.includes(o.t);
+            return <label key={k} className="gh-check-op"><input type="checkbox" checked={on} onChange={() => {
+              const act = Array.isArray(v) ? v : [];
+              set(on ? act.filter((x) => x !== o.t) : [...act, o.t]);
+            }} />{o.t}</label>;
+          })}</div>
+        )}
+        {p.tipo === "largo" && <textarea id={"c-" + p.id} rows={3} value={String(v ?? "")} onChange={(e) => set(e.target.value)} />}
+        {["texto", "email", "telefono"].includes(p.tipo) && (
+          <div className="gh-input">
+            {p.tipo === "email" && <IcoMail />}
+            <input id={"c-" + p.id} type={p.tipo === "email" ? "email" : p.tipo === "telefono" ? "tel" : "text"} value={String(v ?? "")}
+              placeholder={p.campo === "nombre" || p.tipo === "email" || p.tipo === "telefono" ? p.titulo : ""}
+              autoComplete={p.campo === "nombre" ? "name" : p.tipo === "email" ? "email" : p.tipo === "telefono" ? "tel" : "off"}
+              onChange={(e) => set(e.target.value)} />
+          </div>
+        )}
+        {errores[p.id] && <p className="gh-err-c">{errores[p.id]}</p>}
+      </div>
+    );
+  };
+  // Pantalla con contacto + preguntas: los datos se guardan al salir de cada campo (si ya valen), para saber quién se queda a medias.
+  const guardadoContacto = useRef("");
+  const guardarContacto = () => {
+    const c = { nombre: String(resp.nombre ?? "").trim(), email: String(resp.email ?? "").trim(), telefono: String(resp.telefono ?? "").trim() };
+    const vale = /^\S+@\S+\.\S+$/.test(c.email) || c.telefono.replace(/\D/g, "").length >= 8;
+    const k = JSON.stringify(c);
+    if (!vale || k === guardadoContacto.current) return;
+    guardadoContacto.current = k;
+    apuntar("contacto", c);
+  };
+  useEffect(() => { antesDeEnviar.current = juntos ? async () => {
+    const err: Record<string, string> = {};
+    for (const p of visibles) { const e = errorDe(p); if (e) err[p.id] = e; }
+    setErrores(err);
+    if (Object.keys(err).length) { setAviso("Revisa tus datos de contacto"); document.getElementById("c-" + Object.keys(err)[0])?.scrollIntoView({ behavior: "smooth", block: "center" }); return false; }
+    setAviso(null);
+    await apuntar("contacto", { nombre: String(resp.nombre ?? ""), email: String(resp.email ?? ""), telefono: String(resp.telefono ?? "") });
+    setHechos((h) => new Set(h).add("contacto"));
+    return true;
+  } : null; });
+
   const ultimoAntes = frm ? orden.slice(bi + 1).some((b) => !hechos.has(b) && !(b === "calendario" && hora)) : false;
   const wa = waUrl((frm ? info?.whatsapp : info?.formulario?.ajustes?.whatsapp) ?? undefined);
   const ap = info?.apariencia ?? {};
@@ -400,8 +476,9 @@ export function Reserva({ slug }: { slug: string }) {
   );
 
   // Diseño simple: las preguntas van dentro de la tarjeta de siempre (como el formulario de antes), no a pantalla completa.
+  const juntosAhora = juntos && !hechos.has("contacto");
   if (paso.t === "frm" && frm && info?.apariencia?.diseno_form !== "pasos")
-    return <Publico slug={frm.slug} enCalendario={enCalendario} marco={(cuerpo) => (
+    return <Publico slug={frm.slug} enCalendario={enCalendario} arriba={juntosAhora ? <div className="gh-juntos" onBlur={guardarContacto}>{visibles.map(campo)}</div> : undefined} marco={(cuerpo) => (
       <div className="gh-fondo" style={estilo}>
         <div className="gh-pila">
           <div className="gh-card">
@@ -476,42 +553,7 @@ export function Reserva({ slug }: { slug: string }) {
             <h2>{paso.t === "contacto" ? "Tus datos de contacto" : "Introduzca los detalles"}</h2>
             {pasos && <div className="gh-pasos" aria-label="Progreso"><span>Pregunta {pi + 1} de {visibles.length}</span><i><b style={{ width: `${((pi + 1) / visibles.length) * 100}%` }} /></i></div>}
             <form className={"gh-campos" + (pasos ? " gh-uno" : "")} onSubmit={(e) => { e.preventDefault(); if (pasos) siguientePaso(); else if (frm) contactoHecho(); else agendar(); }} noValidate>
-              {(pasos ? visibles.slice(pi, pi + 1) : visibles).map((p) => {
-                const v = resp[p.id];
-                const set = (x: string | string[]) => { setResp({ ...resp, [p.id]: x }); if (errores[p.id]) setErrores({ ...errores, [p.id]: "" }); };
-                return (
-                  <div key={p.id} className={"gh-campo" + (errores[p.id] ? " mal" : "")}>
-                    <label htmlFor={"c-" + p.id}>{p.titulo}{p.obligatoria && " *"}</label>
-                    {p.ayuda && <p className="gh-ayuda">{p.ayuda}</p>}
-                    {p.tipo === "opcion" && (
-                      <select id={"c-" + p.id} value={String(v ?? "")} onChange={(e) => set(e.target.value)}>
-                        <option value="" />
-                        {(p.opciones ?? []).map((o, k) => <option key={k} value={o.t}>{o.t}</option>)}
-                      </select>
-                    )}
-                    {p.tipo === "multiple" && (
-                      <div className="gh-checks">{(p.opciones ?? []).map((o, k) => {
-                        const on = Array.isArray(v) && v.includes(o.t);
-                        return <label key={k} className="gh-check-op"><input type="checkbox" checked={on} onChange={() => {
-                          const act = Array.isArray(v) ? v : [];
-                          set(on ? act.filter((x) => x !== o.t) : [...act, o.t]);
-                        }} />{o.t}</label>;
-                      })}</div>
-                    )}
-                    {p.tipo === "largo" && <textarea id={"c-" + p.id} rows={3} value={String(v ?? "")} onChange={(e) => set(e.target.value)} />}
-                    {["texto", "email", "telefono"].includes(p.tipo) && (
-                      <div className="gh-input">
-                        {p.tipo === "email" && <IcoMail />}
-                        <input id={"c-" + p.id} type={p.tipo === "email" ? "email" : p.tipo === "telefono" ? "tel" : "text"} value={String(v ?? "")}
-                          placeholder={p.campo === "nombre" || p.tipo === "email" || p.tipo === "telefono" ? p.titulo : ""}
-                          autoComplete={p.campo === "nombre" ? "name" : p.tipo === "email" ? "email" : p.tipo === "telefono" ? "tel" : "off"}
-                          onChange={(e) => set(e.target.value)} />
-                      </div>
-                    )}
-                    {errores[p.id] && <p className="gh-err-c">{errores[p.id]}</p>}
-                  </div>
-                );
-              })}
+              {(pasos ? visibles.slice(pi, pi + 1) : visibles).map(campo)}
               <button type="submit" hidden />
             </form>
             <div className="gh-pie">

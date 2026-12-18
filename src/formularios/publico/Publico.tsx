@@ -33,11 +33,17 @@ export function despertarFormularios() { llamar("ping", {}).catch(() => {}); }
 
 /** Dentro de la reserva de un calendario: avisa al crear la respuesta y al terminar (en vez de enseñar la pantalla final,
  *  la reserva sigue con el paso que toque). `diseno` = el que elige el calendario. */
-export type EnCalendario = { alEmpezar?: (token: string) => void; alTerminar: (token: string) => void; diseno?: "simple" | "pasos" };
+export type EnCalendario = {
+  alEmpezar?: (token: string) => void; alTerminar: (token: string) => void; diseno?: "simple" | "pasos";
+  /** Respuesta ya creada por la reserva (p. ej. al guardar los datos de contacto): el formulario sigue con ella, no crea otra. */
+  token?: () => string | null;
+  /** Antes de enviar (diseño simple con los datos de contacto en la misma pantalla): false = no se envía. */
+  antesDeEnviar?: () => Promise<boolean>;
+};
 
 /** `marco` (diseño simple dentro de la reserva): las preguntas van en la tarjeta de la página de reserva, como el formulario
  *  de siempre (desplegables y casillas); `marco` pone esa tarjeta alrededor. */
-export function Publico({ slug, prueba, contenido: local, nombre, inicio, enCalendario, marco }: { slug?: string; prueba?: boolean; contenido?: Contenido; nombre?: string; inicio?: string | null; enCalendario?: EnCalendario; marco?: (cuerpo: ReactNode) => ReactNode }) {
+export function Publico({ slug, prueba, contenido: local, nombre, inicio, enCalendario, marco, arriba }: { slug?: string; prueba?: boolean; contenido?: Contenido; nombre?: string; inicio?: string | null; enCalendario?: EnCalendario; marco?: (cuerpo: ReactNode) => ReactNode; arriba?: ReactNode }) {
   const esLocal = !!local;
   const [remoto, setC] = useState<Contenido | null>(null);
   const c = local ?? remoto;
@@ -115,7 +121,8 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio, enCale
   const asegurarToken = useCallback(async (): Promise<string> => {
     if (token) return token;
     if (!empezando.current) {
-      empezando.current = llamar<{ token: string; respuestas: Respuestas }>("empezar", { slug, prueba, params, ua: navigator.userAgent }, !!prueba).then((e) => {
+      const ya = enCalendario?.token?.() ?? undefined;
+      empezando.current = llamar<{ token: string; respuestas: Respuestas }>("empezar", { slug, prueba, params, ua: navigator.userAgent, token: ya }, !!prueba).then((e) => {
         setToken(e.token);
         setR((x) => ({ ...e.respuestas, ...x }));
         try { localStorage.setItem(clave(slug!), e.token); } catch { /* */ }
@@ -267,8 +274,19 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio, enCale
 
   // ── Diseño simple: todas las preguntas del camino en una sola página (como el formulario de agendar llamada).
   const [errs, setErrs] = useState<Record<string, string>>({});
+  // Diseño simple: lo que va respondiendo se guarda solo (a los 2 s de dejar de escribir), para saber hasta dónde llegó quien no termina.
+  const tocado = useRef(false);
+  useEffect(() => {
+    if (!simple || esLocal || !slug || fase.t !== "preguntas" || !tocado.current) return;
+    const t = setTimeout(() => {
+      asegurarToken().then((tk) => llamar("guardar", { token: tk, respuestas: r, ...conSenales() }, !!prueba)).catch(() => {});
+    }, 2000);
+    return () => clearTimeout(t);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [r]);
   const enviarSimple = async () => {
     if (!c) return;
+    if (enCalendario?.antesDeEnviar && !(await enCalendario.antesDeEnviar())) return;
     const rec = recorrido(c, r);
     const e: Record<string, string> = {};
     for (const id of rec.vistas) {
@@ -306,9 +324,10 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio, enCale
   if (simple && marco) {
     const vistas = recorrido(c, r).vistas.map((id) => c.preguntas.find((q) => q.id === id)!).filter(Boolean);
     const quitarErr = (id: string) => setErrs((x) => { const y = { ...x }; delete y[id]; return y; });
-    const ponerV = (id: string, v: Valor) => { quitarErr(id); setR((x) => ({ ...x, [id]: v })); };
+    const ponerV = (id: string, v: Valor) => { quitarErr(id); tocado.current = true; setR((x) => ({ ...x, [id]: v })); };
     return <>{marco(<>
       <form className="gh-campos" data-gh-frm onSubmit={(e) => { e.preventDefault(); enviarSimple(); }} noValidate>
+        {arriba}
         {vistas.map((q) => {
           if (esPantalla(q)) return (q.titulo || q.ayuda) ? <div key={q.id} className="gh-campo gh-texto">{q.titulo && <b>{q.titulo}</b>}{q.ayuda && <Rico className="gh-ayuda" texto={q.ayuda} />}</div> : null;
           const v = r[q.id];

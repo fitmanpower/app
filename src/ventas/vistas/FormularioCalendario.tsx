@@ -122,6 +122,13 @@ export function FormularioCalendario({ x, set, editor, aviso, viejos }: Props) {
         })}
       </ol>
       {elegido && (!elegido.publicado || !elegido.activo) && <p className="gfc-warn">⚠ Este orden se aplica cuando el formulario esté publicado. Ahora mismo la página de reserva usa el formulario antiguo, que va siempre «calendario y luego preguntas». Pulsa «Guardar y publicar» en las preguntas.</p>}
+      {(() => {
+        const c = orden.indexOf("contacto"), q = orden.indexOf("preguntas");
+        const seguidos = Math.abs(c - q) === 1 && x.apariencia?.diseno_form !== "pasos";
+        return <p className="gfc-nota">{seguidos
+          ? "🧩 Datos de contacto y preguntas van seguidos: salen juntos en una sola pantalla (contacto arriba, preguntas debajo). Igualmente se sabe quién lo deja a medias: los datos se guardan al rellenarlos y las respuestas, mientras escribe."
+          : x.apariencia?.diseno_form === "pasos" ? "Con el diseño paso a paso, contacto y preguntas van en pantallas separadas." : "Con el calendario en medio, contacto y preguntas van en pantallas separadas. Si los pones seguidos, salen juntos en una sola pantalla."}</p>;
+      })()}
       <small className="meta">Con los datos de contacto antes que las preguntas, a quien lo deja a medias se le puede repescar (recordatorios en el formulario, pestaña «Recordatorios»).</small>
       <p className="gfc-nota">💡 Los datos de contacto que ya tengamos se rellenan solos: si el enlace lleva <code>?nombre=</code>, <code>?email=</code> o <code>?telefono=</code> (como el enlace personal que se manda desde el chat), salen escritos, y si están los tres el lead se salta ese paso.</p>
 
