@@ -1,7 +1,7 @@
 "use client";
 // Evaluación con una scorecard, igual en todas partes (candidatos, llamadas, trabajadores):
 // por cada criterio, a la izquierda la nota de la IA con su razonamiento y a la derecha la nota y las notas de una persona.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { guardarEvaluacion, leerEvaluacion, totalHumano, type CriterioSc, type EvalHumana, type NotaCriterio, type OrigenEval } from "./datos";
 import "./sistemas.css";
@@ -12,7 +12,14 @@ export type IAEval = { criterios: IACriterio[]; total: number; max: number } | n
 const n1 = (n: number) => (Math.round(n * 10) / 10).toLocaleString("es-ES");
 const pct = (a: number, b: number) => (b ? Math.max(0, Math.min(100, Math.round((a / b) * 100))) : 0);
 
-export function EvaluacionScorecard({ criterios, ia, origen, refId, empresaId, scorecardId, periodo = "", puedeEditar, sinIA, titulo, onGuardada, inicial }: {
+/** Junta las notas guardadas con los puntos que viven en otro sitio (p. ej. la «Puntuación de la revisión» de cada pregunta del formulario). */
+const conExternos = (n: Record<string, NotaCriterio> | undefined, ext?: Record<string, number> | null) => {
+  const out: Record<string, NotaCriterio> = { ...(n ?? {}) };
+  for (const [k, v] of Object.entries(ext ?? {})) if (typeof v === "number" && Number.isFinite(v)) out[k] = { ...(out[k] ?? {}), puntos: v };
+  return out;
+};
+
+export function EvaluacionScorecard({ criterios, ia, origen, refId, empresaId, scorecardId, periodo = "", puedeEditar, sinIA, titulo, onGuardada, inicial, puntosExternos, onGuardarPuntos }: {
   criterios: CriterioSc[];
   ia?: IAEval;
   origen: OrigenEval; refId: string; empresaId: string; scorecardId?: string | null; periodo?: string;
@@ -23,9 +30,13 @@ export function EvaluacionScorecard({ criterios, ia, origen, refId, empresaId, s
   onGuardada?: (e: EvalHumana) => void;
   /** Evaluación ya leída (para no volver a pedirla). */
   inicial?: EvalHumana | null;
+  /** Puntos que se guardan además en otro sitio (formularios que puntúan sus preguntas: la «Puntuación de la revisión», que suma al total). */
+  puntosExternos?: Record<string, number> | null;
+  onGuardarPuntos?: (p: Record<string, number | null>) => Promise<void>;
 }) {
   const [ev, setEv] = useState<EvalHumana | null | undefined>(inicial === undefined ? undefined : inicial);
-  const [notas, setNotas] = useState<Record<string, NotaCriterio>>(inicial?.criterios ?? {});
+  const [notas, setNotas] = useState<Record<string, NotaCriterio>>(() => conExternos(inicial?.criterios, puntosExternos));
+  const externos = useRef(puntosExternos);
   const [general, setGeneral] = useState(inicial?.nota ?? "");
   const [cambios, setCambios] = useState(false);
   const [guardando, setGuardando] = useState(false);
@@ -34,7 +45,7 @@ export function EvaluacionScorecard({ criterios, ia, origen, refId, empresaId, s
   useEffect(() => {
     if (inicial !== undefined) return;
     let vivo = true;
-    leerEvaluacion(origen, refId, periodo).then((e) => { if (!vivo) return; setEv(e); setNotas(e?.criterios ?? {}); setGeneral(e?.nota ?? ""); setCambios(false); }, (e) => vivo && setError(e.message));
+    leerEvaluacion(origen, refId, periodo).then((e) => { if (!vivo) return; setEv(e); setNotas(conExternos(e?.criterios, externos.current)); setGeneral(e?.nota ?? ""); setCambios(false); }, (e) => vivo && setError(e.message));
     return () => { vivo = false; };
   }, [origen, refId, periodo, inicial]);
 
@@ -62,6 +73,7 @@ export function EvaluacionScorecard({ criterios, ia, origen, refId, empresaId, s
         if (p !== null || x.nota?.trim()) limpio[k.id] = { puntos: p, ...(x.nota?.trim() ? { nota: x.nota.trim() } : {}) };
       }
       const t = totalHumano(criterios, limpio);
+      if (onGuardarPuntos) await onGuardarPuntos(Object.fromEntries(criterios.map((k) => [k.id, limpio[k.id]?.puntos ?? null])));
       const g = await guardarEvaluacion({
         empresa_id: empresaId, scorecard_id: scorecardId ?? null, origen, ref_id: refId, periodo,
         criterios: limpio, nota: general.trim() || null, total: t.puntuados ? t.total : null, max: t.max,
@@ -104,7 +116,7 @@ export function EvaluacionScorecard({ criterios, ia, origen, refId, empresaId, s
                   {a ? <>
                     <div className="sis-ev-n"><b>{n1(a.puntos)}</b>/{k.max}<span className="sis-barra"><i style={{ width: pct(a.puntos, k.max) + "%" }} /></span></div>
                     {a.porque && <p>{a.porque}</p>}
-                  </> : <p className="sis-mut">{sinIA || "Sin nota de la IA"}</p>}
+                  </> : <p className="sis-mut">{k.soloPersona ? "La IA no ve vídeos ni audios: esta nota es solo tuya." : sinIA || "Sin nota de la IA"}</p>}
                 </div>
               )}
               <div className="sis-ev-hum">

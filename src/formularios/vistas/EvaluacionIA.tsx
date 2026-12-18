@@ -4,7 +4,7 @@
 // La IA la hace con un botón (o sola al recibirla, si la scorecard lo pide).
 import { useEffect, useState } from "react";
 import { evaluarIA, RECOMENDACION } from "../datos";
-import type { EvaluacionIA as Ev, Scorecard } from "../motor";
+import { criteriosDePreguntas, type Contenido, type EvaluacionIA as Ev, type Scorecard } from "../motor";
 import { leerSistema, type CriterioSc, type EvalHumana } from "@/sistemas/datos";
 import { EvaluacionScorecard, NotaHumana } from "@/sistemas/Evaluacion";
 import "@/sistemas/sistemas.css";
@@ -30,8 +30,8 @@ export function NotaIA({ ia, umbral }: { ia?: Ev | null; umbral?: number }) {
 }
 export { NotaHumana };
 
-/** Criterios de la scorecard que usa el formulario (los de Sistemas si está asociada a una). */
-export function useCriterios(sc: Scorecard | undefined | null): CriterioSc[] | null {
+/** Criterios de la scorecard que usa el formulario: sus preguntas con «Puntuación de la revisión», los de Sistemas o los propios. */
+export function useCriterios(sc: Scorecard | undefined | null, c?: Contenido | null): CriterioSc[] | null {
   const [sis, setSis] = useState<{ id: string; criterios: CriterioSc[] } | null>(null);
   const sid = sc?.sistemaId ?? null;
   useEffect(() => {
@@ -41,18 +41,22 @@ export function useCriterios(sc: Scorecard | undefined | null): CriterioSc[] | n
     return () => { vivo = false; };
   }, [sid]);
   if (!sc) return [];
+  if (sc.fuente === "preguntas") return c ? criteriosDePreguntas(c) : [];
   if (!sid) return sc.criterios;
   return sis?.id === sid ? (sis.criterios.length ? sis.criterios : sc.criterios) : null;
 }
 
-export function BloqueIA({ ia, respuesta, empresa, editor, scorecard, onCambio, humana }: {
+export function BloqueIA({ ia, respuesta, empresa, editor, scorecard, onCambio, humana, contenido, manual, onManual }: {
   ia?: Ev | null; respuesta: string; empresa: string; editor: boolean; scorecard?: Scorecard | null; onCambio: (ia: Ev) => void;
   humana?: EvalHumana | null;
+  /** Formulario (para puntuar sus preguntas) y la «Puntuación de la revisión» de cada una, que es la nota de la persona. */
+  contenido?: Contenido | null; manual?: Record<string, number> | null; onManual?: (p: Record<string, number | null>) => Promise<void>;
 }) {
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const hayScorecard = !!(scorecard && (scorecard.criterios.length || scorecard.sistemaId));
-  const crit0 = useCriterios(scorecard);
+  const porPreguntas = scorecard?.fuente === "preguntas";
+  const hayScorecard = !!(scorecard && (scorecard.criterios.length || scorecard.sistemaId || porPreguntas));
+  const crit0 = useCriterios(scorecard, contenido);
   if (!ia && !hayScorecard) return null;
   const pedir = async () => {
     setCargando(true); setError(null);
@@ -86,7 +90,8 @@ export function BloqueIA({ ia, respuesta, empresa, editor, scorecard, onCambio, 
       {!ia && !error && <p className="frm-mut">La IA aún no la ha evaluado. Puedes poner tu nota igualmente.</p>}
       {criterios.length > 0 && (
         <EvaluacionScorecard criterios={criterios} ia={ia} origen="formulario" refId={respuesta} empresaId={empresa} scorecardId={scorecard?.sistemaId ?? null}
-          puedeEditar={editor} sinIA={ia ? "La IA no puntuó este criterio" : "Sin evaluar"} inicial={humana} />
+          puedeEditar={editor} sinIA={ia ? "La IA no puntuó este criterio" : "Sin evaluar"} inicial={humana}
+          {...(porPreguntas ? { puntosExternos: manual ?? {}, onGuardarPuntos: onManual } : {})} />
       )}
       {ia && (
         <>

@@ -53,7 +53,7 @@ export const TIPOS_SISTEMA: Record<TipoSistema, { t: string; plural: string; ico
   scorecard: { t: "Scorecard", plural: "Scorecards", ico: "🎯", d: "Criterios con puntos para evaluar candidatos, llamadas o trabajadores (IA + persona)." },
 };
 
-export type CriterioSc = { id: string; nombre: string; max: number; que?: string };
+export type CriterioSc = { id: string; nombre: string; max: number; que?: string; soloPersona?: boolean };
 export type DatosScorecard = { instrucciones?: string; criterios: CriterioSc[] };
 export type UsoScorecard = "contratacion" | "llamadas" | "trabajadores";
 export const USOS: Record<UsoScorecard, string> = { contratacion: "Contratación (formularios)", llamadas: "Llamadas grabadas", trabajadores: "Evaluar trabajadores" };

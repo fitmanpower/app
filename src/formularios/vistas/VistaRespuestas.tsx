@@ -16,7 +16,7 @@ import { NotaHumana, NotaIA } from "./EvaluacionIA";
 import { leerEvaluaciones, type EvalHumana } from "@/sistemas/datos";
 import { Avatar } from "@/crm/vistas/PanelChat";
 import { descarteDe, verEstado, type EstadoDef } from "../estados";
-import { esPantalla, extrasDe, normalizar, textoValor, type Contenido, type Pregunta, type Respuestas } from "../motor";
+import { criteriosDePreguntas, esPantalla, extrasDe, normalizar, textoValor, type Contenido, type Pregunta, type Respuestas } from "../motor";
 
 const fecha = (d: string) => new Date(d).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const num = (n: number) => (Math.round(n * 10) / 10).toLocaleString("es-ES");
@@ -112,7 +112,18 @@ export function VistaRespuestas({ id }: { id: string }) {
   const c = useMemo(() => (f ? normalizar(f.publicado ?? f.borrador) : null), [f]);
   const contratacion = f?.tipo === "contratacion";
   const scb = useMemo(() => (f ? normalizar(f.borrador).scorecard ?? null : null), [f]);
-  const hayScorecard = !!(scb && (scb.criterios.length || scb.sistemaId));
+  const porPreguntas = scb?.fuente === "preguntas";
+  const hayScorecard = !!(scb && (scb.criterios.length || scb.sistemaId || porPreguntas));
+  // Si la IA puntúa las preguntas del formulario, la nota de la persona es la suma de la «Puntuación de la revisión» de esas preguntas.
+  const critPreg = useMemo(() => (f && porPreguntas ? criteriosDePreguntas(normalizar(f.borrador)) : []), [f, porPreguntas]);
+  const humanaDe = (r: RespuestaFila): EvalHumana | undefined => {
+    if (!porPreguntas) return humanas[r.id];
+    const pm = r.puntos_manual ?? {};
+    const hechas = critPreg.filter((k) => typeof pm[k.id] === "number");
+    if (!hechas.length) return undefined;
+    return { empresa_id: f?.empresa_id ?? "", scorecard_id: null, origen: "formulario", ref_id: r.id, periodo: "", criterios: {}, nota: null, evaluador: null,
+      total: hechas.reduce((s, k) => s + Number(pm[k.id]), 0), max: critPreg.reduce((s, k) => s + k.max, 0) };
+  };
   const umbralIA = scb?.detectorIA?.umbral ?? 70;
   const conIA = hayScorecard || (rs ?? []).some((r) => r.ia);
   // Evaluaciones de las personas (al lado de la IA), por respuesta.
@@ -287,7 +298,7 @@ export function VistaRespuestas({ id }: { id: string }) {
                     {r.params?.prueba && <span className="pill">Prueba</span>}</Link></td>
                   <td className="n"><b>{num(r.puntos_total)}</b>{faltaRevisar(c, r) && r.fase === "completa" && <span className="frm-falta" title="Tiene preguntas para puntuar a mano">✍ por revisar</span>}</td>
                   {conIA && <td className="n"><NotaIA ia={r.ia} umbral={umbralIA} /></td>}
-                  {conIA && <td className="n"><NotaHumana e={humanas[r.id]} /></td>}
+                  {conIA && <td className="n"><NotaHumana e={humanaDe(r)} /></td>}
                   <td>
                     {r.fase === "completa" ? (editor ? (
                       <select className={"frm-estado-sel est-" + verEstado(est, r.estado).color} value={r.estado} onChange={(e) => cambiarEstado(r, e.target.value)}>

@@ -127,6 +127,7 @@ export function FichaRespuesta({ id, rid, lateral, onCerrar, onCambio }: Props) 
   const manuales = c.preguntas.filter((p) => p.cfg?.manual && respondida(r.respuestas[p.id]));
   const sumaManual = Object.values(r.puntos_manual ?? {}).reduce((s, n) => s + (Number(n) || 0), 0);
   const scorecard = normalizar(f.borrador).scorecard ?? null;
+  const porPreguntas = scorecard?.fuente === "preguntas";
 
   return (
     <div className={"frm-ficha" + (lateral ? " frm-ficha-lat" : "")}>
@@ -154,6 +155,11 @@ export function FichaRespuesta({ id, rid, lateral, onCerrar, onCambio }: Props) 
 
       {r.fase === "completa" && (
         <BloqueIA ia={r.ia} respuesta={r.id} empresa={f.empresa_id} editor={editor} scorecard={scorecard}
+          contenido={c} manual={r.puntos_manual} onManual={async (pts) => {
+            const m = { ...(r.puntos_manual ?? {}) };
+            for (const [pid, v] of Object.entries(pts)) { if (v == null) delete m[pid]; else m[pid] = v; }
+            await guardar({ puntos_manual: m });
+          }}
           onCambio={(ia) => { const x = { ...r, ia }; setR(x); onCambio?.(x); }} />
       )}
 
@@ -215,7 +221,18 @@ export function FichaRespuesta({ id, rid, lateral, onCerrar, onCambio }: Props) 
                 {ex.comentario && <p className="pre frm-com"><b>Comentario:</b> <Enlazado texto={ex.comentario} /></p>}
                 {adj.map((a) => <Medio key={a.id} a={a} />)}
                 {lineas.map((l, i) => <span key={i} className={"frm-linea " + EF[l.efecto].cls}>{EF[l.efecto].s}{l.efecto !== "eliminar" ? num(l.puntos) : ""} {l.detalle !== textoValor(p, v) ? l.detalle : ""}</span>)}
-                {p.cfg?.manual && respondida(v) && (
+                {p.cfg?.manual && porPreguntas && (respondida(v) || misInts.length > 0) && (() => {
+                  // Se puntúa en la Evaluación de arriba (IA y persona, pregunta a pregunta): aquí solo se ve cómo va.
+                  const a = r.ia?.criterios.find((k) => k.id === p.id);
+                  const h = r.puntos_manual?.[p.id];
+                  return (
+                    <div className="frm-manual">
+                      <span><b>Tu nota:</b> {h != null ? `${num(h)} / ${p.cfg!.manual!.max}` : "—"}{a ? <> · <b>🧠 IA:</b> {num(a.puntos)} / {a.max}</> : null} <small className="frm-mut">(se pone en la Evaluación de arriba)</small></span>
+                      {a?.porque && <small className="frm-mut">{a.porque}</small>}
+                    </div>
+                  );
+                })()}
+                {p.cfg?.manual && !porPreguntas && respondida(v) && (
                   <div className="frm-manual">
                     <label>Puntuación de la revisión <input type="number" min={0} max={p.cfg.manual.max} disabled={!editor} defaultValue={r.puntos_manual?.[p.id] ?? ""} onBlur={(e) => ponerManual(p, e.target.value)} /> / {p.cfg.manual.max}</label>
                     {p.cfg.manual.criterios && <small className="frm-mut">Qué valorar: {p.cfg.manual.criterios}</small>}
