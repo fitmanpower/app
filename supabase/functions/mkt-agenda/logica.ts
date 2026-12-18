@@ -41,7 +41,11 @@ export type Reparto = "disponibilidad" | "equitativo" | "cualificacion";
 export type RepartoCfg = {
   /** auto = los leads que cualifican van a quien más cierra; manual = a las personas de «preferidos». */
   modo?: "auto" | "manual";
+  /** Manual: orden para los leads buenos (el 1.º si está libre; si no, el 2.º…). Los que no estén van después. */
   preferidos?: string[];
+  /** Qué es un lead «bueno»: cualifica según el formulario (defecto), puntuación por encima de la media del formulario, o puntuación mínima. */
+  criterio?: "cualifica" | "media" | "minimo";
+  minimo?: number;
   /** Días hacia atrás para calcular el % de cierre (defecto 90). */
   dias?: number;
 };
@@ -65,6 +69,8 @@ export type Enlace = {
   activo?: boolean;
   /** Horas en las que este enlace ofrece llamadas (hora de la agenda), dentro del horario de cada closer. Vacío = sin límite. */
   limite_horario?: Horario;
+  /** Contratación: formulario de preselección de este enlace (un calendario de contratación, un enlace por puesto/formulario). */
+  frm_preseleccion_id?: string | null;
 };
 /** Abrir días extra automáticamente cuando el calendario se queda sin huecos. */
 export type DiaExtra = {
@@ -458,12 +464,13 @@ export function elegirCloser(a: Agenda, libres: string[], citasRecientes: Record
   const prio = (id: string) => a.miembros.find((m) => m.equipo_id === id)?.prioridad ?? 0.5;
   const n = (id: string) => citasRecientes[id] ?? 0;
   if (a.reparto === "cualificacion" && modoDe(a) !== "colectivo" && lead?.cualifica != null) {
-    // Lead que cualifica → primero los mejores; el resto → primero los demás, para guardar las horas de los mejores.
+    // Lead bueno (cualifica o puntúa alto, según reparto_cfg.criterio) → primero los mejores; el resto → primero los demás,
+    // para guardar las horas de los mejores. En manual, «mejores» = el orden elegido (X, si no Y, si no Z).
     const bueno = lead?.cualifica === true, cfg = a.reparto_cfg ?? {};
     let nota: (id: string) => number;
     if (cfg.modo === "manual") {
       const pref = cfg.preferidos ?? [];
-      nota = (id) => (pref.includes(id) ? 1 : 0);
+      nota = (id) => (pref.includes(id) ? pref.length - pref.indexOf(id) : 0);
     } else {
       const cierre = lead?.cierre ?? {};
       const fiables = Object.values(cierre).filter((c) => c.n >= MIN_LLAMADAS_CIERRE);

@@ -891,7 +891,19 @@ Deno.serve(async (req) => {
         const { data: hechas } = await db.from("mkt_citas").select("equipo_id,estado").in("equipo_id", a.miembros.map((m) => m.equipo_id)).in("estado", ["cerrada", "no_cerrada"]).gte("inicio", new Date(Date.now() - (a.reparto_cfg?.dias || 90) * 864e5).toISOString());
         cierre = porcentajesCierre(hechas ?? []);
       }
-      const leadCualifica = q ? q.c === "cualifica" : (frm || f) ? !noCualifica : null;
+      let leadCualifica: boolean | null = q ? q.c === "cualifica" : (frm || f) ? !noCualifica : null;
+      // Lead «bueno» por puntuación (no tan absoluto como cualifica sí/no): por encima de la media del formulario o de un mínimo.
+      const crit = a.reparto_cfg?.criterio;
+      if (a.reparto === "cualificacion" && rf && q && q.c !== "no_cualifica" && (crit === "media" || crit === "minimo")) {
+        const pts = Number(rf.puntos_total ?? 0);
+        if (crit === "minimo") leadCualifica = pts >= Number(a.reparto_cfg?.minimo ?? 0);
+        else {
+          const { data: otras } = await db.from("mkt_frm_respuestas").select("puntos_total").eq("formulario_id", frm!.id).eq("fase", "completa").neq("id", rf.id)
+            .gte("created_at", new Date(Date.now() - (a.reparto_cfg?.dias || 90) * 864e5).toISOString()).limit(5000);
+          const xs = (otras ?? []).map((o) => Number(o.puntos_total ?? 0));
+          leadCualifica = xs.length >= 5 ? pts > xs.reduce((s2, v) => s2 + v, 0) / xs.length : q.c === "cualifica";
+        }
+      }
       const closerId = elegirCloser(a, h.libres, cuenta, { cualifica: leadCualifica, cierre })!;
       const closer = equipo.find((p) => p.id === closerId)!;
 

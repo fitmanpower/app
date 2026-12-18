@@ -74,6 +74,7 @@ function cambiosDe(e: Enlace, equipo: Persona[]): string[] {
   const nom = (id: string) => equipo.find((p) => p.id === id)?.nombre.split(" ")[0] ?? "?";
   if (e.miembros?.length) out.push("Closers: " + e.miembros.map((m) => nom(m.equipo_id)).join(", "));
   if (e.setter) out.push("Setter: " + e.setter);
+  if (e.frm_preseleccion_id) out.push("Formulario propio");
   if (e.limite_horario && Object.keys(e.limite_horario).length) out.push("Horario propio");
   if (e.antelacion_h != null) out.push("Aviso " + avisoTxt(e.antelacion_h));
   if (e.ventana_dias != null) out.push(`${e.ventana_dias} días vista`);
@@ -275,7 +276,7 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, seccion, en
             <div className="ge-2">
               <label className="ge-campo">Tipo de calendario<select value={x.tipo ?? "leads"} disabled={!editor} onChange={(e) => set("tipo", e.target.value)}>{TIPOS_CALENDARIO.map((t) => <option key={t.k} value={t.k}>{t.t}</option>)}</select>
                 <small>{TIPOS_CALENDARIO.find((t) => t.k === (x.tipo ?? "leads"))?.d}</small></label>
-              {x.tipo === "contratacion" && <FormPreseleccion x={x} set={set} editor={editor} />}
+              {x.tipo === "contratacion" && <FormPreseleccion eid={x.empresa_id} valor={x.frm_preseleccion_id} onCambio={(v) => set("frm_preseleccion_id", v)} editor={editor} />}
               {(x.tipo ?? "leads") === "leads" && <label className="ge-campo">Sistema de captación<select value={x.fuente} disabled={!editor} onChange={(e) => set("fuente", e.target.value)}>
                 {!sistemasDe(origenesActuales()).some((s) => s.k === x.fuente) && <option value={x.fuente}>{origenDe({ fuente: x.fuente })} (antiguo)</option>}
                 {sistemasDe(origenesActuales()).filter((s) => s.activo !== false || s.k === x.fuente).map((s) => <option key={s.k} value={s.k}>{s.icono} {s.nombre}</option>)}
@@ -312,12 +313,12 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, seccion, en
                 { t: "Todos los closers", ps: equipo.filter((p) => p.activo && p.roles.includes("closer")) },
                 { t: "Todos los setters", ps: equipo.filter((p) => p.activo && p.roles.includes("setter")) },
                 { t: "Todo el equipo", ps: equipo.filter((p) => p.activo) },
-              ].filter((g) => g.ps.some((p) => !x.miembros.some((m) => m.equipo_id === p.id)));
-              return grupos.length ? <div className="ge-grupos">
+              ];
+              return <div className="ge-grupos">
                 <span>Añadir de golpe:</span>
-                {grupos.map((g) => <button key={g.t} type="button" className="btn ghost" onClick={() => set("miembros", [...x.miembros, ...g.ps.filter((p) => !x.miembros.some((m) => m.equipo_id === p.id)).map((p) => ({ equipo_id: p.id, prioridad: 0.5 }))])}>+ {g.t}</button>)}
-                <small>Después quita con la × a quien no quieras.</small>
-              </div> : null;
+                {grupos.map((g) => <button key={g.t} type="button" className="btn ghost" disabled={!g.ps.some((p) => !x.miembros.some((m) => m.equipo_id === p.id))} title={g.ps.length ? g.ps.map((p) => p.nombre).join(", ") : "No hay nadie activo con ese rol"} onClick={() => set("miembros", [...x.miembros, ...g.ps.filter((p) => !x.miembros.some((m) => m.equipo_id === p.id)).map((p) => ({ equipo_id: p.id, prioridad: 0.5 }))])}>+ {g.t}</button>)}
+                <small>Después quita con la × a quien no quieras. Si un botón sale gris, ya están todos (o no hay nadie activo con ese rol en Equipo).</small>
+              </div>;
             })()}
             {!!x.miembros.length && <p className="meta">«Máx. llamadas al día aquí» cuenta solo este calendario. «Máx. al día en total» suma todos los calendarios de esa persona y se guarda en su ficha. Cuando llega al máximo, ese día ya no se le ofrecen horas (las llamadas canceladas no cuentan).</p>}
             {x.miembros.map((m) => {
@@ -487,6 +488,7 @@ function Enlaces({ x, set, equipo, editor, copiar, abierto }: { x: Agenda; set: 
                 })}</div>}
               </div>
               <div className="gen-opc">
+                {x.tipo === "contratacion" && <FormPreseleccion eid={x.empresa_id} valor={e.frm_preseleccion_id} igual={x.frm_preseleccion_id ?? null} onCambio={(v) => cambiar(i, { frm_preseleccion_id: v ?? undefined })} editor={editor} />}
                 <label className="ge-campo">Setter<SelectSetter valor={e.setter} setters={setters} editor={editor} igual={x.setter ?? ""} onCambio={(v) => cambiar(i, { setter: v })} /></label>
                 <label className="ge-campo">Aviso mínimo<Aviso v={e.antelacion_h} vacio={Number(x.antelacion_h)} editor={editor} onChange={(h) => cambiar(i, { antelacion_h: h })} /></label>
                 {OPC.map((o) => (
@@ -494,7 +496,7 @@ function Enlaces({ x, set, equipo, editor, copiar, abierto }: { x: Agenda; set: 
                     placeholder={`igual (${x[o.k]}${o.u ? " " + o.u : ""})`} onChange={(v) => cambiar(i, { [o.k]: v.target.value === "" ? undefined : Number(v.target.value) })} /></label>
                 ))}
                 <label className="ge-campo">Reparto<select value={e.reparto ?? ""} disabled={!editor} onChange={(v) => cambiar(i, { reparto: (v.target.value || undefined) as Enlace["reparto"] })}>
-                  <option value="">Igual</option><option value="disponibilidad">Por prioridad</option><option value="equitativo">Equitativo</option></select></label>
+                  <option value="">Igual</option><option value="disponibilidad">Por prioridad</option><option value="equitativo">Equitativo</option><option value="cualificacion">Por cualificación</option></select></label>
               </div>
               <div className="gen-bloque">
                 <p className="ge-lbl">Horario</p>
@@ -608,7 +610,8 @@ const REPARTOS: { k: Agenda["reparto"]; t: string; como: string[] }[] = [
     "Las horas que ve el lead son las mismas: solo cambia a quién se asigna la llamada entre las personas libres a esa hora.",
     "Si el lead CUALIFICA (según el formulario), la llamada va primero a quien mejor cierra; si «requiere setteo» o no cualifica, va primero a los demás, para guardar las horas de los mejores.",
     "Automático: «mejor» = más % de cierre (cerradas ÷ cerradas + no cerradas) en los últimos días que elijas. Con menos de " + MIN_LLAMADAS_CIERRE + " llamadas terminadas se le pone la media del equipo, para no premiar ni castigar por una o dos llamadas.",
-    "Manual: tú eliges quién recibe primero los leads que cualifican.",
+    "Manual: tú pones el orden. El lead bueno va al 1.º si está libre a esa hora; si no, al 2.º; si no, al 3.º… Los que no están en el orden van después. El resto de leads van al revés (primero quien no está en el orden), para guardar las horas de los mejores.",
+    "Qué es un lead «bueno» lo eliges tú: que cualifique, que tenga más puntuación que la media o un mínimo de puntos.",
     "Si empatan, manda la prioridad de cada persona y después quien menos llamadas lleva.",
   ] },
 ];
@@ -639,16 +642,31 @@ function TipoAgendamiento({ x, set, editor, num, equipo, cierre }: { x: Agenda; 
         {x.reparto === "cualificacion" && <div className="gta-cual">
           <div className="ge-radios">
             <label><input type="radio" checked={cfg.modo !== "manual"} disabled={!editor} onChange={() => setCfg({ modo: "auto" })} /> Automático, por % de cierre de los últimos <input type="number" min={7} max={365} value={cfg.dias || 90} disabled={!editor} onChange={(e) => setCfg({ dias: Math.max(7, Number(e.target.value)) })} /> días</label>
-            <label><input type="radio" checked={cfg.modo === "manual"} disabled={!editor} onChange={() => setCfg({ modo: "manual" })} /> Manual: elijo quién recibe primero los que cualifican</label>
+            <label><input type="radio" checked={cfg.modo === "manual"} disabled={!editor} onChange={() => setCfg({ modo: "manual" })} /> Manual: elijo un orden (a X si está libre; si no, a Y; si no, a Z)</label>
           </div>
-          <table className="gta-tabla"><thead><tr><th>Persona</th><th>% de cierre</th><th>Llamadas terminadas</th>{cfg.modo === "manual" && <th>Recibe los que cualifican</th>}</tr></thead>
+          <p className="ge-lbl">¿Qué leads van a los mejores?</p>
+          <div className="ge-radios">
+            <label><input type="radio" checked={(cfg.criterio ?? "cualifica") === "cualifica"} disabled={!editor} onChange={() => setCfg({ criterio: "cualifica" })} /> Los que cualifican según el formulario</label>
+            <label><input type="radio" checked={cfg.criterio === "media"} disabled={!editor} onChange={() => setCfg({ criterio: "media" })} /> Los que tienen más puntuación que la media (de las respuestas de los últimos {cfg.dias || 90} días)</label>
+            <label><input type="radio" checked={cfg.criterio === "minimo"} disabled={!editor} onChange={() => setCfg({ criterio: "minimo" })} /> Los que tienen al menos <input type="number" value={cfg.minimo ?? 0} disabled={!editor} onChange={(e) => setCfg({ criterio: "minimo", minimo: Number(e.target.value) })} /> puntos</label>
+          </div>
+          {cfg.criterio && cfg.criterio !== "cualifica" && <small className="meta">Los puntos salen de las opciones del formulario (suma o resta puntos). Los que no cualifican nunca cuentan como buenos. Con menos de 5 respuestas para hacer la media, se usa «cualifica».</small>}
+          <table className="gta-tabla"><thead><tr><th>Persona</th><th>% de cierre</th><th>Llamadas terminadas</th>{cfg.modo === "manual" && <th>Orden para los buenos</th>}</tr></thead>
             <tbody>{x.miembros.map((m) => {
               const p = equipo.find((q) => q.id === m.equipo_id), c = cierre?.[m.equipo_id];
               const pref = cfg.preferidos ?? [];
               return <tr key={m.equipo_id}><td>{p?.nombre ?? "?"}</td>
                 <td>{cierre == null ? "…" : c ? `${Math.round(c.pct * 100)} %` : "—"}{c && c.n < MIN_LLAMADAS_CIERRE ? <small> (pocas: cuenta la media)</small> : null}</td>
                 <td>{c?.n ?? 0}</td>
-                {cfg.modo === "manual" && <td><input type="checkbox" checked={pref.includes(m.equipo_id)} disabled={!editor} onChange={(e) => setCfg({ preferidos: e.target.checked ? [...pref, m.equipo_id] : pref.filter((y) => y !== m.equipo_id) })} /></td>}
+                {cfg.modo === "manual" && <td className="gta-orden">{(() => {
+                  const i = pref.indexOf(m.equipo_id);
+                  const mover = (j: number) => { const n = [...pref]; [n[i], n[j]] = [n[j], n[i]]; setCfg({ preferidos: n }); };
+                  if (i < 0) return editor ? <button type="button" className="btn ghost" onClick={() => setCfg({ preferidos: [...pref, m.equipo_id] })}>+ Añadir al orden</button> : "—";
+                  return <><b>{i + 1}.º</b>{editor && <>
+                    <button type="button" className="btn ghost" disabled={i === 0} onClick={() => mover(i - 1)} aria-label="Subir">↑</button>
+                    <button type="button" className="btn ghost" disabled={i === pref.length - 1} onClick={() => mover(i + 1)} aria-label="Bajar">↓</button>
+                    <button type="button" className="btn ghost" onClick={() => setCfg({ preferidos: pref.filter((y) => y !== m.equipo_id) })} aria-label="Quitar del orden">×</button></>}</>;
+                })()}</td>}
               </tr>;
             })}</tbody></table>
           {!x.frm_id && !x.formulario_id && <p className="gfc-warn">Este calendario no tiene formulario: sin respuestas no se sabe si el lead cualifica y se reparte como «disponibilidad».</p>}
@@ -659,14 +677,15 @@ function TipoAgendamiento({ x, set, editor, num, equipo, cierre }: { x: Agenda; 
 }
 
 /** Contratación: formulario de preselección de los candidatos (va aparte de la reserva). La reserva se une a su respuesta por email o teléfono. */
-function FormPreseleccion({ x, set, editor }: { x: Agenda; set: <K extends keyof Agenda>(k: K, v: Agenda[K]) => void; editor: boolean }) {
+function FormPreseleccion({ eid, valor, onCambio, editor, igual }: { eid: string; valor: string | null | undefined; onCambio: (v: string | null) => void; editor: boolean; igual?: string | null }) {
   const [forms, setForms] = useState<Frm[] | null>(null);
-  useEffect(() => { leerFrm(x.empresa_id).then(setForms, () => setForms([])); }, [x.empresa_id]);
-  const lista = (forms ?? []).filter((f) => f.tipo === "contratacion" || f.id === x.frm_preseleccion_id);
+  useEffect(() => { leerFrm(eid).then(setForms, () => setForms([])); }, [eid]);
+  const lista = (forms ?? []).filter((f) => f.tipo === "contratacion" || f.id === valor);
+  const nombre = (id: string | null | undefined) => forms?.find((f) => f.id === id)?.nombre ?? "ninguno";
   return <label className="ge-campo">Formulario de preselección
-    <select value={x.frm_preseleccion_id ?? ""} disabled={!editor || !forms} onChange={(e) => set("frm_preseleccion_id", e.target.value || null)}>
-      <option value="">— Ninguno —</option>
+    <select value={valor ?? ""} disabled={!editor || !forms} onChange={(e) => onCambio(e.target.value || null)}>
+      <option value="">{igual !== undefined ? `Igual que el calendario (${nombre(igual)})` : "— Ninguno —"}</option>
       {lista.map((f) => <option key={f.id} value={f.id}>{f.nombre}</option>)}
     </select>
-    <small>Al reservar, la llamada se une a la respuesta del candidato en ese formulario (mismo email o teléfono) y en sus Respuestas se ve la llamada.</small></label>;
+    <small>{igual !== undefined ? "Haz un enlace por formulario (puesto): todos en el mismo calendario de contratación." : "Al reservar, la llamada se une a la respuesta del candidato en ese formulario (mismo email o teléfono). Si tienes varios formularios, cámbialo en cada enlace de reserva."}</small></label>;
 }

@@ -669,3 +669,4 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 .gmc-rap{display:flex;gap:4px}
 .gmc-rap .btn.on{background:#eef4ff;border-color:#84adff}
 .gfc-res-f .sp{flex:1}
+.gta-orden{white-space:nowrap}.gta-orden .btn{padding:2px 7px;margin-left:3px}
