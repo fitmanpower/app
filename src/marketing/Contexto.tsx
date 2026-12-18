@@ -5,6 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { cargarSesion, puedeEditar, type Sesion } from "./datos/sesion";
 import { borrarPieza, guardarPieza, leerPiezas, suscribirPiezas } from "./datos/piezas";
 import { guardarLM, leerLMs, suscribirLMs } from "./datos/leadmagnets";
+import { leerOrigenes } from "./datos/origenes";
 import { claveCta, fCorta, idLM, listas, proceso, titulo, type ListasOk, type Proceso } from "./logica/contenido";
 import type { LeadMagnet, Pieza } from "./tipos";
 
@@ -18,6 +19,8 @@ export type Dialogo =
 type Ctx = {
   sesion: Sesion; editor: boolean; admin: boolean; P: Proceso; L: ListasOk;
   piezas: Map<string, Pieza>; lista: Pieza[]; piezasListas: boolean; lms: Map<string, LeadMagnet>;
+  /** Sube cada vez que se cargan los nombres de los orígenes de Instagram. */
+  origenesV: number;
   aviso: (t: string, deshacer?: () => void) => void;
   actualizarSesion: (cambios: Partial<Sesion>) => void;
   guardar: (p: Partial<Pieza> & { id: string }) => Promise<void>;
@@ -42,6 +45,7 @@ export function MarketingProvider({ children }: { children: React.ReactNode }) {
   const [estado, setEstado] = useState<"cargando" | "sin-acceso" | "error" | Sesion>("cargando");
   const [piezas, setPiezas] = useState<Map<string, Pieza>>(new Map());
   const [piezasListas, setPiezasListas] = useState(false);
+  const [origenesV, setOrigenesV] = useState(0); // cambia al cargar los nombres de los orígenes (CRM, Contenidos…)
   const [lms, setLms] = useState<Map<string, LeadMagnet>>(new Map());
   const [msg, setMsg] = useState<{ t: string; deshacer?: () => void } | null>(null);
   const [dialogo, abrir] = useState<Dialogo>(null);
@@ -65,6 +69,7 @@ export function MarketingProvider({ children }: { children: React.ReactNode }) {
     const leer = () => leerPiezas(empresaId).then((ps) => { if (vivo) { setPiezas(new Map(ps.map((p) => [p.id, p]))); setPiezasListas(true); } }, () => {});
     const leerL = () => leerLMs(empresaId).then((ls) => { if (vivo) setLms(new Map(ls.map((l) => [l.id, l]))); }, () => {});
     leer(); leerL();
+    leerOrigenes(empresaId).then(() => vivo && setOrigenesV((v) => v + 1), () => {});
     const q1 = suscribirPiezas(empresaId, leer), q2 = suscribirLMs(empresaId, leerL);
     return () => { vivo = false; q1(); q2(); };
   }, [empresaId]);
@@ -130,10 +135,10 @@ export function MarketingProvider({ children }: { children: React.ReactNode }) {
 
   const valor = useMemo<Ctx | null>(() => (typeof estado === "object"
     ? {
-      sesion: estado, editor: puedeEditar(estado), admin: estado.rol === "admin", P, L, piezas, lista, piezasListas, lms,
+      sesion: estado, editor: puedeEditar(estado), admin: estado.rol === "admin", P, L, piezas, lista, piezasListas, lms, origenesV,
       aviso, actualizarSesion, guardar, borrar, cambiarEstado, mover, guardarLeadMagnet, dialogo, abrir,
     } : null),
-  [estado, P, L, piezas, lista, piezasListas, lms, aviso, actualizarSesion, guardar, borrar, cambiarEstado, mover, guardarLeadMagnet, dialogo]);
+  [estado, P, L, piezas, lista, piezasListas, lms, origenesV, aviso, actualizarSesion, guardar, borrar, cambiarEstado, mover, guardarLeadMagnet, dialogo]);
 
   if (estado === "cargando") return <div className="center">Cargando…</div>;
   if (estado === "error") return <div className="center"><p>No se pudo conectar. Recarga la página.</p></div>;

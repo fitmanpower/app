@@ -2,6 +2,8 @@
 import { supabase } from "@/lib/supabase";
 import type { Clic, Comentario, CuentaDia, CuentaIG, DatosPerfil, Enlace, Lead, MediaDia, MediaIG, PerfilCfg, Story } from "../tipos";
 import { fallo } from "./sesion";
+import { leerOrigenes } from "./origenes";
+import { listaIn, origenesFuera } from "../logica/origenes";
 
 const CAMPOS_MEDIA = "ig_media_id,tipo,media_type,permalink,caption,portada,thumbnail_url,publicado,visualizaciones,alcance,me_gusta,comentarios,guardados,compartidos,seguidores,pieza_id";
 const DIAS_ATRAS = 4000; // todo el histórico
@@ -29,11 +31,14 @@ export async function cargarPerfil(empresaId: string): Promise<DatosPerfil> {
   if (!cuenta) return vacio;
   const desde = new Date(Date.now() - DIAS_ATRAS * 864e5).toISOString(), desdeDia = desde.slice(0, 10);
 
+  // Orígenes que no cuentan como captación (de serie, Bienvenida) no se leen.
+  const fuera = origenesFuera(await leerOrigenes(empresaId).catch(() => ({})));
+  if (!fuera.length) fuera.push("_ninguno");
   const [media, leads, dias, stories, emp, enlaces, clics] = await Promise.all([
     sb.from("mkt_ig_media").select(CAMPOS_MEDIA).eq("ig_user_id", cuenta.ig_user_id).neq("tipo", "STORY").order("publicado", { ascending: false }).limit(120),
     todo<Lead>((a, b) => sb.from("mkt_leads")
       .select("usuario,usuario_id,fuente,sistema,subtipo,story_id,primer_at,respuesta_at,propuesta_at,enlace_at,agenda_at,agenda_aviso_at,venta_at,importe")
-      .eq("empresa_id", empresaId).is("excluido", null).neq("fuente", "bienvenida").gte("primer_at", desde).order("primer_at").range(a, b)),
+      .eq("empresa_id", empresaId).is("excluido", null).not("fuente", "in", listaIn(fuera)).gte("primer_at", desde).order("primer_at").range(a, b)),
     sb.from("mkt_ig_cuenta_dia").select("fecha,visitas_perfil,seguidores_nuevos,dejan_seguir").eq("ig_user_id", cuenta.ig_user_id).gte("fecha", desdeDia).order("fecha"),
     sb.from("mkt_ig_media").select("ig_media_id,publicado,permalink,portada").eq("ig_user_id", cuenta.ig_user_id).eq("tipo", "STORY").order("publicado", { ascending: false }).limit(500),
     sb.from("mkt_empresas").select("perfil_cfg").eq("id", empresaId).maybeSingle(),

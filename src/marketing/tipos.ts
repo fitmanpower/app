@@ -1,4 +1,5 @@
 // Tipos compartidos del módulo de marketing. Los nombres siguen las columnas de la base de datos.
+import type { OrigenesCfg } from "./logica/origenes";
 
 export type Rol = "admin" | "editor" | "lector";
 
@@ -37,7 +38,7 @@ export type Pieza = {
   actualizado: string | null;
 };
 
-export type PerfilCfg = { anclados?: string[] };
+export type PerfilCfg = { anclados?: string[]; origenes?: OrigenesCfg };
 
 export type CuentaIG = {
   ig_user_id: string; username: string | null; nombre: string | null; bio: string | null; web: string | null;

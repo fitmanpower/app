@@ -7,7 +7,7 @@ import type { ConvCrm, LlamadaCrm, Mensaje, PersonaCrm, Via } from "./tipos";
 export const POR_PAGINA = 50;
 const limpio = (q: string) => q.replace(/[%,()*]/g, " ").trim();
 
-export type FiltroPersonas = { q?: string; etapas?: string[]; canal?: string; closer?: string; coach?: string; soloClientes?: boolean; orden?: "ultimo" | "primer" | "venta"; pagina?: number };
+export type FiltroPersonas = { q?: string; etapas?: string[]; canal?: string; captacion?: string; subsistema?: string; closer?: string; coach?: string; soloClientes?: boolean; orden?: "ultimo" | "primer" | "venta"; pagina?: number };
 export async function leerPersonas(eid: string, f: FiltroPersonas): Promise<{ filas: PersonaCrm[]; total: number }> {
   let q = supabase().from("mkt_personas").select("*", { count: "estimated" }).eq("empresa_id", eid);
   const t = limpio(f.q ?? "");
@@ -15,6 +15,8 @@ export async function leerPersonas(eid: string, f: FiltroPersonas): Promise<{ fi
   if (f.etapas?.length) q = q.in("etapa", f.etapas);
   if (f.soloClientes) q = q.eq("etapa", "cliente");
   if (f.canal) q = q.eq("canal", f.canal);
+  if (f.captacion) q = q.eq("captacion", f.captacion);
+  if (f.subsistema) q = q.eq("subsistema", f.subsistema);
   if (f.closer) q = q.eq("closer", f.closer);
   if (f.coach) q = q.eq("coach", f.coach);
   const col = f.orden === "primer" ? "primer_at" : f.orden === "venta" ? "venta_at" : "ultimo_at";

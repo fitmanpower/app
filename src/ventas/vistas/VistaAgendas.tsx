@@ -8,7 +8,8 @@ import { supabase } from "@/lib/supabase";
 import { useMarketing } from "@/marketing/Contexto";
 import { borrarAgenda, guardarAgenda, guardarFormulario, leerAgendas, leerEquipo, leerFormularios } from "../datos";
 import { EditorFormulario } from "./VistaFormularios";
-import { FUENTES_AGENDA, notificacionesDe, PREGUNTA_TELEFONO, slugDe, TITULO_EVENTO, type Agenda, type DiaExtra, type Enlace, type Formulario, type Horario, type Persona, type Recordatorio } from "../logica";
+import { origenesActuales, sistemaDe, sistemasDe, TIPOS_CALENDARIO } from "@/marketing/logica/origenes";
+import { notificacionesDe, PREGUNTA_TELEFONO, slugDe, TITULO_EVENTO, type Agenda, type DiaExtra, type Enlace, type Formulario, type Horario, type Persona, type Recordatorio } from "../logica";
 import { Franjas } from "./VistaEquipo";
 import { RevisarCalendario } from "./RevisarCalendario";
 import { EditorAvisos } from "./EditorAvisos";
@@ -58,7 +59,9 @@ function SelectSetter({ valor, setters, editor, igual, onCambio }: { valor: stri
 const REC_BASE: Recordatorio[] = [{ canal: "email", antes_min: 1440 }, { canal: "email", antes_min: 360 }, { canal: "email", antes_min: 10 }];
 const durTxt = (m: number) => (m % 60 === 0 ? `${m / 60} hr` : m > 60 ? `${Math.floor(m / 60)} hr ${m % 60} min` : `${m} min`);
 const fechaTxt = (d?: string) => (d ? new Date(d).toLocaleDateString("es-ES", { day: "2-digit", month: "short", year: "numeric" }) : "—");
-const origenDe = (k: string) => FUENTES_AGENDA.find((f) => f.k === k)?.t.replace(/ \(.*\)$/, "") ?? k;
+/** Origen de un calendario: el sistema de captación (nivel 1) si es de Leads; si no, su tipo. */
+const origenDe = (a: { fuente: string; tipo?: string }) => (a.tipo && a.tipo !== "leads" ? TIPOS_CALENDARIO.find((t) => t.k === a.tipo)?.t ?? a.tipo : sistemaDe(origenesActuales(), a.fuente)?.nombre ?? a.fuente);
+const claveOrigen = (a: { fuente: string; tipo?: string }) => (a.tipo && a.tipo !== "leads" ? `tipo:${a.tipo}` : a.fuente);
 /** Aviso mínimo en texto: 0,1667 h → «10 min». */
 const avisoTxt = (h: number) => (h < 1 ? `${Math.round(h * 60)} min` : `${+h.toFixed(2)} h`);
 const DIAS_H: [keyof Horario, string][] = [["1", "Lun"], ["2", "Mar"], ["3", "Mié"], ["4", "Jue"], ["5", "Vie"], ["6", "Sáb"], ["0", "Dom"]];
@@ -102,7 +105,7 @@ export function VistaAgendas() {
     try {
       // Cada calendario tiene su propio formulario: se crea con las preguntas básicas.
       const fid = await guardarFormulario({ empresa_id: sesion.empresaId, nombre: `Formulario nuevo calendario ${n}`, preguntas: [{ id: "nombre", tipo: "texto", titulo: "Nombre completo", obligatoria: true, campo: "nombre" }, { id: "email", tipo: "email", titulo: "Email", obligatoria: true, campo: "email" }, PREGUNTA_TELEFONO], ajustes: { si_no_cualifica: "avisar" } });
-      const id = await guardarAgenda({ empresa_id: sesion.empresaId, nombre: `Nuevo calendario ${n}`, slug: `calendario-${n}-${Math.random().toString(36).slice(2, 6)}`, fuente: origen || "otra", recordatorios: REC_BASE, orden: n, formulario_id: fid });
+      const id = await guardarAgenda({ empresa_id: sesion.empresaId, nombre: `Nuevo calendario ${n}`, slug: `calendario-${n}-${Math.random().toString(36).slice(2, 6)}`, fuente: origen && !origen.startsWith("tipo:") ? origen : "instagram", tipo: origen.startsWith("tipo:") ? origen.slice(5) : "leads", recordatorios: REC_BASE, orden: n, formulario_id: fid });
       await leer(); setAbierta({ id });
     } catch (e) { aviso("No se pudo crear: " + (e as Error).message); }
   };
@@ -112,15 +115,15 @@ export function VistaAgendas() {
   const a = agendas.find((x) => x.id === abierta?.id);
   if (a) return <Editor key={a.id} a={a} equipo={equipo} forms={forms} editor={editor} aviso={aviso} onCerrar={() => { setAbierta(null); leer(); }} copiar={copiar} onFormNuevo={leer} seccion={abierta?.sec} enlace={abierta?.enlace} />;
 
-  const origenes = FUENTES_AGENDA.filter((f) => agendas.some((x) => x.fuente === f.k));
-  const filas = agendas.filter((x) => (!origen || x.fuente === origen) && (estado === "todo" || (estado === "activo") === x.activo) && (!busca || x.nombre.toLowerCase().includes(busca.toLowerCase())));
+  const origenes = [...new Map(agendas.map((x) => [claveOrigen(x), origenDe(x)])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  const filas = agendas.filter((x) => (!origen || claveOrigen(x) === origen) && (estado === "todo" || (estado === "activo") === x.activo) && (!busca || x.nombre.toLowerCase().includes(busca.toLowerCase())));
   return (
     <div className="gl">
       <section className="gl-main">
         <p className="gl-intro">Un calendario por origen. Dentro de cada uno, sus <b>enlaces de reserva</b>: variantes con otros closers, setter, horario o reglas. Lo que cambies en el calendario se aplica a todos sus enlaces, salvo lo que un enlace tenga propio.</p>
         <div className="gl-filtros">
           <select value={origen} onChange={(e) => setOrigen(e.target.value)} aria-label="Origen">
-            <option value="">Origen: Todos</option>{origenes.map((f) => <option key={f.k} value={f.k}>{origenDe(f.k)}</option>)}
+            <option value="">Origen: Todos</option>{origenes.map(([k, t]) => <option key={k} value={k}>{t}</option>)}
           </select>
           <select value={estado} onChange={(e) => setEstado(e.target.value)} aria-label="Estado">
             <option value="todo">Estado: Todo</option><option value="activo">Estado: Activo</option><option value="inactivo">Estado: Inactivo</option>
@@ -144,7 +147,7 @@ export function VistaAgendas() {
                       <span><button type="button" className="gl-nom" onClick={() => setAbierta({ id: x.id })}>{x.nombre}</button>
                         <span className="gl-id"><button type="button" className="gl-copiar" title="Copiar enlace de reserva" onClick={() => copiar(x.slug)}>📋 Copiar enlace</button> /r/{x.slug} · principal{nEnl ? <> · <button type="button" className="gl-nenl" onClick={() => setAbiertos((v) => (abierto ? v.filter((k) => k !== x.id) : [...v, x.id]))}>{nEnl} {nEnl === 1 ? "enlace" : "enlaces"}</button></> : null}</span></span>
                     </div></td>
-                    <td>{origenDe(x.fuente)}</td>
+                    <td>{origenDe(x)}</td>
                     <td>{nombres(x.miembros)}</td>
                     <td className="gl-reglas">{durTxt(x.duracion_min)} · aviso {avisoTxt(Number(x.antelacion_h))} · {x.ventana_dias} días vista{x.setter ? ` · setter ${x.setter}` : ""}</td>
                     <td><span className={"gl-estado" + (x.activo ? " on" : "")}>{x.activo ? "Activo" : "Inactivo"}</span></td>
@@ -251,7 +254,14 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, onFormNuevo
               editor={editor} duracion={x.duracion_min} slug={a.slug} empresa={a.empresa_id} agenda={a.id} />
             <label className="ge-campo">URL personalizada<div className="ge-url"><span>/r/</span><input type="text" value={x.slug} disabled={!editor} onChange={(e) => set("slug", e.target.value)} /></div></label>
             <div className="ge-2">
-              <label className="ge-campo">Origen<select value={x.fuente} disabled={!editor} onChange={(e) => set("fuente", e.target.value)}>{FUENTES_AGENDA.map((f) => <option key={f.k} value={f.k}>{f.t}</option>)}</select></label>
+              <label className="ge-campo">Tipo de calendario<select value={x.tipo ?? "leads"} disabled={!editor} onChange={(e) => set("tipo", e.target.value)}>{TIPOS_CALENDARIO.map((t) => <option key={t.k} value={t.k}>{t.t}</option>)}</select>
+                <small>Solo los de Leads llevan sistema de captación y cuentan en las métricas de ventas.</small></label>
+              {(x.tipo ?? "leads") === "leads" && <label className="ge-campo">Sistema de captación<select value={x.fuente} disabled={!editor} onChange={(e) => set("fuente", e.target.value)}>
+                {!sistemasDe(origenesActuales()).some((s) => s.k === x.fuente) && <option value={x.fuente}>{origenDe({ fuente: x.fuente })} (antiguo)</option>}
+                {sistemasDe(origenesActuales()).filter((s) => s.activo !== false || s.k === x.fuente).map((s) => <option key={s.k} value={s.k}>{s.icono} {s.nombre}</option>)}
+              </select></label>}
+            </div>
+            <div className="ge-2">
               <label className="ge-campo">Setter de este calendario<SelectSetter valor={x.setter ?? null} setters={setters} editor={editor} onCambio={(v) => set("setter", v ?? null)} /></label>
             </div>
             <label className="ge-switch"><input type="checkbox" checked={x.activo} disabled={!editor} onChange={(e) => set("activo", e.target.checked)} /><span />Calendario activo</label>

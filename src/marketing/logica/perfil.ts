@@ -1,5 +1,6 @@
 // Cálculos de la vista Perfil: embudo por zona, semáforo y crecimiento de cada reel anclado. Sin dependencias de la pantalla.
 import type { DatosPerfil, Lead, MediaIG, Pieza } from "../tipos";
+import { origenesPerfil } from "./origenes";
 
 export type Semaforo = "verde" | "ambar" | "rojo" | "gris";
 export type Periodo = { dias: number } | { desde: string; hasta: string } | { todo: true };
@@ -10,8 +11,6 @@ export type Par<T> = { c: T; p: T };
 export type Embudo = { contactos: number; conversaciones: number; propuestas: number; enlaces: number; agendas: number; ventas: number; importe: number };
 
 const DIA = 864e5;
-/** Orígenes que cuentan como conversación iniciada desde el perfil. */
-export const ORIGENES_PERFIL = ["enlace", "dm", "destacadas", "anclados"];
 
 export const nrm = (x: unknown) => String(x ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toUpperCase();
 export const ctaDeTexto = (c: string | null) => (String(c ?? "").match(/(?:[Cc]omenta|[Ee]scribe|[Pp]on)[^A-ZÁÉÍÓÚÑ]{0,40}[«"“']?([A-ZÁÉÍÓÚÑ]{3,})/) ?? [])[1] ?? "";
@@ -165,7 +164,7 @@ export function statsAnclados(D: PerfilP, r: Rango) {
 export function metricas(D: PerfilP, r: Rango) {
   const L = (os: string[]) => par(r, (a, b) => embudo(D.leads.filter((l) => os.includes(l.origen)), a, b));
   return {
-    total: L(ORIGENES_PERFIL),
+    total: L(origenesPerfil(D.cfg.origenes)), // orígenes marcados en Configuración → Orígenes de Instagram
     visitas: par(r, (a, b) => sumaDia(D, "visitas_perfil", a, b)),
     seguidores: par(r, (a, b) => sumaDia(D, "seguidores_nuevos", a, b)),
     whatsapp: L(["enlace"]),

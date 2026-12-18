@@ -1,4 +1,5 @@
 // CRM: tipos y etiquetas comunes (persona, llamada del histórico, conversación).
+import { nombreOrigen, ORIGENES, origenesActuales, origenTxt } from "@/marketing/logica/origenes";
 
 export type PersonaCrm = {
   id: string; empresa_id: string; nombre: string | null; email: string | null; telefono: string | null; instagram: string | null; ig_id: string | null;
@@ -8,6 +9,7 @@ export type PersonaCrm = {
   cliente_id: string | null; notas: string | null; etiquetas: string[];
   msg_at?: string | null; msg_texto?: string | null; msg_nos?: boolean | null; msg_lead_at?: string | null; sin_leer?: number;
   agenda_via?: string | null; ciclo_at?: string | null; foto?: string | null; foto_at?: string | null;
+  captacion?: string | null; subsistema?: string | null;
   fuente_manual?: string | null; seguimiento_at?: string | null; seguimiento_nota?: string | null;
 };
 
@@ -64,9 +66,12 @@ export const etapaDe = (k: string) => ETAPAS.find((e) => e.k === k) ?? { k, t: k
 /** Zona del perfil / sistema por el que entró (mkt_leads.fuente). */
 export const FUENTES: Record<string, string> = {
   dm: "DM info", boton: "Botón info", destacadas: "Destacadas", stories: "Stories", reels: "Reel", anclados: "Reel anclado",
-  bienvenida: "Bienvenida", comentarios: "Comentario", enlace: "Enlace de la bio", whatsapp: "WhatsApp", otros: "Otros",
+  bienvenida: "Bienvenida", comentarios: "Respuesta a comentario", enlace: "Enlace de la bio", whatsapp: "WhatsApp", otros: "Revisar",
 };
-export const fuenteTxt = (f: string | null) => (f ? FUENTES[f] ?? f.charAt(0) + f.slice(1).toLowerCase() : "—");
+/** Nombre del origen: el que haya puesto la empresa en Configuración → Orígenes de Instagram, o el de serie. */
+export const fuenteTxt = (f: string | null) => (!f ? "—" : ORIGENES.some((o) => o.k === f) ? nombreOrigen(f) : FUENTES[f] ?? f.charAt(0) + f.slice(1).toLowerCase());
+/** Lista de orígenes para filtros [clave, nombre]. */
+export const fuentesLista = () => Object.keys(FUENTES).map((k) => [k, fuenteTxt(k)] as const);
 
 /** Color del estado de una llamada del histórico. */
 export const colorEstado = (e: string | null) => {
@@ -93,3 +98,7 @@ export const entre = (a: string | null, b: string | null) => {
   return m < 60 ? `${Math.round(m)} min` : m < 48 * 60 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`;
 };
 export const nombreDe = (p: Pick<PersonaCrm, "nombre" | "instagram" | "email"> & { telefono?: string | null }) => p.nombre || (p.instagram ? "@" + p.instagram : p.email) || p.telefono || "Sin nombre";
+
+/** Origen en 3 niveles: «Instagram › Inbound reel › CAMBIO». Sin datos nuevos, cae a la zona antigua. */
+export const origenPersona = (p: Pick<PersonaCrm, "captacion" | "subsistema" | "palabra" | "fuente">) =>
+  p.captacion ? origenTxt(origenesActuales(), p.captacion, p.subsistema ?? null, p.palabra) : [fuenteTxt(p.fuente), p.palabra].filter((x) => x && x !== "—").join(" · ") || "—";

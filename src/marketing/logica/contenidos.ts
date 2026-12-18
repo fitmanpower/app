@@ -35,7 +35,7 @@ const deLead = (l: LeadC): Contacto => ({
 export function contactos(D: DatosContenidos, a: number, b: number): Contacto[] {
   const dentro = (t: string) => { const x = Date.parse(t); return x >= a && x < b; };
   const ps = D.peticiones.filter((p) => dentro(p.at)).map(dePeticion);
-  const otros = D.leads.filter((l) => !["reels", "anclados", "bienvenida"].includes(l.fuente) && dentro(l.primer_at)).map(deLead);
+  const otros = D.leads.filter((l) => !["reels", "anclados"].includes(l.fuente) && dentro(l.primer_at)).map(deLead);
   return [...ps, ...otros].sort((x, y) => Date.parse(y.at) - Date.parse(x.at));
 }
 
