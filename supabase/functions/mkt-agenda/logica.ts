@@ -50,6 +50,12 @@ export type DiaExtra = {
   en_dias?: number; // cuenta solo los huecos de los próximos N días (vacío o 0 = todos los días del calendario)
   dias?: string[]; // días de la semana que se pueden abrir ("0" = domingo); vacío = cualquiera
   franjas?: Franja[]; // horario del día extra; vacío = el horario normal de cada closer
+  /** Contar solo los huecos de esta franja (hora de la agenda), p. ej. la tarde. Vacío = todo el día. */
+  cuenta_franja?: Franja | null;
+  /** Nombre de esa franja («Tarde»), solo para mostrarlo. */
+  cuenta_nombre?: string;
+  /** true = el día extra solo ofrece esa misma franja. */
+  solo_franja?: boolean;
 };
 export type Agenda = {
   id: string; empresa_id: string; nombre: string; slug: string; fuente: string; tipo?: string; descripcion: string; activo: boolean;
@@ -57,6 +63,8 @@ export type Agenda = {
   por_hueco: number; reparto: "disponibilidad" | "equitativo"; miembros: Miembro[]; formulario_id: string | null;
   /** Tipo de agendamiento (ver MODOS_AGENDA). Vacío = rotativo. */
   modo?: ModoAgenda | null;
+  /** Tiempo libre que se deja antes y después de cada llamada (minutos): no se ofrece una hora si choca con algo dentro de ese margen. */
+  margen_antes_min?: number | null; margen_despues_min?: number | null;
   setter: string | null; recordatorios: Recordatorio[]; gracias: { titulo?: string; mensaje?: string; url?: string }; pago: { importe?: number; nota?: string };
   color: string | null; orden: number; enlaces?: Enlace[]; dia_extra?: DiaExtra | null; titulo_evento?: string | null;
   /** Tipo de llamada de sus reservas (clave de mkt_llamada_tipos; vacío = venta). */
@@ -243,6 +251,7 @@ export function calcularHuecos(a: Agenda, equipo: Persona[], ocupado: Ocupado[],
   const minimo = ahora.getTime() + a.antelacion_h * 3600e3;
   const dur = a.duracion_min * 60e3, paso = Math.max(5, a.intervalo_min) * 60e3;
   const porHueco = Math.max(1, a.por_hueco);
+  const antes = Math.max(0, a.margen_antes_min ?? 0) * 60e3, despues = Math.max(0, a.margen_despues_min ?? 0) * 60e3;
   const huecos = new Map<number, Set<string>>();
   // Límite de horario del enlace (en la zona de la agenda): la llamada entera tiene que caber dentro de una franja.
   const limite = a.limite_horario && Object.keys(a.limite_horario).length ? a.limite_horario : null;
@@ -260,7 +269,7 @@ export function calcularHuecos(a: Agenda, equipo: Persona[], ocupado: Ocupado[],
         for (const t of [...candidatas].sort((x, y) => x - y)) {
           if (t < minimo) continue;
           if (ventanas && !ventanas.some(([i, f]) => t >= i && t + dur <= f)) continue;
-          const choques = ocupado.filter((o) => o.equipo_id === p.id && o.inicio < t + dur && o.fin > t);
+          const choques = ocupado.filter((o) => o.equipo_id === p.id && o.inicio < t + dur + despues && o.fin > t - antes);
           const mismaHora = choques.filter((o) => o.agenda_id === a.id && o.inicio === t).length;
           const otros = choques.length - mismaHora;
           if (otros > 0 || mismaHora >= porHueco) continue;
@@ -284,17 +293,36 @@ export function calcularHuecos(a: Agenda, equipo: Persona[], ocupado: Ocupado[],
     const umbral = Math.max(1, x.menos_de ?? 1), max = Math.max(1, x.max ?? 1);
     // Huecos que cuentan: los de los próximos N días (si se eligió) o todos. Los de los días extra siempre suman.
     const limite = x.en_dias && x.en_dias > 0 ? aUtc(sumarDias(fechaEn(new Date(minimo), zonaAgenda), x.en_dias), "00:00", zonaAgenda).getTime() : Infinity;
-    const base = [...huecos.keys()].filter((t) => t < limite).length;
-    const antes = huecos.size;
+    // Franja que cuenta (p. ej. «la tarde»): solo los huecos que empiezan dentro de ella, en hora de la agenda.
+    const cf = x.cuenta_franja?.[0] && x.cuenta_franja?.[1] ? x.cuenta_franja : null;
+    const enFranja = (t: number) => {
+      if (!cf) return true;
+      const o = partes(new Date(t), zonaAgenda), hm = `${o.hour}:${o.minute}`;
+      return hm >= cf[0] && hm < cf[1];
+    };
+    const cuenta = (ts: number[]) => ts.filter(enFranja).length;
+    const base = cuenta([...huecos.keys()].filter((t) => t < limite));
+    const previos = new Set(huecos.keys());
+    const nuevos = () => cuenta([...huecos.keys()].filter((t) => !previos.has(t)));
     let abiertos = 0;
-    for (let j = 0; j < 21 && abiertos < max && base + (huecos.size - antes) < umbral; j++, dia = sumarDias(dia, 1)) {
+    for (let j = 0; j < 21 && abiertos < max && base + nuevos() < umbral; j++, dia = sumarDias(dia, 1)) {
       if (x.dias?.length && !x.dias.includes(diaSemana(dia))) continue;
       const franjasExtra = (p: Persona): Franja[] => {
         const ex = p.excepciones?.find((e) => e.fecha === dia);
         if (ex && !(ex.franjas ?? []).length) return []; // el closer cerró ese día a propósito
-        return x.franjas?.length ? x.franjas : franjasDia(p, dia);
+        const fr = x.franjas?.length ? x.franjas : franjasDia(p, dia);
+        if (!(cf && x.solo_franja)) return fr;
+        // Solo la franja que contaba (en hora de la agenda, pasada a la zona del closer), dentro de su horario.
+        const [ci, cfin] = [aUtc(dia, cf[0], zonaAgenda).getTime(), aUtc(dia, cf[1], zonaAgenda).getTime()];
+        const hmZ = (t: number) => { const o = partes(new Date(t), p.zona); return `${o.hour}:${o.minute}`; };
+        return fr.map(([i, f]): Franja => {
+          const a0 = Math.max(aUtc(dia, i, p.zona).getTime(), ci), b0 = Math.min(aUtc(dia, f, p.zona).getTime(), cfin);
+          return b0 > a0 ? [hmZ(a0), hmZ(b0)] : ["", ""];
+        }).filter(([i]) => i);
       };
-      if (procesarDia(dia, franjasExtra)) abiertos++;
+      const previo = huecos.size;
+      procesarDia(dia, franjasExtra);
+      if (huecos.size > previo) abiertos++;
     }
   }
   // Colectiva: solo las horas en que están libres todas las personas del calendario.
@@ -315,6 +343,7 @@ export function revisarHuecos(a: Agenda, equipo: Persona[], ocupado: Ocupado[], 
   const ofrecidos = new Map(calcularHuecos(a, equipo, ocupado, ahora, zonaAgenda).map((h) => [Date.parse(h.inicio), h.libres]));
   const minimo = ahora.getTime() + a.antelacion_h * 3600e3;
   const dur = a.duracion_min * 60e3, paso = Math.max(5, a.intervalo_min) * 60e3, porHueco = Math.max(1, a.por_hueco);
+  const antes = Math.max(0, a.margen_antes_min ?? 0) * 60e3, despues = Math.max(0, a.margen_despues_min ?? 0) * 60e3;
   const limite = a.limite_horario && Object.keys(a.limite_horario).length ? a.limite_horario : null;
   const hm = (t: number, z: string) => { const o = partes(new Date(t), z); return `${o.hour}:${o.minute}`; };
   const out: { fecha: string; horas: HuecoRevisado[] }[] = [];
@@ -331,10 +360,11 @@ export function revisarHuecos(a: Agenda, equipo: Persona[], ocupado: Ocupado[], 
       const fr = franjasDia(p, fp);
       return { equipo_id: p.id, motivo: fr.length ? `No trabaja a esa hora (su horario: ${fr.map(([i, f]) => `${i}–${f}`).join(", ")}, ${p.zona.replace(/_/g, " ")})` : "No trabaja ese día", estado: "cerrado" };
     }
-    const choques = ocupado.filter((o) => o.equipo_id === p.id && o.inicio < t + dur && o.fin > t);
+    const choques = ocupado.filter((o) => o.equipo_id === p.id && o.inicio < t + dur + despues && o.fin > t - antes);
     const mismaHora = choques.filter((o) => o.agenda_id === a.id && o.inicio === t);
     const otros = choques.filter((o) => !mismaHora.includes(o));
-    if (otros.length) return { equipo_id: p.id, motivo: otros.map((o) => `${o.t ?? (o.agenda_id === "google" ? "Ocupado en Google Calendar" : "Otra llamada")} (${hm(o.inicio, zonaAgenda)}–${hm(o.fin, zonaAgenda)})`).join(" · "), estado: "ocupado" };
+    const porMargen = otros.length && otros.every((o) => !(o.inicio < t + dur && o.fin > t)) ? " · cae en el tiempo libre antes/después de la llamada" : "";
+    if (otros.length) return { equipo_id: p.id, motivo: otros.map((o) => `${o.t ?? (o.agenda_id === "google" ? "Ocupado en Google Calendar" : "Otra llamada")} (${hm(o.inicio, zonaAgenda)}–${hm(o.fin, zonaAgenda)})`).join(" · ") + porMargen, estado: "ocupado" };
     if (mismaHora.length >= porHueco) return { equipo_id: p.id, motivo: `Hueco lleno (${mismaHora.length} de ${porHueco})`, estado: "ocupado" };
     const fr = franjasDia(p, fp).find(([i, f]) => t >= aUtc(fp, i, p.zona).getTime() && t + dur <= aUtc(fp, f, p.zona).getTime())!;
     const anclas = limite ? (limite[diaSemana(dia)] ?? []).map(([i]) => aUtc(dia, i, zonaAgenda).getTime()) : [aUtc(fp, fr[0], p.zona).getTime()];
