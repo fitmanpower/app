@@ -98,6 +98,7 @@ function Contenido_({ p, set, cfg, onCambio }: { p: Pregunta; set: (x: Partial<P
           <div className="frm-fila">
             <label>Intentos máximos<input type="number" min={1} max={10} value={k.intentos ?? 2} onChange={(e) => cfg({ intentos: Math.max(1, Number(e.target.value)) })} /></label>
             <label>Mensajes por intento<input type="number" min={2} max={60} value={k.turnos ?? 20} onChange={(e) => cfg({ turnos: Number(e.target.value) })} /></label>
+            <label>Espera antes de contestar <small>(segundos)</small><input type="number" min={0} max={60} value={k.espera ?? 8} onChange={(e) => cfg({ espera: Math.max(0, Math.min(60, Number(e.target.value))) })} /></label>
           </div>
         </div>
       )}
