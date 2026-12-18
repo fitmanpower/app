@@ -129,7 +129,87 @@ export type Agenda = {
   prellamada?: Prellamada | null;
   /** Envíos a píxeles (Meta por su API de conversiones o cualquier otro por webhook) al reservar o cuando la llamada cambia de estado. */
   pixeles?: Pixel[] | null;
+  /** Automatizaciones de prellamada: qué pasa, paso a paso, al reservar, cambiar o cancelar (mensajes, esperas, ramas…). */
+  flujos?: Flujo[] | null;
 };
+
+// ───── Automatizaciones de prellamada ─────
+// Un flujo empieza con un disparador (reserva, cambio, cancelación, no se presenta) y sigue sus pasos en orden:
+// mensajes (fijos o escritos por la IA, con archivos), esperas, ramas «si… / si no…», cambiar el estado o una nota interna.
+export type DisparadorFlujo = "reservada" | "reagendada" | "cancelada" | "no_asiste";
+export const DISPARADORES: { k: DisparadorFlujo; t: string }[] = [
+  { k: "reservada", t: "Cuando reserva una llamada" }, { k: "reagendada", t: "Cuando cambia la hora" },
+  { k: "cancelada", t: "Cuando se cancela" }, { k: "no_asiste", t: "Cuando no se presenta" },
+];
+export type AdjuntoFlujo = { url: string; tipo: "imagen" | "video" | "documento"; nombre?: string };
+/** Condición de una rama. «ia» = la IA lee la conversación con el lead y responde sí o no a la pregunta. */
+export type CondFlujo =
+  | { k: "cualifica" } | { k: "setteo" } | { k: "no_cualifica" }
+  | { k: "respondio" }
+  | { k: "estado"; estados: string[] }
+  | { k: "ia"; pregunta: string };
+export type PasoFlujo =
+  | { id: string; tipo: "mensaje"; canal: "whatsapp" | "email" | "conversacion"; para: "lead" | "closer" | "setter";
+      /** WhatsApp: «closer», «empresa» o el id de un número (wa_…). */ desde?: string;
+      modo?: "fijo" | "ia"; texto: string; asunto?: string; ia?: { instrucciones?: string; conversacion?: boolean }; adjuntos?: AdjuntoFlujo[] }
+  | { id: string; tipo: "esperar"; modo: "tiempo" | "antes"; minutos: number }
+  | { id: string; tipo: "si"; cond: CondFlujo; si: PasoFlujo[]; no: PasoFlujo[] }
+  | { id: string; tipo: "estado"; estado: string }
+  | { id: string; tipo: "nota"; texto: string };
+export type Flujo = { id: string; nombre?: string; activo?: boolean; disparador: DisparadorFlujo; pasos: PasoFlujo[] };
+
+/** Ruta de un paso dentro del flujo: índices y ramas, p. ej. [2, "si", 0] = primer paso del «sí» del tercer paso. */
+export type RutaFlujo = (number | "si" | "no")[];
+export function pasoEn(pasos: PasoFlujo[], ruta: RutaFlujo): PasoFlujo | null {
+  let lista = pasos, p: PasoFlujo | null = null;
+  for (let i = 0; i < ruta.length; i++) {
+    const r = ruta[i];
+    if (typeof r === "number") { p = lista[r] ?? null; if (!p) return null; }
+    else { if (!p || p.tipo !== "si") return null; lista = p[r]; }
+  }
+  return p;
+}
+/** Lista de pasos en la que está una ruta (prefijo = la ruta sin su último índice). */
+function listaEn(pasos: PasoFlujo[], prefijo: RutaFlujo): PasoFlujo[] {
+  if (!prefijo.length) return pasos;
+  const p = pasoEn(pasos, prefijo.slice(0, -1));
+  return p && p.tipo === "si" ? p[prefijo[prefijo.length - 1] as "si" | "no"] : [];
+}
+/** Siguiente paso tras el de la ruta (sin entrar en sus ramas): el de después en su lista o, al acabar una rama, el que sigue al «si». */
+export function siguienteRuta(pasos: PasoFlujo[], ruta: RutaFlujo): RutaFlujo | null {
+  let r = [...ruta];
+  while (r.length) {
+    const i = r[r.length - 1] as number;
+    if (i + 1 < listaEn(pasos, r.slice(0, -1)).length) return [...r.slice(0, -1), i + 1];
+    if (r.length === 1) return null;
+    r = r.slice(0, -2);
+  }
+  return null;
+}
+/** Flujo de partida recomendado (prellamada): bienvenida, vídeo, confirmación el día antes y aviso al setter si no confirma. */
+export function flujoRecomendado(nid: () => string): Flujo {
+  return {
+    id: nid(), nombre: "Prellamada", activo: false, disparador: "reservada", pasos: [
+      { id: nid(), tipo: "si", cond: { k: "cualifica" }, si: [
+        { id: nid(), tipo: "mensaje", canal: "whatsapp", para: "lead", modo: "ia", texto: "",
+          ia: { instrucciones: "Dale la bienvenida, confírmale el día y la hora de la llamada ({cuando}) y dile que antes vea el vídeo para aprovecharla. Si en la conversación dijo su objetivo, menciónalo.", conversacion: true } },
+        { id: nid(), tipo: "esperar", modo: "antes", minutos: 24 * 60 },
+        { id: nid(), tipo: "mensaje", canal: "whatsapp", para: "lead", modo: "fijo", texto: "Hola {nombre}, mañana tenemos tu llamada ({cuando}). ¿Nos confirmas que te viene bien? 🙌" },
+        { id: nid(), tipo: "esperar", modo: "tiempo", minutos: 180 },
+        { id: nid(), tipo: "si", cond: { k: "respondio" }, si: [], no: [
+          { id: nid(), tipo: "nota", texto: "⚠️ No ha confirmado la llamada de {cuando}: el setter tiene que escribirle." },
+          { id: nid(), tipo: "mensaje", canal: "whatsapp", para: "setter", modo: "fijo", texto: "⚠️ {nombre_completo} no ha confirmado su llamada de {cuando}. Escríbele: {telefono}" },
+        ] },
+        { id: nid(), tipo: "si", cond: { k: "ia", pregunta: "¿Tiene dudas u objeciones sin resolver antes de la llamada?" }, si: [
+          { id: nid(), tipo: "nota", texto: "🤔 La IA ve dudas sin resolver antes de la llamada: revisa la conversación." },
+        ], no: [] },
+      ], no: [
+        { id: nid(), tipo: "nota", texto: "Necesita setteo antes de la llamada: el setter tiene que hablar con él." },
+        { id: nid(), tipo: "mensaje", canal: "whatsapp", para: "setter", modo: "fijo", texto: "📋 Nueva reserva que necesita setteo: {nombre_completo} ({telefono}), {cuando}." },
+      ] },
+    ],
+  };
+}
 
 /** Un envío a un píxel. Meta: API de conversiones (servidor a servidor, con email y teléfono cifrados para que Meta lo empareje).
  *  webhook: POST con los datos de la llamada a la dirección que se ponga (Zapier, Make, TikTok, Google Ads… lo que sea). */

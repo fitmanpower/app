@@ -753,3 +753,53 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 .px-log{list-style:none;margin:0;padding:0;font-size:12px}
 .px-log li{padding:4px 0;border-bottom:1px solid #f2f4f7;color:#344054}
 .px-log li.mal{color:#b42318}
+/* Automatizaciones de prellamada (FlujosEditor) */
+.flu-h{margin-top:28px}
+.flu .flu-tabs{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0}
+.flu .flu-tab{border:1px solid var(--line,#e5e7eb);background:#fff;border-radius:999px;padding:4px 12px;cursor:pointer;font-size:13px}
+.flu .flu-tab.on{background:#111827;color:#fff;border-color:#111827}
+.flu .flu-tab.off:not(.on){opacity:.6}
+.flu .flu-cab{display:flex;gap:8px;align-items:center;margin:8px 0}
+.flu .flu-cab .crece,.flu .crece{flex:1;min-width:0}
+.flu .flu-linea{display:flex;flex-direction:column;align-items:stretch;padding:8px 0}
+.flu .flu-disp,.flu .flu-fin{align-self:center;border-radius:999px;padding:6px 14px;font-weight:600;font-size:13px}
+.flu .flu-disp{background:#fef3c7;display:flex;gap:6px;align-items:center}
+.flu .flu-disp select{border:0;background:transparent;font-weight:600}
+.flu .flu-fin{background:#f3f4f6;color:#6b7280}
+.flu .flu-conector{position:relative;display:flex;justify-content:center;min-height:22px}
+.flu .flu-conector:before{content:"";position:absolute;top:0;bottom:0;left:50%;border-left:2px solid #d1d5db}
+.flu .flu-mas{position:relative;z-index:1;width:22px;height:22px;border-radius:50%;border:1px solid #d1d5db;background:#fff;cursor:pointer;line-height:18px;font-weight:700;color:#6b7280;margin:3px 0}
+.flu .flu-mas:hover{background:#111827;color:#fff}
+.flu .flu-menu{position:absolute;top:26px;z-index:5;background:#fff;border:1px solid #e5e7eb;border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.12);display:flex;flex-direction:column;padding:4px;min-width:170px}
+.flu .flu-menu button{border:0;background:none;text-align:left;padding:6px 10px;border-radius:6px;cursor:pointer}
+.flu .flu-menu button:hover{background:#f3f4f6}
+.flu .flu-paso{border:1px solid var(--line,#e5e7eb);border-radius:10px;background:#fff;margin:0 auto;width:100%;max-width:640px}
+.flu .flu-paso.t-esperar{background:#f9fafb;max-width:420px}
+.flu .flu-paso.t-si{max-width:none;background:#f5f3ff}
+.flu .flu-paso.t-nota{background:#fffbeb}
+.flu .flu-paso-cab{display:flex;gap:8px;align-items:center;padding:8px 10px;cursor:pointer;font-size:14px}
+.flu .flu-acc{display:flex;gap:4px;opacity:0;transition:opacity .15s}
+.flu .flu-paso-cab:hover .flu-acc{opacity:1}
+.flu .flu-paso-cuerpo{border-top:1px solid #eef0f3;padding:10px 12px;display:flex;flex-direction:column;gap:8px;background:#fff;border-radius:0 0 10px 10px}
+.flu .flu-ramas{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:0 10px 10px}
+.flu .flu-rama{border-radius:10px;padding:6px;background:#fff;border:1px dashed #d1d5db}
+.flu .flu-rama-t{text-align:center;font-size:12px;font-weight:700}
+.flu .flu-rama.si .flu-rama-t{color:#047857}.flu .flu-rama.no .flu-rama-t{color:#b91c1c}
+.flu .flu-chips{display:flex;flex-wrap:wrap;gap:4px 12px}
+.flu .flu-adj{display:flex;flex-direction:column;gap:6px}
+.flu .flu-adj-f,.flu .flu-adj-n{display:flex;gap:6px;align-items:center}
+.flu .flu-adj-n input[type=url]{flex:1}
+.flu .flu-adj .err{color:#b91c1c}
+.flu .flu-ayuda{font-size:12px;color:#6b7280}
+.flu .flu-ejec{margin-top:14px}
+.flu .flu-ejec-f{border:1px solid #eef0f3;border-radius:8px;margin:4px 0}
+.flu .flu-ejec-cab{display:flex;gap:8px;align-items:center;padding:6px 10px;cursor:pointer;font-size:13px}
+.flu .flu-est{border-radius:999px;padding:1px 8px;font-size:11px;font-weight:600;background:#f3f4f6}
+.flu .flu-est.activa{background:#dbeafe;color:#1d4ed8}.flu .flu-est.hecha{background:#d1fae5;color:#047857}.flu .flu-est.error{background:#fee2e2;color:#b91c1c}
+.flu .flu-log{margin:0;padding:4px 10px 8px 28px;font-size:12px;color:#374151}
+.flu .flu-log li.mal{color:#b91c1c}
+@media (max-width:700px){.flu .flu-ramas{grid-template-columns:1fr}}
+.flu .frm-fila{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+.flu .frm-fila>label{display:flex;flex-direction:column;gap:3px;flex:1 1 150px;font-size:12.5px;font-weight:600}
+.flu .frm-check{display:flex;flex-direction:row!important;align-items:center;gap:6px;font-size:13px}
+.flu textarea,.flu input[type=text],.flu input[type=url],.flu input[type=number],.flu select{font:inherit}
