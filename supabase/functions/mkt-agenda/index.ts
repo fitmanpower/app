@@ -175,7 +175,7 @@ async function crearEvento(a: Agenda, closer: Persona, inicio: Date, fin: Date, 
         body: JSON.stringify({
           summary: titulo,
           description: [
-            ...[zoom && `Zoom: ${zoom.url}`, x.motivos.length ? `⚠️ NO CUALIFICA: ${x.motivos.join(" · ")}` : "", x.telefono && `Teléfono: ${x.telefono}`, x.email && `Email: ${x.email}`, x.instagram && `Instagram: ${x.instagram}`].filter(Boolean),
+            ...[zoom && `Zoom: ${zoom.url}`, x.motivos.length ? (x.motivos.every((m) => m.startsWith("Requiere setteo")) ? `🟠 REQUIERE SETTEO: ${x.motivos.map((m) => m.replace("Requiere setteo · ", "")).join(" · ")}` : `⚠️ NO CUALIFICA: ${x.motivos.join(" · ")}`) : "", x.telefono && `Teléfono: ${x.telefono}`, x.email && `Email: ${x.email}`, x.instagram && `Instagram: ${x.instagram}`].filter(Boolean),
             "",
             ...x.respuestas.filter((r) => r.valor && r.valor.length).map((r) => `${r.titulo}: ${Array.isArray(r.valor) ? r.valor.join(", ") : r.valor}`),
           ].join("\n"),
@@ -432,7 +432,7 @@ function fichaDe(cita: CitaFila, agenda: Agenda | null, closer: Persona | null, 
   const origen = [...origenDe(atr), ...ocultas.filter(([k]) => !origenDe(atr).some(([k2]) => k2 === k))];
   return [
     cab,
-    cita.motivos?.length ? `*No cualifica por:* ${cita.motivos.join(" · ")}` : "",
+    cita.motivos?.length ? (cita.motivos.every((m: string) => m.startsWith("Requiere setteo")) ? `*Requiere setteo:* ${cita.motivos.map((m: string) => m.replace("Requiere setteo · ", "")).join(" · ")}` : `*No cualifica por:* ${cita.motivos.join(" · ")}`) : "",
     form && `*Formulario*\n${form}`,
     origen.length ? `*Origen*\n${origen.map(([k, v]) => `• _${k}:_ ${v}`).join("\n")}` : "*Origen:* sin datos en el enlace",
   ].filter(Boolean).join("\n\n");
