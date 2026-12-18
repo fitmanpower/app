@@ -12,6 +12,7 @@
 // La dirección la da de alta mkt-conexiones en cada instancia al comprobar el número. No toca la integración con Chatwoot.
 // Despliegue con verify_jwt = false: Evolution no manda JWT; la función comprueba el token.
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { modelosGemini, olvidarSiRetirado, pensarGemini } from "./gemini-modelos.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const ok = () => new Response("ok");
@@ -186,23 +187,9 @@ async function nombrarGrupos(eid: string, inst: string, jids?: string[]) {
   }
 }
 const GM = "https://generativelanguage.googleapis.com";
-const FIJOS = ["gemini-flash-latest", "gemini-2.5-flash", "gemini-flash-lite-latest", "gemini-2.5-flash-lite"];
-let cacheModelos: { at: number; l: string[] } | null = null;
-/** Modelos «flash» que la clave puede usar ahora mismo, del más nuevo al más viejo (Google retira modelos y así no se queda colgado). */
-async function modelos(KEY: string): Promise<string[]> {
-  if (cacheModelos && Date.now() - cacheModelos.at < 6 * 3600e3) return cacheModelos.l;
-  const j = await fetch(`${GM}/v1beta/models?pageSize=1000`, { headers: { "x-goog-api-key": KEY }, signal: AbortSignal.timeout(10000) }).then((r) => r.json()).catch(() => null);
-  const ver = (n: string) => Number(n.match(/gemini-(\d+(?:\.\d+)?)/)?.[1] ?? 0);
-  const vivos = ((j?.models ?? []) as any[])
-    .filter((m) => (m.supportedGenerationMethods ?? []).includes("generateContent"))
-    .map((m) => String(m.name).replace(/^models\//, ""))
-    .filter((n) => /^gemini-.*flash/.test(n) && !/image|tts|live|audio|embed|exp|preview|\d{3}$/.test(n))
-    .sort((a, b) => ver(b) - ver(a) || Number(a.includes("lite")) - Number(b.includes("lite")));
-  const l = [...new Set([...vivos.filter((n) => !n.includes("lite")).slice(0, 2), ...FIJOS.filter((n) => !vivos.length || vivos.includes(n)), ...vivos])].slice(0, 5);
-  cacheModelos = { at: Date.now(), l: l.length ? l : FIJOS };
-  return cacheModelos.l;
-}
-const pensar = (mo: string) => (mo.startsWith("gemini-2.5") ? { thinkingConfig: { thinkingBudget: 0 } } : {});
+// Modelos: los que la clave puede usar ahora mismo (gemini-modelos.ts), así no se queda colgado cuando Google retira uno.
+const modelos = (KEY: string) => modelosGemini(KEY);
+const pensar = (mo: string) => pensarGemini(mo, 0);
 // ───── Vídeos enlazados en la conversación (YouTube y Loom públicos) para que el resumen sepa qué se dice en ellos ─────
 const RE_YT = /(?:youtube\.com\/(?:watch\?(?:[^\s#]*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([\w-]{11})/gi;
 const RE_LOOM = /loom\.com\/(?:share|embed)\/([0-9a-f]{20,})/gi;
@@ -294,6 +281,7 @@ async function resumirIA(texto: string, grupo: boolean, youtube: string[] = []) 
     const t = j.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? "").join("").trim();
     if (r.ok && t) return t as string;
     fallos.push(`${mo}: ${(j.error?.message ?? `HTTP ${r.status}`).slice(0, 120)}`);
+    olvidarSiRetirado(j.error?.message ?? "");
     if ([400, 401, 403].includes(r.status) && !/model|not found|no longer/i.test(j.error?.message ?? "")) break;
   }
   throw new Error("La IA no respondió: " + fallos.join(" · ").slice(0, 400));
@@ -316,6 +304,7 @@ async function transcribirIA(b64: string, mime: string) {
     const t = j.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? "").join("").trim();
     if (r.ok && t) return t as string;
     fallos.push(`${mo}: ${(j.error?.message ?? `HTTP ${r.status}`).slice(0, 120)}`);
+    olvidarSiRetirado(j.error?.message ?? "");
     if ([400, 401, 403].includes(r.status) && !/model|not found|no longer/i.test(j.error?.message ?? "")) break;
   }
   throw new Error("La IA no pudo transcribir: " + fallos.join(" · ").slice(0, 400));
@@ -358,8 +347,9 @@ async function resumirVideoMensaje(eid: string, mid: string, texto: string) {
       return frase;
     }
     fallos.push(`${mo}: ${(j.error?.message ?? `HTTP ${r.status}`).slice(0, 120)}`);
+    olvidarSiRetirado(j.error?.message ?? "");
     // Vídeo de YouTube que la IA no puede ver (privado, demasiado largo…): no insistir con otros modelos.
-    if (r.status === 400 || [401, 403].includes(r.status) && !/model|not found|no longer/i.test(j.error?.message ?? "")) break;
+    if ([400, 401, 403].includes(r.status) && !/model|not found|no longer/i.test(j.error?.message ?? "")) break;
   }
   throw new Error("La IA no pudo resumir el vídeo: " + fallos.join(" · ").slice(0, 400));
 }

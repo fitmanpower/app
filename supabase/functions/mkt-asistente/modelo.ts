@@ -4,6 +4,7 @@
 // (Claude necesita sus bloques de razonamiento sin tocar; Gemini, sus firmas).
 import Anthropic from "npm:@anthropic-ai/sdk@1";
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
+import { modelosGemini, olvidarSiRetirado, pensarGemini, probarOtro } from "./gemini-modelos.ts";
 
 export type Parte =
   | { t: "texto"; texto: string; oculto?: boolean }                       // oculto: contexto de pantalla que no se enseña en el chat
@@ -15,7 +16,6 @@ export type Salida = { turno: Turno; modelo: string; fin: string };
 
 const GM = "https://generativelanguage.googleapis.com";
 const GEMINI = Deno.env.get("GEMINI_API_KEY") ?? "";
-const MODELOS_GEMINI = ["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-flash-lite"];
 const CLAUDE = "claude-opus-5-5";
 
 export class LimiteIA extends Error {}
@@ -95,7 +95,8 @@ function aGemini(turnos: Turno[]): Any[] {
     if (t.rol === "assistant" && t.crudo?.p === "gemini") return { role: "model", parts: t.crudo.c };
     const parts = t.partes.map((p) => {
       if (p.t === "texto") return { text: p.texto || "…" };
-      if (p.t === "llamada") return { functionCall: { name: p.nombre, args: p.args ?? {} } };
+      // Llamada hecha por otro proveedor (Claude): los Gemini 3+ exigen firma; esta indica a Google que no la compruebe.
+      if (p.t === "llamada") return { functionCall: { name: p.nombre, args: p.args ?? {} }, thoughtSignature: "skip_thought_signature_validator" };
       const d = p.datos;
       return { functionResponse: { name: p.nombre, response: p.error ? { error: textoDe(d) } : (d && typeof d === "object" && !Array.isArray(d) ? d : { resultado: d }) } };
     });
@@ -118,8 +119,8 @@ function arreglarArgs(args: Any, h?: Herramienta): Record<string, unknown> {
 }
 
 async function gemini(sistema: string, turnos: Turno[], hs: Herramienta[]): Promise<Salida> {
-  let ultimo = "", limite = false;
-  for (const mo of MODELOS_GEMINI) {
+  let ultimo = "", limite = false, parar = false;
+  for (const mo of await modelosGemini(GEMINI)) {
     for (const simple of [false, true]) {
       const r = await fetch(`${GM}/v1beta/models/${mo}:generateContent`, {
         method: "POST", signal: AbortSignal.timeout(120000),
@@ -130,7 +131,7 @@ async function gemini(sistema: string, turnos: Turno[], hs: Herramienta[]): Prom
           tools: [{ functionDeclarations: hs.map((h) => simple
             ? { name: h.nombre, description: h.descripcion, parameters: esquemaSimple(h.parametros) }
             : { name: h.nombre, description: h.descripcion, parametersJsonSchema: h.parametros }) }],
-          generationConfig: { temperature: 0.4, maxOutputTokens: 32000, ...(mo.startsWith("gemini-2.5") ? { thinkingConfig: { thinkingBudget: 1024 } } : {}) },
+          generationConfig: { temperature: 0.4, maxOutputTokens: 32000, ...pensarGemini(mo, 1024) },
         }),
       }).catch(() => null);
       if (!r) { ultimo = "tardó demasiado"; break; }
@@ -147,11 +148,13 @@ async function gemini(sistema: string, turnos: Turno[], hs: Herramienta[]): Prom
         return { turno: { rol: "assistant", partes, crudo: { p: "gemini", c: parts } }, modelo: mo, fin: j.candidates?.[0]?.finishReason ?? "" };
       }
       ultimo = j.error?.message ?? `HTTP ${r.status}`;
-      if (r.status === 429) { limite = true; break; }
+      olvidarSiRetirado(ultimo);
+      if (r.status === 429) { limite = true; break; } // cada modelo tiene su cupo: se prueba el siguiente
       if (r.status === 400 && !simple && /schema|parametersJsonSchema|Invalid JSON payload/i.test(ultimo)) continue; // probar con el esquema reducido
+      if (!probarOtro(r.status, ultimo)) parar = true;
       break;
     }
-    if (!limite && !/404|500|503|tardó|vacía|HTTP 5/.test(ultimo)) break;
+    if (parar) break;
   }
   if (limite) throw new LimiteIA("La IA ha llegado a su límite gratuito; prueba en un rato (o guarda la clave de Claude en Conexiones).");
   throw new Error("La IA no respondió: " + ultimo.slice(0, 200));
@@ -162,7 +165,7 @@ export async function pensar(db: SupabaseClient, empresa: string, sistema: strin
   const clave = await claveClaude(db, empresa);
   if (clave) {
     try { return await claude(clave, sistema, turnos, hs); }
-    catch (e) { if (e instanceof LimiteIA || !GEMINI) throw e; /* si Claude falla por otra cosa, se prueba con Gemini */ }
+    catch (e) { if (!GEMINI) throw e; /* si Claude falla (límite, caída…), se prueba con Gemini: modelo de reserva */ }
   }
   if (!GEMINI) throw new Error("Falta conectar una IA: guarda la clave de Claude en Conexiones (o el secreto GEMINI_API_KEY).");
   return gemini(sistema, turnos, hs);

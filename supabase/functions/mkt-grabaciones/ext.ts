@@ -2,6 +2,7 @@
 // y lo sube por trozos. Aquí: alta de la grabación, enlaces de subida, cierre, y transcripción del audio con Gemini cuando la recoge el cron.
 // Identifica a la persona con su código personal (mkt_equipo.token_google, el mismo de su enlace de conexiones).
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
+import { modelosGemini, olvidarSiRetirado, pensarGemini, probarOtro } from "./gemini-modelos.ts";
 
 export const BUCKET = "mkt-grabaciones";
 const GM = "https://generativelanguage.googleapis.com";
@@ -126,14 +127,23 @@ async function transcribir(blob: Blob, mime: string, nombreEquipo: string): Prom
   }
   if (f.state !== "ACTIVE") throw new Error("Gemini sigue preparando el audio");
   const pide = `Transcribe esta llamada en español, entera y literal, separando quién habla. Una de las voces es ${nombreEquipo} (del equipo de FitManPower); llama a esa persona «${nombreEquipo}». A las demás, por su nombre si se dice en la llamada y si no «Otra persona». Devuelve JSON {"l": [{"s": segundo_de_inicio, "q": "quién", "t": "texto"}]} con frases de hasta 3-4 líneas.`;
-  const res = await fetch(`${GM}/v1beta/models/gemini-2.5-flash:generateContent`, {
-    method: "POST", headers: { "x-goog-api-key": GEMINI, "content-type": "application/json" },
-    body: JSON.stringify({ contents: [{ role: "user", parts: [{ file_data: { mime_type: mime, file_uri: f.uri } }, { text: pide }] }],
-      generationConfig: { temperature: 0.1, maxOutputTokens: 65000, responseMimeType: "application/json", thinkingConfig: { thinkingBudget: 0 } } }),
-  });
-  const j = await res.json().catch(() => ({}));
+  // Se prueba con los modelos que Google tenga disponibles ahora (si uno se retira o no tiene cupo, el siguiente).
+  let j: any = {}, ok = false, ultimo = "";
+  for (const mo of await modelosGemini(GEMINI)) {
+    const res = await fetch(`${GM}/v1beta/models/${mo}:generateContent`, {
+      method: "POST", headers: { "x-goog-api-key": GEMINI, "content-type": "application/json" },
+      body: JSON.stringify({ contents: [{ role: "user", parts: [{ file_data: { mime_type: mime, file_uri: f.uri } }, { text: pide }] }],
+        generationConfig: { temperature: 0.1, maxOutputTokens: 65000, responseMimeType: "application/json", ...pensarGemini(mo, 0) } }),
+    }).catch(() => null);
+    if (!res) { ultimo = "tardó demasiado"; continue; }
+    j = await res.json().catch(() => ({}));
+    if (res.ok && !j.error) { ok = true; break; }
+    ultimo = String(j.error?.message ?? res.status);
+    olvidarSiRetirado(ultimo);
+    if (!probarOtro(res.status, ultimo)) break;
+  }
   fetch(`${GM}/v1beta/${f.name}`, { method: "DELETE", headers: { "x-goog-api-key": GEMINI } }).catch(() => {});
-  if (!res.ok) throw new Error("Gemini no pudo transcribir: " + (j.error?.message ?? res.status));
+  if (!ok) throw new Error("Gemini no pudo transcribir: " + ultimo);
   const txt = j.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? "").join("") ?? "";
   let l: any[] = [];
   try { l = JSON.parse(txt.slice(txt.indexOf("{"), txt.lastIndexOf("}") + 1)).l ?? []; } catch { l = []; }
