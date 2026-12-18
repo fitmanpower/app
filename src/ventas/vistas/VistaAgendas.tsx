@@ -2,7 +2,7 @@
 // Configuración › Calendarios: un calendario por origen (webinar, orgánico…) y, debajo, sus enlaces de reserva.
 // Cada enlace es una variante del calendario que puede cambiar closers, setter, horario y reglas;
 // el editor ocupa la pantalla con secciones a la izquierda (Detalles básicos, Personal, Disponibilidad,
-// Reglas de reserva y Configuración avanzada) y «Guardar cambios» arriba.
+// Reglas de reserva y Configuración avanzada, con los Enlaces de reserva al final) y «Guardar cambios» arriba.
 import { useEffect, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { borrarAgenda, guardarAgenda, guardarFormulario, leerAgendas, leerEquipo, leerFormularios } from "../datos";
@@ -151,19 +151,19 @@ export function VistaAgendas() {
 type Seccion = "basicos" | "enlaces" | "cualifica" | "personal" | "disponibilidad" | "reglas" | "formulario" | "notificaciones";
 const SECCIONES: { k: Seccion; t: string; avanzada?: boolean; consejo: string }[] = [
   { k: "basicos", t: "Detalles básicos", consejo: "Utiliza un nombre de reunión y una descripción claros para que los reservadores sepan exactamente lo que están programando." },
-  { k: "enlaces", t: "Enlaces de reserva", consejo: "Un calendario por origen; cada enlace es una variante con sus closers, setter, horario o reglas. Lo que dejes igual sigue al calendario: si cambias los closers del calendario, cambian en todos los enlaces que no tengan los suyos." },
   { k: "cualifica", t: "Formulario", consejo: "Marca en cada respuesta si cualifica o no y elige qué pasa: lo normal es mantener la cita y avisar a Slack para settear." },
   { k: "personal", t: "Personal & ubicación", consejo: "Las configuraciones de prioridad influyen en la distribución de las reuniones cuando hay varios closers disponibles." },
   { k: "disponibilidad", t: "Disponibilidad", consejo: "El horario de cada closer se cambia en Configuración › Disponibilidad. Su Google Calendar oculta las horas ocupadas." },
   { k: "reglas", t: "Reglas de reserva", consejo: "Aumentar el aviso mínimo de programación evita reservas de última hora." },
   { k: "formulario", t: "Página de confirmación", avanzada: true, consejo: "Lo que ve el lead después de reservar." },
   { k: "notificaciones", t: "Notificaciones", consejo: "Cada aviso se puede activar o desactivar, cambiar de canal, de cuenta y de texto. Las {variables} se rellenan solas." },
+  { k: "enlaces", t: "Enlaces de reserva", avanzada: true, consejo: "Un calendario por origen; cada enlace es una variante con sus closers, setter, horario o reglas. Lo que dejes igual sigue al calendario: si cambias los closers del calendario, cambian en todos los enlaces que no tengan los suyos." },
 ];
 
 function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, onFormNuevo, seccion, enlace }: { a: Agenda; equipo: Persona[]; forms: Formulario[]; editor: boolean; aviso: (t: string) => void; onCerrar: () => void; copiar: (s: string) => void; onFormNuevo: () => Promise<unknown>; seccion?: Seccion; enlace?: string }) {
   const [x, setX] = useState<Agenda>(a);
   const [sec, setSec] = useState<Seccion>(seccion ?? "basicos");
-  const [avanzada, setAvanzada] = useState(false);
+  const [avanzada, setAvanzada] = useState(!!SECCIONES.find((s) => s.k === seccion)?.avanzada);
   const [seguro, setSeguro] = useState(false);
   const set = <K extends keyof Agenda>(k: K, v: Agenda[K]) => setX({ ...x, [k]: v });
   const num = (k: "duracion_min" | "intervalo_min" | "antelacion_h" | "ventana_dias" | "por_hueco", unidad: string) => (
