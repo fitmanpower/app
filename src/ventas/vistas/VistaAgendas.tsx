@@ -11,7 +11,7 @@ import { FormularioCalendario, SiNoCualifica } from "./FormularioCalendario";
 import { MetricasCalendario } from "./MetricasCalendario";
 import { EditorConfirmacion } from "./EditorConfirmacion";
 import { origenesActuales, sistemaDe, sistemasDe, TIPOS_CALENDARIO } from "@/marketing/logica/origenes";
-import { MIN_LLAMADAS_CIERRE, MODOS_AGENDA, modoDe, notificacionesDe, porcentajesCierre, PREGUNTA_TELEFONO, slugDe, TITULO_EVENTO, type Agenda, type CondicionExtra, condicionesExtra, type DiaExtra, type Enlace, type Formulario, type Franja, type Horario, type Persona, type Recordatorio } from "../logica";
+import { MIN_LLAMADAS_CIERRE, MODOS_AGENDA, MOMENTOS_EMBUDO, modoDe, notificacionesDe, porcentajesCierre, PREGUNTA_TELEFONO, slugDe, TITULO_EVENTO, type Agenda, type CondicionExtra, condicionesExtra, type DiaExtra, type Enlace, type Formulario, type Franja, type Horario, type Persona, type Recordatorio } from "../logica";
 import { Franjas } from "./VistaEquipo";
 import { RevisarCalendario } from "./RevisarCalendario";
 import { EditorAvisos } from "./EditorAvisos";
@@ -76,6 +76,7 @@ function cambiosDe(e: Enlace, equipo: Persona[]): string[] {
   const out: string[] = [];
   const nom = (id: string) => equipo.find((p) => p.id === id)?.nombre.split(" ")[0] ?? "?";
   if (e.miembros?.length) out.push("Closers: " + e.miembros.map((m) => nom(m.equipo_id)).join(", "));
+  if (e.momento) out.push("📍 " + e.momento);
   if (e.setter) out.push("Setter: " + e.setter);
   if (e.frm_preseleccion_id) out.push("Formulario propio");
   if (e.limite_horario && Object.keys(e.limite_horario).length) out.push("Horario propio");
@@ -507,6 +508,8 @@ function Enlaces({ x, set, equipo, editor, copiar, abierto }: { x: Agenda; set: 
               </div>
               <div className="gen-opc">
                 {x.tipo === "contratacion" && <FormPreseleccion eid={x.empresa_id} valor={e.frm_preseleccion_id} igual={x.frm_preseleccion_id ?? null} onCambio={(v) => cambiar(i, { frm_preseleccion_id: v ?? undefined })} editor={editor} />}
+                <label className="ge-campo" title="Dónde se manda este enlace. Se guarda en la llamada y en la ficha del lead para saber en qué momento del embudo agendó.">Momento del embudo
+                  <input type="text" list="momentos-embudo" value={e.momento ?? ""} disabled={!editor} placeholder="Ej.: En la clase en directo" onChange={(v) => cambiar(i, { momento: v.target.value || undefined })} /></label>
                 <label className="ge-campo">Setter<SelectSetter valor={e.setter} setters={setters} editor={editor} igual={x.setter ?? ""} onCambio={(v) => cambiar(i, { setter: v })} /></label>
                 <label className="ge-campo">Aviso mínimo<Aviso v={e.antelacion_h} vacio={Number(x.antelacion_h)} editor={editor} onChange={(h) => cambiar(i, { antelacion_h: h })} /></label>
                 {OPC.map((o) => (
@@ -538,6 +541,8 @@ function Enlaces({ x, set, equipo, editor, copiar, abierto }: { x: Agenda; set: 
         );
       })}
     </div>
+    <datalist id="momentos-embudo">{MOMENTOS_EMBUDO.map((m) => <option key={m} value={m} />)}</datalist>
+    <p className="meta">📍 Momento del embudo: pon en cada enlace dónde lo mandas (en clase, por el setter, en un email, en el grupo…). Si el mismo enlace sale en varios sitios, añade <code>?momento=Email</code> al final y manda ese valor.</p>
     {editor && <button type="button" className="ge-mas" onClick={() => nuevo()}>+ Añadir enlace</button>}
   </>;
 }
