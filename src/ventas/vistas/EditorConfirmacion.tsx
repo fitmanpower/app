@@ -4,7 +4,17 @@
 import { useState } from "react";
 import "../reserva.css";
 import { FinBloques } from "../Reserva";
-import { BLOQUES_FIN, bloquesDefecto, RESULTADOS_RESERVA, type Agenda, type BloqueFin, type PaginaFin, type ResultadoReserva } from "../logica";
+import { BLOQUES_FIN, bloquesDefecto, CABECERA_CALENDARIO, CON_BOTON, grandeDe, PUEDE_GRANDE, RESULTADOS_RESERVA, type Agenda, type BloqueFin, type ColoresBoton, type PaginaFin, type ResultadoReserva } from "../logica";
+import { esColor } from "../textoRico";
+import { TextoRicoMini } from "./TextoRicoMini";
+
+/** Un color del botón: muestra + «por defecto». */
+function ColorBoton({ t, v, onCambio, editor }: { t: string; v?: string; onCambio: (c?: string) => void; editor: boolean }) {
+  return <label className="gcf-color">{t}
+    <input type="color" value={esColor(v) && v!.startsWith("#") && v!.length === 7 ? v : "#ffffff"} disabled={!editor} onChange={(e) => onCambio(e.target.value)} />
+    {v ? <button type="button" className="gcf-color-x" disabled={!editor} title="Volver al de la marca" onClick={() => onCambio(undefined)}>×</button> : <small>marca</small>}
+  </label>;
+}
 
 const nid = () => "b" + Math.random().toString(36).slice(2, 8);
 const EJEMPLO = { inicio: new Date(Date.now() + 2 * 864e5).toISOString().slice(0, 11) + "16:00:00.000Z", nombre: "Laura Gómez", closer: "Carlos", meet: "https://meet.google.com/abc-defg-hij", whatsapp: "+34600000000" };
@@ -52,15 +62,26 @@ export function EditorConfirmacion({ x, set, editor }: { x: Agenda; set: <K exte
                 <button type="button" className="btn ghost" onClick={() => setBloques(bloques.filter((_, j) => j !== i))} aria-label="Quitar">×</button></>}
             </div>
             {b.t === "titulo" && <input type="text" value={b.texto ?? ""} disabled={!editor} placeholder="¡Tu llamada está reservada!" onChange={(e) => cambiar(i, { texto: e.target.value })} />}
-            {b.t === "texto" && <textarea rows={3} value={b.texto ?? ""} disabled={!editor} onChange={(e) => cambiar(i, { texto: e.target.value })} />}
+            {b.t === "titulo" && <label className="gcf-op"><input type="checkbox" checked={b.check !== false} disabled={!editor} onChange={(e) => cambiar(i, { check: e.target.checked ? undefined : false })} /> Con el check encima</label>}
+            {b.t === "texto" && <TextoRicoMini valor={b.texto ?? ""} editor={editor} vacio="Escribe el texto…" onCambio={(h) => cambiar(i, { texto: h })} />}
+            {b.t === "calendario" && <input type="text" value={b.texto ?? ""} disabled={!editor} placeholder="Añadir a Google Calendar" onChange={(e) => cambiar(i, { texto: e.target.value })} />}
             {(b.t === "meet" || b.t === "whatsapp") && <input type="text" value={b.texto ?? ""} disabled={!editor} placeholder={b.t === "meet" ? "Enlace de la videollamada" : "Confirmar por WhatsApp"} onChange={(e) => cambiar(i, { texto: e.target.value })} />}
             {b.t === "boton" && <div className="gcf-2"><input type="text" value={b.texto ?? ""} disabled={!editor} placeholder="Texto del botón" onChange={(e) => cambiar(i, { texto: e.target.value })} />
               <input type="url" value={b.url ?? ""} disabled={!editor} placeholder="https://…" onChange={(e) => cambiar(i, { url: e.target.value })} /></div>}
             {(b.t === "video" || b.t === "imagen") && <input type="url" value={b.url ?? ""} disabled={!editor} placeholder={b.t === "video" ? "Enlace de YouTube, Vimeo o Loom" : "https://… (dirección de la imagen)"} onChange={(e) => cambiar(i, { url: e.target.value })} />}
+            {CON_BOTON.includes(b.t) && <div className="gcf-colores"><span className="meta">Colores del botón:</span>
+              {([["texto", "Letra"], ["fondo", "Relleno"], ["borde", "Borde"]] as [keyof ColoresBoton, string][]).map(([k, t]) =>
+                <ColorBoton key={k} t={t} v={b.colores?.[k]} editor={editor} onCambio={(c) => cambiar(i, { colores: { ...(b.colores ?? {}), [k]: c } })} />)}
+            </div>}
+            {PUEDE_GRANDE.includes(b.t) && <>
+              <label className="gcf-op"><input type="checkbox" checked={grandeDe(b)} disabled={!editor} onChange={(e) => cambiar(i, { grande: e.target.checked })} /> En grande, dentro de un recuadro destacado</label>
+              {grandeDe(b) && <div className="gcf-cab"><span className="meta">Texto del recuadro (opcional)</span>
+                <TextoRicoMini valor={b.cabecera ?? (b.t === "calendario" ? CABECERA_CALENDARIO : "")} editor={editor} vacio="Ej.: Último paso: mira este vídeo antes de la llamada" onCambio={(h) => cambiar(i, { cabecera: h })} /></div>}
+            </>}
           </div>;
         })}
         {editor && <div className="gcf-add"><span>+ Añadir:</span>{BLOQUES_FIN.map((y) => <button key={y.t} type="button" className="btn ghost" onClick={() => setBloques([...bloques, { id: nid(), t: y.t }])}>{y.nombre}</button>)}</div>}
-        <small className="meta">En los textos puedes poner {"{nombre}"}, {"{fecha}"}, {"{hora}"} y {"{closer}"}. «WhatsApp» usa el número de «WhatsApp para dudas» (abajo). Los bloques de la llamada no salen si no hay hora (p. ej. si no se le deja reservar).</small>
+        <small className="meta">Lo que va «en grande» sale en un recuadro destacado: puede ser el calendario, un vídeo, un botón, WhatsApp… (o nada). En los textos puedes poner {"{nombre}"}, {"{fecha}"}, {"{hora}"} y {"{closer}"}. «WhatsApp» usa el número de «WhatsApp para dudas» (abajo). Los bloques de la llamada no salen si no hay hora (p. ej. si no se le deja reservar).</small>
       </div>
       <div className="gcf-prev"><p className="meta">Vista previa</p>
         <div className="gh-card gh-solo gh-fin gcf-card"><FinBloques bloques={bloques} zona="Europe/Madrid" duracion={x.duracion_min} d={{ ...EJEMPLO, fin, whatsapp: x.prellamada?.whatsapp || EJEMPLO.whatsapp }} /></div>

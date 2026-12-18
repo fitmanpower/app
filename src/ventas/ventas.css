@@ -711,3 +711,18 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 .ge-cond-x:hover{color:#d92d20}
 .ge-cond-o{font-size:12px;font-weight:600;color:#667085;text-transform:uppercase;margin:2px 0 -4px}
 .ge-cond-mas{margin:2px 0 10px;font-size:13px}
+/* Página de confirmación: opciones por bloque */
+.gcf-op{display:flex;align-items:center;gap:6px;font-size:12.5px;color:#344054;margin-top:6px}
+.gcf-colores{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:6px;font-size:12px}
+.gcf-color{display:inline-flex;align-items:center;gap:4px;color:#344054}
+.gcf-color input[type=color]{width:26px;height:22px;padding:0;border:1px solid #d0d5dd;border-radius:4px;background:#fff}
+.gcf-color small{color:#98a2b3}
+.gcf-color-x{border:0;background:none;color:#98a2b3;cursor:pointer;padding:0 2px}
+.gcf-cab{margin-top:6px;display:flex;flex-direction:column;gap:4px}
+.trm{border:1px solid #d0d5dd;border-radius:6px;background:#fff}
+.trm-barra{display:flex;gap:2px;padding:3px;border-bottom:1px solid #eaecf0}
+.trm-barra button{border:0;background:none;min-width:26px;height:24px;border-radius:4px;cursor:pointer;font-size:13px;color:#344054}
+.trm-barra button:hover{background:#f2f4f7}
+.trm-caja{min-height:54px;padding:8px 10px;font-size:13px;outline:none}
+.trm-caja:empty::before{content:attr(data-vacio);color:#98a2b3}
+.trm-caja p{margin:0 0 4px}

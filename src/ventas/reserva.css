@@ -158,3 +158,8 @@
 
 /* Contacto y preguntas en la misma pantalla */
 .gh-juntos{display:contents}
+.gh-addcal-in{display:flex;flex-direction:column;gap:10px}
+.gh-addcal-t p{margin:0}
+.gh-addcal .gh-video,.gh-addcal .gh-img{margin:0}
+.gh-addcal a.gh-addcal-btn{padding:0 16px}
+div.gh-fin-msg p{margin:0 0 6px}

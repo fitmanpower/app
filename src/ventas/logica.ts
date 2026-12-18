@@ -509,7 +509,23 @@ export const idPregunta = () => "q" + Math.random().toString(36).slice(2, 9);
 
 /** Página de confirmación: bloques que ve el lead al reservar. Una por resultado del formulario. */
 export type TipoBloqueFin = "titulo" | "cita" | "texto" | "calendario" | "meet" | "whatsapp" | "boton" | "video" | "imagen";
-export type BloqueFin = { id: string; t: TipoBloqueFin; texto?: string; url?: string };
+export type ColoresBoton = { texto?: string; fondo?: string; borde?: string };
+export type BloqueFin = {
+  id: string; t: TipoBloqueFin; texto?: string; url?: string;
+  /** En grande, dentro de un recuadro destacado (por defecto solo «Añadir a mi calendario»). */
+  grande?: boolean;
+  /** Texto del recuadro destacado (con formato). Vacío en «calendario» = «Último paso: guarda la llamada…». */
+  cabecera?: string;
+  /** Título: false = sin el check. */
+  check?: boolean;
+  /** Botones: colores de letra, relleno y borde (vacío = los de la marca). */
+  colores?: ColoresBoton;
+};
+/** Bloques que se pueden poner en grande y los que llevan botón (colores). */
+export const PUEDE_GRANDE: TipoBloqueFin[] = ["texto", "calendario", "meet", "whatsapp", "boton", "video", "imagen"];
+export const CON_BOTON: TipoBloqueFin[] = ["calendario", "meet", "whatsapp", "boton"];
+export const grandeDe = (b: BloqueFin) => (PUEDE_GRANDE.includes(b.t) ? b.grande ?? b.t === "calendario" : false);
+export const CABECERA_CALENDARIO = "📅 <b>Último paso:</b> guarda la llamada en tu calendario para no olvidarla";
 export type ResultadoReserva = "cualifica" | "setteo" | "no_cualifica";
 export type PaginaFin = { /** solo setteo/no_cualifica: true = igual que la de «Cualifica» */ igual?: boolean; url?: string; bloques?: BloqueFin[] };
 export type Gracias = { titulo?: string; mensaje?: string; url?: string; paginas?: Partial<Record<ResultadoReserva, PaginaFin>> };
@@ -519,9 +535,9 @@ export const RESULTADOS_RESERVA: { k: ResultadoReserva; t: string; color: string
   { k: "no_cualifica", t: "No cualifica", color: "#dc2626" },
 ];
 export const BLOQUES_FIN: { t: TipoBloqueFin; nombre: string; d: string }[] = [
-  { t: "titulo", nombre: "Título", d: "Con el check verde" },
+  { t: "titulo", nombre: "Título", d: "Con o sin el check" },
   { t: "cita", nombre: "Datos de la llamada", d: "Día, hora, zona y con quién" },
-  { t: "texto", nombre: "Texto", d: "Un párrafo" },
+  { t: "texto", nombre: "Texto", d: "Con negrita, cursiva, listas…" },
   { t: "calendario", nombre: "Añadir a mi calendario", d: "Google, Apple, Outlook" },
   { t: "meet", nombre: "Botón de la videollamada", d: "Enlace de Meet o Zoom" },
   { t: "whatsapp", nombre: "Confirmar por WhatsApp", d: "Abre WhatsApp con «CONFIRMO»" },

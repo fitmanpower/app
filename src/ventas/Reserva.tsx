@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FN_AGENDA } from "./datos";
 import { esColor, htmlDe } from "./textoRico";
-import { anchoLogo, bloquesDefecto, PASOS_DEFECTO, type Apariencia, type BloqueFin, type PasoReserva, type Pregunta } from "./logica";
+import { anchoLogo, bloquesDefecto, CABECERA_CALENDARIO, CON_BOTON, grandeDe, PASOS_DEFECTO, type Apariencia, type BloqueFin, type PasoReserva, type Pregunta } from "./logica";
 import { Publico, despertarFormularios, precargarFormulario, type EnCalendario } from "@/formularios/publico/Publico";
 
 type Info = { nombre: string; descripcion: string; duracion_min: number; zona: string; logo?: string; apariencia?: Apariencia | null; formulario: { preguntas: Pregunta[]; ajustes: { whatsapp?: string } } | null;
@@ -98,30 +98,48 @@ export function FinBloques({ bloques, d, zona, duracion }: { bloques: BloqueFin[
   const vars = (t: string) => t.replace(/\{(nombre|fecha|hora|closer)\}/g, (_, k: string) =>
     k === "nombre" ? (d.nombre ?? "").split(" ")[0] : k === "closer" ? d.closer ?? "" : !d.inicio ? "" : k === "fecha" ? fechaLarga(d.inicio, zona) : horaDe(d.inicio, zona));
   const okUrl = (u?: string) => (u && /^https:\/\//.test(u) ? u : null);
-  return <>{bloques.map((b) => {
+  // Colores propios del botón (letra, relleno, borde); si no, los de la marca.
+  const estiloBoton = (b: BloqueFin): React.CSSProperties => {
+    const c = b.colores ?? {};
+    return { ...(esColor(c.texto) ? { color: c.texto } : {}), ...(esColor(c.fondo) ? { background: c.fondo, boxShadow: "none" } : {}), ...(esColor(c.borde) ? { border: `2px solid ${c.borde}` } : {}) };
+  };
+  const boton = (b: BloqueFin, href: string, texto: string, segundo = false, nueva = true) => (
+    <a className={grandeDe(b) ? "gh-addcal-btn" : "gh-btn" + (segundo ? " gh-btn-2" : "")} style={estiloBoton(b)} href={href} {...nueva ? { target: "_blank", rel: "noreferrer" } : {}}>{texto}</a>
+  );
+  const contenido = (b: BloqueFin): React.ReactNode => {
     switch (b.t) {
-      case "titulo": return <div key={b.id}><div className="gh-check"><svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="#fff" strokeWidth="3"><path d="m5 12 5 5 9-10" /></svg></div><h2>{vars(b.texto || "¡Tu llamada está reservada!")}</h2></div>;
-      case "cita": return d.inicio ? <div key={b.id} className="gh-conf">
+      case "titulo": return <div>{b.check !== false && <div className="gh-check"><svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="#fff" strokeWidth="3"><path d="m5 12 5 5 9-10" /></svg></div>}<h2>{vars(b.texto || "¡Tu llamada está reservada!")}</h2></div>;
+      case "cita": return d.inicio ? <div className="gh-conf">
         <p className="gh-fin-det"><IcoCal /> <b>{horaDe(d.inicio, zona)} – {horaDe(d.fin ?? d.inicio, zona)}, {fechaLarga(d.inicio, zona)}</b></p>
         <p className="gh-fin-det"><IcoMundo /> {zona.replace(/_/g, " ")}</p>
         <p className="gh-fin-det"><IcoReloj /> {durTxt(duracion)} · Videollamada{d.closer ? ` con ${d.closer}` : ""}</p>
       </div> : null;
-      case "texto": return b.texto ? <p key={b.id} className="gh-fin-msg">{vars(b.texto)}</p> : null;
-      case "calendario": return d.inicio ? <div key={b.id} className="gh-addcal">
-        <p className="gh-addcal-t">📅 <b>Último paso:</b> guarda la llamada en tu calendario para no olvidarla</p>
-        <a className="gh-addcal-btn" target="_blank" rel="noreferrer" href={urlGoogleCal(d.inicio, d.fin ?? d.inicio, d.meet)}>
+      case "texto": return b.texto ? <div className="gh-fin-msg rico" dangerouslySetInnerHTML={{ __html: htmlDe(vars(b.texto)) }} /> : null;
+      case "calendario": return d.inicio ? <div className={grandeDe(b) ? "gh-addcal-in" : "gh-conf-btns"}>
+        <a className={grandeDe(b) ? "gh-addcal-btn" : "gh-btn"} style={estiloBoton(b)} target="_blank" rel="noreferrer" href={urlGoogleCal(d.inicio, d.fin ?? d.inicio, d.meet)}>
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.2"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4M12 13v5M9.5 15.5h5" /></svg>
-          Añadir a Google Calendar</a>
-        <button type="button" className="gh-addcal-2" onClick={() => descargarIcs(d.inicio!, d.fin ?? d.inicio!, d.meet)}>Apple, Outlook u otro calendario</button>
-        {d.meet && <p className="gh-addcal-n">También te hemos enviado la invitación a tu email.</p>}
+          {b.texto || "Añadir a Google Calendar"}</a>
+        <button type="button" className={grandeDe(b) ? "gh-addcal-2" : "gh-btn gh-btn-2"} onClick={() => descargarIcs(d.inicio!, d.fin ?? d.inicio!, d.meet)}>Apple, Outlook u otro calendario</button>
+        {d.meet && grandeDe(b) && <p className="gh-addcal-n">También te hemos enviado la invitación a tu email.</p>}
       </div> : null;
-      case "meet": return d.meet ? <div key={b.id} className="gh-conf-btns"><a className="gh-btn" href={d.meet} target="_blank" rel="noreferrer">{b.texto || "Enlace de la videollamada"}</a></div> : null;
-      case "whatsapp": return d.whatsapp ? <div key={b.id} className="gh-conf-btns"><a className="gh-btn gh-btn-2" href={`https://wa.me/${d.whatsapp.replace(/[^\d]/g, "")}?text=${encodeURIComponent(`¡Hola! Acabo de reservar mi llamada${d.inicio ? ` para el ${fechaLarga(d.inicio, zona)} a las ${horaDe(d.inicio, zona)}` : ""}. CONFIRMO`)}`}>{b.texto || "Confirmar por WhatsApp"}</a></div> : null;
-      case "boton": return okUrl(b.url) ? <div key={b.id} className="gh-conf-btns"><a className="gh-btn" href={b.url} target="_blank" rel="noreferrer">{vars(b.texto || "Abrir")}</a></div> : null;
-      case "video": { const v = b.url ? idVideo(b.url) : null; return v ? <div key={b.id} className="gh-video"><iframe src={v} title="Vídeo" allow="autoplay; fullscreen; picture-in-picture" allowFullScreen /></div> : null; }
-      case "imagen": return okUrl(b.url) ? <img key={b.id} className="gh-img" src={b.url} alt="" /> : null; // eslint-disable-line @next/next/no-img-element
+      case "meet": return d.meet ? boton(b, d.meet, b.texto || "Enlace de la videollamada") : null;
+      case "whatsapp": return d.whatsapp ? boton(b, `https://wa.me/${d.whatsapp.replace(/[^\d]/g, "")}?text=${encodeURIComponent(`¡Hola! Acabo de reservar mi llamada${d.inicio ? ` para el ${fechaLarga(d.inicio, zona)} a las ${horaDe(d.inicio, zona)}` : ""}. CONFIRMO`)}`, b.texto || "Confirmar por WhatsApp", true, false) : null;
+      case "boton": return okUrl(b.url) ? boton(b, b.url!, vars(b.texto || "Abrir")) : null;
+      case "video": { const v = b.url ? idVideo(b.url) : null; return v ? <div className="gh-video"><iframe src={v} title="Vídeo" allow="autoplay; fullscreen; picture-in-picture" allowFullScreen /></div> : null; }
+      case "imagen": return okUrl(b.url) ? <img className="gh-img" src={b.url} alt="" /> : null; // eslint-disable-line @next/next/no-img-element
       default: return null;
     }
+  };
+  return <>{bloques.map((b) => {
+    const c = contenido(b);
+    if (!c) return null;
+    if (!grandeDe(b)) return <div key={b.id} className={CON_BOTON.includes(b.t) && b.t !== "calendario" ? "gh-conf-btns" : undefined}>{c}</div>;
+    // En grande: recuadro destacado con su texto (por defecto, el de «Añadir a mi calendario»).
+    const cab = b.cabecera ?? (b.t === "calendario" ? CABECERA_CALENDARIO : "");
+    return <div key={b.id} className="gh-addcal">
+      {cab && <div className="gh-addcal-t rico" dangerouslySetInnerHTML={{ __html: htmlDe(vars(cab)) }} />}
+      {c}
+    </div>;
   })}</>;
 }
 
