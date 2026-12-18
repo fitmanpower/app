@@ -64,6 +64,18 @@ const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...CORS, "content-type": "application/json" } });
 const ZONA = "Europe/Madrid";
 
+/** Enlace personal de un lead (?l=<código>, creado desde su chat): quién es, quién se lo mandó y por dónde. */
+async function enlaceLead(codigo: unknown, eid: string) {
+  const c = String(codigo ?? "");
+  if (!/^[a-z0-9]{8,24}$/.test(c)) return null;
+  const { data: e } = await db.from("mkt_enlaces_lead").select("codigo,persona_id,momento,canal,creado_por,clics").eq("codigo", c).eq("empresa_id", eid).maybeSingle();
+  if (!e) return null;
+  const { data: p } = await db.from("mkt_personas").select("nombre,email,telefono,instagram").eq("id", e.persona_id).maybeSingle();
+  let por: string | null = null;
+  if (e.creado_por) { const { data: q } = await db.from("mkt_equipo").select("nombre").eq("empresa_id", eid).eq("user_id", e.creado_por).limit(1).maybeSingle(); por = q?.nombre?.split(" ")[0] ?? null; }
+  return { ...e, por, p: { nombre: p?.nombre ?? null, email: p?.email ?? null, telefono: p?.telefono ?? null, instagram: p?.instagram ?? null } };
+}
+
 async function agendaDe(slugIn: string) {
   const slug = String(slugIn ?? "").toLowerCase();
   let { data: a } = await db.from("mkt_agendas").select("*").eq("slug", slug).maybeSingle();
@@ -878,8 +890,16 @@ Deno.serve(async (req) => {
 
     if (accion === "info") {
       if (!body.prueba) await db.rpc("mkt_agenda_contar", { aid: a.id, que: "visita" });
+      // Enlace personal del lead (?l=…, creado desde su chat): sus datos para no pedírselos y nota «ha abierto su enlace».
+      const el = await enlaceLead(body.l, a.empresa_id);
+      if (el) {
+        if (!body.prueba) {
+          await db.from("mkt_enlaces_lead").update({ clics: (el.clics ?? 0) + 1, abierto_at: new Date().toISOString() }).eq("codigo", el.codigo);
+          await notaLead(db, a.empresa_id, { persona_id: el.persona_id, ...el.p }, `👀 Ha abierto su enlace personal para reservar «${a.nombre}»${el.por ? ` (se lo mandó ${el.por}${el.canal ? " por " + (el.canal === "IG" ? "Instagram" : "WhatsApp") : ""})` : ""}.`, { minutos: 60, crear: false });
+        }
+      }
       // Si sabemos quién es (enlace personal con sus datos o enlace de un recordatorio), queda la nota en su conversación.
-      if (!body.prueba) {
+      if (!body.prueba && !el) {
         const qn = body.quien ?? {};
         const rs = body.seguir ? await respuestaFrm(frm, body.seguir) : null;
         const ct = { nombre: limpio(qn.nombre) ?? rs?.nombre, email: limpio(qn.email) ?? rs?.email, telefono: limpio(qn.telefono, 40) ?? rs?.telefono, instagram: limpio(qn.instagram, 80) };
@@ -887,7 +907,8 @@ Deno.serve(async (req) => {
       }
       return json({ nombre: a.nombre, descripcion: a.descripcion, duracion_min: a.duracion_min, zona: ZONA, formulario: f ? formPublico(f) : null, apariencia: a.apariencia ?? null,
         // Formulario nuevo: la página carga sus preguntas de mkt-formularios con este slug. pasos = orden de la reserva.
-        frm: frm ? { slug: frm.slug } : null, pasos: frm ? pasosDe(a) : PASOS_DEFECTO, whatsapp: frm ? pre.whatsapp ?? null : f?.ajustes?.whatsapp ?? null });
+        frm: frm ? { slug: frm.slug } : null, pasos: frm ? pasosDe(a) : PASOS_DEFECTO, whatsapp: frm ? pre.whatsapp ?? null : f?.ajustes?.whatsapp ?? null,
+        quien: el ? el.p : null });
     }
 
     // El lead avanza un paso (eligió hora, dio sus datos o empezó/terminó las preguntas): se guarda en su respuesta
@@ -1009,12 +1030,13 @@ Deno.serve(async (req) => {
       const inicio = new Date(h.inicio), fin = new Date(inicio.getTime() + a.duracion_min * 60e3);
       const atribucion = Object.fromEntries(Object.entries(body.atribucion ?? {}).slice(0, 20).map(([k, v]) => [k.slice(0, 40), String(v).slice(0, 200)]));
       // Momento del embudo: el del enlace o, si el mismo enlace sale en varios sitios, ?momento= en la dirección.
-      const momento = String(a.momento || atribucion.momento || "").slice(0, 80) || null;
+      const elr = await enlaceLead(atribucion.l, a.empresa_id);
+      const momento = String(a.momento || atribucion.momento || elr?.momento || "").slice(0, 80) || null;
       const estado = noCualifica ? (accionNo === "cancelar" ? "cancelada" : "pendiente_setteo") : q?.c === "setteo" ? "pendiente_setteo" : "agendada";
       const { data: cita, error } = await db.from("mkt_citas").insert({
         empresa_id: a.empresa_id, agenda_id: a.id, equipo_id: closerId, inicio: inicio.toISOString(), fin: fin.toISOString(), estado,
         cualifica: frm || f ? !noCualifica : null, motivos, ...(q ? { cualificacion: q.c, frm_respuesta_id: rf!.id } : {}), nombre: fijos.nombre ?? null, email: fijos.email ?? null, telefono: fijos.telefono ?? null,
-        instagram: fijos.instagram ?? null, respuestas, atribucion, setter: a.setter, enlace: a.enlace, momento, zona: zonaValida(body.zona),
+        instagram: fijos.instagram ?? null, respuestas, atribucion, setter: a.setter, enlace: a.enlace, momento, ...(elr ? { persona_id: elr.persona_id } : {}), zona: zonaValida(body.zona),
         pixel_ctx: pixelCtx(req, body.px),
       }).select("id").single();
       if (error) throw new Error(error.message);
@@ -1025,6 +1047,7 @@ Deno.serve(async (req) => {
         `📅 Ha reservado llamada en «${a.nombre}»: ${fechaTxt(inicio)} con ${closer.nombre.split(" ")[0]}` +
         (estado === "cancelada" ? " (cancelada al momento: no cualifica)" : estado === "pendiente_setteo" ? " · pendiente de setteo" : "") + (momento ? ` · 📍 ${momento}` : "") + ".", { minutos: 5 });
       if (pidNota) await db.from("mkt_citas").update({ persona_id: pidNota }).eq("id", cita.id).is("persona_id", null);
+      if (elr) await db.from("mkt_enlaces_lead").update({ cita_id: cita.id }).eq("codigo", elr.codigo);
       if (pidNota && momento) await db.from("mkt_personas").update({ momento_embudo: momento }).eq("id", pidNota);
       if (a.setter === "Atribución automática" && (a as { atribucion_id?: string | null }).atribucion_id) {
         await atribuirCita(cita.id, (a as { atribucion_id: string }).atribucion_id).catch((e) => console.error("atribucion", e));

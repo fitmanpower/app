@@ -14,7 +14,9 @@ import { anchoLogo, bloquesDefecto, CABECERA_CALENDARIO, camposContacto, CON_BOT
 import { Publico, despertarFormularios, precargarFormulario, type EnCalendario } from "@/formularios/publico/Publico";
 
 type Info = { nombre: string; descripcion: string; duracion_min: number; zona: string; logo?: string; apariencia?: Apariencia | null; formulario: { preguntas: Pregunta[]; ajustes: { whatsapp?: string } } | null;
-  frm?: { slug: string } | null; pasos?: PasoReserva[]; whatsapp?: string | null };
+  frm?: { slug: string } | null; pasos?: PasoReserva[]; whatsapp?: string | null;
+  /** Enlace personal del lead (?l=…): los datos que ya tenemos, para rellenarlos y no volver a pedirlos. */
+  quien?: { nombre?: string | null; email?: string | null; telefono?: string | null; instagram?: string | null } | null };
 type Hueco = { inicio: string };
 type Paso = { t: "cargando" } | { t: "error"; msg: string } | { t: "fecha" } | { t: "datos" } | { t: "contacto" } | { t: "frm" } | { t: "bloqueado"; msg: string } | { t: "hecho"; titulo: string; msg: string; meet?: string; inicio?: string; fin?: string; calendario?: string; closer?: string; whatsapp?: string; bloques?: BloqueFin[]; nombre?: string };
 /** Datos de contacto del paso propio (con formulario nuevo): los tres obligatorios. */
@@ -174,7 +176,10 @@ export function Reserva({ slug }: { slug: string }) {
   const [token, setToken] = useState<string | null>(null); // respuesta del formulario nuevo
   const [hechos, setHechos] = useState<Set<PasoReserva>>(new Set()); // pasos ya hechos (al retomar desde un recordatorio)
   const tokenRef = useRef<string | null>(null);
-  const preguntas = frm ? camposContacto(info?.apariencia) : info?.formulario?.preguntas ?? [];
+  // Con el enlace personal del lead no se vuelven a pedir los datos que ya tenemos.
+  const conocidos = new Set(Object.entries(info?.quien ?? {}).filter(([, v]) => !!v).map(([k]) => k));
+  const preguntas = (frm ? camposContacto(info?.apariencia) : info?.formulario?.preguntas ?? [])
+    .filter((p) => !conocidos.has(p.id) && !(p.campo && conocidos.has(p.campo)));
   const visibles = preguntas.filter((p) => p.tipo !== "oculto");
   const atribucion = useMemo(() => {
     if (typeof window === "undefined") return {};
@@ -193,7 +198,7 @@ export function Reserva({ slug }: { slug: string }) {
     // Quién es, si el enlace lo dice (enlace personal o de un recordatorio): para dejar la nota «ha abierto el enlace» en su conversación.
     const q0 = new URLSearchParams(window.location.search);
     const quien = { nombre: q0.get("nombre") ?? "", email: q0.get("email") ?? "", telefono: q0.get("telefono") ?? q0.get("phone") ?? q0.get("tel") ?? "", instagram: q0.get("instagram") ?? q0.get("ig") ?? "" };
-    llamar("info", { slug, quien, seguir: q0.get("seguir"), prueba: q0.has("prueba") || undefined }).then(async (j: Info) => {
+    llamar("info", { slug, quien, l: q0.get("l"), seguir: q0.get("seguir"), prueba: q0.has("prueba") || undefined }).then(async (j: Info) => {
       if (j.frm) precargarFormulario(j.frm.slug).catch(() => {});
       setInfo(j);
       const ord = j.frm ? j.pasos ?? PASOS_DEFECTO : ["calendario" as const];
@@ -221,6 +226,8 @@ export function Reserva({ slug }: { slug: string }) {
       // si están los tres, se salta el paso de contacto.
       const q = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : new URLSearchParams();
       const ya = { nombre: (q.get("nombre") ?? q.get("name") ?? "").slice(0, 120).trim(), email: (q.get("email") ?? "").slice(0, 160).trim(), telefono: (q.get("telefono") ?? q.get("phone") ?? q.get("tel") ?? "").slice(0, 40).trim(), instagram: (q.get("instagram") ?? q.get("ig") ?? "").slice(0, 80).trim() };
+      // Enlace personal (?l=…): lo que ya sabemos del lead rellena lo que no venga en la dirección.
+      for (const k of ["nombre", "email", "telefono", "instagram"] as const) if (!ya[k] && j.quien?.[k]) ya[k] = String(j.quien[k]);
       if (ya.nombre || ya.email || ya.telefono) setResp((x) => ({ ...x, ...Object.fromEntries(Object.entries(ya).filter(([, v]) => v)) }));
       // Están todos los obligatorios (según lo que pida el calendario) → se salta el paso de contacto.
       const oblig = new Set(camposContacto(j.apariencia).filter((p) => p.obligatoria).map((p) => p.id));
