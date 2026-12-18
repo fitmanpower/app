@@ -203,9 +203,9 @@ export const estadoNumeros = (eid: string) => accion<{ numeros: NumeroWA[] }>("e
 export const sincronizarGrupos = (eid: string, numero?: string) => accion<{ grupos: number }>("sincronizar", { empresa: eid, numero });
 type Res = { resultado: { id: string; ok: boolean; error?: string }[] };
 export const vincularGrupos = (eid: string, campana: string, grupos: string[]) => accion<Res>("vincular", { empresa: eid, campana, grupos }).then((r) => r.resultado);
-export const crearGrupos = (eid: string, campana: string, nombre: string, descripcion: string, cantidad: number) =>
-  accion<{ creados: string[] }>("crear_grupo", { empresa: eid, campana, nombre, descripcion, cantidad }).then((r) => r.creados);
-export const cambioMasivo = (eid: string, grupos: string[], cambios: { nombre?: string; descripcion?: string; foto?: string; cerrar?: boolean }) =>
+export const crearGrupos = (eid: string, campana: string, nombre: string, descripcion: string, cantidad: number, ajustes: { cerrar?: boolean; bloquear?: boolean } = {}) =>
+  accion<{ creados: string[] }>("crear_grupo", { empresa: eid, campana, nombre, descripcion, cantidad, ...ajustes }).then((r) => r.creados);
+export const cambioMasivo = (eid: string, grupos: string[], cambios: { nombre?: string; descripcion?: string; foto?: string; cerrar?: boolean; bloquear?: boolean }) =>
   accion<Res>("masivo", { empresa: eid, grupos, ...cambios }).then((r) => r.resultado);
 export const renovarInvitacion = (eid: string, grupo: string, nueva = false) => accion<{ invitacion: string | null }>("invitacion", { empresa: eid, grupo, nueva });
 export const moverGrupos = (eid: string, grupos: string[], destino: string, congelar: boolean, transicion: { nombre?: string; descripcion?: string; mensaje?: string }) =>

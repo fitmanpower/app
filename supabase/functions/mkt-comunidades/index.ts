@@ -5,8 +5,8 @@
 //   POST ?accion=estado       (JWT miembro, {empresa}) números y su semáforo (comprueba al momento)
 //   POST ?accion=sincronizar  (JWT editor, {empresa, numero?}) lista los grupos que ya existen en cada número
 //   POST ?accion=vincular     (JWT editor, {empresa, campana, grupos[]}) vincula grupos a una campaña: enlace de invitación y miembros actuales
-//   POST ?accion=crear_grupo  (JWT editor, {empresa, campana, nombre, descripcion?, cantidad?}) crea grupos nuevos en el número de la campaña
-//   POST ?accion=masivo       (JWT editor, {empresa, grupos[], nombre?, descripcion?, foto?, cerrar?}) cambia todos a la vez («{n}» = número del grupo)
+//   POST ?accion=crear_grupo  (JWT editor, {empresa, campana, nombre, descripcion?, cantidad?, cerrar?, bloquear?}) crea grupos nuevos en el número de la campaña
+//   POST ?accion=masivo       (JWT editor, {empresa, grupos[], nombre?, descripcion?, foto?, cerrar?, bloquear?}) cerrar = solo admins escriben; bloquear = solo admins editan la info cambia todos a la vez («{n}» = número del grupo)
 //   POST ?accion=invitacion   (JWT editor, {empresa, grupo, nueva?}) vuelve a leer (o renueva) el enlace de invitación
 //   POST ?accion=mover        (JWT editor, {empresa, grupos[], destino, congelar, transicion{nombre?, descripcion?, mensaje?}})
 //   POST ?accion=subida       (JWT editor, {empresa, nombre}) dirección firmada para subir audio/imagen/vídeo de un envío
@@ -176,7 +176,7 @@ async function vincular(eid: string, cid: string, ids: string[]) {
 }
 
 /** Crea grupos nuevos para una campaña (con nombre «… {n}»). */
-async function crearGrupos(eid: string, cid: string, nombre: string, descripcion: string, cantidad: number) {
+async function crearGrupos(eid: string, cid: string, nombre: string, descripcion: string, cantidad: number, cerrar = false, bloquear = false) {
   const s = await servidor(eid);
   const { data: c } = await db.from("mkt_com_campanas").select("*").eq("id", cid).eq("empresa_id", eid).maybeSingle();
   if (!c) throw new Error("Campaña no encontrada");
@@ -191,10 +191,13 @@ async function crearGrupos(eid: string, cid: string, nombre: string, descripcion
     const j = await evo(s, `/group/create/${inst(n)}`, { subject, description: descripcion || undefined, participants: [] });
     const jid = String(j?.id ?? j?.groupJid ?? j?.gid ?? j?.groupMetadata?.id ?? "");
     if (!jid.endsWith("@g.us")) throw new Error("WhatsApp no devolvió el grupo creado");
+    const q = `${inst(n)}?groupJid=${encodeURIComponent(jid)}`;
+    if (cerrar) await evo(s, `/group/updateSetting/${q}`, { action: "announcement" }).catch((e) => log(eid, "aviso", "grupos", `«${subject}»: no se pudo cerrar el chat (${e})`));
+    if (bloquear) await evo(s, `/group/updateSetting/${q}`, { action: "locked" }).catch((e) => log(eid, "aviso", "grupos", `«${subject}»: no se pudo bloquear la info (${e})`));
     const url = await invitacion(s, n, jid).catch(() => null);
     const { data: g } = await db.from("mkt_com_grupos").upsert({
       empresa_id: eid, jid, campana_id: cid, numero: n.herramienta, nombre: subject, descripcion: descripcion || null, invitacion: url,
-      miembros: 1, admin: true, orden, origen: "creado", vinculado_at: new Date().toISOString(), sincronizado_at: new Date().toISOString(),
+      miembros: 1, admin: true, cerrado: cerrar, orden, origen: "creado", vinculado_at: new Date().toISOString(), sincronizado_at: new Date().toISOString(),
     }, { onConflict: "empresa_id,jid" }).select("id").single();
     if (g) creados.push(g.id);
     await log(eid, "info", "grupos", `Grupo «${subject}» creado en «${c.nombre}».`, { grupo: g?.id, campana: cid });
@@ -204,7 +207,7 @@ async function crearGrupos(eid: string, cid: string, nombre: string, descripcion
 }
 
 /** Cambios masivos (nombre, descripción, foto, abrir/cerrar chat) en varios grupos, con pausa entre uno y otro. */
-async function masivo(eid: string, ids: string[], cambios: { nombre?: string; descripcion?: string; foto?: string; cerrar?: boolean }) {
+async function masivo(eid: string, ids: string[], cambios: { nombre?: string; descripcion?: string; foto?: string; cerrar?: boolean; bloquear?: boolean }) {
   const s = await servidor(eid);
   const { data: gs } = await db.from("mkt_com_grupos").select("*").eq("empresa_id", eid).in("id", ids).order("orden");
   const foto = cambios.foto ? await urlFirmada(cambios.foto) : null;
@@ -228,6 +231,7 @@ async function masivo(eid: string, ids: string[], cambios: { nombre?: string; de
       if (typeof cambios.cerrar === "boolean") {
         await evo(s, `/group/updateSetting/${q}`, { action: cambios.cerrar ? "announcement" : "not_announcement" }); upd.cerrado = cambios.cerrar;
       }
+      if (typeof cambios.bloquear === "boolean") await evo(s, `/group/updateSetting/${q}`, { action: cambios.bloquear ? "locked" : "unlocked" });
       if (Object.keys(upd).length) await db.from("mkt_com_grupos").update(upd).eq("id", g.id);
       res.push({ id: g.id, ok: true });
     } catch (e) {
@@ -480,13 +484,13 @@ Deno.serve(async (req) => {
       await miembro(req, eid, "editar");
       const nombre = String(body.nombre ?? "").trim();
       if (!nombre) throw new Error("Pon un nombre al grupo");
-      return json({ creados: await crearGrupos(eid, String(body.campana ?? ""), nombre, String(body.descripcion ?? "").trim(), Number(body.cantidad) || 1) });
+      return json({ creados: await crearGrupos(eid, String(body.campana ?? ""), nombre, String(body.descripcion ?? "").trim(), Number(body.cantidad) || 1, !!body.cerrar, !!body.bloquear) });
     }
     if (accion === "masivo") {
       await miembro(req, eid, "editar");
       const ids = (Array.isArray(body.grupos) ? body.grupos : []).map(String).slice(0, 60);
       if (!ids.length) throw new Error("Elige al menos un grupo");
-      return json({ resultado: await masivo(eid, ids, { nombre: body.nombre, descripcion: body.descripcion, foto: body.foto, cerrar: body.cerrar }) });
+      return json({ resultado: await masivo(eid, ids, { nombre: body.nombre, descripcion: body.descripcion, foto: body.foto, cerrar: body.cerrar, bloquear: body.bloquear }) });
     }
     if (accion === "invitacion") {
       await miembro(req, eid, "editar");

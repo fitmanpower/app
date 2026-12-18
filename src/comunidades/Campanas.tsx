@@ -425,6 +425,8 @@ function CrearGrupo({ d, c, onCerrar }: { d: Datos; c: Campana; onCerrar: () => 
   const [nombre, setNombre] = useState(`${c.nombre} {n}`);
   const [desc, setDesc] = useState("");
   const [cant, setCant] = useState(1);
+  const [cerrar, setCerrar] = useState(true);
+  const [bloquear, setBloquear] = useState(true);
   const [ocupado, setOcupado] = useState(false);
   return (
     <Modal titulo="Crear grupos nuevos" onCerrar={onCerrar}>
@@ -432,9 +434,11 @@ function CrearGrupo({ d, c, onCerrar }: { d: Datos; c: Campana; onCerrar: () => 
         <label>Nombre<input type="text" value={nombre} onChange={(e) => setNombre(e.target.value)} /><small className="sis-mut">{"{n}"} = número del grupo en la campaña.</small></label>
         <label>Descripción<textarea rows={3} value={desc} onChange={(e) => setDesc(e.target.value)} /></label>
         <label>Cuántos<input type="number" min={1} max={10} value={cant} onChange={(e) => setCant(Number(e.target.value) || 1)} /></label>
+        <label className="com-check"><input type="checkbox" checked={cerrar} onChange={(e) => setCerrar(e.target.checked)} /> Solo los administradores pueden escribir</label>
+        <label className="com-check"><input type="checkbox" checked={bloquear} onChange={(e) => setBloquear(e.target.checked)} /> Solo los administradores pueden cambiar nombre, foto y descripción</label>
         <div className="com-fila"><button type="button" className="btn primary" disabled={ocupado} onClick={async () => {
           setOcupado(true);
-          try { const r = await crearGrupos(sesion.empresaId, c.id, nombre, desc, cant); aviso(`${r.length} grupos creados`); await d.recargar(); onCerrar(); }
+          try { const r = await crearGrupos(sesion.empresaId, c.id, nombre, desc, cant, { cerrar, bloquear }); aviso(`${r.length} grupos creados`); await d.recargar(); onCerrar(); }
           catch (e) { aviso((e as Error).message); }
           setOcupado(false);
         }}>{ocupado ? "Creando (con pausas para no bloquear el número)…" : "Crear"}</button></div>
@@ -449,12 +453,13 @@ function Masivo({ d, ids, onCerrar }: { d: Datos; ids: string[]; onCerrar: () =>
   const [desc, setDesc] = useState<string | null>(null);
   const [foto, setFoto] = useState<File | null>(null);
   const [chat, setChat] = useState<"" | "abrir" | "cerrar">("");
+  const [info, setInfo] = useState<"" | "bloquear" | "desbloquear">("");
   const [ocupado, setOcupado] = useState(false);
   const aplicar = async () => {
     setOcupado(true);
     try {
       const ruta = foto ? await subirArchivo(sesion.empresaId, foto, foto.name) : undefined;
-      const r = await cambioMasivo(sesion.empresaId, ids, { nombre: nombre.trim() || undefined, descripcion: desc ?? undefined, foto: ruta, cerrar: chat ? chat === "cerrar" : undefined });
+      const r = await cambioMasivo(sesion.empresaId, ids, { nombre: nombre.trim() || undefined, descripcion: desc ?? undefined, foto: ruta, cerrar: chat ? chat === "cerrar" : undefined, bloquear: info ? info === "bloquear" : undefined });
       const mal = r.filter((x) => !x.ok);
       aviso(mal.length ? `${r.length - mal.length} cambiados; ${mal.length} con error: ${mal[0].error}` : `${r.length} grupos cambiados`);
       await d.recargar(); onCerrar();
@@ -473,7 +478,12 @@ function Masivo({ d, ids, onCerrar }: { d: Datos; ids: string[]; onCerrar: () =>
             <option value="">No cambiar</option><option value="cerrar">Cerrar (solo administradores escriben)</option><option value="abrir">Abrir (todos escriben)</option>
           </select>
         </label>
-        <div className="com-fila"><button type="button" className="btn primary" disabled={ocupado || (!nombre.trim() && desc === null && !foto && !chat)} onClick={aplicar}>{ocupado ? "Aplicando con pausas…" : "Aplicar a todos"}</button></div>
+        <label>Editar la info del grupo (nombre, foto, descripción)
+          <select value={info} onChange={(e) => setInfo(e.target.value as typeof info)}>
+            <option value="">No cambiar</option><option value="bloquear">Solo administradores</option><option value="desbloquear">Todos los miembros</option>
+          </select>
+        </label>
+        <div className="com-fila"><button type="button" className="btn primary" disabled={ocupado || (!nombre.trim() && desc === null && !foto && !chat && !info)} onClick={aplicar}>{ocupado ? "Aplicando con pausas…" : "Aplicar a todos"}</button></div>
       </div>
     </Modal>
   );
