@@ -2,7 +2,7 @@
 // Formulario conversacional (una pregunta por pantalla, avance con botón o Enter, barra de progreso, transiciones suaves).
 // Modo «vivo»: /f/<slug>, habla con la función mkt-formularios (guarda, sube archivos, roleplay, puntúa en el servidor).
 // Modo «local»: vista previa del editor; no guarda nada y calcula la puntuación aquí para comprobar la lógica.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { llamar, LOGO, subirFirmado, ErrorApi } from "../api";
 import {
   contacto, descartadaYa, errorDe, esFiltro, esPantalla, kArch, kCom, perfilGanador, primera, progreso, puntuar, recorrido, respondida, siguiente, urlLanding, visible,
@@ -21,7 +21,9 @@ const clave = (slug: string) => `fmp-form-${slug}`;
  *  la reserva sigue con el paso que toque). `diseno` = el que elige el calendario. */
 export type EnCalendario = { alEmpezar?: (token: string) => void; alTerminar: (token: string) => void; diseno?: "simple" | "pasos" };
 
-export function Publico({ slug, prueba, contenido: local, nombre, inicio, enCalendario }: { slug?: string; prueba?: boolean; contenido?: Contenido; nombre?: string; inicio?: string | null; enCalendario?: EnCalendario }) {
+/** `marco` (diseño simple dentro de la reserva): las preguntas van en la tarjeta de la página de reserva, como el formulario
+ *  de siempre (desplegables y casillas); `marco` pone esa tarjeta alrededor. */
+export function Publico({ slug, prueba, contenido: local, nombre, inicio, enCalendario, marco }: { slug?: string; prueba?: boolean; contenido?: Contenido; nombre?: string; inicio?: string | null; enCalendario?: EnCalendario; marco?: (cuerpo: ReactNode) => ReactNode }) {
   const esLocal = !!local;
   const [remoto, setC] = useState<Contenido | null>(null);
   const c = local ?? remoto;
@@ -267,6 +269,7 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio, enCale
     await enviar(r);
   };
 
+  if (fase.t === "cargando" && simple && marco) return <>{marco(<p className="gh-meta">Cargando preguntas…</p>)}</>;
   if (fase.t === "cargando") return <div className="ff"><div className="ff-centro"><div className="ff-cargando" /></div></div>;
   if (fase.t === "error") return <div className="ff"><Cabecera /><div className="ff-centro"><div className="ff-panel"><h1 className="ff-titulo">Vaya…</h1><p className="ff-ayuda">{fase.msg}</p></div></div></div>;
   if (!c || !c.preguntas.length) return <div className="ff"><div className="ff-centro"><p className="ff-ayuda">Este formulario aún no tiene preguntas.</p></div></div>;
@@ -285,6 +288,63 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio, enCale
       </div></div>
     </div>
   );
+
+  if (simple && marco) {
+    const vistas = recorrido(c, r).vistas.map((id) => c.preguntas.find((q) => q.id === id)!).filter(Boolean);
+    const quitarErr = (id: string) => setErrs((x) => { const y = { ...x }; delete y[id]; return y; });
+    const ponerV = (id: string, v: Valor) => { quitarErr(id); setR((x) => ({ ...x, [id]: v })); };
+    return <>{marco(<>
+      <form className="gh-campos" data-gh-frm onSubmit={(e) => { e.preventDefault(); enviarSimple(); }} noValidate>
+        {vistas.map((q) => {
+          if (esPantalla(q)) return (q.titulo || q.ayuda) ? <div key={q.id} className="gh-campo gh-texto">{q.titulo && <b>{q.titulo}</b>}{q.ayuda && <Rico className="gh-ayuda" texto={q.ayuda} />}</div> : null;
+          const v = r[q.id];
+          const ops = q.opciones ?? [];
+          const varias = q.tipo === "multiple";
+          return (
+            <div key={q.id} id={"q-" + q.id} className={"gh-campo" + (errs[q.id] ? " mal" : "")} data-preg={q.id}>
+              <label htmlFor={"c-" + q.id}>{q.titulo || "Pregunta"}{q.obligatoria && " *"}</label>
+              {q.ayuda && <Rico className="gh-ayuda" texto={q.ayuda} />}
+              {(q.tipo === "unica" || q.tipo === "desplegable" || q.tipo === "sino") && (
+                <select id={"c-" + q.id} value={typeof v === "string" ? v : ""} onChange={(e) => ponerV(q.id, e.target.value || null)}>
+                  <option value="" />
+                  {ops.map((o) => <option key={o.id} value={o.id}>{o.t}</option>)}
+                </select>
+              )}
+              {varias && (
+                <div className="gh-checks">{ops.map((o) => {
+                  const a = Array.isArray(v) ? (v as string[]) : [];
+                  const on = a.includes(o.id);
+                  return <label key={o.id} className="gh-check-op"><input type="checkbox" checked={on} onChange={() => ponerV(q.id, on ? a.filter((x) => x !== o.id) : q.cfg?.maxSel && a.length >= q.cfg.maxSel ? a : [...a, o.id])} />{o.t}</label>;
+                })}</div>
+              )}
+              {q.tipo === "larga" && <textarea id={"c-" + q.id} rows={3} value={typeof v === "string" ? v : ""} placeholder={q.cfg?.placeholder} onChange={(e) => ponerV(q.id, e.target.value)} />}
+              {["corta", "email", "telefono", "numero", "url", "fecha"].includes(q.tipo) && (
+                <div className="gh-input">
+                  <input id={"c-" + q.id} type={q.tipo === "email" ? "email" : q.tipo === "telefono" ? "tel" : q.tipo === "numero" ? "number" : q.tipo === "fecha" ? "date" : q.tipo === "url" ? "url" : "text"}
+                    value={v == null ? "" : String(v)} placeholder={q.cfg?.placeholder}
+                    onChange={(e) => ponerV(q.id, q.tipo === "numero" ? (e.target.value === "" ? null : Number(e.target.value)) : e.target.value)} />
+                </div>
+              )}
+              {!["unica", "desplegable", "sino", "multiple", "larga", "corta", "email", "telefono", "numero", "url", "fecha"].includes(q.tipo) && (
+                <div className="ff-campo">
+                  <Campo p={q} valor={v} local={esLocal} abierto={abiertos.has(q.id)} r={r} ponerExtra={ponerExtra}
+                    poner={(x) => ponerV(q.id, x)} ponerYPasar={(x) => ponerV(q.id, x)}
+                    elegir={(id) => { const a = Array.isArray(v) ? (v as string[]) : []; ponerV(q.id, q.cfg?.multiple ? (a.includes(id) ? a.filter((x) => x !== id) : [...a, id]) : id); }}
+                    subir={subirDe(q)} roleplay={roleplayDe(q)} />
+                </div>
+              )}
+              {errs[q.id] && <p className="gh-err-c">{errs[q.id]}</p>}
+            </div>
+          );
+        })}
+        <button type="submit" hidden />
+      </form>
+      <div className="gh-pie">
+        {err && <p className="gh-err">{err}</p>}
+        <button type="button" className="gh-btn" disabled={fase.t === "enviando"} onClick={enviarSimple}>{fase.t === "enviando" ? "Enviando…" : "Siguiente →"}</button>
+      </div>
+    </>)}</>;
+  }
 
   if (simple) {
     const vistas = recorrido(c, r).vistas.map((id) => c.preguntas.find((q) => q.id === id)!).filter(Boolean);

@@ -1,15 +1,14 @@
 "use client";
 // Sección «Formulario» del editor de un calendario (un solo motor: el del apartado Formularios).
-//  1) Qué formulario: uno del apartado Formularios o uno creado solo para este calendario (se edita aquí mismo).
-//  2) Diseño (simple o paso a paso) y orden de los pasos de la reserva (calendario, datos de contacto, preguntas).
-//  3) Qué pasa según las respuestas: cualifica, requiere setteo o no cualifica (más adelante, apartado Prellamada).
-//  4) Hasta dónde llega la gente: visitas, hora elegida, datos, preguntas una a una y reservas.
+//  1) Qué formulario: uno del apartado Formularios o uno creado solo para este calendario.
+//  2) Sus preguntas, editadas aquí mismo, y qué pasa con cada respuesta (cualifica, requiere setteo, no cualifica, o que decida la IA).
+//  3) Diseño (simple o paso a paso) y 4) orden de los pasos de la reserva (calendario, datos de contacto, preguntas).
 // Los calendarios con el formulario antiguo (mkt_formularios) siguen funcionando igual hasta que se les elige uno nuevo.
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { crearFormulario, leerFormularios as leerFrm, type Formulario as Frm } from "@/formularios/datos";
 import { esPantalla, nid, respondida, type Contenido, type Pregunta as PreguntaFrm } from "@/formularios/motor";
-import { Editor as EditorFrm } from "@/formularios/vistas/Editor";
+import { PreguntasCalendario } from "./PreguntasCalendario";
 import { EditorFormulario } from "./VistaFormularios";
 import { guardarAgenda } from "../datos";
 import { pasosDe, PASOS_RESERVA, type Agenda, type AccionNoCualifica, type Formulario, type PasoReserva, type Prellamada } from "../logica";
@@ -43,7 +42,6 @@ function convertir(f: Formulario | null | undefined): Contenido {
 
 export function FormularioCalendario({ x, set, editor, aviso, viejos }: Props) {
   const [forms, setForms] = useState<Frm[] | null>(null);
-  const [editando, setEditando] = useState<string | null>(null);
   const [creando, setCreando] = useState(false);
   const leer = () => leerFrm(x.empresa_id).then(setForms, (e) => aviso("No se pudieron leer los formularios: " + e.message));
   useEffect(() => { leer(); }, [x.empresa_id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -62,23 +60,11 @@ export function FormularioCalendario({ x, set, editor, aviso, viejos }: Props) {
     try {
       const id = await crearFormulario(x.empresa_id, { nombre: `Formulario · ${x.nombre}`, tipo: "cualificacion", contenido: convertir(viejo), agenda_id: x.id });
       await guardarAgenda({ id: x.id, empresa_id: x.empresa_id, frm_id: id });
-      set("frm_id", id); await leer(); setEditando(id);
+      set("frm_id", id); await leer();
       aviso(viejo ? "Formulario creado con las preguntas del antiguo. Revísalo y publícalo." : "Formulario creado. Añade las preguntas y publícalo.");
     } catch (e) { aviso("No se pudo crear: " + (e as Error).message); }
     setCreando(false);
   };
-
-  if (editando) return (
-    <div className="gfc-capa">
-      <div className="gfc-capa-cab">
-        <b>Formulario de «{x.nombre}»</b>
-        <span className="sp" />
-        <span className="meta">Se guarda solo. Pulsa «Publicar» para que lo vean los leads.</span>
-        <button type="button" className="gl-nuevo" onClick={() => { setEditando(null); leer(); }}>✓ Volver al calendario</button>
-      </div>
-      <main className="frm-main"><EditorFrm id={editando} onVolver={() => { setEditando(null); leer(); }} /></main>
-    </div>
-  );
 
   return <>
     <h3>Formulario</h3>
@@ -102,7 +88,7 @@ export function FormularioCalendario({ x, set, editor, aviso, viejos }: Props) {
       <button type="button" className="gl-nuevo" disabled={creando} onClick={crearPropio}>{creando ? "Creando…" : viejo ? "+ Crear el formulario (con las preguntas del actual)" : "+ Crear el formulario de este calendario"}</button>
     )}
 
-    {elegido && <EstadoFrm f={elegido} onEditar={editor ? () => setEditando(elegido.id) : undefined} />}
+    {elegido && <EstadoFrm f={elegido} />}
 
     {!x.frm_id && viejo && (
       <details className="gfc-viejo" open>
@@ -112,14 +98,20 @@ export function FormularioCalendario({ x, set, editor, aviso, viejos }: Props) {
       </details>
     )}
 
-    <p className="ge-lbl gfc-tit">2 · Diseño</p>
+    {elegido && <>
+      <p className="ge-lbl gfc-tit">2 · Preguntas y qué pasa con cada respuesta</p>
+      <p className="meta">En cada opción eliges si <b style={{ color: "#16a34a" }}>Cualifica</b>, <b style={{ color: "#f97316" }}>Requiere setteo</b> (un setter habla antes con el lead) o <b style={{ color: "#dc2626" }}>No cualifica</b>. En las de escribir puedes dejar que decida la IA. Qué ve el lead y qué se hace en cada caso va en «Página de confirmación» y «Notificaciones».{elegido.agenda_id !== x.id && " Este formulario es compartido: los cambios valen para todos los que lo usan."}</p>
+      <PreguntasCalendario key={elegido.id + (elegido.updated_at ?? "")} f={elegido} editor={editor} aviso={aviso} onGuardado={leer} />
+    </>}
+
+    <p className="ge-lbl gfc-tit">3 · Diseño</p>
     <div className="ge-radios">
       <label><input type="radio" checked={(x.apariencia?.diseno_form ?? "simple") === "simple"} disabled={!editor} onChange={() => set("apariencia", { ...(x.apariencia ?? {}), diseno_form: "simple" })} /> Simple: todas las preguntas juntas</label>
       <label><input type="radio" checked={x.apariencia?.diseno_form === "pasos"} disabled={!editor} onChange={() => set("apariencia", { ...(x.apariencia ?? {}), diseno_form: "pasos" })} /> Paso a paso: una pregunta cada vez, con barra de avance (tipo Typeform)</label>
     </div>
 
     {x.frm_id && <>
-      <p className="ge-lbl gfc-tit">3 · Orden de los pasos</p>
+      <p className="ge-lbl gfc-tit">4 · Orden de los pasos</p>
       <ol className="gfc-orden">
         {orden.map((k, i) => {
           const d = PASOS_RESERVA.find((p) => p.k === k)!;
@@ -129,32 +121,12 @@ export function FormularioCalendario({ x, set, editor, aviso, viejos }: Props) {
               <button type="button" className="btn ghost" disabled={i === orden.length - 1} onClick={() => mover(i + 1)} aria-label="Bajar">↓</button></>}</li>;
         })}
       </ol>
-      {elegido && (!elegido.publicado || !elegido.activo) && <p className="gfc-warn">⚠ Este orden se aplica cuando el formulario esté publicado. Ahora mismo la página de reserva usa el formulario antiguo, que va siempre «calendario y luego preguntas». Pulsa «Editar el formulario» y luego «Publicar».</p>}
+      {elegido && (!elegido.publicado || !elegido.activo) && <p className="gfc-warn">⚠ Este orden se aplica cuando el formulario esté publicado. Ahora mismo la página de reserva usa el formulario antiguo, que va siempre «calendario y luego preguntas». Pulsa «Guardar y publicar» en las preguntas.</p>}
       <small className="meta">Con los datos de contacto antes que las preguntas, a quien lo deja a medias se le puede repescar (recordatorios en el formulario, pestaña «Recordatorios»).</small>
       <p className="gfc-nota">💡 Los datos de contacto que ya tengamos se rellenan solos: si el enlace lleva <code>?nombre=</code>, <code>?email=</code> o <code>?telefono=</code> (como el enlace personal que se manda desde el chat), salen escritos, y si están los tres el lead se salta ese paso.</p>
 
-      <p className="ge-lbl gfc-tit">4 · Según las respuestas</p>
-      <p className="meta">En cada opción de las preguntas eliges a cuál de estos tres resultados lleva. Qué ve el lead y qué se hace en cada caso se configura después, en «Página de confirmación» y «Notificaciones».</p>
-      <Resultados f={elegido} onEditar={editor && elegido ? () => setEditando(elegido.id) : undefined} />
     </>}
   </>;
-}
-
-/** Los tres resultados posibles y cuántas opciones del formulario llevan a cada uno. */
-function Resultados({ f, onEditar }: { f: Frm | null; onEditar?: () => void }) {
-  const ops = (f ? (f.publicado ?? f.borrador).preguntas : []).flatMap((p) => p.opciones ?? []);
-  const n = (e: string) => ops.filter((o) => o.efecto === e).length;
-  const filas = [
-    { c: "#16a34a", t: "Cualifica", d: "Reserva normal.", k: ops.length - n("eliminar") - n("setteo"), o: "el resto de opciones" },
-    { c: "#f97316", t: "Requiere setteo", d: "La llamada queda pendiente de que un setter hable antes con el lead.", k: n("setteo"), o: "opción «Requiere setteo»" },
-    { c: "#dc2626", t: "No cualifica", d: "Por defecto se mantiene la cita y se avisa al setter.", k: n("eliminar"), o: "opción «Elimina»" },
-  ];
-  return (
-    <div className="gfc-res">
-      {filas.map((r) => <div key={r.t} className="gfc-res-f"><span className="gfc-pt" style={{ background: r.c }} /><b>{r.t}</b><span className="meta">{r.d}</span><span className="sp" /><span className="gfc-res-n">{r.k} {r.k === 1 ? "opción" : "opciones"} · {r.o}</span></div>)}
-      {onEditar && <button type="button" className="btn ghost" onClick={onEditar}>✏️ Elegir en las preguntas</button>}
-    </div>
-  );
 }
 
 /** «Si no cualifica»: qué pasa con la reserva. Va en «Página de confirmación». */
@@ -173,17 +145,16 @@ export function SiNoCualifica({ x, set, editor }: { x: Agenda; set: Props["set"]
   );
 }
 
-function EstadoFrm({ f, onEditar }: { f: Frm; onEditar?: () => void }) {
+function EstadoFrm({ f }: { f: Frm }) {
   const sinPublicar = !f.publicado;
   const cambios = !!f.publicado && JSON.stringify(f.publicado) !== JSON.stringify(f.borrador);
   const n = f.borrador.preguntas.filter((p) => !esPantalla(p)).length;
   return (
     <div className="gfc-frm">
       <div><b>{f.nombre}</b> <span className="meta">· {n} preguntas</span></div>
-      {(sinPublicar || !f.activo) && <p className="gfc-warn">⚠ Sin publicar o desactivado: mientras tanto la reserva sigue con el formulario antiguo (o sin preguntas). Ábrelo y pulsa «Publicar».</p>}
+      {(sinPublicar || !f.activo) && <p className="gfc-warn">⚠ Sin publicar o desactivado: mientras tanto la reserva sigue con el formulario antiguo (o sin preguntas). Pulsa «Guardar y publicar» en las preguntas.</p>}
       {cambios && f.activo && <p className="gfc-warn">Tiene cambios sin publicar.</p>}
       <div className="gfc-bts">
-        {onEditar && <button type="button" className="gl-nuevo" onClick={onEditar}>✏️ Editar el formulario</button>}
         <a className="btn ghost" href={`/formularios/${f.id}/respuestas`} target="_blank" rel="noreferrer">Ver respuestas ↗</a>
       </div>
     </div>
