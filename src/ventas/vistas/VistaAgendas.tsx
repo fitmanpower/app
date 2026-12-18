@@ -16,6 +16,7 @@ import { Franjas } from "./VistaEquipo";
 import { RevisarCalendario } from "./RevisarCalendario";
 import { EditorAvisos } from "./EditorAvisos";
 import { EditorPixeles } from "./EditorPixeles";
+import { FlujosEditor } from "./FlujosEditor";
 import { EditorDescripcion } from "./EditorDescripcion";
 import { ReglasAtribucion } from "./ReglasAtribucion";
 import { leerFormularios as leerFrm, type Formulario as Frm } from "@/formularios/datos";
@@ -213,7 +214,7 @@ const SECCIONES: { k: Seccion; t: string; avanzada?: boolean; consejo: string }[
   { k: "disponibilidad", t: "Disponibilidad", consejo: "El horario de cada closer se cambia en Configuración › Disponibilidad. Su Google Calendar oculta las horas ocupadas." },
   { k: "reglas", t: "Reglas de reserva", consejo: "Aumentar el aviso mínimo de programación evita reservas de última hora." },
   { k: "formulario", t: "Página de confirmación", avanzada: true, consejo: "Lo que ve el lead después de reservar." },
-  { k: "notificaciones", t: "Notificaciones", consejo: "Cada aviso se puede activar o desactivar, cambiar de canal, de cuenta y de texto. Las {variables} se rellenan solas." },
+  { k: "notificaciones", t: "Notificaciones y prellamada", consejo: "Avisos sueltos y automatizaciones de prellamada paso a paso. Cada aviso se puede activar o desactivar, cambiar de canal, de cuenta y de texto. Las {variables} se rellenan solas." },
   { k: "pixeles", t: "Enviar a píxeles", avanzada: true, consejo: "Manda a Meta (o a cualquier otra herramienta) solo los leads buenos: los que cualifican, los que hacen la llamada o los que compran. Así las campañas buscan más gente como ellos." },
   { k: "enlaces", t: "Enlaces de reserva", avanzada: true, consejo: "Un calendario por origen; cada enlace es una variante con sus closers, setter, horario o reglas. Lo que dejes igual sigue al calendario: si cambias los closers del calendario, cambian en todos los enlaces que no tengan los suyos." },
 ];
@@ -420,6 +421,8 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, seccion, en
           {sec === "notificaciones" && <>
             <h3>Notificaciones</h3><p className="ge-sub-t">Qué avisos salen, cuándo, a quién, desde qué cuenta y con qué texto. Los emails al lead pueden llevar enlaces para cambiar la hora o cancelar (siempre con motivo); si el lead o el equipo cambian o cancelan una llamada, salen los avisos de «Al cambiar la hora» o «Al cancelarse».</p>
             <EditorAvisos lista={notificacionesDe(x)} onChange={(l) => set("notificaciones", l)} equipo={equipo} editor={editor} />
+            <h3 className="flu-h">Automatizaciones de prellamada</h3><p className="ge-sub-t">Lo que pasa paso a paso desde que reserva (o cambia, cancela o no se presenta): mensajes fijos o escritos por la IA leyendo la conversación, fotos y vídeos por WhatsApp, esperas, ramas según si cualifica, si ha contestado o lo que diga la IA, y notas para el setter.</p>
+            <FlujosEditor x={x} set={set} editor={editor} aviso={aviso} />
           </>}
 
           {editor && sec === "basicos" && (

@@ -13,8 +13,9 @@
 // Despliegue con verify_jwt = false (es pública). Escribe con service role.
 import { notaLead } from "./actividad.ts";
 import { enviarPixeles } from "./pixeles.ts";
+import { motorFlujos } from "./flujos.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { MENSAJE_GRACIAS, TITULO_GRACIAS, paginaFin, type ResultadoReserva, porcentajesCierre, modoDe, PASOS_DEFECTO, pasosDe, type Prellamada, ACTIVAS, POR_REAGENDAR, aplica, estadoDe, calcularHuecos, revisarHuecos, conEnlace, conTelefono, elegirCloser, formPublico, motivosNoCualifica, notificacionesDe, origenDe, rellenar, textoDefecto, tituloAviso, tituloEvento, type Agenda, type Formulario, type Momento, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
+import { MENSAJE_GRACIAS, TITULO_GRACIAS, paginaFin, type ResultadoReserva, porcentajesCierre, modoDe, PASOS_DEFECTO, pasosDe, type Prellamada, ACTIVAS, POR_REAGENDAR, aplica, estadoDe, calcularHuecos, revisarHuecos, conEnlace, conTelefono, elegirCloser, formPublico, motivosNoCualifica, notificacionesDe, origenDe, rellenar, textoDefecto, tituloAviso, tituloEvento, type AdjuntoFlujo, type Agenda, type Formulario, type Momento, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
 import { activarMeet, apuntarGrabacion, codigoMeet, crearZoom, proveedorDe } from "./video.ts";
 import { atribuir, reglasCompletas, type MensajeAtrib } from "./atribucion.ts";
 
@@ -297,7 +298,8 @@ async function slack(eid: string, texto: string, webhook?: string) {
 
 // ───── WhatsApp: números conectados en Conexiones (credenciales «wa_…»): API oficial de Meta, vinculado por QR (Whapi) o servidor propio (Evolution) ─────
 /** desde: "closer" (el número de ese closer; si no tiene, el de la empresa), "empresa" o el id de un número concreto. */
-async function whatsapp(eid: string, desde: string, para: string, texto: string, closer?: Persona | null) {
+/** media: en vez de texto, manda una imagen, vídeo o documento (con el texto como pie, si lo hay). */
+async function whatsapp(eid: string, desde: string, para: string, texto: string, closer?: Persona | null, media?: AdjuntoFlujo) {
   const to = para.replace(/\D/g, "");
   if (to.length < 8) return false;
   const { data: nums } = await db.from("mkt_credenciales").select("herramienta,secreto,datos").eq("empresa_id", eid).like("herramienta", "wa\\_%");
@@ -309,7 +311,10 @@ async function whatsapp(eid: string, desde: string, para: string, texto: string,
   const d = n.datos ?? {};
   if (d.modo === "api") {
     // Fuera de las 24 h de conversación, Meta solo deja mandar plantillas aprobadas: el texto va en la variable {{1}}.
-    const cuerpo = d.plantilla
+    const tipoApi = media ? (media.tipo === "imagen" ? "image" : media.tipo === "video" ? "video" : "document") : null;
+    const cuerpo = media
+      ? { type: tipoApi, [tipoApi!]: { link: media.url, ...(texto ? { caption: texto } : {}), ...(tipoApi === "document" ? { filename: media.nombre || "archivo" } : {}) } }
+      : d.plantilla
       ? { type: "template", template: { name: d.plantilla, language: { code: d.idioma || "es" }, components: [{ type: "body", parameters: [{ type: "text", text: texto.replace(/\s*\n+\s*/g, " · ").replace(/ {4,}/g, " ").slice(0, 1000) }] }] } }
       : { type: "text", text: { body: texto, preview_url: true } };
     const r = await fetch(`https://graph.facebook.com/v23.0/${encodeURIComponent(d.phone_number_id)}/messages`, {
@@ -323,15 +328,26 @@ async function whatsapp(eid: string, desde: string, para: string, texto: string,
     // Nuestro servidor Evolution: la credencial «evolution» guarda la dirección y la API key.
     const { data: sv } = await db.from("mkt_credenciales").select("secreto,datos").eq("empresa_id", eid).eq("herramienta", "evolution").maybeSingle();
     if (!sv?.secreto || !sv.datos?.url || !d.instancia) return false;
-    const r = await fetch(`${String(sv.datos.url).replace(/\/+$/, "")}/message/sendText/${encodeURIComponent(d.instancia)}`, {
-      method: "POST", headers: { apikey: sv.secreto, "content-type": "application/json" }, body: JSON.stringify({ number: to, text: texto }),
-    });
+    const base = String(sv.datos.url).replace(/\/+$/, "");
+    const r = media
+      ? await fetch(`${base}/message/sendMedia/${encodeURIComponent(d.instancia)}`, {
+        method: "POST", headers: { apikey: sv.secreto, "content-type": "application/json" },
+        body: JSON.stringify({ number: to, mediatype: media.tipo === "imagen" ? "image" : media.tipo === "video" ? "video" : "document", media: media.url, caption: texto || undefined, fileName: media.nombre || undefined }),
+      })
+      : await fetch(`${base}/message/sendText/${encodeURIComponent(d.instancia)}`, {
+        method: "POST", headers: { apikey: sv.secreto, "content-type": "application/json" }, body: JSON.stringify({ number: to, text: texto }),
+      });
     if (!r.ok) { console.error("whatsapp evo", r.status, (await r.text()).slice(0, 200)); return false; }
     return true;
   }
-  const r = await fetch("https://gate.whapi.cloud/messages/text", {
-    method: "POST", headers: { authorization: `Bearer ${n.secreto}`, "content-type": "application/json" }, body: JSON.stringify({ to, body: texto }),
-  });
+  const r = media
+    ? await fetch(`https://gate.whapi.cloud/messages/${media.tipo === "imagen" ? "image" : media.tipo === "video" ? "video" : "document"}`, {
+      method: "POST", headers: { authorization: `Bearer ${n.secreto}`, "content-type": "application/json" },
+      body: JSON.stringify({ to, media: media.url, ...(texto ? { caption: texto } : {}), ...(media.tipo === "documento" && media.nombre ? { filename: media.nombre } : {}) }),
+    })
+    : await fetch("https://gate.whapi.cloud/messages/text", {
+      method: "POST", headers: { authorization: `Bearer ${n.secreto}`, "content-type": "application/json" }, body: JSON.stringify({ to, body: texto }),
+    });
   if (!r.ok) { console.error("whatsapp qr", r.status, (await r.text()).slice(0, 200)); return false; }
   return true;
 }
@@ -535,6 +551,36 @@ async function avisar(momento: Momento, citaId: string, extra: { antes?: string;
 const marca = (ok: boolean) => (ok ? new Date().toISOString() : "error");
 
 /** Recordatorios pendientes (cron). Por canal y destinatario solo se manda el más cercano que toque. */
+/** Variables de los textos de una llamada (las mismas que en los avisos), en la zona horaria del lead. */
+async function variablesCita(citaId: string): Promise<Record<string, string>> {
+  const ctx = await contextoCita(citaId);
+  if (!ctx) return {};
+  const { cita, agenda, closer, preguntas } = ctx;
+  const zona = cita.zona || ZONA, ini = new Date(cita.inicio);
+  const gestionar = ACTIVAS.includes(cita.estado) ? `${APP_URL}/c/${cita.token}` : "";
+  return {
+    nombre: (cita.nombre ?? "").split(" ")[0] || "", nombre_completo: cita.nombre ?? "Lead", calendario: agenda?.nombre ?? "", closer: closer?.nombre ?? "",
+    meet: cita.meet_url ?? "", enlace: gestionar, telefono: cita.telefono ?? "", email: cita.email ?? "", setter: cita.setter ?? "",
+    no_cualifica: (cita.motivos ?? []).join(" · "), ficha: fichaDe(cita, agenda, closer, preguntas), motivo: "—", antes: "",
+    cuando: `${fechaTxt(ini, zona)}${cita.zona ? ` (${zonaTxt(zona)})` : ""}`,
+    fecha: ini.toLocaleDateString("es-ES", { timeZone: zona, weekday: "long", day: "numeric", month: "long" }),
+    hora: ini.toLocaleTimeString("es-ES", { timeZone: zona, hour: "2-digit", minute: "2-digit" }),
+  };
+}
+const flujos = motorFlujos({
+  db: db as any,
+  contexto: async (id) => { const c = await contextoCita(id); return c ? { cita: c.cita, agenda: c.agenda, closer: c.closer } : null; },
+  variables: variablesCita,
+  whatsapp: (eid, desde, para, texto, closer, media) => whatsapp(eid, desde, para, texto, closer, media),
+  email: (eid, para, asunto, texto, closer) => email(eid, para, asunto, emailLead(texto, null, null, null), "admin", closer),
+});
+/** Empieza los flujos sin hacer esperar a quien llama (el lead o el panel). */
+function lanzarFlujos(citaId: string, disparador: "reservada" | "reagendada" | "cancelada" | "no_asiste") {
+  const t = flujos.iniciar(citaId, disparador).catch((e) => console.error("flujos", e));
+  const er = (globalThis as any).EdgeRuntime;
+  if (er?.waitUntil) er.waitUntil(t); else return t;
+}
+
 async function enviarRecordatorios() {
   const ahora = Date.now();
   const { data: citas } = await db.from("mkt_citas").select("id,agenda_id,inicio,avisos,cualifica")
@@ -573,6 +619,7 @@ async function procesarCola() {
     const { data: mia } = await db.from("mkt_avisos_cola").update({ procesado_at: new Date().toISOString() }).eq("id", x.id).is("procesado_at", null).select("id");
     if (!mia?.length) continue;
     const r = await avisar(x.momento as Momento, x.cita_id, x.datos ?? {});
+    if (["reagendada", "cancelada", "no_asiste"].includes(x.momento)) await flujos.iniciar(x.cita_id, x.momento as "reagendada").catch((e) => console.error("flujos", e));
     const { data: c } = await db.from("mkt_citas").select("avisos,agenda_id,inicio").eq("id", x.cita_id).maybeSingle();
     if (c) {
       let avisos = { ...(c.avisos ?? {}) } as Record<string, unknown>;
@@ -609,7 +656,17 @@ Deno.serve(async (req) => {
       const { data: k } = await db.from("mkt_config").select("valor").eq("clave", "sync_key").maybeSingle();
       if (!k?.valor || req.headers.get("x-sync-key") !== k.valor) return json({ error: "No autorizado" }, 401);
       const cola = await procesarCola();
-      return json({ ...(await enviarRecordatorios()), ...cola });
+      const pasos = await flujos.procesar().catch((e) => { console.error("flujos", e); return 0; });
+      return json({ ...(await enviarRecordatorios()), ...cola, flujos: pasos });
+    }
+    // La llamada ha cambiado de estado (lo avisa un trigger de la base de datos): envíos a píxeles configurados para ese estado.
+    if (accion === "pixel") {
+      const { data: k } = await db.from("mkt_config").select("valor").eq("clave", "sync_key").maybeSingle();
+      if (!k?.valor || req.headers.get("x-sync-key") !== k.valor) return json({ error: "No autorizado" }, 401);
+      const { data: c } = await db.from("mkt_citas").select("agenda_id,estado").eq("id", String(body.cita ?? "")).maybeSingle();
+      if (!c?.agenda_id || c.estado !== body.estado) return json({ enviados: 0 });
+      const { data: ag } = await db.from("mkt_agendas").select("*").eq("id", c.agenda_id).maybeSingle();
+      return json({ enviados: ag ? await enviarPixeles(db, ag as Agenda, String(body.cita), { tipo: "estado", estado: c.estado }) : 0 });
     }
     // La llamada ha cambiado de estado (lo avisa un trigger de la base de datos): envíos a píxeles configurados para ese estado.
     if (accion === "pixel") {
@@ -771,6 +828,7 @@ Deno.serve(async (req) => {
       if (ag && body.avisar) {
         const env = await avisar("reservada", cita.id);
         await db.from("mkt_citas").update({ avisos: Object.fromEntries(Object.entries(env).map(([k, ok]) => [`reservada_${k}`, marca(ok)])) }).eq("id", cita.id);
+        await lanzarFlujos(cita.id, "reservada");
       }
       return json({ ok: true, id: cita.id, meet_url: ev?.meet ?? null, sin_google: !per.google?.conectado });
     }
@@ -995,6 +1053,8 @@ Deno.serve(async (req) => {
       const leadEmail = notificacionesDe(a).find((n) => n.momento === "reservada" && n.canal === "email" && n.para === "lead" && n.id in env);
       await db.from("mkt_citas").update({ avisos: { ...(leadEmail ? { confirmacion: marca(env[leadEmail.id]) } : {}), ...Object.fromEntries(Object.entries(env).map(([k, ok]) => [`reservada_${k}`, marca(ok)])), ...ya } }).eq("id", cita.id);
 
+      // Automatizaciones de prellamada «cuando reserva».
+      if (estado !== "cancelada") await lanzarFlujos(cita.id, "reservada");
       // Envíos a píxeles «al reservar» (Meta, webhooks…), sin hacer esperar al lead.
       if (a.pixeles?.length) {
         const px = enviarPixeles(db, a, cita.id, { tipo: "reserva" }).catch((e) => console.error("pixeles", e));
