@@ -122,7 +122,7 @@ MÉTRICAS ACTUALES: ${JSON.stringify(metricas)}`;
       catch { ultimo = "respuesta no válida"; continue; }
     }
     ultimo = j.error?.message ?? `HTTP ${r.status}`;
-    olvidarSiRetirado(ultimo);
+    olvidarSiRetirado(ultimo, mo);
     if (r.status === 429) { limite = true; continue; } // cada modelo tiene su cupo gratuito: probar el siguiente
     if (!probarOtro(r.status, ultimo)) break;
   }
