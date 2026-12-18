@@ -10,8 +10,16 @@ const AMARILLO = "#f9b900";
 
 export default async function Imagen() {
   // Si el logo no se puede leer, la imagen sale igual sin él.
+  // El logo está en WebP y el generador de imágenes no lo pinta: se pasa a PNG con sharp.
   const logo = await fetch(LOGO).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
-  const src = logo ? `data:image/webp;base64,${Buffer.from(logo).toString("base64")}` : null;
+  let src: string | null = null;
+  if (logo) {
+    try {
+      const sharp = (await import("sharp")).default;
+      const png = await sharp(Buffer.from(logo)).resize({ width: 720 }).png().toBuffer();
+      src = `data:image/png;base64,${png.toString("base64")}`;
+    } catch { src = null; }
+  }
   const dias = Array.from({ length: 21 }, (_, i) => i);
   return new ImageResponse(
     (
