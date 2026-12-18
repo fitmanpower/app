@@ -55,6 +55,8 @@ export type Agenda = {
   id: string; empresa_id: string; nombre: string; slug: string; fuente: string; tipo?: string; descripcion: string; activo: boolean;
   duracion_min: number; intervalo_min: number; antelacion_h: number; ventana_dias: number; solo_dias_disponibles: boolean;
   por_hueco: number; reparto: "disponibilidad" | "equitativo"; miembros: Miembro[]; formulario_id: string | null;
+  /** Tipo de agendamiento (ver MODOS_AGENDA). Vacío = rotativo. */
+  modo?: ModoAgenda | null;
   setter: string | null; recordatorios: Recordatorio[]; gracias: { titulo?: string; mensaje?: string; url?: string }; pago: { importe?: number; nota?: string };
   color: string | null; orden: number; enlaces?: Enlace[]; dia_extra?: DiaExtra | null; titulo_evento?: string | null;
   /** Tipo de llamada de sus reservas (clave de mkt_llamada_tipos; vacío = venta). */
@@ -221,6 +223,20 @@ export type Hueco = { inicio: string; libres: string[] };
  * Horas que se pueden reservar en una agenda. Se ofrece una hora si al menos un closer de la agenda trabaja,
  * no tiene nada en su Google Calendar ni otra cita, y (si la agenda admite varias por hueco) no ha llegado al tope.
  */
+/** Tipos de agendamiento: quién atiende cada reserva. */
+export type ModoAgenda = "individual" | "rotativo" | "colectivo" | "grupal";
+export const MODOS_AGENDA: { k: ModoAgenda; t: string; corto: string; como: string[] }[] = [
+  { k: "individual", t: "Individual", corto: "Siempre la misma persona.",
+    como: ["Las llamadas son siempre con una sola persona (por ejemplo, tu agenda propia).", "Salen las horas en que esa persona tiene horario y no está ocupada (en la app o en su Google Calendar)."] },
+  { k: "rotativo", t: "Round robin (rotativo)", corto: "Varias personas; cada reserva va a una sola.",
+    como: ["Una hora sale libre si AL MENOS UNA de las personas del calendario está libre a esa hora.", "Cuando el lead reserva, la llamada se asigna a una sola persona de las que están libres a esa hora, según el reparto que elijas abajo."] },
+  { k: "colectivo", t: "Colectiva", corto: "La llamada es con todas las personas a la vez.",
+    como: ["Solo salen las horas en que TODAS las personas del calendario están libres a la vez (por ejemplo, setter + closer).", "La llamada se crea en el Google Calendar de la persona con más prioridad y las demás van invitadas (aceptada), así ese hueco queda ocupado para todas."] },
+  { k: "grupal", t: "Grupal (clase)", corto: "Varios leads reservan la misma hora.",
+    como: ["Varias personas pueden reservar la misma hora, hasta el máximo que pongas (sesiones de grupo, reuniones de equipo…).", "Cada hora sigue saliendo mientras no esté llena; la asigna como un round robin."] },
+];
+export const modoDe = (a: Pick<Agenda, "modo">): ModoAgenda => a.modo ?? "rotativo";
+
 export function calcularHuecos(a: Agenda, equipo: Persona[], ocupado: Ocupado[], ahora: Date, zonaAgenda = "Europe/Madrid"): Hueco[] {
   const miembros = a.miembros.map((m) => equipo.find((p) => p.id === m.equipo_id && p.activo)).filter(Boolean) as Persona[];
   if (!miembros.length) return [];
@@ -281,7 +297,9 @@ export function calcularHuecos(a: Agenda, equipo: Persona[], ocupado: Ocupado[],
       if (procesarDia(dia, franjasExtra)) abiertos++;
     }
   }
-  return [...huecos.entries()].sort((x, y) => x[0] - y[0]).map(([t, s]) => ({ inicio: new Date(t).toISOString(), libres: [...s] }));
+  // Colectiva: solo las horas en que están libres todas las personas del calendario.
+  const todos = modoDe(a) === "colectivo" ? miembros.length : 1;
+  return [...huecos.entries()].filter(([, s]) => s.size >= todos).sort((x, y) => x[0] - y[0]).map(([t, s]) => ({ inicio: new Date(t).toISOString(), libres: [...s] }));
 }
 
 /** Una hora revisada: libre (con qué closers) o el porqué de que no se ofrezca. */
@@ -354,7 +372,8 @@ export function revisarHuecos(a: Agenda, equipo: Persona[], ocupado: Ocupado[], 
       if (!a.miembros.length) return r("El calendario no tiene closers");
       const detalle = a.miembros.map((m) => deCloser(m, t));
       const todosVista = detalle.every((x) => x.motivo.startsWith("Libre"));
-      return r(todosVista ? `Fuera de los días vista (${a.ventana_dias}${a.solo_dias_disponibles ? " días con horas libres" : " días"})` : detalle.length === 1 ? detalle[0].motivo : "Ningún closer libre", detalle);
+      return r(todosVista ? `Fuera de los días vista (${a.ventana_dias}${a.solo_dias_disponibles ? " días con horas libres" : " días"})` : detalle.length === 1 ? detalle[0].motivo
+        : modoDe(a) === "colectivo" && detalle.some((x) => x.estado === "libre") ? "Llamada colectiva: no están libres todas las personas a la vez" : "Ningún closer libre", detalle);
     });
     out.push({ fecha: dia, horas });
   }
@@ -367,7 +386,7 @@ export function elegirCloser(a: Agenda, libres: string[], citasRecientes: Record
   const prio = (id: string) => a.miembros.find((m) => m.equipo_id === id)?.prioridad ?? 0.5;
   const n = (id: string) => citasRecientes[id] ?? 0;
   const orden = [...libres].sort((x, y) =>
-    a.reparto === "equitativo" ? n(x) - n(y) || prio(y) - prio(x) : prio(y) - prio(x) || n(x) - n(y));
+    a.reparto === "equitativo" && modoDe(a) !== "colectivo" ? n(x) - n(y) || prio(y) - prio(x) : prio(y) - prio(x) || n(x) - n(y));
   return orden[0];
 }
 
