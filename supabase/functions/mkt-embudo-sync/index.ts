@@ -282,7 +282,9 @@ Deno.serve(async (req) => {
     const autosCorte = autosSf.filter(esCorte);
     const faltaSf = !(ed.valores_auto ?? {})._sf_sin_historial && autosSf.some((m) => !esCorte(m) && (ed.valores_auto ?? {})[m.k] == null);
     const faltaGhl = !!emb.cfg?.ghl?.form && autosGhl.some((m) => (ed.valores_auto ?? {})[m.k] == null);
-    if (!reciente && !faltaSf && !faltaGhl) {
+    // Impresiones (para el CPM de «Cuellos de botella»): las ediciones antiguas se leen de Meta una sola vez si les faltan.
+    const faltaImp = !!(ed.inicio ?? ed.fecha_clave) && autosMeta.some((m) => m.fuente === "meta.impresiones" && (ed.valores_auto ?? {})[m.k] == null);
+    if (!reciente && !faltaSf && !faltaGhl && !faltaImp) {
       // Edición antigua: solo se recalculan los cortes (por si se han escrito días a mano o por la API).
       if (autosCorte.length) {
         const r = await cortesDe(ed);
@@ -305,7 +307,7 @@ Deno.serve(async (req) => {
       leido = true;
     };
 
-    if (autosMeta.length && reciente) {
+    if (autosMeta.length && (reciente || faltaImp)) {
       const c: Cfg = { ...(emb.cfg ?? {}), ...(ed.cfg ?? {}), meta: { ...(emb.cfg?.meta ?? {}), ...(ed.cfg?.meta ?? {}) } };
       const desde = ed.inicio ?? ed.fecha_clave;
       const hasta = [ed.fin ?? ed.fecha_clave ?? hoy(), hoy()].sort()[0];
@@ -356,7 +358,8 @@ Deno.serve(async (req) => {
       }
     }
 
-    if (autosSf.length && !sfEsperar) {
+    // Si la edición se lee solo por las impresiones, no se llama a Sendflow (límite de 1 llamada por minuto).
+    if (autosSf.length && !sfEsperar && (reciente || faltaSf || faltaGhl)) {
       const s = await sfDe(ed.empresa_id);
       const release = (ed.cfg as any)?.sendflow ?? campanaDe(s.camps, (ed as any).nombre ?? "", ed.fecha_clave ?? ed.inicio);
       if (!s.clave) { /* sin conectar: la app ya enseña el botón «Conectar» */ }
