@@ -224,7 +224,7 @@ export function FichaRespuesta({ id, rid, lateral, onCerrar, onCambio }: Props) 
 
       {r.fase === "completa" && (
         <BloqueIA ia={r.ia} respuesta={r.id} empresa={f.empresa_id} editor={editor} scorecard={scorecard}
-          contenido={c} humana={porPreguntas ? humana : undefined}
+          contenido={c} humana={porPreguntas ? humana : undefined} manual={r.puntos_manual}
           onCambio={(ia) => { const x = { ...r, ia }; setR(x); onCambio?.(x); }} />
       )}
 
@@ -264,7 +264,7 @@ export function FichaRespuesta({ id, rid, lateral, onCerrar, onCambio }: Props) 
             const misInts = ints.filter((x) => x.pregunta_id === p.id);
             const lineas = r.desglose?.filter((l) => l.p === p.id) ?? [];
             return (
-              <article key={p.id} className={"frm-resp" + (respondida(v) || adj.length ? "" : " vacia")}>
+              <article key={p.id} id={"preg-" + p.id} className={"frm-resp" + (respondida(v) || adj.length ? "" : " vacia")}>
                 <h3>{p.titulo || p.tipo}</h3>
                 {desc.length > 0 && (
                   <details className="frm-desc">

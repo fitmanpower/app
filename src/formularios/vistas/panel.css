@@ -164,6 +164,14 @@
 .frm-resp.vacia p{color:var(--mut)}
 .frm-linea{display:inline-block;font-size:12px;font-weight:700;border-radius:999px;padding:2px 9px;margin:6px 6px 0 0;background:var(--soft)}
 .frm-linea.good{background:var(--gb);color:var(--g)}.frm-linea.bad{background:var(--rb);color:var(--r)}.frm-linea.elim{background:#111;color:#fff}
+.frm-res{display:flex;flex-direction:column;gap:2px;margin:8px 0}
+.frm-res-f{display:grid;grid-template-columns:minmax(0,1.4fr) 1fr 1fr;gap:12px;align-items:center;padding:5px 6px;border-radius:7px;color:inherit;text-decoration:none;font-size:13px}
+a.frm-res-f:hover{background:var(--soft)}
+.frm-res-f.cab{font-size:11.5px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.03em}
+.frm-res-f .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.frm-res-v{display:flex;align-items:center;gap:6px}
+.frm-res-v b{min-width:26px;text-align:right}
+.frm-res-v.ia .sis-barra i{background:#6c5ce7}
 .frm-totales{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
 .frm-total.ia{background:color-mix(in srgb,#6c5ce7 10%,var(--bg))}
 .frm-nota10{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px;background:color-mix(in srgb,var(--y) 10%,var(--bg));border-radius:10px;padding:10px 12px}
