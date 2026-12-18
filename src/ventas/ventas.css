@@ -726,3 +726,7 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 .trm-caja{min-height:54px;padding:8px 10px;font-size:13px;outline:none}
 .trm-caja:empty::before{content:attr(data-vacio);color:#98a2b3}
 .trm-caja p{margin:0 0 4px}
+.gfc-contacto{margin:12px 0;padding:10px 12px;border:1px solid #eaecf0;border-radius:8px;background:#fcfcfd;font-size:13px}
+.gfc-contacto-filas{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;margin-top:8px}
+.gfc-contacto-filas label{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.gfc-contacto-filas select{padding:5px 8px;border:1px solid #d0d5dd;border-radius:6px;font:inherit;font-size:12.5px;background:#fff}

@@ -150,7 +150,26 @@ export const CUALIFICACION: Record<Cualificacion, { t: string; color: string }> 
 export type Prellamada = { no_cualifica?: AccionNoCualifica; mensaje_bloqueo?: string; whatsapp?: string };
 export type Apariencia = { logo?: string; /** Ancho del logo en px (por defecto 100). */ logo_ancho?: number; color?: string; aviso?: string; aviso_fondo?: string;
   /** Diseño del formulario tras elegir hora: «simple» = todas las preguntas juntas (por defecto) · «pasos» = una pregunta cada vez, tipo Typeform. */
-  diseno_form?: "simple" | "pasos" };
+  diseno_form?: "simple" | "pasos";
+  /** Datos de contacto que se piden (el teléfono siempre, obligatorio). Vacío = nombre y email obligatorios. */
+  contacto?: Partial<Record<CampoContacto, PideCampo>> };
+export type CampoContacto = "nombre" | "email" | "instagram";
+export type PideCampo = "obligatorio" | "opcional" | "no";
+export const CAMPOS_CONTACTO: { k: CampoContacto; t: string; def: PideCampo }[] = [
+  { k: "nombre", t: "Nombre completo", def: "obligatorio" },
+  { k: "email", t: "Email", def: "obligatorio" },
+  { k: "instagram", t: "Usuario de Instagram", def: "no" },
+];
+/** Campos de contacto de la reserva según el calendario (teléfono siempre y obligatorio). */
+export function camposContacto(ap?: Apariencia | null): Pregunta[] {
+  const pide = (k: CampoContacto) => ap?.contacto?.[k] ?? CAMPOS_CONTACTO.find((c) => c.k === k)!.def;
+  const out: Pregunta[] = [];
+  if (pide("nombre") !== "no") out.push({ id: "nombre", tipo: "texto", titulo: "Nombre completo", obligatoria: pide("nombre") === "obligatorio", campo: "nombre" });
+  if (pide("email") !== "no") out.push({ id: "email", tipo: "email", titulo: "Email", obligatoria: pide("email") === "obligatorio", campo: "email" });
+  out.push({ id: "telefono", tipo: "telefono", titulo: "Teléfono (WhatsApp)", obligatoria: true, campo: "telefono" });
+  if (pide("instagram") !== "no") out.push({ id: "instagram", tipo: "texto", titulo: "Usuario de Instagram", obligatoria: pide("instagram") === "obligatorio", campo: "instagram" });
+  return out;
+}
 export const LOGO_ANCHO = { def: 100, min: 40, max: 210 };
 export const anchoLogo = (n?: number) => Math.round(Math.min(LOGO_ANCHO.max, Math.max(LOGO_ANCHO.min, Number(n) || LOGO_ANCHO.def)));
 export const COLOR_MARCA = "#f9b900";

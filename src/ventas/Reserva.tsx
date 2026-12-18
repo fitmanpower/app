@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FN_AGENDA } from "./datos";
 import { esColor, htmlDe } from "./textoRico";
-import { anchoLogo, bloquesDefecto, CABECERA_CALENDARIO, CON_BOTON, grandeDe, PASOS_DEFECTO, type Apariencia, type BloqueFin, type PasoReserva, type Pregunta } from "./logica";
+import { anchoLogo, bloquesDefecto, CABECERA_CALENDARIO, camposContacto, CON_BOTON, grandeDe, PASOS_DEFECTO, type Apariencia, type BloqueFin, type PasoReserva, type Pregunta } from "./logica";
 import { Publico, despertarFormularios, precargarFormulario, type EnCalendario } from "@/formularios/publico/Publico";
 
 type Info = { nombre: string; descripcion: string; duracion_min: number; zona: string; logo?: string; apariencia?: Apariencia | null; formulario: { preguntas: Pregunta[]; ajustes: { whatsapp?: string } } | null;
@@ -18,11 +18,6 @@ type Info = { nombre: string; descripcion: string; duracion_min: number; zona: s
 type Hueco = { inicio: string };
 type Paso = { t: "cargando" } | { t: "error"; msg: string } | { t: "fecha" } | { t: "datos" } | { t: "contacto" } | { t: "frm" } | { t: "bloqueado"; msg: string } | { t: "hecho"; titulo: string; msg: string; meet?: string; inicio?: string; fin?: string; calendario?: string; closer?: string; whatsapp?: string; bloques?: BloqueFin[]; nombre?: string };
 /** Datos de contacto del paso propio (con formulario nuevo): los tres obligatorios. */
-const CONTACTO: Pregunta[] = [
-  { id: "nombre", tipo: "texto", titulo: "Nombre completo", obligatoria: true, campo: "nombre" },
-  { id: "email", tipo: "email", titulo: "Email", obligatoria: true, campo: "email" },
-  { id: "telefono", tipo: "telefono", titulo: "Teléfono (WhatsApp)", obligatoria: true, campo: "telefono" },
-];
 const juntosEn = (orden: PasoReserva[], diseno?: string | null) => {
   const c = orden.indexOf("contacto"), p = orden.indexOf("preguntas");
   return diseno !== "pasos" && c >= 0 && p >= 0 && Math.abs(c - p) === 1;
@@ -168,7 +163,7 @@ export function Reserva({ slug }: { slug: string }) {
   const [token, setToken] = useState<string | null>(null); // respuesta del formulario nuevo
   const [hechos, setHechos] = useState<Set<PasoReserva>>(new Set()); // pasos ya hechos (al retomar desde un recordatorio)
   const tokenRef = useRef<string | null>(null);
-  const preguntas = frm ? CONTACTO : info?.formulario?.preguntas ?? [];
+  const preguntas = frm ? camposContacto(info?.apariencia) : info?.formulario?.preguntas ?? [];
   const visibles = preguntas.filter((p) => p.tipo !== "oculto");
   const atribucion = useMemo(() => {
     if (typeof window === "undefined") return {};
@@ -197,7 +192,8 @@ export function Reserva({ slug }: { slug: string }) {
             tokenRef.current = r.token; setToken(r.token);
             setResp((x) => ({ ...x, nombre: r.nombre ?? "", email: r.email ?? "", telefono: r.telefono ?? "" }));
             const h = new Set<PasoReserva>();
-            if (r.nombre && r.email && r.telefono) h.add("contacto");
+            const pide = camposContacto(j.apariencia).filter((p) => p.obligatoria);
+            if (pide.every((p) => p.id === "instagram" || r[p.id])) h.add("contacto");
             if (r.completa) h.add("preguntas"); else try { localStorage.setItem(`fmp-form-${j.frm.slug}`, r.token); } catch { /* */ }
             setHechos(h);
             const k = ord.findIndex((b) => !h.has(b));
@@ -210,9 +206,11 @@ export function Reserva({ slug }: { slug: string }) {
       // Datos que ya tenemos del lead (enlace personal desde el chat, ficha…): se rellenan solos y,
       // si están los tres, se salta el paso de contacto.
       const q = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : new URLSearchParams();
-      const ya = { nombre: (q.get("nombre") ?? q.get("name") ?? "").slice(0, 120).trim(), email: (q.get("email") ?? "").slice(0, 160).trim(), telefono: (q.get("telefono") ?? q.get("phone") ?? q.get("tel") ?? "").slice(0, 40).trim() };
+      const ya = { nombre: (q.get("nombre") ?? q.get("name") ?? "").slice(0, 120).trim(), email: (q.get("email") ?? "").slice(0, 160).trim(), telefono: (q.get("telefono") ?? q.get("phone") ?? q.get("tel") ?? "").slice(0, 40).trim(), instagram: (q.get("instagram") ?? q.get("ig") ?? "").slice(0, 80).trim() };
       if (ya.nombre || ya.email || ya.telefono) setResp((x) => ({ ...x, ...Object.fromEntries(Object.entries(ya).filter(([, v]) => v)) }));
-      const completos = !!ya.nombre && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ya.email) && ya.telefono.replace(/\D/g, "").length >= 8;
+      // Están todos los obligatorios (según lo que pida el calendario) → se salta el paso de contacto.
+      const oblig = new Set(camposContacto(j.apariencia).filter((p) => p.obligatoria).map((p) => p.id));
+      const completos = (!oblig.has("nombre") || !!ya.nombre) && (!oblig.has("email") || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ya.email)) && !oblig.has("instagram") && ya.telefono.replace(/\D/g, "").length >= 8;
       if (j.frm && completos && ord.includes("contacto")) {
         try {
           const r = await llamar("paso", { slug, token: null, paso: "contacto", contacto: ya, params: Object.fromEntries(q.entries()) });
@@ -357,7 +355,7 @@ export function Reserva({ slug }: { slug: string }) {
     if (frm) {
       setEnviando(true); setAviso(null);
       try {
-        const contacto = { nombre: String(resp.nombre ?? ""), email: String(resp.email ?? ""), telefono: String(resp.telefono ?? "") };
+        const contacto = { nombre: String(resp.nombre ?? ""), email: String(resp.email ?? ""), telefono: String(resp.telefono ?? ""), instagram: String(resp.instagram ?? "") };
         const j = await llamar("reservar", { slug, inicio: horaYa, token: tokenRef.current, contacto, atribucion, zona });
         if (j.url) { window.location.assign(j.url); return; }
         setPaso({ t: "hecho", titulo: j.titulo, msg: j.mensaje, meet: j.meet_url, inicio: j.inicio, fin: j.fin, calendario: j.calendario, closer: j.closer, whatsapp: j.whatsapp, bloques: j.bloques, nombre: j.nombre ?? String(resp.nombre ?? "") });
@@ -422,7 +420,7 @@ export function Reserva({ slug }: { slug: string }) {
           <div className="gh-input">
             {p.tipo === "email" && <IcoMail />}
             <input id={"c-" + p.id} type={p.tipo === "email" ? "email" : p.tipo === "telefono" ? "tel" : "text"} value={String(v ?? "")}
-              placeholder={p.campo === "nombre" || p.tipo === "email" || p.tipo === "telefono" ? p.titulo : ""}
+              placeholder={p.campo === "instagram" ? "@tu_usuario" : p.campo === "nombre" || p.tipo === "email" || p.tipo === "telefono" ? p.titulo : ""}
               autoComplete={p.campo === "nombre" ? "name" : p.tipo === "email" ? "email" : p.tipo === "telefono" ? "tel" : "off"}
               onChange={(e) => set(e.target.value)} />
           </div>
