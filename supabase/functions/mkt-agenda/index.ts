@@ -876,7 +876,7 @@ Deno.serve(async (req) => {
       const noCualifica = q ? q.c === "no_cualifica" : motivos.length > 0;
       const accionNo = (frm ? pre.no_cualifica : f?.ajustes?.si_no_cualifica) ?? "avisar";
       if (noCualifica && accionNo === "bloquear") return json({ error: "No es posible reservar con estas respuestas" }, 400);
-      const ctFrm = rf ? { nombre: limpio(body.contacto?.nombre) ?? rf.nombre, email: (limpio(body.contacto?.email) ?? rf.email)?.toLowerCase() ?? null, telefono: limpio(body.contacto?.telefono, 40) ?? rf.telefono } : null;
+      const ctFrm = rf ? { nombre: limpio(body.contacto?.nombre) ?? rf.nombre, email: (limpio(body.contacto?.email) ?? rf.email)?.toLowerCase() ?? null, telefono: limpio(body.contacto?.telefono, 40) ?? rf.telefono, instagram: limpio(body.contacto?.instagram, 80)?.replace(/^@/, "") ?? null } : null;
       if (ctFrm && String(ctFrm.telefono ?? "").replace(/\D/g, "").length < 8) return json({ error: "Falta tu teléfono" }, 400);
 
       const { huecos, equipo } = await huecosDe(a);
@@ -925,7 +925,8 @@ Deno.serve(async (req) => {
         instagram: fijos.instagram ?? null, respuestas, atribucion, setter: a.setter, enlace: a.enlace, zona: zonaValida(body.zona),
       }).select("id").single();
       if (error) throw new Error(error.message);
-      if (rf) await db.from("mkt_frm_respuestas").update({ cita_id: cita.id, paso: "reservada", agenda_id: a.id, ...fijos }).eq("id", rf.id);
+      // instagram va solo a la cita (la respuesta del formulario no tiene esa columna).
+      if (rf) { const { instagram: _ig, ...ct } = fijos; await db.from("mkt_frm_respuestas").update({ cita_id: cita.id, paso: "reservada", agenda_id: a.id, ...ct }).eq("id", rf.id); }
       if (a.setter === "Atribución automática" && (a as { atribucion_id?: string | null }).atribucion_id) {
         await atribuirCita(cita.id, (a as { atribucion_id: string }).atribucion_id).catch((e) => console.error("atribucion", e));
       }

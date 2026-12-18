@@ -11,7 +11,7 @@ import { esPantalla, nid, respondida, type Contenido, type Pregunta as PreguntaF
 import { PreguntasCalendario } from "./PreguntasCalendario";
 import { EditorFormulario } from "./VistaFormularios";
 import { guardarAgenda } from "../datos";
-import { pasosDe, PASOS_RESERVA, type Agenda, type AccionNoCualifica, type Formulario, type PasoReserva, type Prellamada } from "../logica";
+import { CAMPOS_CONTACTO, pasosDe, PASOS_RESERVA, type PideCampo, type Agenda, type AccionNoCualifica, type Formulario, type PasoReserva, type Prellamada } from "../logica";
 
 type Props = {
   x: Agenda; set: <K extends keyof Agenda>(k: K, v: Agenda[K]) => void; editor: boolean; aviso: (t: string) => void;
@@ -121,6 +121,18 @@ export function FormularioCalendario({ x, set, editor, aviso, viejos }: Props) {
               <button type="button" className="btn ghost" disabled={i === orden.length - 1} onClick={() => mover(i + 1)} aria-label="Bajar">↓</button></>}</li>;
         })}
       </ol>
+      <div className="gfc-contacto"><b>Datos de contacto que pedimos</b>
+        <div className="gfc-contacto-filas">
+          {CAMPOS_CONTACTO.map((c) => {
+            const v = x.apariencia?.contacto?.[c.k] ?? c.def;
+            return <label key={c.k}><span>{c.t}</span>
+              <select value={v} disabled={!editor} onChange={(e) => set("apariencia", { ...(x.apariencia ?? {}), contacto: { ...(x.apariencia?.contacto ?? {}), [c.k]: e.target.value as PideCampo } })}>
+                <option value="obligatorio">Obligatorio</option><option value="opcional">Opcional</option><option value="no">No se pide</option>
+              </select></label>;
+          })}
+          <label><span>Teléfono (WhatsApp)</span><select disabled value="obligatorio"><option value="obligatorio">Siempre obligatorio</option></select></label>
+        </div>
+      </div>
       {elegido && (!elegido.publicado || !elegido.activo) && <p className="gfc-warn">⚠ Este orden se aplica cuando el formulario esté publicado. Ahora mismo la página de reserva usa el formulario antiguo, que va siempre «calendario y luego preguntas». Pulsa «Guardar y publicar» en las preguntas.</p>}
       {(() => {
         const c = orden.indexOf("contacto"), q = orden.indexOf("preguntas");
