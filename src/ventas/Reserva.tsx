@@ -179,7 +179,10 @@ export function Reserva({ slug }: { slug: string }) {
     huecosYa.current = llamar("huecos", { slug });
     huecosYa.current.catch(() => { huecosYa.current = null; });
     despertarFormularios();
-    llamar("info", { slug }).then(async (j: Info) => {
+    // Quién es, si el enlace lo dice (enlace personal o de un recordatorio): para dejar la nota «ha abierto el enlace» en su conversación.
+    const q0 = new URLSearchParams(window.location.search);
+    const quien = { nombre: q0.get("nombre") ?? "", email: q0.get("email") ?? "", telefono: q0.get("telefono") ?? q0.get("phone") ?? q0.get("tel") ?? "", instagram: q0.get("instagram") ?? q0.get("ig") ?? "" };
+    llamar("info", { slug, quien, seguir: q0.get("seguir"), prueba: q0.has("prueba") || undefined }).then(async (j: Info) => {
       if (j.frm) precargarFormulario(j.frm.slug).catch(() => {});
       setInfo(j);
       const ord = j.frm ? j.pasos ?? PASOS_DEFECTO : ["calendario" as const];

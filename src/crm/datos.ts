@@ -96,15 +96,18 @@ export async function marcarSeguimiento(eid: string, destino: { persona?: string
 export type Reel = { ig_media_id: string; permalink: string | null; portada: string | null; thumbnail_url: string | null; caption: string | null; publicado: string | null; tipo: string | null; idea: string | null; gancho: string | null; alcance: number | null };
 export type Toque = { conv_id: string; ig_media_id: string; cta: string | null; via: string; at: string };
 export type CitaCrm = Cita & { via?: { tipo: string; detalle: string | null; ref?: string | null; at?: string } | null };
-export type TodoPersona = { convs: ConvCrm[]; llamadas: LlamadaCrm[]; citas: CitaCrm[]; toques: Toque[]; reels: Record<string, Reel>; vias: Via[] };
+export type TodoPersona = { convs: ConvCrm[]; llamadas: LlamadaCrm[]; citas: CitaCrm[]; toques: Toque[]; reels: Record<string, Reel>; vias: Via[];
+  /** Lo que ha hecho el lead en la app (abre el enlace, deja datos, reserva…): las notas internas automáticas. */
+  actividad?: { at: string; texto: string }[] };
 
 /** Todo lo de una persona: conversaciones, llamadas (histórico y app), publicaciones por las que escribió. */
 export async function leerTodoPersona(eid: string, pid: string, reelId?: string | null): Promise<TodoPersona> {
   const sb = supabase();
-  const [c, l, ci] = await Promise.all([
+  const [c, l, ci, ac] = await Promise.all([
     sb.from("mkt_leads").select("*").eq("persona_id", pid).order("primer_at"),
     sb.from("mkt_crm_llamadas").select("*").eq("persona_id", pid).order("llamada_at", { ascending: false, nullsFirst: false }),
     sb.from("mkt_citas").select("*").eq("persona_id", pid).order("inicio", { ascending: false }),
+    sb.from("mkt_mensajes").select("at,texto").eq("persona_id", pid).eq("canal", "NOTA").eq("origen", "lead").is("borrado_at", null).order("at", { ascending: false }).limit(100),
   ]);
   fallo(c.error); fallo(l.error); fallo(ci.error);
   const convs = (c.data ?? []) as ConvCrm[];
@@ -118,7 +121,8 @@ export async function leerTodoPersona(eid: string, pid: string, reelId?: string 
   const vr = await sb.rpc("mkt_crm_vias", { pid });
   const vias = (vr.error ? [] : vr.data ?? []) as Via[];
   const ids = [...new Set([...toques.map((x) => x.ig_media_id), ...vias.filter((v) => v.tipo === "reel" && v.ref).map((v) => v.ref!), ...(reelId ? [reelId] : [])])];
-  return { convs, llamadas: (l.data ?? []) as LlamadaCrm[], citas: (ci.data ?? []) as CitaCrm[], toques, reels: await leerReels(eid, ids), vias };
+  return { convs, llamadas: (l.data ?? []) as LlamadaCrm[], citas: (ci.data ?? []) as CitaCrm[], toques, reels: await leerReels(eid, ids), vias,
+    actividad: ((ac.error ? [] : ac.data) ?? []) as { at: string; texto: string }[] };
 }
 export async function leerReels(eid: string, ids: string[]): Promise<Record<string, Reel>> {
   if (!ids.length) return {};

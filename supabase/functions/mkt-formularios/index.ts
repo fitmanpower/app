@@ -17,8 +17,9 @@
 // Cron (x-sync-key):
 //   POST ?accion=recordatorios  manda los recordatorios a quien lo dejó a medias (email/WhatsApp con enlace para seguir)
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { accionesDeEstado, criteriosIA, accionesQueTocan, limpiarEvaluacion, limpiarSenales, textoParaIA, contacto, descartadaYa, perfilGanador, urlLanding, recordatoriosQueTocan, errorDe, kArch, kCom, normalizar, puntuar, recorrido, conIA, preguntasIA, textoValor, type Linea, rellenar, versionPublica, type Contenido, type Respuestas } from "./motor.ts";
+import { accionesDeEstado, criteriosIA, accionesQueTocan, limpiarEvaluacion, limpiarSenales, textoParaIA, contacto, descartadaYa, perfilGanador, urlLanding, recordatoriosQueTocan, recordatorioListo, type Recordatorio, errorDe, kArch, kCom, normalizar, puntuar, recorrido, conIA, preguntasIA, textoValor, type Linea, rellenar, versionPublica, type Contenido, type Respuestas } from "./motor.ts";
 import { email, whatsapp } from "./avisos.ts";
+import { enviarInstagram, notaLead } from "./actividad.ts";
 import { ia, json, LimiteIA, type Turno } from "./ia.ts";
 import { GUION_POR_DEFECTO, SISTEMA_ASISTENTE, sistemaEvaluar, sistemaRoleplay } from "./prompts.ts";
 
@@ -478,6 +479,25 @@ async function evaluar(req: Request, b: Any) {
 // ─────────────────────────────── recordatorios (cron)
 
 /** Recorre los formularios activos con recordatorios y avisa a quien lo dejó a medias, con un enlace para seguir donde lo dejó. */
+/** Recordatorio escrito por la IA para esa persona: sus respuestas, su conversación (si se pide) y las instrucciones.
+ *  Siempre lleva el enlace para seguir; si la IA no lo pone, se añade al final. */
+async function textoIA(f: { empresa_id: string; nombre: string }, c: Contenido, r: Any, x: Recordatorio, vars: Record<string, string>): Promise<string> {
+  const conv = x.ia?.conversacion ? await conversacionPrevia(f.empresa_id, { email: r.email, telefono: r.telefono }).catch(() => "") : "";
+  const canal = x.tipo === "email" ? "un email (solo el cuerpo, sin asunto)" : x.tipo === "whatsapp" ? "un WhatsApp" : "un mensaje directo de Instagram";
+  const sistema = `Escribes ${canal} en español, en nombre del equipo de FitManPower, a una persona que empezó «${f.nombre}» y lo dejó a medias.
+Objetivo: que lo termine${r.agenda_id ? " y reserve su llamada" : ""} con el enlace. Tono cercano y natural, como una persona del equipo, sin sonar automático. Mensaje breve (2-5 frases), sin emojis en exceso.
+Pon el enlace tal cual, en una línea aparte: ${vars.enlace}
+Devuelve SOLO el texto del mensaje, sin comillas ni explicaciones.
+${x.ia?.instrucciones ? "\nINSTRUCCIONES DEL EQUIPO:\n" + x.ia.instrucciones : ""}${x.texto.trim() ? "\n\nEJEMPLO O BASE (adáptalo a la persona):\n" + x.texto : ""}`;
+  const datos = `NOMBRE: ${vars.nombre || "(sin nombre)"}\nRESPUESTAS QUE DIO HASTA AHORA:\n${textoParaIA(c, r.respuestas ?? {}) || "(ninguna todavía)"}${conv ? "\n\nCONVERSACIÓN PREVIA CON NOSOTROS (más antigua primero):\n" + conv : ""}`;
+  const o = await ia(db, f.empresa_id, sistema, [{ rol: "user", t: datos }], { max: 1200, esfuerzo: "low" });
+  let t = o.texto.trim().replace(/^["«]|["»]$/g, "").trim();
+  if (!t) throw new Error("La IA no devolvió texto");
+  t = t.replace(/\{enlace\}/g, vars.enlace);
+  if (!t.includes(vars.enlace)) t += "\n" + vars.enlace;
+  return t;
+}
+
 async function recordatorios(req: Request) {
   const { data: k } = await db.from("mkt_config").select("valor").eq("clave", "sync_key").maybeSingle();
   if (!k?.valor || req.headers.get("x-sync-key") !== k.valor) throw new Fallo("No autorizado", 401);
@@ -487,11 +507,11 @@ async function recordatorios(req: Request) {
   const agendas = new Map((ags ?? []).map((a) => [a.id as string, a.slug as string]));
   for (const f of fs ?? []) {
     const c = normalizar(f.publicado);
-    const rcs = (c.recordatorios ?? []).filter((x) => x.activo !== false && x.texto.trim());
+    const rcs = (c.recordatorios ?? []).filter((x) => x.activo !== false && recordatorioListo(x));
     if (!rcs.length) continue;
     const ahora = Date.now();
     const minH = Math.min(...rcs.map((x) => x.horas)), maxH = Math.max(...rcs.map((x) => x.horas));
-    const { data: rs } = await db.from("mkt_frm_respuestas").select("id,token,respuestas,params,email,telefono,nombre,actividad_at,avisos,agenda_id")
+    const { data: rs } = await db.from("mkt_frm_respuestas").select("id,token,respuestas,params,email,telefono,nombre,actividad_at,avisos,agenda_id,paso")
       .eq("formulario_id", f.id).eq("fase", "en_curso")
       .lte("actividad_at", new Date(ahora - minH * 3600000).toISOString())
       .gte("actividad_at", new Date(ahora - (maxH + 72) * 3600000).toISOString())
@@ -506,7 +526,7 @@ async function recordatorios(req: Request) {
       const at = new Date().toISOString();
       const log: Any[] = tocan.slice(0, -1).map((x) => ({ id: x.id, recordatorio: true, saltado: true, nombre: x.nombre ?? null, tipo: x.tipo, a: "persona", para: null, ok: false, error: "Saltado (tocaba otro más tarde)", at }));
       const x = tocan[tocan.length - 1];
-      const para = (x.tipo === "email" ? r.email : r.telefono) ?? "";
+      const para = (x.tipo === "email" ? r.email : x.tipo === "whatsapp" ? r.telefono : r.telefono || r.email) ?? "";
       // Se apunta antes de mandar, para no repetirlo si dos pasadas coinciden.
       await db.from("mkt_frm_respuestas").update({ avisos: [...avisos, ...log, { id: x.id, recordatorio: true, nombre: x.nombre ?? null, tipo: x.tipo, a: "persona", para: para || null, ok: false, error: "Enviando…", at }] }).eq("id", r.id);
       const vars: Record<string, string> = {
@@ -515,17 +535,29 @@ async function recordatorios(req: Request) {
         enlace: r.agenda_id && agendas.get(r.agenda_id) ? `${APP_URL}/r/${agendas.get(r.agenda_id)}?seguir=${r.token}` : `${APP_URL}/f/${f.slug}?seguir=${r.token}`,
       };
       let ok = false, err: string | null = null;
-      if (!para) err = x.tipo === "email" ? "Aún no ha escrito su email" : "Aún no ha escrito su teléfono";
+      let texto = "";
+      if (!para) err = x.tipo === "email" ? "Aún no ha escrito su email" : x.tipo === "whatsapp" ? "Aún no ha escrito su teléfono" : "Aún no ha dejado sus datos";
       else {
         try {
-          const texto = rellenar(x.texto, c, r.respuestas ?? {}, vars);
-          ok = x.tipo === "email"
-            ? await email(db, f.empresa_id, para, rellenar(x.asunto || `Termina «${f.nombre}»`, c, r.respuestas ?? {}, vars), texto)
-            : await whatsapp(db, f.empresa_id, para, texto);
-          if (!ok) err = x.tipo === "email" ? "No se pudo enviar el email (revisa Gmail o Resend en Conexiones)" : "No se pudo enviar el WhatsApp (revisa el número en Conexiones)";
+          texto = x.modo === "ia" ? await textoIA(f, c, r, x, vars) : rellenar(x.texto, c, r.respuestas ?? {}, vars);
+          if (x.tipo === "instagram") {
+            const o = await enviarInstagram(db, f.empresa_id, { email: r.email, telefono: r.telefono }, texto);
+            ok = o.ok; err = o.error ?? null;
+          } else {
+            ok = x.tipo === "email"
+              ? await email(db, f.empresa_id, para, rellenar(x.asunto || `Termina «${f.nombre}»`, c, r.respuestas ?? {}, vars), texto)
+              : await whatsapp(db, f.empresa_id, para, texto, x.numero);
+            if (!ok) err = x.tipo === "email" ? "No se pudo enviar el email (revisa Gmail o Resend en Conexiones)" : "No se pudo enviar el WhatsApp (revisa el número en Conexiones)";
+          }
         } catch (e) { err = (e as Error).message?.slice(0, 200) ?? "Error"; }
       }
       if (ok) enviados++;
+      // Nota interna en su conversación: lo dejó a medias y qué se le mandó (o por qué no se pudo).
+      const canal = x.tipo === "email" ? "email" : x.tipo === "whatsapp" ? "WhatsApp" : "Instagram";
+      await notaLead(db, f.empresa_id, { nombre: r.nombre, email: r.email, telefono: r.telefono },
+        `⏸ Lo dejó a medias (${r.agenda_id ? "reserva" : "formulario «" + f.nombre + "»"}${r.paso ? ", en el paso «" + r.paso + "»" : ""}).\n` +
+        (ok ? `📨 Recordatorio automático por ${canal}${x.modo === "ia" ? " (escrito por la IA)" : ""}:\n«${texto.slice(0, 1500)}»` : `⚠ No se le pudo mandar el recordatorio por ${canal}: ${err ?? "error"}`),
+        { minutos: 5, crear: !!r.agenda_id }); // fuera de un calendario (p. ej. candidatos) solo si ya tiene ficha
       await db.from("mkt_frm_respuestas").update({ avisos: [...avisos, ...log, { id: x.id, recordatorio: true, nombre: x.nombre ?? null, tipo: x.tipo, a: "persona", para: para || null, ok, error: err, at: new Date().toISOString() }] }).eq("id", r.id);
     }
   }

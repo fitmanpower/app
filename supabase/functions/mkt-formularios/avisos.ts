@@ -19,12 +19,13 @@ async function tokenGoogle(db: SupabaseClient, eid: string, personaId: string): 
   return j.access_token ?? null;
 }
 
-export async function whatsapp(db: SupabaseClient, eid: string, para: string, texto: string): Promise<boolean> {
+/** numero: id de la conexión («wa_…») desde la que mandarlo; si no está o no existe, el principal. */
+export async function whatsapp(db: SupabaseClient, eid: string, para: string, texto: string, numero?: string | null): Promise<boolean> {
   const to = para.replace(/\D/g, "");
   if (to.length < 8) return false;
   const { data: nums } = await db.from("mkt_credenciales").select("herramienta,secreto,datos").eq("empresa_id", eid).like("herramienta", "wa\\_%");
   const lista = (nums ?? []) as { herramienta: string; secreto: string; datos: Record<string, Any> }[];
-  const n = lista.find((x) => x.datos?.principal) || lista.find((x) => !x.datos?.equipo_id) || lista[0];
+  const n = (numero ? lista.find((x) => x.herramienta === numero) : undefined) || lista.find((x) => x.datos?.principal) || lista.find((x) => !x.datos?.equipo_id) || lista[0];
   if (!n) return false;
   const d = n.datos ?? {};
   if (d.modo === "api") {

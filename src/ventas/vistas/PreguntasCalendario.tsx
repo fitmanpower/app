@@ -4,7 +4,7 @@
 // En las preguntas de escribir (p. ej. la profesión) se puede dejar que decida la IA con un criterio.
 // Lo avanzado (saltos, condiciones, pantallas, recordatorios…) sigue en el apartado Formularios.
 import { useState } from "react";
-import { guardarFormulario, publicar, type Formulario as Frm } from "@/formularios/datos";
+import { guardarFormulario, leerFormulario, publicar, type Formulario as Frm } from "@/formularios/datos";
 import { esPantalla, nombreTipo, nuevaPregunta, nid, type Contenido, type Efecto, type Opcion, type Pregunta, type TipoPregunta } from "@/formularios/motor";
 
 const TIPOS_AQUI: { k: TipoPregunta; t: string }[] = [
@@ -37,9 +37,12 @@ export function PreguntasCalendario({ f, editor, aviso, onGuardado }: { f: Frm; 
   const guardar = async () => {
     setGuardando(true);
     try {
-      await guardarFormulario(f.id, { borrador: b });
-      await publicar(f.id, b);
-      if (!f.publicado || !f.activo) await guardarFormulario(f.id, { activo: true });
+      // Se lee de nuevo y solo se cambian las preguntas: así no pisa lo guardado en «Si lo deja a medias» (recordatorios).
+      const ya = await leerFormulario(f.id);
+      const borrador = ya ? { ...ya.borrador, preguntas: b.preguntas } : b;
+      await guardarFormulario(f.id, { borrador });
+      await publicar(f.id, borrador);
+      if (!(ya ?? f).publicado || !(ya ?? f).activo) await guardarFormulario(f.id, { activo: true });
       setCambios(false); onGuardado();
       aviso("Preguntas guardadas y publicadas: ya las ven los leads.");
     } catch (e) { aviso("No se pudo guardar: " + (e as Error).message); }
@@ -126,7 +129,7 @@ export function PreguntasCalendario({ f, editor, aviso, onGuardado }: { f: Frm; 
           <button className="btn primary" type="button" disabled={!cambios || guardando} onClick={guardar}>{guardando ? "Guardando…" : cambios ? "Guardar y publicar" : "Guardado"}</button>
         </div>
       )}
-      <p className="meta">¿Algo más avanzado (saltos, pantallas, recordatorios a quien lo deja a medias)? <a href={`/formularios/${f.id}`} target="_blank" rel="noreferrer">Ábrelo en Formularios ↗</a></p>
+      <p className="meta">¿Algo más avanzado (saltos, pantallas, tareas automáticas)? <a href={`/formularios/${f.id}`} target="_blank" rel="noreferrer">Ábrelo en Formularios ↗</a></p>
     </div>
   );
 }
