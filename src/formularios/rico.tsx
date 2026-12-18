@@ -236,3 +236,19 @@ export function deHtml(raiz: Element): string {
   while (lineas.length && !lineas[lineas.length - 1].trim()) lineas.pop();
   return lineas.join("\n");
 }
+
+// ——— Una sola línea con formato (bloques de los documentos de Sistemas) ———
+
+/** Texto de un bloque (puede tener saltos de línea con Mayús+Intro) → HTML del cuadro editable. Aquí «- » o «1. » no son listas. */
+export function lineaHtml(texto: string): string {
+  return (texto ?? "").split("\n").map((l) => nodosHtml(enLinea(l))).join("<br>");
+}
+/** HTML del cuadro editable de un bloque → texto con marcas (las líneas se juntan con saltos). */
+export function lineaDeHtml(raiz: Element): string {
+  return deHtml(raiz).replace(/^\[(centro|derecha|justificar)\] /gm, "");
+}
+/** Muestra el texto de un bloque con su formato. */
+export function EnLinea({ texto }: { texto: string }) {
+  const ls = (texto ?? "").split("\n");
+  return <>{ls.map((l, i) => <span key={i}>{i > 0 && <br />}{nodosReact(enLinea(l), i + ":")}</span>)}</>;
+}
