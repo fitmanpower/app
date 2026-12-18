@@ -117,8 +117,10 @@ export type Accion = {
  *  En el texto: {nombre}, {formulario}, {enlace} (enlace para continuar) y {r:<id de pregunta>}. */
 export type Recordatorio = {
   id: string; activo?: boolean; nombre?: string;
-  /** instagram: solo si la persona ya tiene conversación de Instagram y escribió en las últimas 24 h (norma de Meta). */
-  tipo: "email" | "whatsapp" | "instagram";
+  /** instagram: solo si la persona ya tiene conversación de Instagram y escribió en las últimas 24 h (norma de Meta).
+   *  conversacion: sigue por donde estaba hablando con nosotros (último canal: Instagram o WhatsApp y su número);
+   *  si no hay conversación (o Instagram ya no deja escribirle) va por WhatsApp y, sin teléfono, por email. */
+  tipo: "email" | "whatsapp" | "instagram" | "conversacion";
   horas: number;                                    // horas sin actividad antes de mandarlo
   asunto?: string;                                  // email
   texto: string;                                    // con modo «ia»: ejemplo o base (opcional)
@@ -566,7 +568,7 @@ export function normalizar(x: unknown): Contenido {
       ...(x.cuando === "estado" && x.tipo !== "estado" ? { cuando: "estado", ...(x.alEstado ? { alEstado: str(x.alEstado, 40) } : {}) } : {}),
     } as Accion;
   });
-  const recordatorios: Recordatorio[] = (Array.isArray(c0.recordatorios) ? c0.recordatorios : []).filter((x) => x && (x.tipo === "email" || x.tipo === "whatsapp" || x.tipo === "instagram")).slice(0, 10).map((x) => ({
+  const recordatorios: Recordatorio[] = (Array.isArray(c0.recordatorios) ? c0.recordatorios : []).filter((x) => x && (x.tipo === "email" || x.tipo === "whatsapp" || x.tipo === "instagram" || x.tipo === "conversacion")).slice(0, 10).map((x) => ({
     id: uid(x.id, "rc"), activo: x.activo !== false, ...(x.nombre ? { nombre: str(x.nombre, 80) } : {}), tipo: x.tipo,
     ...(x.tipo === "whatsapp" && typeof x.numero === "string" && /^wa_[\w-]{1,40}$/.test(x.numero) ? { numero: x.numero } : {}),
     ...(x.modo === "ia" ? { modo: "ia" as const, ia: { ...(x.ia?.instrucciones ? { instrucciones: str(x.ia.instrucciones, 2000) } : {}), ...(x.ia?.conversacion ? { conversacion: true } : {}) } } : {}),
