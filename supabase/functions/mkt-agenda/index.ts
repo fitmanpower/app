@@ -888,6 +888,16 @@ Deno.serve(async (req) => {
     const { a, f, frm } = await agendaDe(body.slug);
     const pre: Prellamada = (a as Agenda & { prellamada?: Prellamada }).prellamada ?? {};
 
+    // Clic del lead en un botón de la página de confirmación → nota en su conversación.
+    if (accion === "clic") {
+      const { data: c } = await db.from("mkt_citas").select("id,persona_id,nombre,email,telefono,instagram,created_at").eq("id", String(body.cita ?? "")).eq("agenda_id", a.id).maybeSingle();
+      if (c && Date.now() - Date.parse(c.created_at) < 3 * 864e5) {
+        await notaLead(db, a.empresa_id, { persona_id: c.persona_id, email: c.email, telefono: c.telefono, instagram: c.instagram },
+          `🖱 Ha pulsado «${String(body.que ?? "un botón").slice(0, 80)}» en la página de confirmación.`, { minutos: 10, crear: false });
+      }
+      return json({ ok: true });
+    }
+
     if (accion === "info") {
       if (!body.prueba) await db.rpc("mkt_agenda_contar", { aid: a.id, que: "visita" });
       // Enlace personal del lead (?l=…, creado desde su chat): sus datos para no pedírselos y nota «ha abierto su enlace».
@@ -1087,7 +1097,7 @@ Deno.serve(async (req) => {
       const msg = a.gracias?.mensaje || MENSAJE_GRACIAS;
       const res: ResultadoReserva = q ? q.c : noCualifica ? "no_cualifica" : "cualifica";
       const pf = paginaFin(a.gracias, res);
-      return json({ ok: true, titulo: a.gracias?.titulo || TITULO_GRACIAS, mensaje: msg, url: pf.url, bloques: pf.bloques, resultado: res, nombre: fijos.nombre ?? null, meet_url: meet,
+      return json({ ok: true, cita: cita.id, titulo: a.gracias?.titulo || TITULO_GRACIAS, mensaje: msg, url: pf.url, bloques: pf.bloques, resultado: res, nombre: fijos.nombre ?? null, meet_url: meet,
         inicio: inicio.toISOString(), fin: fin.toISOString(), calendario: a.nombre, closer: closer.nombre.split(" ")[0], whatsapp: (frm ? pre.whatsapp : f?.ajustes?.whatsapp) ?? null });
     }
     return json({ error: "Acción no válida" }, 400);
