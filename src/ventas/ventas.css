@@ -615,3 +615,16 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 .gfc-e.sub .gfc-e-b i{background:#fcd968}
 .gfc-e-n{text-align:right;font-weight:600}
 .gfc-e-n small{font-weight:400;color:#6b7280}
+/* Criterios de atribución (Detalles básicos) */
+.gat{margin:14px 0;padding:12px 14px;border:1px solid #e5e7eb;border-radius:10px;background:#fafafa}
+.gat-fila{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}
+.gat-fila select,.gat-fila input{min-width:160px}
+.gat-res{margin:8px 0;padding-left:18px;font-size:13.5px;line-height:1.5}
+.gat-nota{color:#6b7280;font-size:12px}
+.gat-capa{position:fixed;inset:0;z-index:70;background:rgba(17,24,39,.45);display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:30px 12px}
+.gat-ventana{background:#fff;border-radius:14px;max-width:680px;width:100%;padding:18px 20px;box-shadow:0 20px 50px rgba(0,0,0,.2)}
+.gat-ed{display:flex;flex-direction:column;gap:6px}
+.gat-ed textarea{font:inherit}
+.gat-pie{display:flex;gap:8px;align-items:center;margin-top:14px}
+.gat-pie .sp{flex:1}
+.gat-borrar{color:#b91c1c}

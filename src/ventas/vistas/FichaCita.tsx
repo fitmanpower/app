@@ -217,6 +217,15 @@ export function FichaCita({ cita: inicial, agendas, equipo, onCerrar, onCambio }
           </section>
         )}
 
+        {c.atribucion_setter && (
+          <section className="fc-sec">
+            <h4>Atribución · {c.atribucion_setter.tipo === "ia" ? "🤖 Reserva de IA" : "🙋 Reserva de setter"}</h4>
+            <p>{c.atribucion_setter.pagos.length ? c.atribucion_setter.pagos.map((p) => `${p.setter}: ${p.importe} €`).join(" · ") : "Nadie cobra todavía (revisa el porqué)."}</p>
+            <ul className="meta">{c.atribucion_setter.porque.map((t, i) => <li key={i}>{t}</li>)}</ul>
+            <p className="meta">Reglas «{c.atribucion_setter.reglas}»{c.atribucion_setter.sin_autor ? ` · ⚠️ ${c.atribucion_setter.sin_autor} mensaje(s) enviados fuera de la app: no se sabe quién los escribió` : ""}</p>
+          </section>
+        )}
+
         <section className="fc-sec">
           <h4>Origen</h4>
           {origenDe(c.atribucion ?? {}).length ? <dl className="fc-dl">{origenDe(c.atribucion).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl> : <p className="meta">Sin datos de origen en el enlace.</p>}

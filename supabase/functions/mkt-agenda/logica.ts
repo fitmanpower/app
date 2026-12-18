@@ -59,6 +59,8 @@ export type Agenda = {
   color: string | null; orden: number; enlaces?: Enlace[]; dia_extra?: DiaExtra | null; titulo_evento?: string | null;
   /** Tipo de llamada de sus reservas (clave de mkt_llamada_tipos; vacío = venta). */
   tipo_llamada?: string | null;
+  /** Reglas de atribución (mkt_atribucion_reglas) cuando el setter es «Atribución automática». */
+  atribucion_id?: string | null;
   notificaciones?: Notificacion[] | null;
   /** Cómo se ve la página de reserva: logo, color principal y aviso arriba (vacío = lo de siempre). */
   apariencia?: Apariencia | null;
@@ -102,6 +104,8 @@ export type Cita = {
   id: string; empresa_id: string; agenda_id: string | null; equipo_id: string | null; inicio: string; fin: string;
   estado: string; cualifica: boolean | null; motivos: string[]; nombre: string | null; email: string | null; telefono: string | null;
   instagram: string | null; respuestas: Respuesta[]; atribucion: Record<string, string>; setter: string | null;
+  /** Resultado de la atribución automática (IA o setter y cuánto cobra), ver atribucion.ts. */
+  atribucion_setter?: { tipo: "ia" | "humano"; pagos: { setter: string; importe: number }[]; porque: string[]; sin_autor: number; reglas: string } | null;
   meet_url: string | null; created_at: string;
   token?: string; zona?: string | null; enlace?: string | null; google_event_id?: string | null; updated_at?: string;
   /** Cambios de la llamada: {t, tipo: reagendada|cancelada|cambio_closer, por: lead|equipo, motivo, antes, quien…}. */

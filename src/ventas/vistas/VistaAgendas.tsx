@@ -14,6 +14,7 @@ import { Franjas } from "./VistaEquipo";
 import { RevisarCalendario } from "./RevisarCalendario";
 import { EditorAvisos } from "./EditorAvisos";
 import { EditorDescripcion } from "./EditorDescripcion";
+import { ReglasAtribucion } from "./ReglasAtribucion";
 
 /** Dirección pública de reserva (agenda.fitmanpower.com cuando esté el DNS; mientras, la de la app). */
 export const urlReserva = (slug: string) => `${typeof window !== "undefined" ? window.location.origin : ""}/r/${slug}`;
@@ -264,6 +265,7 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, seccion, en
             <div className="ge-2">
               <label className="ge-campo">Setter de este calendario<SelectSetter valor={x.setter ?? null} setters={setters} editor={editor} onCambio={(v) => set("setter", v ?? null)} /></label>
             </div>
+            {x.setter === SETTER_AUTO && <ReglasAtribucion empresa={x.empresa_id} valor={x.atribucion_id} onCambio={(v) => set("atribucion_id", v)} editor={editor} setters={setters} aviso={aviso} />}
             <label className="ge-switch"><input type="checkbox" checked={x.activo} disabled={!editor} onChange={(e) => set("activo", e.target.checked)} /><span />Calendario activo</label>
           </>}
 
