@@ -645,3 +645,12 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 .ge-frase-sub{margin-left:18px;color:#475467}
 .ge-frase-sub small{color:#667085}
 .ge-resumen{margin-top:14px;padding:10px 12px;background:#f5f8ff;border:1px solid #d1e0ff;border-radius:8px;font-size:13px;color:#344054}
+/* Personal: añadir equipo de golpe y reparto por cualificación */
+.ge-grupos{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0 14px;font-size:13px;color:#475467}
+.ge-grupos small{color:#667085}
+.gta-cual{margin-top:12px}
+.gta-cual input[type=number]{width:64px;padding:4px 6px;border:1px solid #d0d5dd;border-radius:6px;margin:0 4px}
+.gta-tabla{width:100%;border-collapse:collapse;margin:10px 0;font-size:13px}
+.gta-tabla th,.gta-tabla td{text-align:left;padding:6px 8px;border-bottom:1px solid #eaecf0}
+.gta-tabla th{font-weight:500;color:#475467}
+.gta-tabla small{color:#98a2b3}
