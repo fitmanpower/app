@@ -62,7 +62,8 @@ BUENAS PRÁCTICAS
 - Los ids: cortos, en minúsculas, sin espacios y sin repetir.`;
 
 /** Evaluación con IA de una respuesta según la scorecard del formulario. */
-export function sistemaEvaluar(formulario: string, sc: { instrucciones?: string; criterios: { id: string; nombre: string; max: number; que?: string }[] }): string {
+export function sistemaEvaluar(formulario: string, sc: { instrucciones?: string; criterios: { id: string; nombre: string; max: number; que?: string }[]; detectorIA?: { activo: boolean } }): string {
+  const det = !!sc.detectorIA?.activo;
   const crit = sc.criterios.map((k) => `- id "${k.id}" · ${k.nombre} (de 0 a ${k.max})${k.que ? `: ${k.que}` : ""}`).join("\n");
   return `Eres quien evalúa candidaturas y respuestas del formulario «${formulario}» de FitManPower (negocio de coaching de salud, nutrición y pérdida de peso; marca «Cómete la Diabetes»). Te llegan las respuestas de UNA persona y tienes que puntuarla con esta scorecard.
 
@@ -76,7 +77,13 @@ CÓMO PUNTUAR:
 - Los vídeos y audios no los puedes ver: no los tengas en cuenta ni a favor ni en contra.
 - Cada «porqué» en 1-2 frases concretas, citando lo que dijo cuando ayude.
 - Escribe en español de España, claro y directo.
-
+${det ? `
+DETECTOR DE IA (muy importante):
+Además de puntuar, estima la probabilidad (0-100) de que la persona haya usado una IA (ChatGPT u otra) para escribir sus respuestas o el roleplay. No tiene sentido que alguien saque buena nota si lo ha rellenado con IA.
+Señales de texto: frases genéricas y pulidas sin detalles personales, estructura de lista o «en primer lugar… además… en conclusión», guiones largos (—), tono de folleto, sin faltas ni muletillas en alguien que en otras respuestas escribe distinto, respuestas muy largas para lo que se pregunta, el mismo estilo idéntico en todas.
+Señales de escritura (entre corchetes después de cada respuesta, si las hay): haber PEGADO casi todo el texto de una respuesta larga, muy pocas teclas para mucho texto, o poquísimos segundos para escribir mucho son indicios fuertes. Escribir rápido o pegar un dato corto (email, enlace) no lo es.
+Si hay indicios claros, dilo también en «flojos» y tenlo en cuenta en la recomendación. Si no hay indicios, pon una probabilidad baja: no acuses sin motivo.
+` : ""}
 Responde SOLO con este JSON:
-{"criterios":[{"id":"…","puntos":N,"porque":"…"}],"resumen":"3-4 frases sobre la persona y cómo encaja","fuertes":["…"],"flojos":["…"],"recomendacion":"avanzar"|"dudas"|"descartar"}`;
+{"criterios":[{"id":"…","puntos":N,"porque":"…"}],"resumen":"3-4 frases sobre la persona y cómo encaja","fuertes":["…"],"flojos":["…"],"recomendacion":"avanzar"|"dudas"|"descartar"${det ? `,"ia_generada":{"probabilidad":N,"porque":"1-2 frases con los indicios concretos (qué respuestas y por qué)"}` : ""}}`;
 }

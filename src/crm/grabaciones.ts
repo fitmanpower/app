@@ -9,6 +9,8 @@ export type Metrica = { id: string; nombre: string; tipo: "numero" | "si_no" | "
 export type TipoLlamada = {
   id: string; empresa_id: string; clave: string; nombre: string; color: string; descripcion: string | null; analisis: string | null;
   criterios: Criterio[]; comprobar: Comprobar[]; metricas: Metrica[]; orden: number; activo: boolean;
+  /** Scorecard de Sistemas: si está, la puntuación usa sus criterios (y no los propios del tipo). */
+  scorecard_id?: string | null;
 };
 export type Resumen = {
   resumen?: string; puntos?: string[]; objeciones?: string[]; siguientes?: string[]; resultado?: string; temperatura?: "caliente" | "templado" | "frio" | null;

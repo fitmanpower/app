@@ -23,6 +23,8 @@ export const APARTADOS: Apartado[] = [
   { k: "crm_clientes", t: "CRM · Clientes (coach)", rutas: ["/crm/clientes"] },
   // Llamadas grabadas (venta, follow up, onboarding, seguimiento…), con su propio apartado en el menú; la clave sigue siendo la de antes.
   { k: "crm_grabaciones", t: "Grabaciones", rutas: ["/llamadas", "/crm/grabaciones", "/crm/grabacion"] },
+  // Sistemas del negocio: SOPs, playbooks y scorecards (cada documento puede ser solo para algunos puestos).
+  { k: "sistemas", t: "Sistemas (SOPs, playbooks, scorecards)", rutas: ["/sistemas"] },
 ];
 export const CRM_APARTADOS = ["crm_todos", "crm_setting", "crm_llamadas", "crm_clientes"];
 export type Nivel = "admin" | "editor" | "lector";
