@@ -1,0 +1,51 @@
+/* Asistente de IA (panel a la derecha en todas las pantallas). */
+.asis .btn.mini,.asis-hola .btn.mini{min-height:32px;padding:4px 10px;font-size:12.5px}
+.asis-pestana{position:fixed;right:0;top:50%;transform:translateY(-50%);z-index:25;border:1px solid var(--line);border-right:0;background:var(--ink);color:var(--bg);
+  border-radius:10px 0 0 10px;padding:10px 6px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;font:800 12px/1 Montserrat,system-ui,sans-serif;box-shadow:0 4px 18px #0003}
+.asis-pestana span{font-size:10.5px;letter-spacing:.04em}
+.asis-pestana:hover{padding-right:10px}
+.asis{position:fixed;top:0;right:0;bottom:0;width:400px;max-width:100vw;z-index:30;background:var(--bg);border-left:1px solid var(--line);
+  display:flex;flex-direction:column;box-shadow:-8px 0 30px #0002}
+@media(min-width:1100px){:root.asis-abierto .area{margin-right:400px}}
+.asis-top{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line)}
+.asis-top .sp{flex:1}
+.asis-donde{font-size:11.5px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px}
+.asis-x{border:0;background:none;font-size:24px;line-height:1;cursor:pointer;color:var(--ink);padding:0 4px}
+.asis-msgs{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px;overscroll-behavior:contain}
+.asis-m{max-width:94%;font-size:13.5px;line-height:1.5;display:flex;flex-direction:column;gap:6px}
+.asis-m.yo{align-self:flex-end;background:var(--y);color:#111;padding:8px 12px;border-radius:12px 12px 2px 12px}
+.asis-m.ia{align-self:flex-start;width:94%}
+.asis-m .pre{white-space:pre-wrap}
+.asis-md{background:var(--soft);padding:9px 12px;border-radius:12px 12px 12px 2px;overflow-wrap:anywhere}
+.asis-md p{margin:0 0 6px}.asis-md p:last-child{margin-bottom:0}
+.asis-md ul,.asis-md ol{margin:0 0 6px;padding-left:20px}
+.asis-md code{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:0 4px;font-size:12px}
+.asis-md a{color:inherit;text-decoration:underline}
+.asis-tabla{overflow-x:auto;margin:4px 0 8px}
+.asis-tabla table{border-collapse:collapse;font-size:12px;min-width:100%}
+.asis-tabla th,.asis-tabla td{border:1px solid var(--line);padding:3px 6px;text-align:left;vertical-align:top}
+.asis-tabla th{background:var(--bg)}
+.asis-uso{font-size:11.5px;color:var(--mut);padding:0 4px}
+.asis-uso.mal{color:#c0392b}
+.asis-card{border:1px solid var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:6px;background:var(--bg)}
+.asis-card.espera{border-color:var(--y);box-shadow:0 0 0 2px #f9b90033}
+.asis-card-t{font-weight:700;font-size:13px}
+.asis-card-d{font-size:12px;color:var(--mut)}
+.asis-card-x summary{font-size:11.5px;color:var(--mut);cursor:pointer}
+.asis-card-x pre{font-size:11px;max-height:220px;overflow:auto;background:var(--soft);padding:6px;border-radius:6px;white-space:pre-wrap;margin:6px 0 0}
+.asis-card-b{display:flex;gap:6px}
+.asis-card-e{font-size:12px;color:var(--mut)}
+.asis-card-e.ok{color:#1e8449;font-weight:700}
+.asis-card-e.mal{color:#c0392b}
+.asis-hola{font-size:13.5px;color:var(--ink)}
+.asis-hola p{margin:0 0 10px}
+.asis-ej{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+.asis-pensando{font-size:12.5px;color:var(--mut)}
+.asis-pensando i{animation:asis-p 1.2s infinite;font-style:normal}
+.asis-pensando i:nth-child(2){animation-delay:.2s}.asis-pensando i:nth-child(3){animation-delay:.4s}
+@keyframes asis-p{0%,60%,100%{opacity:.2}30%{opacity:1}}
+.asis-err{font-size:12.5px;color:#c0392b;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.asis-sin{display:flex;gap:6px;align-items:center;font-size:11.5px;color:var(--mut);padding:6px 12px 0}
+.asis-caja{display:flex;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--line);align-items:flex-end}
+.asis-caja textarea{flex:1;resize:none;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font:inherit;font-size:14px;background:var(--bg);color:var(--ink);max-height:160px}
+@media(max-width:600px){.asis{width:100vw}.asis-pestana{top:auto;bottom:88px;transform:none}}
