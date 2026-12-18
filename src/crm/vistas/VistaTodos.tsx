@@ -8,6 +8,7 @@ import { actualizarCrm, leerPersonas, POR_PAGINA } from "../datos";
 import { ETAPAS, euros, fCorta, nombreDe, origenPersona, viaTxt, type PersonaCrm } from "../tipos";
 import { origenesActuales, sistemasDe, subsDe } from "@/marketing/logica/origenes";
 import { Cabecera, Etapa, Paginas, useRetraso } from "./Cabecera";
+import { Duplicados } from "./Duplicados";
 
 export function VistaTodos() {
   const { sesion, admin, aviso } = useMarketing();
@@ -18,6 +19,8 @@ export function VistaTodos() {
   const [pagina, setPagina] = useState(0);
   const [res, setRes] = useState<{ filas: PersonaCrm[]; total: number } | null>(null);
   const [ocupado, setOcupado] = useState("");
+  const [dup, setDup] = useState(false);
+  const [recarga, setRecarga] = useState(0);
   const qd = useRetraso(q);
 
   useEffect(() => {
@@ -25,7 +28,7 @@ export function VistaTodos() {
     leerPersonas(sesion.empresaId, { q: qd, etapas: etapa ? [etapa] : [], captacion: canal.split("|")[0] || undefined, subsistema: canal.split("|")[1] || undefined, pagina })
       .then((r) => vivo && setRes(r), (e) => aviso("No se pudo leer el CRM: " + e.message));
     return () => { vivo = false; };
-  }, [sesion.empresaId, qd, etapa, canal, pagina, aviso, ocupado]);
+  }, [sesion.empresaId, qd, etapa, canal, pagina, aviso, ocupado, recarga]);
 
   const accion = async (k: string, f: () => Promise<unknown>, ok: (r: any) => string) => { // eslint-disable-line @typescript-eslint/no-explicit-any
     setOcupado(k);
@@ -37,9 +40,11 @@ export function VistaTodos() {
     <>
       <Cabecera extra={admin && (
         <>
+          <button className="btn" onClick={() => setDup(!dup)}>🔗 Duplicados</button>
           <button className="btn" disabled={!!ocupado} onClick={() => accion("enl", () => actualizarCrm(sesion.empresaId), (r) => `Actualizado: ${r.conversaciones} conversaciones, ${r.llamadas} llamadas y ${r.citas} citas nuevas enlazadas`)}>{ocupado === "enl" ? "Actualizando…" : "Actualizar"}</button>
         </>
       )} />
+      {dup && <Duplicados empresa={sesion.empresaId} aviso={aviso} alCerrar={() => setDup(false)} alUnir={() => setRecarga((n) => n + 1)} />}
       <div className="crm-bar">
         <input type="search" placeholder="Buscar por nombre, @instagram, email o teléfono" value={q} onChange={(e) => { setPagina(0); setQ(e.target.value); }} />
         <select value={etapa} onChange={(e) => { setPagina(0); setEtapa(e.target.value); }} aria-label="Etapa">
