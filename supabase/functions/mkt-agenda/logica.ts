@@ -95,7 +95,7 @@ export type Agenda = {
   modo?: ModoAgenda | null;
   /** Tiempo libre que se deja antes y después de cada llamada (minutos): no se ofrece una hora si choca con algo dentro de ese margen. */
   margen_antes_min?: number | null; margen_despues_min?: number | null;
-  setter: string | null; recordatorios: Recordatorio[]; gracias: { titulo?: string; mensaje?: string; url?: string }; pago: { importe?: number; nota?: string };
+  setter: string | null; recordatorios: Recordatorio[]; gracias: Gracias; pago: { importe?: number; nota?: string };
   color: string | null; orden: number; enlaces?: Enlace[]; dia_extra?: DiaExtra | null; titulo_evento?: string | null;
   /** Tipo de llamada de sus reservas (clave de mkt_llamada_tipos; vacío = venta). */
   tipo_llamada?: string | null;
@@ -487,6 +487,45 @@ export function elegirCloser(a: Agenda, libres: string[], citasRecientes: Record
 
 export const slugDe = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
 export const idPregunta = () => "q" + Math.random().toString(36).slice(2, 9);
+
+/** Página de confirmación: bloques que ve el lead al reservar. Una por resultado del formulario. */
+export type TipoBloqueFin = "titulo" | "cita" | "texto" | "calendario" | "meet" | "whatsapp" | "boton" | "video" | "imagen";
+export type BloqueFin = { id: string; t: TipoBloqueFin; texto?: string; url?: string };
+export type ResultadoReserva = "cualifica" | "setteo" | "no_cualifica";
+export type PaginaFin = { /** solo setteo/no_cualifica: true = igual que la de «Cualifica» */ igual?: boolean; url?: string; bloques?: BloqueFin[] };
+export type Gracias = { titulo?: string; mensaje?: string; url?: string; paginas?: Partial<Record<ResultadoReserva, PaginaFin>> };
+export const RESULTADOS_RESERVA: { k: ResultadoReserva; t: string; color: string }[] = [
+  { k: "cualifica", t: "Cualifica", color: "#16a34a" },
+  { k: "setteo", t: "Requiere setteo", color: "#f97316" },
+  { k: "no_cualifica", t: "No cualifica", color: "#dc2626" },
+];
+export const BLOQUES_FIN: { t: TipoBloqueFin; nombre: string; d: string }[] = [
+  { t: "titulo", nombre: "Título", d: "Con el check verde" },
+  { t: "cita", nombre: "Datos de la llamada", d: "Día, hora, zona y con quién" },
+  { t: "texto", nombre: "Texto", d: "Un párrafo" },
+  { t: "calendario", nombre: "Añadir a mi calendario", d: "Google, Apple, Outlook" },
+  { t: "meet", nombre: "Botón de la videollamada", d: "Enlace de Meet o Zoom" },
+  { t: "whatsapp", nombre: "Confirmar por WhatsApp", d: "Abre WhatsApp con «CONFIRMO»" },
+  { t: "boton", nombre: "Botón con enlace", d: "A la web que quieras" },
+  { t: "video", nombre: "Vídeo", d: "YouTube, Vimeo o Loom" },
+  { t: "imagen", nombre: "Imagen", d: "Dirección de la imagen" },
+];
+export const TITULO_GRACIAS = "¡Tu llamada está reservada!";
+export const MENSAJE_GRACIAS = "Te escribiremos por WhatsApp para confirmar la llamada. Asegúrate de estar en un lugar tranquilo y conéctate 5 minutos antes.";
+/** La página de siempre (la que había antes de poder diseñarla). */
+export function bloquesDefecto(g?: { titulo?: string; mensaje?: string } | null): BloqueFin[] {
+  return [
+    { id: "b1", t: "titulo", texto: g?.titulo || TITULO_GRACIAS }, { id: "b2", t: "cita" }, { id: "b3", t: "texto", texto: g?.mensaje || MENSAJE_GRACIAS },
+    { id: "b4", t: "calendario" }, { id: "b5", t: "meet" }, { id: "b6", t: "whatsapp" },
+  ];
+}
+/** Qué página ve el lead según el resultado: url (otra web) o bloques. */
+export function paginaFin(g: Gracias | null | undefined, res: ResultadoReserva): { url: string | null; bloques: BloqueFin[] } {
+  const base = g?.paginas?.cualifica;
+  const p = res !== "cualifica" && g?.paginas?.[res] && g.paginas[res]!.igual === false ? g.paginas[res]! : base;
+  if (!p) return { url: g?.url || null, bloques: bloquesDefecto(g) };
+  return { url: p.url || null, bloques: p.bloques?.length ? p.bloques : bloquesDefecto(g) };
+}
 
 /** El calendario tal como lo ve un enlace concreto (sus ajustes pisan los del calendario). */
 export function conEnlace(a: Agenda, slug: string): Agenda & { enlace: string | null } {

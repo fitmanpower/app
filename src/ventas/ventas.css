@@ -670,3 +670,19 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 .gmc-rap .btn.on{background:#eef4ff;border-color:#84adff}
 .gfc-res-f .sp{flex:1}
 .gta-orden{white-space:nowrap}.gta-orden .btn{padding:2px 7px;margin-left:3px}
+.gcf-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 10px}
+.gcf-tabs button{border:1px solid #d0d5dd;background:var(--bg);border-radius:999px;padding:6px 12px;font:inherit;font-size:13px;cursor:pointer;color:var(--ink)}
+.gcf-tabs button.on{border-color:#84adff;background:#eef4ff;font-weight:600}
+.gcf-tabs small{color:var(--mut);font-weight:400}
+.gcf-cuerpo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start;margin-top:8px}
+@media (max-width:1100px){.gcf-cuerpo{grid-template-columns:1fr}}
+.gcf-bloques{display:flex;flex-direction:column;gap:8px}
+.gcf-b{border:1px solid #eaecf0;border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:6px;background:var(--bg)}
+.gcf-b-cab{display:flex;align-items:center;gap:8px;font-size:13px}
+.gcf-b-cab .sp{flex:1}.gcf-b-cab .btn{padding:2px 7px}
+.gcf-b input,.gcf-b textarea{border:1px solid #d0d5dd;border-radius:6px;padding:7px 9px;font:inherit;font-size:13px;width:100%;box-sizing:border-box;background:var(--bg);color:var(--ink)}
+.gcf-2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.gcf-add{display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-size:12.5px}
+.gcf-add .btn{padding:3px 8px;font-size:12px}
+.gcf-prev{position:sticky;top:8px}
+.gcf-card{width:100%;min-height:0;padding:24px 18px;color:#1d2433}

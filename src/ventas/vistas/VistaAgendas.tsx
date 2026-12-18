@@ -9,6 +9,7 @@ import { useMarketing } from "@/marketing/Contexto";
 import { borrarAgenda, guardarAgenda, guardarFormulario, guardarPersona, leerAgendas, leerEquipo, leerFormularios } from "../datos";
 import { FormularioCalendario, SiNoCualifica } from "./FormularioCalendario";
 import { MetricasCalendario } from "./MetricasCalendario";
+import { EditorConfirmacion } from "./EditorConfirmacion";
 import { origenesActuales, sistemaDe, sistemasDe, TIPOS_CALENDARIO } from "@/marketing/logica/origenes";
 import { MIN_LLAMADAS_CIERRE, MODOS_AGENDA, modoDe, notificacionesDe, porcentajesCierre, PREGUNTA_TELEFONO, slugDe, TITULO_EVENTO, type Agenda, type DiaExtra, type Enlace, type Formulario, type Franja, type Horario, type Persona, type Recordatorio } from "../logica";
 import { Franjas } from "./VistaEquipo";
@@ -388,16 +389,8 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, seccion, en
           </>}
 
           {sec === "formulario" && <>
-            <h3>Página de confirmación</h3><p className="ge-sub-t">Lo que ve el lead nada más reservar. La de FitManPower ya está hecha: muestra la fecha y hora, el enlace de Meet, «Añadir a mi calendario» y «Confirmar por WhatsApp». Solo cambia el texto si quieres.</p>
-            <div className="ge-radios">
-              <label><input type="radio" checked={!x.gracias?.url} disabled={!editor} onChange={() => set("gracias", { ...x.gracias, url: "" })} /> Página de FitManPower (recomendada)</label>
-              <label><input type="radio" checked={!!x.gracias?.url} disabled={!editor} onChange={() => set("gracias", { ...x.gracias, url: x.gracias?.url || "https://" })} /> Llevar a otra página</label>
-            </div>
-            {x.gracias?.url ? <label className="ge-campo">Dirección de la página<input type="url" value={x.gracias.url} disabled={!editor} onChange={(e) => set("gracias", { ...x.gracias, url: e.target.value })} /></label> : <>
-              <label className="ge-campo">Título<input type="text" value={x.gracias?.titulo ?? ""} disabled={!editor} placeholder="¡Tu llamada está reservada!" onChange={(e) => set("gracias", { ...x.gracias, titulo: e.target.value })} /></label>
-              <label className="ge-campo">Texto<textarea rows={4} value={x.gracias?.mensaje ?? ""} disabled={!editor} placeholder="Te escribiremos por WhatsApp para confirmar la llamada. Asegúrate de estar en un lugar tranquilo y conéctate 5 minutos antes." onChange={(e) => set("gracias", { ...x.gracias, mensaje: e.target.value })} /></label>
-              <p className="meta">El botón «Confirmar por WhatsApp» usa el número de «WhatsApp para dudas» (abajo).</p>
-            </>}
+            <h3>Página de confirmación</h3><p className="ge-sub-t">Lo que ve el lead nada más reservar. Puedes tener una distinta según el resultado del formulario: cualifica, requiere setteo o no cualifica. Monta cada una con bloques y mira el resultado a la derecha.</p>
+            <EditorConfirmacion x={x} set={set} editor={editor} />
             <p className="ge-lbl gfc-tit">Si no cualifica</p>
             <SiNoCualifica x={x} set={set} editor={editor} />
           </>}
