@@ -52,7 +52,8 @@ export function FormularioCalendario({ x, set, editor, aviso, viejos }: Props) {
   const elegido = forms?.find((f) => f.id === x.frm_id) ?? null;
   const usables = (forms ?? []).filter((f) => !f.agenda_id || f.agenda_id === x.id);
   const [modo, setModo] = useState<"existente" | "propio" | null>(null);
-  const modoVisto = modo ?? (elegido ? (elegido.agenda_id === x.id ? "propio" : "existente") : null);
+  // Sin formulario nuevo elegido: por defecto «crear uno solo para este calendario» (lo más habitual).
+  const modoVisto = modo ?? (elegido ? (elegido.agenda_id === x.id ? "propio" : "existente") : "propio");
   const viejo = viejos.find((f) => f.id === x.formulario_id) ?? null;
   const orden = pasosDe(x);
 
@@ -104,7 +105,7 @@ export function FormularioCalendario({ x, set, editor, aviso, viejos }: Props) {
     {elegido && <EstadoFrm f={elegido} onEditar={editor ? () => setEditando(elegido.id) : undefined} />}
 
     {!x.frm_id && viejo && (
-      <details className="gfc-viejo">
+      <details className="gfc-viejo" open>
         <summary>Formulario actual (versión antigua) · {viejo.nombre}</summary>
         <p className="meta">Sigue funcionando hasta que elijas uno arriba. Al crear uno solo para este calendario se copian estas preguntas (sin nombre, email ni teléfono, que van en su paso). Las respuestas a medias, los recordatorios y el embudo solo funcionan con el formulario nuevo.</p>
         <EditorFormulario key={viejo.id} f={viejo} editor={editor} aviso={aviso} onCerrar={() => {}} incrustado />
@@ -128,7 +129,7 @@ export function FormularioCalendario({ x, set, editor, aviso, viejos }: Props) {
               <button type="button" className="btn ghost" disabled={i === orden.length - 1} onClick={() => mover(i + 1)} aria-label="Bajar">↓</button></>}</li>;
         })}
       </ol>
-      {elegido && (!elegido.publicado || !elegido.activo) && <p className="gfc-warn">⚠ Este orden se aplica cuando el formulario esté publicado. Ahora mismo la página de reserva usa el formulario antiguo, que va siempre «calendario y luego preguntas». Pulsa «Editar preguntas aquí» y luego «Publicar».</p>}
+      {elegido && (!elegido.publicado || !elegido.activo) && <p className="gfc-warn">⚠ Este orden se aplica cuando el formulario esté publicado. Ahora mismo la página de reserva usa el formulario antiguo, que va siempre «calendario y luego preguntas». Pulsa «Editar el formulario» y luego «Publicar».</p>}
       <small className="meta">Con los datos de contacto antes que las preguntas, a quien lo deja a medias se le puede repescar (recordatorios en el formulario, pestaña «Recordatorios»).</small>
       <p className="gfc-nota">💡 Los datos de contacto que ya tengamos se rellenan solos: si el enlace lleva <code>?nombre=</code>, <code>?email=</code> o <code>?telefono=</code> (como el enlace personal que se manda desde el chat), salen escritos, y si están los tres el lead se salta ese paso.</p>
 
@@ -182,7 +183,7 @@ function EstadoFrm({ f, onEditar }: { f: Frm; onEditar?: () => void }) {
       {(sinPublicar || !f.activo) && <p className="gfc-warn">⚠ Sin publicar o desactivado: mientras tanto la reserva sigue con el formulario antiguo (o sin preguntas). Ábrelo y pulsa «Publicar».</p>}
       {cambios && f.activo && <p className="gfc-warn">Tiene cambios sin publicar.</p>}
       <div className="gfc-bts">
-        {onEditar && <button type="button" className="btn" onClick={onEditar}>✏️ Editar preguntas aquí</button>}
+        {onEditar && <button type="button" className="gl-nuevo" onClick={onEditar}>✏️ Editar el formulario</button>}
         <a className="btn ghost" href={`/formularios/${f.id}/respuestas`} target="_blank" rel="noreferrer">Ver respuestas ↗</a>
       </div>
     </div>
