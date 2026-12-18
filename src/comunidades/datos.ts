@@ -1,0 +1,235 @@
+// Comunidades de WhatsApp: datos (tablas mkt_com_*) y acciones de WhatsApp (función mkt-comunidades).
+import { supabase } from "@/lib/supabase";
+import { fallo } from "@/marketing/datos/sesion";
+
+export type TipoCampana = "webinar" | "meteorico" | "evergreen";
+export const TIPOS: { k: TipoCampana; t: string; ico: string }[] = [
+  { k: "webinar", t: "Webinar", ico: "🎥" },
+  { k: "meteorico", t: "Meteórico", ico: "☄️" },
+  { k: "evergreen", t: "Comunidad Evergreen", ico: "🌲" },
+];
+export type Hito = { k: string; nombre: string; at?: string | null };
+export type Campana = {
+  id: string; empresa_id: string; tipo: TipoCampana; nombre: string; slug: string; estado: "activa" | "pausada" | "cerrada" | "archivada";
+  tope: number | null; numero: string | null; plantilla_id: string | null; hitos: Hito[]; variables: Record<string, string>;
+  auto: Record<string, unknown>; congelada_at: string | null; created_at: string;
+};
+export type Grupo = {
+  id: string; empresa_id: string; campana_id: string | null; jid: string; numero: string | null; nombre: string | null; descripcion: string | null;
+  invitacion: string | null; miembros: number; admin: boolean; cerrado: boolean; orden: number; origen: "vinculado" | "creado";
+  lleno_at: string | null; vinculado_at: string | null; sincronizado_at: string | null;
+};
+export type Enlace = { id: string; campana_id: string; origen: string; slug: string; created_at: string };
+export type MsgPlantilla = { id: string; hito: string; offset_min: number; tipo: TipoEnvio; texto: string; media_ruta?: string | null; mime?: string | null };
+export type Plantilla = { id: string; empresa_id: string; nombre: string; tipo: TipoCampana; hitos: Hito[]; variables: string[]; mensajes: MsgPlantilla[] };
+export type TipoEnvio = "texto" | "imagen" | "video" | "audio";
+export type Envio = {
+  id: string; empresa_id: string; campanas: string[]; grupos: string[] | null; tipo: TipoEnvio; texto: string | null; media_ruta: string | null; mime: string | null;
+  programado_at: string | null; hito: string | null; offset_min: number | null; motivo: string | null;
+  estado: "borrador" | "programado" | "enviando" | "enviado" | "con_fallos" | "cancelado"; total: number; enviados: number; fallidos: number; created_at: string;
+};
+export type NumeroWA = { numero: string; nombre: string | null; telefono: string | null; principal: boolean; estado: string; error: string | null; comprobado_at: string | null };
+export type Auto = {
+  entrar: { marcar: boolean };
+  salir: { accion: "nada" | "etiqueta"; etiqueta: string; antes_de: string };
+  mover: { congelar: boolean };
+};
+export type Ajustes = {
+  empresa_id: string; pausa_min: number; pausa_max: number; max_por_minuto: number; tope: number; aviso_huecos: number; ventana_baja_min: number;
+  alerta_webhook: string | null; privado_activo: boolean; privado_por_minuto: number; auto: Auto; base_url: string; salud_at: string | null;
+};
+export type Alerta = { id: number; nivel: "info" | "aviso" | "error"; tipo: string; texto: string; datos: Record<string, unknown>; visto: boolean; at: string };
+export type Metricas = {
+  clics: number; entradas: number; bajas: number; activos: number; iniciales: number; clic_entrada: number | null; retencion: number | null;
+  clics_mensajes: number; agendas: number; ventas: number; importe: number; grupos: number; huecos: number; congelada?: boolean;
+};
+export type Embudo = {
+  metricas: Metricas;
+  hitos: { hito: string; nombre: string; at: string; activos: number; entradas: number; bajas: number; retencion: number | null }[];
+  origenes: { origen: string; clics: number; entradas: number }[];
+  envios: { id: string; tipo: TipoEnvio; texto: string; programado_at: string | null; estado: string; motivo: string | null; entregados: number; fallidos: number; clics: number; bajas: number; miembros: number }[];
+  top_ctr: { id: string; texto: string; tipo: TipoEnvio; programado_at: string; ctr: number }[];
+  top_bajas: { id: string; texto: string; tipo: TipoEnvio; programado_at: string; bajas: number; tasa: number }[];
+  dias: { dia: string; altas: number; bajas: number }[];
+  iniciales: number;
+};
+
+export const AUTO_DEF: Auto = { entrar: { marcar: true }, salir: { accion: "etiqueta", etiqueta: "rescate-email", antes_de: "" }, mover: { congelar: true } };
+export const BASE = typeof window !== "undefined" ? window.location.origin : "https://team.fitmanpower.com";
+export const enlaceCampana = (slug: string) => `${BASE}/wa/${slug}`;
+export const slugDe = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "campana";
+export const claveDe = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 30) || "hito";
+
+async function accion<T>(a: string, body: Record<string, unknown>): Promise<T> {
+  const { data, error } = await supabase().functions.invoke(`mkt-comunidades?accion=${a}`, { body });
+  if (error) {
+    let msg = error.message;
+    try { const j = await (error as { context?: Response }).context?.json(); if (j?.error) msg = j.error; } catch { /* sin cuerpo */ }
+    throw new Error(msg);
+  }
+  if (data?.error) throw new Error(data.error);
+  return data as T;
+}
+
+// ─────────────────────────────── lectura
+export async function leerCampanas(eid: string): Promise<Campana[]> {
+  const { data, error } = await supabase().from("mkt_com_campanas").select("*").eq("empresa_id", eid).order("created_at", { ascending: false });
+  fallo(error);
+  return (data ?? []).map((c) => ({ ...c, hitos: Array.isArray(c.hitos) ? c.hitos : [], variables: c.variables ?? {} })) as Campana[];
+}
+export async function leerGrupos(eid: string): Promise<Grupo[]> {
+  const { data, error } = await supabase().from("mkt_com_grupos").select("*").eq("empresa_id", eid).order("orden").order("nombre").limit(2000);
+  fallo(error);
+  return (data ?? []) as Grupo[];
+}
+export async function leerEnlaces(cid: string): Promise<Enlace[]> {
+  const { data, error } = await supabase().from("mkt_com_enlaces").select("*").eq("campana_id", cid).order("created_at");
+  fallo(error);
+  return (data ?? []) as Enlace[];
+}
+export async function leerPlantillas(eid: string): Promise<Plantilla[]> {
+  const { data, error } = await supabase().from("mkt_com_plantillas").select("*").eq("empresa_id", eid).order("nombre");
+  fallo(error);
+  return (data ?? []).map((p) => ({ ...p, hitos: p.hitos ?? [], variables: p.variables ?? [], mensajes: p.mensajes ?? [] })) as Plantilla[];
+}
+export async function leerEnvios(eid: string, limite = 200): Promise<Envio[]> {
+  const { data, error } = await supabase().from("mkt_com_envios").select("*").eq("empresa_id", eid).order("programado_at", { ascending: false, nullsFirst: true }).limit(limite);
+  fallo(error);
+  return (data ?? []) as Envio[];
+}
+export async function leerAjustes(eid: string): Promise<Ajustes> {
+  const { data, error } = await supabase().from("mkt_com_ajustes").select("*").eq("empresa_id", eid).maybeSingle();
+  fallo(error);
+  if (data) return { ...data, auto: { ...AUTO_DEF, ...(data.auto ?? {}) } } as Ajustes;
+  const { data: n, error: e2 } = await supabase().from("mkt_com_ajustes").insert({ empresa_id: eid }).select("*").single();
+  fallo(e2);
+  return { ...n, auto: { ...AUTO_DEF, ...(n.auto ?? {}) } } as Ajustes;
+}
+export async function leerAlertas(eid: string, todas = false): Promise<Alerta[]> {
+  let q = supabase().from("mkt_com_log").select("id,nivel,tipo,texto,datos,visto,at").eq("empresa_id", eid).order("at", { ascending: false }).limit(todas ? 300 : 30);
+  if (!todas) q = q.neq("nivel", "info").eq("visto", false);
+  const { data, error } = await q;
+  fallo(error);
+  return (data ?? []) as Alerta[];
+}
+export async function marcarVistas(ids: number[]) {
+  if (!ids.length) return;
+  const { error } = await supabase().from("mkt_com_log").update({ visto: true }).in("id", ids);
+  fallo(error);
+}
+export async function leerMetricas(eid: string, ids: string[]): Promise<Record<string, Metricas>> {
+  if (!ids.length) return {};
+  const { data, error } = await supabase().rpc("mkt_com_metricas", { eid, cids: ids });
+  fallo(error);
+  return (data ?? {}) as Record<string, Metricas>;
+}
+export async function leerEmbudo(eid: string, cid: string): Promise<Embudo | null> {
+  const { data, error } = await supabase().rpc("mkt_com_embudo", { eid, cid });
+  fallo(error);
+  return data as Embudo | null;
+}
+export async function leerCola(envio: string) {
+  const { data, error } = await supabase().from("mkt_com_cola").select("id,grupo_id,campana_id,estado,intentos,error,enviado_at").eq("envio_id", envio).order("id");
+  fallo(error);
+  return data ?? [];
+}
+
+// ─────────────────────────────── escritura
+export async function guardarCampana(c: Partial<Campana> & { empresa_id: string }): Promise<Campana> {
+  const { id, created_at: _c, congelada_at: _g, ...resto } = c;
+  const fila = { ...resto, updated_at: new Date().toISOString() };
+  const { data, error } = id
+    ? await supabase().from("mkt_com_campanas").update(fila).eq("id", id).select("*").single()
+    : await supabase().from("mkt_com_campanas").insert(fila).select("*").single();
+  fallo(error);
+  return data as Campana;
+}
+export async function borrarCampana(id: string) {
+  const { error } = await supabase().from("mkt_com_campanas").delete().eq("id", id);
+  fallo(error);
+}
+export async function guardarGrupo(id: string, cambios: Partial<Pick<Grupo, "campana_id" | "orden">>) {
+  const { error } = await supabase().from("mkt_com_grupos").update(cambios).eq("id", id);
+  fallo(error);
+}
+export async function crearEnlace(eid: string, c: Campana, origen: string): Promise<Enlace> {
+  const slug = `${c.slug}-${slugDe(origen)}`.slice(0, 80);
+  const { data, error } = await supabase().from("mkt_com_enlaces").insert({ empresa_id: eid, campana_id: c.id, origen: origen.trim(), slug }).select("*").single();
+  fallo(error);
+  return data as Enlace;
+}
+export async function borrarEnlace(id: string) {
+  const { error } = await supabase().from("mkt_com_enlaces").delete().eq("id", id);
+  fallo(error);
+}
+export async function guardarPlantilla(p: Partial<Plantilla> & { empresa_id: string }): Promise<Plantilla> {
+  const { id, ...resto } = p;
+  const fila = { ...resto, updated_at: new Date().toISOString() };
+  const { data, error } = id
+    ? await supabase().from("mkt_com_plantillas").update(fila).eq("id", id).select("*").single()
+    : await supabase().from("mkt_com_plantillas").insert(fila).select("*").single();
+  fallo(error);
+  return data as Plantilla;
+}
+export async function borrarPlantilla(id: string) {
+  const { error } = await supabase().from("mkt_com_plantillas").delete().eq("id", id);
+  fallo(error);
+}
+export async function guardarEnvio(e: Partial<Envio> & { empresa_id: string }): Promise<Envio> {
+  const { id, created_at: _c, total: _t, enviados: _e, fallidos: _f, ...resto } = e;
+  const { data, error } = id
+    ? await supabase().from("mkt_com_envios").update(resto).eq("id", id).select("*").single()
+    : await supabase().from("mkt_com_envios").insert(resto).select("*").single();
+  fallo(error);
+  return data as Envio;
+}
+export async function cancelarEnvio(id: string) {
+  const { error } = await supabase().from("mkt_com_envios").update({ estado: "cancelado" }).eq("id", id).in("estado", ["programado", "borrador", "enviando"]);
+  fallo(error);
+}
+export async function guardarAjustes(a: Partial<Ajustes> & { empresa_id: string }) {
+  const { salud_at: _s, ...resto } = a;
+  const { error } = await supabase().from("mkt_com_ajustes").update({ ...resto, updated_at: new Date().toISOString() }).eq("empresa_id", a.empresa_id);
+  fallo(error);
+}
+export async function generarSecuencia(eid: string, cid: string): Promise<number> {
+  const { data, error } = await supabase().rpc("mkt_com_generar_secuencia", { eid, cid });
+  fallo(error);
+  return Number(data ?? 0);
+}
+
+// ─────────────────────────────── WhatsApp (función)
+export const estadoNumeros = (eid: string) => accion<{ numeros: NumeroWA[] }>("estado", { empresa: eid }).then((r) => r.numeros);
+export const sincronizarGrupos = (eid: string, numero?: string) => accion<{ grupos: number }>("sincronizar", { empresa: eid, numero });
+type Res = { resultado: { id: string; ok: boolean; error?: string }[] };
+export const vincularGrupos = (eid: string, campana: string, grupos: string[]) => accion<Res>("vincular", { empresa: eid, campana, grupos }).then((r) => r.resultado);
+export const crearGrupos = (eid: string, campana: string, nombre: string, descripcion: string, cantidad: number) =>
+  accion<{ creados: string[] }>("crear_grupo", { empresa: eid, campana, nombre, descripcion, cantidad }).then((r) => r.creados);
+export const cambioMasivo = (eid: string, grupos: string[], cambios: { nombre?: string; descripcion?: string; foto?: string; cerrar?: boolean }) =>
+  accion<Res>("masivo", { empresa: eid, grupos, ...cambios }).then((r) => r.resultado);
+export const renovarInvitacion = (eid: string, grupo: string, nueva = false) => accion<{ invitacion: string | null }>("invitacion", { empresa: eid, grupo, nueva });
+export const moverGrupos = (eid: string, grupos: string[], destino: string, congelar: boolean, transicion: { nombre?: string; descripcion?: string; mensaje?: string }) =>
+  accion<{ movidos: number }>("mover", { empresa: eid, grupos, destino, congelar, transicion });
+export const reintentar = (eid: string, cola: number) => accion<{ ok: boolean }>("reintentar", { empresa: eid, cola });
+export const probarAlerta = (eid: string) => accion<{ ok: boolean }>("probar_alerta", { empresa: eid });
+export const verMedia = (eid: string, ruta: string) => accion<{ url: string }>("ver_media", { empresa: eid, ruta }).then((r) => r.url);
+/** Sube un archivo (audio, imagen, vídeo) para un envío y devuelve su ruta en el almacén privado. */
+export async function subirArchivo(eid: string, archivo: Blob, nombre: string): Promise<string> {
+  const { ruta, token } = await accion<{ ruta: string; token: string }>("subida", { empresa: eid, nombre });
+  const { error } = await supabase().storage.from("mkt-wa").uploadToSignedUrl(ruta, token, archivo, { contentType: archivo.type || undefined });
+  fallo(error);
+  return ruta;
+}
+
+// ─────────────────────────────── utilidades de vista
+export const pct = (x: number | null | undefined) => (x == null || !isFinite(x) ? "—" : `${(Math.round(x * 1000) / 10).toLocaleString("es-ES")} %`);
+export const num = (x: number | null | undefined) => (x == null ? "—" : x.toLocaleString("es-ES"));
+export const fechaHora = (s: string | null | undefined) => (s ? new Date(s).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—");
+/** «-2 h de Clase 1», «+15 min de Apertura». */
+export function desfase(min: number, hito: string) {
+  const s = min < 0 ? "−" : "+", a = Math.abs(min);
+  const t = a === 0 ? "a la hora" : a % 1440 === 0 ? `${s}${a / 1440} d` : a % 60 === 0 ? `${s}${a / 60} h` : `${s}${a} min`;
+  return `${t} de ${hito}`;
+}
+/** Tope de la campaña (el suyo o el de ajustes). */
+export const topeDe = (c: Campana, a: Ajustes | null) => c.tope ?? a?.tope ?? 850;

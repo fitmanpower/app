@@ -10,6 +10,7 @@ import { siInstagram } from "simple-icons";
 import { leerDatosPM } from "@/configuracion/VistaPuestaEnMarcha";
 import { resumen } from "@/configuracion/pasos";
 import { apartadoDeRuta, CRM_APARTADOS, inicioDe } from "@/configuracion/permisos";
+import { IconoComunidad } from "@/comunidades/Icono";
 
 /** Avisa al menú de que la lista de embudos ha cambiado (crear, renombrar, archivar, borrar). */
 export const avisarEmbudos = () => window.dispatchEvent(new Event("fmp-embudos"));
@@ -89,10 +90,11 @@ export function Lateral() {
           <button type="button" className="lat-ocultar" onClick={cambiarOculto} title="Ocultar el menú" aria-label="Ocultar el menú">«</button>
         </div>
         <nav>
-          {(ve("/marketing/hoy") || ve("/marketing/embudos")) && <div className="lat-sec">Marketing</div>}
+          {(ve("/marketing/hoy") || ve("/marketing/embudos") || ve("/comunidades")) && <div className="lat-sec">Marketing</div>}
           {item("/marketing/hoy", "Instagram", IG.includes(ruta), <span className="lat-ico" aria-hidden><LogoIg /></span>)}
           {ve("/marketing/embudos") && embudos.map((e) => item(`/marketing/embudos/${e.id}`, e.nombre, ruta === `/marketing/embudos/${e.id}`, <span className="lat-ico" aria-hidden>{iconoEmbudo(e.nombre)}</span>))}
           {ve("/marketing/embudos") && item("/marketing/embudos", "Todos los embudos", ruta === "/marketing/embudos", <span className="lat-ico" aria-hidden>➕</span>)}
+          {item("/comunidades", "Comunidades de WhatsApp", ruta.startsWith("/comunidades"), <span className="lat-ico" aria-hidden><IconoComunidad size={16} /></span>)}
 
           {ve("/conversaciones") && <div className="lat-sec">Setting</div>}
           {item("/conversaciones", "Conversaciones", ruta.startsWith("/conversaciones"), <span className="lat-ico" aria-hidden>💬</span>)}
