@@ -743,3 +743,13 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 .gam .frm-aviso{color:#b45309;font-size:12px}
 .gam .rce-modo{display:flex;gap:14px;flex-wrap:wrap}
 .gam .gpc-pie{display:flex;justify-content:flex-end;margin-top:6px}
+
+/* Enviar a píxeles */
+.px-estados{display:flex;flex-wrap:wrap;gap:4px 14px;margin:4px 0}
+.px-mas{display:flex;gap:14px;flex-wrap:wrap}
+.px-token{display:flex;gap:8px;align-items:center}
+.px-token input{flex:1;min-width:0}
+.px-token span{color:#16a34a;font-weight:600;font-size:12px}
+.px-log{list-style:none;margin:0;padding:0;font-size:12px}
+.px-log li{padding:4px 0;border-bottom:1px solid #f2f4f7;color:#344054}
+.px-log li.mal{color:#b42318}

@@ -127,7 +127,41 @@ export type Agenda = {
   pasos?: PasoReserva[] | null;
   /** Qué pasa según la cualificación de las respuestas (más adelante: apartado Prellamada). */
   prellamada?: Prellamada | null;
+  /** Envíos a píxeles (Meta por su API de conversiones o cualquier otro por webhook) al reservar o cuando la llamada cambia de estado. */
+  pixeles?: Pixel[] | null;
 };
+
+/** Un envío a un píxel. Meta: API de conversiones (servidor a servidor, con email y teléfono cifrados para que Meta lo empareje).
+ *  webhook: POST con los datos de la llamada a la dirección que se ponga (Zapier, Make, TikTok, Google Ads… lo que sea). */
+export type Pixel = {
+  id: string; activo?: boolean; nombre?: string;
+  tipo: "meta" | "webhook";
+  /** Meta: id del píxel (conjunto de datos). El token se guarda aparte (mkt_credenciales «pixel_<id>»). */
+  pixel_id?: string;
+  /** Meta: código de prueba del Administrador de eventos (los eventos salen en «Probar eventos» y no cuentan). */
+  test_code?: string;
+  /** webhook: dirección a la que se manda. */
+  url?: string;
+  /** Nombre del evento (Meta: estándar como Schedule, Lead, Purchase o uno propio). */
+  evento: string;
+  /** reserva = al reservar; estado = cuando la llamada pasa a uno de «estados». */
+  cuando: "reserva" | "estado";
+  estados?: string[];
+  /** Solo si el lead cualifica (según el formulario del calendario). */
+  solo_cualifica?: boolean;
+  /** Valor que se manda con el evento (p. ej. para Purchase). */
+  valor?: number | null;
+};
+export const EVENTOS_META: { k: string; t: string }[] = [
+  { k: "Schedule", t: "Schedule (reserva de cita)" }, { k: "Lead", t: "Lead (cliente potencial)" }, { k: "CompleteRegistration", t: "CompleteRegistration (registro completado)" },
+  { k: "SubmitApplication", t: "SubmitApplication (solicitud enviada)" }, { k: "Contact", t: "Contact (contacto)" }, { k: "Purchase", t: "Purchase (compra)" },
+];
+/** Píxeles que tocan en un momento: al reservar (con su cualificación) o al pasar a un estado. */
+export function pixelesQueTocan(ps: Pixel[] | null | undefined, m: { tipo: "reserva" } | { tipo: "estado"; estado: string }, cualifica: boolean | null): Pixel[] {
+  return (ps ?? []).filter((p) => p.activo !== false && (p.tipo === "meta" ? !!p.pixel_id?.trim() : !!p.url?.trim()) && !!p.evento?.trim()
+    && (!p.solo_cualifica || cualifica === true)
+    && (m.tipo === "reserva" ? p.cuando === "reserva" : p.cuando === "estado" && !!p.estados?.includes(m.estado)));
+}
 export type PasoReserva = "calendario" | "contacto" | "preguntas";
 export const PASOS_RESERVA: { k: PasoReserva; t: string; d: string }[] = [
   { k: "calendario", t: "Calendario", d: "Elige día y hora" },

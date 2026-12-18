@@ -89,6 +89,17 @@ const idVideo = (u: string) => {
   return null;
 };
 /** Página de confirmación hecha de bloques (la usa la reserva y la vista previa del editor). Textos con {nombre}, {fecha}, {hora}, {closer}. */
+
+/** Para los píxeles (Meta): cookies _fbp/_fbc si las hay y el clic del anuncio (fbclid), con la página en la que reserva. */
+function datosPixel(): { fbp?: string; fbc?: string; url?: string } {
+  if (typeof window === "undefined") return {};
+  const ck = (n: string) => document.cookie.split("; ").find((c) => c.startsWith(n + "="))?.slice(n.length + 1);
+  const fbclid = new URLSearchParams(window.location.search).get("fbclid");
+  const u = new URL(window.location.href);
+  u.searchParams.delete("seguir");
+  return { fbp: ck("_fbp"), fbc: ck("_fbc") ?? (fbclid ? `fb.1.${Date.now()}.${fbclid}` : undefined), url: u.toString() };
+}
+
 export function FinBloques({ bloques, d, zona, duracion }: { bloques: BloqueFin[]; d: DatosFin; zona: string; duracion: number }) {
   const vars = (t: string) => t.replace(/\{(nombre|fecha|hora|closer)\}/g, (_, k: string) =>
     k === "nombre" ? (d.nombre ?? "").split(" ")[0] : k === "closer" ? d.closer ?? "" : !d.inicio ? "" : k === "fecha" ? fechaLarga(d.inicio, zona) : horaDe(d.inicio, zona));
@@ -359,7 +370,7 @@ export function Reserva({ slug }: { slug: string }) {
       setEnviando(true); setAviso(null);
       try {
         const contacto = { nombre: String(resp.nombre ?? ""), email: String(resp.email ?? ""), telefono: String(resp.telefono ?? ""), instagram: String(resp.instagram ?? "") };
-        const j = await llamar("reservar", { slug, inicio: horaYa, token: tokenRef.current, contacto, atribucion, zona });
+        const j = await llamar("reservar", { slug, inicio: horaYa, token: tokenRef.current, contacto, atribucion, zona, px: datosPixel() });
         if (j.url) { window.location.assign(j.url); return; }
         setPaso({ t: "hecho", titulo: j.titulo, msg: j.mensaje, meet: j.meet_url, inicio: j.inicio, fin: j.fin, calendario: j.calendario, closer: j.closer, whatsapp: j.whatsapp, bloques: j.bloques, nombre: j.nombre ?? String(resp.nombre ?? "") });
       } catch (e) {
@@ -384,7 +395,7 @@ export function Reserva({ slug }: { slug: string }) {
       const respuestas = respuestasConOcultas();
       const c = await llamar("comprobar", { slug, respuestas });
       if (c.bloquear) { setPaso({ t: "bloqueado", msg: c.mensaje }); setEnviando(false); return; }
-      const j = await llamar("reservar", { slug, inicio: hora, respuestas, atribucion, zona });
+      const j = await llamar("reservar", { slug, inicio: hora, respuestas, atribucion, zona, px: datosPixel() });
       if (j.url) { window.location.assign(j.url); return; }
       setPaso({ t: "hecho", titulo: j.titulo, msg: j.mensaje, meet: j.meet_url, inicio: j.inicio, fin: j.fin, calendario: j.calendario, closer: j.closer, whatsapp: j.whatsapp, bloques: j.bloques, nombre: j.nombre ?? String(resp.nombre ?? "") });
     } catch (e) {

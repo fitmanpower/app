@@ -15,6 +15,7 @@ import { MIN_LLAMADAS_CIERRE, MODOS_AGENDA, modoDe, notificacionesDe, porcentaje
 import { Franjas } from "./VistaEquipo";
 import { RevisarCalendario } from "./RevisarCalendario";
 import { EditorAvisos } from "./EditorAvisos";
+import { EditorPixeles } from "./EditorPixeles";
 import { EditorDescripcion } from "./EditorDescripcion";
 import { ReglasAtribucion } from "./ReglasAtribucion";
 import { leerFormularios as leerFrm, type Formulario as Frm } from "@/formularios/datos";
@@ -204,7 +205,7 @@ export function VistaAgendas() {
   );
 }
 
-type Seccion = "basicos" | "enlaces" | "cualifica" | "personal" | "disponibilidad" | "reglas" | "formulario" | "notificaciones";
+type Seccion = "basicos" | "enlaces" | "cualifica" | "personal" | "disponibilidad" | "reglas" | "formulario" | "notificaciones" | "pixeles";
 const SECCIONES: { k: Seccion; t: string; avanzada?: boolean; consejo: string }[] = [
   { k: "basicos", t: "Detalles básicos", consejo: "Utiliza un nombre de reunión y una descripción claros para que los reservadores sepan exactamente lo que están programando." },
   { k: "cualifica", t: "Formulario", consejo: "Elige un formulario de Formularios o crea uno solo para este calendario. Con los datos de contacto antes de las preguntas puedes repescar a quien lo deja a medias." },
@@ -213,6 +214,7 @@ const SECCIONES: { k: Seccion; t: string; avanzada?: boolean; consejo: string }[
   { k: "reglas", t: "Reglas de reserva", consejo: "Aumentar el aviso mínimo de programación evita reservas de última hora." },
   { k: "formulario", t: "Página de confirmación", avanzada: true, consejo: "Lo que ve el lead después de reservar." },
   { k: "notificaciones", t: "Notificaciones", consejo: "Cada aviso se puede activar o desactivar, cambiar de canal, de cuenta y de texto. Las {variables} se rellenan solas." },
+  { k: "pixeles", t: "Enviar a píxeles", avanzada: true, consejo: "Manda a Meta (o a cualquier otra herramienta) solo los leads buenos: los que cualifican, los que hacen la llamada o los que compran. Así las campañas buscan más gente como ellos." },
   { k: "enlaces", t: "Enlaces de reserva", avanzada: true, consejo: "Un calendario por origen; cada enlace es una variante con sus closers, setter, horario o reglas. Lo que dejes igual sigue al calendario: si cambias los closers del calendario, cambian en todos los enlaces que no tengan los suyos." },
 ];
 
@@ -408,6 +410,11 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, seccion, en
             <EditorConfirmacion x={x} set={set} editor={editor} />
             <p className="ge-lbl gfc-tit">Si no cualifica</p>
             <SiNoCualifica x={x} set={set} editor={editor} />
+          </>}
+
+          {sec === "pixeles" && <>
+            <h3>Enviar a píxeles</h3><p className="ge-sub-t">Avisa a Meta (API de conversiones, desde el servidor) o a cualquier otra herramienta (webhook) cuando alguien reserva o cuando la llamada pasa a un estado, y si quieres solo si cualifica. Así las campañas aprenden de los leads cualificados.</p>
+            <EditorPixeles x={x} set={set} editor={editor} aviso={aviso} />
           </>}
 
           {sec === "notificaciones" && <>
