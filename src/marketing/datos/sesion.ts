@@ -1,7 +1,7 @@
 // Sesión del equipo: usuario, empresa, rol y configuración de la empresa.
 import { supabase } from "@/lib/supabase";
 import type { Estado, Listas, PerfilCfg, Rol } from "../tipos";
-import { apartadosDe } from "@/configuracion/permisos";
+import { apartadosDe, leerPuestos } from "@/configuracion/permisos";
 
 export type Sesion = {
   empresaId: string; userId: string; rol: Rol; puesto: string | null; apartados: string[];
@@ -18,15 +18,16 @@ export async function cargarSesion(): Promise<ResultadoSesion> {
   const empresaId = !error && Array.isArray(empresas) ? (empresas[0] as string | undefined) : undefined;
   if (!empresaId) return { tipo: "sin-acceso" };
   const userId = ses.session.user.id;
-  const [{ data: yo }, { data: emp }] = await Promise.all([
+  const [{ data: yo }, { data: emp }, puestos] = await Promise.all([
     sb.from("mkt_miembros").select("rol,puesto,apartados").eq("empresa_id", empresaId).eq("user_id", userId).maybeSingle(),
     sb.from("mkt_empresas").select("estados,plan_semana,listas,perfil_cfg").eq("id", empresaId).maybeSingle(),
+    leerPuestos(empresaId),
   ]);
   return {
     tipo: "ok",
     sesion: {
       empresaId, userId, rol: (yo?.rol as Rol) ?? "lector", puesto: yo?.puesto ?? null,
-      apartados: apartadosDe(yo?.rol ?? "lector", yo?.puesto, yo?.apartados),
+      apartados: apartadosDe(yo?.rol ?? "lector", yo?.puesto, yo?.apartados, puestos),
       estados: Array.isArray(emp?.estados) ? emp.estados : [],
       plan: emp?.plan_semana ?? [], listas: (emp?.listas as Listas) ?? {}, perfilCfg: (emp?.perfil_cfg as PerfilCfg) ?? {},
     },

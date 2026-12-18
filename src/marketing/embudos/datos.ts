@@ -2,6 +2,7 @@
 import { supabase } from "@/lib/supabase";
 import { fallo } from "../datos/sesion";
 import type { Edicion, Embudo, Metrica } from "./logica";
+import type { PasoId } from "./cuellosBotella";
 
 export type Conexion = { herramienta: string; estado: string; detalle: string; updated_at: string };
 
@@ -83,4 +84,49 @@ export async function leerConexiones(empresaId: string): Promise<Conexion[]> {
   const { data, error } = await supabase().from("mkt_conexiones").select("herramienta,estado,detalle,updated_at").eq("empresa_id", empresaId);
   fallo(error);
   return (data ?? []) as Conexion[];
+}
+
+// ───────────── Cuellos de botella: plan de acción y objetivos por paso ─────────────
+export type EstadoAccion = "pendiente" | "en_curso" | "hecha" | "descartada";
+export type AccionEmbudo = {
+  id?: string; edicion_id: string | null; accion: string; paso: PasoId | null; responsable: string | null;
+  fecha: string | null; estado: EstadoAccion; resultado: string | null; notas: string | null; orden: number;
+};
+const CAMPOS_ACCION = "id,edicion_id,accion,paso,responsable,fecha,estado,resultado,notas,orden";
+
+export async function leerAcciones(embudoId: string): Promise<AccionEmbudo[]> {
+  const { data, error } = await supabase().from("mkt_embudo_acciones").select(CAMPOS_ACCION).eq("embudo_id", embudoId).order("orden").order("created_at");
+  fallo(error);
+  return (data ?? []) as AccionEmbudo[];
+}
+
+/** Crea (sin id) o cambia una acción; devuelve la acción guardada. */
+export async function guardarAccion(empresaId: string, embudoId: string, a: AccionEmbudo): Promise<AccionEmbudo> {
+  const fila = { ...a, empresa_id: empresaId, embudo_id: embudoId, updated_at: new Date().toISOString() };
+  const q = a.id
+    ? supabase().from("mkt_embudo_acciones").update(fila).eq("id", a.id)
+    : supabase().from("mkt_embudo_acciones").insert(fila);
+  const { data, error } = await q.select(CAMPOS_ACCION).single();
+  fallo(error);
+  return data as AccionEmbudo;
+}
+
+export async function borrarAccion(id: string) {
+  const { error } = await supabase().from("mkt_embudo_acciones").delete().eq("id", id);
+  fallo(error);
+}
+
+export async function leerObjetivos(embudoId: string): Promise<Partial<Record<PasoId, number>>> {
+  const { data, error } = await supabase().from("mkt_embudo_objetivos").select("paso,objetivo").eq("embudo_id", embudoId);
+  fallo(error);
+  return Object.fromEntries((data ?? []).map((r) => [r.paso, Number(r.objetivo)]));
+}
+
+/** Objetivo de un paso (null = quitarlo y volver a usar la media). */
+export async function guardarObjetivo(empresaId: string, embudoId: string, paso: PasoId, objetivo: number | null) {
+  const t = supabase().from("mkt_embudo_objetivos");
+  const { error } = objetivo == null
+    ? await t.delete().eq("embudo_id", embudoId).eq("paso", paso)
+    : await t.upsert({ empresa_id: empresaId, embudo_id: embudoId, paso, objetivo, updated_at: new Date().toISOString() }, { onConflict: "embudo_id,paso" });
+  fallo(error);
 }

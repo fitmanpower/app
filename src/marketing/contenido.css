@@ -581,13 +581,19 @@ legend{font-weight:800;font-size:13px;margin-bottom:8px;color:var(--ink)}
 .lat-ico{width:18px;text-align:center;color:var(--mut);flex:none}
 .lat-i[aria-current=page] .lat-ico{color:var(--y)}
 .lat-salir{color:var(--mut)}
+.lat-pie{display:flex;flex-direction:column;gap:2px;border-top:1px solid var(--line);margin-top:10px;padding-top:8px}
 .lat-movil{display:none}
 .area{min-width:0}
 @media (max-width:820px){
  .shell{grid-template-columns:minmax(0,1fr)}
  .lat-movil{display:inline-flex;position:fixed;bottom:14px;left:14px;z-index:30;background:var(--ink);color:var(--bg);border-color:var(--ink)}
- .lateral{position:fixed;inset:0 auto 0 0;width:260px;z-index:29;transform:translateX(-100%);transition:transform .2s;box-shadow:0 0 30px #0004}
+ /* Altura de la pantalla visible (100dvh), no 100vh: en el móvil 100vh incluye la barra del navegador y lo de abajo quedaba fuera.
+    Hueco abajo para que el botón «Menú» no tape Configuración ni Salir. */
+ .lateral{position:fixed;inset:0 auto 0 0;width:260px;height:100vh;height:100dvh;z-index:29;transform:translateX(-100%);transition:transform .2s;box-shadow:0 0 30px #0004;overscroll-behavior:contain;padding-bottom:calc(72px + env(safe-area-inset-bottom))}
  .lateral.abierto{transform:none}
+ .lat-velo{position:fixed;inset:0;z-index:28;background:#0003}
+ /* Con un chat abierto el botón flotante tapaba adjuntar y notas: se esconde (vuelve al pulsar «volver» a la lista). */
+ body:has(.cv.con) .lat-movil,body:has(.crm-bandeja.con) .lat-movil{display:none}
 }
 
 /* conexiones */
@@ -791,3 +797,29 @@ td.v i.aviso { font-style: normal; color: #c0392b; margin-left: 4px; cursor: hel
 .wa-qr{display:flex;flex-direction:column;align-items:center;gap:6px;border:1px dashed var(--line);border-radius:10px;padding:12px}
 .wa-qr img{width:240px;height:240px;image-rendering:pixelated}
 @media (max-width:560px){.wa-modos,.wa-2{grid-template-columns:1fr}}
+
+/* Cuellos de botella (embudo → pestaña 🚦) */
+.cb-tab td.nm{min-width:240px}
+.cb-dot{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:7px;vertical-align:baseline;background:var(--gr)}
+.cb-dot.verde{background:var(--g)}.cb-dot.amarillo{background:var(--a)}.cb-dot.rojo{background:var(--r)}
+.cb-obj{display:inline-flex;align-items:center;gap:4px}
+.cb-obj input{width:76px;min-height:32px;padding:4px 8px;text-align:right}
+.cb-gana{background:var(--soft)}
+.cb-mas{color:var(--g)!important;font-weight:700}
+.cb-todos td{background:var(--soft);font-weight:800}
+.cb-aviso{padding:8px 12px;border-radius:8px;background:var(--ab);font-size:13px}
+.cb-ejemplo{max-width:900px}
+.cb-ejemplo ul,.cb-ejemplo ol{margin:6px 0 12px;padding-left:20px;font-size:13px}
+.cb-plan td{white-space:normal}
+.cb-plan textarea{width:100%;min-width:220px;min-height:0;height:auto;border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:var(--bg);resize:vertical;font:inherit;font-size:13px;line-height:1.4}
+.cb-plan td.nm{min-width:300px}
+.cb-plan .cb-res textarea{min-width:200px;display:block;margin-bottom:4px}
+.cb-plan select,.cb-plan input{min-height:34px;padding:4px 8px;font-size:13px}
+.cb-plan select{max-width:190px}.cb-plan input[type=text]{width:130px}
+.cb-plan tr.est-hecha td.nm textarea{border-color:var(--g)}
+.cb-plan tr.est-descartada{opacity:.55}
+/* Mi WhatsApp (Mi agenda y aviso en la bandeja) */
+.mi-wa{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.mi-wa .wa-punto{display:inline-block;margin:0 4px 0 0;vertical-align:middle}
+.mi-wa.compacto{padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);margin-top:8px}
+.mi-wa.compacto .meta{margin:0;font-size:12.5px}

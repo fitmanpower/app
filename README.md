@@ -12,6 +12,8 @@ App interna para gestionar el negocio de FitManpower. Primer módulo: **Marketin
 | `/login` | Entrar o crear cuenta (email y contraseña) |
 | `/marketing/contenido` | Calendario de contenidos: Hoy, Planificar, Resultados y Datos |
 | `/salir` | Cerrar sesión |
+| `/formularios` | Formularios propios (selección de personal, clientes, tests): editor, asistente de IA, respuestas con puntuación |
+| `/f/<slug>` | Formulario público (sin iniciar sesión). `?prueba=1` con sesión de editor prueba el borrador |
 
 ## Acceso
 
@@ -45,3 +47,8 @@ Las migraciones están en `supabase/migrations/`.
 Todo lo que una función necesite conectar o configurar (claves, conexiones, datos del equipo, DNS…) se añade como paso en
 `src/configuracion/pasos.ts`. La pantalla Configuración › Puesta en marcha comprueba cada paso con datos reales y el menú
 muestra cuántos faltan.
+
+## Formularios propios
+Motor común (tipos, condiciones, recorrido, puntuación) en `src/formularios/motor.ts`. La función `mkt-formularios` lleva una copia:
+después de cambiarlo, `npm run copiar-motor-formularios`. Tablas `mkt_frm_*` y bucket privado `mkt-formularios`
+(migración `20261216_mkt_frm_formularios.sql`). Independiente de los formularios de las agendas (`mkt_formularios`).

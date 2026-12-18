@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "FitManPower Grabador",
+  "version": "1.0.0",
+  "description": "Graba solo el audio de tus llamadas de Google Meet y lo manda a la app de FitManPower (Llamadas › Grabaciones).",
+  "permissions": ["storage"],
+  "host_permissions": ["https://meet.google.com/*", "https://zhbgdyavnmvwxlptvmgv.supabase.co/*"],
+  "action": { "default_title": "FitManPower Grabador", "default_popup": "popup.html" },
+  "content_scripts": [
+    { "matches": ["https://meet.google.com/*"], "js": ["grabador.js"], "run_at": "document_start", "world": "MAIN", "all_frames": false },
+    { "matches": ["https://meet.google.com/*"], "js": ["puente.js"], "run_at": "document_start", "all_frames": false }
+  ]
+}

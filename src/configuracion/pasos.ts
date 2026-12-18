@@ -13,6 +13,8 @@ export type DatosPM = {
   equipo: Persona[];
   agendas: Agenda[];
   googleApp: boolean;
+  /** Personas con llamadas próximas que NO se grabarán solas (falta permiso, Workspace o la API de Meet), con el motivo. */
+  sinGrabar?: { equipo_id: string; motivo: string }[];
 };
 export type EstadoPaso = { ok: boolean; detalle?: string };
 export type Paso = {
@@ -75,6 +77,24 @@ export const AREAS: Area[] = [
         comprobar: (d) => faltan(closers(d).filter((p) => !p.google?.conectado)),
       },
       {
+        id: "grabacion_google", titulo: "Grabación automática de las llamadas (Google Meet)",
+        porque: "Cada llamada se graba y se transcribe sola; al acabar sale en CRM › Grabaciones con el resumen y la puntuación de la IA.",
+        como: [
+          "En Google Cloud (proyecto fitmanpower-app) habilita la «Google Meet REST API» y la «Google Drive API»",
+          "En Google Auth Platform › Acceso a datos añade los permisos meetings.space.settings, meetings.space.readonly y drive.meet.readonly",
+          "Las cuentas de los closers y coaches tienen que ser de Google Workspace con grabación (Business Standard o superior)",
+          "Cada uno vuelve a iniciar sesión con Google en «Mi agenda» › Mis conexiones y acepta todas las casillas",
+        ],
+        ir: { t: "Ver grabaciones", href: "/llamadas" },
+        comprobar: (d) => {
+          const usanMeet = closers(d).filter((p) => (p.video?.proveedor ?? (p.google?.meet === false ? "ninguna" : "meet")) === "meet");
+          const mal = usanMeet.filter((p) => !p.google?.conectado || d.sinGrabar?.some((x) => x.equipo_id === p.id));
+          if (!mal.length) return { ok: true };
+          const motivo = d.sinGrabar?.find((x) => mal.some((p) => p.id === x.equipo_id))?.motivo;
+          return { ok: false, detalle: `No se grabarán las de: ${mal.map((p) => p.nombre.split(" ")[0]).join(", ")}${motivo ? ` · ${motivo}` : ""}` };
+        },
+      },
+      {
         id: "equipo_gcal_calendarios", titulo: "Cada closer ha elegido sus calendarios de Google", opcional: true,
         porque: "En qué calendario salen sus llamadas y cuáles cuentan como ocupado (conflictos). Si comparten cuenta de Google, cada uno crea el suyo.",
         como: ["En «Mi agenda» o en Calendarios › Disponibilidad › Calendarios de Google", "Si pide «un permiso más», volver a conectar Google y marcar todas las casillas"],
@@ -121,6 +141,14 @@ export const AREAS: Area[] = [
         comprobar: (d) => conectada(d, "ghl") },
       { id: "sendflow", titulo: "Sendflow (WhatsApp de webinars)", porque: "Entradas a los grupos de cada edición del webinar.", ir: { t: "Abrir", href: "/configuracion/conexiones?h=sendflow" }, comprobar: (d) => conectada(d, "sendflow") },
       { id: "youtube", titulo: "YouTube", opcional: true, porque: "Retención de las clases del webinar.", ir: { t: "Abrir", href: "/configuracion/conexiones?h=youtube" }, comprobar: (d) => conectada(d, "youtube") },
+    ],
+  },
+  {
+    id: "formularios", titulo: "📝 Formularios",
+    pasos: [
+      { id: "claude", titulo: "Claude (IA del test de roleplay y del asistente)", opcional: true,
+        porque: "Sin Claude, el test con IA y el asistente de formularios usan Gemini (gratis). Con Claude, el lead del roleplay es más natural.",
+        ir: { t: "Abrir", href: "/configuracion/conexiones?h=anthropic" }, comprobar: (d) => conectada(d, "anthropic") },
     ],
   },
 ];

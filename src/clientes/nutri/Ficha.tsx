@@ -1,0 +1,315 @@
+"use client";
+// Ficha › Nutrición de una clienta, como el prototipo FITMANPOWER Nutrition: comidas y raciones, evaluación
+// inicial con la calculadora, cambios de la clienta por revisar y sus menús (Menú 1 a 6) día a día.
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { useState } from "react";
+import { uid } from "../datos";
+import type { Kit } from "../kit";
+import type { Doc } from "../modelo";
+import { Evaluacion, RellenarEvaluacion } from "./Evaluacion";
+import {
+  actual, clon, desbloqueado, estadoTxt, guardadas, meses, menusDe, nutriDe, racDia, reescalarBorradores, siguiente, todoCuadra,
+  cambiarIngrediente, type Nutri,
+} from "./estado";
+import M from "./motor";
+import { EditorPlato } from "./EditorPlato";
+import { Contador, Equivalencias, Hoja, Ingredientes } from "./piezas";
+
+type Modal =
+  | { t: "pick"; d: number; m: string } | { t: "eq"; d: number; m: string; i: number } | { t: "tpl" } | { t: "guardarTpl" }
+  | { t: "regen" } | { t: "edit"; d: number; m: string } | { t: "nueva"; d: number; m: string } | null;
+
+export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
+  const n = nutriDe(c);
+  const ms = meses(n);
+  const menus = menusDe(k.S, c.id);
+  const hayMenus = Object.keys(menus).length > 0;
+  const [sel, setSel] = useState<number>(() => (hayMenus ? siguiente(ms).n : actual(ms).n));
+  const [dia, setDia] = useState(0);
+  const [tab, setTab] = useState<"menus" | "eval" | "rellenar">(() => (n.eval && !n.meals.length ? "eval" : "menus"));
+  const [editRac, setEditRac] = useState(false);
+  const [modal, setModal] = useState<Modal>(null);
+  const [nombreTpl, setNombreTpl] = useState("");
+  const nombre = (c.name || "").split(" ")[0] || "la clienta";
+  const mes = ms[sel - 1];
+  const mo = menus[sel];
+  const dr = racDia(n);
+  const lib = guardadas(k.S);
+
+  const guardarN = (nn: Nutri, msg?: string) => { k.put("clients", { ...c, nutri: nn }); if (msg) k.toast(msg); };
+  const putMenu = (d: Doc) => k.put("menus", d);
+  const conInicio = (nn: Nutri) => (nn.inicio ? nn : { ...nn, inicio: ms[0].mes });
+  const ctx = { meals: n.meals, rac: n.rac, excl: n.excl };
+  const cerrar = () => setModal(null);
+
+  const setPlato = (d: number, m: string, r: any) => {
+    if (!mo) return;
+    const week = clon(mo.week);
+    week[d][m] = r;
+    putMenu({ ...mo, week });
+  };
+
+  // ===== Comidas y raciones =====
+  const toggleComida = (m: string) => {
+    const meals = [...n.meals];
+    const i = meals.indexOf(m);
+    if (i >= 0) { if (meals.length <= 2) { k.toast("Mínimo 2 comidas al día"); return; } meals.splice(i, 1); }
+    else {
+      meals.push(m);
+      meals.sort((a, b) => M.ALLM.indexOf(a) - M.ALLM.indexOf(b));
+      Object.values(menus).forEach((x) => {
+        if (x.status !== "borrador") return;
+        const week = clon(x.week);
+        week.forEach((day: any) => { if (!day[m]) day[m] = M.generar(m, n.rac[m], { excl: n.excl }); });
+        putMenu({ ...x, week, meals });
+      });
+    }
+    guardarN({ ...n, meals });
+  };
+  const cambiarRac = (m: string, key: "P" | "C" | "G", v: number) => {
+    const nn = { ...n, rac: { ...n.rac, [m]: { ...n.rac[m], [key]: v } } };
+    guardarN(nn);
+    reescalarBorradores(menus, nn, putMenu, m);
+  };
+  const preset = (p: string) => {
+    const P0 = M.PRESETS[p];
+    const rac = clon(n.rac);
+    ["desayuno", "comida", "cena"].forEach((m) => { if (n.meals.includes(m)) rac[m] = { ...P0[m] }; });
+    ["merienda", "media"].forEach((m) => { if (n.meals.includes(m)) rac[m] = { ...P0.snack }; });
+    const nn = { ...n, rac };
+    guardarN(nn, `Raciones de ${p} aplicadas. Revisa cada comida si hace falta.`);
+    reescalarBorradores(menus, nn, putMenu);
+  };
+  const aplicarEval = (racN: number) => {
+    const x: any = { meals: [...n.meals], rac: clon(n.rac), eval: n.eval };
+    M.applyEval(x, racN);
+    const nn = conInicio({ ...n, meals: x.meals, rac: x.rac });
+    guardarN(nn, `Aplicadas ${M.fmt(racN)} raciones y ${x.meals.length} comidas. Ya puedes crear su Menú 1.`);
+    reescalarBorradores(menus, nn, putMenu);
+    setTab("menus");
+  };
+
+  // ===== Crear y editar el menú =====
+  const crear = (how: "plantilla" | "hoja" | "auto" | "copy", tpl?: Doc) => {
+    let week: any[];
+    if (how === "copy" || tpl) {
+      week = clon(tpl ? tpl.week : menus[sel - 1].week);
+      week.forEach((day: any) => {
+        n.meals.forEach((m) => { if (day[m]) { day[m].items = M.scaleTo(day[m].items, n.rac[m]); day[m].mod = false; } else day[m] = M.generar(m, n.rac[m], { excl: n.excl }); });
+        Object.keys(day).forEach((m) => { if (!n.meals.includes(m)) delete day[m]; });
+      });
+    } else week = M.semana(ctx, how);
+    if (!n.inicio) guardarN(conInicio(n));
+    putMenu({ id: uid(), clientId: c.id, n: sel, mes: mes.mes, status: "borrador", meals: n.meals, week, changes: [] });
+    setDia(0);
+    cerrar();
+    k.toast(tpl ? `Menú creado desde «${tpl.name}», ajustado a sus raciones` : "Menú creado. Revísalo día a día y publícalo.");
+  };
+  const plantillas = Object.values(k.S.mplantillas || {});
+  const publicar = () => {
+    putMenu({ ...mo, status: "publicado" });
+    k.toast(new Date().toISOString().slice(0, 10) >= mes.mes ? "Publicado: ya lo tiene en su app" : `Programado: se desbloquea el 1 de ${mes.nombre.toLowerCase()}`);
+  };
+  const guardarPlantilla = () => {
+    const name = nombreTpl.trim();
+    if (!name) return;
+    k.put("mplantillas", { id: uid(), name, meals: n.meals, week: clon(mo.week) });
+    cerrar();
+    setNombreTpl("");
+    k.toast(`Plantilla «${name}» guardada para todo el equipo`);
+  };
+
+  // ===== Cambios de la clienta =====
+  const pendientes = Object.values(menus).flatMap((x) => (x.changes || []).filter((ch: any) => ch.status === "pendiente").map((ch: any) => ({ ch, mo: x })));
+  const resolver = (mo2: Doc, id: string, ok: boolean) => {
+    const x = clon(mo2);
+    const ch = x.changes.find((y: any) => y.id === id);
+    if (!ch) return;
+    if (ok) { ch.status = "ok"; k.toast("Cambio aprobado"); }
+    else {
+      if (ch.prevDish) x.week[ch.d][ch.meal] = ch.prevDish;
+      else { const r = x.week[ch.d][ch.meal]; r.items = ch.prev; r.mod = false; }
+      ch.status = "deshecho";
+      k.toast("Cambio deshecho");
+    }
+    putMenu(x);
+  };
+
+  // Cumplimiento: comidas de esta semana marcadas como hechas en su app.
+  const act = [...ms].reverse().find((x) => desbloqueado(menus[x.n], x));
+  const hechas = act ? Object.keys(n.done || {}).filter((key) => key.startsWith(act.n + "|")).length : 0;
+
+  const cab = (
+    <div className="pagehead">
+      <div>
+        <p className="muted" style={{ margin: 0 }}>{n.meals.length ? n.meals.map((m) => M.MN[m]).join(" · ") + ` — ${M.fmt(dr.P)}P · ${M.fmt(dr.C)}C · ${M.fmt(dr.G)}G al día` : "Sin comidas ni raciones todavía"}</p>
+        {n.noQty && <p className="adh" style={{ color: "#8a5a00" }}>Menú SIN CANTIDADES: en su app no ve gramos</p>}
+        {act && <p className="adh"><b>{hechas} de {7 * n.meals.length}</b> comidas de esta semana marcadas como hechas</p>}
+      </div>
+      <button className="btn" type="button" onClick={() => setEditRac(!editRac)}>Comidas y raciones</button>
+    </div>
+  );
+
+  const panelRac = editRac && (
+    <div className="panel">
+      <h3>Comidas al día</h3>
+      <div className="row">{M.ALLM.map((m: string) => <button key={m} className="chip" type="button" aria-pressed={n.meals.includes(m)} onClick={() => toggleComida(m)}>{M.MN[m]}</button>)}</div>
+      <h3 style={{ marginTop: 14 }}>Raciones de cada comida</h3>
+      <div className="racs">{n.meals.map((m) => (
+        <div key={m} className="rac"><b>{M.MN[m]}</b>{(["P", "C", "G"] as const).map((key) => <Contador key={key} k={key} v={n.rac[m][key]} cambiar={(v) => cambiarRac(m, key, v)} />)}</div>))}
+      </div>
+      <p className="muted small">Las raciones mandan: los platos de los menús en borrador se ajustan solos.</p>
+      <h3 style={{ marginTop: 14 }}>Raciones en un clic</h3>
+      <div className="row">{Object.keys(M.PRESETS).map((p) => <button key={p} className="chip" type="button" onClick={() => preset(p)}>{p} raciones</button>)}</div>
+    </div>
+  );
+
+  const pestanas = (
+    <div className="ftabs">
+      <button type="button" aria-pressed={tab === "menus"} onClick={() => setTab("menus")}>Menús</button>
+      <button type="button" aria-pressed={tab !== "menus"} onClick={() => setTab(n.eval ? "eval" : "rellenar")}>Evaluación inicial</button>
+    </div>
+  );
+
+  let cuerpo: React.ReactNode;
+  if (tab === "rellenar") {
+    cuerpo = <RellenarEvaluacion k={k} c={c} n={n} listo={() => setTab("eval")} />;
+  } else if (tab === "eval" && n.eval) {
+    cuerpo = <Evaluacion n={n} guardar={(nn) => guardarN(nn)} aplicar={aplicarEval} editar={() => setTab("rellenar")} />;
+  } else if (!n.meals.length) {
+    cuerpo = (
+      <div className="wizard"><h3>Primero, sus comidas y raciones</h3>
+        <p className="muted">{n.eval ? "Abre «Evaluación inicial» y aplica las raciones sugeridas, o pulsa «Comidas y raciones»." : "Rellena su evaluación inicial (la calculadora te dará sus raciones) o pulsa «Comidas y raciones»."}</p>
+        <div className="row" style={{ marginTop: 12 }}>
+          <button className="btn k" type="button" onClick={() => setTab(n.eval ? "eval" : "rellenar")}>{n.eval ? "Ver evaluación inicial" : "Rellenar evaluación inicial"}</button>
+          <button className="btn" type="button" onClick={() => { const x: any = { meals: [], rac: clon(n.rac), eval: { a: { comidas: "4" } } }; M.applyEval(x, 11); guardarN(conInicio({ ...n, meals: x.meals, rac: x.rac })); setEditRac(true); }}>Empezar con 11 raciones · 4 comidas</button>
+        </div>
+      </div>
+    );
+  } else {
+    const prev = menus[sel - 1];
+    cuerpo = <>
+      {pendientes.length > 0 && (
+        <div className="panel alert"><h3>Cambios de {nombre} por revisar</h3>
+          {pendientes.map(({ ch, mo: x }) => (
+            <div key={ch.id} className="chg">
+              <span>Menú {x.n}, {M.DAYS[ch.d].toLowerCase()}, {M.MN[ch.meal].toLowerCase()}: <span className="muted">{ch.from}</span> → <b>{ch.to}</b></span>
+              <span className="row"><button className="btn sm" type="button" onClick={() => resolver(x, ch.id, true)}>Aprobar</button><button className="btn sm" type="button" onClick={() => resolver(x, ch.id, false)}>Deshacer</button></span>
+            </div>))}
+        </div>)}
+      <div className="mtabs">{ms.map((x) => (
+        <button key={x.n} type="button" className="mtab" aria-pressed={sel === x.n} onClick={() => { setSel(x.n); setDia(0); }}>
+          <b>Menú {x.n}</b><span>{x.nombre} · {estadoTxt(menus, ms, x.n)}</span></button>))}
+      </div>
+      {!mo ? (
+        <div className="wizard">
+          <h3>Crea el Menú {sel} ({mes.nombre.toLowerCase()})</h3>
+          <p className="muted">Se hace con las raciones de {nombre}. Después puedes cambiar cualquier plato.</p>
+          <div className="opts3">
+            <button className="bigopt" type="button" onClick={() => (plantillas.length ? setModal({ t: "tpl" }) : crear("plantilla"))}><span className="ico">📋</span><b>Desde una plantilla</b><span>Plantilla FITMANPOWER, adaptada a sus raciones.</span></button>
+            <button className="bigopt" type="button" onClick={() => crear("hoja")}><span className="ico">📗</span><b>Con vuestro recetario</b><span>Las recetas de vuestra hoja, con cantidades según sus raciones.</span></button>
+            <button className="bigopt" type="button" onClick={() => crear("auto")}><span className="ico">✨</span><b>Generar automático</b><span>7 días variados con el generador de recetas.</span></button>
+            {prev && <button className="bigopt" type="button" onClick={() => crear("copy")}><span className="ico">↺</span><b>Copiar Menú {sel - 1}</b><span>El mismo menú, ajustado a sus raciones actuales.</span></button>}
+          </div>
+        </div>
+      ) : <>
+        <div className="toolbar">
+          <div className="row">{M.DAYS.map((d: string, i: number) => <button key={d} className="chip" type="button" aria-pressed={dia === i} onClick={() => setDia(i)}>{d.slice(0, 3)}</button>)}</div>
+          <div className="row">
+            {todoCuadra(mo.week, n) ? <span className="quality ok">✓ Todo cuadra con sus raciones</span> : <span className="quality bad">⚠ Hay platos que revisar</span>}
+            <button className="btn" type="button" onClick={() => setModal({ t: "regen" })}>✨ Regenerar semana</button>
+            <button className="btn" type="button" onClick={() => setModal({ t: "guardarTpl" })}>Guardar como plantilla</button>
+            {mo.status === "borrador"
+              ? <button className="btn k" type="button" onClick={publicar}>{new Date().toISOString().slice(0, 10) >= mes.mes ? "Publicar" : "Programar para el 1 de " + mes.nombre.toLowerCase()}</button>
+              : <><span className="pill pub">{estadoTxt(menus, ms, sel)}</span><button className="btn sm" type="button" onClick={() => { putMenu({ ...mo, status: "borrador" }); k.toast("Vuelve a borrador: su app no lo verá hasta que lo publiques"); }}>Pasar a borrador</button></>}
+          </div>
+        </div>
+        <h3 className="dayh">{M.DAYS[dia]}</h3>
+        <div className="dishes">{n.meals.map((m) => {
+          const r = mo.week[dia]?.[m];
+          const ok = r && M.fits(r.items, n.rac[m]);
+          return (
+            <article key={m} className={"dish" + (r?.mod ? " ch" : "")}>
+              <div className="dh"><span>{M.MN[m]}</span><span className={"ok " + (ok ? "" : "bad")}>{r ? (ok ? "✓ " + (["P", "C", "G"] as const).filter((key) => n.rac[m][key]).map((key) => M.fmt(n.rac[m][key]) + key).join(" ") : "⚠ revisar") : ""}</span></div>
+              {r ? (
+                <div className="db"><div className="img">{M.dishEmoji(r)}</div><h4>{r.name}</h4>
+                  <Ingredientes r={r} onSwap={(i) => setModal({ t: "eq", d: dia, m, i })} />
+                  <details><summary>Preparación</summary><ol className="steps">{(r.steps || []).map((s: string, i: number) => <li key={i}>{s}</li>)}</ol></details>
+                </div>) : <div className="db"><p className="muted">Sin plato</p></div>}
+              <div className="df">
+                <button className="btn sm" type="button" onClick={() => setModal({ t: "pick", d: dia, m })}>Cambiar plato</button>
+                {r && <button className="btn sm" type="button" onClick={() => setModal({ t: "edit", d: dia, m })}>✎ Editar</button>}
+                <button className="btn sm" type="button" onClick={() => { const x = M.generar(m, n.rac[m], { excl: n.excl }); if (x) setPlato(dia, m, x); }}>✨ Otro automático</button>
+                {r && !ok && <button className="btn sm" type="button" onClick={() => setPlato(dia, m, { ...r, items: M.scaleTo(r.items, n.rac[m]) })}>Ajustar</button>}
+              </div>
+            </article>);
+        })}</div>
+      </>}
+    </>;
+  }
+
+  // ===== Ventanas =====
+  let ventana: React.ReactNode = null;
+  if (modal?.t === "pick") {
+    const { d, m } = modal;
+    const list = M.libAll(lib).filter((r: any) => r.meal === M.MK[m]);
+    const gen = (cuchara?: boolean) => { const x = M.generar(m, n.rac[m], { excl: n.excl, cuchara }); if (x) setPlato(d, m, x); else k.toast("No encuentro platos con esas raciones"); cerrar(); };
+    ventana = (
+      <Hoja cerrar={cerrar}>
+        <p className="eyebrow">{M.DAYS[d]} · {M.MN[m]}</p><h4>Elige el plato</h4>
+        <button className="opt gen" type="button" onClick={() => gen()}><span>✨ Generar uno nuevo automáticamente</span><b>→</b></button>
+        {["comida", "cena"].includes(m) && <button className="opt gen" type="button" onClick={() => gen(true)}><span>🥣 Generar un plato de cuchara</span><b>→</b></button>}
+        <button className="opt gen" type="button" onClick={() => setModal({ t: "nueva", d, m })}><span>✎ Crear una receta a mano</span><b>→</b></button>
+        <p className="lbl">Del recetario</p>
+        {list.map((r: any) => (
+          <button key={r.key} className="opt" type="button" onClick={() => { setPlato(d, m, M.fromLib(r.key, m, n.rac[m], lib)); cerrar(); }}>
+            <span>{M.dishEmoji(r)} {r.name}</span><small className="muted">{r.src}</small></button>))}
+      </Hoja>);
+  } else if (modal?.t === "eq" && mo) {
+    const { d, m, i } = modal;
+    ventana = <Equivalencias r={mo.week[d][m]} i={i} cerrar={cerrar} elegir={(items) => { setPlato(d, m, cambiarIngrediente(mo.week[d][m], i, items)); cerrar(); }} />;
+  } else if (modal?.t === "edit" && mo) {
+    const { d, m } = modal;
+    const r0 = mo.week[d][m];
+    ventana = <EditorPlato r={r0} rac={n.rac[m]} titulo={`Editar plato · ${M.DAYS[d]} · ${M.MN[m]}`} cerrar={cerrar}
+      guardar={(p) => { setPlato(d, m, { ...r0, name: p.name, items: p.items, veg: p.veg, steps: p.steps.length ? p.steps : r0.steps, manual: true }); cerrar(); k.toast("Plato guardado"); }} />;
+  } else if (modal?.t === "nueva" && mo) {
+    const { d, m } = modal;
+    ventana = <EditorPlato r={{ meal: M.MK[m] }} rac={n.rac[m]} nueva titulo={`Receta nueva · ${M.DAYS[d]} · ${M.MN[m]}`} cerrar={cerrar}
+      guardar={(p) => {
+        k.put("recipes", { id: uid(), name: p.name, mins: parseInt(p.time) || null, steps: p.steps.join("\n"), nutri: { meal: p.meal, time: p.time, items: p.items, veg: p.veg, steps: p.steps, manual: true } }, true);
+        setPlato(d, m, { name: p.name, time: p.time, items: p.items, veg: p.veg, steps: p.steps, sabor: "", src: "manual", manual: true, mod: false });
+        cerrar(); k.toast("Receta creada, puesta en su menú y guardada en el recetario");
+      }} />;
+  } else if (modal?.t === "tpl") {
+    ventana = (
+      <Hoja cerrar={cerrar}>
+        <p className="eyebrow">Crear desde plantilla</p><h4>Elige la plantilla</h4>
+        <button className="opt" type="button" onClick={() => crear("plantilla")}><span>📋 Plantilla FITMANPOWER</span><small className="muted">Base del equipo</small></button>
+        {plantillas.map((tp) => <button key={tp.id} className="opt" type="button" onClick={() => crear("plantilla", tp)}><span>📋 {tp.name}</span><small className="muted">{(tp.meals || []).length} comidas · guardada por el equipo</small></button>)}
+      </Hoja>);
+  } else if (modal?.t === "guardarTpl") {
+    ventana = (
+      <Hoja cerrar={cerrar}>
+        <p className="eyebrow">Guardar como plantilla</p><h4>Nombre de la plantilla</h4>
+        <form onSubmit={(e) => { e.preventDefault(); guardarPlantilla(); }}>
+          <input className="search" type="text" value={nombreTpl} onChange={(e) => setNombreTpl(e.target.value)} placeholder="Por ejemplo: «Semana rápida 11 raciones»" autoFocus />
+          <button className="btn k full" type="submit" disabled={!nombreTpl.trim()}>Guardar para todo el equipo</button>
+        </form>
+      </Hoja>);
+  } else if (modal?.t === "regen") {
+    ventana = (
+      <Hoja cerrar={cerrar}>
+        <p className="eyebrow">Menú {sel}</p><h4>¿Generar una semana nueva?</h4>
+        <p className="sub">Se reemplazan todos los platos de este menú.</p>
+        <div className="row"><button className="btn" type="button" onClick={cerrar}>Cancelar</button>
+          <button className="btn k" type="button" onClick={() => { putMenu({ ...mo, week: M.semana(ctx, "auto") }); cerrar(); }}>✨ Generar semana nueva</button></div>
+      </Hoja>);
+  }
+
+  return (
+    <div className="nu">
+      {cab}{panelRac}{(n.eval || tab === "rellenar") && pestanas}{cuerpo}{ventana}
+    </div>
+  );
+}

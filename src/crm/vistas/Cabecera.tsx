@@ -1,5 +1,5 @@
 "use client";
-// Cabecera del CRM: una pestaña por puesto (Todos, Setting, Llamadas, Clientes). Cada uno ve solo las suyas.
+// Cabecera del CRM: una pestaña por puesto (Todos, Setting, Llamadas, Clientes; las grabaciones están en su propio apartado del menú). Cada uno ve solo las suyas.
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";

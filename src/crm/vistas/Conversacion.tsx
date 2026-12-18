@@ -2,21 +2,40 @@
 // Conversación de la persona dentro de la app, como en Instagram: los mensajes guardados salen al instante, los nuevos llegan
 // solos (webhook de Meta o de nuestro servidor de WhatsApp) y se puede escribir desde aquí, por Instagram o por WhatsApp.
 // Con «grupo» enseña un grupo de WhatsApp. Si la llamada viene de la hoja, también el documento con la conversación.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useMarketing } from "@/marketing/Contexto";
-import { AdjuntoWa, esAdjuntoWa, Grabadora, ResumenChat } from "./WaExtras";
-import { enviarArchivo, enviarMensaje, escucharGrupos, nuevaNota, escucharMensajes, grupoLeido, leerConversaciones, leerMensajes, leerMensajesGrupo, marcarLeido, type MensajeGuardado } from "../datos";
+import { IcoCarita, IcoCheck, IcoNota, IcoPapelera, IcoChincheta, IcoChispa, IcoClip, IcoEnviar, IcoResponder } from "./Iconos";
+import { Avatar } from "./PanelChat";
+import { BotonEmojis } from "./Emojis";
+import { AdjuntoWa, esAdjuntoWa, esEtiquetaArchivo, Grabadora, ResumenChat, TextoNota, Transcripcion } from "./WaExtras";
+import { veMensaje, type FiltroNumeros, type Uso, anclarMensaje, borrarMensaje, enviarArchivo, reaccionarMensaje, enviarMensaje, escucharGrupos, nuevaNota, escucharMensajes, grupoLeido, leerConversaciones, nombresEquipo, leerMensajes, leerMensajesGrupo, marcarLeido, type MensajeGuardado } from "../datos";
 
 type Fuente = { k: string; t: string; tipo: "ig" } | { k: string; t: string; tipo: "doc"; url: string };
 const diaTxt = (d: string) => new Date(d).toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 const hora = (d: string) => new Date(d).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
 /** Documento de Google en modo vista (se ve dentro de la app si el navegador tiene sesión con acceso). */
 const vistaDoc = (u: string) => { const m = u.match(/docs\.google\.com\/document\/d\/([\w-]+)/); return m ? `https://docs.google.com/document/d/${m[1]}/preview` : u; };
+/** Un color por persona (como los nombres de los grupos de WhatsApp). Tonos muy separados entre sí y ordenados para que dos seguidos
+ *  nunca se parezcan; en cada chat se reparten por orden de aparición, así dos participantes no comparten color hasta que se acaban. */
+const COLORES = ["#e5484d", "#0090ff", "#30a46c", "#8e4ec6", "#f76b15", "#12a594", "#d6409f", "#3e63dd", "#a07553", "#7c9a1a", "#c2298a", "#0b7285",
+  "#b54708", "#5b5bd6", "#2f9e44", "#c92a2a", "#1971c2", "#9c36b5", "#e67700", "#087f5b"];
+const hashColor = (k: string) => { let h = 7; for (const c of k) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORES[h % COLORES.length]; };
+/** Más participantes que colores: tono por ángulo áureo, siempre lejos de los anteriores. */
+const colorN = (i: number) => (i < COLORES.length ? COLORES[i] : `hsl(${Math.round((i * 137.508) % 360)} 65% 42%)`);
+const quienDe = (m: MensajeGuardado) => m.autor_tel || m.autor || m.contacto || "lead";
+const REACCIONES = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 const clave = (m: MensajeGuardado) => m.mid || `${m.at}|${m.nos}|${m.texto}`;
+/** Reacciones que antes se guardaban como mensaje suelto: ahora van debajo del mensaje reaccionado. */
+const esReaccionSuelta = (m: MensajeGuardado) => m.canal === "WA" && !m.adjunto && /^Reacción /.test(m.texto ?? "");
 /** Une mensajes sin repetir, en orden. */
 const unir = (a: MensajeGuardado[], b: MensajeGuardado[]) => {
   const mapa = new Map(a.map((m) => [clave(m), m]));
-  for (const m of b) mapa.set(clave(m), { ...mapa.get(clave(m)), ...m });
+  for (const m of b) {
+    if (esReaccionSuelta(m)) continue;
+    // Cuando llega el mensaje real, se quita su copia «enviando…» de la pantalla.
+    if (m.nos && !m.mid?.startsWith("local:")) for (const [k, x] of mapa) if (x.mid?.startsWith("local:") && !x.fallo && x.texto === m.texto) mapa.delete(k);
+    mapa.set(clave(m), { ...mapa.get(clave(m)), ...m });
+  }
   return [...mapa.values()].sort((x, y) => x.at.localeCompare(y.at));
 };
 
@@ -29,7 +48,43 @@ function ventana(ultLead: string | null) {
   return { puede: false, txt: "Han pasado más de 7 días desde su último mensaje: Instagram no deja escribirle hasta que vuelva a escribir" };
 }
 
-export function Conversacion({ personaId, tieneIg, tieneWa, grupo, docs, alto }: { personaId: string; tieneIg: boolean; tieneWa?: boolean; grupo?: { jid: string; nombre: string }; docs: { url: string; t: string }[]; alto?: boolean }) {
+/** Enlaces clicables dentro del texto (http(s)://… o www.…), como en WhatsApp. */
+const RE_URL = /((?:https?:\/\/|www\.)[^\s<>"]+[^\s<>".,;:!?)\]'»])/gi;
+function conEnlaces(t: string) {
+  const partes = t.split(RE_URL);
+  return partes.length === 1 ? t : partes.map((x, i) => (i % 2
+    ? <a key={i} href={/^www\./i.test(x) ? "https://" + x : x} target="_blank" rel="noreferrer noopener">{x}</a>
+    : x));
+}
+
+/** Vídeo de YouTube o Loom enlazado en el mensaje: se reproduce dentro de la burbuja. */
+function videoDe(t: string): { src: string; img: string | null; vertical: boolean; tipo: string } | null {
+  for (const u of t.match(RE_URL) ?? []) {
+    const yt = u.match(/(?:youtube\.com\/(?:watch\?(?:[^\s#]*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([\w-]{11})/i);
+    if (yt) return { src: `https://www.youtube-nocookie.com/embed/${yt[1]}?autoplay=1&rel=0`, img: `https://i.ytimg.com/vi/${yt[1]}/hqdefault.jpg`, vertical: /shorts\//i.test(u), tipo: "YouTube" };
+    const lo = u.match(/loom\.com\/(?:share|embed)\/([0-9a-f]{20,})/i);
+    if (lo) return { src: `https://www.loom.com/embed/${lo[1]}?autoplay=1`, img: `https://cdn.loom.com/sessions/thumbnails/${lo[1]}-with-play.gif`, vertical: false, tipo: "Loom" };
+  }
+  return null;
+}
+function VideoEnlace({ v }: { v: NonNullable<ReturnType<typeof videoDe>> }) {
+  const [ver, setVer] = useState(false);
+  const [sinImg, setSinImg] = useState(false);
+  return (
+    <div className={"wa-video-enlace" + (v.vertical ? " vertical" : "")}>
+      {ver
+        ? <iframe src={v.src} title={"Vídeo de " + v.tipo} allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen />
+        : <button type="button" onClick={() => setVer(true)} aria-label={"Ver el vídeo de " + v.tipo + " aquí"} title={"Ver aquí sin salir del chat"}>
+            {v.img && !sinImg && <img src={v.img} alt="" loading="lazy" onError={() => setSinImg(true)} />}
+            <span className="play" aria-hidden="true">▶</span>
+            <small>{v.tipo}</small>
+          </button>}
+    </div>
+  );
+}
+
+export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo, docs, alto, alNoLeido, uso, filtroNum }: { personaId: string; titulo?: string; foto?: string | null; tieneIg: boolean; tieneWa?: boolean; grupo?: { jid: string; nombre: string }; docs: { url: string; t: string }[]; alto?: boolean; alNoLeido?: () => void;
+  /** Apartado desde el que se escribe (elige el número: el del closer, o los de setting). */ uso?: Uso; /** Qué números de WhatsApp se ven en este apartado. */ filtroNum?: FiltroNumeros }) {
   const { sesion, editor, aviso } = useMarketing();
   const hayChat = tieneIg || !!tieneWa || !!grupo;
   const fuentes: Fuente[] = [
@@ -43,7 +98,38 @@ export function Conversacion({ personaId, tieneIg, tieneWa, grupo, docs, alto }:
   const [enviando, setEnviando] = useState(false);
   const [via, setVia] = useState<"IG" | "WA" | null>(null);
   const [nota, setNota] = useState(false);
+  const [resumir, setResumir] = useState(0);
+  const [respondiendo, setRespondiendo] = useState<MensajeGuardado | null>(null);
+  const claveFiltro = filtroNum ? JSON.stringify(filtroNum) : "";
+  const [eligiendo, setEligiendo] = useState<string | null>(null); // mensaje con el selector de reacciones abierto
+  const reaccionar = async (m: MensajeGuardado, e: string) => {
+    setEligiendo(null);
+    const ya = m.reacciones?.nos?.e === e;
+    const emoji = ya ? "" : e; // pulsar la misma reacción la quita, como en WhatsApp
+    const poner = (r: MensajeGuardado["reacciones"]) => setMsgs((x) => (x ?? []).map((y) => (y.mid === m.mid ? { ...y, reacciones: r } : y)));
+    const antes = m.reacciones ?? null;
+    const sin = { ...(antes ?? {}) }; delete sin.nos;
+    poner(emoji ? { ...sin, nos: { e: emoji, n: null } } : Object.keys(sin).length ? sin : null);
+    try { await reaccionarMensaje(sesion.empresaId, m.mid, emoji); }
+    catch (err) { poner(antes); aviso(String((err as Error).message ?? err)); }
+  };
   const archivoRef = useRef<HTMLInputElement>(null);
+  const cajaTexto = useRef<HTMLTextAreaElement>(null);
+  // Emoji en el punto donde está el cursor (o al final), y se sigue escribiendo detrás.
+  const ponerEmoji = (e: string) => {
+    const ta = cajaTexto.current;
+    const ini = ta?.selectionStart ?? texto.length, fin = ta?.selectionEnd ?? texto.length;
+    setTexto((t) => t.slice(0, ini) + e + t.slice(fin));
+    requestAnimationFrame(() => { if (!ta) return; ta.focus(); ta.setSelectionRange(ini + e.length, ini + e.length); });
+  };
+  // Quién del equipo escribió cada mensaje nuestro.
+  const [equipo, setEquipo] = useState<Map<string, string>>(new Map());
+  useEffect(() => { let vivo = true; nombresEquipo(sesion.empresaId).then((m) => vivo && setEquipo(m)); return () => { vivo = false; }; }, [sesion.empresaId]);
+  const autorNos = (m: MensajeGuardado) => {
+    if (m.origen === "ia" || m.origen === "bot") return "IA";
+    if (m.enviado_por) return (equipo.get(m.enviado_por) ?? "").trim().split(/\s+/)[0] || "Equipo";
+    return m.origen === "app" ? "Equipo" : "Fuera de la app";
+  };
   const abajo = useRef<HTMLDivElement>(null);
   const f = fuentes.find((x) => x.k === sel) ?? fuentes[0];
 
@@ -59,24 +145,26 @@ export function Conversacion({ personaId, tieneIg, tieneWa, grupo, docs, alto }:
   useEffect(() => {
     if (grupo || (!tieneIg && !tieneWa)) return;
     let vivo = true;
-    leerMensajes(personaId).then((m) => vivo && setMsgs((x) => unir(x ?? [], m)), () => {});
+    const f: FiltroNumeros | undefined = claveFiltro ? JSON.parse(claveFiltro) : undefined;
+    leerMensajes(personaId, f).then((m) => vivo && setMsgs((x) => unir(x ?? [], m)), () => {});
     if (!tieneIg) Promise.resolve().then(() => vivo && setMsgs((x) => x ?? []));
     else leerConversaciones(sesion.empresaId, personaId).then(
       (r) => vivo && setMsgs((x) => unir(x ?? [], r.conversaciones.flatMap((c) => c.mensajes as MensajeGuardado[]))),
       (e) => vivo && setError(e.message));
     marcarLeido(personaId).catch(() => {});
-    const parar = escucharMensajes(sesion.empresaId, personaId, (m) => { setMsgs((x) => unir(x ?? [], [m])); if (!m.nos) marcarLeido(personaId).catch(() => {}); });
+    const parar = escucharMensajes(sesion.empresaId, personaId, (m) => { if (!veMensaje(m, f)) return; setMsgs((x) => unir(x ?? [], [m])); if (!m.nos) marcarLeido(personaId).catch(() => {}); });
     return () => { vivo = false; parar(); };
-  }, [sesion.empresaId, personaId, tieneIg, tieneWa, grupo]);
-  useEffect(() => { abajo.current?.scrollIntoView({ block: "end" }); }, [msgs, sel]);
+  }, [sesion.empresaId, personaId, tieneIg, tieneWa, grupo, claveFiltro]);
+  const nMsgs = msgs?.length ?? 0;
+  useEffect(() => { abajo.current?.scrollIntoView({ block: "end" }); }, [nMsgs, sel]);
 
   // Por dónde se contesta: lo elegido, si no el canal de su último mensaje, si no el que haya.
   const ultimoLead = [...(msgs ?? [])].reverse().find((m) => !m.nos);
   const canal: "IG" | "WA" = grupo ? "WA" : via ?? (ultimoLead?.canal === "WA" && tieneWa ? "WA" : tieneIg ? "IG" : "WA");
-  const mezcla = !grupo && (msgs ?? []).some((m) => m.canal === "WA") && (msgs ?? []).some((m) => (m.canal ?? "IG") !== "WA");
+  const mezcla = !grupo && (msgs ?? []).some((m) => m.canal === "WA") && (msgs ?? []).some((m) => (m.canal ?? "IG") === "IG");
   const ultLead = [...(msgs ?? [])].reverse().find((m) => !m.nos && (m.canal ?? "IG") === "IG")?.at ?? null;
   const v = canal === "WA" ? { puede: true, txt: "" } : ventana(ultLead);
-  const destino = grupo ? { grupo: grupo.jid } : { persona: personaId };
+  const destino = grupo ? { grupo: grupo.jid, uso } : { persona: personaId, uso };
   const subir = async (f: File | Blob, nombre: string, audio = false) => {
     if (enviando) return;
     setEnviando(true);
@@ -87,47 +175,143 @@ export function Conversacion({ personaId, tieneIg, tieneWa, grupo, docs, alto }:
     } catch (e) { aviso((e as Error).message); }
     setEnviando(false);
   };
-  const enviar = async () => {
-    const t = texto.trim();
-    if (!t || enviando) return;
-    setEnviando(true);
+  // Anclados: los ve todo el equipo arriba del chat (el más reciente primero).
+  const anclados = (msgs ?? []).filter((m) => m.anclado_at).sort((a, b) => (b.anclado_at ?? "").localeCompare(a.anclado_at ?? ""));
+  const [verAnclado, setVerAnclado] = useState(0);
+  const anclar = async (m: MensajeGuardado, si: boolean) => {
     try {
-      const m = nota ? await nuevaNota(sesion.empresaId, destino, t) : await enviarMensaje(sesion.empresaId, personaId, t, canal, grupo?.jid);
-      setMsgs((x) => unir(x ?? [], [m]));
-      setTexto("");
+      await anclarMensaje(sesion.empresaId, m.mid, si);
+      setMsgs((x) => x?.map((y) => (y.mid === m.mid ? { ...y, anclado_at: si ? new Date().toISOString() : null } : y)) ?? x);
+      setVerAnclado(0);
     } catch (e) { aviso((e as Error).message); }
-    setEnviando(false);
+  };
+  const borrar = async (m: MensajeGuardado) => {
+    const nota = m.canal === "NOTA";
+    if (!window.confirm(nota ? "¿Borrar esta nota interna?" : "¿Eliminar este mensaje para todos en WhatsApp?")) return;
+    try {
+      const r = await borrarMensaje(sesion.empresaId, m.mid);
+      setMsgs((x) => (nota ? x?.filter((y) => y.mid !== m.mid) : x?.map((y) => (y.mid === m.mid ? { ...y, borrado_at: r || new Date().toISOString(), anclado_at: null } : y))) ?? x);
+    } catch (e) { aviso((e as Error).message); }
+  };
+  const irA = (mid: string) => document.getElementById("m-" + mid)?.scrollIntoView({ block: "center", behavior: "smooth" });
+  // El mensaje sale en pantalla al momento («enviando…») y se puede seguir escribiendo; si falla, queda marcado para reintentar.
+  const mandar = async (t: string, esNota: boolean, cita?: MensajeGuardado | null, previo?: string) => {
+    const local: MensajeGuardado = { mid: previo ?? `local:${crypto.randomUUID()}`, at: new Date().toISOString(), nos: true, texto: t, canal: esNota ? "NOTA" : canal, origen: "app", enviado_por: sesion.userId,
+      cita: cita ? { mid: cita.mid, texto: cita.transcripcion || cita.texto || "Mensaje", autor: cita.autor_tel ?? null, n: cita.autor ?? null, nos: cita.nos } : null, envio: { t, nota: esNota, cita: cita ?? null } };
+    setMsgs((x) => unir((x ?? []).filter((y) => y.mid !== local.mid), [local]));
+    try {
+      const m = esNota ? await nuevaNota(sesion.empresaId, destino, t) : await enviarMensaje(sesion.empresaId, personaId, t, canal, grupo?.jid, cita?.mid, uso);
+      setMsgs((x) => unir((x ?? []).filter((y) => y.mid !== local.mid), [m]));
+    } catch (e) {
+      setMsgs((x) => (x ?? []).map((y) => (y.mid === local.mid ? { ...y, fallo: (e as Error).message } : y)));
+    }
+  };
+  const enviar = () => {
+    const t = texto.trim();
+    if (!t) return;
+    setTexto("");
+    setRespondiendo(null);
+    void mandar(t, nota, !nota && canal === "WA" ? respondiendo : null);
   };
 
   if (!fuentes.length) return <aside className={"crm-chat" + (alto ? " alto" : "")}><div className="crm-chat-cab"><b>Conversación</b></div><p className="crm-vacio">No hay conversación de esta persona.</p></aside>;
 
   let ultDia = "";
+  // Colores de este chat: cada participante nuevo coge el siguiente de la lista (en chats de una persona, siempre el mismo).
+  const colores = new Map<string, string>();
+  for (const m of msgs ?? []) if (!m.nos && m.canal !== "NOTA") { const k = quienDe(m); if (!colores.has(k)) colores.set(k, grupo ? colorN(colores.size) : hashColor(k)); }
+  const colorDe = (k: string) => colores.get(k) ?? hashColor(k);
+  // Nombre de cada participante por su teléfono (para las citas a mensajes antiguos que no están cargados).
+  const nombres = new Map<string, string>();
+  for (const m of msgs ?? []) if (!m.nos && m.autor_tel && m.autor) nombres.set(m.autor_tel, m.autor);
   return (
     <aside className={"crm-chat" + (alto ? " alto" : "")} aria-label="Conversación">
       <div className="crm-chat-cab">
-        <b>Conversación</b>
+        {(grupo || titulo) && <Avatar mini nombre={grupo?.nombre ?? titulo ?? ""} foto={foto} grupo={!!grupo} />}
+        <b>{grupo?.nombre ?? titulo ?? "Conversación"}</b>
         {fuentes.length > 1 && <select value={f.k} onChange={(e) => setSel(e.target.value)} aria-label="Qué conversación">{fuentes.map((x) => <option key={x.k} value={x.k}>{x.t}</option>)}</select>}
         {f.tipo === "doc" && <a className="btn ghost" href={f.url} target="_blank" rel="noreferrer">Abrir aparte ↗</a>}
+        {alNoLeido && <button type="button" className="btn ghost" onClick={alNoLeido} title="Marcar como no leído y volver a la lista">Marcar no leído</button>}
+        {f.tipo !== "doc" && (msgs?.length ?? 0) >= 1 && <button type="button" className="btn ghost" onClick={() => setResumir((n) => n + 1)} title="Resumen de la conversación con IA"><IcoChispa t={16} /> Resumir conversación</button>}
       </div>
       {f.tipo === "doc" ? <iframe className="crm-doc" src={vistaDoc(f.url)} title={f.t} /> : (
         <>
           <ResumenChat key={grupo?.jid ?? personaId} empresa={sesion.empresaId} persona={grupo ? undefined : personaId} grupo={grupo?.jid}
-            mensajes={msgs ? msgs.filter((m) => m.canal !== "NOTA").length : null} />
-          <div className="crm-chat-cuerpo">
+            mensajes={msgs ? msgs.filter((m) => m.canal !== "NOTA").length : null} orden={resumir}
+            alNota={(n) => setMsgs((x) => unir((x ?? []).map((y) => (y.origen === "ia" && y.anclado_at ? { ...y, anclado_at: null } : y)), [n]))} />
+          {!!anclados.length && (() => {
+            const a = anclados[verAnclado % anclados.length];
+            return (
+              <div className="wa-anclados">
+                <button type="button" className="wa-anclado" onClick={() => { irA(a.mid); setVerAnclado((n) => n + 1); }} title={anclados.length > 1 ? "Ver el siguiente anclado" : "Ir al mensaje"}>
+                  <IcoChincheta t={16} />
+                  <span>{anclados.length > 1 && <small>{(verAnclado % anclados.length) + 1}/{anclados.length} · </small>}{a.origen === "ia" ? "Resumen IA · " : ""}{(a.transcripcion || a.texto || "Mensaje").replace(/\*\*/g, "").replace(/\s*\n+\s*[-*•]?\s*/g, " · ")}</span>
+                </button>
+                {editor && <button type="button" className="wa-anclado-x" onClick={() => anclar(a, false)} title="Desanclar" aria-label="Desanclar">×</button>}
+              </div>
+            );
+          })()}
+          <div className="crm-chat-cuerpo wa-fondo">
             {!msgs?.length && (error ? <p className="crm-vacio">No se pudo leer la conversación: {error}</p> : !msgs ? <p className="crm-vacio">Cargando la conversación…</p> : <p className="crm-vacio">{tieneIg ? "Instagram no devuelve mensajes de esta conversación." : "Aún no hay mensajes. Puedes escribirle por WhatsApp."}</p>)}
-            {msgs?.map((m) => {
+            {msgs?.map((m, i) => {
               const d = diaTxt(m.at), nuevoDia = d !== ultDia;
               ultDia = d;
+              const prev = i > 0 ? msgs[i - 1] : null;
+              const quien = m.canal === "NOTA" ? "nota" : m.nos ? "nos" : quienDe(m);
+              const quienPrev = !prev || nuevoDia ? "" : prev.canal === "NOTA" ? "nota" : prev.nos ? "nos" : (prev.autor_tel || prev.autor || prev.contacto || "lead");
+              const seguido = quien === quienPrev; // mismo autor que el anterior: sin nombre ni pico, como en WhatsApp
+              const color = !m.nos && m.canal !== "NOTA" ? colorDe(quien) : undefined;
+              const media = !!m.adjunto && esAdjuntoWa(m.adjunto);
+              const texto = media && esEtiquetaArchivo(m.texto) ? "" : m.texto;
+              const nombre = grupo && !m.nos && m.canal !== "NOTA" ? (m.autor || (m.autor_tel ? "+" + m.autor_tel : "")) : "";
               return (
                 <div key={clave(m)} style={{ display: "contents" }}>
                   {nuevoDia && <div className="crm-dia">{d}</div>}
-                  <div className={"crm-msg" + (m.canal === "NOTA" ? " nota" : m.nos ? " nos" : "")}>
-                    {m.canal === "NOTA" && <span className="x">🔒 Nota interna</span>}
-                    {grupo && !m.nos && <span className="x">{m.autor || (m.autor_tel ? "+" + m.autor_tel : "")}</span>}
+                  <div id={"m-" + m.mid} className={"crm-msg" + (m.canal === "NOTA" ? " nota" : m.nos ? " nos" : "") + (seguido ? " seguido" : "") + (media ? " con-media" : "") + (m.anclado_at ? " anclado" : "")}
+                    style={color ? ({ "--c": color } as CSSProperties) : undefined}>
+                    {editor && canal === "WA" && m.mid?.startsWith("wa:") && <button type="button" className="wa-pin wa-resp" onClick={() => setRespondiendo(m)} title="Responder a este mensaje" aria-label="Responder"><IcoResponder t={14} /></button>}
+                    {editor && m.canal === "WA" && m.mid?.startsWith("wa:") && <button type="button" className="wa-pin wa-reac-btn" onClick={() => setEligiendo(eligiendo === m.mid ? null : m.mid)} title="Reaccionar" aria-label="Reaccionar" aria-expanded={eligiendo === m.mid}><IcoCarita t={14} /></button>}
+                    {eligiendo === m.mid && (
+                      <div className="wa-elegir" role="menu" aria-label="Elegir reacción">
+                        {REACCIONES.map((e) => <button key={e} type="button" role="menuitem" className={m.reacciones?.nos?.e === e ? "on" : ""} onClick={() => void reaccionar(m, e)} title={m.reacciones?.nos?.e === e ? "Quitar reacción" : "Reaccionar " + e}>{e}</button>)}
+                        <button type="button" className="x" onClick={() => setEligiendo(null)} aria-label="Cerrar">×</button>
+                      </div>
+                    )}
+                    {editor && !m.borrado_at && (m.canal === "NOTA" ? !m.mid.startsWith("local") : m.canal === "WA" && m.mid?.startsWith("wa:") && (m.nos || grupo)) && <button type="button" className="wa-pin wa-borrar" onClick={() => void borrar(m)} title={m.canal === "NOTA" ? "Borrar nota" : "Eliminar para todos"} aria-label="Borrar mensaje"><IcoPapelera t={14} /></button>}
+                    {editor && m.mid && !m.mid.startsWith("local") && <button type="button" className="wa-pin" onClick={() => anclar(m, !m.anclado_at)} title={m.anclado_at ? "Desanclar" : "Anclar para todo el equipo"} aria-label={m.anclado_at ? "Desanclar" : "Anclar"}><IcoChincheta t={14} /></button>}
+                    {m.canal === "NOTA" && <span className="x">{m.origen === "ia" ? <><IcoChispa t={12} /> Resumen IA · nota interna</> : <><IcoNota t={12} /> Nota interna · {autorNos(m)}</>}</span>}
+                    {nombre && !seguido && <span className="autor">{nombre}{m.autor && m.autor_tel ? <small> +{m.autor_tel}</small> : null}</span>}
                     {m.story && <span className="x">↩︎ Responde a una story</span>}
-                    {m.texto || (m.adjunto ? "" : <i>(sin texto)</i>)}
-                    {m.adjunto && esAdjuntoWa(m.adjunto) ? <AdjuntoWa empresa={sesion.empresaId} mid={m.mid} adjunto={m.adjunto} /> : m.adjunto && (/\.(jpe?g|png|webp|gif)|fbcdn|cdninstagram|lookaside/.test(m.adjunto) ? <img src={m.adjunto} alt="Adjunto" loading="lazy" /> : <a href={m.adjunto} target="_blank" rel="noreferrer">Adjunto ↗</a>)}
-                    <span className="h">{mezcla && m.canal !== "NOTA" ? ((m.canal ?? "IG") === "WA" ? "WhatsApp · " : "Instagram · ") : ""}{m.origen === "app" ? "Desde la app · " : ""}{hora(m.at)}</span>
+                    {m.cita && (() => {
+                      const c = m.cita, orig = msgs.find((y) => y.mid === c.mid);
+                      const quienC = c.nos || orig?.nos ? "Tú" : !grupo ? titulo || orig?.autor || "Contacto"
+                        : orig?.autor || c.n || (c.autor && nombres.get(c.autor)) || (orig?.autor_tel && nombres.get(orig.autor_tel)) || (c.autor ? "+" + c.autor : "Participante");
+                      const colC = c.nos || orig?.nos ? undefined : colorDe(orig?.autor_tel || orig?.autor || c.autor || orig?.contacto || "lead");
+                      return (
+                        <button type="button" className="wa-cita" style={colC ? ({ "--q": colC } as CSSProperties) : undefined} onClick={() => irA(c.mid)} title="Ir al mensaje">
+                          <b>{quienC}</b><span>{(orig?.transcripcion || orig?.texto || c.texto || "Mensaje").slice(0, 200)}</span>
+                        </button>
+                      );
+                    })()}
+                    {m.borrado_at ? <i className="wa-borrado"><IcoPapelera t={14} /> Se eliminó este mensaje</i> : <>
+                    {media && m.adjunto ? <AdjuntoWa empresa={sesion.empresaId} mid={m.mid} adjunto={m.adjunto} nos={m.nos} transcripcion={m.transcripcion} /> : m.adjunto && (/\.(jpe?g|png|webp|gif)|fbcdn|cdninstagram|lookaside/.test(m.adjunto) ? <img src={m.adjunto} alt="Adjunto" loading="lazy" /> : <a href={m.adjunto} target="_blank" rel="noreferrer">Adjunto ↗</a>)}
+                    {texto ? (m.canal === "NOTA" ? <span className="t"><TextoNota t={texto} /></span> : <>{(() => { const v = videoDe(texto); return v ? <VideoEnlace v={v} /> : null; })()}<span className="t">{conEnlaces(texto)}</span>{videoDe(texto) && !m.mid.startsWith("local:") && <Transcripcion empresa={sesion.empresaId} mid={m.mid} inicial={m.transcripcion} video />}</>) : !m.adjunto && <i>(sin texto)</i>}
+                    </>}
+                    {m.mid?.startsWith("local:") && (m.fallo
+                      ? <button type="button" className="wa-fallo" onClick={() => m.envio && void mandar(m.envio.t, m.envio.nota, m.envio.cita, m.mid)} title={m.fallo}>No se envió · Reintentar</button>
+                      : <span className="wa-enviando">Enviando…</span>)}
+                    <span className="h">{mezcla && m.canal !== "NOTA" ? ((m.canal ?? "IG") === "WA" ? "WhatsApp · " : "Instagram · ") : ""}{m.nos && m.canal !== "NOTA" ? <span className="quien">{autorNos(m)} · </span> : null}{hora(m.at)}
+                      {m.nos && m.canal !== "NOTA" && m.estado && !m.mid.startsWith("local:") && !m.borrado_at && (
+                        <span className={"wa-check" + (m.estado === "leido" ? " leido" : "")} title={m.estado === "leido" ? "Leído" : m.estado === "entregado" ? "Entregado" : "Enviado"} aria-label={m.estado === "leido" ? "Leído" : m.estado === "entregado" ? "Entregado" : "Enviado"}>
+                          <IcoCheck doble={m.estado !== "enviado"} />
+                        </span>
+                      )}</span>
+                    {!!m.reacciones && Object.keys(m.reacciones).length > 0 && (() => {
+                      const rs = Object.entries(m.reacciones);
+                      const emojis = [...new Set(rs.map(([, r]) => r.e))];
+                      const quienes = rs.map(([k, r]) => `${r.e} ${k === "nos" ? "Tú" : r.n || "+" + k}`).join("\n");
+                      return <span className="wa-reacc" title={quienes}>{emojis.slice(0, 3).join("")}{rs.length > 1 && <small>{rs.length}</small>}</span>;
+                    })()}
                   </div>
                 </div>
               );
@@ -142,20 +326,27 @@ export function Conversacion({ personaId, tieneIg, tieneWa, grupo, docs, alto }:
                 </div>
               )}
               {!nota && v.txt && <div className={"crm-ventana" + (v.puede ? "" : " no")}>{v.txt}</div>}
-              <div className={"crm-escribir-fila" + (nota ? " nota" : "")}>
-                <textarea value={texto} onChange={(e) => setTexto(e.target.value)}
-                  placeholder={nota ? "Nota interna: solo la ve el equipo (Intro para guardar)" : v.puede ? "Escribe un mensaje… (Intro para enviar, Mayús+Intro para salto de línea)" : "No se puede escribir ahora"}
-                  disabled={(!v.puede && !nota) || enviando} rows={2} maxLength={nota || canal === "WA" ? 4000 : 1000}
-                  onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviar(); } }} />
-                <button className="btn primary" onClick={enviar} disabled={(!v.puede && !nota) || enviando || !texto.trim()}>{enviando ? "Enviando…" : nota ? "Guardar nota" : "Enviar"}</button>
-              </div>
-              <div className="crm-escribir-extra">
-                <button type="button" className={"btn ghost" + (nota ? " on" : "")} onClick={() => setNota(!nota)} title="Nota interna (no se envía)">🔒 {nota ? "Escribiendo nota" : "Nota interna"}</button>
+              {respondiendo && !nota && canal === "WA" && (
+                <div className="wa-respondiendo" style={!respondiendo.nos ? ({ "--q": colorDe(respondiendo.autor_tel || respondiendo.autor || respondiendo.contacto || "lead") } as CSSProperties) : undefined}>
+                  <div><b>{respondiendo.nos ? "Tú" : respondiendo.autor || titulo || "Contacto"}</b><span>{(respondiendo.transcripcion || respondiendo.texto || "Mensaje").slice(0, 160)}</span></div>
+                  <button type="button" className="wa-icono" onClick={() => setRespondiendo(null)} aria-label="Cancelar respuesta" title="Cancelar">×</button>
+                </div>
+              )}
+              {nota && <div className="wa-nota-aviso"><IcoNota t={14} /> Nota interna: solo la ve el equipo, no se envía.</div>}
+              <div className={"wa-barra" + (nota ? " nota" : "")}>
+                <button type="button" className={"wa-icono" + (nota ? " on" : "")} onClick={() => setNota(!nota)} title={nota ? "Volver a escribir un mensaje" : "Escribir una nota interna (no se envía)"} aria-label="Nota interna"><IcoNota /></button>
                 {canal === "WA" && !nota && <>
-                  <button type="button" className="btn ghost" disabled={enviando} onClick={() => archivoRef.current?.click()} title="Enviar foto, vídeo o documento">📎 Archivo</button>
+                  <button type="button" className="wa-icono" disabled={enviando} onClick={() => archivoRef.current?.click()} title="Enviar foto, vídeo o documento" aria-label="Adjuntar"><IcoClip /></button>
                   <input ref={archivoRef} type="file" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void subir(f, f.name); }} />
-                  <Grabadora disabled={enviando} alTerminar={(b) => void subir(b, `audio.${b.type.includes("ogg") ? "ogg" : b.type.includes("mp4") ? "m4a" : "webm"}`, true)} />
                 </>}
+                <BotonEmojis disabled={!v.puede && !nota} alElegir={ponerEmoji} />
+                <textarea ref={cajaTexto} value={texto} onChange={(e) => setTexto(e.target.value)}
+                  placeholder={nota ? "Escribe la nota" : v.puede ? "Escribe un mensaje" : "No se puede escribir ahora"}
+                  disabled={!v.puede && !nota} rows={Math.min(6, Math.max(1, texto.split("\n").length))} maxLength={nota || canal === "WA" ? 4000 : 1000}
+                  onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviar(); } }} />
+                {texto.trim() || nota || canal !== "WA"
+                  ? <button type="button" className="wa-redondo" onClick={enviar} disabled={(!v.puede && !nota) || !texto.trim()} title={nota ? "Guardar nota" : "Enviar"} aria-label={nota ? "Guardar nota" : "Enviar"}>{nota ? <IcoNota /> : <IcoEnviar />}</button>
+                  : <Grabadora disabled={enviando} alTerminar={(b) => void subir(b, `audio.${b.type.includes("ogg") ? "ogg" : b.type.includes("mp4") ? "m4a" : "webm"}`, true)} />}
               </div>
             </div>
           )}

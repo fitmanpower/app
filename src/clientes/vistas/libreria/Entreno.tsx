@@ -3,7 +3,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import Link from "next/link";
 import { useState } from "react";
-import { FIGP, fd, MUS, TT, today } from "../../base";
+import { fd, TT, today } from "../../base";
 import { uid } from "../../datos";
 import { exCount, isEx } from "../../dominio";
 import { progTasks, progWeeks, ptLabel } from "../../acciones";
@@ -12,52 +12,6 @@ import { Pagina } from "../../Marco";
 import { Check, Fld, Icono, Sel, Ta, Tabla } from "../../ui";
 
 const clon = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
-export const Figura = ({ m }: { m: string }) => (
-  <div className="fig"><svg viewBox="0 0 100 70" fill="currentColor" aria-hidden="true" dangerouslySetInnerHTML={{ __html: FIGP[m] || FIGP.Core }} /></div>
-);
-
-// ===== Ejercicios =====
-function exForm(k: Kit, e0?: any) {
-  const isNew = !e0;
-  const e = e0 || { id: uid(), muscle: "Pecho", equip: "Mancuernas" };
-  k.form({
-    titulo: isNew ? "Crear un ejercicio" : "Editar ejercicio",
-    cuerpo: <>
-      <Fld n="name" l="Nombre del ejercicio" v={e.name} req x={{ placeholder: "Ej.: Remo con barra" }} />
-      <div className="f2"><Sel n="muscle" l="Grupo muscular" v={e.muscle} opts={MUS} /><Fld n="equip" l="Material" v={e.equip} /></div>
-      <Fld n="video" l={<>Vídeo <small>enlace de YouTube o Vimeo, opcional</small></>} v={e.video} t="url" x={{ placeholder: "https://" }} />
-      <Ta n="cues" l="Instrucciones" v={e.cues} />
-    </>,
-    guardar: (f) => { k.put("exercises", { ...e, ...f }); k.toast("Ejercicio guardado"); },
-    borrar: isNew ? null : () => k.del("exercises", e.id, "Ejercicio"),
-  });
-}
-
-export function Ejercicios() {
-  const k = useKit();
-  const [m, setM] = useState("");
-  const [q, setQ] = useState("");
-  const todos = k.d.allEx();
-  const f = todos.filter((e) => (!m || e.muscle === m) && (!q || (e.name + " " + (e.equip || "")).toLowerCase().includes(q.toLowerCase())));
-  return (
-    <Pagina sec="libreria" sub="ejercicios">
-      <div className="head"><h1>Ejercicios <sup>{todos.length}</sup></h1><button className="p" onClick={() => exForm(k)}><Icono k="plus" />Crear un ejercicio</button></div>
-      <div className="tbar"><div className="search"><Icono k="search" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Busca por nombre o material…" aria-label="Buscar ejercicio" /></div></div>
-      <div className="tabs">{["", ...MUS].map((x) => <button key={x} className={m === x ? "on" : ""} onClick={() => setM(x)}>{x || "Todos"}</button>)}</div>
-      <div className="lib">{f.map((e) => (
-        <div key={e.id} className="card">
-          <Figura m={e.muscle} />
-          <h3>{e.name}</h3>
-          <div className="row"><span className="pill">{e.muscle}</span><span className="pill">{e.equip}</span>{!e.base && <span className="pill y">Propio</span>}</div>
-          <p className="muted" style={{ margin: 0 }}>{e.cues}</p>
-          {e.video && /^https:\/\//.test(e.video) && <a href={e.video} target="_blank" rel="noopener noreferrer" className="muted">Ver vídeo</a>}
-          {!e.base && <div className="row"><button className="s" onClick={() => exForm(k, k.S.exercises[e.id])}>Editar</button><button className="s g" onClick={() => k.del("exercises", e.id, "Ejercicio")}>Eliminar</button></div>}
-        </div>
-      ))}</div>
-      {!f.length && <p className="muted">Sin resultados.</p>}
-    </Pagina>
-  );
-}
 
 // ===== Workouts =====
 export function nuevoWorkout(k: Kit) {
@@ -87,47 +41,6 @@ export function Workouts() {
   );
 }
 
-const RESTS = ["15 s", "30 s", "45 s", "60 s", "90 s", "2 min", "3 min"];
-
-function OpcionesEj({ k }: { k: Kit }) {
-  const ex = k.d.allEx();
-  return <>{MUS.map((m) => <optgroup key={m} label={m}>{ex.filter((e) => e.muscle === m).map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</optgroup>)}</>;
-}
-
-// Editor de una lista de ejercicios, bloques y descansos (workouts y tareas de programa).
-export function EditorItems({ k, items, cambiar }: { k: Kit; items: any[]; cambiar: (fn: (a: any[]) => void) => void }) {
-  let n = 0;
-  const mv = (i: number) => <button type="button" className="g ic s" aria-label="Subir" disabled={!i} onClick={() => cambiar((a) => { [a[i - 1], a[i]] = [a[i], a[i - 1]]; })}><Icono k="left" style={{ transform: "rotate(90deg)" }} /></button>;
-  const quitar = (i: number, l: string) => <button type="button" className="g ic s" aria-label={l} onClick={() => cambiar((a) => { a.splice(i, 1); })}><Icono k="trash" /></button>;
-  const campo = (i: number, c: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => { const v = e.target.value; cambiar((a) => { a[i][c] = v; }); };
-  return (
-    <>
-      {items.map((it, i) => {
-        if (it.kind === "block") return <div key={i} className="blk"><input value={it.title || ""} onChange={campo(i, "title")} placeholder="Nombre del bloque (calentamiento, bloque 1…)" aria-label="Nombre del bloque" />{mv(i)}{quitar(i, "Quitar bloque")}</div>;
-        if (it.kind === "rest") return <div key={i} className="rst"><Icono k="clock" /><span>Descansa durante</span><select value={it.secs} onChange={campo(i, "secs")} aria-label="Tiempo de descanso">{RESTS.map((r) => <option key={r}>{r}</option>)}</select>{mv(i)}{quitar(i, "Quitar descanso")}</div>;
-        n++;
-        return (
-          <div key={i} className="exrow">
-            <span className="num">{n}</span>
-            <button type="button" className={"ssb " + (it.ss ? "on" : "")} onClick={() => cambiar((a) => { a[i].ss = !a[i].ss; })} title="Superserie con el anterior" aria-label="Superserie con el anterior" aria-pressed={!!it.ss}>SS</button>
-            <label className="exn">Ejercicio<select value={it.ex} onChange={campo(i, "ex")}><OpcionesEj k={k} /></select></label>
-            <label>Series<input value={it.sets ?? ""} onChange={campo(i, "sets")} /></label>
-            <label>Reps<input value={it.reps ?? ""} onChange={campo(i, "reps")} /></label>
-            <label>Descanso<input value={it.rest ?? ""} onChange={campo(i, "rest")} /></label>
-            <label>Carga<input value={it.load ?? ""} onChange={campo(i, "load")} /></label>
-            {quitar(i, "Quitar ejercicio")}
-          </div>
-        );
-      })}
-      <div className="row" style={{ marginTop: 6 }}>
-        <button type="button" className="s" onClick={() => cambiar((a) => { a.push({ ex: "b0", sets: "3", reps: "10-12", rest: "60 s", load: "" }); })}><Icono k="plus" />Ejercicio</button>
-        <button type="button" className="s" onClick={() => cambiar((a) => { a.push({ kind: "block", title: "Bloque " + (a.filter((x) => x.kind === "block").length + 1) }); })}><Icono k="layers" />Bloque</button>
-        <button type="button" className="s" onClick={() => cambiar((a) => { a.push({ kind: "rest", secs: "60 s" }); })}><Icono k="clock" />Descanso</button>
-      </div>
-    </>
-  );
-}
-
 export function VistaWorkout({ k, w }: { k: Kit; w: any }) {
   let n = 0;
   return (
@@ -135,49 +48,12 @@ export function VistaWorkout({ k, w }: { k: Kit; w: any }) {
       <h3 style={{ margin: "0 0 4px" }}>{w.name}</h3>
       {w.desc && <p className="muted" style={{ margin: "0 0 10px" }}>{w.desc}</p>}
       {w.wtype === "simple" ? <div className="card f" style={{ whiteSpace: "pre-wrap" }}>{w.text || "Sin instrucciones."}</div>
-        : (w.items || []).length ? (w.items || []).map((it: any, i: number) => it.kind === "block" ? <div key={i} className="pblk">{it.title || "Bloque"}</div>
+        : (w.items || []).length ? (w.items || []).map((it: any, i: number) => it.kind === "block" ? <div key={i} className="pblk">{it.title || "Bloque"}{it.desc && <small style={{ display: "block", fontWeight: 400, opacity: .8 }}>{it.desc}</small>}</div>
           : it.kind === "rest" ? <div key={i} className="prst"><span>Descansa durante {it.secs}</span><Icono k="clock" /></div>
             : <details key={i} className="pex"><summary><span className="num">{++n}</span><b>{k.d.exName(it.ex)}</b>{it.ss && <span className="pill y">Superserie</span>}<span className="sp" /><span className="muted">{it.sets} series × {it.reps}</span></summary>
-              <div className="muted" style={{ padding: "6px 0 4px 40px" }}>Descanso {it.rest || "—"}{it.load ? " · Carga " + it.load + " kg" : ""}{k.d.exById(it.ex)?.cues && <><br />{k.d.exById(it.ex).cues}</>}</div></details>)
+              <div className="muted" style={{ padding: "6px 0 4px 40px" }}>Descanso {it.rest || "—"}{it.load ? " · Carga " + it.load + " kg" : ""}{it.note && <><br /><b>{it.note}</b></>}{k.d.exById(it.ex)?.cues && <><br />{k.d.exById(it.ex).cues}</>}</div></details>)
           : <p className="muted">Sin ejercicios.</p>}
     </div>
-  );
-}
-
-export function EditorWorkout({ id }: { id: string }) {
-  const k = useKit();
-  const src = k.S.workouts[id];
-  const [w, setW] = useState<any>(() => (src ? { wtype: "standard", ...clon(src) } : null));
-  if (!src || !w) return <Pagina sec="libreria" sub="workouts"><h1>Workout no encontrado</h1><Link href={R.libreria("workouts")}>Volver a workouts</Link></Pagina>;
-  const cambiar = (fn: (x: any) => void) => setW((d: any) => { const n = clon(d); fn(n); return n; });
-  const salir = () => k.go(R.libreria("workouts"));
-  return (
-    <Pagina sec="libreria" sub="workouts" mas={w.name || "Workout"}>
-      <div className="head">
-        <div className="row"><button className="ic" onClick={salir} aria-label="Volver"><Icono k="left" /></button><h1>Editar workout</h1></div>
-        <div className="row">
-          <button className="g" onClick={() => { k.del("workouts", id, "Workout"); salir(); }}>Eliminar</button>
-          <button onClick={() => { const c = { ...clon(w), id: uid(), name: w.name + " (copia)", created: today() }; k.put("workouts", c, true); k.toast("Workout duplicado"); k.go(R.libreria("workouts/" + c.id)); }}><Icono k="copy" />Duplicar</button>
-          <button onClick={() => k.form({ titulo: "Así lo verá tu cliente", cuerpo: <VistaWorkout k={k} w={w} />, ok: "Cerrar" })}><Icono k="eye" />Así lo verá tu cliente</button>
-          <button onClick={salir}>Descartar</button>
-          <button className="p" onClick={() => { k.put("workouts", w, true); k.toast("Workout guardado"); salir(); }}>Guardar workout</button>
-        </div>
-      </div>
-      <div className="card f" style={{ marginBottom: 16 }}>
-        <div className="seg" role="radiogroup" aria-label="Tipo de workout">
-          {[["standard", "Normal", "Ejercicios por bloques con series, descansos y superseries"], ["simple", "Sencillo", "Solo un texto con las instrucciones"]].map(([kk, l, d]) =>
-            <button key={kk} className={w.wtype === kk ? "on" : ""} title={d} role="radio" aria-checked={w.wtype === kk} onClick={() => cambiar((x) => { x.wtype = kk; })}>{l}</button>)}
-        </div>
-        <div className="f2">
-          <label>Nombre<input value={w.name || ""} onChange={(e) => { const v = e.target.value; cambiar((x) => { x.name = v; }); }} /></label>
-          <label>Descripción <small>(opcional)</small><input value={w.desc || ""} onChange={(e) => { const v = e.target.value; cambiar((x) => { x.desc = v; }); }} /></label>
-        </div>
-      </div>
-      {w.wtype === "simple"
-        ? <div className="card f"><label>Instrucciones del entreno<textarea value={w.text || ""} onChange={(e) => { const v = e.target.value; cambiar((x) => { x.text = v; }); }} style={{ minHeight: 220 }} placeholder="Ej.: 20 minutos de rodaje suave, 6 rectas de 80 m, 10 minutos de estiramientos" /></label></div>
-        : <><div className="exday"><EditorItems k={k} items={w.items || []} cambiar={(fn) => cambiar((x) => { x.items = x.items || []; fn(x.items); })} /></div>
-          <p className="note">Organiza el entreno en bloques (calentamiento, bloque 1, vuelta a la calma), añade descansos entre ejercicios y marca SS para unir un ejercicio en superserie con el anterior.</p></>}
-    </Pagina>
   );
 }
 

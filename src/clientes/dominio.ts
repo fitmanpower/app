@@ -19,9 +19,17 @@ export function dom(S: Datos) {
   const stOf = (s: any) => S.stypes[s.stypeId];
   const sesName = (s: any) => stOf(s)?.name || s.type || "Sesión";
   const sesColor = (s: any) => stOf(s)?.color || "#121212";
-  const allEx = () => [...BASE, ...arr("exercises").filter((e) => e.kind !== "habito")];
+  // Un ejercicio propio con «of» = id de base lo personaliza (p. ej. su vídeo) sin cambiar su id.
+  const propios = () => arr("exercises").filter((e) => e.kind !== "habito");
+  // Los 40 ejercicios de serie empiezan ocultos (Carlos usa su propia librería); se pueden volver a mostrar.
+  // «oculto»: ejercicio quitado de la librería; sigue existiendo para los workouts que ya lo usan.
+  const exTodos = () => {
+    const ps = propios(), cambios = new Map(ps.filter((e) => e.of).map((e) => [e.of, e]));
+    return [...BASE.map((b) => { const c = cambios.get(b.id); return c ? { ...b, oculto: true, ...c, id: b.id, base: true, own: c.id } : { ...b, oculto: true }; }), ...ps.filter((e) => !e.of)];
+  };
+  const allEx = (conOcultos = false) => exTodos().filter((e) => conOcultos || !e.oculto);
   const allHab = () => [...HAB_BASE, ...arr("exercises").filter((e) => e.kind === "habito")];
-  const exById = (id: string) => allEx().find((e) => e.id === id);
+  const exById = (id: string) => allEx(true).find((e) => e.id === id);
   const exName = (id: string) => exById(id)?.name || "Ejercicio";
   const tasksOf = (id: string) => arr("tasks").filter((t) => t.clientId === id);
   const compliance = (id: string, days = 30) => {
@@ -46,7 +54,7 @@ export function dom(S: Datos) {
     const pend = arr("payments").some((p) => p.clientId === c.id && !p.paid);
     return pend ? ["Pago pendiente", "bad"] : lp && daysBetween(lp.date, today()) <= 35 ? ["Al día", "ok"] : v.length ? ["Bono activo", "ok"] : ["Sin plan", ""];
   };
-  const CFG = () => ({ cancelHours: 24, recovery: false, recoveryDays: 30, bookAhead: 7, viewAhead: 0, initialFormId: "", welcome: "", welcomeVideo: "", appName: "Fitmanpower", ...(S.settings.app || {}) });
+  const CFG = () => ({ cancelHours: 24, recovery: false, recoveryDays: 30, bookAhead: 7, viewAhead: 0, initialFormId: "", welcome: "", welcomeVideo: "", altaVideo: "", altaFrase: false, altaClaves: "", appLogo: "", appName: "Fitmanpower", ...(S.settings.app || {}) });
   const tagNames = () => [...new Set([...arr("tags").map((t) => t.name), ...arr("clients").flatMap((c) => c.tags || [])])].sort();
   const tagRec = (n: string) => arr("tags").find((t) => t.name === n);
   const clientOpts = (): [string, string][] => arr("clients").filter((c) => c.status !== "archivado").sort((a, b) => a.name.localeCompare(b.name)).map((c) => [c.id, c.name]);

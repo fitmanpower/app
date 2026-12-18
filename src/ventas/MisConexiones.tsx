@@ -3,9 +3,9 @@
 //  1) Su cuenta de Google (iniciar sesión, cambiar de cuenta o desconectar). Sin claves.
 //  2) Calendario vinculado: dónde se apuntan las llamadas (o crear uno nuevo).
 //  3) Calendarios de conflictos: qué cuenta como ocupado.
-//  4) Videollamada: Google Meet automático en cada llamada.
+//  4) Videollamada: Google Meet o Zoom (cada uno elige el suyo), con la grabación automática ya activada en cada llamada.
 // Funciona con el enlace personal (token_google), así sirve igual en /g/<token>, en «Mi agenda», en Conexiones y en la ficha del equipo.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import "./elegir-calendario.css";
 
 const FN = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/mkt-conexiones`;
@@ -41,7 +41,6 @@ export function MisConexiones({ token, nombrePersona, onAviso, onCambio }: { tok
   const [e, setE] = useState<Cals | null>(null);
   const [cal, setCal] = useState("");
   const [confl, setConfl] = useState<string[]>([]);
-  const [meet, setMeet] = useState(true);
   const [cambios, setCambios] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const [yendo, setYendo] = useState(false);
@@ -50,7 +49,7 @@ export function MisConexiones({ token, nombrePersona, onAviso, onCambio }: { tok
   const [msg, setMsg] = useState<string | null>(null);
   const aviso = (t: string) => (onAviso ? onAviso(t) : setMsg(t));
 
-  const poner = (j: Cals) => { setE(j); setCal(j.calendario ?? ""); setConfl(j.conflictos ?? []); setMeet(j.meet !== false); setCambios(false); };
+  const poner = (j: Cals) => { setE(j); setCal(j.calendario ?? ""); setConfl(j.conflictos ?? []); setCambios(false); };
   const aplicar = ({ c, j }: { c: Cuenta; j: Cals | null }) => { setCuenta(c); if (j) poner(j); else setE(null); };
   const leer = async () => aplicar(await datosDe(token));
   useEffect(() => {
@@ -73,7 +72,7 @@ export function MisConexiones({ token, nombrePersona, onAviso, onCambio }: { tok
   };
   const guardar = async () => {
     setOcupado(true);
-    const j = await llamar("gcal_guardar", { token, calendario: cal, conflictos: confl, meet });
+    const j = await llamar("gcal_guardar", { token, calendario: cal, conflictos: confl });
     setOcupado(false);
     if (j.error) return aviso(j.error);
     aviso("Conexiones guardadas"); await leer(); onCambio?.();
@@ -81,7 +80,7 @@ export function MisConexiones({ token, nombrePersona, onAviso, onCambio }: { tok
   const crear = async () => {
     if (creando === null) return;
     setOcupado(true);
-    const j = await llamar("gcal_crear", { token, nombre: creando, conflictos: confl, meet });
+    const j = await llamar("gcal_crear", { token, nombre: creando, conflictos: confl });
     setOcupado(false);
     if (j.error) { if (j.reconectar) setE({ ...e, falta_permiso: true }); return aviso(j.error); }
     setCreando(null); aviso("Calendario creado: las llamadas se apuntarán ahí"); await leer(); onCambio?.();
@@ -177,25 +176,92 @@ export function MisConexiones({ token, nombrePersona, onAviso, onCambio }: { tok
             </div>
           </section>
 
-          <section className="mc-paso">
-            <span className="mc-num">4</span>
-            <div className="mc-cuerpo">
-              <h4>Videollamada</h4>
-              <label className="mc-meet">
-                <svg className="mc-g" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="13" height="12" rx="2.5" fill="#00832d" /><path d="M15 10.2 21 6.5v11L15 13.8z" fill="#00ac47" /><rect x="2" y="6" width="6" height="6" rx="1.5" fill="#2684fc" /><rect x="8" y="12" width="7" height="6" rx="1.5" fill="#ffba00" /></svg>
-                <span className="mc-email"><b>Google Meet</b><small>{meet ? "Cada llamada lleva su enlace de Meet, creado con tu cuenta de Google." : "Apagado: las llamadas se crean sin enlace de Meet."}</small></span>
-                <span className="mc-switch"><input type="checkbox" checked={meet} onChange={(ev) => { setMeet(ev.target.checked); setCambios(true); }} /><i /></span>
-              </label>
-            </div>
-          </section>
-
           <div className="ec-pie mc-sangria">
             <button type="button" className="ec-btn" disabled={!cambios || ocupado} onClick={guardar}>{ocupado ? "Guardando…" : "Guardar"}</button>
             {cambios && <span className="ec-sub">Tienes cambios sin guardar</span>}
           </div>
         </>
       )}
+      <Videollamada token={token} google={!!cuenta.conectado} aviso={aviso} />
       {msg && <p className="ec-sub mc-sangria">{msg}</p>}
     </div>
+  );
+}
+
+const FN_GRAB = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/mkt-grabaciones`;
+const grab = async (accion: string, body: Record<string, unknown>) => {
+  const r = await fetch(`${FN_GRAB}?accion=${accion}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  return r.json().catch(() => ({ error: "Sin respuesta" }));
+};
+type EstadoVideo = { proveedor?: "meet" | "zoom" | "ninguna"; zoom?: { conectado?: boolean; email?: string | null; error?: string | null }; zoom_app?: boolean; error?: string };
+
+function LogoMeet() {
+  return <svg className="mc-g" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="13" height="12" rx="2.5" fill="#00832d" /><path d="M15 10.2 21 6.5v11L15 13.8z" fill="#00ac47" /><rect x="2" y="6" width="6" height="6" rx="1.5" fill="#2684fc" /><rect x="8" y="12" width="7" height="6" rx="1.5" fill="#ffba00" /></svg>;
+}
+function LogoZoom() {
+  return <svg className="mc-g" viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="4" width="22" height="16" rx="5" fill="#0b5cff" /><rect x="5" y="8.5" width="9" height="7" rx="1.6" fill="#fff" /><path d="m15 11 4-2.5v7L15 13z" fill="#fff" /></svg>;
+}
+
+/** Paso 4: con qué se hacen sus llamadas (Meet o Zoom). Todas se graban y se transcriben solas; luego salen en CRM › Grabaciones. */
+function Videollamada({ token, google, aviso }: { token: string; google: boolean; aviso: (t: string) => void }) {
+  const [e, setE] = useState<EstadoVideo | null>(null);
+  const [ocupado, setOcupado] = useState(false);
+  const leer = async () => setE(await grab("zoom_estado", { token }));
+  const avisoRef = useRef(aviso);
+  useEffect(() => { avisoRef.current = aviso; });
+  useEffect(() => {
+    let vivo = true;
+    grab("zoom_estado", { token }).then((j) => { if (vivo) setE(j); });
+    const q = new URLSearchParams(window.location.search);
+    if (q.get("zoom")) { avisoRef.current("✓ Zoom conectado: tus llamadas se harán con Zoom"); window.history.replaceState(null, "", window.location.pathname); }
+    return () => { vivo = false; };
+  }, [token]);
+  if (!e || e.error) return null;
+  const elegir = async (p: "meet" | "zoom" | "ninguna") => {
+    setOcupado(true);
+    const j = await grab("video_guardar", { token, proveedor: p });
+    setOcupado(false);
+    if (j.error) return aviso(j.error);
+    aviso(p === "meet" ? "Tus llamadas llevarán Google Meet" : p === "zoom" ? "Tus llamadas llevarán Zoom" : "Tus llamadas irán sin videollamada"); await leer();
+  };
+  const conectarZoom = async () => {
+    setOcupado(true);
+    const j = await grab("zoom_inicio", { token, vuelta: window.location.origin + window.location.pathname });
+    if (j.url) window.location.assign(j.url); else { aviso(j.error ?? "No se pudo abrir Zoom"); setOcupado(false); }
+  };
+  const quitarZoom = async () => {
+    setOcupado(true);
+    const j = await grab("zoom_desconectar", { token });
+    setOcupado(false);
+    if (j.error) return aviso(j.error);
+    aviso("Zoom desconectado"); await leer();
+  };
+  const p = e.proveedor ?? "meet";
+  return (
+    <section className="mc-paso">
+      <span className="mc-num">4</span>
+      <div className="mc-cuerpo">
+        <h4>Videollamada</h4>
+        <p className="ec-sub">Con qué se hacen tus llamadas. Se graban y se transcriben solas (sin pulsar nada) y luego las tienes en CRM › Grabaciones con el resumen.</p>
+        <label className={"mc-meet mc-op" + (p === "meet" ? " on" : "")}>
+          <input type="radio" name={"video-" + token} checked={p === "meet"} disabled={ocupado || !google} onChange={() => elegir("meet")} />
+          <LogoMeet />
+          <span className="mc-email"><b>Google Meet</b><small>{google ? "Con tu cuenta de Google. Para grabar hace falta Google Workspace con grabación." : "Primero inicia sesión con Google (paso 1)."}</small></span>
+        </label>
+        <label className={"mc-meet mc-op" + (p === "zoom" ? " on" : "")}>
+          <input type="radio" name={"video-" + token} checked={p === "zoom"} disabled={ocupado || !e.zoom?.conectado} onChange={() => elegir("zoom")} />
+          <LogoZoom />
+          <span className="mc-email"><b>Zoom</b><small>{e.zoom?.conectado ? `Conectado: ${e.zoom.email ?? "tu cuenta"}. Graba en la nube de Zoom (plan de pago).` : e.zoom_app ? "Conecta tu cuenta de Zoom para usarlo." : "Un administrador tiene que añadir antes la app de Zoom (Calendarios › Configuración › Conexiones)."}</small></span>
+          {e.zoom?.conectado
+            ? <button type="button" className="ec-link mc-gris" disabled={ocupado} onClick={(ev) => { ev.preventDefault(); void quitarZoom(); }}>Desconectar</button>
+            : e.zoom_app && <button type="button" className="ec-btn" disabled={ocupado} onClick={(ev) => { ev.preventDefault(); void conectarZoom(); }}>{ocupado ? "Abriendo Zoom…" : "Conectar Zoom"}</button>}
+        </label>
+        {e.zoom?.error && <p className="ec-err">{e.zoom.error}</p>}
+        <label className={"mc-meet mc-op" + (p === "ninguna" ? " on" : "")}>
+          <input type="radio" name={"video-" + token} checked={p === "ninguna"} disabled={ocupado} onChange={() => elegir("ninguna")} />
+          <span className="mc-email"><b>Sin videollamada</b><small>Las llamadas se crean sin enlace (p. ej. si llamas por teléfono). No se graban.</small></span>
+        </label>
+      </div>
+    </section>
   );
 }

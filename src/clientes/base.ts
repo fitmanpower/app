@@ -55,6 +55,9 @@ msg:'<path d="M4 5h16v11H8l-4 3.5z"/>',
 ruler:'<path d="M3 16 16 3l5 5L8 21z"/><path d="m7 12 2 2M10 9l2 2M13 6l2 2"/>',
 copy:'<rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8"/>',
 trash:'<path d="M5 7h14M9.5 7V4.5h5V7M7 7l1 13h8l1-13"/>',
+x:'<path d="M6 6l12 12M18 6L6 18"/>',
+swap:'<path d="M7 4L4 7l3 3M4 7h13M17 20l3-3-3-3M20 17H7"/>',
+link:'<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
 edit:'<path d="M4 20h4L19 9l-4-4L4 16z"/>',
 phone:'<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/>',
 more:'<circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/>',
@@ -74,7 +77,7 @@ gear:'<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 
 trophy:'<path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H4.5c0 3 1.5 4.5 3.5 4.5M16 6h3.5c0 3-1.5 4.5-3.5 4.5M12 13v4M8.5 20h7l-1-3h-5z"/>',
 fire:'<path d="M12 21c-4 0-6.5-2.6-6.5-6 0-4 3.5-5.5 3.5-9.5 3 1.5 4 4 4 6 1-1 1.5-2 1.5-3.5 2 1.5 4 4 4 7 0 3.4-2.5 6-6.5 6z"/>'
 };
-export const MUS=['Pecho','Espalda','Piernas','Glúteo','Hombro','Brazos','Core','Cardio'];
+export const MUS=['Pecho','Espalda','Piernas','Glúteo','Hombro','Brazos','Core','Cardio','Rutinas','Otros'];
 export const BASE: any[]=[
 ['Press de banca','Pecho','Barra','Escápulas retraídas, pies firmes, barra al esternón.'],
 ['Press inclinado con mancuernas','Pecho','Mancuernas','Banco a 30°, codos a 45° del torso.'],
@@ -118,6 +121,6 @@ export const BASE: any[]=[
 ['Kettlebell swing','Cardio','Kettlebell','Bisagra de cadera explosiva, brazos relajados.']
 ].map((e: any,i: number)=>({id:'b'+i,name:e[0],muscle:e[1],equip:e[2],cues:e[3],base:true}));
 export const HAB_BASE: any[]=[['Dar 8.000 pasos','Pasos'],['Dar 10.000 pasos','Pasos'],['Caminar 30 minutos','Cardio'],['Correr 5 km','Cardio'],['Bicicleta 45 minutos','Cardio'],['Nadar 30 minutos','Cardio'],['Elíptica 20 minutos','Cardio'],['Beber 2 litros de agua','Nutrición'],['Pesar alimentos','Nutrición'],['Subir fotos de comida','Nutrición'],['Dormir 8 horas','Descanso'],['Mindfulness 10 minutos','Bienestar'],['Escritura diaria','Bienestar'],['Planificar la semana','Bienestar']].map((h: any,i: number)=>({id:'h'+i,name:h[0],cat:h[1],base:true}));
-export const TT: Record<string,[string,string]>={workout:['Entreno','dumb'],habito:['Hábito','step'],metricas:['Métricas','ruler'],foto:['Foto de progreso','camera'],mensaje:['Mensaje programado','msg'],nutri:['Plan nutricional','bowl'],cardio:['Cardio','fire'],recordatorio:['Recordatorio','flag']};
+export const TT: Record<string,[string,string]>={workout:['Entreno','dumb'],habito:['Hábito','step'],metricas:['Métricas','ruler'],foto:['Foto de progreso','camera'],mensaje:['Mensaje programado','msg'],nutri:['Plan nutricional','bowl'],cardio:['Cardio','fire'],recordatorio:['Recordatorio','flag'],formulario:['Formulario','form'],video:['Vídeo','video'],documento:['Documento','doc']};
 export const SCOL=['#121212','#ffd400','#8c8c8c','#d6453d','#2f6fde','#13998a','#f07a1a','#8754c9','#b89b6a'];
 export const FIGP: Record<string,string>={Pecho:'<rect x="8" y="40" width="84" height="6" rx="3"/><rect x="14" y="30" width="10" height="26" rx="3"/><rect x="76" y="30" width="10" height="26" rx="3"/><path d="M34 60h32l-4 6H38z"/>',Espalda:'<rect x="10" y="6" width="80" height="5" rx="2.5"/><circle cx="50" cy="22" r="7"/><path d="M36 32h28l-5 32H41z"/>',Piernas:'<circle cx="50" cy="10" r="7"/><rect x="12" y="19" width="76" height="5" rx="2.5"/><path d="M40 28h20l7 18-8 20h-6l5-18-8-8-8 8 5 18h-6l-8-20z"/>',Glúteo:'<rect x="6" y="58" width="88" height="6" rx="3"/><path d="M18 56l22-18h32l12 18z"/><circle cx="14" cy="44" r="7"/>',Hombro:'<circle cx="50" cy="30" r="7"/><path d="M41 40h18v26H41z"/><rect x="26" y="10" width="48" height="5" rx="2.5"/>',Brazos:'<circle cx="32" cy="18" r="8"/><rect x="28" y="27" width="8" height="34" rx="4"/><path d="M36 40h28l4 6H36z"/><rect x="66" y="34" width="8" height="18" rx="3"/>',Core:'<rect x="6" y="58" width="88" height="5" rx="2.5"/><path d="M16 50l62-10 4 6-62 12z"/><circle cx="86" cy="38" r="6"/>',Cardio:'<path d="M50 66S20 48 20 30a14 14 0 0 1 30-6 14 14 0 0 1 30 6c0 18-30 36-30 36z"/>'};

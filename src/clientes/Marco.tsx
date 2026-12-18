@@ -3,6 +3,7 @@
 // Cada apartado y subapartado es una página propia en /clientes/…
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useState } from "react";
 import { useClientes } from "./Contexto";
 import { Icono } from "./ui";
 
@@ -27,15 +28,23 @@ export const SEC: Record<string, Seccion> = {
       ["workouts", "Workouts", "Rutinas por bloques con descansos y superseries", "bolt"],
       ["habitos", "Cardio y hábitos", "Pasos, cardio y rutinas diarias para asignar", "step"],
       ["programas", "Programas", "Semanas de tareas listas para asignar", "grid"],
-      ["nutricion", "Planes nutricionales", "Planes diarios o semanales con alimentos y macros", "bowl"],
-      ["recetas", "Recetas", "Recetas con alimentos y macros para tus planes", "food"],
-      ["alimentos", "Alimentos", "Medidas y valores nutricionales para tus planes", "apple"],
-      ["agrupaciones", "Agrupaciones de planes", "Conjuntos de planes nutricionales para asignar", "layers"],
       ["videos", "Vídeos", "Vídeos con etiquetas para tus clientes", "video"],
       ["documentos", "Documentos", "Archivos y guías con su visibilidad", "doc"],
       ["formularios", "Formularios", "Cuestionario inicial y formularios de seguimiento", "form"],
       ["plantillas", "Plantillas", "Rutinas listas para duplicar por nivel y lugar", "copy"],
       ["logros", "Logros", "Insignias que tus clientes desbloquean", "trophy"],
+    ],
+  },
+  // Nutrición como el prototipo FITMANPOWER Nutrition (Carlos, 15-dic). Los planes antiguos de la librería siguen en
+  // /clientes/libreria/nutricion, recetas, alimentos y agrupaciones, pero ya no salen en el menú.
+  nutricion: {
+    l: "Nutrición", i: "food", ruta: "/clientes/nutricion",
+    items: [
+      ["clientas", "Clientas", "Evaluación inicial, comidas y raciones, y sus menús", "users"],
+      ["recetario", "Recetario", "Recetas del equipo, plantillas y guardadas", "book"],
+      ["generador", "Generador", "Platos que cuadran con las raciones", "bolt"],
+      ["alimentos", "Alimentos", "Base de datos con ración y medida casera", "apple"],
+      ["plantillas", "Plantillas de menú", "Semanas guardadas por el equipo", "copy"],
     ],
   },
   agenda: {
@@ -92,6 +101,12 @@ export function Pagina({ sec, sub, migas, mas, lateral, children }: {
   sec?: string; sub?: string; migas?: React.ReactNode; mas?: string; lateral?: [href: string, titulo: string, desc: string, icono: string, on: boolean][]; children: React.ReactNode;
 }) {
   const { ui, setUi } = useClientes();
+  const [tip, setTip] = useState<{ t: string; x: number; y: number } | null>(null);
+  const verTip = (t: string) => (e: React.MouseEvent | React.FocusEvent) => {
+    if (!ui.col) return;
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    setTip({ t, x: r.right + 8, y: r.top + r.height / 2 });
+  };
   const S2 = sec ? SEC[sec] : null;
   const it = S2?.items.find((x) => x[0] === sub);
   const crumb = migas ?? (S2 && it ? (
@@ -107,15 +122,17 @@ export function Pagina({ sec, sub, migas, mas, lateral, children }: {
         {side && (
           <aside>
             <div className="hd"><span>Menú</span>
-              <button className="g ic s" onClick={() => setUi({ col: !ui.col })} aria-label={(ui.col ? "Abrir" : "Cerrar") + " menú lateral"}><Icono k={ui.col ? "right" : "collapse"} /></button>
+              <button className="g ic s" onClick={() => { setTip(null); setUi({ col: !ui.col }); }} aria-label={(ui.col ? "Abrir" : "Cerrar") + " menú lateral"}><Icono k={ui.col ? "right" : "collapse"} /></button>
             </div>
             {side.map(([h, l, d, ic, on]) => (
-              <Link key={h} href={h} className={on ? "on" : ""} aria-current={on ? "page" : undefined} title={l}>
+              <Link key={h} href={h} className={on ? "on" : ""} aria-current={on ? "page" : undefined} aria-label={l}
+                onMouseEnter={verTip(l)} onFocus={verTip(l)} onMouseLeave={() => setTip(null)} onBlur={() => setTip(null)} onClick={() => setTip(null)}>
                 <Icono k={ic} /><div><b>{l}</b><span>{d}</span></div>
               </Link>
             ))}
           </aside>
         )}
+        {side && ui.col && tip && <div className="mtip" role="tooltip" style={{ left: tip.x, top: tip.y }}>{tip.t}</div>}
         <div className="content" id="content">{children}</div>
       </div>
     </div>
