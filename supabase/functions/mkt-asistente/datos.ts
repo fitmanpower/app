@@ -179,11 +179,11 @@ export async function aplicarCambio(admin: SupabaseClient, db: SupabaseClient, q
   let res: Any;
   if (a.accion === "crear") {
     const filas = (Array.isArray(a.valores) ? a.valores : [a.valores]).map((f: Any) => ({ ...f, [ce]: q.empresa }));
-    res = await db.from(t).insert(filas).select();
+    res = await db.from(t).insert(filas).select(cols.join(","));
   } else if (a.accion === "cambiar") {
-    res = await filtrar(db.from(t).update({ ...a.valores }).eq(ce, q.empresa), t, cols, a.filtros).select();
+    res = await filtrar(db.from(t).update({ ...a.valores }).eq(ce, q.empresa), t, cols, a.filtros).select(cols.join(","));
   } else {
-    res = await filtrar(db.from(t).delete().eq(ce, q.empresa), t, cols, a.filtros).select();
+    res = await filtrar(db.from(t).delete().eq(ce, q.empresa), t, cols, a.filtros).select(cols.join(","));
   }
   if (res.error) throw new FalloDatos(res.error.message);
   const n = res.data?.length ?? 0;
