@@ -1022,8 +1022,8 @@ Deno.serve(async (req) => {
       // Nota de lead que aprende de quién compra (en las llamadas hechas de este calendario).
       const respPre = rf ? respuestasLegibles(frm!, rf.respuestas ?? {}) : ordenar(preguntas, r).respuestas;
       const { data: nl } = await db.rpc("mkt_nota_lead_calc", { aid: a.id, resp: respPre }).then((x) => x, () => ({ data: null }));
-      const notaLead = nl as { nota: number | null; frase: string } | null;
-      if (a.reparto === "cualificacion" && crit === "nota" && notaLead?.nota != null && leadCualifica !== false) leadCualifica = notaLead.nota >= Number(a.reparto_cfg?.nota_min ?? 6);
+      const notaCalc = nl as { nota: number | null; frase: string } | null;
+      if (a.reparto === "cualificacion" && crit === "nota" && notaCalc?.nota != null && leadCualifica !== false) leadCualifica = notaCalc.nota >= Number(a.reparto_cfg?.nota_min ?? 6);
       if (a.reparto === "cualificacion" && rf && q && q.c !== "no_cualifica" && (crit === "media" || crit === "minimo")) {
         const pts = Number(rf.puntos_total ?? 0);
         if (crit === "minimo") leadCualifica = pts >= Number(a.reparto_cfg?.minimo ?? 0);
@@ -1051,7 +1051,7 @@ Deno.serve(async (req) => {
       const { data: cita, error } = await db.from("mkt_citas").insert({
         empresa_id: a.empresa_id, agenda_id: a.id, equipo_id: closerId, inicio: inicio.toISOString(), fin: fin.toISOString(), estado,
         cualifica: frm || f ? !noCualifica : null, motivos, ...(q ? { cualificacion: q.c, frm_respuesta_id: rf!.id } : {}), nombre: fijos.nombre ?? null, email: fijos.email ?? null, telefono: fijos.telefono ?? null,
-        instagram: fijos.instagram ?? null, respuestas, atribucion, setter: a.setter, enlace: a.enlace, momento, ...(elr ? { persona_id: elr.persona_id } : {}), nota_lead: notaLead?.nota ?? null, nota_frase: notaLead?.frase ?? null, zona: zonaValida(body.zona),
+        instagram: fijos.instagram ?? null, respuestas, atribucion, setter: a.setter, enlace: a.enlace, momento, ...(elr ? { persona_id: elr.persona_id } : {}), nota_lead: notaCalc?.nota ?? null, nota_frase: notaCalc?.frase ?? null, zona: zonaValida(body.zona),
         pixel_ctx: pixelCtx(req, body.px),
       }).select("id").single();
       if (error) throw new Error(error.message);
@@ -1060,7 +1060,7 @@ Deno.serve(async (req) => {
       // Nota en su conversación (y la llamada queda unida a su ficha).
       const pidNota = await notaLead(db, a.empresa_id, { nombre: fijos.nombre, email: fijos.email, telefono: fijos.telefono, instagram: fijos.instagram },
         `📅 Ha reservado llamada en «${a.nombre}»: ${fechaTxt(inicio)} con ${closer.nombre.split(" ")[0]}` +
-        (estado === "cancelada" ? " (cancelada al momento: no cualifica)" : estado === "pendiente_setteo" ? " · pendiente de setteo" : "") + (momento ? ` · 📍 ${momento}` : "") + (notaLead?.nota != null ? ` · nota de lead ${String(notaLead.nota).replace(".", ",")}/10` : "") + ".", { minutos: 5 });
+        (estado === "cancelada" ? " (cancelada al momento: no cualifica)" : estado === "pendiente_setteo" ? " · pendiente de setteo" : "") + (momento ? ` · 📍 ${momento}` : "") + (notaCalc?.nota != null ? ` · nota de lead ${String(notaCalc.nota).replace(".", ",")}/10` : "") + ".", { minutos: 5 });
       if (pidNota) await db.from("mkt_citas").update({ persona_id: pidNota }).eq("id", cita.id).is("persona_id", null);
       if (elr) await db.from("mkt_enlaces_lead").update({ cita_id: cita.id }).eq("codigo", elr.codigo);
       if (pidNota && momento) await db.from("mkt_personas").update({ momento_embudo: momento }).eq("id", pidNota);
