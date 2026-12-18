@@ -236,7 +236,8 @@ async function crearEvento(a: Agenda, closer: Persona, inicio: Date, fin: Date, 
         body: JSON.stringify({
           summary: titulo,
           description: [
-            ...[zoom && `Zoom: ${zoom.url}`, x.motivos.length ? (x.motivos.every((m) => m.startsWith("Requiere setteo")) ? `🟠 REQUIERE SETTEO: ${x.motivos.map((m) => m.replace("Requiere setteo · ", "")).join(" · ")}` : `⚠️ NO CUALIFICA: ${x.motivos.join(" · ")}`) : "", x.telefono && `Teléfono: ${x.telefono}`, x.email && `Email: ${x.email}`, x.instagram && `Instagram: ${x.instagram}`].filter(Boolean),
+            // Sin «requiere setteo» ni «no cualifica»: el lead también ve el evento. Eso es interno (estado de la llamada en la app).
+            ...[zoom && `Zoom: ${zoom.url}`, x.telefono && `Teléfono: ${x.telefono}`, x.email && `Email: ${x.email}`, x.instagram && `Instagram: ${x.instagram}`].filter(Boolean),
             "",
             ...x.respuestas.filter((r) => r.valor && r.valor.length).map((r) => `${r.titulo}: ${Array.isArray(r.valor) ? r.valor.join(", ") : r.valor}`),
           ].join("\n"),
