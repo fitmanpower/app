@@ -31,14 +31,36 @@ export type Persona = {
   activo: boolean; orden: number; token_google?: string; gcal_titulo?: string | null; telefono?: string | null;
   /** Videollamada que usa (Mis conexiones): Meet o Zoom, y su cuenta de Zoom. Vacío = Meet. */
   video?: { proveedor?: "meet" | "zoom" | "ninguna"; zoom?: { conectado?: boolean; email?: string | null; error?: string | null } } | null;
+  /** Máximo de llamadas al día sumando todos los calendarios (vacío = sin límite). */
+  max_llamadas_dia?: number | null;
 };
 
 export type Recordatorio = { canal: "email" | "whatsapp"; antes_min: number; asunto?: string; texto?: string };
-export type Miembro = { equipo_id: string; prioridad: number };
+export type Miembro = { equipo_id: string; prioridad: number; /** Máximo de llamadas al día en ESTE calendario (vacío = sin límite). */ max_dia?: number | null };
+export type Reparto = "disponibilidad" | "equitativo" | "cualificacion";
+export type RepartoCfg = {
+  /** auto = los leads que cualifican van a quien más cierra; manual = a las personas de «preferidos». */
+  modo?: "auto" | "manual";
+  preferidos?: string[];
+  /** Días hacia atrás para calcular el % de cierre (defecto 90). */
+  dias?: number;
+};
+/** Mínimo de llamadas terminadas para fiarse del % de cierre de alguien (si tiene menos, cuenta como la media). */
+export const MIN_LLAMADAS_CIERRE = 5;
+/** % de cierre de cada persona: cerradas ÷ (cerradas + no cerradas). */
+export function porcentajesCierre(citas: { equipo_id: string | null; estado: string }[]): Record<string, { pct: number; n: number }> {
+  const t: Record<string, { c: number; n: number }> = {};
+  for (const c of citas) {
+    if (!c.equipo_id || (c.estado !== "cerrada" && c.estado !== "no_cerrada")) continue;
+    const x = (t[c.equipo_id] ??= { c: 0, n: 0 });
+    x.n++; if (c.estado === "cerrada") x.c++;
+  }
+  return Object.fromEntries(Object.entries(t).map(([k, v]) => [k, { pct: v.n ? v.c / v.n : 0, n: v.n }]));
+}
 /** Enlace de reserva de un calendario: mismo calendario, con algunos ajustes cambiados (vacío = igual que el calendario). */
 export type Enlace = {
   slug: string; nombre: string; setter?: string | null; miembros?: Miembro[];
-  ventana_dias?: number; antelacion_h?: number; intervalo_min?: number; por_hueco?: number; reparto?: "disponibilidad" | "equitativo";
+  ventana_dias?: number; antelacion_h?: number; intervalo_min?: number; por_hueco?: number; reparto?: Reparto;
   /** false = enlace desactivado (no deja reservar). */
   activo?: boolean;
   /** Horas en las que este enlace ofrece llamadas (hora de la agenda), dentro del horario de cada closer. Vacío = sin límite. */
@@ -60,7 +82,9 @@ export type DiaExtra = {
 export type Agenda = {
   id: string; empresa_id: string; nombre: string; slug: string; fuente: string; tipo?: string; descripcion: string; activo: boolean;
   duracion_min: number; intervalo_min: number; antelacion_h: number; ventana_dias: number; solo_dias_disponibles: boolean;
-  por_hueco: number; reparto: "disponibilidad" | "equitativo"; miembros: Miembro[]; formulario_id: string | null;
+  por_hueco: number; reparto: Reparto; miembros: Miembro[];
+  /** Reparto por cualificación: automático por % de cierre o lista manual de quién recibe los leads que cualifican. */
+  reparto_cfg?: RepartoCfg | null; formulario_id: string | null;
   /** Tipo de agendamiento (ver MODOS_AGENDA). Vacío = rotativo. */
   modo?: ModoAgenda | null;
   /** Tiempo libre que se deja antes y después de cada llamada (minutos): no se ofrece una hora si choca con algo dentro de ese margen. */
@@ -245,6 +269,19 @@ export const MODOS_AGENDA: { k: ModoAgenda; t: string; corto: string; como: stri
 ];
 export const modoDe = (a: Pick<Agenda, "modo">): ModoAgenda => a.modo ?? "rotativo";
 
+/** ¿Ha llegado esta persona a su máximo de llamadas ese día? (en este calendario o en total). Devuelve el motivo o null. */
+export function topeDia(a: Agenda, p: Persona, ocupado: Ocupado[], t: number): string | null {
+  const m = a.miembros.find((x) => x.equipo_id === p.id);
+  const enCal = m?.max_dia && m.max_dia > 0 ? m.max_dia : null, total = p.max_llamadas_dia && p.max_llamadas_dia > 0 ? p.max_llamadas_dia : null;
+  if (!enCal && !total) return null;
+  const dia = fechaEn(new Date(t), p.zona);
+  const delDia = ocupado.filter((o) => o.equipo_id === p.id && o.agenda_id !== "google" && fechaEn(new Date(o.inicio), p.zona) === dia);
+  // Las llamadas de esta misma hora (grupales) no cuentan: no se crea una llamada nueva, se suma a esa.
+  if (enCal && delDia.filter((o) => o.agenda_id === a.id && o.inicio !== t).length >= enCal) return `Ya tiene ${enCal} llamada(s) ese día en este calendario (su máximo)`;
+  if (total && delDia.filter((o) => !(o.agenda_id === a.id && o.inicio === t)).length >= total) return `Ya tiene ${total} llamada(s) ese día en total (su máximo)`;
+  return null;
+}
+
 export function calcularHuecos(a: Agenda, equipo: Persona[], ocupado: Ocupado[], ahora: Date, zonaAgenda = "Europe/Madrid"): Hueco[] {
   const miembros = a.miembros.map((m) => equipo.find((p) => p.id === m.equipo_id && p.activo)).filter(Boolean) as Persona[];
   if (!miembros.length) return [];
@@ -272,7 +309,7 @@ export function calcularHuecos(a: Agenda, equipo: Persona[], ocupado: Ocupado[],
           const choques = ocupado.filter((o) => o.equipo_id === p.id && o.inicio < t + dur + despues && o.fin > t - antes);
           const mismaHora = choques.filter((o) => o.agenda_id === a.id && o.inicio === t).length;
           const otros = choques.length - mismaHora;
-          if (otros > 0 || mismaHora >= porHueco) continue;
+          if (otros > 0 || mismaHora >= porHueco || topeDia(a, p, ocupado, t)) continue;
           if (!huecos.has(t)) huecos.set(t, new Set());
           huecos.get(t)!.add(p.id);
           alguno = true;
@@ -366,6 +403,8 @@ export function revisarHuecos(a: Agenda, equipo: Persona[], ocupado: Ocupado[], 
     const porMargen = otros.length && otros.every((o) => !(o.inicio < t + dur && o.fin > t)) ? " · cae en el tiempo libre antes/después de la llamada" : "";
     if (otros.length) return { equipo_id: p.id, motivo: otros.map((o) => `${o.t ?? (o.agenda_id === "google" ? "Ocupado en Google Calendar" : "Otra llamada")} (${hm(o.inicio, zonaAgenda)}–${hm(o.fin, zonaAgenda)})`).join(" · ") + porMargen, estado: "ocupado" };
     if (mismaHora.length >= porHueco) return { equipo_id: p.id, motivo: `Hueco lleno (${mismaHora.length} de ${porHueco})`, estado: "ocupado" };
+    const tope = topeDia(a, p, ocupado, t);
+    if (tope) return { equipo_id: p.id, motivo: tope, estado: "ocupado" };
     const fr = franjasDia(p, fp).find(([i, f]) => t >= aUtc(fp, i, p.zona).getTime() && t + dur <= aUtc(fp, f, p.zona).getTime())!;
     const anclas = limite ? (limite[diaSemana(dia)] ?? []).map(([i]) => aUtc(dia, i, zonaAgenda).getTime()) : [aUtc(fp, fr[0], p.zona).getTime()];
     if (!anclas.some((x) => t >= x && Number.isInteger((t - x) / paso)))
@@ -411,10 +450,26 @@ export function revisarHuecos(a: Agenda, equipo: Persona[], ocupado: Ocupado[], 
 }
 
 /** Elige el closer para una hora: por prioridad (alta primero) o repartiendo por igual; a igualdad, el que menos citas lleva. */
-export function elegirCloser(a: Agenda, libres: string[], citasRecientes: Record<string, number>): string | null {
+export function elegirCloser(a: Agenda, libres: string[], citasRecientes: Record<string, number>, lead?: { cualifica?: boolean | null; cierre?: Record<string, { pct: number; n: number }> }): string | null {
   if (!libres.length) return null;
   const prio = (id: string) => a.miembros.find((m) => m.equipo_id === id)?.prioridad ?? 0.5;
   const n = (id: string) => citasRecientes[id] ?? 0;
+  if (a.reparto === "cualificacion" && modoDe(a) !== "colectivo" && lead?.cualifica != null) {
+    // Lead que cualifica → primero los mejores; el resto → primero los demás, para guardar las horas de los mejores.
+    const bueno = lead?.cualifica === true, cfg = a.reparto_cfg ?? {};
+    let nota: (id: string) => number;
+    if (cfg.modo === "manual") {
+      const pref = cfg.preferidos ?? [];
+      nota = (id) => (pref.includes(id) ? 1 : 0);
+    } else {
+      const cierre = lead?.cierre ?? {};
+      const fiables = Object.values(cierre).filter((c) => c.n >= MIN_LLAMADAS_CIERRE);
+      const media = fiables.length ? fiables.reduce((s, c) => s + c.pct, 0) / fiables.length : 0;
+      nota = (id) => (cierre[id] && cierre[id].n >= MIN_LLAMADAS_CIERRE ? cierre[id].pct : media);
+    }
+    const orden = [...libres].sort((x, y) => (bueno ? nota(y) - nota(x) : nota(x) - nota(y)) || prio(y) - prio(x) || n(x) - n(y));
+    return orden[0];
+  }
   const orden = [...libres].sort((x, y) =>
     a.reparto === "equitativo" && modoDe(a) !== "colectivo" ? n(x) - n(y) || prio(y) - prio(x) : prio(y) - prio(x) || n(x) - n(y));
   return orden[0];

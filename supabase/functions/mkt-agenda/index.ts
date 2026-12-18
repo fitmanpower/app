@@ -12,7 +12,7 @@
 //        (JWT; admin/editor para cualquiera, «solo ver» solo para sí) añadir una llamada a mano: evento en su Google con Meet/Zoom y grabación automática.
 // Despliegue con verify_jwt = false (es pública). Escribe con service role.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { modoDe, PASOS_DEFECTO, pasosDe, type Prellamada, ACTIVAS, POR_REAGENDAR, aplica, estadoDe, calcularHuecos, revisarHuecos, conEnlace, conTelefono, elegirCloser, formPublico, motivosNoCualifica, notificacionesDe, origenDe, rellenar, textoDefecto, tituloAviso, tituloEvento, type Agenda, type Formulario, type Momento, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
+import { porcentajesCierre, modoDe, PASOS_DEFECTO, pasosDe, type Prellamada, ACTIVAS, POR_REAGENDAR, aplica, estadoDe, calcularHuecos, revisarHuecos, conEnlace, conTelefono, elegirCloser, formPublico, motivosNoCualifica, notificacionesDe, origenDe, rellenar, textoDefecto, tituloAviso, tituloEvento, type Agenda, type Formulario, type Momento, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
 import { activarMeet, apuntarGrabacion, codigoMeet, crearZoom, proveedorDe } from "./video.ts";
 import { atribuir, reglasCompletas, type MensajeAtrib } from "./atribucion.ts";
 
@@ -155,13 +155,15 @@ async function ocupadoDe(a: Agenda, excluir?: { id: string } | null, dias?: numb
   const { data: eq } = await q;
   const equipo = (eq ?? []) as Persona[];
   const [{ data: citas }, google] = await Promise.all([
-    db.from("mkt_citas").select("id,equipo_id,agenda_id,inicio,fin,nombre").in("equipo_id", ids).in("estado", ACTIVAS).gte("fin", ahora.toISOString()).lt("inicio", hasta.toISOString()),
+    // Desde ayer: las llamadas ya hechas hoy no ocupan horas futuras, pero cuentan para el máximo de llamadas al día.
+    db.from("mkt_citas").select("id,equipo_id,agenda_id,inicio,fin,nombre,estado").in("equipo_id", ids).not("estado", "in", "(cancelada,reagendada,pendiente_reagenda,no_cualifica_pre)").gte("fin", new Date(ahora.getTime() - 864e5).toISOString()).lt("inicio", hasta.toISOString()),
     ocupadoGoogle(a.empresa_id, equipo.filter((p) => p.activo), ahora, hasta),
   ]);
   // Una cita de la app ya está en su Google Calendar: se quita el evento de Google con la misma hora para no contarla dos veces.
-  const todas: Ocupado[] = (citas ?? []).map((c) => ({ equipo_id: c.equipo_id, agenda_id: c.agenda_id, inicio: Date.parse(c.inicio), fin: Date.parse(c.fin), t: `Llamada con ${c.nombre ?? "un lead"}` }));
+  const validas = (citas ?? []).filter((c) => ACTIVAS.includes(c.estado) || Date.parse(c.fin) <= ahora.getTime());
+  const todas: Ocupado[] = validas.map((c) => ({ equipo_id: c.equipo_id, agenda_id: c.agenda_id, inicio: Date.parse(c.inicio), fin: Date.parse(c.fin), t: `Llamada con ${c.nombre ?? "un lead"}` }));
   const g = google.filter((o) => !todas.some((c) => c.equipo_id === o.equipo_id && c.inicio === o.inicio && c.fin === o.fin)).map((o) => ({ ...o, t: "Ocupado en Google Calendar" }));
-  const deApp = todas.filter((_, i) => citas![i].id !== excluir?.id);
+  const deApp = todas.filter((_, i) => validas[i].id !== excluir?.id);
   return { equipo, ocupado: [...deApp, ...g] };
 }
 async function huecosDe(a: Agenda, excluir?: { id: string; inicio: string; fin: string }) {
@@ -874,7 +876,14 @@ Deno.serve(async (req) => {
       const { data: recientes } = await db.from("mkt_citas").select("equipo_id").eq("agenda_id", a.id).gte("created_at", new Date(Date.now() - 30 * 864e5).toISOString());
       const cuenta: Record<string, number> = {};
       for (const c of recientes ?? []) if (c.equipo_id) cuenta[c.equipo_id] = (cuenta[c.equipo_id] ?? 0) + 1;
-      const closerId = elegirCloser(a, h.libres, cuenta)!;
+      // Reparto por cualificación: % de cierre de cada persona (cerradas ÷ cerradas + no cerradas) en los últimos N días.
+      let cierre: Record<string, { pct: number; n: number }> | undefined;
+      if (a.reparto === "cualificacion" && a.reparto_cfg?.modo !== "manual" && h.libres.length > 1) {
+        const { data: hechas } = await db.from("mkt_citas").select("equipo_id,estado").in("equipo_id", a.miembros.map((m) => m.equipo_id)).in("estado", ["cerrada", "no_cerrada"]).gte("inicio", new Date(Date.now() - (a.reparto_cfg?.dias || 90) * 864e5).toISOString());
+        cierre = porcentajesCierre(hechas ?? []);
+      }
+      const leadCualifica = q ? q.c === "cualifica" : (frm || f) ? !noCualifica : null;
+      const closerId = elegirCloser(a, h.libres, cuenta, { cualifica: leadCualifica, cierre })!;
       const closer = equipo.find((p) => p.id === closerId)!;
 
       const ord = ordenar(preguntas, r);

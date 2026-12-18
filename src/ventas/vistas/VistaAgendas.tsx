@@ -6,10 +6,10 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useMarketing } from "@/marketing/Contexto";
-import { borrarAgenda, guardarAgenda, guardarFormulario, leerAgendas, leerEquipo, leerFormularios } from "../datos";
+import { borrarAgenda, guardarAgenda, guardarFormulario, guardarPersona, leerAgendas, leerEquipo, leerFormularios } from "../datos";
 import { FormularioCalendario } from "./FormularioCalendario";
 import { origenesActuales, sistemaDe, sistemasDe, TIPOS_CALENDARIO } from "@/marketing/logica/origenes";
-import { MODOS_AGENDA, modoDe, notificacionesDe, PREGUNTA_TELEFONO, slugDe, TITULO_EVENTO, type Agenda, type DiaExtra, type Enlace, type Formulario, type Franja, type Horario, type Persona, type Recordatorio } from "../logica";
+import { MIN_LLAMADAS_CIERRE, MODOS_AGENDA, modoDe, notificacionesDe, porcentajesCierre, PREGUNTA_TELEFONO, slugDe, TITULO_EVENTO, type Agenda, type DiaExtra, type Enlace, type Formulario, type Franja, type Horario, type Persona, type Recordatorio } from "../logica";
 import { Franjas } from "./VistaEquipo";
 import { RevisarCalendario } from "./RevisarCalendario";
 import { EditorAvisos } from "./EditorAvisos";
@@ -208,6 +208,18 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, seccion, en
   const [sec, setSec] = useState<Seccion>(seccion ?? "basicos");
   const [avanzada, setAvanzada] = useState(!!SECCIONES.find((s) => s.k === seccion)?.avanzada);
   const [seguro, setSeguro] = useState(false);
+  const [totales, setTotales] = useState<Record<string, number | null>>({});
+  const [cierre, setCierre] = useState<Record<string, { pct: number; n: number }> | null>(null);
+  const idsMiembros = x.miembros.map((m) => m.equipo_id).join(",");
+  const diasCierre = x.reparto_cfg?.dias || 90;
+  useEffect(() => {
+    if (x.reparto !== "cualificacion" || !idsMiembros) return;
+    let vivo = true;
+    supabase().from("mkt_citas").select("equipo_id,estado").in("equipo_id", idsMiembros.split(",")).in("estado", ["cerrada", "no_cerrada"])
+      .gte("inicio", new Date(Date.now() - diasCierre * 864e5).toISOString())
+      .then(({ data }) => { if (vivo) setCierre(porcentajesCierre((data ?? []) as { equipo_id: string | null; estado: string }[])); });
+    return () => { vivo = false; };
+  }, [x.reparto, idsMiembros, diasCierre]);
   const set = <K extends keyof Agenda>(k: K, v: Agenda[K]) => setX({ ...x, [k]: v });
   const num = (k: "duracion_min" | "intervalo_min" | "antelacion_h" | "ventana_dias" | "por_hueco", unidad: string) => (
     <div className="ge-num"><input type="number" min={k === "antelacion_h" ? 0 : 1} value={x[k]} disabled={!editor} onChange={(e) => set(k, Number(e.target.value))} /><span>{unidad}</span></div>
@@ -275,7 +287,7 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, seccion, en
 
           {sec === "personal" && <>
             <h3>Personal & ubicación de la reunión</h3><p className="ge-sub-t">Asigna personal a este calendario y establece dónde se llevarán a cabo las reuniones.</p>
-            <TipoAgendamiento x={x} set={set} editor={editor} num={num} />
+            <TipoAgendamiento x={x} set={set} editor={editor} num={num} equipo={equipo} cierre={cierre} />
             <label className="ge-campo">Nombre del evento en Google Calendar<input type="text" value={x.titulo_evento ?? ""} disabled={!editor} placeholder={TITULO_EVENTO} onChange={(e) => set("titulo_evento", e.target.value || null)} />
               <small>Así se llama la llamada en el calendario del closer y del lead. Puedes usar {"{lead}"} (nombre del lead), {"{calendario}"} y {"{closer}"}. Vacío = «{TITULO_EVENTO}».</small></label>
             <p className="ge-lbl">Selecciona personal y asigna ubicación de la conferencia</p>
@@ -288,6 +300,19 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, seccion, en
               {x.miembros.map((m) => { const p = equipo.find((q) => q.id === m.equipo_id); return <span key={m.equipo_id} className="ge-chip">{p?.nombre ?? "?"}{editor && <button type="button" aria-label="Quitar" onClick={() => set("miembros", x.miembros.filter((y) => y.equipo_id !== m.equipo_id))}>×</button>}</span>; })}
               {editor && fuera.length > 0 && <select value="" onChange={(e) => e.target.value && set("miembros", [...x.miembros, { equipo_id: e.target.value, prioridad: 0.5 }])}><option value="">+ Añadir</option>{fuera.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}</select>}
             </div>
+            {editor && (() => {
+              const grupos: { t: string; ps: Persona[] }[] = [
+                { t: "Todos los closers", ps: equipo.filter((p) => p.activo && p.roles.includes("closer")) },
+                { t: "Todos los setters", ps: equipo.filter((p) => p.activo && p.roles.includes("setter")) },
+                { t: "Todo el equipo", ps: equipo.filter((p) => p.activo) },
+              ].filter((g) => g.ps.some((p) => !x.miembros.some((m) => m.equipo_id === p.id)));
+              return grupos.length ? <div className="ge-grupos">
+                <span>Añadir de golpe:</span>
+                {grupos.map((g) => <button key={g.t} type="button" className="btn ghost" onClick={() => set("miembros", [...x.miembros, ...g.ps.filter((p) => !x.miembros.some((m) => m.equipo_id === p.id)).map((p) => ({ equipo_id: p.id, prioridad: 0.5 }))])}>+ {g.t}</button>)}
+                <small>Después quita con la × a quien no quieras.</small>
+              </div> : null;
+            })()}
+            {!!x.miembros.length && <p className="meta">«Máx. llamadas al día aquí» cuenta solo este calendario. «Máx. al día en total» suma todos los calendarios de esa persona y se guarda en su ficha. Cuando llega al máximo, ese día ya no se le ofrecen horas (las llamadas canceladas no cuentan).</p>}
             {x.miembros.map((m) => {
               const p = equipo.find((q) => q.id === m.equipo_id);
               return (
@@ -296,7 +321,16 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, seccion, en
                   <b>{p?.nombre ?? "?"}</b>
                   <label className="ge-campo">Prioridad<select value={m.prioridad} disabled={!editor} onChange={(e) => set("miembros", x.miembros.map((y) => (y.equipo_id === m.equipo_id ? { ...y, prioridad: Number(e.target.value) } : y)))}>
                     <option value={1}>Prioridad alta</option><option value={0.5}>Prioridad media</option><option value={0}>Prioridad baja</option></select></label>
-                  <label className="ge-campo">Lugar de la reunión<select disabled><option>Google Meet</option></select></label>
+                  <label className="ge-campo">Máx. llamadas al día aquí<input type="number" min={0} placeholder="Sin límite" value={m.max_dia ?? ""} disabled={!editor}
+                    onChange={(e) => set("miembros", x.miembros.map((y) => (y.equipo_id === m.equipo_id ? { ...y, max_dia: e.target.value === "" || Number(e.target.value) <= 0 ? null : Number(e.target.value) } : y)))} /></label>
+                  {p && <label className="ge-campo">Máx. al día en total<input type="number" min={0} placeholder="Sin límite" defaultValue={totales[p.id] ?? p.max_llamadas_dia ?? ""} disabled={!editor}
+                    title="Suma las llamadas de todos los calendarios. Se guarda al salir de la casilla y vale para todos los calendarios."
+                    onBlur={async (e) => {
+                      const v = e.target.value === "" || Number(e.target.value) <= 0 ? null : Number(e.target.value);
+                      if (v === (totales[p.id] ?? p.max_llamadas_dia ?? null)) return;
+                      try { await guardarPersona({ id: p.id, empresa_id: p.empresa_id, max_llamadas_dia: v }); setTotales({ ...totales, [p.id]: v }); aviso(`Máximo total de ${p.nombre.split(" ")[0]} guardado`); }
+                      catch (err) { aviso("No se pudo guardar: " + (err as Error).message); }
+                    }} /></label>}
                   {!p?.google?.conectado && <span className="pill warn">Sin Google</span>}
                 </div>
               );
@@ -561,8 +595,17 @@ const REPARTOS: { k: Agenda["reparto"]; t: string; como: string[] }[] = [
     "Entre las libres, la llamada va a quien menos llamadas ha tenido en este calendario en los últimos 30 días; si empatan, al de más prioridad.",
     "Las horas que se ofrecen al lead son las mismas que con «disponibilidad»: solo cambia a quién se asigna cada reserva.",
   ] },
+  { k: "cualificacion", t: "Distribuir por cualificación", como: [
+    "Las horas que ve el lead son las mismas: solo cambia a quién se asigna la llamada entre las personas libres a esa hora.",
+    "Si el lead CUALIFICA (según el formulario), la llamada va primero a quien mejor cierra; si «requiere setteo» o no cualifica, va primero a los demás, para guardar las horas de los mejores.",
+    "Automático: «mejor» = más % de cierre (cerradas ÷ cerradas + no cerradas) en los últimos días que elijas. Con menos de " + MIN_LLAMADAS_CIERRE + " llamadas terminadas se le pone la media del equipo, para no premiar ni castigar por una o dos llamadas.",
+    "Manual: tú eliges quién recibe primero los leads que cualifican.",
+    "Si empatan, manda la prioridad de cada persona y después quien menos llamadas lleva.",
+  ] },
 ];
-function TipoAgendamiento({ x, set, editor, num }: { x: Agenda; set: <K extends keyof Agenda>(k: K, v: Agenda[K]) => void; editor: boolean; num: (k: "por_hueco", u: string) => React.ReactNode }) {
+function TipoAgendamiento({ x, set, editor, num, equipo, cierre }: { x: Agenda; set: <K extends keyof Agenda>(k: K, v: Agenda[K]) => void; editor: boolean; num: (k: "por_hueco", u: string) => React.ReactNode; equipo: Persona[]; cierre: Record<string, { pct: number; n: number }> | null }) {
+  const cfg = x.reparto_cfg ?? {};
+  const setCfg = (c: Partial<NonNullable<Agenda["reparto_cfg"]>>) => set("reparto_cfg", { ...cfg, ...c });
   const modo = modoDe(x), m = MODOS_AGENDA.find((y) => y.k === modo)!;
   const reparto = REPARTOS.find((r) => r.k === x.reparto) ?? REPARTOS[0];
   return <>
@@ -584,6 +627,23 @@ function TipoAgendamiento({ x, set, editor, num }: { x: Agenda; set: <K extends 
         {REPARTOS.map((r) => <label key={r.k}><input type="radio" checked={x.reparto === r.k} disabled={!editor} onChange={() => set("reparto", r.k)} /> {r.t}</label>)}
       </div>
       <div className="gta-como"><b>{reparto.t}</b><ul>{reparto.como.map((t, i) => <li key={i}>{t}</li>)}</ul>
+        {x.reparto === "cualificacion" && <div className="gta-cual">
+          <div className="ge-radios">
+            <label><input type="radio" checked={cfg.modo !== "manual"} disabled={!editor} onChange={() => setCfg({ modo: "auto" })} /> Automático, por % de cierre de los últimos <input type="number" min={7} max={365} value={cfg.dias || 90} disabled={!editor} onChange={(e) => setCfg({ dias: Math.max(7, Number(e.target.value)) })} /> días</label>
+            <label><input type="radio" checked={cfg.modo === "manual"} disabled={!editor} onChange={() => setCfg({ modo: "manual" })} /> Manual: elijo quién recibe primero los que cualifican</label>
+          </div>
+          <table className="gta-tabla"><thead><tr><th>Persona</th><th>% de cierre</th><th>Llamadas terminadas</th>{cfg.modo === "manual" && <th>Recibe los que cualifican</th>}</tr></thead>
+            <tbody>{x.miembros.map((m) => {
+              const p = equipo.find((q) => q.id === m.equipo_id), c = cierre?.[m.equipo_id];
+              const pref = cfg.preferidos ?? [];
+              return <tr key={m.equipo_id}><td>{p?.nombre ?? "?"}</td>
+                <td>{cierre == null ? "…" : c ? `${Math.round(c.pct * 100)} %` : "—"}{c && c.n < MIN_LLAMADAS_CIERRE ? <small> (pocas: cuenta la media)</small> : null}</td>
+                <td>{c?.n ?? 0}</td>
+                {cfg.modo === "manual" && <td><input type="checkbox" checked={pref.includes(m.equipo_id)} disabled={!editor} onChange={(e) => setCfg({ preferidos: e.target.checked ? [...pref, m.equipo_id] : pref.filter((y) => y !== m.equipo_id) })} /></td>}
+              </tr>;
+            })}</tbody></table>
+          {!x.frm_id && !x.formulario_id && <p className="gfc-warn">Este calendario no tiene formulario: sin respuestas no se sabe si el lead cualifica y se reparte como «disponibilidad».</p>}
+        </div>}
         <p className="meta">¿Ves una hora ocupada que crees libre? Pulsa el botón «Revisar calendario» (el de la caja) en la lista de calendarios: dice por qué cada hora está libre u ocupada para cada persona.</p></div>
     </>}
   </>;
