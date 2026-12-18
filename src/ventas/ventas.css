@@ -636,3 +636,12 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 .gta-modo.on{border-color:#f9b900;background:#fffaf0;box-shadow:0 0 0 1px #f9b900}
 .gta-como{border:1px solid #fde6a3;background:#fffdf5;border-radius:10px;padding:10px 14px;margin:6px 0 12px;font-size:13.5px}
 .gta-como ul{margin:6px 0 4px;padding-left:18px;line-height:1.5}
+/* Reglas de reserva › abrir más días (frase editable) */
+.ge-frase{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0;font-size:14px}
+.ge-frase b{font-weight:500;color:#344054}
+.ge-frase input[type=number]{width:64px;padding:7px 8px;border:1px solid #d0d5dd;border-radius:6px}
+.ge-frase input[type=time]{padding:6px 8px;border:1px solid #d0d5dd;border-radius:6px}
+.ge-frase select{padding:7px 8px;border:1px solid #d0d5dd;border-radius:6px;background:#fff;font:inherit;font-size:14px}
+.ge-frase-sub{margin-left:18px;color:#475467}
+.ge-frase-sub small{color:#667085}
+.ge-resumen{margin-top:14px;padding:10px 12px;background:#f5f8ff;border:1px solid #d1e0ff;border-radius:8px;font-size:13px;color:#344054}
