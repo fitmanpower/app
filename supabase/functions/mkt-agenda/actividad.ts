@@ -55,6 +55,22 @@ async function tokenPagina(igId: string): Promise<string> {
   return paginaToken;
 }
 
+/** Por dónde estaba hablando con nosotros: el último mensaje de su conversación (Instagram o WhatsApp, sin grupos ni notas).
+ *  En WhatsApp dice también desde qué número (id de la conexión «wa_…»); en Instagram, si escribió en las últimas 24 h. */
+export async function ultimoCanal(db: SupabaseClient, eid: string, ct: ContactoLead): Promise<{ canal: "IG" | "WA"; numero?: string; ig24h?: boolean } | null> {
+  const pid = await personaDe(db, eid, ct, false);
+  if (!pid) return null;
+  const { data: per } = await db.from("mkt_personas").select("ig_id,msg_lead_at").eq("id", pid).maybeSingle();
+  const f = [`persona_id.eq.${pid}`, per?.ig_id && /^[\w-]+$/.test(per.ig_id) ? `contacto.eq.${per.ig_id}` : null].filter(Boolean).join(",");
+  const { data: ms } = await db.from("mkt_mensajes").select("canal,numero,at,nos").eq("empresa_id", eid).in("canal", ["IG", "WA"]).or(f)
+    .not("contacto", "like", "%@g.us").is("borrado_at", null).order("at", { ascending: false }).limit(30);
+  const m = ms?.[0];
+  if (!m) return null;
+  if (m.canal === "WA") return { canal: "WA", ...(typeof m.numero === "string" && m.numero ? { numero: m.numero } : {}) };
+  const ultLead = Date.parse(ms!.find((x) => x.canal === "IG" && !x.nos)?.at ?? per?.msg_lead_at ?? "") || 0;
+  return { canal: "IG", ig24h: !!ultLead && Date.now() - ultLead <= 24 * 3600e3 };
+}
+
 /** Mensaje automático por Instagram a la persona (solo dentro de las 24 h desde su último mensaje, norma de Meta).
  *  Se guarda en su conversación como mensaje nuestro automático (origen «bot»). */
 export async function enviarInstagram(db: SupabaseClient, eid: string, ct: ContactoLead, texto: string): Promise<{ ok: boolean; error?: string }> {
