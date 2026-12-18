@@ -95,7 +95,12 @@ export function VistaAgendas() {
   const [agendas, setAgendas] = useState<(Agenda & { updated_at?: string })[] | null>(null);
   const [equipo, setEquipo] = useState<Persona[]>([]);
   const [forms, setForms] = useState<Formulario[]>([]);
-  const [abierta, setAbierta] = useState<{ id: string; sec?: Seccion; enlace?: string } | null>(null);
+  // El calendario abierto y su sección van en la dirección (?c=…&s=…): al recargar se vuelve al mismo sitio.
+  const [abierta, setAbierta] = useState<{ id: string; sec?: Seccion; enlace?: string } | null>(() => {
+    if (typeof window === "undefined") return null;
+    const q = new URLSearchParams(window.location.search), id = q.get("c");
+    return id ? { id, sec: (q.get("s") as Seccion) || undefined } : null;
+  });
   const [origen, setOrigen] = useState("");
   const [abiertos, setAbiertos] = useState<string[]>([]);
   const [revisar, setRevisar] = useState<{ a: Agenda; enlace: string | null } | null>(null);
@@ -228,6 +233,16 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, seccion, en
       .then(({ data }) => { if (vivo) setCierre(porcentajesCierre((data ?? []) as { equipo_id: string | null; estado: string }[])); });
     return () => { vivo = false; };
   }, [x.reparto, idsMiembros, diasCierre]);
+  useEffect(() => {
+    const u = new URL(window.location.href);
+    u.searchParams.set("c", a.id); u.searchParams.set("s", sec);
+    window.history.replaceState(null, "", u.toString());
+  }, [a.id, sec]);
+  useEffect(() => () => {
+    const u = new URL(window.location.href);
+    u.searchParams.delete("c"); u.searchParams.delete("s");
+    window.history.replaceState(null, "", u.toString());
+  }, []);
   const set = <K extends keyof Agenda>(k: K, v: Agenda[K]) => setX({ ...x, [k]: v });
   const num = (k: "duracion_min" | "intervalo_min" | "antelacion_h" | "ventana_dias" | "por_hueco", unidad: string) => (
     <div className="ge-num"><input type="number" min={k === "antelacion_h" ? 0 : 1} value={x[k]} disabled={!editor} onChange={(e) => set(k, Number(e.target.value))} /><span>{unidad}</span></div>
