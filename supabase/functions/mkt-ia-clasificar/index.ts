@@ -4,6 +4,7 @@
 // ?modo=duracion: solo apunta la duración de los reels que no la tienen (de la cabecera del vídeo; Instagram no la da por API).
 // Protegida con la cabecera x-sync-key. Clave de Gemini en el secreto GEMINI_API_KEY.
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { modelosGemini, olvidarSiRetirado, probarOtro } from "./gemini-modelos.ts";
 
 const G = "https://graph.facebook.com/v23.0";
 const GM = "https://generativelanguage.googleapis.com";
@@ -13,8 +14,6 @@ const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SE
 
 const IDEAS_DEF = ["Relación con la comida", "Comer más", "Fuerza", "Mentalidad", "Casos de éxito"];
 const ESTILOS_DEF = ["POV", "A cámara", "Pantalla verde", "Pantalla dividida", "Vlog", "Comparación platos", "Lista", "Voz en off", "Tutorial"];
-// Primero Flash-Lite: más cuota gratuita y en las pruebas clasificó igual de bien.
-const MODELOS = ["gemini-flash-lite-latest", "gemini-flash-latest", "gemini-2.5-flash"];
 
 class Cuota extends Error {}
 class Temporal extends Error {} // Gemini saturado: se reintenta en la siguiente llamada
@@ -91,7 +90,7 @@ async function clasificar(file: { uri: string }, mime: string, texto: string, mo
   });
   const j = await r.json().catch(() => ({}));
   if (r.status === 429) throw new Cuota(`límite de ${modelo}: ${String(j.error?.message ?? "").slice(0, 160)}`);
-  if (j.error) throw Object.assign(new Error(`Gemini ${j.error.code}: ${j.error.message}`), { code: j.error.code });
+  if (j.error) { olvidarSiRetirado(String(j.error.message ?? "")); throw Object.assign(new Error(`Gemini ${j.error.code}: ${j.error.message}`), { code: j.error.code, status: r.status }); }
   const t = j.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? "").join("") ?? "";
   return JSON.parse(t);
 }
@@ -140,7 +139,8 @@ Deno.serve(async (req) => {
   if (q.get("modo") === "duracion") return Response.json(await syncDuraciones());
   const n = Math.min(Number(q.get("n") || 3), 10), aplicar = q.get("aplicar") === "1";
   const ids = (q.get("ids") || "").split(",").map((x) => x.trim()).filter(Boolean);
-  const modelos = q.get("modelo") ? [q.get("modelo")!] : MODELOS;
+  // Primero Flash-Lite: más cuota gratuita y en las pruebas clasificó igual de bien.
+  const modelos = q.get("modelo") ? [q.get("modelo")!] : await modelosGemini(KEY, "ligero");
 
   let sel = db.from("mkt_ig_media").select("ig_media_id,empresa_id,pieza_id,caption,permalink,duracion_s").eq("tipo", "REELS");
   sel = ids.length ? sel.in("ig_media_id", ids) : sel.is("ia_at", null).is("ia_error", null).order("publicado", { ascending: false }).limit(n);
@@ -179,7 +179,7 @@ Deno.serve(async (req) => {
         try { out = await clasificar(file, mime, prompt(ideas, estilos, m.caption || ""), mo); modelo = mo; break; }
         catch (e: any) {
           if (e instanceof Cuota) { agotados.add(mo); cuotas++; ultimo = e; continue; }
-          if (![404, 500, 503].includes(e.code)) throw e;
+          if (!probarOtro(e.status ?? 0, String(e.message))) throw e;
           ultimo = e;
         }
       }

@@ -3,12 +3,11 @@
 // Gemini devuelve SOLO las métricas nuevas o cambiadas (+ las claves a quitar) y un resumen; la app lo junta con la lista actual. La app lo enseña y solo se guarda si el usuario acepta.
 // Solo admin o editor de la empresa del embudo. Cuerpo: { embudo, mensaje, historial: [{rol:"yo"|"ia", t}], metricas, fuentes }.
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { modelosGemini, olvidarSiRetirado, pensarGemini, probarOtro } from "./gemini-modelos.ts";
 
 const GM = "https://generativelanguage.googleapis.com";
 const KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-// Primero el rápido (responde en segundos); si falla o no hay cupo, los demás.
-const MODELOS = ["gemini-2.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash"];
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -104,7 +103,8 @@ MÉTRICAS ACTUALES: ${JSON.stringify(metricas)}`;
   ];
 
   let out: any = null, ultimo = "", limite = false;
-  for (const mo of MODELOS) {
+  // Primero el rápido (responde en segundos); si falla o no hay cupo, los demás.
+  for (const mo of await modelosGemini(KEY, "ligero")) {
     const r = await fetch(`${GM}/v1beta/models/${mo}:generateContent`, {
       method: "POST", signal: AbortSignal.timeout(25000),
       headers: { "x-goog-api-key": KEY, "Content-Type": "application/json" },
@@ -112,7 +112,7 @@ MÉTRICAS ACTUALES: ${JSON.stringify(metricas)}`;
         systemInstruction: { parts: [{ text: REGLAS }] },
         contents,
         // Sin «pensar» largo en los modelos 2.5: responde en segundos en vez de más de un minuto.
-        generationConfig: { temperature: 0.2, responseMimeType: "application/json", responseSchema: SCHEMA, ...(mo.startsWith("gemini-2.5") ? { thinkingConfig: { thinkingBudget: mo.includes("lite") ? 0 : 512 } } : {}) },
+        generationConfig: { temperature: 0.2, responseMimeType: "application/json", responseSchema: SCHEMA, ...pensarGemini(mo, mo.includes("lite") ? 0 : 512) },
       }),
     }).catch(() => null);
     if (!r) { ultimo = "tardó demasiado"; continue; }
@@ -122,8 +122,9 @@ MÉTRICAS ACTUALES: ${JSON.stringify(metricas)}`;
       catch { ultimo = "respuesta no válida"; continue; }
     }
     ultimo = j.error?.message ?? `HTTP ${r.status}`;
+    olvidarSiRetirado(ultimo);
     if (r.status === 429) { limite = true; continue; } // cada modelo tiene su cupo gratuito: probar el siguiente
-    if (![404, 500, 503].includes(r.status)) break;
+    if (!probarOtro(r.status, ultimo)) break;
   }
   if (!out && limite) return resp({ error: "La IA ha llegado a su límite gratuito; prueba en un rato.", detalle: ultimo.slice(0, 300) }, 429);
   if (!out) return resp({ error: "La IA no respondió: " + ultimo.slice(0, 200) }, 502);

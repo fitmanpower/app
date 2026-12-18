@@ -3,11 +3,11 @@
 // La llama la app con la sesión del usuario: solo un admin o editor de la empresa del reel.
 // Cuerpo: { media: "<ig_media_id>", imagenes: [{ mime: "image/jpeg", data: "<base64>" }] } (máx. 4).
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { modelosGemini, olvidarSiRetirado, probarOtro } from "./gemini-modelos.ts";
 
 const GM = "https://generativelanguage.googleapis.com";
 const KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-const MODELOS = ["gemini-flash-latest", "gemini-2.5-flash", "gemini-flash-lite-latest"];
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -45,8 +45,8 @@ Deno.serve(async (req) => {
   }
   parts.push({ text: PROMPT });
 
-  let out: any = null, ultimo = "";
-  for (const mo of MODELOS) {
+  let out: any = null, ultimo = "", limite = false;
+  for (const mo of await modelosGemini(KEY)) {
     const r = await fetch(`${GM}/v1beta/models/${mo}:generateContent`, {
       method: "POST",
       headers: { "x-goog-api-key": KEY, "Content-Type": "application/json" },
@@ -68,9 +68,11 @@ Deno.serve(async (req) => {
     const j = await r.json().catch(() => ({}));
     if (r.ok && !j.error) { out = JSON.parse(j.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? "").join("") || "{}"); break; }
     ultimo = j.error?.message ?? `HTTP ${r.status}`;
-    if (r.status === 429) return resp({ error: "Gemini ha llegado a su límite gratuito; prueba más tarde." }, 429);
-    if (![404, 500, 503].includes(r.status)) break;
+    olvidarSiRetirado(ultimo);
+    if (r.status === 429) { limite = true; continue; } // cada modelo tiene su cupo: se prueba el siguiente
+    if (!probarOtro(r.status, ultimo)) break;
   }
+  if (!out && limite) return resp({ error: "Gemini ha llegado a su límite gratuito; prueba más tarde." }, 429);
   if (!out) return resp({ error: "Gemini no respondió: " + ultimo.slice(0, 200) }, 502);
 
   const n = (v: any) => (typeof v === "number" && isFinite(v) && v >= 0 ? Math.round(v) : null);
