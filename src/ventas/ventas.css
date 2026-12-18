@@ -686,3 +686,15 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 .gcf-add .btn{padding:3px 8px;font-size:12px}
 .gcf-prev{position:sticky;top:8px}
 .gcf-card{width:100%;min-height:0;padding:24px 18px;color:#1d2433}
+/* Preguntas del formulario dentro del calendario */
+.gpc{margin:6px 0 14px}
+.gpc-pant{padding:8px 12px}
+.gpc-logica{margin:2px 0 6px 34px}
+.gpc-op select.gpc-res{flex:0 0 auto;width:auto;font-weight:600}
+.gpc-res.cualifica{color:#15803d;border-color:#86efac;background:#f0fdf4}
+.gpc-res.setteo{color:#c2410c;border-color:#fdba74;background:#fff7ed}
+.gpc-res.no{color:#b91c1c;border-color:#fca5a5;background:#fef2f2}
+.gpc-op input.gpc-pts{flex:0 0 64px;width:64px}
+.gpc-ia{margin:8px 0 0 34px;display:flex;flex-direction:column;gap:6px}
+.gpc-ia textarea{width:100%;font:inherit;font-size:13px}
+.gpc-bar{margin-top:10px}

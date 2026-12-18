@@ -61,6 +61,8 @@ export type CfgPregunta = {
   turnos?: number;         // máximo de mensajes de la persona por intento (por defecto 20)
   espera?: number;         // segundos que el lead espera antes de contestar, por si la persona manda varios mensajes (por defecto 8; 0 = al momento)
   instrucciones?: string;  // lo que lee la persona antes de empezar
+  /** Calendarios: la IA lee lo que escribe (p. ej. su profesión) y, con este criterio, decide si cualifica, requiere setteo o no cualifica. */
+  ia?: { criterio: string } | null;
 };
 
 export type Pregunta = {
@@ -360,7 +362,7 @@ export function errorDe(p: Pregunta, v: Valor | undefined, todas?: Respuestas): 
 
 // ───────────────────────────────── puntuación
 
-export type Linea = { p?: string; titulo: string; detalle: string; efecto: Exclude<Efecto, "nada">; puntos: number; dim?: string | null };
+export type Linea = { p?: string; titulo: string; detalle: string; efecto: Exclude<Efecto, "nada">; puntos: number; dim?: string | null; ia?: boolean };
 export type Resultado = { puntos: number; eliminado: boolean; setteo: boolean; lineas: Linea[]; dims: Record<string, number>; final: string | null; vistas: string[] };
 
 const textoValor = (p: Pregunta, v: Valor | undefined): string => {
@@ -419,6 +421,21 @@ export function puntuar(c: Contenido, r0: Respuestas, finalForzado?: string | nu
   const setteo = !eliminado && lineas.some((l) => l.efecto === "setteo");
   return { puntos, eliminado, setteo, lineas, dims, final: elegirFinal(c, r, puntos, dims, finalForzado ?? rec.final, eliminado), vistas: rec.vistas };
 }
+
+/** Junta al resultado las decisiones de la IA (preguntas con «Que la IA decida»): pueden dejarle en «Requiere setteo» o «No cualifica». */
+export function conIA(c: Contenido, r0: Respuestas, res: Resultado, extra: Linea[], finalForzado?: string | null): Resultado {
+  if (!extra.length) return res;
+  const lineas = [...res.lineas.filter((l) => !l.ia), ...extra];
+  const eliminado = lineas.some((l) => l.efecto === "eliminar");
+  const setteo = !eliminado && lineas.some((l) => l.efecto === "setteo");
+  const r: Respuestas = {};
+  for (const id of res.vistas) if (id in r0) r[id] = r0[id];
+  return { ...res, lineas, eliminado, setteo, final: elegirFinal(c, r, res.puntos, res.dims, finalForzado ?? recorrido(c, r0).final, eliminado) };
+}
+
+/** Preguntas del camino que la IA tiene que revisar (con criterio y respondidas). */
+export const preguntasIA = (c: Contenido, r: Respuestas, vistas: string[]): Pregunta[] =>
+  c.preguntas.filter((p) => vistas.includes(p.id) && !!p.cfg?.ia?.criterio?.trim() && respondida(r[p.id]));
 
 /** Pantalla final: la forzada por un salto; si no, a quien queda descartado la primera «solo descartados» que encaje;
  *  si no, la primera cuyas condiciones, rango de puntos, perfil y resultado encajan; si no, la primera sin condiciones. */
@@ -585,7 +602,7 @@ export function versionPublica(c: Contenido): Contenido {
     preguntas: c.preguntas.map((p) => ({
       ...p,
       opciones: p.opciones?.map((o) => ({ id: o.id, t: o.t, ...(o.media ? { media: o.media } : {}) })),
-      cfg: p.cfg ? (({ guion: _g, manual: _m, campo: _c, ...resto }) => { void _g; void _m; void _c; return resto; })(p.cfg) : undefined,
+      cfg: p.cfg ? (({ guion: _g, manual: _m, campo: _c, ia: _i, ...resto }) => { void _g; void _m; void _c; void _i; return resto; })(p.cfg) : undefined,
       reglas: undefined,
       ...(esFiltro(p) ? { filtro: true } : {}),
     })),

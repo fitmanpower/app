@@ -380,6 +380,35 @@ export function Reserva({ slug }: { slug: string }) {
       </div>
     );
 
+  const izq = (
+        <aside className="gh-izq">
+          {bi === 0 ? <img className="gh-logo" src={logo} alt="FitManPower" style={{ width: anchoLogo(ap.logo_ancho) }} />
+            : <button type="button" className="gh-volver" aria-label="Volver" onClick={volver}>
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M19 12H5M11 6l-6 6 6 6" /></svg></button>}
+          <div className="gh-det"><IcoReloj /><span>{durTxt(info.duracion_min)}</span></div>
+          {(paso.t === "fecha" || hora) && <div className="gh-det"><IcoCal /><span>{rango ?? (marcada ? `${horaDe(marcada, zona)} - ${finTxt(marcada)} , ${fechaLarga(marcada, zona)}` : diaSel ? fechaLarga(diaSel + "T12:00:00Z", "UTC") : "")}</span></div>}
+          {paso.t !== "fecha" && hora && <div className="gh-det"><IcoMundo /><span>{zona} ({desfase(zona).replace(":00", "").replace(/([+-])0/, "$1")})</span></div>}
+          {(paso.t === "fecha" || bi === 0) && info.descripcion && <div className="gh-desc rico" dangerouslySetInnerHTML={{ __html: htmlDe(info.descripcion) }} />}
+        </aside>
+  );
+
+  // Diseño simple: las preguntas van dentro de la tarjeta de siempre (como el formulario de antes), no a pantalla completa.
+  if (paso.t === "frm" && frm && info?.apariencia?.diseno_form !== "pasos")
+    return <Publico slug={frm.slug} enCalendario={enCalendario} marco={(cuerpo) => (
+      <div className="gh-fondo" style={estilo}>
+        <div className="gh-pila">
+          <div className="gh-card">
+            {izq}
+            <section className="gh-der gh-form">
+              <h2>Introduzca los detalles</h2>
+              {aviso && <p className="gh-err">{aviso}</p>}
+              {cuerpo}
+            </section>
+          </div>
+        </div>
+      </div>
+    )} />;
+
   if (paso.t === "frm" && frm)
     return (
       <div className="gh-frm" style={estilo}>
@@ -394,15 +423,7 @@ export function Reserva({ slug }: { slug: string }) {
       <div className="gh-pila">
       {paso.t === "fecha" && avisoArriba}
       <div className="gh-card">
-        <aside className="gh-izq">
-          {bi === 0 ? <img className="gh-logo" src={logo} alt="FitManPower" style={{ width: anchoLogo(ap.logo_ancho) }} />
-            : <button type="button" className="gh-volver" aria-label="Volver" onClick={volver}>
-                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M19 12H5M11 6l-6 6 6 6" /></svg></button>}
-          <div className="gh-det"><IcoReloj /><span>{durTxt(info.duracion_min)}</span></div>
-          {(paso.t === "fecha" || hora) && <div className="gh-det"><IcoCal /><span>{rango ?? (marcada ? `${horaDe(marcada, zona)} - ${finTxt(marcada)} , ${fechaLarga(marcada, zona)}` : diaSel ? fechaLarga(diaSel + "T12:00:00Z", "UTC") : "")}</span></div>}
-          {paso.t !== "fecha" && hora && <div className="gh-det"><IcoMundo /><span>{zona} ({desfase(zona).replace(":00", "").replace(/([+-])0/, "$1")})</span></div>}
-          {(paso.t === "fecha" || bi === 0) && info.descripcion && <div className="gh-desc rico" dangerouslySetInnerHTML={{ __html: htmlDe(info.descripcion) }} />}
-        </aside>
+        {izq}
 
         {paso.t === "fecha" && (
           <section className="gh-der">
