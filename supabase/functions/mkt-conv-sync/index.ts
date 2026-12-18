@@ -44,10 +44,24 @@ function reglasDe(cfg: any) {
   LM_KEYS = lm.length ? lm : LM_SERIE;
   BIENV_EXTRA = limpia(o.bienvenida, 120);
   DM_FRASES = ["acabo de conocerte", ...limpia(o.dmInfo, 120)];
+  if (Array.isArray(o.sistemas) && o.sistemas.length)
+    FRASES_SIS = o.sistemas.filter((x: any) => x?.k && x.k !== "instagram" && x.activo !== false).map((x: any) => [String(x.k), limpia(x.frases, 120)] as [string, string[]]).filter(([, fs]: [string, string[]]) => fs.length);
+  else FRASES_SIS = SISTEMAS_FRASES;
+  SUBS_PROPIOS = (Array.isArray(o.subsPropios) ? o.subsPropios : []).map((x: any) => ({ k: String(x?.k ?? ""), sistema: String(x?.sistema || "instagram"), palabras: limpia(x?.palabras, 40) }))
+    .filter((x: any) => x.k && x.palabras.length);
   const h = Number(o.destacadasHoras);
   DESTACADA_MS = h >= 1 && h <= 24 * 30 ? h * 3_600_000 : 86_400_000;
 }
 const esDm = (tl: string) => DM_FRASES.some((f) => tl.includes(f));
+// Nivel 1 (sistema de captación) por frases del primer mensaje («Vengo de Facebook»…). Las mismas de serie que la app.
+const SISTEMAS_FRASES: [string, string[]][] = [
+  ["facebook", ["vengo de facebook"]], ["tiktok", ["vengo de tiktok", "te vi en tiktok", "te he visto en tiktok"]],
+  ["youtube", ["vengo de youtube", "te vi en youtube", "te he visto en youtube"]], ["podcast", ["tu podcast", "el podcast"]],
+  ["email", ["he leído tu email", "he leido tu email"]], ["referidos", ["me ha recomendado", "me recomendó", "me ha hablado de ti"]],
+];
+let FRASES_SIS = SISTEMAS_FRASES;
+// Subsistemas propios (Configuración → Orígenes de leads): se detectan por sus palabras clave.
+let SUBS_PROPIOS: { k: string; sistema: string; palabras: string[] }[] = [];
 const DIA = 86_400_000;
 
 /** Mensaje de bienvenida: lo abrimos nosotros a un seguidor nuevo (gracias por seguirme, bienvenida al perfil…), sin que haya comentado ni pedido nada. */
@@ -211,7 +225,7 @@ function fuenteDe(sistema: string, motivo: string, storyFuente: string | null) {
   if (sistema === "BOTON") return "boton";
   if (sistema === "BIENV") return "bienvenida";
   if (sistema === "COMENT") return "comentarios";
-  if (sistema === "INB:dm") return motivo === "acabo de conocerte" || motivo === "pide info" ? "dm" : "otros";
+  if (sistema === "INB:dm") return /^(acabo de conocerte|pide info)/.test(motivo) ? "dm" : "otros";
   if (storyFuente) return storyFuente;
   if (sistema === "LM:story") return "stories";
   if (sistema.startsWith("INB:") || sistema.startsWith("LM:")) return "reels";
@@ -239,6 +253,33 @@ function marcasDe(x: Msg, ctas: Set<string>) {
   if (x.me && TOQUE_RE.test(x.text)) out.push("boton"); // respuesta automática a quien pulsa un botón de una story (ℹ️ info o regalo)
   if (!x.me) { const k = kwDe(x.text, ctas); if (k) out.push("kw:" + k); }
   return out;
+}
+
+/** Nivel 2 a partir de la clasificación (mismo criterio que mkt_subsistema_de en la base de datos). */
+function subsistemaDe(cat: string, motivo: string, storyFuente: string | null) {
+  const story = storyFuente === "stories" || storyFuente === "destacadas";
+  if (cat === "BIENV") return "bienvenida";
+  if (cat === "BOTON") return "boton";
+  if (cat === "INB:dm") return /^(acabo de conocerte|pide info)/.test(motivo) ? "dm_info" : "revisar";
+  if (cat.startsWith("INB:")) return story ? "inbound_stories" : "inbound_reel";
+  if (cat.startsWith("LM:")) return story || cat === "LM:story" ? "lm_stories" : "lm_reel";
+  if (cat === "RETO") return null;
+  return "revisar";
+}
+/** Palabra de un subsistema propio en los primeros mensajes de la persona (mensaje corto que la contiene). */
+function propioDe(m: Msg[]) {
+  for (const x of m.filter((y) => !y.me).slice(0, 3)) {
+    const t = sinTilde(x.text).toLowerCase().replace(/[^a-z0-9ñ ]/g, " ").replace(/\s+/g, " ").trim();
+    if (!t || t.split(" ").length > 4) continue;
+    for (const s of SUBS_PROPIOS) for (const p of s.palabras) { const w = sinTilde(p).toLowerCase(); if (t === w || t.split(" ").includes(w)) return { ...s, palabra: p.toUpperCase() }; }
+  }
+  return null;
+}
+/** Nivel 1 por las frases del primer mensaje de la persona. */
+function sistemaPorFrase(m: Msg[]) {
+  const t = (m.find((x) => !x.me)?.text ?? "").toLowerCase();
+  if (!t) return null;
+  return FRASES_SIS.find(([, fs]) => fs.some((f) => t.includes(f)))?.[0] ?? null;
 }
 
 async function analizar(empresa: string, conv: any, m: Msg[], excl: Excl, stories: Map<string, number>, igUser: string, pt?: string) {
@@ -285,7 +326,19 @@ async function analizar(empresa: string, conv: any, m: Msg[], excl: Excl, storie
     }
     storyFuente = anuncio || pub == null ? "stories" : (sr.t - pub > DESTACADA_MS ? "destacadas" : "stories");
   }
-  const [sistema, subtipo] = cat === "INB:dm" ? ["DM", ""] : cat.includes(":") ? [cat.split(":")[0], cat.split(":")[1]] : [cat, ""];
+  let [sistema, subtipo] = cat === "INB:dm" ? ["DM", ""] : cat.includes(":") ? [cat.split(":")[0], cat.split(":")[1]] : [cat, ""];
+  // Los 3 niveles: sistema de captación, subsistema y contenido concreto (story o reel de esa palabra).
+  const fuente = fuenteDe(cat, motivo, storyFuente);
+  let captacion = cat === "RETO" ? "webinar" : "instagram";
+  let subsistema = subsistemaDe(cat, motivo, storyFuente);
+  const pr = cat === "RETO" || cat === "BOTON" ? null : propioDe(mc);
+  if (pr) { captacion = pr.sistema; subsistema = pr.k; subtipo = pr.palabra; motivo = `palabra de «${pr.k}»`; }
+  else if (cat !== "RETO" && cat !== "BIENV") { const sp = sistemaPorFrase(mc); if (sp) { captacion = sp; subsistema = null; motivo = `frase de ${sp}`; } }
+  let contenido: string | null = sr?.story ?? null;
+  if (!contenido && (sistema === "INB" || sistema === "LM") && subtipo && excl.reels.length) {
+    const t0 = mc[0].t, kw = sinTilde(subtipo.split(",")[0].trim());
+    contenido = excl.reels.find((x) => x.t <= t0 + 36e5 && (x.cta === kw || (kw.length >= 4 && (x.cta.includes(kw) || kw.includes(x.cta)))))?.id ?? null;
+  }
   const fm = mc.findIndex((x) => x.me);
   const resp = fm >= 0 ? mc.slice(fm + 1).find((x) => !x.me) : undefined;
   const ours = mc.filter((x) => x.me);
@@ -295,7 +348,8 @@ async function analizar(empresa: string, conv: any, m: Msg[], excl: Excl, storie
   const tProp = tEnlace && (!tProp0 || tEnlace < tProp0) ? tEnlace : tProp0;
   return {
     empresa_id: empresa, canal: "IG", conv_id: conv.id, usuario, usuario_id: otro?.id ?? null,
-    fuente: fuenteDe(cat, motivo, storyFuente), sistema, subtipo: subtipo.toUpperCase(), motivo, excluido,
+    fuente, sistema, subtipo: subtipo.toUpperCase(), motivo, excluido,
+    captacion, subsistema, contenido_id: contenido,
     escribio_primero: !mc[0].me, story_id: sr?.story ?? null,
     primer_at: iso(mc[0].t), respuesta_at: iso(resp?.t),
     propuesta_at: iso(tProp), enlace_at: iso(tEnlace),
@@ -309,7 +363,7 @@ async function analizar(empresa: string, conv: any, m: Msg[], excl: Excl, storie
   };
 }
 
-type Excl = { ig: Set<string>; conv: Set<string>; yo: string; ctas: Set<string> };
+type Excl = { ig: Set<string>; conv: Set<string>; yo: string; ctas: Set<string>; reels: { id: string; cta: string; t: number }[] };
 
 async function procesar(c: any, modo: string, t0: number) {
   const { data: est } = await db.from("mkt_conv_estado").select("*").eq("ig_user_id", c.ig_user_id).maybeSingle();
@@ -321,9 +375,11 @@ async function procesar(c: any, modo: string, t0: number) {
   const { data: lmsT } = await db.from("mkt_lead_magnets").select("cta,estado").eq("empresa_id", c.empresa_id);
   CTAS_INFO = new Set((lmsT ?? []).filter((x: any) => x.estado === "No hace falta").map((x: any) => sinTilde(String(x.cta))));
   for (const k of INB_KW) CTAS_INFO.add(sinTilde(k));
-  const { data: cm } = await db.from("mkt_ig_media").select("cta").eq("ig_user_id", c.ig_user_id).not("cta", "is", null);
+  const { data: cm } = await db.from("mkt_ig_media").select("ig_media_id,cta,publicado,tipo").eq("ig_user_id", c.ig_user_id).not("cta", "is", null);
+  // Reels y publicaciones con palabra clave, del más reciente al más antiguo (para saber de qué contenido viene cada lead).
+  const reels = (cm ?? []).filter((x: any) => x.tipo !== "STORY").map((x: any) => ({ id: x.ig_media_id, cta: sinTilde(x.cta), t: Date.parse(x.publicado) || 0 })).sort((a, b) => b.t - a.t);
   const ctas = new Set<string>([...(cm ?? []).map((x: any) => sinTilde(x.cta)), ...INB_KW.map(sinTilde), ...LM_KEYS.map(([n]) => sinTilde(n))]);
-  const excl: Excl = { ctas, yo: c.username, ig: new Set((ex ?? []).filter((x) => x.tipo === "ig").map((x) => x.valor.toLowerCase())), conv: new Set((ex ?? []).filter((x) => x.tipo === "conv_id").map((x) => x.valor)) };
+  const excl: Excl = { ctas, reels, yo: c.username, ig: new Set((ex ?? []).filter((x) => x.tipo === "ig").map((x) => x.valor.toLowerCase())), conv: new Set((ex ?? []).filter((x) => x.tipo === "conv_id").map((x) => x.valor)) };
   const { data: st } = await db.from("mkt_ig_media").select("ig_media_id,publicado").eq("tipo", "STORY").eq("ig_user_id", c.ig_user_id);
   const stories = new Map<string, number>((st ?? []).map((s) => [s.ig_media_id, Date.parse(s.publicado)]));
 

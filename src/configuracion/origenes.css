@@ -1,4 +1,4 @@
-/* Configuración → Orígenes de Instagram */
+/* Configuración → Orígenes de leads */
 .org .usr-cab{flex-wrap:wrap}
 .org-t td.n,.org-t th.n{text-align:right;white-space:nowrap}
 .org-t td{vertical-align:top}
@@ -26,3 +26,7 @@
 .org-recarga p{margin:4px 0 0}
 .org-barra{position:sticky;bottom:12px;margin-top:16px;display:flex;align-items:center;gap:10px;justify-content:flex-end;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 14px;box-shadow:0 4px 16px rgba(0,0,0,.08)}
 .org-barra span{margin-right:auto;font-weight:700;font-size:13px}
+.org-h{margin:22px 0 4px;font-size:15px}
+.org-t tr.org-grupo td{background:var(--soft);font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.04em;cursor:default}
+.org-t .pill{margin-left:6px;font-size:11px;padding:1px 7px}
+.org-n3{margin-top:10px}

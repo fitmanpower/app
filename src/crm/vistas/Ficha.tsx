@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { estadoDe } from "@/ventas/logica";
 import { buscarCliente, guardarPersona, leerPersona, leerTodoPersona, type Reel, type TodoPersona } from "../datos";
-import { cerradaSi, colorEstado, entre, euros, fDia, fHora, fuenteTxt, nombreDe, viaDe, viaTxt, type LlamadaCrm, type PersonaCrm, type Via } from "../tipos";
+import { cerradaSi, colorEstado, entre, euros, fDia, fHora, fuenteTxt, nombreDe, origenPersona, viaDe, viaTxt, type LlamadaCrm, type PersonaCrm, type Via } from "../tipos";
 import { duracion, ESTADOS_GRAB, grabacionesDePersona, TEMPERATURA, type GrabacionFila } from "../grabaciones";
 import { Chip, Etapa, useApartadosCrm } from "./Cabecera";
 import { Conversacion } from "./Conversacion";
@@ -214,7 +214,7 @@ export function Ficha({ id }: { id: string }) {
           <section className="crm-sec">
             <h2>📍 De dónde viene</h2>
             <Dl filas={[
-              ["Canal", p.canal], ["Entró por", p.fuente ? fuenteTxt(p.fuente) : null],
+              ["Canal", p.canal], ["Entró por", p.captacion || p.fuente ? origenPersona(p) : null],
               ["Reel", reelAtr ? <button className="crm-reel-mini" onClick={() => setReelVer(reelAtr)}>
                 {(reelAtr.portada || reelAtr.thumbnail_url) && <img src={reelAtr.portada ?? reelAtr.thumbnail_url ?? ""} alt="" />}
                 <span><b>{reelAtr.idea ?? "Sin idea asignada"}</b><small>{(reelAtr.caption ?? "").slice(0, 70) || "Ver el reel"} ▶</small></span>
