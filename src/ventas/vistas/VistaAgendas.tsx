@@ -4,6 +4,7 @@
 // el editor ocupa la pantalla con secciones a la izquierda (Detalles básicos, Personal, Disponibilidad,
 // Reglas de reserva y Configuración avanzada, con los Enlaces de reserva al final) y «Guardar cambios» arriba.
 import { useEffect, useState } from "react";
+import { supabase } from "@/lib/supabase";
 import { useMarketing } from "@/marketing/Contexto";
 import { borrarAgenda, guardarAgenda, guardarFormulario, leerAgendas, leerEquipo, leerFormularios } from "../datos";
 import { EditorFormulario } from "./VistaFormularios";
@@ -15,6 +16,44 @@ import { EditorDescripcion } from "./EditorDescripcion";
 
 /** Dirección pública de reserva (agenda.fitmanpower.com cuando esté el DNS; mientras, la de la app). */
 export const urlReserva = (slug: string) => `${typeof window !== "undefined" ? window.location.origin : ""}/r/${slug}`;
+
+/** Setter IA: valor que se guarda cuando el setteo lo hace la IA. */
+export const SETTER_IA = "Setter IA";
+/** Atribución automática: el setter se decidirá por quién participó en la conversación (reglas en Setting, más adelante). */
+export const SETTER_AUTO = "Atribución automática";
+
+/** Nombres de quien puede settear: personas del equipo con rol setter y usuarios con puesto Setter (por su email). */
+function useSetters(equipo: Persona[], eid: string): string[] {
+  const [puestoSetter, setPuestoSetter] = useState<string[]>([]);
+  useEffect(() => {
+    let vivo = true;
+    Promise.resolve(supabase().rpc("mkt_usuarios", { p_empresa: eid })).then(({ data }) => {
+      if (vivo) setPuestoSetter(((data ?? []) as { email: string; puesto: string | null }[]).filter((u) => u.puesto === "setter").map((u) => u.email.toLowerCase()));
+    }, () => {});
+    return () => { vivo = false; };
+  }, [eid]);
+  const nombres = new Set<string>();
+  for (const p of equipo) if (p.activo && (p.roles.includes("setter") || (p.email && puestoSetter.includes(p.email.toLowerCase())))) nombres.add(p.nombre);
+  for (const e of puestoSetter) if (!equipo.some((p) => p.email?.toLowerCase() === e)) nombres.add(e);
+  return [...nombres].sort((a, b) => a.localeCompare(b));
+}
+
+/** Desplegable de setter: sin setter, atribución automática, la IA o una persona con rol/puesto de setter. «igual» = el del calendario (solo en enlaces). */
+function SelectSetter({ valor, setters, editor, igual, onCambio }: { valor: string | null | undefined; setters: string[]; editor: boolean; igual?: string | null; onCambio: (v: string | null | undefined) => void }) {
+  const v = valor === undefined ? "__igual" : valor === null || valor === "" ? "__sin" : valor;
+  const otros = valor && valor !== SETTER_IA && valor !== SETTER_AUTO && !setters.includes(valor) ? [valor] : [];
+  return (
+    <select value={igual !== undefined ? (v === "__sin" ? "__igual" : v) : v === "__igual" ? "__sin" : v} disabled={!editor}
+      onChange={(e) => onCambio(e.target.value === "__igual" ? undefined : e.target.value === "__sin" ? null : e.target.value)}>
+      {igual !== undefined && <option value="__igual">Igual que el calendario ({igual || "sin setter"})</option>}
+      {igual === undefined && <option value="__sin">Sin setter</option>}
+      <option value={SETTER_AUTO}>⚡ {SETTER_AUTO}</option>
+      <option value={SETTER_IA}>🤖 {SETTER_IA}</option>
+      {setters.length > 0 && <optgroup label="Setters del equipo">{setters.map((n) => <option key={n} value={n}>{n}</option>)}</optgroup>}
+      {otros.map((n) => <option key={n} value={n}>{n} (ya no es setter)</option>)}
+    </select>
+  );
+}
 
 const REC_BASE: Recordatorio[] = [{ canal: "email", antes_min: 1440 }, { canal: "email", antes_min: 360 }, { canal: "email", antes_min: 10 }];
 const durTxt = (m: number) => (m % 60 === 0 ? `${m / 60} hr` : m > 60 ? `${Math.floor(m / 60)} hr ${m % 60} min` : `${m} min`);
@@ -170,6 +209,7 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, onFormNuevo
     <div className="ge-num"><input type="number" min={k === "antelacion_h" ? 0 : 1} value={x[k]} disabled={!editor} onChange={(e) => set(k, Number(e.target.value))} /><span>{unidad}</span></div>
   );
   const closers = equipo.filter((p) => p.roles.includes("closer") || x.miembros.some((m) => m.equipo_id === p.id));
+  const setters = useSetters(equipo, x.empresa_id);
   const fuera = closers.filter((p) => !x.miembros.some((m) => m.equipo_id === p.id));
   const guardar = async () => {
     const slug = slugDe(x.slug) || slugDe(x.nombre);
@@ -212,7 +252,7 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, onFormNuevo
             <label className="ge-campo">URL personalizada<div className="ge-url"><span>/r/</span><input type="text" value={x.slug} disabled={!editor} onChange={(e) => set("slug", e.target.value)} /></div></label>
             <div className="ge-2">
               <label className="ge-campo">Origen<select value={x.fuente} disabled={!editor} onChange={(e) => set("fuente", e.target.value)}>{FUENTES_AGENDA.map((f) => <option key={f.k} value={f.k}>{f.t}</option>)}</select></label>
-              <label className="ge-campo">Setter de este calendario<input type="text" value={x.setter ?? ""} disabled={!editor} placeholder="Ej.: Setter IA" onChange={(e) => set("setter", e.target.value || null)} /></label>
+              <label className="ge-campo">Setter de este calendario<SelectSetter valor={x.setter ?? null} setters={setters} editor={editor} onCambio={(v) => set("setter", v ?? null)} /></label>
             </div>
             <label className="ge-switch"><input type="checkbox" checked={x.activo} disabled={!editor} onChange={(e) => set("activo", e.target.checked)} /><span />Calendario activo</label>
           </>}
@@ -376,6 +416,7 @@ function Enlaces({ x, set, equipo, editor, copiar, abierto }: { x: Agenda; set: 
     setAbiertos((v) => [...v, slug]);
   };
   const closers = equipo.filter((p) => (p.activo && p.roles.includes("closer")) || x.miembros.some((m) => m.equipo_id === p.id));
+  const setters = useSetters(equipo, x.empresa_id);
   const nombreDe = (id: string) => equipo.find((p) => p.id === id)?.nombre ?? "?";
   return <>
     <h3>Enlaces de reserva</h3>
@@ -417,7 +458,7 @@ function Enlaces({ x, set, equipo, editor, copiar, abierto }: { x: Agenda; set: 
                 })}</div>}
               </div>
               <div className="gen-opc">
-                <label className="ge-campo">Setter<input type="text" value={e.setter ?? ""} disabled={!editor} placeholder={x.setter ? `igual (${x.setter})` : "igual"} onChange={(v) => cambiar(i, { setter: v.target.value || undefined })} /></label>
+                <label className="ge-campo">Setter<SelectSetter valor={e.setter} setters={setters} editor={editor} igual={x.setter ?? ""} onCambio={(v) => cambiar(i, { setter: v })} /></label>
                 <label className="ge-campo">Aviso mínimo<Aviso v={e.antelacion_h} vacio={Number(x.antelacion_h)} editor={editor} onChange={(h) => cambiar(i, { antelacion_h: h })} /></label>
                 {OPC.map((o) => (
                   <label key={o.k} className="ge-campo">{o.t}<input type="number" min={1} value={e[o.k] ?? ""} disabled={!editor}
