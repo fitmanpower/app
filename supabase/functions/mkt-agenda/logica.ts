@@ -237,6 +237,9 @@ export type Pixel = {
   estados?: string[];
   /** Solo si el lead cualifica (según el formulario del calendario). */
   solo_cualifica?: boolean;
+  /** Con solo_cualifica: si no cualificó por el formulario pero el setter la pasa al closer (cualificado por chat), se
+   *  manda igual en ese momento (una sola vez). */
+  y_setter?: boolean;
   /** Valor que se manda con el evento (p. ej. para Purchase). */
   valor?: number | null;
 };
@@ -244,11 +247,24 @@ export const EVENTOS_META: { k: string; t: string }[] = [
   { k: "Schedule", t: "Schedule (reserva de cita)" }, { k: "Lead", t: "Lead (cliente potencial)" }, { k: "CompleteRegistration", t: "CompleteRegistration (registro completado)" },
   { k: "SubmitApplication", t: "SubmitApplication (solicitud enviada)" }, { k: "Contact", t: "Contact (contacto)" }, { k: "Purchase", t: "Purchase (compra)" },
 ];
-/** Píxeles que tocan en un momento: al reservar (con su cualificación) o al pasar a un estado. */
-export function pixelesQueTocan(ps: Pixel[] | null | undefined, m: { tipo: "reserva" } | { tipo: "estado"; estado: string }, cualifica: boolean | null): Pixel[] {
-  return (ps ?? []).filter((p) => p.activo !== false && (p.tipo === "meta" ? !!p.pixel_id?.trim() : !!p.url?.trim()) && !!p.evento?.trim()
-    && (!p.solo_cualifica || cualifica === true)
-    && (m.tipo === "reserva" ? p.cuando === "reserva" : p.cuando === "estado" && !!p.estados?.includes(m.estado)));
+/** Estados en los que la llamada ya está en manos del closer: si no cualificó por el formulario y llega aquí, es que el
+ *  setter la cualificó por chat y se la pasó. */
+export const PASADA_AL_CLOSER = ["confirmada", "contactada", "realizada", "realizada_no_cualifica", "cerrada", "no_cerrada", "no_asiste"];
+/** Píxeles que tocan en un momento: al reservar (con su cualificación) o al pasar a un estado. Devuelve también el
+ *  momento con el que se apunta: un envío «al reservar» que esperaba al setter se apunta como «reserva» aunque salga
+ *  al cambiar de estado, para no mandarlo dos veces. */
+export function pixelesQueTocan(ps: Pixel[] | null | undefined, m: { tipo: "reserva" } | { tipo: "estado"; estado: string }, cualifica: boolean | null): { p: Pixel; momento: string }[] {
+  const setter = m.tipo === "estado" && PASADA_AL_CLOSER.includes(m.estado);
+  const vale = (p: Pixel) => p.activo !== false && (p.tipo === "meta" ? !!p.pixel_id?.trim() : !!p.url?.trim()) && !!p.evento?.trim();
+  const cual = (p: Pixel) => !p.solo_cualifica || cualifica === true || (!!p.y_setter && setter);
+  const out: { p: Pixel; momento: string }[] = [];
+  for (const p of ps ?? []) {
+    if (!vale(p)) continue;
+    if (m.tipo === "reserva") { if (p.cuando === "reserva" && cual(p)) out.push({ p, momento: "reserva" }); continue; }
+    if (p.cuando === "estado" && p.estados?.includes(m.estado) && cual(p)) out.push({ p, momento: m.estado });
+    else if (p.cuando === "reserva" && p.solo_cualifica && p.y_setter && cualifica !== true && setter) out.push({ p, momento: "reserva" });
+  }
+  return out;
 }
 export type PasoReserva = "calendario" | "contacto" | "preguntas";
 export const PASOS_RESERVA: { k: PasoReserva; t: string; d: string }[] = [

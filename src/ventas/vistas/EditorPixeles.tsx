@@ -11,7 +11,7 @@ const nid = () => "px" + Math.random().toString(36).slice(2, 8);
 function resumen(p: Pixel): string {
   const cuando = p.cuando === "reserva" ? "al reservar"
     : `al pasar a ${(p.estados ?? []).map((k) => ESTADOS_ELEGIBLES.find((e) => e.k === k)?.t ?? k).join(" o ") || "(elige estado)"}`;
-  return `${p.evento || "(sin evento)"} · ${cuando}${p.solo_cualifica ? " · solo si cualifica" : ""}`;
+  return `${p.evento || "(sin evento)"} · ${cuando}${p.solo_cualifica ? (p.y_setter ? " · si cualifica o el setter lo pasa al closer" : " · solo si cualifica") : ""}`;
 }
 
 type Envio = { cita: string; nombre: string | null; inicio: string; k: string; ok: boolean; at: string; evento: string; error?: string };
@@ -94,6 +94,7 @@ export function EditorPixeles({ x, set, editor, aviso }: { x: Agenda; set: <K ex
                 onChange={(ev) => cambiar(p.id, { estados: ev.target.checked ? [...(p.estados ?? []), e.k] : (p.estados ?? []).filter((k) => k !== e.k) })} /> {e.t}</label>))}</div>
             <small>Se manda una vez por llamada y estado, en cuanto alguien del equipo (o Google Calendar) la cambia.</small></div>}
           <label className="frm-check"><input type="checkbox" checked={!!p.solo_cualifica} disabled={!editor} onChange={(e) => cambiar(p.id, { solo_cualifica: e.target.checked })} /> Solo si el lead cualifica (según el formulario del calendario)</label>
+          {p.solo_cualifica && <label className="frm-check px-sub"><input type="checkbox" checked={!!p.y_setter} disabled={!editor} onChange={(e) => cambiar(p.id, { y_setter: e.target.checked })} /> …o si no cualificaba pero el setter se lo pasa al closer (cualificado por chat): se manda en ese momento, una sola vez</label>}
           {p.tipo === "meta" && <label className="ge-campo">Código de prueba (opcional)<input type="text" value={p.test_code ?? ""} disabled={!editor} placeholder="TEST12345" onChange={(e) => cambiar(p.id, { test_code: e.target.value.trim() || undefined })} />
             <small>Del Administrador de eventos › Probar eventos. Mientras esté puesto, los eventos salen ahí y no cuentan en las campañas: quítalo cuando lo veas bien.</small></label>}
         </div>}
