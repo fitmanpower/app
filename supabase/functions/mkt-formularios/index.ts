@@ -6,7 +6,8 @@
 //   POST ?accion=empezar  {slug, prueba?, token?, params, ocultos, ua}  crea (o retoma) la respuesta → {token, respuestas, intentos}
 //   POST ?accion=guardar  {token, respuestas}                   guarda lo que lleva (para seguir luego y ver abandonos)
 //   POST ?accion=subir    {token, pregunta, tipo, mime, nombre, bytes, segundos?, grabado?}  URL firmada para subir vídeo/audio/archivo
-//   POST ?accion=roleplay {token, pregunta, paso: empezar|mensaje|terminar, texto?}  test con IA: la IA hace de lead
+//   POST ?accion=roleplay {token, pregunta, paso: empezar|mensaje|terminar, texto?: string | string[]}  test con IA: la IA hace de lead
+//        (texto puede ser varios mensajes seguidos de la persona; el lead contesta a todos juntos)
 //   POST ?accion=enviar   {token, respuestas, final?}           comprueba, puntúa en el servidor y devuelve la pantalla final
 // Panel (JWT):
 //   POST ?accion=asistente {empresa, mensajes:[{rol,t}], formulario?}  asistente que crea el formulario (nunca publica)
@@ -219,17 +220,28 @@ async function roleplay(b: Any) {
   }
 
   if (!abierto) throw new Fallo("No hay ningún intento en curso.");
+  // Varios mensajes seguidos de la persona (hasta 10, 1500 caracteres cada uno).
+  const textos = (Array.isArray(b.texto) ? b.texto : [b.texto]).map((x: unknown) => String(x ?? "").trim().slice(0, 1500)).filter(Boolean).slice(0, 10);
+  const ahora = new Date().toISOString();
+  const nuevos = textos.map((t: string) => ({ rol: "setter", t, at: ahora }));
   if (b.paso === "terminar") {
-    await db.from("mkt_frm_intentos").update({ terminado: true, motivo_fin: "persona", terminado_at: new Date().toISOString() }).eq("id", abierto.id);
-    return { intento: abierto.n, mensajes: abierto.mensajes, terminado: true, quedan: quedan(todos.length) };
+    const mensajes = [...(abierto.mensajes as Any[]), ...nuevos];
+    await db.from("mkt_frm_intentos").update({ mensajes, terminado: true, motivo_fin: "persona", terminado_at: ahora }).eq("id", abierto.id);
+    return { intento: abierto.n, mensajes, terminado: true, quedan: quedan(todos.length) };
   }
   if (b.paso !== "mensaje") throw new Fallo("Paso no válido");
-  const texto = String(b.texto ?? "").trim().slice(0, 1500);
-  if (!texto) throw new Fallo("Escribe un mensaje");
+  if (!nuevos.length) throw new Fallo("Escribe un mensaje");
   await tocar(r.id);
-  const mensajes = [...(abierto.mensajes as Any[]), { rol: "setter", t: texto, at: new Date().toISOString() }];
-  const suyos = mensajes.filter((m) => m.rol === "setter").length;
-  const turnos: Turno[] = mensajes.map((m) => ({ rol: m.rol === "setter" ? "user" : "assistant", t: m.t }));
+  const mensajes = [...(abierto.mensajes as Any[]), ...nuevos];
+  // Para la IA, los mensajes seguidos de un mismo lado van en un solo turno (como los lee una persona).
+  const turnos: Turno[] = [];
+  for (const m of mensajes) {
+    const rol = m.rol === "setter" ? "user" : "assistant";
+    const ult = turnos[turnos.length - 1];
+    if (ult && ult.rol === rol) ult.t += "\n" + m.t; else turnos.push({ rol, t: m.t });
+  }
+  // El límite cuenta las veces que la persona habla (una tanda de mensajes seguidos = una vez).
+  const suyos = turnos.filter((x) => x.rol === "user").length;
   let fin = suyos >= turnosMax, motivo = fin ? "limite" : null, modelo = null;
   try {
     const o = await ia(db, r.empresa_id, sistema + (fin ? "\n\nEste es el último mensaje que vas a escribir: cierra la conversación de forma natural." : ""), turnos, { max: 2000, esfuerzo: "low" });

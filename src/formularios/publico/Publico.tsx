@@ -9,7 +9,7 @@ import {
   type Contenido, type Pregunta, type Respuestas, type Valor,
 } from "../motor";
 import { Grabador, SubirArchivo, type Subida } from "./Grabador";
-import { Roleplay, type RespRP } from "./Roleplay";
+import { Roleplay, type RespRP, type LlamarRP } from "./Roleplay";
 import { Rico } from "../rico";
 
 type Final = { titulo: string; texto: string; boton?: { t: string; url: string } | null; imagen?: string | null; debug?: string; landing?: { url: string; segundos: number } | null };
@@ -209,7 +209,7 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio }: { sl
     return { archivo: s.archivo };
   };
   const subir: Subida = (blob, meta, prog) => subirDe(p!)(blob, meta, prog);
-  const roleplayDe = (q: Pregunta) => async (paso: "empezar" | "mensaje" | "terminar", texto?: string) => {
+  const roleplayDe = (q: Pregunta) => async (paso: "empezar" | "mensaje" | "terminar", texto?: string[]) => {
     const t = await asegurarToken();
     return llamar<RespRP>("roleplay", { token: t, pregunta: q.id, paso, texto }, !!prueba);
   };
@@ -364,7 +364,7 @@ function Cabecera({ pct, prueba, nombre }: { pct?: number; prueba?: boolean; nom
 
 function Campo(props: {
   p: Pregunta; valor: Valor | undefined; poner: (v: Valor) => void; elegir: (id: string) => void; subir: Subida; local: boolean;
-  ponerYPasar: (v: Valor) => void; roleplay: (paso: "empezar" | "mensaje" | "terminar", texto?: string) => Promise<RespRP>; abierto: boolean;
+  ponerYPasar: (v: Valor) => void; roleplay: LlamarRP; abierto: boolean;
   r: Respuestas; ponerExtra: (k: string, v: Valor) => void;
 }) {
   const { p, r, ponerExtra, subir, local } = props;
@@ -400,7 +400,7 @@ function Campo(props: {
 
 function CampoBase({ p, valor, poner, elegir, subir, local, ponerYPasar, roleplay, abierto }: {
   p: Pregunta; valor: Valor | undefined; poner: (v: Valor) => void; elegir: (id: string) => void; subir: Subida; local: boolean;
-  ponerYPasar: (v: Valor) => void; roleplay: (paso: "empezar" | "mensaje" | "terminar", texto?: string) => Promise<RespRP>; abierto: boolean;
+  ponerYPasar: (v: Valor) => void; roleplay: LlamarRP; abierto: boolean;
 }) {
   const cfg = p.cfg ?? {};
   const txt = typeof valor === "string" || typeof valor === "number" ? String(valor) : "";
