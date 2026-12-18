@@ -1,9 +1,53 @@
 // Sistemas del negocio: SOPs, playbooks y scorecards (tabla mkt_sistemas) y evaluaciones humanas con una scorecard (mkt_sis_evaluaciones).
 import { supabase } from "@/lib/supabase";
 import { fallo } from "@/marketing/datos/sesion";
+import type { Bloque } from "./bloques";
 
-export type TipoSistema = "sop" | "playbook" | "scorecard";
+// ─────────────────────────────── acceso y carpetas
+
+/** Con quién se comparte: una persona (por su email) o un equipo (Configuración › Usuarios › Equipos), para ver o para editar. */
+export type Acceso = { t: "persona" | "equipo"; id: string; nivel: "ver" | "editar" };
+export type Carpeta = {
+  id: string; empresa_id: string; padre_id: string | null; nombre: string; icono: string | null; orden: number;
+  privado: boolean; acceso: Acceso[]; created_by: string | null; created_at: string; updated_at: string;
+};
+const arreglarC = (c: Carpeta): Carpeta => ({ ...c, acceso: Array.isArray(c.acceso) ? c.acceso : [], privado: !!c.privado });
+
+export async function leerCarpetas(eid: string): Promise<Carpeta[]> {
+  const { data, error } = await supabase().from("mkt_sis_carpetas").select("*").eq("empresa_id", eid).order("orden").order("nombre");
+  fallo(error);
+  return ((data ?? []) as Carpeta[]).map(arreglarC);
+}
+export async function guardarCarpeta(c: Partial<Carpeta> & { empresa_id: string }): Promise<Carpeta> {
+  const { id, created_at: _c, created_by: _b, ...resto } = c;
+  const fila = { ...resto, updated_at: new Date().toISOString() };
+  const { data, error } = id
+    ? await supabase().from("mkt_sis_carpetas").update(fila).eq("id", id).select("*").single()
+    : await supabase().from("mkt_sis_carpetas").insert(fila).select("*").single();
+  fallo(error);
+  return arreglarC(data as Carpeta);
+}
+export async function borrarCarpeta(id: string) {
+  const { error } = await supabase().from("mkt_sis_carpetas").delete().eq("id", id);
+  fallo(error);
+}
+/** Ruta de carpetas de arriba abajo hasta la carpeta dada (solo las que puedo ver). */
+export function rutaDe(cs: Carpeta[], id: string | null): Carpeta[] {
+  const out: Carpeta[] = [];
+  let c = cs.find((x) => x.id === id);
+  for (let i = 0; c && i < 40; i++) { out.unshift(c); c = cs.find((x) => x.id === c!.padre_id); }
+  return out;
+}
+/** Personas de la empresa a las que se puede dar acceso. */
+export async function leerPersonasEmpresa(eid: string): Promise<{ email: string; nombre: string | null }[]> {
+  const { data, error } = await supabase().rpc("mkt_sis_personas", { eid });
+  fallo(error);
+  return (data ?? []) as { email: string; nombre: string | null }[];
+}
+
+export type TipoSistema = "doc" | "sop" | "playbook" | "scorecard";
 export const TIPOS_SISTEMA: Record<TipoSistema, { t: string; plural: string; ico: string; d: string }> = {
+  doc: { t: "Documento", plural: "Documentos", ico: "📄", d: "Documento libre: notas, guías, actas, checklists…" },
   sop: { t: "SOP", plural: "SOPs", ico: "📋", d: "Procedimiento paso a paso: cómo se hace una tarea, siempre igual." },
   playbook: { t: "Playbook", plural: "Playbooks", ico: "📘", d: "Guía de un puesto o situación: guiones, objeciones, ejemplos y criterios." },
   scorecard: { t: "Scorecard", plural: "Scorecards", ico: "🎯", d: "Criterios con puntos para evaluar candidatos, llamadas o trabajadores (IA + persona)." },
@@ -17,9 +61,13 @@ export const USOS: Record<UsoScorecard, string> = { contratacion: "Contratación
 export type Sistema = {
   id: string; empresa_id: string; tipo: TipoSistema; titulo: string; area: string | null; descripcion: string | null; contenido: string | null;
   scorecard: DatosScorecard; usos: UsoScorecard[]; puestos: string[]; archivado: boolean; orden: number; created_at: string; updated_at: string;
+  carpeta_id: string | null; privado: boolean; acceso: Acceso[]; bloques: Bloque[]; icono: string | null; created_by: string | null;
 };
 
-const arreglar = (s: Sistema): Sistema => ({ ...s, scorecard: { instrucciones: s.scorecard?.instrucciones ?? "", criterios: Array.isArray(s.scorecard?.criterios) ? s.scorecard.criterios : [] }, usos: s.usos ?? [], puestos: s.puestos ?? [] });
+const arreglar = (s: Sistema): Sistema => ({
+  ...s, scorecard: { instrucciones: s.scorecard?.instrucciones ?? "", criterios: Array.isArray(s.scorecard?.criterios) ? s.scorecard.criterios : [] }, usos: s.usos ?? [], puestos: s.puestos ?? [],
+  acceso: Array.isArray(s.acceso) ? s.acceso : [], bloques: Array.isArray(s.bloques) ? s.bloques : [], privado: !!s.privado, carpeta_id: s.carpeta_id ?? null,
+});
 
 export async function leerSistemas(eid: string, tipo?: TipoSistema): Promise<Sistema[]> {
   let q = supabase().from("mkt_sistemas").select("*").eq("empresa_id", eid);
@@ -34,7 +82,7 @@ export async function leerSistema(id: string): Promise<Sistema | null> {
   return data ? arreglar(data as Sistema) : null;
 }
 export async function guardarSistema(s: Partial<Sistema> & { empresa_id: string }): Promise<Sistema> {
-  const { id, created_at: _c, ...resto } = s;
+  const { id, created_at: _c, created_by: _b, ...resto } = s;
   const fila = { ...resto, updated_at: new Date().toISOString() };
   const { data, error } = id
     ? await supabase().from("mkt_sistemas").update(fila).eq("id", id).select("*").single()
@@ -112,3 +160,10 @@ export function totalHumano(criterios: CriterioSc[], notas: Record<string, NotaC
 }
 
 export const nuevoIdCriterio = () => "k_" + Math.random().toString(36).slice(2, 8);
+
+/** ¿Puedo editar esta carpeta o este documento (o crear en la raíz, sin ninguno de los dos)? */
+export async function puedoEditar(eid: string, x: { carpeta?: string | null; doc?: string | null }): Promise<boolean> {
+  const { data, error } = await supabase().rpc("mkt_sis_puedo", { p_eid: eid, p_carpeta: x.carpeta ?? null, p_doc: x.doc ?? null });
+  if (error) return false;
+  return !!data;
+}
