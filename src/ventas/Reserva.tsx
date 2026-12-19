@@ -9,14 +9,16 @@
 // y se puede repescar a quien lo deja a medias (el enlace del recordatorio trae ?seguir=<token>).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FN_AGENDA } from "./datos";
-import { esColor, htmlDe } from "./textoRico";
+import { esColor, htmlDe, soloTexto } from "./textoRico";
 import { anchoLogo, bloquesDefecto, CABECERA_CALENDARIO, camposContacto, CON_BOTON, grandeDe, PASOS_DEFECTO, type Apariencia, type BloqueFin, type PasoReserva, type Pregunta } from "./logica";
 import { Publico, despertarFormularios, precargarFormulario, type EnCalendario } from "@/formularios/publico/Publico";
 
 type Info = { nombre: string; descripcion: string; duracion_min: number; zona: string; logo?: string; apariencia?: Apariencia | null; formulario: { preguntas: Pregunta[]; ajustes: { whatsapp?: string } } | null;
   frm?: { slug: string } | null; pasos?: PasoReserva[]; whatsapp?: string | null;
   /** Enlace personal del lead (?l=…): los datos que ya tenemos, para rellenarlos y no volver a pedirlos. */
-  quien?: { nombre?: string | null; email?: string | null; telefono?: string | null; instagram?: string | null } | null };
+  quien?: { nombre?: string | null; email?: string | null; telefono?: string | null; instagram?: string | null } | null;
+  /** Calendario de clientes: solo se ofrecen los huecos de su coach (hace falta saber quién es). */
+  por_coach?: boolean };
 type Hueco = { inicio: string };
 type Paso = { t: "cargando" } | { t: "error"; msg: string } | { t: "fecha" } | { t: "datos" } | { t: "contacto" } | { t: "frm" } | { t: "bloqueado"; msg: string } | { t: "hecho"; titulo: string; msg: string; meet?: string; inicio?: string; fin?: string; calendario?: string; closer?: string; whatsapp?: string; bloques?: BloqueFin[]; nombre?: string; cita?: string };
 /** Datos de contacto del paso propio (con formulario nuevo): los tres obligatorios. */
@@ -166,6 +168,8 @@ export function Reserva({ slug }: { slug: string }) {
   const [dia, setDia] = useState<string | null>(null);
   const [marcada, setMarcada] = useState<string | null>(null); // hora pulsada (muestra «Seleccionar»)
   const [hora, setHora] = useState<string | null>(null); // hora elegida
+  const [verHoras, setVerHoras] = useState(false); // móvil: tras pulsar un día se pasa a la lista de horas (como Calendly)
+  const [descAbierta, setDescAbierta] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
   const [errores, setErrores] = useState<Record<string, string>>({});
@@ -197,11 +201,12 @@ export function Reserva({ slug }: { slug: string }) {
   // en cuanto se sabe el formulario, se precargan sus preguntas.
   const huecosYa = useRef<Promise<{ huecos: Hueco[] }> | null>(null);
   useEffect(() => {
-    huecosYa.current = llamar("huecos", { slug });
-    huecosYa.current.catch(() => { huecosYa.current = null; });
-    despertarFormularios();
     // Quién es, si el enlace lo dice (enlace personal o de un recordatorio): para dejar la nota «ha abierto el enlace» en su conversación.
     const q0 = new URLSearchParams(window.location.search);
+    // Con el enlace personal o su email/teléfono, un calendario de clientes ofrece solo los huecos de su coach.
+    huecosYa.current = llamar("huecos", { slug, l: q0.get("l"), email: q0.get("email"), telefono: q0.get("telefono") ?? q0.get("phone") ?? q0.get("tel") });
+    huecosYa.current.catch(() => { huecosYa.current = null; });
+    despertarFormularios();
     const quien = { nombre: q0.get("nombre") ?? "", email: q0.get("email") ?? "", telefono: q0.get("telefono") ?? q0.get("phone") ?? q0.get("tel") ?? "", instagram: q0.get("instagram") ?? q0.get("ig") ?? "" };
     llamar("info", { slug, quien, l: q0.get("l"), seguir: q0.get("seguir"), prueba: q0.has("prueba") || undefined }).then(async (j: Info) => {
       if (j.frm) precargarFormulario(j.frm.slug).catch(() => {});
@@ -257,8 +262,16 @@ export function Reserva({ slug }: { slug: string }) {
 
   useEffect(() => {
     if (paso.t !== "fecha" || huecos) return;
-    (huecosYa.current ?? llamar("huecos", { slug })).then((j: { huecos: Hueco[] }) => setHuecos(j.huecos), (e) => setPaso({ t: "error", msg: e.message }));
-  }, [paso, huecos, slug]);
+    // La precarga vale una vez; después (hora ocupada, o calendario de clientes en el que ya sabemos quién es) se piden de nuevo.
+    const l = new URLSearchParams(window.location.search).get("l");
+    const conDatos = info?.por_coach && (resp.email || resp.telefono);
+    const p = !conDatos && huecosYa.current ? huecosYa.current : llamar("huecos", { slug, l, email: resp.email || null, telefono: resp.telefono || null });
+    huecosYa.current = null;
+    p.then((j: { huecos: Hueco[]; sin_coach?: boolean }) => {
+      if (j.sin_coach) setPaso({ t: "error", msg: "No encontramos a tu coach con estos datos. Usa el enlace que te ha mandado tu coach o escríbele, por favor." });
+      else setHuecos(j.huecos);
+    }, (e) => setPaso({ t: "error", msg: e.message }));
+  }, [paso, huecos, slug]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const porDia = useMemo(() => {
     const m = new Map<string, Hueco[]>();
@@ -382,12 +395,12 @@ export function Reserva({ slug }: { slug: string }) {
       setEnviando(true); setAviso(null);
       try {
         const contacto = { nombre: String(resp.nombre ?? ""), email: String(resp.email ?? ""), telefono: String(resp.telefono ?? ""), instagram: String(resp.instagram ?? "") };
-        const j = await llamar("reservar", { slug, inicio: horaYa, token: tokenRef.current, contacto, atribucion, zona, px: datosPixel() });
+        const j = await llamar("reservar", { slug, l: atribucion.l ?? null, inicio: horaYa, token: tokenRef.current, contacto, atribucion, zona, px: datosPixel() });
         if (j.url) { window.location.assign(j.url); return; }
         setPaso({ t: "hecho", titulo: j.titulo, msg: j.mensaje, meet: j.meet_url, inicio: j.inicio, fin: j.fin, calendario: j.calendario, closer: j.closer, whatsapp: j.whatsapp, bloques: j.bloques, nombre: j.nombre ?? String(resp.nombre ?? ""), cita: j.cita });
       } catch (e) {
         const msg = (e as Error).message;
-        if (/ya no está libre/.test(msg)) { setHuecos(null); setHora(null); setMarcada(null); setBi(orden.indexOf("calendario")); setPaso({ t: "fecha" }); }
+        if (/no está libre/.test(msg)) { setHuecos(null); setHora(null); setMarcada(null); setBi(orden.indexOf("calendario")); setPaso({ t: "fecha" }); }
         else if (/Faltan respuestas/.test(msg)) { setHechos((h) => { const n = new Set(h); n.delete("preguntas"); return n; }); irA(orden.indexOf("preguntas")); }
         setAviso(msg);
       }
@@ -407,12 +420,12 @@ export function Reserva({ slug }: { slug: string }) {
       const respuestas = respuestasConOcultas();
       const c = await llamar("comprobar", { slug, respuestas });
       if (c.bloquear) { setPaso({ t: "bloqueado", msg: c.mensaje }); setEnviando(false); return; }
-      const j = await llamar("reservar", { slug, inicio: hora, respuestas, atribucion, zona, px: datosPixel() });
+      const j = await llamar("reservar", { slug, l: atribucion.l ?? null, inicio: hora, respuestas, atribucion, zona, px: datosPixel() });
       if (j.url) { window.location.assign(j.url); return; }
       setPaso({ t: "hecho", titulo: j.titulo, msg: j.mensaje, meet: j.meet_url, inicio: j.inicio, fin: j.fin, calendario: j.calendario, closer: j.closer, whatsapp: j.whatsapp, bloques: j.bloques, nombre: j.nombre ?? String(resp.nombre ?? ""), cita: j.cita });
     } catch (e) {
       const msg = (e as Error).message;
-      if (/ya no está libre/.test(msg)) { setHuecos(null); setHora(null); setMarcada(null); setPaso({ t: "fecha" }); }
+      if (/no está libre/.test(msg)) { setHuecos(null); setHora(null); setMarcada(null); setPaso({ t: "fecha" }); }
       setAviso(msg);
     }
     setEnviando(false);
@@ -506,6 +519,7 @@ export function Reserva({ slug }: { slug: string }) {
       </div>
     );
 
+  const descLarga = soloTexto(info.descripcion).length > 180;
   const izq = (
         <aside className="gh-izq">
           {bi === 0 ? <img className="gh-logo" src={logo} alt="FitManPower" style={{ width: anchoLogo(ap.logo_ancho) }} />
@@ -514,7 +528,10 @@ export function Reserva({ slug }: { slug: string }) {
           <div className="gh-det"><IcoReloj /><span>{durTxt(info.duracion_min)}</span></div>
           {(paso.t === "fecha" || hora) && <div className="gh-det"><IcoCal /><span>{rango ?? (marcada ? `${horaDe(marcada, zona)} - ${finTxt(marcada)} , ${fechaLarga(marcada, zona)}` : diaSel ? fechaLarga(diaSel + "T12:00:00Z", "UTC") : "")}</span></div>}
           {paso.t !== "fecha" && hora && <div className="gh-det"><IcoMundo /><span>{zona} ({desfase(zona).replace(":00", "").replace(/([+-])0/, "$1")})</span></div>}
-          {(paso.t === "fecha" || bi === 0) && info.descripcion && <div className="gh-desc rico" dangerouslySetInnerHTML={{ __html: htmlDe(info.descripcion) }} />}
+          {(paso.t === "fecha" || bi === 0) && info.descripcion && <div className="gh-desc-caja">
+            <div className={"gh-desc rico" + (descLarga && !descAbierta ? " plegada" : "")} dangerouslySetInnerHTML={{ __html: htmlDe(info.descripcion) }} />
+            {descLarga && <button type="button" className="gh-desc-mas" onClick={() => setDescAbierta(!descAbierta)}>{descAbierta ? "Ver menos" : "Ver más"}</button>}
+          </div>}
         </aside>
   );
 
@@ -549,12 +566,20 @@ export function Reserva({ slug }: { slug: string }) {
     <div className="gh-fondo" style={estilo}>
       <div className="gh-pila">
       {paso.t === "fecha" && avisoArriba}
-      <div className="gh-card">
+      <div className={"gh-card" + (paso.t === "fecha" && verHoras && diaSel ? " gh-m-horas" : "")}>
         {izq}
+
+        {paso.t === "fecha" && verHoras && diaSel && (
+          <div className="gh-m-bar">
+            <button type="button" className="gh-volver" aria-label="Volver al calendario" onClick={() => { setVerHoras(false); setMarcada(null); }}>
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M19 12H5M11 6l-6 6 6 6" /></svg></button>
+            <div><b>{fechaLarga(diaSel + "T12:00:00Z", "UTC")}</b><small>{durTxt(info.duracion_min)} · {etiquetaZona(zona)}</small></div>
+          </div>
+        )}
 
         {paso.t === "fecha" && (
           <section className="gh-der">
-            <h2>Seleccione la Fecha &amp; Hora</h2>
+            <h2 className="gh-tit-fecha">Seleccione la Fecha &amp; Hora</h2>
             <div className="gh-cal-y-horas">
               <div className="gh-cal">
                 <div className="gh-mes">
@@ -565,7 +590,7 @@ export function Reserva({ slug }: { slug: string }) {
                 <div className="gh-rejilla">
                   {DIAS.map((d) => <div key={d} className="gh-dsem">{d}</div>)}
                   {celdas.map((c, i) => c === null ? <div key={"v" + i} /> : (
-                    <button type="button" key={c} disabled={!porDia.has(c)} onClick={() => { setDia(c); setMarcada(null); }}
+                    <button type="button" key={c} disabled={!porDia.has(c)} onClick={() => { setDia(c); setMarcada(null); setVerHoras(true); }}
                       className={"gh-dia" + (c === diaSel ? " on" : "") + (c === hoy ? " hoy" : "")}>{Number(c.slice(8))}</button>
                   ))}
                 </div>
@@ -573,7 +598,7 @@ export function Reserva({ slug }: { slug: string }) {
                 {huecos && !huecos.length && <p className="gh-meta">No quedan horas libres. {wa && <a href={wa}>Escríbenos por WhatsApp</a>}</p>}
                 <label className="gh-zona-t">Zona horaria</label>
                 <div className="gh-zona"><IcoMundo />
-                  <select value={zona} onChange={(e) => { setZona(e.target.value); setDia(null); setMes(null); setMarcada(null); }}>
+                  <select value={zona} onChange={(e) => { setZona(e.target.value); setDia(null); setMes(null); setMarcada(null); setVerHoras(false); }}>
                     {(listaZonas.includes(zona) ? listaZonas : [zona, ...listaZonas]).map((z) => <option key={z} value={z}>{etiquetaZona(z)}</option>)}
                   </select>
                 </div>

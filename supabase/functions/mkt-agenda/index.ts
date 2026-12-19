@@ -12,10 +12,11 @@
 //        (JWT; admin/editor para cualquiera, «solo ver» solo para sí) añadir una llamada a mano: evento en su Google con Meet/Zoom y grabación automática.
 // Despliegue con verify_jwt = false (es pública). Escribe con service role.
 import { notaLead } from "./actividad.ts";
+import { enviarPorGestores, GESTORES_EMAIL } from "./envio-email.ts";
 import { enviarPixeles } from "./pixeles.ts";
 import { motorFlujos } from "./flujos.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { MENSAJE_GRACIAS, TITULO_GRACIAS, paginaFin, type ResultadoReserva, porcentajesCierre, modoDe, PASOS_DEFECTO, pasosDe, type Prellamada, ACTIVAS, POR_REAGENDAR, aplica, estadoDe, calcularHuecos, revisarHuecos, conEnlace, conTelefono, elegirCloser, formPublico, motivosNoCualifica, notificacionesDe, origenDe, rellenar, textoDefecto, tituloAviso, tituloEvento, type AdjuntoFlujo, type Agenda, type Formulario, type Momento, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
+import { MENSAJE_GRACIAS, TITULO_GRACIAS, paginaFin, type ResultadoReserva, porcentajesCierre, modoDe, PASOS_DEFECTO, pasosDe, type Prellamada, ACTIVAS, POR_REAGENDAR, aplica, estadoDe, calcularHuecos, revisarHuecos, coachEnEquipo, conEnlace, conTelefono, elegirCloser, formPublico, motivosNoCualifica, notificacionesDe, origenDe, rellenar, textoDefecto, tituloAviso, tituloEvento, type AdjuntoFlujo, type Agenda, type Formulario, type Momento, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
 import { activarMeet, apuntarGrabacion, codigoMeet, crearZoom, proveedorDe } from "./video.ts";
 import { atribuir, reglasCompletas, type MensajeAtrib } from "./atribucion.ts";
 
@@ -82,15 +83,51 @@ async function agendaDe(slugIn: string) {
   // Si no es el enlace principal, se busca entre los enlaces de cada calendario.
   if (!a) ({ data: a } = await db.from("mkt_agendas").select("*").contains("enlaces", JSON.stringify([{ slug }])).limit(1).maybeSingle());
   // Un enlace desactivado tampoco deja reservar (conEnlace lo marca como inactivo).
-  if (!a || !conEnlace(a as Agenda, slug).activo) throw new Error("Esta agenda no existe o no está disponible ahora mismo");
+  const ae = a ? conEnlace(a as Agenda, slug) : null;
+  if (!a || !ae?.activo) throw new Error("Esta agenda no existe o no está disponible ahora mismo");
   const { data: f } = a.formulario_id ? await db.from("mkt_formularios").select("*").eq("id", a.formulario_id).maybeSingle() : { data: null };
   const form = (f as Formulario) ?? null;
   // El teléfono siempre es obligatorio.
   const conTel = form ? { ...form, preguntas: conTelefono(form.preguntas ?? []) } : { id: "", empresa_id: a.empresa_id, nombre: "", preguntas: conTelefono([{ id: "nombre", tipo: "texto", titulo: "Nombre completo", obligatoria: true, campo: "nombre" }]), ajustes: {} } as Formulario;
   // Formulario del apartado Formularios (un solo motor): solo si está activo y publicado; si no, sigue el antiguo.
-  const { data: frm } = a.frm_id ? await db.from("mkt_frm_formularios").select("id,slug,activo,publicado,publicado_at").eq("id", a.frm_id).maybeSingle() : { data: null };
+  // Un enlace puede llevar su propio formulario (ae.frm_id ya trae el del enlace o, si no tiene, el del calendario).
+  const { data: frm } = ae.frm_id ? await db.from("mkt_frm_formularios").select("id,slug,activo,publicado,publicado_at").eq("id", ae.frm_id).maybeSingle() : { data: null };
   const nuevo = frm && frm.activo && frm.publicado ? frm as FrmForm : null;
-  return { a: conEnlace(a as Agenda, slug), f: conTel, frm: nuevo };
+  return { a: ae, f: conTel, frm: nuevo };
+}
+
+/** Calendario de clientes con «solo su coach»: busca al cliente (enlace personal, email o teléfono) y deja solo a su coach.
+ *  bloquear = no se sabe quién es (o no tiene coach) y el calendario no deja reservar así. */
+async function soloSuCoach(a: Agenda, q: { l?: unknown; email?: unknown; telefono?: unknown }): Promise<{ a: Agenda; coach: string | null; bloquear: boolean }> {
+  const rc = a.reparto_cfg ?? {};
+  if (a.tipo !== "clientes" || !rc.solo_coach) return { a, coach: null, bloquear: false };
+  const eid = a.empresa_id;
+  const el = await enlaceLead(q.l, eid);
+  const email = (limpio(q.email) ?? el?.p.email ?? "").toLowerCase() || null;
+  const tel9 = String(limpio(q.telefono, 40) ?? el?.p.telefono ?? "").replace(/\D/g, "").slice(-9);
+  type P = { coach: string | null; cliente_id: string | null };
+  let p: P | null = null;
+  if (el) ({ data: p } = await db.from("mkt_personas").select("coach,cliente_id").eq("id", el.persona_id).maybeSingle());
+  if (!p && email) ({ data: p } = await db.from("mkt_personas").select("coach,cliente_id").eq("empresa_id", eid).eq("email", email).limit(1).maybeSingle());
+  if (!p && tel9.length === 9) ({ data: p } = await db.from("mkt_personas").select("coach,cliente_id").eq("empresa_id", eid).eq("tel9", tel9).limit(1).maybeSingle());
+  let cl: { coach_id: string | null } | null = null;
+  if (p?.cliente_id) ({ data: cl } = await db.from("mkt_cl_clientes").select("coach_id").eq("id", p.cliente_id).maybeSingle());
+  if (!cl?.coach_id && email) ({ data: cl } = await db.from("mkt_cl_clientes").select("coach_id").eq("empresa_id", eid).ilike("email", email).not("coach_id", "is", null).limit(1).maybeSingle());
+  if (!cl?.coach_id && tel9.length === 9) ({ data: cl } = await db.from("mkt_cl_clientes").select("coach_id").eq("empresa_id", eid).ilike("telefono", `%${tel9}`).not("coach_id", "is", null).limit(1).maybeSingle());
+  const coaches: { nombre?: string | null; email?: string | null; user_id?: string | null }[] = [];
+  if (cl?.coach_id) { const { data: c } = await db.from("mkt_cl_equipo").select("nombre,email,user_id").eq("id", cl.coach_id).maybeSingle(); if (c) coaches.push(c); }
+  if (p?.coach) coaches.push({ nombre: p.coach });
+  if (coaches.length) {
+    const { data: eq } = await db.from("mkt_equipo").select("id,nombre,email,user_id").eq("empresa_id", eid).eq("activo", true);
+    for (const c of coaches) {
+      const id = coachEnEquipo(c, eq ?? []);
+      if (!id) continue;
+      // El coach aunque no esté entre los closers del calendario (con su horario y su Google).
+      const m = a.miembros.find((x) => x.equipo_id === id) ?? { equipo_id: id, prioridad: 1 };
+      return { a: { ...a, miembros: [m] }, coach: id, bloquear: false };
+    }
+  }
+  return { a, coach: null, bloquear: rc.sin_coach === "bloquear" };
 }
 
 // ───── Formularios del apartado Formularios dentro de la reserva ─────
@@ -222,6 +259,8 @@ async function crearEvento(a: Agenda, closer: Persona, inicio: Date, fin: Date, 
     if ("id" in z) zoom = z; else console.error("zoom", z.error);
   }
   let ev: { id: string; meet: string | null } | null = null;
+  const { data: tk } = await db.from("mkt_citas").select("token").eq("id", x.citaId).maybeSingle();
+  const gestion = tk?.token ? `${APP_URL}/c/${tk.token}` : null;
   if (closer.google?.conectado) try {
     const t = await tokenGoogle(a.empresa_id, closer.id);
     if (t) {
@@ -236,7 +275,10 @@ async function crearEvento(a: Agenda, closer: Persona, inicio: Date, fin: Date, 
         body: JSON.stringify({
           summary: titulo,
           description: [
-            ...[zoom && `Zoom: ${zoom.url}`, x.motivos.length ? (x.motivos.every((m) => m.startsWith("Requiere setteo")) ? `🟠 REQUIERE SETTEO: ${x.motivos.map((m) => m.replace("Requiere setteo · ", "")).join(" · ")}` : `⚠️ NO CUALIFICA: ${x.motivos.join(" · ")}`) : "", x.telefono && `Teléfono: ${x.telefono}`, x.email && `Email: ${x.email}`, x.instagram && `Instagram: ${x.instagram}`].filter(Boolean),
+            // Sin «requiere setteo» ni «no cualifica»: el lead también ve el evento. Eso es interno (estado de la llamada en la app).
+            // Enlace para cambiar la hora o cancelar (lo ve el lead en el evento y en la invitación de Google).
+            ...(gestion ? [`¿No puedes a esa hora? Cambiar la hora: ${gestion}?a=cambiar`, `Cancelar la llamada: ${gestion}?a=cancelar`, ""] : []),
+            ...[zoom && `Zoom: ${zoom.url}`, x.telefono && `Teléfono: ${x.telefono}`, x.email && `Email: ${x.email}`, x.instagram && `Instagram: ${x.instagram}`].filter(Boolean),
             "",
             ...x.respuestas.filter((r) => r.valor && r.valor.length).map((r) => `${r.titulo}: ${Array.isArray(r.valor) ? r.valor.join(", ") : r.valor}`),
           ].join("\n"),
@@ -394,23 +436,23 @@ async function enviarGmail(eid: string, deEmail: string, nombre: string, para: s
  */
 async function email(eid: string, para: string, asunto: string, html: string, desde = "admin", closer?: Persona | null) {
   if (!para) return false;
-  const { data: c } = await db.from("mkt_credenciales").select("secreto,datos").eq("empresa_id", eid).eq("herramienta", "resend").maybeSingle();
-  const d = (c?.datos ?? {}) as { from?: string; gmail?: string; gmail_nombre?: string; reply_to?: string };
+  // La configuración del Gmail de envío (y el remitente de Resend) está en la credencial «resend».
+  const { data: c } = await db.from("mkt_credenciales").select("datos").eq("empresa_id", eid).eq("herramienta", "resend").maybeSingle();
+  const d = (c?.datos ?? {}) as { gmail?: string; gmail_nombre?: string; reply_to?: string };
   const admin = d.gmail?.trim().toLowerCase();
-  const intentos: [string, string][] = [];
-  if (desde === "closer" && closer?.google?.email) intentos.push([closer.google.email.toLowerCase(), `${closer.nombre.split(" ")[0]} · FitManPower`]);
-  else if (desde.includes("@")) intentos.push([desde.trim().toLowerCase(), d.gmail_nombre || "FitManPower"]);
-  if (desde !== "resend" && admin && !intentos.some(([e]) => e === admin)) intentos.push([admin, d.gmail_nombre || "FitManPower"]);
-  for (const [de, nombre] of intentos) {
-    try { if (await enviarGmail(eid, de, nombre, para, asunto, html)) return true; } catch (e) { console.error("gmail", e); }
+  // «gestor» = el gestor de envíos conectado; o uno concreto (resend, brevo, sendgrid, mailgun, postmark).
+  const porGestor = desde === "gestor" || (GESTORES_EMAIL as readonly string[]).includes(desde);
+  if (!porGestor) {
+    const intentos: [string, string][] = [];
+    if (desde === "closer" && closer?.google?.email) intentos.push([closer.google.email.toLowerCase(), `${closer.nombre.split(" ")[0]} · FitManPower`]);
+    else if (desde.includes("@")) intentos.push([desde.trim().toLowerCase(), d.gmail_nombre || "FitManPower"]);
+    if (admin && !intentos.some(([e]) => e === admin)) intentos.push([admin, d.gmail_nombre || "FitManPower"]);
+    for (const [de, nombre] of intentos) {
+      try { if (await enviarGmail(eid, de, nombre, para, asunto, html)) return true; } catch (e) { console.error("gmail", e); }
+    }
   }
-  if (!c?.secreto) return false;
-  const r = await fetch("https://api.resend.com/emails", {
-    method: "POST", headers: { authorization: `Bearer ${c.secreto}`, "content-type": "application/json" },
-    body: JSON.stringify({ from: d.from || "FitManPower <agenda@avisos.fitmanpower.com>", to: [para], subject: asunto, html, text: aTexto(html), ...((d.reply_to || admin) ? { reply_to: d.reply_to || admin } : {}) }),
-  });
-  if (!r.ok) { console.error("resend", r.status, (await r.text()).slice(0, 200)); return false; }
-  return true;
+  // Por el gestor de envíos (o, si el Gmail falla, por el primero conectado).
+  return enviarPorGestores(db, eid, { para, asunto, html, texto: aTexto(html), reply_to: d.reply_to || admin || null }, porGestor && desde !== "gestor" ? desde : null);
 }
 /** Versión en texto plano del email (sin ella, Gmail lo manda más a spam). */
 const aTexto = (html: string) => html.replace(/<a [^>]*href="([^"]+)"[^>]*>([^<]*)<\/a>/g, "$2: $1").replace(/<(br|\/p|\/h\d|\/div|\/tr|\/li)[^>]*>/g, "\n").replace(/<[^>]+>/g, "")
@@ -518,6 +560,55 @@ function fichaDe(cita: CitaFila, agenda: Agenda | null, closer: Persona | null, 
  * Manda los avisos de un momento («reservada», «cancelada»…) según la configuración del calendario.
  * soloIds: solo esas reglas (recordatorios). Devuelve qué se mandó por regla.
  */
+/** El setter de una llamada en el equipo: por su nombre en la llamada o, con atribución automática, el primero que la atribución da. */
+async function setterDe(cita: { empresa_id: string; setter?: string | null; atribucion_setter?: { a?: unknown[] } | null }): Promise<Persona | null> {
+  const n = (t?: unknown) => String(t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+  const at = Array.isArray(cita.atribucion_setter?.a) ? cita.atribucion_setter!.a!.map((x) => (typeof x === "string" ? x : (x as { nombre?: string })?.nombre)) : [];
+  const nombres = [cita.setter, ...at].map(n).filter((x) => x && x !== "atribucion automatica" && x !== "setter ia" && !x.startsWith("ia"));
+  if (!nombres.length) return null;
+  const { data: eq } = await db.from("mkt_equipo").select("*").eq("empresa_id", cita.empresa_id).eq("activo", true);
+  for (const nm of nombres) {
+    const p = (eq ?? []).find((x) => n(x.nombre) === nm) ?? ((eq ?? []).filter((x) => n(x.nombre).split(" ")[0] === nm.split(" ")[0]).length === 1 ? (eq ?? []).find((x) => n(x.nombre).split(" ")[0] === nm.split(" ")[0]) : null);
+    if (p) return p as Persona;
+  }
+  return null;
+}
+
+/** Llamada duplicada: la misma persona (ficha, email o teléfono) ya tiene otra llamada por hacer.
+ *  Se avisa a quien las gestiona (closer y setter de las dos) por email, queda una nota en su conversación y en el historial de las dos. */
+async function avisarDuplicada(citaId: string) {
+  const { data: c } = await db.from("mkt_citas").select("id,empresa_id,agenda_id,persona_id,nombre,email,telefono,inicio,equipo_id,setter,historial").eq("id", citaId).maybeSingle();
+  if (!c) return;
+  const tel9 = String(c.telefono ?? "").replace(/\D/g, "").slice(-9);
+  const conds = [c.persona_id ? `persona_id.eq.${c.persona_id}` : "", c.email ? `email.ilike.${String(c.email).replace(/[,()]/g, "")}` : "", tel9.length === 9 ? `telefono.ilike.%${tel9}` : ""].filter(Boolean);
+  if (!conds.length) return;
+  const { data: otras } = await db.from("mkt_citas").select("id,agenda_id,inicio,equipo_id,setter,historial,mkt_agendas(nombre)")
+    .eq("empresa_id", c.empresa_id).neq("id", c.id).in("estado", [...ACTIVAS, ...POR_REAGENDAR])
+    .gte("inicio", new Date(Date.now() - 3600e3).toISOString()).or(conds.join(",")).order("inicio").limit(5);
+  if (!otras?.length) return;
+  const at = new Date().toISOString();
+  const ids = otras.map((o) => o.id as string);
+  await db.from("mkt_citas").update({ historial: [...(Array.isArray(c.historial) ? c.historial : []), { t: at, tipo: "duplicada", con: ids }] }).eq("id", c.id);
+  for (const o of otras) await db.from("mkt_citas").update({ historial: [...(Array.isArray(o.historial) ? o.historial : []), { t: at, tipo: "duplicada", con: [c.id] }] }).eq("id", o.id);
+  const { data: ag } = c.agenda_id ? await db.from("mkt_agendas").select("nombre").eq("id", c.agenda_id).maybeSingle() : { data: null };
+  const { data: eq } = await db.from("mkt_equipo").select("id,nombre,email").eq("empresa_id", c.empresa_id).eq("activo", true);
+  const nom = (id?: string | null) => (eq ?? []).find((p) => p.id === id)?.nombre?.split(" ")[0] ?? "sin closer";
+  const linea = (x: { inicio: string; equipo_id?: string | null; mkt_agendas?: { nombre?: string } | null }, cal?: string | null) => `${cal ?? x.mkt_agendas?.nombre ?? "Llamada"}: ${fechaTxt(new Date(x.inicio))} con ${nom(x.equipo_id)}`;
+  const lineas = [linea(c, ag?.nombre ?? null) + " (la nueva)", ...otras.map((o) => linea(o as never))];
+  await notaLead(db, c.empresa_id, { persona_id: c.persona_id, nombre: c.nombre, email: c.email, telefono: c.telefono },
+    `⚠️ Llamada duplicada: tiene ${otras.length + 1} llamadas por hacer.\n` + lineas.map((l) => "• " + l).join("\n") + "\nRevisad cuál se queda y cancelad o cambiad la otra.", { minutos: 1 }).catch(() => null);
+  // Quien las gestiona: los closers y los setters (por nombre en el equipo) de todas.
+  const para = new Set<string>();
+  for (const x of [c, ...otras]) {
+    const cl = (eq ?? []).find((p) => p.id === x.equipo_id); if (cl?.email) para.add(cl.email.toLowerCase());
+    const st = x.setter ? await setterDe({ empresa_id: c.empresa_id, setter: x.setter }) : null; if (st?.email) para.add(st.email.toLowerCase());
+  }
+  const esc = (t: string) => t.replace(/[&<>]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[ch]!));
+  const html = `<p>⚠️ <b>${esc(c.nombre ?? "Un lead")}</b> tiene <b>${otras.length + 1} llamadas</b> por hacer:</p><ul>${lineas.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>` +
+    `<p>Revisad cuál se queda y cancelad o cambiad la otra para no tener la agenda ocupada dos veces.</p><p><a href="${APP_URL}/ventas/citas">Abrir las llamadas</a></p>`;
+  for (const e of para) await email(c.empresa_id, e, `⚠️ Llamada duplicada · ${c.nombre ?? "lead"}`, html).catch((er) => console.error("duplicada", er));
+}
+
 async function avisar(momento: Momento, citaId: string, extra: { antes?: string; motivo?: string; por?: string } = {}, soloIds?: string[]) {
   const ctx = await contextoCita(citaId);
   if (!ctx?.agenda) return {} as Record<string, boolean>;
@@ -537,9 +628,12 @@ async function avisar(momento: Momento, citaId: string, extra: { antes?: string;
     antes: extra.antes ? fechaTxt(new Date(extra.antes), zona) : "",
   });
   const out: Record<string, boolean> = {};
+  // Avisos al setter: el que lleva la llamada (por su nombre en el equipo).
+  const setter = reglas.some((n) => n.para === "setter") ? await setterDe(cita as CitaFila & { atribucion_setter?: { a?: unknown[] } | null }) : null;
   for (const n of reglas) {
     const def = textoDefecto(n);
     const aLead = n.para === "lead";
+    const eq = n.para === "setter" ? setter : closer;
     const v = vars(aLead ? zl : ZONA);
     const texto = rellenar(n.texto?.trim() || def.texto, v);
     const asunto = rellenar(n.asunto?.trim() || def.asunto, v).replace(/\*/g, "");
@@ -547,11 +641,11 @@ async function avisar(momento: Momento, citaId: string, extra: { antes?: string;
     try {
       if (n.canal === "slack") ok = await slack(cita.empresa_id, texto, n.desde);
       else if (n.canal === "email") {
-        const para = aLead ? cita.email : closer?.email;
+        const para = aLead ? cita.email : eq?.email;
         const meet = momento === "cancelada" || momento === "no_asiste" ? null : cita.meet_url;
         if (para) ok = await email(cita.empresa_id, para, asunto, aLead ? emailLead(texto, momento === "cancelada" ? null : v.cuando, meet, n.enlaces ? gestionar : null) : emailEquipo(texto, meet), n.desde || "admin", closer);
       } else if (n.canal === "whatsapp") {
-        const para = aLead ? cita.telefono : closer?.telefono;
+        const para = aLead ? cita.telefono : eq?.telefono;
         const conEnlace = n.enlaces && gestionar ? `${texto}\n\nCambiar la hora o cancelar: ${gestionar}` : texto;
         if (para) ok = await whatsapp(cita.empresa_id, n.desde || "empresa", para, conEnlace, closer);
       }
@@ -584,7 +678,7 @@ const flujos = motorFlujos({
   contexto: async (id) => { const c = await contextoCita(id); return c ? { cita: c.cita, agenda: c.agenda, closer: c.closer } : null; },
   variables: variablesCita,
   whatsapp: (eid, desde, para, texto, closer, media) => whatsapp(eid, desde, para, texto, closer, media),
-  email: (eid, para, asunto, texto, closer) => email(eid, para, asunto, emailLead(texto, null, null, null), "admin", closer),
+  email: (eid, para, asunto, texto, closer, desde) => email(eid, para, asunto, emailLead(texto, null, null, null), desde || "admin", closer),
 });
 /** Empieza los flujos sin hacer esperar a quien llama (el lead o el panel). */
 function lanzarFlujos(citaId: string, disparador: "reservada" | "reagendada" | "cancelada" | "no_asiste") {
@@ -722,6 +816,12 @@ Deno.serve(async (req) => {
       if (!puede) return json({ error: cita.estado === "cancelada" ? "Esta llamada ya está cancelada" : "Esta llamada ya no se puede cambiar. Escríbenos por WhatsApp." }, 400);
       const motivo = String(body.motivo ?? "").trim().slice(0, 500);
       if (accion !== "cita_huecos" && motivo.length < 3) return json({ error: "Cuéntanos el motivo, por favor" }, 400);
+      // Desde el chat de la app (setter con sesión): el cambio queda como hecho por el equipo, no por el lead.
+      const jwtEq = req.headers.get("authorization")?.replace(/^Bearer /, "");
+      const { data: uEq } = jwtEq && jwtEq.split(".").length === 3 ? await db.auth.getUser(jwtEq).catch(() => ({ data: { user: null } })) : { data: { user: null } };
+      const { data: mEq } = uEq?.user ? await db.from("mkt_miembros").select("rol").eq("empresa_id", cita.empresa_id).eq("user_id", uEq.user.id).maybeSingle() : { data: null };
+      const { data: yoEq } = mEq ? await db.from("mkt_equipo").select("nombre").eq("empresa_id", cita.empresa_id).eq("user_id", uEq!.user!.id).maybeSingle() : { data: null };
+      const quienEq = mEq ? (yoEq?.nombre?.split(" ")[0] ?? uEq!.user!.email ?? "El equipo") : null;
       const historial = Array.isArray(cita.historial) ? cita.historial : [];
 
       if (accion === "cancelar") {
@@ -746,7 +846,7 @@ Deno.serve(async (req) => {
       const closerId = mismo ? cita.equipo_id! : elegirCloser(a, h.libres, {})!;
       const nuevo = equipo.find((p) => p.id === closerId)!;
       const cambios: Record<string, unknown> = { inicio: inicio.toISOString(), fin: fin.toISOString(), updated_at: new Date().toISOString(),
-        historial: [...historial, { t: new Date().toISOString(), tipo: "reagendada", por: "lead", motivo, antes: cita.inicio }], ...(reagenda ? { estado: "agendada" } : {}) };
+        historial: [...historial, { t: new Date().toISOString(), tipo: "reagendada", por: quienEq ? "equipo" : "lead", ...(quienEq ? { quien: uEq!.user!.email ?? null } : {}), motivo, antes: cita.inicio }], ...(reagenda ? { estado: "agendada" } : {}) };
       if (reagenda) cita.estado = "agendada";
       if (mismo && cita.google_event_id) {
         await tocarEvento(cita.empresa_id, cl as Persona | null, cita.google_event_id, { inicio, fin });
@@ -758,7 +858,7 @@ Deno.serve(async (req) => {
       }
       await db.from("mkt_citas").update(cambios).eq("id", cita.id);
       await notaLead(db, cita.empresa_id, cita as CitaFila & { persona_id?: string | null },
-        `🔁 ${reagenda ? "Ha elegido nueva hora" : "Ha cambiado su llamada"}: ${reagenda ? "" : "del " + fechaTxt(new Date(cita.inicio)) + " "}al ${fechaTxt(inicio)} con ${nuevo.nombre.split(" ")[0]}. Motivo: «${motivo}»`, { minutos: 5 });
+        `🔁 ${quienEq ? `${quienEq} le ha cambiado la llamada` : reagenda ? "Ha elegido nueva hora" : "Ha cambiado su llamada"}: ${reagenda ? "" : "del " + fechaTxt(new Date(cita.inicio)) + " "}al ${fechaTxt(inicio)} con ${nuevo.nombre.split(" ")[0]}. Motivo: «${motivo}»`, { minutos: 5 });
       await procesarCola();
       return json({ ok: true, inicio: inicio.toISOString(), fin: fin.toISOString(), closer: nuevo.nombre.split(" ")[0] });
     }
@@ -805,6 +905,10 @@ Deno.serve(async (req) => {
         const r0 = await agendaDe(String(body.slug)).catch(() => null);
         if (!r0 || r0.a.empresa_id !== eid) return json({ error: "Ese calendario no existe o está desactivado" }, 400);
         agSetter = r0.a;
+        // Calendario de clientes «solo su coach»: con el email y el teléfono de su ficha.
+        const sc = await soloSuCoach(agSetter, { email: body.email, telefono: body.telefono });
+        if (sc.bloquear) return json({ error: "No encontramos el coach de este cliente: ponle uno en su ficha o usa otro calendario." }, 400);
+        agSetter = sc.a;
         const { huecos } = await huecosDe(agSetter);
         const h = huecos.find((x) => x.inicio === new Date(String(body.inicio ?? "")).toISOString());
         if (!h) return json({ error: "Esa hora ya no está libre. Elige otra." }, 409);
@@ -861,6 +965,7 @@ Deno.serve(async (req) => {
         if (momento && persona_id) await db.from("mkt_personas").update({ momento_embudo: momento }).eq("id", persona_id);
         if (a.pixeles?.length) await enviarPixeles(db, a, cita.id, { tipo: "estado", estado: "confirmada" }).catch((e) => console.error("pixeles", e));
       }
+      await avisarDuplicada(cita.id).catch((e) => console.error("duplicada", e));
       return json({ ok: true, id: cita.id, meet_url: ev?.meet ?? null, sin_google: !per.google?.conectado, closer: per.nombre });
     }
 
@@ -927,7 +1032,7 @@ Deno.serve(async (req) => {
     }
 
     if (accion === "info") {
-      if (!body.prueba) await db.rpc("mkt_agenda_contar", { aid: a.id, que: "visita" });
+      if (!body.prueba) await db.rpc("mkt_agenda_contar", { aid: a.id, que: "visita", enl: a.enlace ?? "" });
       // Enlace personal del lead (?l=…, creado desde su chat): sus datos para no pedírselos y nota «ha abierto su enlace».
       const el = await enlaceLead(body.l, a.empresa_id);
       if (el) {
@@ -946,7 +1051,7 @@ Deno.serve(async (req) => {
       return json({ nombre: a.nombre, descripcion: a.descripcion, duracion_min: a.duracion_min, zona: ZONA, formulario: f ? formPublico(f) : null, apariencia: a.apariencia ?? null,
         // Formulario nuevo: la página carga sus preguntas de mkt-formularios con este slug. pasos = orden de la reserva.
         frm: frm ? { slug: frm.slug } : null, pasos: frm ? pasosDe(a) : PASOS_DEFECTO, whatsapp: frm ? pre.whatsapp ?? null : f?.ajustes?.whatsapp ?? null,
-        quien: el ? el.p : null });
+        quien: el ? el.p : null, por_coach: a.tipo === "clientes" && !!a.reparto_cfg?.solo_coach });
     }
 
     // El lead avanza un paso (eligió hora, dio sus datos o empezó/terminó las preguntas): se guarda en su respuesta
@@ -954,7 +1059,7 @@ Deno.serve(async (req) => {
     if (accion === "paso") {
       if (!frm) return json({ ok: true });
       const paso = ["calendario", "contacto", "preguntas"].includes(body.paso) ? body.paso : null;
-      if (body.paso === "hora") { await db.rpc("mkt_agenda_contar", { aid: a.id, que: "hora" }); if (!body.token) return json({ ok: true }); }
+      if (body.paso === "hora") { await db.rpc("mkt_agenda_contar", { aid: a.id, que: "hora", enl: a.enlace ?? "" }); if (!body.token) return json({ ok: true }); }
       const ct = body.contacto ?? {};
       const contacto = Object.fromEntries(Object.entries({ nombre: limpio(ct.nombre), email: limpio(ct.email)?.toLowerCase() ?? null, telefono: limpio(ct.telefono, 40) }).filter(([, v]) => v));
       const r = await respuestaFrm(frm, body.token);
@@ -970,6 +1075,8 @@ Deno.serve(async (req) => {
       }
       const params: Record<string, string> = {};
       for (const [k, v] of Object.entries(body.params ?? {}).slice(0, 40)) if (typeof v === "string" && /^[\w-]{1,60}$/.test(k)) params[k] = v.slice(0, 300);
+      // Enlace por el que reserva: el recordatorio de «lo dejó a medias» vuelve a ese mismo enlace (con su formulario).
+      if (a.enlace) params.enlace = a.enlace;
       const t = nuevoToken();
       const { error } = await db.from("mkt_frm_respuestas").insert({ empresa_id: a.empresa_id, formulario_id: frm.id, token: t, version: frm.publicado_at, params,
         agenda_id: a.id, paso, ...contacto, user_agent: String(req.headers.get("user-agent") ?? "").slice(0, 300) });
@@ -1005,7 +1112,9 @@ Deno.serve(async (req) => {
     }
 
     if (accion === "huecos") {
-      const { huecos } = await huecosDe(a);
+      const sc = await soloSuCoach(a, { l: body.l, email: body.email, telefono: body.telefono });
+      if (sc.bloquear) return json({ huecos: [], sin_coach: true });
+      const { huecos } = await huecosDe(sc.a);
       return json({ huecos: huecos.map((h) => ({ inicio: h.inicio })) });
     }
 
@@ -1028,9 +1137,13 @@ Deno.serve(async (req) => {
       const ctFrm = rf ? { nombre: limpio(body.contacto?.nombre) ?? rf.nombre, email: (limpio(body.contacto?.email) ?? rf.email)?.toLowerCase() ?? null, telefono: limpio(body.contacto?.telefono, 40) ?? rf.telefono, instagram: limpio(body.contacto?.instagram, 80)?.replace(/^@/, "") ?? null } : null;
       if (ctFrm && String(ctFrm.telefono ?? "").replace(/\D/g, "").length < 8) return json({ error: "Falta tu teléfono" }, 400);
 
-      const { huecos, equipo } = await huecosDe(a);
+      // Calendario de clientes «solo su coach»: la hora tiene que estar libre con su coach.
+      const fj = frm ? {} as Record<string, string> : ordenar(preguntas, r).fijos;
+      const sc = await soloSuCoach(a, { l: body.l, email: ctFrm?.email ?? body.contacto?.email ?? fj.email, telefono: ctFrm?.telefono ?? body.contacto?.telefono ?? fj.telefono });
+      if (sc.bloquear) return json({ error: "No encontramos a tu coach con estos datos. Pídele que te mande su enlace, por favor." }, 400);
+      const { huecos, equipo } = await huecosDe(sc.a);
       const h = huecos.find((x) => x.inicio === new Date(body.inicio).toISOString());
-      if (!h) return json({ error: "Esa hora ya no está libre. Elige otra, por favor." }, 409);
+      if (!h) return json({ error: sc.coach ? "Esa hora no está libre con tu coach. Elige otra, por favor." : "Esa hora ya no está libre. Elige otra, por favor." }, 409);
       // Llamadas que lleva cada uno: las de los últimos N días (y las ya agendadas), de este calendario o de todos.
       const rc = a.reparto_cfg ?? {};
       let qr = db.from("mkt_citas").select("equipo_id").neq("estado", "cancelada").gte("inicio", new Date(Date.now() - Math.max(1, rc.llamadas_dias || 30) * 864e5).toISOString());
@@ -1090,6 +1203,8 @@ Deno.serve(async (req) => {
         `📅 Ha reservado llamada en «${a.nombre}»: ${fechaTxt(inicio)} con ${closer.nombre.split(" ")[0]}` +
         (estado === "cancelada" ? " (cancelada al momento: no cualifica)" : estado === "pendiente_setteo" ? " · pendiente de setteo" : "") + (momento ? ` · 📍 ${momento}` : "") + (notaCalc?.nota != null ? ` · nota de lead ${String(notaCalc.nota).replace(".", ",")}/10` : "") + ".", { minutos: 5 });
       if (pidNota) await db.from("mkt_citas").update({ persona_id: pidNota }).eq("id", cita.id).is("persona_id", null);
+      // ¿Ya tenía otra llamada por hacer? Aviso a quien las gestiona.
+      if (estado !== "cancelada") await avisarDuplicada(cita.id).catch((e) => console.error("duplicada", e));
       if (elr) await db.from("mkt_enlaces_lead").update({ cita_id: cita.id }).eq("codigo", elr.codigo);
       if (pidNota && momento) await db.from("mkt_personas").update({ momento_embudo: momento }).eq("id", pidNota);
       if (a.setter === "Atribución automática" && (a as { atribucion_id?: string | null }).atribucion_id) {
