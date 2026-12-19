@@ -60,6 +60,8 @@ export function BotonEnlaceReserva({ empresa, personaId, canal, alCrear, disable
   const [creando, setCreando] = useState("");
   const [modo, setModo] = useState<"enlace" | "agendar">("enlace");
   const [cal, setCal] = useState<Opcion | null>(null);
+  const [cita, setCita] = useState<CitaLead | null | undefined>(undefined);
+  const [cambiando, setCambiando] = useState(false);
   const caja = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -81,7 +83,19 @@ export function BotonEnlaceReserva({ empresa, personaId, canal, alCrear, disable
     });
   }, [abierto, ops, empresa]);
 
-  const abrir = () => { if (!abierto) { setFijos(leerFijos(empresa)); setBuscar(""); setError(""); setCal(null); } setAbierto(!abierto); };
+  const abrir = () => {
+    if (!abierto) {
+      setFijos(leerFijos(empresa)); setBuscar(""); setError(""); setCal(null); setCambiando(false); setCita(undefined);
+      // ¿Ya tiene llamada? Entonces se puede cambiar la fecha o mandarle su enlace para cambiarla, sin volver al formulario.
+      supabase().from("mkt_citas").select("id,token,inicio,estado,agenda_id,mkt_agendas(nombre),mkt_equipo(nombre)").eq("persona_id", personaId)
+        .in("estado", ["agendada", "pendiente_setteo", "confirmada", "contactada", "pendiente_reagenda"]).order("inicio", { ascending: true })
+        .then(({ data }) => {
+          const l = (data ?? []) as unknown as CitaLead[];
+          setCita(l.find((c) => c.estado === "pendiente_reagenda" || Date.parse(c.inicio) > Date.now()) ?? null);
+        }, () => setCita(null));
+    }
+    setAbierto(!abierto);
+  };
 
   const fijar = (slug: string) => {
     const n = fijos.includes(slug) ? fijos.filter((x) => x !== slug) : [...fijos, slug];
@@ -123,7 +137,16 @@ export function BotonEnlaceReserva({ empresa, personaId, canal, alCrear, disable
             <button type="button" className={modo === "enlace" ? "on" : ""} onClick={() => { setModo("enlace"); setCal(null); }}>Enviar enlace</button>
             <button type="button" className={modo === "agendar" ? "on" : ""} onClick={() => setModo("agendar")}>Agendar yo</button>
           </div>
-          {modo === "agendar" && cal ? <AgendarYo empresa={empresa} personaId={personaId} cal={cal} volver={() => setCal(null)} hecho={() => setAbierto(false)} />
+          {cita && !cambiando && <div className="crm-ag-cita">
+            <b>📅 Ya tiene llamada{cita.estado === "pendiente_reagenda" ? " (pendiente de nueva hora)" : ""}</b>
+            <small>{cita.estado === "pendiente_reagenda" ? "Tenía" : ""} {fechaCita(cita.inicio)}{cita.mkt_equipo?.nombre ? ` con ${cita.mkt_equipo.nombre.split(" ")[0]}` : ""}{cita.mkt_agendas?.nombre ? ` · ${cita.mkt_agendas.nombre}` : ""}</small>
+            <div className="crm-ag-cita-b">
+              <button type="button" className="btn mini primario" onClick={() => setCambiando(true)}>Cambiar fecha</button>
+              <button type="button" className="btn mini" onClick={() => { alCrear(`${window.location.origin}/c/${cita.token}?a=cambiar`); setAbierto(false); }} title="Pone en el mensaje su enlace para elegir otra hora (sin formulario)">Enviarle enlace para cambiarla</button>
+            </div>
+          </div>}
+          {cita && cambiando ? <ReagendarYo cita={cita} volver={() => setCambiando(false)} hecho={() => setAbierto(false)} />
+            : modo === "agendar" && cal ? <AgendarYo empresa={empresa} personaId={personaId} cal={cal} volver={() => setCal(null)} hecho={() => setAbierto(false)} />
             : !ops ? <small>Cargando…</small> : !ops.length ? <small>No hay calendarios activos.</small> : <>
             {ops.length > 6 && <input type="search" value={buscar} placeholder="Buscar calendario" onChange={(e) => setBuscar(e.target.value)} autoFocus />}
             <div className="crm-enl-lista">
@@ -195,6 +218,55 @@ function AgendarYo({ empresa, personaId, cal, volver, hecho }: { empresa: string
         <label>Nota para el closer (opcional)<input value={nota} onChange={(e) => setNota(e.target.value)} placeholder="Lo que habéis hablado" /></label>
         <label className="crm-ag-chk"><input type="checkbox" checked={avisar} onChange={(e) => setAvisar(e.target.checked)} /> Mandarle la confirmación y los recordatorios del calendario</label>
         <button type="button" className="btn mini primario" disabled={estado.t === "enviando"} onClick={() => void agendar()}>{estado.t === "enviando" ? "Agendando…" : `Agendar ${diaTxt(diaDe(hora))} · ${horaDe(hora)}`}</button>
+      </>}
+      {estado.t === "error" && <small className="err">{estado.msg}</small>}
+    </div>
+  );
+}
+
+type CitaLead = { id: string; token: string; inicio: string; estado: string; agenda_id: string | null; mkt_agendas?: { nombre: string } | null; mkt_equipo?: { nombre: string } | null };
+const fechaCita = (iso: string) => new Date(iso).toLocaleString("es-ES", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+/** 📅 › Cambiar fecha: el setter mueve la llamada que ya tiene el lead a otra hora libre (sin formulario). Usa el mismo
+ *  camino que el enlace del lead (/c/<token>), pero con la sesión: queda como cambio del equipo, con nota en su conversación. */
+function ReagendarYo({ cita, volver, hecho }: { cita: CitaLead; volver: () => void; hecho: () => void }) {
+  const [huecos, setHuecos] = useState<Hueco[] | null>(null);
+  const [dia, setDia] = useState("");
+  const [hora, setHora] = useState("");
+  const [motivo, setMotivo] = useState("Cambio pedido por chat");
+  const [estado, setEstado] = useState<{ t: "" | "enviando" | "ok" | "error"; msg?: string }>({ t: "" });
+  useEffect(() => {
+    let vivo = true;
+    fetch(`${FN_AGENDA}?accion=cita_huecos`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: cita.token }) })
+      .then((r) => r.json()).then((j) => { if (vivo) setHuecos(Array.isArray(j.huecos) ? j.huecos : []); }).catch(() => { if (vivo) setHuecos([]); });
+    return () => { vivo = false; };
+  }, [cita.token]);
+  const dias = [...new Set((huecos ?? []).map((h) => diaDe(h.inicio)))];
+  const diaSel = dia && dias.includes(dia) ? dia : dias[0] ?? "";
+  const horas = (huecos ?? []).filter((h) => diaDe(h.inicio) === diaSel);
+  const cambiar = async () => {
+    if (!hora) return;
+    setEstado({ t: "enviando" });
+    try {
+      const { data: s } = await supabase().auth.getSession();
+      const r = await fetch(`${FN_AGENDA}?accion=reagendar`, { method: "POST", headers: { "content-type": "application/json", ...(s.session ? { authorization: `Bearer ${s.session.access_token}` } : {}) },
+        body: JSON.stringify({ token: cita.token, inicio: hora, motivo }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || j.error) throw new Error(j.error ?? `Error ${r.status}`);
+      setEstado({ t: "ok", msg: `Cambiada al ${diaTxt(diaDe(hora))} a las ${horaDe(hora)}${j.closer ? ` con ${j.closer}` : ""}.` });
+    } catch (e) { setEstado({ t: "error", msg: (e as Error).message }); }
+  };
+  if (estado.t === "ok") return <div className="crm-ag-ok"><b>✓ {estado.msg}</b><small>Se le avisa como en cualquier cambio de hora y queda nota en su conversación.</small><button type="button" className="btn mini primario" onClick={hecho}>Cerrar</button></div>;
+  return (
+    <div className="crm-ag">
+      <button type="button" className="crm-ag-volver" onClick={volver}>‹ Cambiar la llamada del {fechaCita(cita.inicio)}</button>
+      {!huecos ? <small>Buscando horas libres…</small> : !huecos.length ? <small>No quedan horas libres en su calendario.</small> : <>
+        <div className="crm-ag-dias">{dias.slice(0, 14).map((d) => <button type="button" key={d} className={d === diaSel ? "on" : ""} onClick={() => { setDia(d); setHora(""); }}>{diaTxt(d)}</button>)}</div>
+        <div className="crm-ag-horas">{horas.map((h) => <button type="button" key={h.inicio} className={h.inicio === hora ? "on" : ""} onClick={() => setHora(h.inicio)}>{horaDe(h.inicio)}</button>)}</div>
+      </>}
+      {hora && <>
+        <label>Motivo<input value={motivo} onChange={(e) => setMotivo(e.target.value)} /></label>
+        <button type="button" className="btn mini primario" disabled={estado.t === "enviando" || motivo.trim().length < 3} onClick={() => void cambiar()}>{estado.t === "enviando" ? "Cambiando…" : `Pasar al ${diaTxt(diaDe(hora))} · ${horaDe(hora)}`}</button>
       </>}
       {estado.t === "error" && <small className="err">{estado.msg}</small>}
     </div>
