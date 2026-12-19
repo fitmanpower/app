@@ -18,7 +18,16 @@ export type Grupo = {
   id: string; empresa_id: string; campana_id: string | null; jid: string; numero: string | null; nombre: string | null; descripcion: string | null;
   invitacion: string | null; miembros: number; admin: boolean; cerrado: boolean; orden: number; origen: "vinculado" | "creado";
   lleno_at: string | null; vinculado_at: string | null; sincronizado_at: string | null;
+  foto: string | null; info_at: string | null; fuera: boolean;
 };
+/** Automatización de una campaña (mkt_com_campanas.auto.reglas). */
+export type Regla = {
+  id: string; cuando: "entra" | "sale" | "lleno" | "fecha";
+  accion: "etiqueta" | "webhook" | "crear_grupo" | "cerrar" | "abrir" | "nombre" | "descripcion" | "foto";
+  valor?: string; at?: string | null; activa?: boolean; hecho_at?: string | null;
+  margen?: number; descripcion?: string; cerrar?: boolean; bloquear?: boolean; foto?: string;
+};
+export const reglasDe = (c: Campana): Regla[] => (Array.isArray((c.auto as { reglas?: unknown })?.reglas) ? (c.auto as { reglas: Regla[] }).reglas : []);
 export type Enlace = { id: string; campana_id: string; origen: string; slug: string; created_at: string };
 export type MsgPlantilla = { id: string; hito: string; offset_min: number; tipo: TipoEnvio; texto: string; media_ruta?: string | null; mime?: string | null };
 export type Plantilla = { id: string; empresa_id: string; nombre: string; tipo: TipoCampana; hitos: Hito[]; variables: string[]; mensajes: MsgPlantilla[] };
@@ -92,8 +101,10 @@ export async function leerPlantillas(eid: string): Promise<Plantilla[]> {
   fallo(error);
   return (data ?? []).map((p) => ({ ...p, hitos: p.hitos ?? [], variables: p.variables ?? [], mensajes: p.mensajes ?? [] })) as Plantilla[];
 }
-export async function leerEnvios(eid: string, limite = 200): Promise<Envio[]> {
-  const { data, error } = await supabase().from("mkt_com_envios").select("*").eq("empresa_id", eid).order("programado_at", { ascending: false, nullsFirst: true }).limit(limite);
+export async function leerEnvios(eid: string, limite = 200, campana?: string): Promise<Envio[]> {
+  let q = supabase().from("mkt_com_envios").select("*").eq("empresa_id", eid);
+  if (campana) q = q.contains("campanas", [campana]);
+  const { data, error } = await q.order("programado_at", { ascending: false, nullsFirst: true }).limit(limite);
   fallo(error);
   return (data ?? []) as Envio[];
 }
@@ -200,7 +211,8 @@ export async function generarSecuencia(eid: string, cid: string): Promise<number
 
 // ─────────────────────────────── WhatsApp (función)
 export const estadoNumeros = (eid: string) => accion<{ numeros: NumeroWA[] }>("estado", { empresa: eid }).then((r) => r.numeros);
-export const sincronizarGrupos = (eid: string, numero?: string) => accion<{ grupos: number }>("sincronizar", { empresa: eid, numero });
+export const sincronizarGrupos = (eid: string, numero?: string) =>
+  accion<{ grupos: number; nuevos: number; pendientes: number; errores: string[] }>("sincronizar", { empresa: eid, numero });
 type Res = { resultado: { id: string; ok: boolean; error?: string }[] };
 export const vincularGrupos = (eid: string, campana: string, grupos: string[]) => accion<Res>("vincular", { empresa: eid, campana, grupos }).then((r) => r.resultado);
 export const crearGrupos = (eid: string, campana: string, nombre: string, descripcion: string, cantidad: number, ajustes: { cerrar?: boolean; bloquear?: boolean } = {}) =>
