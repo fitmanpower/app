@@ -80,6 +80,7 @@ function cambiosDe(e: Enlace, equipo: Persona[]): string[] {
   if (e.momento) out.push("📍 " + e.momento);
   if (e.setter) out.push("Setter: " + e.setter);
   if (e.frm_preseleccion_id || e.frm_id) out.push("Formulario propio");
+  if (e.tipo_llamada) out.push("Tipo de llamada propio");
   if (e.limite_horario && Object.keys(e.limite_horario).length) out.push("Horario propio");
   if (e.antelacion_h != null) out.push("Aviso " + avisoTxt(e.antelacion_h));
   if (e.ventana_dias != null) out.push(`${e.ventana_dias} días vista`);
@@ -511,6 +512,7 @@ function Enlaces({ x, set, equipo, editor, copiar, abierto, aviso }: { x: Agenda
               </div>
               <FormularioEnlace x={x} valor={e.frm_id} onCambio={(v) => cambiar(i, { frm_id: v })} editor={editor} aviso={aviso} />
               <div className="gen-opc">
+                <SelectTipoLlamada empresa={x.empresa_id} valor={e.tipo_llamada ?? null} igual={x.tipo_llamada ?? null} editor={editor} onCambio={(v) => cambiar(i, { tipo_llamada: v || undefined })} />
                 {x.tipo === "contratacion" && <FormPreseleccion eid={x.empresa_id} valor={e.frm_preseleccion_id} igual={x.frm_preseleccion_id ?? null} onCambio={(v) => cambiar(i, { frm_preseleccion_id: v ?? undefined })} editor={editor} />}
                 <label className="ge-campo" title="Dónde se manda este enlace. Se guarda en la llamada y en la ficha del lead para saber en qué momento del embudo agendó.">Momento del embudo
                   <input type="text" list="momentos-embudo" value={e.momento ?? ""} disabled={!editor} placeholder="Ej.: En la clase en directo" onChange={(v) => cambiar(i, { momento: v.target.value || undefined })} /></label>
@@ -782,14 +784,18 @@ function FormPreseleccion({ eid, valor, onCambio, editor, igual }: { eid: string
 }
 
 /** Detalles básicos › Tipo de llamada (los de Grabaciones › Tipos de llamada): al grabarse, la llamada se analiza como ese tipo. */
-function SelectTipoLlamada({ empresa, valor, editor, onCambio }: { empresa: string; valor: string | null; editor: boolean; onCambio: (v: string) => void }) {
+/** igual = en un enlace: «Igual que el calendario» (valor vacío) con el tipo del calendario. */
+function SelectTipoLlamada({ empresa, valor, editor, onCambio, igual }: { empresa: string; valor: string | null; editor: boolean; onCambio: (v: string) => void; igual?: string | null }) {
   const [tipos, setTipos] = useState<TipoLlamada[] | null>(null);
-  useEffect(() => { leerTipos(empresa).then((l) => setTipos(l.filter((t) => t.activo || t.clave === valor)), () => setTipos([])); }, [empresa, valor]);
-  const v = valor ?? "venta";
+  useEffect(() => { leerTipos(empresa).then((l) => setTipos(l.filter((t) => t.activo || t.clave === valor || t.clave === igual)), () => setTipos([])); }, [empresa, valor, igual]);
+  const enEnlace = igual !== undefined;
+  const v = valor ?? (enEnlace ? "" : "venta");
+  const nombreIgual = (tipos ?? []).find((t) => t.clave === (igual || "venta"))?.nombre ?? (igual || "venta");
   return (
     <label className="ge-campo">Tipo de llamada (grabaciones)
       <select value={v} disabled={!editor || !tipos} onChange={(e) => onCambio(e.target.value)}>
-        {tipos && !tipos.some((t) => t.clave === v) && <option value={v}>{v}</option>}
+        {enEnlace && <option value="">Igual que el calendario ({nombreIgual})</option>}
+        {tipos && v && !tipos.some((t) => t.clave === v) && <option value={v}>{v}</option>}
         {(tipos ?? []).map((t) => <option key={t.id} value={t.clave}>{t.nombre}</option>)}
       </select>
       <small>Al grabarse, la llamada se analiza con lo que tenga configurado ese tipo en Llamadas › Tipos de llamada (instrucciones, puntuación, métricas…).</small>

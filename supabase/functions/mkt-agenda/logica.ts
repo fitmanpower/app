@@ -87,6 +87,8 @@ export type Enlace = {
   momento?: string | null;
   /** Formulario propio de este enlace (mkt_frm_formularios). Vacío = el del calendario. */
   frm_id?: string | null;
+  /** Tipo de llamada de Grabaciones de las reservas de este enlace (clave de mkt_llamada_tipos). Vacío = el del calendario. */
+  tipo_llamada?: string | null;
 };
 /** Momentos del embudo de partida para los enlaces (se puede escribir cualquier otro). */
 export const MOMENTOS_EMBUDO = ["En la clase en directo", "Grabación de la clase", "Grupo de WhatsApp", "Email", "Setter por DM", "Setter por WhatsApp", "Bio de Instagram", "Stories", "Página de ventas / VSL", "Anuncio", "Repesca"];
