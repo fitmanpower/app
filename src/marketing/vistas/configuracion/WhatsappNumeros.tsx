@@ -77,7 +77,7 @@ export function WhatsappNumeros({ empresa, admin, onCambio }: { empresa: string;
           ))}
         </div>
       )}
-      {admin && <button type="button" className="btn primary" onClick={() => setEditando({ id: nuevoId(), estado: "nuevo", detalle: "", cfg: { modo: servidor?.estado === "ok" ? "evo" : "qr", principal: !lista.length, idioma: "es" } })}>+ Añadir número</button>}
+      {admin && <button type="button" className="btn primary" onClick={() => setEditando({ id: nuevoId(), estado: "nuevo", detalle: "", cfg: { modo: servidor?.estado === "ok" ? "evo" : "api", principal: !lista.length, idioma: "es" } })}>+ Añadir número</button>}
       {admin && <ServidorEvolution empresa={empresa} servidor={servidor} onCambio={leerServidor} />}
     </div>
   );
@@ -213,9 +213,9 @@ function EditarNumero({ n, empresa, equipo, servidor, onVolver }: { n: Numero; e
     <form className="con-pasos" autoComplete="off" onSubmit={(e) => { e.preventDefault(); void guardar(); }}>
       <h3 style={{ margin: 0 }}>{nuevo ? "Añadir número" : c.nombre || "Número"} <button type="button" className="btn ghost" onClick={onVolver}>Volver</button></h3>
       <div className="wa-modos">
-        <label className={evo ? "on" : ""}><input type="radio" checked={evo} disabled={servidor?.estado !== "ok"} onChange={() => setC({ ...c, modo: "evo" })} /><b>QR en nuestro servidor</b><small>{servidor?.estado === "ok" ? "Como el QR de abajo, pero en nuestro servidor Evolution: sin pagar por número, también grupos." : "Conecta antes el servidor propio (Evolution) en la lista de números."}</small></label>
-        <label className={!api && !evo ? "on" : ""}><input type="radio" checked={!api && !evo} onChange={() => setC({ ...c, modo: "qr" })} /><b>Vincular por QR (Whapi)</b><small>Cualquier número, también el del closer. Escribes lo que quieras. No es oficial: con envíos masivos Meta puede bloquear el número.</small></label>
-        <label className={api ? "on" : ""}><input type="radio" checked={api} onChange={() => setC({ ...c, modo: "api" })} /><b>API oficial de Meta</b><small>Sin riesgo de bloqueo. Fuera de una conversación abierta solo deja mandar plantillas aprobadas. Se paga por mensaje.</small></label>
+        <label className={evo ? "on" : ""}><input type="radio" checked={evo} disabled={servidor?.estado !== "ok"} onChange={() => setC({ ...c, modo: "evo" })} /><b>📱 QR con nuestro servidor</b><small>{servidor?.estado === "ok" ? "Escaneas un QR con el móvil y listo. Vale para todo: chats, grupos y Comunidades. Sin pagar por número." : "Conecta antes el servidor propio (Evolution), abajo en la lista de números."}</small></label>
+        <label className={api ? "on" : ""}><input type="radio" checked={api} onChange={() => setC({ ...c, modo: "api" })} /><b>✅ API oficial de Meta</b><small>Para setting y avisos: sin riesgo de bloqueo. No vale para grupos. Para escribir primero pide una plantilla aprobada. Se paga por mensaje.</small></label>
+        {c.modo === "qr" && <label className="on"><input type="radio" checked readOnly /><b>QR por Whapi (antiguo)</b><small>Este número va por Whapi. Para pasarlo a nuestro servidor, elige «QR con nuestro servidor».</small></label>}
       </div>
       <div className="wa-2">
         <label>Nombre<input type="text" value={c.nombre ?? ""} placeholder="Ej.: WhatsApp de Carlos" onChange={(e) => setC({ ...c, nombre: e.target.value })} /></label>
