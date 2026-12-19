@@ -102,34 +102,78 @@ const urlFirmada = async (ruta: string, seg = 3600) => {
 
 // ─────────────────────────────── grupos
 
-/** Lista los grupos de un número y los guarda en mkt_com_grupos (sin tocar la campaña de los ya vinculados). */
-async function sincronizar(eid: string, n: Numero, s: Servidor) {
+/** Grupos en los que está un número, sacados de sus chats guardados en el servidor (rápido).
+ *  No se usa /group/fetchAllGroups: con cientos de grupos el servidor no contesta en minutos. */
+async function listarGrupos(s: Servidor, n: Numero): Promise<{ jid: string; nombre: string | null; foto: string | null }[]> {
+  const j = await evo(s, `/chat/findChats/${inst(n)}`, { where: {} });
+  const lista = (Array.isArray(j) ? j : j?.chats ?? []) as any[];
+  const vistos = new Set<string>();
+  const out: { jid: string; nombre: string | null; foto: string | null }[] = [];
+  for (const c of lista) {
+    const jid = String(c?.remoteJid ?? c?.id ?? "");
+    if (!jid.endsWith("@g.us") || vistos.has(jid)) continue;
+    vistos.add(jid);
+    out.push({ jid, nombre: c.pushName || c.name || c.subject || null, foto: c.profilePicUrl || null });
+  }
+  return out;
+}
+const infoGrupo = (s: Servidor, n: Numero, jid: string) => evo(s, `/group/findGroupInfos/${inst(n)}?groupJid=${encodeURIComponent(jid)}`);
+/** Datos de un grupo para guardar (miembros, si somos administradores, chat cerrado…). */
+function datosGrupo(g: any, yo: string) {
+  const parts = (g?.participants ?? []) as any[];
+  const yoP = parts.find((p) => telDe(p) === yo);
+  return {
+    nombre: g?.subject ?? undefined, descripcion: g?.desc ?? g?.description ?? null, foto: g?.pictureUrl ?? undefined,
+    miembros: Number(g?.size ?? parts.length) || parts.length,
+    admin: !!(yoP?.admin || (yo && telDe(g?.owner ?? "") === yo)),
+    cerrado: !!g?.announce, info_at: new Date().toISOString(), sincronizado_at: new Date().toISOString(), fuera: false,
+  };
+}
+const FUERA = /not-authorized|item-not-found|forbidden|not a participant|no participa|403|404/i;
+
+/** Lee los datos de los grupos pendientes (o los más antiguos) de un número, varios a la vez, hasta agotar el tiempo. */
+async function completarGrupos(eid: string, n: Numero, s: Servidor, hasta: number, todos = false) {
   const yo = await propioTel(s, eid, n);
-  const lista = await evo(s, `/group/fetchAllGroups/${inst(n)}?getParticipants=true`);
-  const grupos = (Array.isArray(lista) ? lista : lista?.groups ?? []) as any[];
-  const { data: ya } = await db.from("mkt_com_grupos").select("jid,numero,admin").eq("empresa_id", eid);
+  let q = db.from("mkt_com_grupos").select("id,jid").eq("empresa_id", eid).eq("numero", n.herramienta).eq("fuera", false);
+  if (!todos) q = q.is("info_at", null);
+  const { data: gs } = await q.order("info_at", { ascending: true, nullsFirst: true }).limit(600);
+  const cola = [...(gs ?? [])] as { id: string; jid: string }[];
+  let hechos = 0;
+  const trabajador = async () => {
+    while (cola.length && Date.now() < hasta) {
+      const g = cola.shift()!;
+      try {
+        const info = await infoGrupo(s, n, g.jid);
+        await db.from("mkt_com_grupos").update(datosGrupo(info, yo)).eq("id", g.id);
+      } catch (e) {
+        const msg = String((e as Error).message ?? e);
+        await db.from("mkt_com_grupos").update({ info_at: new Date().toISOString(), fuera: FUERA.test(msg) }).eq("id", g.id);
+      }
+      hechos++;
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, trabajador));
+  return { hechos, pendientes: cola.length };
+}
+
+/** Lista los grupos de un número y los guarda en mkt_com_grupos (sin tocar la campaña de los ya vinculados);
+ *  después lee los datos de cada uno poco a poco (lo que no dé tiempo lo sigue el repaso de cada minuto). */
+async function sincronizar(eid: string, n: Numero, s: Servidor, hasta: number) {
+  const lista = await listarGrupos(s, n);
+  const { data: ya } = await db.from("mkt_com_grupos").select("jid,numero,fuera").eq("empresa_id", eid);
   const prev = new Map((ya ?? []).map((g: any) => [g.jid, g]));
-  const ahora = new Date().toISOString();
-  const filas = grupos.filter((g) => String(g.id ?? "").endsWith("@g.us")).map((g) => {
-    const parts = (g.participants ?? []) as any[];
-    const yoP = parts.find((p) => telDe(p) === yo);
-    const admin = !!(yoP?.admin || (yo && telDe(g.owner ?? g.subjectOwner) === yo));
-    const p = prev.get(g.id) as any;
-    // Si el grupo está en dos de nuestros números, se queda con el que es administrador.
-    const numero = !p?.numero || admin || !p.admin ? n.herramienta : p.numero;
-    return {
-      empresa_id: eid, jid: g.id, nombre: g.subject ?? null, descripcion: g.desc ?? g.description ?? null,
-      miembros: Number(g.size ?? parts.length) || parts.length, admin: numero === n.herramienta ? admin : p.admin,
-      cerrado: !!g.announce, numero, sincronizado_at: ahora,
-    };
-  });
-  for (let i = 0; i < filas.length; i += 200) {
-    const { error } = await db.from("mkt_com_grupos").upsert(filas.slice(i, i + 200), { onConflict: "empresa_id,jid" });
+  const nuevos = lista.filter((g) => !prev.has(g.jid)).map((g) => ({ empresa_id: eid, jid: g.jid, numero: n.herramienta, nombre: g.nombre, foto: g.foto }));
+  for (let i = 0; i < nuevos.length; i += 200) {
+    const { error } = await db.from("mkt_com_grupos").upsert(nuevos.slice(i, i + 200), { onConflict: "empresa_id,jid", ignoreDuplicates: true });
     if (error) throw new Error(error.message);
   }
-  await db.from("mkt_com_numeros").upsert({ empresa_id: eid, numero: n.herramienta, instancia: n.datos.instancia, grupos_at: ahora }, { onConflict: "empresa_id,numero" });
-  await log(eid, "info", "grupos", `Sincronizados ${filas.length} grupos de ${n.datos.nombre ?? n.herramienta}.`, { numero: n.herramienta });
-  return filas.length;
+  // Grupos que estaban marcados como «fuera» y vuelven a salir: se vuelven a leer.
+  const vuelven = lista.filter((g) => (prev.get(g.jid) as any)?.fuera).map((g) => g.jid);
+  if (vuelven.length) await db.from("mkt_com_grupos").update({ fuera: false, info_at: null }).eq("empresa_id", eid).in("jid", vuelven);
+  await db.from("mkt_com_numeros").upsert({ empresa_id: eid, numero: n.herramienta, instancia: n.datos.instancia, grupos_at: new Date().toISOString() }, { onConflict: "empresa_id,numero" });
+  const r = await completarGrupos(eid, n, s, hasta);
+  if (nuevos.length) await log(eid, "info", "grupos", `${nuevos.length} grupos nuevos encontrados en ${n.datos.nombre ?? n.herramienta}.`, { numero: n.herramienta });
+  return { grupos: lista.length, nuevos: nuevos.length, pendientes: r.pendientes };
 }
 
 async function invitacion(s: Servidor, n: Numero, jid: string, nueva = false) {
@@ -197,7 +241,7 @@ async function crearGrupos(eid: string, cid: string, nombre: string, descripcion
     const url = await invitacion(s, n, jid).catch(() => null);
     const { data: g } = await db.from("mkt_com_grupos").upsert({
       empresa_id: eid, jid, campana_id: cid, numero: n.herramienta, nombre: subject, descripcion: descripcion || null, invitacion: url,
-      miembros: 1, admin: true, cerrado: cerrar, orden, origen: "creado", vinculado_at: new Date().toISOString(), sincronizado_at: new Date().toISOString(),
+      miembros: 1, admin: true, cerrado: cerrar, orden, origen: "creado", vinculado_at: new Date().toISOString(), sincronizado_at: new Date().toISOString(), info_at: new Date().toISOString(),
     }, { onConflict: "empresa_id,jid" }).select("id").single();
     if (g) creados.push(g.id);
     await log(eid, "info", "grupos", `Grupo «${subject}» creado en «${c.nombre}».`, { grupo: g?.id, campana: cid });
@@ -393,18 +437,14 @@ async function comprobarNumeros(eid: string) {
 /** Compara los miembros reales de los grupos vinculados con los guardados: altas y bajas aunque el webhook no haya avisado. */
 async function reconciliar(eid: string) {
   const s = await servidor(eid);
-  const { data: gs } = await db.from("mkt_com_grupos").select("id,jid,numero,miembros").eq("empresa_id", eid).not("campana_id", "is", null);
-  if (!gs?.length) return 0;
+  const { data: gs } = await db.from("mkt_com_grupos").select("id,jid,numero,miembros").eq("empresa_id", eid).not("campana_id", "is", null).eq("fuera", false);
   let cambios = 0;
   for (const n of await numeros(eid)) {
-    const mios = gs.filter((g: any) => g.numero === n.herramienta);
+    const mios = (gs ?? []).filter((g: any) => g.numero === n.herramienta);
     if (!mios.length) continue;
     const yo = await propioTel(s, eid, n);
-    const lista = await evo(s, `/group/fetchAllGroups/${inst(n)}?getParticipants=true`).catch(() => null);
-    if (!Array.isArray(lista)) continue;
-    const real = new Map(lista.map((g: any) => [g.id, g]));
-    for (const g of mios) {
-      const r: any = real.get(g.jid);
+    for (const g of mios.slice(0, 80)) {
+      const r: any = await infoGrupo(s, n, g.jid).catch(() => null);
       if (!r) continue;
       const tels = new Set(((r.participants ?? []) as any[]).map(telDe).filter((t) => t && t !== yo));
       const { data: act } = await db.from("mkt_com_miembros").select("tel").eq("grupo_id", g.id).is("baja_at", null);
@@ -414,11 +454,135 @@ async function reconciliar(eid: string) {
       if (altas.length) await db.rpc("mkt_com_participantes", { eid, p_jid: g.jid, accion: "add", tels: altas, cuando: new Date().toISOString(), aproximado: true });
       if (bajas.length) await db.rpc("mkt_com_participantes", { eid, p_jid: g.jid, accion: "remove", tels: bajas, cuando: new Date().toISOString(), aproximado: true });
       cambios += altas.length + bajas.length;
-      await db.from("mkt_com_grupos").update({ miembros: Number(r.size ?? r.participants?.length ?? g.miembros), nombre: r.subject ?? undefined, cerrado: !!r.announce, sincronizado_at: new Date().toISOString() }).eq("id", g.id);
+      await db.from("mkt_com_grupos").update(datosGrupo(r, yo)).eq("id", g.id);
     }
   }
   await db.from("mkt_com_ajustes").update({ reconciliar_at: new Date().toISOString() }).eq("empresa_id", eid);
   return cambios;
+}
+
+// ─────────────────────────────── automatizaciones de cada campaña (las de entrar/salir van en SQL)
+
+type Regla = { id: string; cuando: string; accion: string; valor?: string; at?: string; activa?: boolean; hecho_at?: string | null;
+  margen?: number; descripcion?: string; cerrar?: boolean; bloquear?: boolean; foto?: string;
+  via?: "cola" | "api"; numero?: string; por_hora?: number; por_dia?: number; horario?: boolean; plantilla?: string };
+
+// ─────────────────────────────── privados al entrar (cola de seguridad o API oficial)
+
+/** Hora en Madrid (0-23). */
+const horaMadrid = (d = new Date()) => Number(new Intl.DateTimeFormat("es-ES", { hour: "numeric", hourCycle: "h23", timeZone: "Europe/Madrid" }).format(d));
+
+async function enviarPrivado(eid: string, n: { herramienta: string; secreto: string; datos: Record<string, any> }, tel: string, texto: string, plantilla?: string) {
+  const d = n.datos ?? {};
+  if (d.modo === "api") {
+    const tpl = plantilla || d.plantilla;
+    const cuerpo = tpl
+      ? { type: "template", template: { name: tpl, language: { code: d.idioma || "es" }, components: [{ type: "body", parameters: [{ type: "text", text: texto.replace(/\s*\n+\s*/g, " · ").slice(0, 1000) }] }] } }
+      : { type: "text", text: { body: texto, preview_url: true } };
+    const r = await fetch(`https://graph.facebook.com/v23.0/${encodeURIComponent(d.phone_number_id)}/messages`, {
+      method: "POST", headers: { authorization: `Bearer ${n.secreto}`, "content-type": "application/json" },
+      body: JSON.stringify({ messaging_product: "whatsapp", to: tel, ...cuerpo }), signal: AbortSignal.timeout(20000),
+    });
+    if (!r.ok) throw new Error(`API de WhatsApp ${r.status}: ${(await r.text()).slice(0, 200)}`);
+    return;
+  }
+  const s = await servidor(eid);
+  await evo(s, `/message/sendText/${encodeURIComponent(String(d.instancia))}`, { number: tel, text: texto, delay: 1200 + Math.floor(Math.random() * 2500) });
+}
+
+/** Manda los privados pendientes. Por la cola de seguridad: como mucho 1 por número y minuto, con tope por hora y por día,
+ *  solo de 9 a 21 h (Madrid) y caducan a las 24 h sin mandarse. Por la API oficial: hasta 20 por minuto. */
+async function procesarPrivados(t0: number) {
+  const { data: pend } = await db.from("mkt_com_privados").select("*").eq("estado", "pendiente").lte("proximo_at", new Date().toISOString()).order("proximo_at").limit(100);
+  if (!pend?.length) return 0;
+  const usados = new Map<string, number>(); // envíos de este minuto por número
+  let hechos = 0;
+  const camps = new Map<string, any>();
+  const creds = new Map<string, any[]>();
+  for (const p of pend as any[]) {
+    if (Date.now() - t0 > 125000) break;
+    const pospone = (min: number, error?: string) => db.from("mkt_com_privados").update({ proximo_at: new Date(Date.now() + min * 60000).toISOString(), error: error ?? null }).eq("id", p.id);
+    if (Date.parse(p.at) < Date.now() - 24 * 3600000) { await db.from("mkt_com_privados").update({ estado: "omitido", error: "Caducado: no hubo hueco en 24 h" }).eq("id", p.id); continue; }
+    if (!camps.has(p.campana_id)) camps.set(p.campana_id, (await db.from("mkt_com_campanas").select("id,nombre,numero,estado,auto").eq("id", p.campana_id).maybeSingle()).data);
+    const c = camps.get(p.campana_id);
+    const r = ((c?.auto?.reglas ?? []) as Regla[]).find((x) => x.id === p.regla_id);
+    if (!c || c.estado === "archivada" || !r || r.activa === false || r.accion !== "privado") { await db.from("mkt_com_privados").update({ estado: "cancelado", error: "La automatización ya no está activa" }).eq("id", p.id); continue; }
+    if (!creds.has(p.empresa_id)) creds.set(p.empresa_id, ((await db.from("mkt_credenciales").select("herramienta,secreto,datos").eq("empresa_id", p.empresa_id).like("herramienta", "wa\\_%")).data ?? []));
+    const ns = creds.get(p.empresa_id)!;
+    const api = p.via === "api";
+    const n = ns.find((x: any) => x.herramienta === (p.numero || r.numero) && (api ? x.datos?.modo === "api" : x.datos?.modo === "evo"))
+      ?? (api ? ns.find((x: any) => x.datos?.modo === "api") : ns.find((x: any) => x.herramienta === c.numero && x.datos?.modo === "evo") ?? ns.find((x: any) => x.datos?.modo === "evo" && x.datos?.principal) ?? ns.find((x: any) => x.datos?.modo === "evo"));
+    if (!n) { await db.from("mkt_com_privados").update({ estado: "fallido", error: api ? "No hay número de la API oficial conectado" : "No hay número conectado por QR" }).eq("id", p.id); continue; }
+    if (!api) {
+      if (r.horario !== false) { const h = horaMadrid(); if (h < 9 || h >= 21) { await pospone(30); continue; } }
+      if ((usados.get(n.herramienta) ?? 0) >= 1) continue;
+      const hace = (ms: number) => new Date(Date.now() - ms).toISOString();
+      const { count: h1 } = await db.from("mkt_com_privados").select("id", { count: "exact", head: true }).eq("numero", n.herramienta).eq("estado", "enviado").gte("enviado_at", hace(3600000));
+      const { count: d1 } = await db.from("mkt_com_privados").select("id", { count: "exact", head: true }).eq("numero", n.herramienta).eq("estado", "enviado").gte("enviado_at", hace(86400000));
+      if ((h1 ?? 0) >= Math.min(r.por_hora ?? 20, 60)) { await pospone(10); continue; }
+      if ((d1 ?? 0) >= Math.min(r.por_dia ?? 100, 300)) { await pospone(60); continue; }
+    } else if ((usados.get(n.herramienta) ?? 0) >= 20) continue;
+    usados.set(n.herramienta, (usados.get(n.herramienta) ?? 0) + 1);
+    // Se toma (si otro proceso ya lo tomó, no se repite).
+    const { data: tomado } = await db.from("mkt_com_privados").update({ estado: "enviando", numero: n.herramienta, intentos: p.intentos + 1 }).eq("id", p.id).eq("estado", "pendiente").select("id");
+    if (!tomado?.length) continue;
+    let nombre = "";
+    if (p.persona_id) { const { data: per } = await db.from("mkt_personas").select("nombre").eq("id", p.persona_id).maybeSingle(); nombre = String(per?.nombre ?? "").split(" ")[0]; }
+    const texto = String(r.valor ?? "").replace(/\{\s*nombre\s*\}/gi, nombre).replace(/\{\s*campa(ñ|n)a\s*\}/gi, c.nombre).replace(/ {2,}/g, " ").replace(/ ([,.!?])/g, "$1").trim();
+    try {
+      await enviarPrivado(p.empresa_id, n, p.tel, texto, r.plantilla);
+      await db.from("mkt_com_privados").update({ estado: "enviado", enviado_at: new Date().toISOString(), error: null }).eq("id", p.id);
+      hechos++;
+    } catch (e) {
+      const err = String((e as Error).message ?? e).slice(0, 300);
+      if (p.intentos + 1 >= 3) {
+        await db.from("mkt_com_privados").update({ estado: "fallido", error: err }).eq("id", p.id);
+        await log(p.empresa_id, "aviso", "privado", `«${c.nombre}»: no se pudo mandar un privado de bienvenida: ${err}`, { campana: c.id, privado: p.id });
+      } else await db.from("mkt_com_privados").update({ estado: "pendiente", error: err, proximo_at: new Date(Date.now() + 5 * 60000 * (p.intentos + 1)).toISOString() }).eq("id", p.id);
+    }
+  }
+  return hechos;
+}
+
+async function automatizaciones() {
+  // Reglas con fecha: cerrar/abrir el chat, cambiar nombre, descripción o foto de todos los grupos de la campaña.
+  const { data: fechas } = await db.rpc("mkt_com_reglas_fecha");
+  for (const f of (fechas ?? []) as { campana_id: string; regla: Regla }[]) {
+    const { data: c } = await db.from("mkt_com_campanas").select("id,empresa_id,nombre,auto").eq("id", f.campana_id).single();
+    if (!c) continue;
+    const reglas = ((c.auto?.reglas ?? []) as Regla[]).map((r) => r.id === f.regla.id ? { ...r, hecho_at: new Date().toISOString() } : r);
+    // Primero se marca como hecha (si algo falla no se repite en bucle; queda en el registro).
+    await db.from("mkt_com_campanas").update({ auto: { ...c.auto, reglas } }).eq("id", c.id);
+    const { data: gs } = await db.from("mkt_com_grupos").select("id").eq("campana_id", c.id).eq("fuera", false);
+    const ids = (gs ?? []).map((g: any) => g.id);
+    if (!ids.length) continue;
+    const r = f.regla, cambios: Record<string, any> = {};
+    if (r.accion === "cerrar") cambios.cerrar = true;
+    else if (r.accion === "abrir") cambios.cerrar = false;
+    else if (r.accion === "nombre" && r.valor?.trim()) cambios.nombre = r.valor;
+    else if (r.accion === "descripcion") cambios.descripcion = r.valor ?? "";
+    else if (r.accion === "foto" && r.foto) cambios.foto = r.foto;
+    else continue;
+    await log(c.empresa_id, "info", "auto", `«${c.nombre}»: automatización programada en marcha (${r.accion}).`, { campana: c.id, regla: r.id });
+    await masivo(c.empresa_id, ids, cambios).catch((e) => log(c.empresa_id, "error", "auto", `«${c.nombre}»: la automatización falló: ${e}`, { campana: c.id, regla: r.id }));
+  }
+  // Grupo lleno → crear uno nuevo (copiando nombre con {n}, descripción y ajustes de la regla).
+  const { data: llenas } = await db.rpc("mkt_com_necesitan_grupo");
+  for (const x of (llenas ?? []) as any[]) {
+    const cid = typeof x === "string" ? x : x.mkt_com_necesitan_grupo ?? x.id;
+    const { data: c } = await db.from("mkt_com_campanas").select("id,empresa_id,nombre,auto").eq("id", cid).single();
+    if (!c) continue;
+    await db.from("mkt_com_campanas").update({ auto: { ...c.auto, auto_grupo_at: new Date().toISOString() } }).eq("id", c.id);
+    const r = ((c.auto?.reglas ?? []) as Regla[]).find((y) => y.cuando === "lleno" && y.accion === "crear_grupo");
+    if (!r) continue;
+    try {
+      const ids = await crearGrupos(c.empresa_id, c.id, r.valor?.trim() || `${c.nombre} {n}`, r.descripcion ?? "", 1, r.cerrar !== false, r.bloquear !== false);
+      if (r.foto && ids.length) await masivo(c.empresa_id, ids, { foto: r.foto }).catch(() => {});
+      await log(c.empresa_id, "info", "auto", `«${c.nombre}»: los grupos se estaban llenando y se ha creado uno nuevo automáticamente.`, { campana: c.id });
+    } catch (e) {
+      await log(c.empresa_id, "error", "auto", `«${c.nombre}»: no se pudo crear el grupo nuevo automáticamente: ${(e as Error).message ?? e}`, { campana: c.id });
+    }
+  }
 }
 
 /** Manda al webhook externo (Slack u otro) las alertas nuevas. */
@@ -437,14 +601,27 @@ async function tick() {
   await expandir();
   const r = await procesarCola(t0);
   const { data: emps } = await db.from("mkt_com_ajustes").select("*");
+  await automatizaciones().catch((e) => console.error("com auto", e));
+  const privados = await procesarPrivados(t0).catch((e) => { console.error("com privados", e); return 0; });
   for (const a of (emps ?? []) as Ajustes[]) {
     try {
       if (!a.salud_at || Date.now() - Date.parse(a.salud_at) > 4.5 * 60000) await comprobarNumeros(a.empresa_id);
-      if ((!a.reconciliar_at || Date.now() - Date.parse(a.reconciliar_at) > 9.5 * 60000) && Date.now() - t0 < 110000) await reconciliar(a.empresa_id);
+      if ((!a.reconciliar_at || Date.now() - Date.parse(a.reconciliar_at) > 9.5 * 60000) && Date.now() - t0 < 100000) await reconciliar(a.empresa_id);
+      // Lista de grupos de cada número conectado (cada hora) y datos de los grupos que faltan por leer.
+      const s = await servidor(a.empresa_id).catch(() => null);
+      const { data: est } = await db.from("mkt_com_numeros").select("numero,estado,grupos_at").eq("empresa_id", a.empresa_id);
+      for (const n of s ? await numeros(a.empresa_id) : []) {
+        if (Date.now() - t0 > 115000) break;
+        const e: any = (est ?? []).find((x: any) => x.numero === n.herramienta);
+        if (e?.estado !== "conectado") continue;
+        const hasta = Math.min(t0 + 125000, Date.now() + 45000);
+        if (!e.grupos_at || Date.now() - Date.parse(e.grupos_at) > 59 * 60000) await sincronizar(a.empresa_id, n, s!, hasta);
+        else await completarGrupos(a.empresa_id, n, s!, hasta);
+      }
     } catch (e) { console.error("com tick", a.empresa_id, e); }
     await notificar(a.empresa_id, a.alerta_webhook).catch(() => {});
   }
-  return r;
+  return { ...r, privados };
 }
 
 // ─────────────────────────────── entrada
@@ -465,14 +642,29 @@ Deno.serve(async (req) => {
       await ajustes(eid);
       return json({ numeros: await comprobarNumeros(eid) });
     }
+    if (accion === "numeros") {
+      // Todos los números de WhatsApp (QR del servidor propio y API oficial), para elegir por cuál salen los privados.
+      await miembro(req, eid);
+      const { data } = await db.from("mkt_credenciales").select("herramienta,datos").eq("empresa_id", eid).like("herramienta", "wa\\_%");
+      return json({ numeros: (data ?? []).map((n: any) => ({ numero: n.herramienta, nombre: n.datos?.nombre ?? n.herramienta, modo: n.datos?.modo ?? "", plantilla: n.datos?.plantilla ?? "" })) });
+    }
     if (accion === "sincronizar") {
       await miembro(req, eid, "editar");
       const s = await servidor(eid);
       const ns = (await numeros(eid)).filter((n) => !body.numero || n.herramienta === body.numero);
       if (!ns.length) throw new Error("No hay números de WhatsApp en el servidor propio: añádelo en Configuración › Conexiones › WhatsApp");
-      let total = 0;
-      for (const n of ns) total += await sincronizar(eid, n, s);
-      return json({ ok: true, grupos: total });
+      // Hasta ~40 s esperando; lo que falte por leer lo sigue el repaso de cada minuto.
+      const hasta = Date.now() + 40000;
+      const r = { grupos: 0, nuevos: 0, pendientes: 0 };
+      const errores: string[] = [];
+      const { data: est } = await db.from("mkt_com_numeros").select("numero,estado").eq("empresa_id", eid);
+      for (const n of ns) {
+        if ((est ?? []).find((x: any) => x.numero === n.herramienta)?.estado === "desconectado") { errores.push(`${n.datos.nombre ?? n.herramienta} está desconectado (reconéctalo con el QR)`); continue; }
+        try { const x = await sincronizar(eid, n, s, hasta); r.grupos += x.grupos; r.nuevos += x.nuevos; r.pendientes += x.pendientes; }
+        catch (e) { errores.push(`${n.datos.nombre ?? n.herramienta}: ${(e as Error).message ?? e}`); }
+      }
+      if (errores.length && !r.grupos) throw new Error(errores.join(" · "));
+      return json({ ok: true, ...r, errores });
     }
     if (accion === "vincular") {
       await miembro(req, eid, "editar");
