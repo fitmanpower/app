@@ -3,22 +3,18 @@
 // fotos de cada hito, ranking de mensajes (CTR y bajas) y evolución de miembros con los hitos marcados.
 import { useEffect, useMemo, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
-import { TIPOS, fechaHora, leerEmbudo, num, pct, type Embudo } from "./datos";
+import { fechaHora, leerEmbudo, num, pct, type Campana, type Embudo } from "./datos";
 import type { Datos } from "./VistaComunidades";
 
-export function Metricas({ d }: { d: Datos }) {
+export function Metricas({ c }: { d: Datos; c: Campana }) {
   const { sesion, aviso } = useMarketing();
-  const visibles = d.campanas.filter((c) => c.estado !== "archivada");
-  const [cid, setCid] = useState(visibles[0]?.id ?? "");
+  const cid = c.id;
   const [datos, setDatos] = useState<{ cid: string; emb: Embudo | null } | null>(null);
   useEffect(() => {
-    if (!cid) return;
     leerEmbudo(sesion.empresaId, cid).then((emb) => setDatos({ cid, emb }), (e) => { setDatos({ cid, emb: null }); aviso((e as Error).message); });
   }, [cid, sesion.empresaId, aviso]);
-  const cargando = !!cid && datos?.cid !== cid;
+  const cargando = datos?.cid !== cid;
   const emb = datos?.cid === cid ? datos.emb : null;
-  const c = d.campanas.find((x) => x.id === cid);
-  if (!visibles.length) return <div className="sis-vacio">Crea una campaña para ver sus métricas.</div>;
   const m = emb?.metricas;
   const pasos = m ? [
     { t: "Clics en enlace", n: m.clics },
@@ -33,9 +29,6 @@ export function Metricas({ d }: { d: Datos }) {
   return (
     <section className="com-met">
       <div className="com-fila">
-        <select value={cid} onChange={(e) => setCid(e.target.value)} aria-label="Campaña">
-          {visibles.map((x) => <option key={x.id} value={x.id}>{TIPOS.find((t) => t.k === x.tipo)?.ico} {x.nombre}</option>)}
-        </select>
         {m?.congelada && <span className="sis-chip">❄ Métricas congeladas al mover sus grupos</span>}
         {cargando && <span className="sis-mut">Cargando…</span>}
       </div>

@@ -112,3 +112,15 @@
   .com-embudo .paso{grid-template-columns:1fr 60px;}.com-embudo .barra,.com-embudo small{display:none}
   .com-timeline li{grid-template-columns:1fr}.com-kpis{grid-template-columns:repeat(3,1fr)}
 }
+
+/* versión sencilla: foto de grupo, nombre editable, automatizaciones de la campaña */
+.com-foto{width:32px;height:32px;border-radius:50%;background:var(--soft);flex:none;object-fit:cover}
+.com-titulo{font-size:20px;font-weight:700;border:1px solid transparent;border-radius:6px;padding:2px 6px;margin-left:-6px;background:transparent;min-width:280px}
+.com-titulo:hover,.com-titulo:focus{border-color:var(--line);background:var(--bg,#fff)}
+.com-reglas{list-style:none;padding:0;margin:12px 0;display:flex;flex-direction:column;gap:8px}
+.com-reglas li{display:flex;align-items:center;gap:12px;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.com-reglas li.off{opacity:.55}
+.com-reglas .ico{font-size:20px}
+.com-reglas .t{flex:1;display:flex;flex-direction:column}
+.com-reglas .t small{color:var(--mut);font-size:12px}
+.com-regla-ed{border:1px solid var(--ink);border-radius:10px;padding:12px}
