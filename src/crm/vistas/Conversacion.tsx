@@ -99,6 +99,7 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
   const [enviando, setEnviando] = useState(false);
   const [via, setVia] = useState<"IG" | "WA" | null>(null);
   const [nota, setNota] = useState(false);
+  const [extras, setExtras] = useState(false); // barra estrecha (móvil): nota, adjuntar, 📅 y emojis tras el «+»
   const [resumir, setResumir] = useState(0);
   const [respondiendo, setRespondiendo] = useState<MensajeGuardado | null>(null);
   const claveFiltro = filtroNum ? JSON.stringify(filtroNum) : "";
@@ -339,6 +340,9 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
               )}
               {nota && <div className="wa-nota-aviso"><IcoNota t={14} /> Nota interna: solo la ve el equipo, no se envía.</div>}
               <div className={"wa-barra" + (nota ? " nota" : "")}>
+                <button type="button" className={"wa-icono wa-mas" + (extras ? " on" : "")} onClick={() => setExtras(!extras)} title={extras ? "Cerrar" : "Nota, adjuntar, enlace de reserva, emojis"} aria-label="Más opciones" aria-expanded={extras}>
+                  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" style={{ transform: extras ? "rotate(45deg)" : undefined, transition: "transform .15s" }}><path d="M12 5v14M5 12h14" /></svg></button>
+                <div className={"wa-extras" + (extras ? " abierto" : "")}>
                 <button type="button" className={"wa-icono" + (nota ? " on" : "")} onClick={() => setNota(!nota)} title={nota ? "Volver a escribir un mensaje" : "Escribir una nota interna (no se envía)"} aria-label="Nota interna"><IcoNota /></button>
                 {canal === "WA" && !nota && <>
                   <button type="button" className="wa-icono" disabled={enviando} onClick={() => archivoRef.current?.click()} title="Enviar foto, vídeo o documento" aria-label="Adjuntar"><IcoClip /></button>
@@ -347,7 +351,8 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
                 {!nota && !grupo && <BotonEnlaceReserva empresa={sesion.empresaId} personaId={personaId} canal={canal} disabled={!v.puede}
                   alCrear={(url) => { setTexto((t) => (t.trim() ? t.replace(/\s*$/, "\n") : "") + url); cajaTexto.current?.focus(); }} />}
                 <BotonEmojis disabled={!v.puede && !nota} alElegir={ponerEmoji} />
-                <textarea ref={cajaTexto} value={texto} onChange={(e) => setTexto(e.target.value)}
+                </div>
+                <textarea ref={cajaTexto} onFocus={() => setExtras(false)} value={texto} onChange={(e) => setTexto(e.target.value)}
                   placeholder={nota ? "Escribe la nota" : v.puede ? "Escribe un mensaje" : "No se puede escribir ahora"}
                   disabled={!v.puede && !nota} rows={Math.min(6, Math.max(1, texto.split("\n").length))} maxLength={nota || canal === "WA" ? 4000 : 1000}
                   onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviar(); } }} />
