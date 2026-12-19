@@ -9,7 +9,7 @@
 // y se puede repescar a quien lo deja a medias (el enlace del recordatorio trae ?seguir=<token>).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FN_AGENDA } from "./datos";
-import { esColor, htmlDe } from "./textoRico";
+import { esColor, htmlDe, soloTexto } from "./textoRico";
 import { anchoLogo, bloquesDefecto, CABECERA_CALENDARIO, camposContacto, CON_BOTON, grandeDe, PASOS_DEFECTO, type Apariencia, type BloqueFin, type PasoReserva, type Pregunta } from "./logica";
 import { Publico, despertarFormularios, precargarFormulario, type EnCalendario } from "@/formularios/publico/Publico";
 
@@ -166,6 +166,8 @@ export function Reserva({ slug }: { slug: string }) {
   const [dia, setDia] = useState<string | null>(null);
   const [marcada, setMarcada] = useState<string | null>(null); // hora pulsada (muestra «Seleccionar»)
   const [hora, setHora] = useState<string | null>(null); // hora elegida
+  const [verHoras, setVerHoras] = useState(false); // móvil: tras pulsar un día se pasa a la lista de horas (como Calendly)
+  const [descAbierta, setDescAbierta] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
   const [errores, setErrores] = useState<Record<string, string>>({});
@@ -506,6 +508,7 @@ export function Reserva({ slug }: { slug: string }) {
       </div>
     );
 
+  const descLarga = soloTexto(info.descripcion).length > 180;
   const izq = (
         <aside className="gh-izq">
           {bi === 0 ? <img className="gh-logo" src={logo} alt="FitManPower" style={{ width: anchoLogo(ap.logo_ancho) }} />
@@ -514,7 +517,10 @@ export function Reserva({ slug }: { slug: string }) {
           <div className="gh-det"><IcoReloj /><span>{durTxt(info.duracion_min)}</span></div>
           {(paso.t === "fecha" || hora) && <div className="gh-det"><IcoCal /><span>{rango ?? (marcada ? `${horaDe(marcada, zona)} - ${finTxt(marcada)} , ${fechaLarga(marcada, zona)}` : diaSel ? fechaLarga(diaSel + "T12:00:00Z", "UTC") : "")}</span></div>}
           {paso.t !== "fecha" && hora && <div className="gh-det"><IcoMundo /><span>{zona} ({desfase(zona).replace(":00", "").replace(/([+-])0/, "$1")})</span></div>}
-          {(paso.t === "fecha" || bi === 0) && info.descripcion && <div className="gh-desc rico" dangerouslySetInnerHTML={{ __html: htmlDe(info.descripcion) }} />}
+          {(paso.t === "fecha" || bi === 0) && info.descripcion && <div className="gh-desc-caja">
+            <div className={"gh-desc rico" + (descLarga && !descAbierta ? " plegada" : "")} dangerouslySetInnerHTML={{ __html: htmlDe(info.descripcion) }} />
+            {descLarga && <button type="button" className="gh-desc-mas" onClick={() => setDescAbierta(!descAbierta)}>{descAbierta ? "Ver menos" : "Ver más"}</button>}
+          </div>}
         </aside>
   );
 
@@ -549,12 +555,20 @@ export function Reserva({ slug }: { slug: string }) {
     <div className="gh-fondo" style={estilo}>
       <div className="gh-pila">
       {paso.t === "fecha" && avisoArriba}
-      <div className="gh-card">
+      <div className={"gh-card" + (paso.t === "fecha" && verHoras && diaSel ? " gh-m-horas" : "")}>
         {izq}
+
+        {paso.t === "fecha" && verHoras && diaSel && (
+          <div className="gh-m-bar">
+            <button type="button" className="gh-volver" aria-label="Volver al calendario" onClick={() => { setVerHoras(false); setMarcada(null); }}>
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M19 12H5M11 6l-6 6 6 6" /></svg></button>
+            <div><b>{fechaLarga(diaSel + "T12:00:00Z", "UTC")}</b><small>{durTxt(info.duracion_min)} · {etiquetaZona(zona)}</small></div>
+          </div>
+        )}
 
         {paso.t === "fecha" && (
           <section className="gh-der">
-            <h2>Seleccione la Fecha &amp; Hora</h2>
+            <h2 className="gh-tit-fecha">Seleccione la Fecha &amp; Hora</h2>
             <div className="gh-cal-y-horas">
               <div className="gh-cal">
                 <div className="gh-mes">
@@ -565,7 +579,7 @@ export function Reserva({ slug }: { slug: string }) {
                 <div className="gh-rejilla">
                   {DIAS.map((d) => <div key={d} className="gh-dsem">{d}</div>)}
                   {celdas.map((c, i) => c === null ? <div key={"v" + i} /> : (
-                    <button type="button" key={c} disabled={!porDia.has(c)} onClick={() => { setDia(c); setMarcada(null); }}
+                    <button type="button" key={c} disabled={!porDia.has(c)} onClick={() => { setDia(c); setMarcada(null); setVerHoras(true); }}
                       className={"gh-dia" + (c === diaSel ? " on" : "") + (c === hoy ? " hoy" : "")}>{Number(c.slice(8))}</button>
                   ))}
                 </div>
@@ -573,7 +587,7 @@ export function Reserva({ slug }: { slug: string }) {
                 {huecos && !huecos.length && <p className="gh-meta">No quedan horas libres. {wa && <a href={wa}>Escríbenos por WhatsApp</a>}</p>}
                 <label className="gh-zona-t">Zona horaria</label>
                 <div className="gh-zona"><IcoMundo />
-                  <select value={zona} onChange={(e) => { setZona(e.target.value); setDia(null); setMes(null); setMarcada(null); }}>
+                  <select value={zona} onChange={(e) => { setZona(e.target.value); setDia(null); setMes(null); setMarcada(null); setVerHoras(false); }}>
                     {(listaZonas.includes(zona) ? listaZonas : [zona, ...listaZonas]).map((z) => <option key={z} value={z}>{etiquetaZona(z)}</option>)}
                   </select>
                 </div>

@@ -19,6 +19,7 @@ import { EditorPixeles } from "./EditorPixeles";
 import { FlujosEditor } from "./FlujosEditor";
 import { EditorDescripcion } from "./EditorDescripcion";
 import { ReglasAtribucion } from "./ReglasAtribucion";
+import { leerTipos, type TipoLlamada } from "@/crm/grabaciones";
 import { leerFormularios as leerFrm, type Formulario as Frm } from "@/formularios/datos";
 
 /** Dirección pública de reserva (agenda.fitmanpower.com cuando esté el DNS; mientras, la de la app). */
@@ -304,6 +305,7 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, seccion, en
             </div>
             <div className="ge-2">
               <label className="ge-campo">Setter de este calendario<SelectSetter valor={x.setter ?? null} setters={setters} editor={editor} onCambio={(v) => set("setter", v ?? null)} /></label>
+              <SelectTipoLlamada empresa={x.empresa_id} valor={x.tipo_llamada ?? null} editor={editor} onCambio={(v) => set("tipo_llamada", v)} />
             </div>
             {x.setter === SETTER_AUTO && <ReglasAtribucion empresa={x.empresa_id} valor={x.atribucion_id} onCambio={(v) => set("atribucion_id", v)} editor={editor} setters={setters} aviso={aviso} />}
             <label className="ge-switch"><input type="checkbox" checked={x.activo} disabled={!editor} onChange={(e) => set("activo", e.target.checked)} /><span />Calendario activo</label>
@@ -752,4 +754,20 @@ function FormPreseleccion({ eid, valor, onCambio, editor, igual }: { eid: string
       {lista.map((f) => <option key={f.id} value={f.id}>{f.nombre}</option>)}
     </select>
     <small>{igual !== undefined ? "Haz un enlace por formulario (puesto): todos en el mismo calendario de contratación." : "Al reservar, la llamada se une a la respuesta del candidato en ese formulario (mismo email o teléfono). Si tienes varios formularios, cámbialo en cada enlace de reserva."}</small></label>;
+}
+
+/** Detalles básicos › Tipo de llamada (los de Grabaciones › Tipos de llamada): al grabarse, la llamada se analiza como ese tipo. */
+function SelectTipoLlamada({ empresa, valor, editor, onCambio }: { empresa: string; valor: string | null; editor: boolean; onCambio: (v: string) => void }) {
+  const [tipos, setTipos] = useState<TipoLlamada[] | null>(null);
+  useEffect(() => { leerTipos(empresa).then((l) => setTipos(l.filter((t) => t.activo || t.clave === valor)), () => setTipos([])); }, [empresa, valor]);
+  const v = valor ?? "venta";
+  return (
+    <label className="ge-campo">Tipo de llamada (grabaciones)
+      <select value={v} disabled={!editor || !tipos} onChange={(e) => onCambio(e.target.value)}>
+        {tipos && !tipos.some((t) => t.clave === v) && <option value={v}>{v}</option>}
+        {(tipos ?? []).map((t) => <option key={t.id} value={t.clave}>{t.nombre}</option>)}
+      </select>
+      <small>Al grabarse, la llamada se analiza con lo que tenga configurado ese tipo en Llamadas › Tipos de llamada (instrucciones, puntuación, métricas…).</small>
+    </label>
+  );
 }
