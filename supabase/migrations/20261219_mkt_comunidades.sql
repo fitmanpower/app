@@ -257,18 +257,22 @@ do $$ declare t text; begin
   foreach t in array array['mkt_com_ajustes','mkt_com_numeros','mkt_com_plantillas','mkt_com_campanas','mkt_com_grupos','mkt_com_enlaces',
     'mkt_com_cortos','mkt_com_clics','mkt_com_envios','mkt_com_cola','mkt_com_miembros','mkt_com_eventos','mkt_com_snapshots','mkt_com_movimientos','mkt_com_log'] loop
     execute format('alter table public.%I enable row level security', t);
-    execute format('drop policy if exists leer on public.%I', t);
+    if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = t and policyname = 'leer') then
     execute format('create policy leer on public.%I for select to authenticated using (public.mkt_es_miembro(empresa_id))', t);
+    end if;
   end loop;
   foreach t in array array['mkt_com_ajustes','mkt_com_plantillas','mkt_com_campanas','mkt_com_enlaces','mkt_com_envios'] loop
-    execute format('drop policy if exists editar on public.%I', t);
+    if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = t and policyname = 'editar') then
     execute format('create policy editar on public.%I for all to authenticated using (public.mkt_es_miembro(empresa_id, true)) with check (public.mkt_es_miembro(empresa_id, true))', t);
+    end if;
   end loop;
   -- Grupos: el editor cambia campaña y orden (vincular, rotación); lo de WhatsApp (nombre, foto…) lo hace la función.
-  drop policy if exists editar on public.mkt_com_grupos;
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'mkt_com_grupos' and policyname = 'editar') then
   create policy editar on public.mkt_com_grupos for update to authenticated using (public.mkt_es_miembro(empresa_id, true)) with check (public.mkt_es_miembro(empresa_id, true));
-  drop policy if exists visto on public.mkt_com_log;
+  end if;
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'mkt_com_log' and policyname = 'visto') then
   create policy visto on public.mkt_com_log for update to authenticated using (public.mkt_es_miembro(empresa_id)) with check (public.mkt_es_miembro(empresa_id));
+  end if;
 end $$;
 do $$ begin alter publication supabase_realtime add table public.mkt_com_cola; exception when duplicate_object then null; end $$;
 do $$ begin alter publication supabase_realtime add table public.mkt_com_log; exception when duplicate_object then null; end $$;
@@ -546,10 +550,9 @@ begin
   end if;
   return new;
 end $$;
-drop trigger if exists mkt_com_recolocar on public.mkt_com_campanas;
-create trigger mkt_com_recolocar after update of hitos on public.mkt_com_campanas for each row execute function public.mkt_com_recolocar();
+create or replace trigger mkt_com_recolocar after update of hitos on public.mkt_com_campanas for each row execute function public.mkt_com_recolocar();
 
--- Genera la secuencia de una campaña a partir de su plantilla (borra la anterior pendiente y la rehace).
+-- Genera la secuencia de una campaña a partir de su plantilla (cancela la anterior pendiente y la rehace).
 create or replace function public.mkt_com_generar_secuencia(eid uuid, cid uuid) returns integer
 language plpgsql security definer set search_path = public as $$
 declare c mkt_com_campanas; p mkt_com_plantillas; m jsonb; h jsonb; n int := 0; cuando timestamptz;
@@ -558,7 +561,7 @@ begin
   select * into c from mkt_com_campanas where id = cid and empresa_id = eid;
   if c.plantilla_id is null then raise exception 'La campaña no tiene plantilla'; end if;
   select * into p from mkt_com_plantillas where id = c.plantilla_id;
-  delete from mkt_com_envios where campanas = array[cid] and motivo = 'secuencia' and estado = 'programado';
+  update mkt_com_envios set estado = 'cancelado' where campanas = array[cid] and motivo = 'secuencia' and estado in ('programado','borrador');
   for m in select * from jsonb_array_elements(p.mensajes) loop
     select x into h from jsonb_array_elements(c.hitos) x where x->>'k' = m->>'hito' limit 1;
     cuando := case when nullif(h->>'at', '') is null then null else (h->>'at')::timestamptz + make_interval(mins => coalesce((m->>'offset_min')::int, 0)) end;
@@ -662,5 +665,5 @@ begin
 end $$;
 revoke all on function public.mkt_com_tick() from public, anon, authenticated;
 
-select cron.unschedule('mkt-com-tick') where exists (select 1 from cron.job where jobname = 'mkt-com-tick');
+-- cron.schedule con un nombre que ya existe actualiza ese trabajo (no se duplica).
 select cron.schedule('mkt-com-tick', '* * * * *', 'select public.mkt_com_tick()');
