@@ -1,7 +1,18 @@
 "use client";
-// Notificaciones de un calendario: qué se manda, cuándo, a quién, desde qué cuenta y con qué texto.
+// Automatizaciones de un calendario: una pestaña por resultado de la agenda (cualifica, setteo, no cualifica) y otra para el equipo.
+// En cada una, la línea de tiempo de siempre (al reservar → antes de la llamada → si no se presenta → si cambia o cancela)
+// con tarjetas de mensaje: canal, cuándo, horas sin escribir, texto fijo o de la IA y «solo si no ha contestado».
 import { useRef, useState } from "react";
-import { MOMENTOS, VARIABLES_AVISO, textoDefecto, type CanalAviso, type Momento, type Notificacion, type Persona } from "../logica";
+import { RESULTADOS, VARIABLES_AVISO, resultadosDe, textoDefecto, type CanalAviso, type Momento, type Notificacion, type Persona, type Resultado } from "../logica";
+
+type Pestana = Resultado | "equipo";
+const LINEA: { k: Momento; t: string }[] = [
+  { k: "reservada", t: "Al reservar" }, { k: "recordatorio", t: "Antes de la llamada" }, { k: "no_asiste", t: "Si no se presenta" },
+  { k: "reagendada", t: "Si cambia la hora" }, { k: "cancelada", t: "Si cancela" },
+];
+/** Avisos al equipo (closer, setter o Slack); el resto van al lead. */
+const esEquipo = (n: Notificacion) => n.canal === "slack" || n.para !== "lead";
+const nombreRes = (r: Resultado) => RESULTADOS.find((x) => x.k === r)!.t;
 
 const CANALES: { k: CanalAviso; t: string; i: string }[] = [
   { k: "email", t: "Email", i: "✉️" }, { k: "whatsapp", t: "WhatsApp", i: "💬" }, { k: "slack", t: "Slack", i: "#" },
@@ -28,15 +39,35 @@ function resumen(n: Notificacion, equipo: Persona[]) {
 }
 
 export function EditorAvisos({ lista, onChange, equipo, editor }: { lista: Notificacion[]; onChange: (l: Notificacion[]) => void; equipo: Persona[]; editor: boolean }) {
+  const [tab, setTab] = useState<Pestana>("cualifica");
   const [abierta, setAbierta] = useState<string | null>(null);
   const cambiar = (id: string, c: Partial<Notificacion>) => onChange(lista.map((n) => (n.id === id ? { ...n, ...c } : n)));
+  const enTab = (n: Notificacion, t: Pestana) => (t === "equipo" ? esEquipo(n) : !esEquipo(n) && resultadosDe(n).includes(t));
   const anadir = (m: Momento) => {
-    const n: Notificacion = { id: nuevoId(), activo: true, momento: m, canal: "email", para: "lead", desde: "admin", enlaces: m !== "cancelada" && m !== "no_asiste", ...(m === "recordatorio" ? { antes_min: 60, silencio: lista.find((x) => x.momento === "recordatorio" && x.silencio)?.silencio ?? null } : {}) };
+    const equipoTab = tab === "equipo";
+    const n: Notificacion = {
+      id: nuevoId(), activo: true, momento: m, canal: "email", para: equipoTab ? "closer" : "lead", desde: "admin",
+      enlaces: !equipoTab && m !== "cancelada" && m !== "no_asiste", ...(equipoTab ? {} : { resultado: [tab] }),
+      ...(m === "recordatorio" ? { antes_min: 60, silencio: lista.find((x) => x.momento === "recordatorio" && x.silencio)?.silencio ?? null } : {}),
+    };
     onChange([...lista, n]); setAbierta(n.id);
+  };
+  // Un mensaje que va a varios resultados se puede separar: este se queda solo en esta pestaña y los demás tienen su copia.
+  const separar = (n: Notificacion) => {
+    if (tab === "equipo") return;
+    const otros = resultadosDe(n).filter((r) => r !== tab);
+    onChange(lista.flatMap((x) => (x.id !== n.id ? [x] : [{ ...x, resultado: [tab], solo: undefined }, ...otros.map((r) => ({ ...x, id: nuevoId(), resultado: [r], solo: undefined }))])));
+  };
+  const copiarDe = (de: Resultado) => {
+    if (tab === "equipo") return;
+    const copias = lista.filter((n) => !esEquipo(n) && resultadosDe(n).length === 1 && resultadosDe(n)[0] === de).map((n) => ({ ...n, id: nuevoId(), resultado: [tab] as Resultado[] }));
+    if (copias.length) onChange([...lista, ...copias]);
   };
   // Todos los emails de este calendario por la misma vía (Gmail conectado o gestor de envíos).
   const emails = lista.filter((n) => n.canal === "email");
   const vias = [...new Set(emails.map((n) => n.desde || "admin"))];
+  const pestanas: { k: Pestana; t: string }[] = [...RESULTADOS.map((r) => ({ k: r.k as Pestana, t: `${r.i} ${r.t}` })), { k: "equipo", t: "👥 Equipo" }];
+  const propios = (r: Resultado) => lista.filter((n) => !esEquipo(n) && resultadosDe(n).length === 1 && resultadosDe(n)[0] === r).length;
   return (
     <div className="av">
       {editor && emails.length > 0 && (
@@ -49,25 +80,52 @@ export function EditorAvisos({ lista, onChange, equipo, editor }: { lista: Notif
           <small>Gmail = sale de un correo vuestro; gestor de envíos = Resend, Brevo, SendGrid, Mailgun o Postmark (se conectan en Conexiones). Si falla, se prueba con el siguiente.</small>
         </div>
       )}
-      {MOMENTOS.map((m) => {
-        const de = lista.filter((n) => n.momento === m.k).sort((a, b) => (b.antes_min ?? 0) - (a.antes_min ?? 0));
-        return (
-          <div key={m.k} className="av-grupo">
-            <div className="av-grupo-t">{m.t}</div>
-            {!de.length && <p className="av-vacio">Sin avisos.</p>}
-            {de.map((n) => (
-              <Aviso key={n.id} n={n} equipo={equipo} editor={editor} abierta={abierta === n.id} onAbrir={() => setAbierta(abierta === n.id ? null : n.id)}
-                onCambio={(c) => cambiar(n.id, c)} onQuitar={() => onChange(lista.filter((x) => x.id !== n.id))} />
-            ))}
-            {editor && <button type="button" className="ge-mas" onClick={() => anadir(m.k)}>+ Añadir aviso</button>}
-          </div>
-        );
-      })}
+      <div className="av-tabs" role="tablist">
+        {pestanas.map((p) => (
+          <button key={p.k} type="button" role="tab" aria-selected={tab === p.k} className={"av-tab" + (tab === p.k ? " on" : "")} onClick={() => { setTab(p.k); setAbierta(null); }}>
+            {p.t}<span className="av-tab-n">{lista.filter((n) => n.activo && enTab(n, p.k)).length}</span>
+          </button>
+        ))}
+      </div>
+      <p className="av-tab-ayuda">{tab === "equipo"
+        ? "Avisos al closer, al setter o a Slack. Por defecto salen en todas las llamadas; en cada uno puedes elegir solo un resultado."
+        : `Lo que recibe el lead cuando el formulario da «${nombreRes(tab)}». Sin formulario, la llamada cuenta como «Cualifica».`}</p>
+      {editor && tab !== "equipo" && (
+        <div className="av-copiar">
+          {RESULTADOS.filter((r) => r.k !== tab && propios(r.k) > 0).map((r) => (
+            <button key={r.k} type="button" className="ge-mas" onClick={() => copiarDe(r.k)}>Copiar los de «{r.t}» ({propios(r.k)})</button>
+          ))}
+        </div>
+      )}
+      <ol className="av-linea">
+        {LINEA.map((m) => {
+          const de = lista.filter((n) => n.momento === m.k && enTab(n, tab))
+            .sort((a, b) => (m.k === "recordatorio" ? (b.antes_min ?? 0) - (a.antes_min ?? 0) : (a.despues_min ?? 0) - (b.despues_min ?? 0)));
+          return (
+            <li key={m.k} className="av-grupo">
+              <div className="av-grupo-t">{m.t}</div>
+              {!de.length && <p className="av-vacio">Nada.</p>}
+              {de.map((n) => (
+                <Aviso key={n.id} n={n} tab={tab} equipo={equipo} editor={editor} abierta={abierta === n.id} onAbrir={() => setAbierta(abierta === n.id ? null : n.id)}
+                  onCambio={(c) => cambiar(n.id, c)} onQuitar={() => onChange(lista.filter((x) => x.id !== n.id))} onSeparar={() => separar(n)} />
+              ))}
+              {editor && <button type="button" className="ge-mas" onClick={() => anadir(m.k)}>+ Añadir mensaje</button>}
+            </li>
+          );
+        })}
+      </ol>
     </div>
   );
 }
 
-function Aviso({ n, equipo, editor, abierta, onAbrir, onCambio, onQuitar }: { n: Notificacion; equipo: Persona[]; editor: boolean; abierta: boolean; onAbrir: () => void; onCambio: (c: Partial<Notificacion>) => void; onQuitar: () => void }) {
+const cuandoTxt = (n: Notificacion) => n.momento === "recordatorio" ? `${antesTxt(n.antes_min)} antes` : (n.despues_min ?? 0) > 0 ? `a ${antesTxt(n.despues_min)}` : "al momento";
+
+function Aviso({ n, tab, equipo, editor, abierta, onAbrir, onCambio, onQuitar, onSeparar }: { n: Notificacion; tab: Pestana; equipo: Persona[]; editor: boolean; abierta: boolean; onAbrir: () => void; onCambio: (c: Partial<Notificacion>) => void; onQuitar: () => void; onSeparar: () => void }) {
+  const equipoTab = tab === "equipo";
+  const res = resultadosDe(n);
+  const compartido = !equipoTab && res.length > 1;
+  const d = n.despues_min ?? 0;
+  const dFactor = d === 0 ? 60 : d % 1440 === 0 ? 1440 : d % 60 === 0 ? 60 : 1, dValor = d / dFactor;
   const texto = useRef<HTMLTextAreaElement>(null);
   const def = textoDefecto(n);
   const canal = CANALES.find((c) => c.k === n.canal)!;
@@ -85,8 +143,8 @@ function Aviso({ n, equipo, editor, abierta, onAbrir, onCambio, onQuitar }: { n:
         <label className="ge-switch" title={n.activo ? "Activo" : "Desactivado"}><input type="checkbox" checked={n.activo} disabled={!editor} onChange={(e) => onCambio({ activo: e.target.checked })} /><span /></label>
         <button type="button" className="av-abrir" onClick={onAbrir}>
           <span className="av-canal">{canal.i}</span>
-          <b>{canal.t}{n.momento === "recordatorio" ? ` · ${antesTxt(n.antes_min)} antes` : ""}{n.modo === "ia" && n.para === "lead" && n.canal !== "slack" ? " · IA" : ""}</b>
-          <span className="av-res">{resumen(n, equipo)}{n.solo && n.solo !== "todas" ? (n.solo === "cualifica" ? " · solo si cualifica" : " · solo si no cualifica") : ""}</span>
+          <b>{canal.t} · {cuandoTxt(n)}{n.modo === "ia" && n.para === "lead" && n.canal !== "slack" ? " · IA" : ""}</b>
+          <span className="av-res">{resumen(n, equipo)}{equipoTab && res.length < 3 ? ` · solo ${res.map(nombreRes).join(" y ").toLowerCase()}` : ""}{compartido ? ` · también en ${res.filter((r) => r !== tab).map(nombreRes).join(" y ")}` : ""}{n.sin_respuesta ? " · si no ha contestado" : ""}</span>
           <span className="av-flecha">{abierta ? "⌃" : "⌄"}</span>
         </button>
         {editor && <button type="button" className="ge-ico" aria-label="Quitar aviso" onClick={onQuitar}>🗑</button>}
@@ -97,17 +155,23 @@ function Aviso({ n, equipo, editor, abierta, onAbrir, onCambio, onQuitar }: { n:
             <label className="ge-campo">Canal<select value={n.canal} disabled={!editor} onChange={(e) => {
               const c = e.target.value as CanalAviso;
               onCambio({ canal: c, desde: c === "email" ? "admin" : c === "whatsapp" ? "empresa" : "", ...(c === "slack" ? { para: "closer" as const, enlaces: false } : {}) });
-            }}>{CANALES.map((c) => <option key={c.k} value={c.k}>{c.t}</option>)}</select></label>
-            {n.canal !== "slack" && <label className="ge-campo">Para<select value={n.para} disabled={!editor} onChange={(e) => onCambio({ para: e.target.value as Notificacion["para"] })}>
-              <option value="lead">El lead</option><option value="closer">El closer de la llamada</option><option value="setter">El setter de la llamada</option></select></label>}
+            }}>{CANALES.filter((c) => equipoTab || c.k !== "slack").map((c) => <option key={c.k} value={c.k}>{c.t}</option>)}</select></label>
+            {n.canal !== "slack" && equipoTab && <label className="ge-campo">Para<select value={n.para} disabled={!editor} onChange={(e) => onCambio({ para: e.target.value as Notificacion["para"] })}>
+              <option value="closer">El closer de la llamada</option><option value="setter">El setter de la llamada</option></select></label>}
             <label className="ge-campo">Desde<select value={desde} disabled={!editor} onChange={(e) => onCambio({ desde: e.target.value === "otro" ? "https://hooks.slack.com/services/" : e.target.value })}>
               {desdeOpciones(n.canal, equipo).map((o) => <option key={o.k} value={o.k}>{o.t}</option>)}</select></label>
             {n.momento === "recordatorio" && <label className="ge-campo">Cuánto antes<div className="ge-num av-antes">
               <input type="number" min={1} value={valor} disabled={!editor} onChange={(e) => onCambio({ antes_min: Math.max(1, Math.round(Number(e.target.value) || 1)) * factor })} />
               <select value={factor} disabled={!editor} onChange={(e) => onCambio({ antes_min: valor * Number(e.target.value) })}>
                 <option value={1}>minutos</option><option value={60}>horas</option><option value={1440}>días</option></select></div></label>}
-            <label className="ge-campo">Llamadas<select value={n.solo ?? "todas"} disabled={!editor} onChange={(e) => onCambio({ solo: e.target.value as Notificacion["solo"] })}>
-              <option value="todas">Todas</option><option value="cualifica">Solo si cualifica</option><option value="no_cualifica">Solo si no cualifica</option></select></label>
+            {n.momento !== "recordatorio" && <label className="ge-campo">Cuándo<div className="ge-num av-antes">
+              <input type="number" min={0} value={dValor} disabled={!editor} onChange={(e) => onCambio({ despues_min: Math.max(0, Math.round(Number(e.target.value) || 0)) * dFactor })} />
+              <select value={dFactor} disabled={!editor} onChange={(e) => onCambio({ despues_min: dValor * Number(e.target.value) })}>
+                <option value={1}>min después</option><option value={60}>h después</option><option value={1440}>días después</option></select></div>
+              <small>{d === 0 ? "0 = al momento" : `Sale a ${antesTxt(d)}${n.momento === "reservada" || n.momento === "reagendada" ? ", si la llamada sigue en pie" : n.momento === "no_asiste" ? ", si sigue como «no se presentó»" : ", si sigue cancelada"}.`}</small></label>}
+            {equipoTab && <label className="ge-campo">Llamadas<select value={res.length === 3 ? "todas" : res[0]} disabled={!editor}
+              onChange={(e) => onCambio({ resultado: e.target.value === "todas" ? undefined : [e.target.value as Resultado], solo: undefined })}>
+              <option value="todas">Todas</option>{RESULTADOS.map((r) => <option key={r.k} value={r.k}>Solo si {r.t.toLowerCase()}</option>)}</select></label>}
           </div>
           {n.momento === "recordatorio" && (
             <div className="av-silencio">
@@ -121,6 +185,9 @@ function Aviso({ n, equipo, editor, abierta, onAbrir, onCambio, onQuitar }: { n:
               {n.silencio && <small>Si toca dentro de esas horas (hora {n.para === "lead" && n.canal !== "slack" ? "del lead" : "de España"}), se manda al acabar. Si para entonces ya habría empezado la llamada, se manda un poco antes de que empiecen.</small>}
             </div>
           )}
+          {compartido && <p className="av-nota">Este mensaje es el mismo en {res.map(nombreRes).join(", ")}: si lo cambias, cambia en todas.{editor && <> <button type="button" className="ge-mas" onClick={onSeparar}>Hacer uno propio para «{nombreRes(tab as Resultado)}»</button></>}</p>}
+          {!equipoTab && <label className="av-check"><input type="checkbox" checked={!!n.sin_respuesta} disabled={!editor} onChange={(e) => onCambio({ sin_respuesta: e.target.checked })} />
+            Solo si no nos ha contestado desde que reservó</label>}
           {n.canal === "slack" && desde === "otro" && <label className="ge-campo">Webhook del canal de Slack<input type="url" value={n.desde ?? ""} disabled={!editor} placeholder="https://hooks.slack.com/services/…" onChange={(e) => onCambio({ desde: e.target.value })} />
             <small>En Slack: Apps › Incoming Webhooks › Add to Slack › elige el canal y copia la URL.</small></label>}
           {n.canal === "whatsapp" && <p className="av-nota">Sale desde los números conectados en <a href="/configuracion/conexiones?h=whatsapp">Conexiones › WhatsApp</a>. «Número del closer» usa el número de ese closer y, si no tiene, el principal de la empresa.</p>}

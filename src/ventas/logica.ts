@@ -800,7 +800,31 @@ export type Notificacion = {
   /** Horas en las que no se escribe (hora de quien lo recibe), p. ej. 22:00 → 09:00. Si toca dentro, se manda al acabar;
    *  y si al acabar ya habría pasado la llamada, justo antes de que empiecen. */
   silencio?: { desde: string; hasta: string } | null;
+  /** Resultado de la agenda al que va (vacío = a todos). Sustituye a «solo». */
+  resultado?: Resultado[];
+  /** Momentos que no son recordatorio: minutos después de que pase (0 = al momento). */
+  despues_min?: number;
+  /** Solo si el lead no nos ha escrito desde que reservó. */
+  sin_respuesta?: boolean;
 };
+/** Resultado de la agenda (lo que decide el formulario). */
+export type Resultado = "cualifica" | "setteo" | "no_cualifica";
+export const RESULTADOS: { k: Resultado; t: string; i: string }[] = [
+  { k: "cualifica", t: "Cualifica", i: "✅" }, { k: "setteo", t: "Requiere setteo", i: "🟠" }, { k: "no_cualifica", t: "No cualifica", i: "❌" },
+];
+/** Resultado de una llamada. Sin formulario (o sin respuesta) cuenta como «cualifica». */
+export function resultadoCita(c: { cualifica?: boolean | null; cualificacion?: string | null; estado?: string | null }): Resultado {
+  if (c.cualificacion === "setteo" || c.estado === "pendiente_setteo") return "setteo";
+  if (c.cualificacion === "no_cualifica" || c.cualifica === false) return "no_cualifica";
+  return "cualifica";
+}
+/** Resultados a los que va un aviso (los antiguos usaban «solo»). */
+export function resultadosDe(n: Pick<Notificacion, "resultado" | "solo">): Resultado[] {
+  if (n.resultado?.length) return n.resultado;
+  if (n.solo === "cualifica") return ["cualifica", "setteo"];
+  if (n.solo === "no_cualifica") return ["no_cualifica"];
+  return ["cualifica", "setteo", "no_cualifica"];
+}
 
 // ───── Horas en las que no se escribe ─────
 const minDe = (hhmm: string) => { const [h, m] = String(hhmm || "").split(":").map(Number); return ((h || 0) * 60 + (m || 0)) % 1440; };
@@ -896,8 +920,8 @@ export function notificacionesDe(a: Pick<Agenda, "notificaciones" | "recordatori
   ];
 }
 /** ¿Aplica este aviso a esta llamada? */
-export const aplica = (n: Notificacion, cualifica: boolean | null) =>
-  n.activo && (!n.solo || n.solo === "todas" || (n.solo === "cualifica" ? cualifica !== false : cualifica === false));
+export const aplica = (n: Notificacion, c: { cualifica?: boolean | null; cualificacion?: string | null; estado?: string | null }) =>
+  n.activo && resultadosDe(n).includes(resultadoCita(c));
 /** Sustituye {variables} del texto. Las que no existen se quedan vacías. */
 export const rellenar = (t: string, v: Record<string, string | null | undefined>) =>
   t.replace(/\{([a-z_]+)\}/g, (m, k: string) => (k in v ? (v[k] ?? "") : m)).replace(/\n{3,}/g, "\n\n").trim();
