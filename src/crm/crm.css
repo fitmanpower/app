@@ -446,6 +446,18 @@ main.cv-main{padding:0;max-width:none;margin:0}
 .crm-enl-pop select,.crm-enl-pop input{font:inherit;font-weight:400}
 .crm-enl-b{display:flex;gap:6px;justify-content:flex-end}
 .crm-enl-pop .err{color:#b91c1c}
+.wa-icono.crm-enl-btn{width:32px}
+.crm-enl-pop input[type=search]{padding:6px 8px;border:1px solid var(--line,#e5e7eb);border-radius:8px}
+.crm-enl-lista{display:flex;flex-direction:column;max-height:280px;overflow:auto;margin:0 -6px}
+.crm-enl-g{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;padding:6px 6px 2px}
+.crm-enl-op{display:flex;align-items:center;border-radius:8px}
+.crm-enl-op:hover{background:#f3f4f6}
+.crm-enl-t{all:unset;cursor:pointer;flex:1;padding:7px 6px;display:flex;flex-direction:column;gap:1px;min-width:0}
+.crm-enl-t small{font-size:11px}
+.crm-enl-t:disabled{cursor:default;opacity:.6}
+.crm-enl-pin{all:unset;cursor:pointer;padding:4px 8px;color:#d1d5db;font-size:15px}
+.crm-enl-pin.on{color:#eab308}
+.crm-enl-pin:hover{color:#eab308}
 /* 🔗 Duplicados (Duplicados.tsx) */
 .crm-dup{border:1px solid var(--line,#e5e7eb);border-radius:12px;padding:12px;margin:8px 0;display:flex;flex-direction:column;gap:8px;background:#fff}
 .crm-dup-cab{display:flex;justify-content:space-between;align-items:center}
@@ -456,3 +468,18 @@ main.cv-main{padding:0;max-width:none;margin:0}
 .crm-dup-p small{color:#6b7280;word-break:break-all}
 .crm-dup-p .btn{align-self:flex-start}
 @media (max-width:700px){.crm-dup-f{grid-template-columns:1fr}}
+
+/* 📅 › Agendar yo */
+.crm-enl-pop.ancho{width:340px}
+.crm-enl-modos{display:flex;gap:4px;background:#f3f4f6;border-radius:9px;padding:3px}
+.crm-enl-modos button{all:unset;cursor:pointer;flex:1;text-align:center;padding:5px 0;border-radius:7px;font-size:12px;font-weight:600;color:#6b7280}
+.crm-enl-modos button.on{background:#fff;color:#111;box-shadow:0 1px 2px rgba(0,0,0,.1)}
+.crm-ag{display:flex;flex-direction:column;gap:8px}
+.crm-ag-volver{all:unset;cursor:pointer;font-weight:700;font-size:13px}
+.crm-ag-dias,.crm-ag-horas{display:flex;flex-wrap:wrap;gap:5px;max-height:120px;overflow:auto}
+.crm-ag-dias button,.crm-ag-horas button{border:1px solid #e5e7eb;background:#fff;border-radius:8px;padding:5px 8px;font:inherit;font-size:12px;cursor:pointer;text-transform:capitalize}
+.crm-ag-dias button.on,.crm-ag-horas button.on{background:#f9b900;border-color:#f9b900;color:#111;font-weight:700}
+.crm-ag label{display:flex;flex-direction:column;gap:3px;font-weight:600;font-size:12px}
+.crm-ag input{font:inherit;font-weight:400;padding:5px 7px;border:1px solid #e5e7eb;border-radius:7px}
+.crm-ag label.crm-ag-chk{flex-direction:row;align-items:center;gap:6px;font-weight:400}
+.crm-ag-ok{display:flex;flex-direction:column;gap:8px}

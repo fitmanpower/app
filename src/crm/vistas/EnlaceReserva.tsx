@@ -1,10 +1,11 @@
 "use client";
-// Conversaciones › 📅: enlace de reserva personal para este lead. Se elige el calendario (o uno de sus enlaces) y el
-// momento del embudo; se crea un código y la dirección se pone en la caja de texto para mandarla. Al abrirlo, la página
+// Conversaciones › 📅: enlace de reserva personal para este lead. Se elige el calendario (o uno de sus enlaces; el
+// momento del embudo es el que tenga puesto); se crea un código y la dirección se pone en la caja de texto para mandarla. Al abrirlo, la página
 // rellena y no vuelve a pedir los datos que ya tenemos, deja nota en su conversación y la reserva queda unida a su ficha.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { MOMENTOS_EMBUDO, type Enlace } from "@/ventas/logica";
+import type { Enlace } from "@/ventas/logica";
+import { crearLlamada, FN_AGENDA } from "@/ventas/datos";
 
 type Opcion = { slug: string; t: string; momento?: string | null };
 const codigo = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => "abcdefghijkmnpqrstuvwxyz23456789"[b % 32]).join("");
@@ -39,13 +40,34 @@ export async function personalizarEnlaces(texto: string, d: { empresa: string; p
   return out;
 }
 
+const claveFijos = (empresa: string) => `fmp-enlaces-fijos-${empresa}`;
+const leerFijos = (empresa: string): string[] => { try { return JSON.parse(localStorage.getItem(claveFijos(empresa)) || "[]"); } catch { return []; } };
+
+const IcoCal = () => (
+  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" />
+  </svg>
+);
+
+/** 📅 en la barra del chat: lista de calendarios (y sus enlaces) con los fijados arriba; un clic pone el enlace
+ *  personal del lead en el mensaje. El momento del embudo sale del propio enlace elegido. */
 export function BotonEnlaceReserva({ empresa, personaId, canal, alCrear, disabled }: { empresa: string; personaId: string; canal: "IG" | "WA" | null; alCrear: (url: string) => void; disabled?: boolean }) {
   const [abierto, setAbierto] = useState(false);
   const [ops, setOps] = useState<Opcion[] | null>(null);
-  const [slug, setSlug] = useState("");
-  const [momento, setMomento] = useState("");
+  const [fijos, setFijos] = useState<string[]>([]);
+  const [buscar, setBuscar] = useState("");
   const [error, setError] = useState("");
-  const [creando, setCreando] = useState(false);
+  const [creando, setCreando] = useState("");
+  const [modo, setModo] = useState<"enlace" | "agendar">("enlace");
+  const [cal, setCal] = useState<Opcion | null>(null);
+  const caja = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!abierto) return;
+    const fuera = (e: MouseEvent) => { if (caja.current && !caja.current.contains(e.target as Node)) setAbierto(false); };
+    document.addEventListener("mousedown", fuera);
+    return () => document.removeEventListener("mousedown", fuera);
+  }, [abierto]);
 
   useEffect(() => {
     if (!abierto || ops) return;
@@ -56,41 +78,125 @@ export function BotonEnlaceReserva({ empresa, personaId, canal, alCrear, disable
         for (const e of (a.enlaces ?? []) as Enlace[]) if (e.activo !== false) l.push({ slug: e.slug, t: `${a.nombre} › ${e.nombre}`, momento: e.momento });
       }
       setOps(l);
-      if (l[0]) { setSlug(l[0].slug); setMomento(l[0].momento ?? ""); }
     });
   }, [abierto, ops, empresa]);
 
-  const crear = async () => {
-    setCreando(true); setError("");
+  const abrir = () => { if (!abierto) { setFijos(leerFijos(empresa)); setBuscar(""); setError(""); setCal(null); } setAbierto(!abierto); };
+
+  const fijar = (slug: string) => {
+    const n = fijos.includes(slug) ? fijos.filter((x) => x !== slug) : [...fijos, slug];
+    setFijos(n);
+    try { localStorage.setItem(claveFijos(empresa), JSON.stringify(n)); } catch { /* sin guardar */ }
+  };
+
+  const crear = async (o: Opcion) => {
+    setCreando(o.slug); setError("");
     const c = codigo();
     const { data: u } = await supabase().auth.getUser();
-    const { error: e } = await supabase().from("mkt_enlaces_lead").insert({ codigo: c, empresa_id: empresa, persona_id: personaId, slug, momento: momento.trim() || null, canal, creado_por: u.user?.id });
-    setCreando(false);
+    const { error: e } = await supabase().from("mkt_enlaces_lead").insert({ codigo: c, empresa_id: empresa, persona_id: personaId, slug: o.slug, momento: o.momento || null, canal, creado_por: u.user?.id });
+    setCreando("");
     if (e) { setError("No se pudo crear: " + e.message); return; }
-    alCrear(`${window.location.origin}/r/${slug}?l=${c}`);
+    alCrear(`${window.location.origin}/r/${o.slug}?l=${c}`);
     setAbierto(false);
   };
 
+  const q = buscar.trim().toLowerCase();
+  const visibles = (ops ?? []).filter((o) => !q || o.t.toLowerCase().includes(q));
+  const arriba = visibles.filter((o) => fijos.includes(o.slug)).sort((a, b) => fijos.indexOf(a.slug) - fijos.indexOf(b.slug));
+  const resto = visibles.filter((o) => !fijos.includes(o.slug));
+  const fila = (o: Opcion) => (
+    <div key={o.slug} className="crm-enl-op">
+      <button type="button" className="crm-enl-t" disabled={!!creando} onClick={() => (modo === "agendar" ? setCal(o) : void crear(o))} title={modo === "agendar" ? "Elegir día y hora" : "Poner su enlace personal en el mensaje"}>
+        {creando === o.slug ? "Creando…" : o.t}{o.momento && <small>{o.momento}</small>}
+      </button>
+      <button type="button" className={"crm-enl-pin" + (fijos.includes(o.slug) ? " on" : "")} onClick={() => fijar(o.slug)}
+        title={fijos.includes(o.slug) ? "Quitar de fijados" : "Fijar arriba"} aria-label="Fijar">★</button>
+    </div>
+  );
+
   return (
-    <div className="crm-enl">
-      <button type="button" className="wa-icono" disabled={disabled} onClick={() => setAbierto(!abierto)} title="Enlace de reserva personal para este lead" aria-label="Enlace de reserva">📅</button>
+    <div className="crm-enl" ref={caja}>
+      <button type="button" className="wa-icono crm-enl-btn" disabled={disabled} onClick={abrir} title="Enlace de reserva personal para este lead" aria-label="Enlace de reserva"><IcoCal /></button>
       {abierto && (
-        <div className="crm-enl-pop">
-          <b>Enlace de reserva para este lead</b>
-          <small>Se rellena con lo que ya sabemos (nombre, teléfono, email) y no se lo vuelve a pedir. Verás en su conversación cuándo lo abre y la reserva queda en su ficha.</small>
-          {!ops ? <small>Cargando…</small> : !ops.length ? <small>No hay calendarios activos.</small> : <>
-            <label>Calendario<select value={slug} onChange={(e) => { setSlug(e.target.value); const o = ops.find((x) => x.slug === e.target.value); if (o?.momento) setMomento(o.momento); }}>
-              {ops.map((o) => <option key={o.slug} value={o.slug}>{o.t}</option>)}</select></label>
-            <label>Momento del embudo<input type="text" list="crm-momentos" value={momento} placeholder="Ej.: Setter por DM" onChange={(e) => setMomento(e.target.value)} /></label>
-            <datalist id="crm-momentos">{MOMENTOS_EMBUDO.map((m) => <option key={m} value={m} />)}</datalist>
-            <div className="crm-enl-b">
-              <button type="button" className="btn mini" onClick={() => setAbierto(false)}>Cancelar</button>
-              <button type="button" className="btn mini primario" disabled={!slug || creando} onClick={crear}>{creando ? "Creando…" : "Poner en el mensaje"}</button>
+        <div className={"crm-enl-pop" + (modo === "agendar" && cal ? " ancho" : "")}>
+          <div className="crm-enl-modos">
+            <button type="button" className={modo === "enlace" ? "on" : ""} onClick={() => { setModo("enlace"); setCal(null); }}>Enviar enlace</button>
+            <button type="button" className={modo === "agendar" ? "on" : ""} onClick={() => setModo("agendar")}>Agendar yo</button>
+          </div>
+          {modo === "agendar" && cal ? <AgendarYo empresa={empresa} personaId={personaId} cal={cal} volver={() => setCal(null)} hecho={() => setAbierto(false)} />
+            : !ops ? <small>Cargando…</small> : !ops.length ? <small>No hay calendarios activos.</small> : <>
+            {ops.length > 6 && <input type="search" value={buscar} placeholder="Buscar calendario" onChange={(e) => setBuscar(e.target.value)} autoFocus />}
+            <div className="crm-enl-lista">
+              {arriba.length > 0 && <><small className="crm-enl-g">Fijados</small>{arriba.map(fila)}</>}
+              {resto.length > 0 && <>{arriba.length > 0 && <small className="crm-enl-g">Todos</small>}{resto.map(fila)}</>}
+              {!visibles.length && <small>Nada con ese nombre.</small>}
             </div>
+            <small>{modo === "agendar" ? "Elige el calendario y luego el día y la hora: la llamada se crea ya, sin formulario." : "Pulsa ★ para fijar los que más uses. Se rellena con lo que ya sabemos y verás en su conversación cuándo lo abre."}</small>
           </>}
           {error && <small className="err">{error}</small>}
         </div>
       )}
+    </div>
+  );
+}
+
+type Hueco = { inicio: string };
+const diaDe = (iso: string) => new Date(iso).toLocaleDateString("sv-SE");
+const horaDe = (iso: string) => new Date(iso).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
+const diaTxt = (d: string) => new Date(d + "T12:00:00").toLocaleDateString("es-ES", { weekday: "short", day: "numeric", month: "short" });
+
+/** 📅 › Agendar yo: el setter elige día y hora libres del calendario y crea la llamada para este lead, sin formulario.
+ *  Nombre, teléfono y email salen de su ficha; el closer lo pone el reparto del calendario. */
+function AgendarYo({ empresa, personaId, cal, volver, hecho }: { empresa: string; personaId: string; cal: Opcion; volver: () => void; hecho: () => void }) {
+  const [huecos, setHuecos] = useState<Hueco[] | null>(null);
+  const [dia, setDia] = useState("");
+  const [hora, setHora] = useState("");
+  const [ct, setCt] = useState({ nombre: "", telefono: "", email: "" });
+  const [avisar, setAvisar] = useState(true);
+  const [nota, setNota] = useState("");
+  const [estado, setEstado] = useState<{ t: "" | "enviando" | "ok" | "error"; msg?: string }>({ t: "" });
+
+  useEffect(() => {
+    let vivo = true;
+    fetch(`${FN_AGENDA}?accion=huecos`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ slug: cal.slug }) })
+      .then((r) => r.json()).then((j) => { if (vivo) setHuecos(Array.isArray(j.huecos) ? j.huecos : []); }).catch(() => { if (vivo) setHuecos([]); });
+    supabase().from("mkt_personas").select("nombre,telefono,email").eq("id", personaId).maybeSingle().then(({ data }) => {
+      if (vivo && data) setCt({ nombre: data.nombre ?? "", telefono: data.telefono ?? "", email: data.email ?? "" });
+    });
+    return () => { vivo = false; };
+  }, [cal.slug, personaId]);
+
+  const dias = [...new Set((huecos ?? []).map((h) => diaDe(h.inicio)))];
+  const diaSel = dia && dias.includes(dia) ? dia : dias[0] ?? "";
+  const horas = (huecos ?? []).filter((h) => diaDe(h.inicio) === diaSel);
+
+  const agendar = async () => {
+    if (!hora) return;
+    if (ct.telefono.replace(/\D/g, "").length < 8) { setEstado({ t: "error", msg: "Falta su teléfono" }); return; }
+    setEstado({ t: "enviando" });
+    try {
+      const r = await crearLlamada(empresa, { slug: cal.slug, inicio: hora, duracion_min: 0, persona_id: personaId, nombre: ct.nombre.trim(), telefono: ct.telefono.trim(), email: ct.email.trim(), nota: nota.trim(), avisar });
+      setEstado({ t: "ok", msg: `Agendada: ${diaTxt(diaDe(hora))} a las ${horaDe(hora)}${r.closer ? ` con ${r.closer.split(" ")[0]}` : ""}.` });
+    } catch (e) { setEstado({ t: "error", msg: (e as Error).message }); }
+  };
+
+  if (estado.t === "ok") return <div className="crm-ag-ok"><b>✓ {estado.msg}</b><small>Queda como «Confirmada por setter» y con nota en su conversación.</small><button type="button" className="btn mini primario" onClick={hecho}>Cerrar</button></div>;
+  return (
+    <div className="crm-ag">
+      <button type="button" className="crm-ag-volver" onClick={volver}>‹ {cal.t}</button>
+      {!huecos ? <small>Buscando horas libres…</small> : !huecos.length ? <small>No quedan horas libres en este calendario.</small> : <>
+        <div className="crm-ag-dias">{dias.slice(0, 14).map((d) => <button type="button" key={d} className={d === diaSel ? "on" : ""} onClick={() => { setDia(d); setHora(""); }}>{diaTxt(d)}</button>)}</div>
+        <div className="crm-ag-horas">{horas.map((h) => <button type="button" key={h.inicio} className={h.inicio === hora ? "on" : ""} onClick={() => setHora(h.inicio)}>{horaDe(h.inicio)}</button>)}</div>
+      </>}
+      {hora && <>
+        <label>Nombre<input value={ct.nombre} onChange={(e) => setCt({ ...ct, nombre: e.target.value })} /></label>
+        <label>Teléfono<input value={ct.telefono} onChange={(e) => setCt({ ...ct, telefono: e.target.value })} placeholder="+34…" /></label>
+        <label>Email<input type="email" value={ct.email} onChange={(e) => setCt({ ...ct, email: e.target.value })} /></label>
+        <label>Nota para el closer (opcional)<input value={nota} onChange={(e) => setNota(e.target.value)} placeholder="Lo que habéis hablado" /></label>
+        <label className="crm-ag-chk"><input type="checkbox" checked={avisar} onChange={(e) => setAvisar(e.target.checked)} /> Mandarle la confirmación y los recordatorios del calendario</label>
+        <button type="button" className="btn mini primario" disabled={estado.t === "enviando"} onClick={() => void agendar()}>{estado.t === "enviando" ? "Agendando…" : `Agendar ${diaTxt(diaDe(hora))} · ${horaDe(hora)}`}</button>
+      </>}
+      {estado.t === "error" && <small className="err">{estado.msg}</small>}
     </div>
   );
 }
