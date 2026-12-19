@@ -1021,7 +1021,7 @@ Deno.serve(async (req) => {
     }
 
     if (accion === "info") {
-      if (!body.prueba) await db.rpc("mkt_agenda_contar", { aid: a.id, que: "visita" });
+      if (!body.prueba) await db.rpc("mkt_agenda_contar", { aid: a.id, que: "visita", enl: a.enlace ?? "" });
       // Enlace personal del lead (?l=…, creado desde su chat): sus datos para no pedírselos y nota «ha abierto su enlace».
       const el = await enlaceLead(body.l, a.empresa_id);
       if (el) {
@@ -1048,7 +1048,7 @@ Deno.serve(async (req) => {
     if (accion === "paso") {
       if (!frm) return json({ ok: true });
       const paso = ["calendario", "contacto", "preguntas"].includes(body.paso) ? body.paso : null;
-      if (body.paso === "hora") { await db.rpc("mkt_agenda_contar", { aid: a.id, que: "hora" }); if (!body.token) return json({ ok: true }); }
+      if (body.paso === "hora") { await db.rpc("mkt_agenda_contar", { aid: a.id, que: "hora", enl: a.enlace ?? "" }); if (!body.token) return json({ ok: true }); }
       const ct = body.contacto ?? {};
       const contacto = Object.fromEntries(Object.entries({ nombre: limpio(ct.nombre), email: limpio(ct.email)?.toLowerCase() ?? null, telefono: limpio(ct.telefono, 40) }).filter(([, v]) => v));
       const r = await respuestaFrm(frm, body.token);

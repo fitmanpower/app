@@ -189,23 +189,28 @@ function EstadoFrm({ f }: { f: Frm }) {
 type Fila = { fase: string; paso: string | null; respuestas: Record<string, unknown>; cita_id: string | null; email: string | null; telefono: string | null; params: Record<string, string> | null };
 
 /** Embudo del calendario entre dos días (incluidos): visitas → hora → datos → cada pregunta → preguntas terminadas → reservas. */
-export function Embudo({ agenda, f, desde, hasta }: { agenda: Agenda; f: Frm | null; desde: string; hasta: string }) {
-  const clave = `${agenda.id}|${desde}|${hasta}`;
+/** enlace: sin poner = todos; "" = el principal; slug = ese enlace. */
+export function Embudo({ agenda, f, desde, hasta, enlace }: { agenda: Agenda; f: Frm | null; desde: string; hasta: string; enlace?: string }) {
+  const clave = `${agenda.id}|${desde}|${hasta}|${enlace ?? "*"}`;
   const [res, setRes] = useState<{ k: string; filas: Fila[]; vis: { visitas: number; horas: number } } | null>(null);
   useEffect(() => {
     let vivo = true;
     const fin = new Date(new Date(hasta + "T00:00:00").getTime() + 864e5).toISOString();
-    Promise.all([
-      supabase().from("mkt_frm_respuestas").select("fase,paso,respuestas,cita_id,email,telefono,params").eq("agenda_id", agenda.id)
-        .gte("created_at", new Date(desde + "T00:00:00").toISOString()).lt("created_at", fin).limit(10000),
-      supabase().from("mkt_agenda_visitas").select("visitas,horas").eq("agenda_id", agenda.id).gte("dia", desde).lte("dia", hasta),
-    ]).then(([r, v]) => vivo && setRes({
+    let qr = supabase().from("mkt_frm_respuestas").select("fase,paso,respuestas,cita_id,email,telefono,params").eq("agenda_id", agenda.id)
+      .gte("created_at", new Date(desde + "T00:00:00").toISOString()).lt("created_at", fin).limit(10000);
+    let qv = supabase().from("mkt_agenda_visitas").select("visitas,horas").eq("agenda_id", agenda.id).gte("dia", desde).lte("dia", hasta);
+    // Un enlace: sus respuestas (params.enlace; las del principal no lo llevan) y sus visitas.
+    if (enlace !== undefined) {
+      qr = enlace ? qr.eq("params->>enlace", enlace) : qr.is("params->>enlace", null);
+      qv = qv.eq("enlace", enlace);
+    }
+    Promise.all([qr, qv]).then(([r, v]) => vivo && setRes({
       k: clave,
       filas: ((r.data ?? []) as Fila[]).filter((x) => !x.params?.prueba),
       vis: (v.data ?? []).reduce((s, d) => ({ visitas: s.visitas + d.visitas, horas: s.horas + d.horas }), { visitas: 0, horas: 0 }),
     }));
     return () => { vivo = false; };
-  }, [agenda.id, desde, hasta, clave]);
+  }, [agenda.id, desde, hasta, enlace, clave]);
   const pregs = useMemo(() => (f ? (f.publicado ?? f.borrador).preguntas.filter((p) => !esPantalla(p)) : []), [f]);
   if (!res || res.k !== clave) return <p className="meta">Cargando…</p>;
   const { filas, vis } = res;
