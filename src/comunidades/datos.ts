@@ -13,7 +13,65 @@ export type Campana = {
   id: string; empresa_id: string; tipo: TipoCampana; nombre: string; slug: string; estado: "activa" | "pausada" | "cerrada" | "archivada";
   tope: number | null; numero: string | null; plantilla_id: string | null; hitos: Hito[]; variables: Record<string, string>;
   auto: Record<string, unknown>; congelada_at: string | null; created_at: string;
+  secuencia: Paso[]; serie_id: string | null; capta_desde: string | null; capta_hasta: string | null; origen_id: string | null;
 };
+/** Acción de un paso de la secuencia. */
+export type AccionPaso = {
+  id: string; tipo: "mensaje" | "descripcion" | "foto" | "nombre" | "cerrar" | "abrir" | "mover" | "crear_grupo" | "siguiente";
+  valor?: string; ruta?: string; destino?: string; dias?: number; nombre?: string; descripcion?: string; crear_grupos?: boolean;
+  envio?: { tipo: TipoEnvio; texto?: string; media_ruta?: string | null; mime?: string | null };
+};
+/** Paso de la secuencia: «5 días antes de Clase 1 a las 10:00», con repetición opcional. */
+export type Paso = {
+  id: string; nombre?: string; ancla: string; cuanto: number; unidad: "min" | "h" | "d"; antes: boolean; hora?: string;
+  repetir?: { cada: number; unidad: "h" | "d" | "sem"; veces: number } | null; activo?: boolean; acciones: AccionPaso[];
+};
+export type Serie = { id: string; empresa_id: string; nombre: string; slug: string };
+export type PasoHecho = { paso_id: string; n: number; at: string; estado: "enmarcha" | "hecho" | "error" | "omitido"; hecho_at: string; error: string | null };
+
+/** Instante UTC de una fecha (YYYY-MM-DD) y hora (HH:MM) de Madrid. */
+function madrid(fecha: string, hora: string) {
+  const [y, m, d] = fecha.split("-").map(Number), [h, mi] = hora.split(":").map(Number);
+  const guess = Date.UTC(y, m - 1, d, h, mi);
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Madrid", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+    .formatToParts(new Date(guess)).map((x) => [x.type, x.value]));
+  const pared = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute);
+  return guess - (pared - guess);
+}
+/** Hora de un paso (repetición n), igual que mkt_com_paso_at en SQL. */
+export function pasoAt(hitos: Hito[], p: Paso, n = 0): Date | null {
+  const h = hitos.find((x) => x.k === p.ancla);
+  if (!h?.at) return null;
+  const u = { min: 60000, h: 3600000, d: 86400000 }[p.unidad ?? "d"];
+  let t = Date.parse(h.at) + (p.antes ? -1 : 1) * (p.cuanto || 0) * u;
+  if (p.unidad === "d" && /^\d{1,2}:\d{2}$/.test(p.hora ?? "")) {
+    const f = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Madrid", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(t));
+    t = madrid(f, p.hora!);
+  }
+  if (n > 0 && p.repetir) t += n * Math.max(1, p.repetir.cada || 1) * { h: 3600000, d: 86400000, sem: 604800000 }[p.repetir.unidad ?? "d"];
+  return new Date(t);
+}
+export async function leerPasosHechos(cid: string): Promise<PasoHecho[]> {
+  const { data, error } = await supabase().from("mkt_com_pasos").select("paso_id,n,at,estado,hecho_at,error").eq("campana_id", cid).order("at");
+  fallo(error);
+  return (data ?? []) as PasoHecho[];
+}
+export async function leerSeries(eid: string): Promise<Serie[]> {
+  const { data, error } = await supabase().from("mkt_com_series").select("*").eq("empresa_id", eid).order("nombre");
+  fallo(error);
+  return (data ?? []) as Serie[];
+}
+export async function crearSerie(eid: string, nombre: string): Promise<Serie> {
+  const slug = `${slugDe(nombre)}-${Math.random().toString(36).slice(2, 6)}`;
+  const { data, error } = await supabase().from("mkt_com_series").insert({ empresa_id: eid, nombre: nombre.trim(), slug }).select("*").single();
+  fallo(error);
+  return data as Serie;
+}
+export async function duplicarCampana(eid: string, cid: string, dias: number, nombre: string): Promise<string> {
+  const { data, error } = await supabase().rpc("mkt_com_duplicar", { eid, cid, dias, nuevo_nombre: nombre || null });
+  fallo(error);
+  return String(data);
+}
 export type Grupo = {
   id: string; empresa_id: string; campana_id: string | null; jid: string; numero: string | null; nombre: string | null; descripcion: string | null;
   invitacion: string | null; miembros: number; admin: boolean; cerrado: boolean; orden: number; origen: "vinculado" | "creado";
@@ -96,7 +154,7 @@ async function accion<T>(a: string, body: Record<string, unknown>): Promise<T> {
 export async function leerCampanas(eid: string): Promise<Campana[]> {
   const { data, error } = await supabase().from("mkt_com_campanas").select("*").eq("empresa_id", eid).order("created_at", { ascending: false });
   fallo(error);
-  return (data ?? []).map((c) => ({ ...c, hitos: Array.isArray(c.hitos) ? c.hitos : [], variables: c.variables ?? {} })) as Campana[];
+  return (data ?? []).map((c) => ({ ...c, hitos: Array.isArray(c.hitos) ? c.hitos : [], variables: c.variables ?? {}, secuencia: Array.isArray(c.secuencia) ? c.secuencia : [] })) as Campana[];
 }
 export async function leerGrupos(eid: string): Promise<Grupo[]> {
   const { data, error } = await supabase().from("mkt_com_grupos").select("*").eq("empresa_id", eid).order("orden").order("nombre").limit(2000);

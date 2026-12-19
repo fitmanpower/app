@@ -9,13 +9,13 @@ import {
 } from "./datos";
 import { Modal, type Datos } from "./VistaComunidades";
 
-const TIPOS_ENVIO: { k: TipoEnvio; t: string }[] = [
+export const TIPOS_ENVIO: { k: TipoEnvio; t: string }[] = [
   { k: "texto", t: "💬 Texto" }, { k: "audio", t: "🎤 Nota de voz" }, { k: "imagen", t: "📷 Imagen" }, { k: "video", t: "🎥 Vídeo" },
 ];
 
 // ─────────────────────────────── compositor
 /** Graba una nota de voz con el micrófono (se manda como audio de voz de WhatsApp, no como archivo). */
-function Grabadora({ onListo }: { onListo: (b: Blob | null) => void }) {
+export function Grabadora({ onListo }: { onListo: (b: Blob | null) => void }) {
   const [grabando, setGrabando] = useState(false);
   const [seg, setSeg] = useState(0);
   const [url, setUrl] = useState<string | null>(null);

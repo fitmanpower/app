@@ -10,7 +10,7 @@ import {
 import type { Datos } from "./VistaComunidades";
 
 const TIPOS_LOG: Record<string, string> = {
-  envio: "Envío", auto: "Automatización", fallo: "Fallo", alta: "Alta", baja: "Baja", snapshot: "Foto de hito", movimiento: "Movimiento", sesion: "Número", rotador: "Rotador", grupos: "Grupos", prueba: "Prueba",
+  envio: "Envío", auto: "Automatización", secuencia: "Secuencia", privado: "Privado", fallo: "Fallo", alta: "Alta", baja: "Baja", snapshot: "Foto de hito", movimiento: "Movimiento", sesion: "Número", rotador: "Rotador", grupos: "Grupos", prueba: "Prueba",
 };
 
 export function Ajustes({ d }: { d: Datos }) {

@@ -471,6 +471,65 @@ type Regla = { id: string; cuando: string; accion: string; valor?: string; at?: 
   margen?: number; descripcion?: string; cerrar?: boolean; bloquear?: boolean; foto?: string;
   via?: "cola" | "api"; numero?: string; por_hora?: number; por_dia?: number; horario?: boolean; plantilla?: string };
 
+// ─────────────────────────────── secuencia de cada campaña (pasos anclados a sus fechas clave)
+
+type Accion = { tipo: string; valor?: string; envio?: { tipo?: string; texto?: string; media_ruta?: string | null; mime?: string | null };
+  ruta?: string; destino?: string; dias?: number; nombre?: string; descripcion?: string; crear_grupos?: boolean };
+
+async function ejecutarPasos(t0: number) {
+  const { data: tocan } = await db.rpc("mkt_com_pasos_tocan");
+  let hechos = 0;
+  for (const t of (tocan ?? []) as { campana_id: string; empresa_id: string; paso: any; n: number; at: string }[]) {
+    if (Date.now() - t0 > 60000) break;
+    // Se apunta antes de hacerlo (unique): si otro proceso ya lo tomó, no se repite.
+    const { data: ok } = await db.from("mkt_com_pasos").insert({ empresa_id: t.empresa_id, campana_id: t.campana_id, paso_id: String(t.paso.id), n: t.n, at: t.at, estado: "enmarcha" }).select("id");
+    if (!ok?.length) continue;
+    const pid = ok[0].id;
+    const { data: c } = await db.from("mkt_com_campanas").select("*").eq("id", t.campana_id).single();
+    const nombrePaso = t.paso.nombre || "Paso de la secuencia";
+    const errores: string[] = [];
+    let destinoSiguiente: string | null = (c?.auto?.siguiente_id as string) ?? null;
+    for (const a of ((t.paso.acciones ?? []) as Accion[])) {
+      try {
+        const { data: gs } = await db.from("mkt_com_grupos").select("id").eq("campana_id", t.campana_id).eq("fuera", false);
+        const ids = (gs ?? []).map((g: any) => g.id);
+        if (a.tipo === "mensaje") {
+          const v = a.envio ?? {};
+          if (!v.texto?.trim() && !v.media_ruta) continue;
+          await db.from("mkt_com_envios").insert({ empresa_id: t.empresa_id, campanas: [t.campana_id], tipo: v.tipo || "texto", texto: v.texto?.trim() || null,
+            media_ruta: v.media_ruta ?? null, mime: v.mime ?? null, programado_at: new Date().toISOString(), motivo: "secuencia", estado: "programado" });
+        } else if (["descripcion", "foto", "nombre", "cerrar", "abrir"].includes(a.tipo)) {
+          if (!ids.length) continue;
+          const cambios: Record<string, any> = a.tipo === "cerrar" ? { cerrar: true } : a.tipo === "abrir" ? { cerrar: false }
+            : a.tipo === "nombre" ? { nombre: a.valor } : a.tipo === "descripcion" ? { descripcion: a.valor ?? "" } : { foto: a.ruta };
+          if ((a.tipo === "nombre" && !a.valor?.trim()) || (a.tipo === "foto" && !a.ruta)) continue;
+          const r = await masivo(t.empresa_id, ids, cambios);
+          const mal = r.filter((x) => !x.ok);
+          if (mal.length) errores.push(`${a.tipo}: ${mal.length} grupos con error (${mal[0].error})`);
+        } else if (a.tipo === "crear_grupo") {
+          await crearGrupos(t.empresa_id, t.campana_id, a.valor?.trim() || `${c.nombre} {n}`, a.descripcion ?? "", 1, true, true);
+        } else if (a.tipo === "siguiente") {
+          const { data: nid, error } = await db.rpc("mkt_com_duplicar_int", { cid: t.campana_id, dias: Number(a.dias) || 7, nuevo_nombre: a.nombre?.trim() || null });
+          if (error) throw new Error(error.message);
+          destinoSiguiente = String(nid);
+          if (a.crear_grupos !== false) await crearGrupos(t.empresa_id, destinoSiguiente, `${a.nombre?.trim() || c.nombre} {n}`, "", 1, true, true)
+            .catch((e) => errores.push(`crear grupo en la siguiente: ${(e as Error).message ?? e}`));
+        } else if (a.tipo === "mover") {
+          const destino = a.destino === "siguiente" ? destinoSiguiente : a.destino;
+          if (!destino) throw new Error("No hay campaña de destino (¿falta el paso «crear la siguiente campaña»?)");
+          if (!ids.length) continue;
+          const { error } = await db.rpc("mkt_com_mover_int", { eid: t.empresa_id, grupos: ids, destino, congelar: true, trans: {}, uid: null });
+          if (error) throw new Error(error.message);
+        }
+      } catch (e) { errores.push(`${a.tipo}: ${(e as Error).message ?? e}`); }
+    }
+    await db.from("mkt_com_pasos").update({ estado: errores.length ? "error" : "hecho", error: errores.join(" · ").slice(0, 900) || null, hecho_at: new Date().toISOString() }).eq("id", pid);
+    await log(t.empresa_id, errores.length ? "aviso" : "info", "secuencia", `«${c?.nombre ?? ""}» · ${nombrePaso}${t.n ? ` (repetición ${t.n + 1})` : ""}: ${errores.length ? errores.join(" · ") : "hecho"}.`, { campana: t.campana_id, paso: t.paso.id, n: t.n });
+    hechos++;
+  }
+  return hechos;
+}
+
 // ─────────────────────────────── privados al entrar (cola de seguridad o API oficial)
 
 /** Hora en Madrid (0-23). */
@@ -602,6 +661,7 @@ async function notificar(eid: string, url: string | null) {
 
 async function tick() {
   const t0 = Date.now();
+  await ejecutarPasos(t0).catch((e) => console.error("com pasos", e));
   await expandir();
   const r = await procesarCola(t0);
   const { data: emps } = await db.from("mkt_com_ajustes").select("*");
