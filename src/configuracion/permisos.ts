@@ -7,6 +7,7 @@ export type Apartado = { k: string; t: string; rutas: string[] };
 export const APARTADOS: Apartado[] = [
   { k: "instagram", t: "Instagram", rutas: ["/marketing/hoy", "/marketing/planificar", "/marketing/perfil", "/marketing/contenidos", "/marketing/stories"] },
   { k: "embudos", t: "Embudos (webinar…)", rutas: ["/marketing/embudos"] },
+  { k: "comunidades", t: "Comunidades de WhatsApp", rutas: ["/comunidades"] },
   { k: "formularios", t: "Formularios (selección, tests…)", rutas: ["/formularios"] },
   { k: "mi_agenda", t: "Mi agenda", rutas: ["/ventas/mi-agenda"] },
   { k: "calendarios", t: "Calendarios", rutas: ["/ventas"] },
@@ -38,7 +39,7 @@ export const PUESTOS: Puesto[] = [
   { k: "admin", t: "Administrador", nivel: "admin", apartados: APARTADOS.map((a) => a.k) },
   { k: "closer", t: "Closer", nivel: "lector", apartados: ["mi_agenda", "conv_closer", "crm_llamadas", "crm_grabaciones"] },
   { k: "setter", t: "Setter", nivel: "editor", apartados: ["calendarios", "mi_agenda", "conversaciones", "crm_setting"] },
-  { k: "marketing", t: "Marketing", nivel: "editor", apartados: ["instagram", "embudos", "formularios"] },
+  { k: "marketing", t: "Marketing", nivel: "editor", apartados: ["instagram", "embudos", "comunidades", "formularios"] },
   { k: "coach", t: "Coach", nivel: "lector", apartados: ["mi_agenda", "soporte", "clientes", "crm_clientes", "crm_grabaciones"] },
 ];
 

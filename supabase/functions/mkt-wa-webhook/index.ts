@@ -512,6 +512,8 @@ Deno.serve(async (req) => {
   const b = await req.json().catch(() => null);
   const ev = String(b?.event ?? "").toLowerCase().replace("_", ".");
   if (ev === "messages.update") { await guardarEstados(eid, b.data); return ok(); }
+  // Comunidades de WhatsApp: entradas y salidas de los grupos vinculados a una campaña (mkt_com_participantes).
+  if (/^group[-_.]participants[-_.]update$/.test(ev)) { await participantesGrupo(eid, b.data); return ok(); }
   if (ev !== "messages.upsert" && ev !== "messages.delete") return ok();
   const inst = String(b.instance ?? "");
   const { data: nums } = await db.from("mkt_credenciales").select("herramienta,datos").eq("empresa_id", eid).like("herramienta", "wa\\_%");
@@ -559,6 +561,22 @@ Deno.serve(async (req) => {
   }
   return ok();
 });
+
+/** Alta o baja en un grupo → Comunidades (solo cuenta si el grupo está vinculado a una campaña). */
+async function participantesGrupo(eid: string, d: any) {
+  const g = String(d?.id ?? d?.groupJid ?? "");
+  const accion = String(d?.action ?? "");
+  if (!g.endsWith("@g.us") || (accion !== "add" && accion !== "remove")) return;
+  const tels = ((d?.participants ?? []) as any[]).map((p) => {
+    const o = typeof p === "string" ? { id: p } : p ?? {};
+    for (const c of [o.phoneNumber, o.jid, o.pn, o.id]) { const x = jid(String(c ?? "")); if (x && !x.endsWith("@g.us")) return x; }
+    const lid = String(o.lid ?? o.id ?? "");
+    return lid.endsWith("@lid") ? "lid:" + lid.split("@")[0] : "";
+  }).filter(Boolean);
+  if (!tels.length) return;
+  const { error } = await db.rpc("mkt_com_participantes", { eid, p_jid: g, accion, tels, cuando: new Date().toISOString(), aproximado: false });
+  if (error) console.error("wa comunidades", error.message);
+}
 
 async function acciones(req: Request, accion: string, eid: string, body: any): Promise<Response> {
   if (!/^[0-9a-f-]{36}$/.test(eid)) return json({ error: "Falta la empresa" }, 400);
