@@ -795,7 +795,40 @@ export type CanalAviso = "email" | "whatsapp" | "slack";
 export type Notificacion = {
   id: string; activo: boolean; momento: Momento; antes_min?: number; canal: CanalAviso; para: "lead" | "closer" | "setter";
   desde?: string; asunto?: string; texto?: string; enlaces?: boolean; solo?: "todas" | "cualifica" | "no_cualifica";
+  /** Texto fijo (con variables) o escrito por la IA para esa persona (lee sus respuestas y, si se marca, su conversación). */
+  modo?: "fijo" | "ia"; ia?: { instrucciones?: string; conversacion?: boolean };
+  /** Horas en las que no se escribe (hora de quien lo recibe), p. ej. 22:00 → 09:00. Si toca dentro, se manda al acabar;
+   *  y si al acabar ya habría pasado la llamada, justo antes de que empiecen. */
+  silencio?: { desde: string; hasta: string } | null;
 };
+
+// ───── Horas en las que no se escribe ─────
+const minDe = (hhmm: string) => { const [h, m] = String(hhmm || "").split(":").map(Number); return ((h || 0) * 60 + (m || 0)) % 1440; };
+/** Minuto del día (0-1439) de un instante en una zona horaria. */
+export function minutoLocal(ms: number, zona: string): number {
+  const p = new Intl.DateTimeFormat("en-GB", { timeZone: zona, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(ms));
+  const v = (t: string) => Number(p.find((x) => x.type === t)?.value ?? 0);
+  return (v("hour") % 24) * 60 + v("minute");
+}
+/** ¿Cae este instante en las horas en que no se escribe? */
+export function enSilencio(ms: number, s: Notificacion["silencio"], zona: string): boolean {
+  if (!s?.desde || !s?.hasta) return false;
+  const a = minDe(s.desde), b = minDe(s.hasta), m = minutoLocal(ms, zona);
+  if (a === b) return false;
+  return a < b ? m >= a && m < b : m >= a || m < b;
+}
+/** Margen con el que se adelanta un recordatorio que no puede esperar al final del silencio (el cron pasa cada 5 min). */
+export const ADELANTO_SILENCIO_MIN = 30;
+/** Cuándo se manda un recordatorio: «antes_min» antes de la llamada, salvo que caiga en horas de silencio
+ *  (entonces al acabar el silencio o, si para entonces ya habría empezado la llamada, un poco antes de que empiece). */
+export function envioRecordatorio(n: Pick<Notificacion, "antes_min" | "silencio">, inicioMs: number, zona: string): number {
+  const t = inicioMs - (n.antes_min ?? 0) * 60e3;
+  if (!enSilencio(t, n.silencio, zona)) return t;
+  const m = minutoLocal(t, zona), a = minDe(n.silencio!.desde), b = minDe(n.silencio!.hasta);
+  const fin = t + ((b - m + 1440) % 1440) * 60e3;
+  if (fin < inicioMs) return fin;
+  return t - ((m - a + 1440) % 1440) * 60e3 - ADELANTO_SILENCIO_MIN * 60e3;
+}
 export const MOMENTOS: { k: Momento; t: string }[] = [
   { k: "reservada", t: "Al reservar" },
   { k: "recordatorio", t: "Recordatorio antes de la llamada" },

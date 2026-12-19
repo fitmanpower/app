@@ -16,7 +16,7 @@ import { enviarPorGestores, GESTORES_EMAIL } from "./envio-email.ts";
 import { enviarPixeles } from "./pixeles.ts";
 import { motorFlujos } from "./flujos.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { MENSAJE_GRACIAS, TITULO_GRACIAS, paginaFin, type ResultadoReserva, porcentajesCierre, modoDe, PASOS_DEFECTO, pasosDe, type Prellamada, ACTIVAS, POR_REAGENDAR, aplica, estadoDe, calcularHuecos, revisarHuecos, coachEnEquipo, conEnlace, conTelefono, elegirCloser, formPublico, motivosNoCualifica, notificacionesDe, origenDe, rellenar, textoDefecto, tituloAviso, tituloEvento, type AdjuntoFlujo, type Agenda, type Formulario, type Momento, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
+import { MENSAJE_GRACIAS, TITULO_GRACIAS, paginaFin, type ResultadoReserva, porcentajesCierre, modoDe, PASOS_DEFECTO, pasosDe, type Prellamada, ACTIVAS, POR_REAGENDAR, aplica, enSilencio, envioRecordatorio, estadoDe, calcularHuecos, revisarHuecos, coachEnEquipo, conEnlace, conTelefono, elegirCloser, formPublico, motivosNoCualifica, notificacionesDe, origenDe, rellenar, textoDefecto, tituloAviso, tituloEvento, type AdjuntoFlujo, type Agenda, type Formulario, type Momento, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
 import { activarMeet, apuntarGrabacion, codigoMeet, crearZoom, proveedorDe } from "./video.ts";
 import { atribuir, reglasCompletas, type MensajeAtrib } from "./atribucion.ts";
 
@@ -635,7 +635,14 @@ async function avisar(momento: Momento, citaId: string, extra: { antes?: string;
     const aLead = n.para === "lead";
     const eq = n.para === "setter" ? setter : closer;
     const v = vars(aLead ? zl : ZONA);
-    const texto = rellenar(n.texto?.trim() || def.texto, v);
+    let texto = rellenar(n.texto?.trim() || def.texto, v);
+    // Escrito por la IA para esta persona (lee sus respuestas y su conversación). Si falla, sale el texto fijo.
+    if (n.modo === "ia" && aLead && n.canal !== "slack") {
+      try {
+        texto = await flujos.textoIA({ tipo: "mensaje", para: "lead", canal: n.canal, modo: "ia", texto: n.texto?.trim() || def.texto,
+          ia: { conversacion: n.ia?.conversacion !== false, instrucciones: n.ia?.instrucciones?.trim() || (momento === "recordatorio" ? "Recuérdale su llamada del {cuando} para que se conecte puntual." : "") } } as never, cita, v, n.canal);
+      } catch (e) { console.error("aviso ia", n.id, e); }
+    }
     const asunto = rellenar(n.asunto?.trim() || def.asunto, v).replace(/\*/g, "");
     let ok = false;
     try {
@@ -689,7 +696,7 @@ function lanzarFlujos(citaId: string, disparador: "reservada" | "reagendada" | "
 
 async function enviarRecordatorios() {
   const ahora = Date.now();
-  const { data: citas } = await db.from("mkt_citas").select("id,agenda_id,inicio,avisos,cualifica")
+  const { data: citas } = await db.from("mkt_citas").select("id,agenda_id,inicio,avisos,cualifica,zona")
     .in("estado", ACTIVAS).gt("inicio", new Date(ahora).toISOString()).lt("inicio", new Date(ahora + 8 * 864e5).toISOString());
   if (!citas?.length) return { enviados: 0 };
   const ids = [...new Set(citas.map((c) => c.agenda_id).filter(Boolean))];
@@ -700,7 +707,10 @@ async function enviarRecordatorios() {
     if (!ag) continue;
     const avisos = (c.avisos ?? {}) as Record<string, unknown>;
     const inicio = Date.parse(c.inicio);
-    const toca = notificacionesDe(ag as Agenda).filter((n) => n.momento === "recordatorio" && aplica(n, c.cualifica) && ahora >= inicio - (n.antes_min ?? 0) * 60e3 && !avisos[`n_${n.id}`] && !avisos[`email_${n.antes_min}`]);
+    // Cada uno en su hora, salvo en las horas en que no se escribe (hora de quien lo recibe).
+    const zonaDe = (n: { para: string; canal: string }) => (n.para === "lead" && n.canal !== "slack" ? c.zona || ZONA : ZONA);
+    const toca = notificacionesDe(ag as Agenda).filter((n) => n.momento === "recordatorio" && aplica(n, c.cualifica) && !avisos[`n_${n.id}`] && !avisos[`email_${n.antes_min}`]
+      && ahora >= envioRecordatorio(n, inicio, zonaDe(n)) && !enSilencio(ahora, n.silencio, zonaDe(n)));
     if (!toca.length) continue;
     const grupos = new Map<string, typeof toca>();
     for (const n of toca) grupos.set(`${n.canal}|${n.para}`, [...(grupos.get(`${n.canal}|${n.para}`) ?? []), n]);

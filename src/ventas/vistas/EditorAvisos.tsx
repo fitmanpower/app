@@ -31,7 +31,7 @@ export function EditorAvisos({ lista, onChange, equipo, editor }: { lista: Notif
   const [abierta, setAbierta] = useState<string | null>(null);
   const cambiar = (id: string, c: Partial<Notificacion>) => onChange(lista.map((n) => (n.id === id ? { ...n, ...c } : n)));
   const anadir = (m: Momento) => {
-    const n: Notificacion = { id: nuevoId(), activo: true, momento: m, canal: "email", para: "lead", desde: "admin", enlaces: m !== "cancelada" && m !== "no_asiste", ...(m === "recordatorio" ? { antes_min: 60 } : {}) };
+    const n: Notificacion = { id: nuevoId(), activo: true, momento: m, canal: "email", para: "lead", desde: "admin", enlaces: m !== "cancelada" && m !== "no_asiste", ...(m === "recordatorio" ? { antes_min: 60, silencio: lista.find((x) => x.momento === "recordatorio" && x.silencio)?.silencio ?? null } : {}) };
     onChange([...lista, n]); setAbierta(n.id);
   };
   // Todos los emails de este calendario por la misma vía (Gmail conectado o gestor de envíos).
@@ -85,7 +85,7 @@ function Aviso({ n, equipo, editor, abierta, onAbrir, onCambio, onQuitar }: { n:
         <label className="ge-switch" title={n.activo ? "Activo" : "Desactivado"}><input type="checkbox" checked={n.activo} disabled={!editor} onChange={(e) => onCambio({ activo: e.target.checked })} /><span /></label>
         <button type="button" className="av-abrir" onClick={onAbrir}>
           <span className="av-canal">{canal.i}</span>
-          <b>{canal.t}{n.momento === "recordatorio" ? ` · ${antesTxt(n.antes_min)} antes` : ""}</b>
+          <b>{canal.t}{n.momento === "recordatorio" ? ` · ${antesTxt(n.antes_min)} antes` : ""}{n.modo === "ia" && n.para === "lead" && n.canal !== "slack" ? " · IA" : ""}</b>
           <span className="av-res">{resumen(n, equipo)}{n.solo && n.solo !== "todas" ? (n.solo === "cualifica" ? " · solo si cualifica" : " · solo si no cualifica") : ""}</span>
           <span className="av-flecha">{abierta ? "⌃" : "⌄"}</span>
         </button>
@@ -109,11 +109,37 @@ function Aviso({ n, equipo, editor, abierta, onAbrir, onCambio, onQuitar }: { n:
             <label className="ge-campo">Llamadas<select value={n.solo ?? "todas"} disabled={!editor} onChange={(e) => onCambio({ solo: e.target.value as Notificacion["solo"] })}>
               <option value="todas">Todas</option><option value="cualifica">Solo si cualifica</option><option value="no_cualifica">Solo si no cualifica</option></select></label>
           </div>
+          {n.momento === "recordatorio" && (
+            <div className="av-silencio">
+              <label className="av-check"><input type="checkbox" checked={!!n.silencio} disabled={!editor}
+                onChange={(e) => onCambio({ silencio: e.target.checked ? { desde: "22:00", hasta: "09:00" } : null })} />
+                Horas en las que no se escribe</label>
+              {n.silencio && <div className="av-fila">
+                <label className="ge-campo">Desde las<input type="time" value={n.silencio.desde} disabled={!editor} onChange={(e) => onCambio({ silencio: { ...n.silencio!, desde: e.target.value } })} /></label>
+                <label className="ge-campo">Hasta las<input type="time" value={n.silencio.hasta} disabled={!editor} onChange={(e) => onCambio({ silencio: { ...n.silencio!, hasta: e.target.value } })} /></label>
+              </div>}
+              {n.silencio && <small>Si toca dentro de esas horas (hora {n.para === "lead" && n.canal !== "slack" ? "del lead" : "de España"}), se manda al acabar. Si para entonces ya habría empezado la llamada, se manda un poco antes de que empiecen.</small>}
+            </div>
+          )}
           {n.canal === "slack" && desde === "otro" && <label className="ge-campo">Webhook del canal de Slack<input type="url" value={n.desde ?? ""} disabled={!editor} placeholder="https://hooks.slack.com/services/…" onChange={(e) => onCambio({ desde: e.target.value })} />
             <small>En Slack: Apps › Incoming Webhooks › Add to Slack › elige el canal y copia la URL.</small></label>}
           {n.canal === "whatsapp" && <p className="av-nota">Sale desde los números conectados en <a href="/configuracion/conexiones?h=whatsapp">Conexiones › WhatsApp</a>. «Número del closer» usa el número de ese closer y, si no tiene, el principal de la empresa.</p>}
           {n.canal === "email" && <label className="ge-campo">Asunto<input type="text" value={n.asunto ?? def.asunto} disabled={!editor} onChange={(e) => onCambio({ asunto: e.target.value })} /></label>}
-          <label className="ge-campo">Texto<textarea ref={texto} rows={6} value={n.texto ?? def.texto} disabled={!editor} onChange={(e) => onCambio({ texto: e.target.value })} />
+          {n.para === "lead" && n.canal !== "slack" && (
+            <div className="ge-radios av-modo">
+              <label><input type="radio" checked={n.modo !== "ia"} disabled={!editor} onChange={() => onCambio({ modo: "fijo" })} /> Texto fijo</label>
+              <label><input type="radio" checked={n.modo === "ia"} disabled={!editor} onChange={() => onCambio({ modo: "ia", ia: { conversacion: true, ...(n.ia ?? {}) } })} /> Lo escribe la IA para cada lead</label>
+            </div>
+          )}
+          {n.modo === "ia" && n.para === "lead" && n.canal !== "slack" && <>
+            <label className="ge-campo">Qué tiene que decir la IA<textarea rows={3} value={n.ia?.instrucciones ?? ""} disabled={!editor}
+              placeholder="Ej.: recuérdale su llamada del {cuando}, que se conecte 5 min antes desde un sitio tranquilo y, si en la conversación nos contó algo, menciónalo."
+              onChange={(e) => onCambio({ ia: { ...(n.ia ?? {}), instrucciones: e.target.value } })} /></label>
+            <label className="av-check"><input type="checkbox" checked={n.ia?.conversacion !== false} disabled={!editor} onChange={(e) => onCambio({ ia: { ...(n.ia ?? {}), conversacion: e.target.checked } })} />
+              Que lea antes su conversación con nosotros (y sus respuestas del formulario)</label>
+            <small className="av-ayuda">El texto de abajo le sirve de ejemplo o base. Si la IA falla, sale ese texto tal cual.</small>
+          </>}
+          <label className="ge-campo">{n.modo === "ia" && n.para === "lead" && n.canal !== "slack" ? "Texto de ejemplo (y de reserva)" : "Texto"}<textarea ref={texto} rows={6} value={n.texto ?? def.texto} disabled={!editor} onChange={(e) => onCambio({ texto: e.target.value })} />
             <small>*negrita* y _cursiva_. Pulsa una variable para meterla donde está el cursor.</small></label>
           {editor && <div className="av-vars">{VARIABLES_AVISO.filter((v) => n.para === "lead" && n.canal !== "slack" ? !["ficha", "titulo", "no_cualifica", "setter"].includes(v.k) : true)
             .map((v) => <button key={v.k} type="button" title={v.t} onClick={() => insertar(v.k)}>{`{${v.k}}`}</button>)}</div>}

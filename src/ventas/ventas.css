@@ -836,3 +836,6 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
   .ven-preg .formrow label{flex:1 1 100%}
   .ven-ops,.gpc-ia{margin-left:0}
 }
+.av-silencio{display:flex;flex-direction:column;gap:6px;margin:4px 0}
+.av-silencio small,.av-ayuda{color:var(--mut);font-size:12px;line-height:1.45}
+.av-modo{display:flex;flex-wrap:wrap;gap:6px 16px;margin:4px 0}
