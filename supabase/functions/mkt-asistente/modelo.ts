@@ -148,7 +148,7 @@ async function gemini(sistema: string, turnos: Turno[], hs: Herramienta[]): Prom
         return { turno: { rol: "assistant", partes, crudo: { p: "gemini", c: parts } }, modelo: mo, fin: j.candidates?.[0]?.finishReason ?? "" };
       }
       ultimo = j.error?.message ?? `HTTP ${r.status}`;
-      olvidarSiRetirado(ultimo);
+      olvidarSiRetirado(ultimo, mo);
       if (r.status === 429) { limite = true; break; } // cada modelo tiene su cupo: se prueba el siguiente
       if (r.status === 400 && !simple && /schema|parametersJsonSchema|Invalid JSON payload/i.test(ultimo)) continue; // probar con el esquema reducido
       if (!probarOtro(r.status, ultimo)) parar = true;

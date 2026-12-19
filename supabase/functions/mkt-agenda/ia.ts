@@ -85,7 +85,7 @@ export async function ia(db: SupabaseClient, empresa: string, sistema: string, t
       ultimo = "respuesta vacía"; continue;
     }
     ultimo = j.error?.message ?? `HTTP ${r.status}`;
-    olvidarSiRetirado(ultimo);
+    olvidarSiRetirado(ultimo, mo);
     if (r.status === 429) { limite = true; continue; } // cada modelo tiene su cupo: se prueba el siguiente
     if (!probarOtro(r.status, ultimo)) break;
   }

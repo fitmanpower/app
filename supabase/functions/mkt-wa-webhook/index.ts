@@ -281,7 +281,7 @@ async function resumirIA(texto: string, grupo: boolean, youtube: string[] = []) 
     const t = j.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? "").join("").trim();
     if (r.ok && t) return t as string;
     fallos.push(`${mo}: ${(j.error?.message ?? `HTTP ${r.status}`).slice(0, 120)}`);
-    olvidarSiRetirado(j.error?.message ?? "");
+    olvidarSiRetirado(j.error?.message ?? "", mo);
     if ([400, 401, 403].includes(r.status) && !/model|not found|no longer/i.test(j.error?.message ?? "")) break;
   }
   throw new Error("La IA no respondió: " + fallos.join(" · ").slice(0, 400));
@@ -304,7 +304,7 @@ async function transcribirIA(b64: string, mime: string) {
     const t = j.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? "").join("").trim();
     if (r.ok && t) return t as string;
     fallos.push(`${mo}: ${(j.error?.message ?? `HTTP ${r.status}`).slice(0, 120)}`);
-    olvidarSiRetirado(j.error?.message ?? "");
+    olvidarSiRetirado(j.error?.message ?? "", mo);
     if ([400, 401, 403].includes(r.status) && !/model|not found|no longer/i.test(j.error?.message ?? "")) break;
   }
   throw new Error("La IA no pudo transcribir: " + fallos.join(" · ").slice(0, 400));
@@ -347,7 +347,7 @@ async function resumirVideoMensaje(eid: string, mid: string, texto: string) {
       return frase;
     }
     fallos.push(`${mo}: ${(j.error?.message ?? `HTTP ${r.status}`).slice(0, 120)}`);
-    olvidarSiRetirado(j.error?.message ?? "");
+    olvidarSiRetirado(j.error?.message ?? "", mo);
     // Vídeo de YouTube que la IA no puede ver (privado, demasiado largo…): no insistir con otros modelos.
     if ([400, 401, 403].includes(r.status) && !/model|not found|no longer/i.test(j.error?.message ?? "")) break;
   }

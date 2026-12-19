@@ -68,7 +68,7 @@ Deno.serve(async (req) => {
     const j = await r.json().catch(() => ({}));
     if (r.ok && !j.error) { out = JSON.parse(j.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? "").join("") || "{}"); break; }
     ultimo = j.error?.message ?? `HTTP ${r.status}`;
-    olvidarSiRetirado(ultimo);
+    olvidarSiRetirado(ultimo, mo);
     if (r.status === 429) { limite = true; continue; } // cada modelo tiene su cupo: se prueba el siguiente
     if (!probarOtro(r.status, ultimo)) break;
   }

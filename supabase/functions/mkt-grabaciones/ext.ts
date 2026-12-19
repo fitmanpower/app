@@ -139,7 +139,7 @@ async function transcribir(blob: Blob, mime: string, nombreEquipo: string): Prom
     j = await res.json().catch(() => ({}));
     if (res.ok && !j.error) { ok = true; break; }
     ultimo = String(j.error?.message ?? res.status);
-    olvidarSiRetirado(ultimo);
+    olvidarSiRetirado(ultimo, mo);
     if (!probarOtro(res.status, ultimo)) break;
   }
   fetch(`${GM}/v1beta/${f.name}`, { method: "DELETE", headers: { "x-goog-api-key": GEMINI } }).catch(() => {});
