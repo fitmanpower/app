@@ -15,6 +15,37 @@ alter table public.mkt_com_grupos
   add column if not exists fuera boolean not null default false; -- nuestro número ya no está en el grupo
 create index if not exists mkt_com_grupos_info on public.mkt_com_grupos (empresa_id, numero, info_at nulls first) where not fuera;
 
+-- ─────────────────────────────── mensajes privados al entrar (regla «entra → privado»)
+-- Nunca se manda dos veces el mismo privado de una regla a la misma persona (unique). Dos vías:
+--   via = 'cola': por un número del servidor propio (QR), con cola de seguridad: pocos por hora y día y pausas largas.
+--   via = 'api' : por el número de la API oficial de Meta (plantilla aprobada).
+create table if not exists public.mkt_com_privados (
+  id bigserial primary key,
+  empresa_id uuid not null references public.mkt_empresas(id) on delete cascade,
+  campana_id uuid references public.mkt_com_campanas(id) on delete cascade,
+  grupo_id uuid references public.mkt_com_grupos(id) on delete set null,
+  regla_id text not null,
+  persona_id uuid,
+  tel text not null,
+  via text not null check (via in ('cola','api')),
+  numero text,                                     -- credencial «wa_…» por la que sale
+  estado text not null default 'pendiente' check (estado in ('pendiente','enviando','enviado','fallido','omitido','cancelado')),
+  proximo_at timestamptz not null default now(),
+  intentos integer not null default 0,
+  enviado_at timestamptz,
+  error text,
+  at timestamptz not null default now(),
+  unique (campana_id, regla_id, tel)
+);
+create index if not exists mkt_com_privados_pend on public.mkt_com_privados (estado, proximo_at);
+create index if not exists mkt_com_privados_num on public.mkt_com_privados (numero, enviado_at);
+alter table public.mkt_com_privados enable row level security;
+do $$ begin
+  if not exists (select 1 from pg_policies where tablename = 'mkt_com_privados' and policyname = 'mkt_com_privados_leer') then
+    create policy mkt_com_privados_leer on public.mkt_com_privados for select to authenticated using (mkt_es_miembro(empresa_id));
+  end if;
+end $$;
+
 -- ─────────────────────────────── altas y bajas con las reglas de la campaña
 create or replace function public.mkt_com_participantes(eid uuid, p_jid text, accion text, tels text[], cuando timestamptz default now(), aproximado boolean default false)
 returns integer language plpgsql security definer set search_path = public as $$
@@ -71,6 +102,12 @@ begin
               where x->>'cuando' = ev and coalesce((x->>'activa')::boolean, true) loop
       if r->>'accion' = 'etiqueta' and pid is not null and coalesce(trim(r->>'valor'), '') <> '' then
         update mkt_personas set etiquetas = array(select distinct unnest(coalesce(etiquetas, '{}') || array[trim(r->>'valor')])) where id = pid;
+      elsif r->>'accion' = 'privado' and ev = 'entra' and t ~ '^\d{8,15}$' and coalesce(trim(r->>'valor'), '') <> '' then
+        -- Se espera un poco (por defecto 2–5 min) para que no parezca automático y no coincida con el pico de entradas.
+        insert into mkt_com_privados (empresa_id, campana_id, grupo_id, regla_id, persona_id, tel, via, numero, proximo_at)
+        values (eid, c.id, g.id, r->>'id', pid, t, case when r->>'via' = 'api' then 'api' else 'cola' end, nullif(r->>'numero', ''),
+                greatest(cuando, now()) + make_interval(mins => coalesce(nullif(r->>'espera_min', '')::int, 2)) + random() * interval '3 minutes')
+        on conflict (campana_id, regla_id, tel) do nothing;
       elsif r->>'accion' = 'webhook' and coalesce(r->>'valor', '') ~ '^https://' then
         perform net.http_post(
           url := r->>'valor',
@@ -133,6 +170,7 @@ begin
      and not exists (select 1 from mkt_com_cola where estado = 'pendiente' and proximo_at <= now() + interval '1 minute')
      and not exists (select 1 from mkt_com_ajustes where salud_at is null or salud_at < now() - interval '5 minutes')
      and not exists (select 1 from mkt_com_grupos where info_at is null and not fuera)
+     and not exists (select 1 from mkt_com_privados where estado = 'pendiente' and proximo_at <= now())
      and not exists (select 1 from mkt_com_numeros where estado = 'conectado' and (grupos_at is null or grupos_at < now() - interval '60 minutes'))
      and not exists (select 1 from mkt_com_reglas_fecha())
      and not exists (select 1 from mkt_com_necesitan_grupo())

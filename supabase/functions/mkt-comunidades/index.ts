@@ -464,7 +464,85 @@ async function reconciliar(eid: string) {
 // ─────────────────────────────── automatizaciones de cada campaña (las de entrar/salir van en SQL)
 
 type Regla = { id: string; cuando: string; accion: string; valor?: string; at?: string; activa?: boolean; hecho_at?: string | null;
-  margen?: number; descripcion?: string; cerrar?: boolean; bloquear?: boolean; foto?: string };
+  margen?: number; descripcion?: string; cerrar?: boolean; bloquear?: boolean; foto?: string;
+  via?: "cola" | "api"; numero?: string; por_hora?: number; por_dia?: number; horario?: boolean; plantilla?: string };
+
+// ─────────────────────────────── privados al entrar (cola de seguridad o API oficial)
+
+/** Hora en Madrid (0-23). */
+const horaMadrid = (d = new Date()) => Number(new Intl.DateTimeFormat("es-ES", { hour: "numeric", hourCycle: "h23", timeZone: "Europe/Madrid" }).format(d));
+
+async function enviarPrivado(eid: string, n: { herramienta: string; secreto: string; datos: Record<string, any> }, tel: string, texto: string, plantilla?: string) {
+  const d = n.datos ?? {};
+  if (d.modo === "api") {
+    const tpl = plantilla || d.plantilla;
+    const cuerpo = tpl
+      ? { type: "template", template: { name: tpl, language: { code: d.idioma || "es" }, components: [{ type: "body", parameters: [{ type: "text", text: texto.replace(/\s*\n+\s*/g, " · ").slice(0, 1000) }] }] } }
+      : { type: "text", text: { body: texto, preview_url: true } };
+    const r = await fetch(`https://graph.facebook.com/v23.0/${encodeURIComponent(d.phone_number_id)}/messages`, {
+      method: "POST", headers: { authorization: `Bearer ${n.secreto}`, "content-type": "application/json" },
+      body: JSON.stringify({ messaging_product: "whatsapp", to: tel, ...cuerpo }), signal: AbortSignal.timeout(20000),
+    });
+    if (!r.ok) throw new Error(`API de WhatsApp ${r.status}: ${(await r.text()).slice(0, 200)}`);
+    return;
+  }
+  const s = await servidor(eid);
+  await evo(s, `/message/sendText/${encodeURIComponent(String(d.instancia))}`, { number: tel, text: texto, delay: 1200 + Math.floor(Math.random() * 2500) });
+}
+
+/** Manda los privados pendientes. Por la cola de seguridad: como mucho 1 por número y minuto, con tope por hora y por día,
+ *  solo de 9 a 21 h (Madrid) y caducan a las 24 h sin mandarse. Por la API oficial: hasta 20 por minuto. */
+async function procesarPrivados(t0: number) {
+  const { data: pend } = await db.from("mkt_com_privados").select("*").eq("estado", "pendiente").lte("proximo_at", new Date().toISOString()).order("proximo_at").limit(100);
+  if (!pend?.length) return 0;
+  const usados = new Map<string, number>(); // envíos de este minuto por número
+  let hechos = 0;
+  const camps = new Map<string, any>();
+  const creds = new Map<string, any[]>();
+  for (const p of pend as any[]) {
+    if (Date.now() - t0 > 125000) break;
+    const pospone = (min: number, error?: string) => db.from("mkt_com_privados").update({ proximo_at: new Date(Date.now() + min * 60000).toISOString(), error: error ?? null }).eq("id", p.id);
+    if (Date.parse(p.at) < Date.now() - 24 * 3600000) { await db.from("mkt_com_privados").update({ estado: "omitido", error: "Caducado: no hubo hueco en 24 h" }).eq("id", p.id); continue; }
+    if (!camps.has(p.campana_id)) camps.set(p.campana_id, (await db.from("mkt_com_campanas").select("id,nombre,numero,estado,auto").eq("id", p.campana_id).maybeSingle()).data);
+    const c = camps.get(p.campana_id);
+    const r = ((c?.auto?.reglas ?? []) as Regla[]).find((x) => x.id === p.regla_id);
+    if (!c || c.estado === "archivada" || !r || r.activa === false || r.accion !== "privado") { await db.from("mkt_com_privados").update({ estado: "cancelado", error: "La automatización ya no está activa" }).eq("id", p.id); continue; }
+    if (!creds.has(p.empresa_id)) creds.set(p.empresa_id, ((await db.from("mkt_credenciales").select("herramienta,secreto,datos").eq("empresa_id", p.empresa_id).like("herramienta", "wa\\_%")).data ?? []));
+    const ns = creds.get(p.empresa_id)!;
+    const api = p.via === "api";
+    const n = ns.find((x: any) => x.herramienta === (p.numero || r.numero) && (api ? x.datos?.modo === "api" : x.datos?.modo === "evo"))
+      ?? (api ? ns.find((x: any) => x.datos?.modo === "api") : ns.find((x: any) => x.herramienta === c.numero && x.datos?.modo === "evo") ?? ns.find((x: any) => x.datos?.modo === "evo" && x.datos?.principal) ?? ns.find((x: any) => x.datos?.modo === "evo"));
+    if (!n) { await db.from("mkt_com_privados").update({ estado: "fallido", error: api ? "No hay número de la API oficial conectado" : "No hay número conectado por QR" }).eq("id", p.id); continue; }
+    if (!api) {
+      if (r.horario !== false) { const h = horaMadrid(); if (h < 9 || h >= 21) { await pospone(30); continue; } }
+      if ((usados.get(n.herramienta) ?? 0) >= 1) continue;
+      const hace = (ms: number) => new Date(Date.now() - ms).toISOString();
+      const { count: h1 } = await db.from("mkt_com_privados").select("id", { count: "exact", head: true }).eq("numero", n.herramienta).eq("estado", "enviado").gte("enviado_at", hace(3600000));
+      const { count: d1 } = await db.from("mkt_com_privados").select("id", { count: "exact", head: true }).eq("numero", n.herramienta).eq("estado", "enviado").gte("enviado_at", hace(86400000));
+      if ((h1 ?? 0) >= Math.min(r.por_hora ?? 20, 60)) { await pospone(10); continue; }
+      if ((d1 ?? 0) >= Math.min(r.por_dia ?? 100, 300)) { await pospone(60); continue; }
+    } else if ((usados.get(n.herramienta) ?? 0) >= 20) continue;
+    usados.set(n.herramienta, (usados.get(n.herramienta) ?? 0) + 1);
+    // Se toma (si otro proceso ya lo tomó, no se repite).
+    const { data: tomado } = await db.from("mkt_com_privados").update({ estado: "enviando", numero: n.herramienta, intentos: p.intentos + 1 }).eq("id", p.id).eq("estado", "pendiente").select("id");
+    if (!tomado?.length) continue;
+    let nombre = "";
+    if (p.persona_id) { const { data: per } = await db.from("mkt_personas").select("nombre").eq("id", p.persona_id).maybeSingle(); nombre = String(per?.nombre ?? "").split(" ")[0]; }
+    const texto = String(r.valor ?? "").replace(/\{\s*nombre\s*\}/gi, nombre).replace(/\{\s*campa(ñ|n)a\s*\}/gi, c.nombre).replace(/ {2,}/g, " ").replace(/ ([,.!?])/g, "$1").trim();
+    try {
+      await enviarPrivado(p.empresa_id, n, p.tel, texto, r.plantilla);
+      await db.from("mkt_com_privados").update({ estado: "enviado", enviado_at: new Date().toISOString(), error: null }).eq("id", p.id);
+      hechos++;
+    } catch (e) {
+      const err = String((e as Error).message ?? e).slice(0, 300);
+      if (p.intentos + 1 >= 3) {
+        await db.from("mkt_com_privados").update({ estado: "fallido", error: err }).eq("id", p.id);
+        await log(p.empresa_id, "aviso", "privado", `«${c.nombre}»: no se pudo mandar un privado de bienvenida: ${err}`, { campana: c.id, privado: p.id });
+      } else await db.from("mkt_com_privados").update({ estado: "pendiente", error: err, proximo_at: new Date(Date.now() + 5 * 60000 * (p.intentos + 1)).toISOString() }).eq("id", p.id);
+    }
+  }
+  return hechos;
+}
 
 async function automatizaciones() {
   // Reglas con fecha: cerrar/abrir el chat, cambiar nombre, descripción o foto de todos los grupos de la campaña.
@@ -524,6 +602,7 @@ async function tick() {
   const r = await procesarCola(t0);
   const { data: emps } = await db.from("mkt_com_ajustes").select("*");
   await automatizaciones().catch((e) => console.error("com auto", e));
+  const privados = await procesarPrivados(t0).catch((e) => { console.error("com privados", e); return 0; });
   for (const a of (emps ?? []) as Ajustes[]) {
     try {
       if (!a.salud_at || Date.now() - Date.parse(a.salud_at) > 4.5 * 60000) await comprobarNumeros(a.empresa_id);
@@ -542,7 +621,7 @@ async function tick() {
     } catch (e) { console.error("com tick", a.empresa_id, e); }
     await notificar(a.empresa_id, a.alerta_webhook).catch(() => {});
   }
-  return r;
+  return { ...r, privados };
 }
 
 // ─────────────────────────────── entrada
@@ -562,6 +641,12 @@ Deno.serve(async (req) => {
       await miembro(req, eid);
       await ajustes(eid);
       return json({ numeros: await comprobarNumeros(eid) });
+    }
+    if (accion === "numeros") {
+      // Todos los números de WhatsApp (QR del servidor propio y API oficial), para elegir por cuál salen los privados.
+      await miembro(req, eid);
+      const { data } = await db.from("mkt_credenciales").select("herramienta,datos").eq("empresa_id", eid).like("herramienta", "wa\\_%");
+      return json({ numeros: (data ?? []).map((n: any) => ({ numero: n.herramienta, nombre: n.datos?.nombre ?? n.herramienta, modo: n.datos?.modo ?? "", plantilla: n.datos?.plantilla ?? "" })) });
     }
     if (accion === "sincronizar") {
       await miembro(req, eid, "editar");

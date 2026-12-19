@@ -23,10 +23,22 @@ export type Grupo = {
 /** Automatización de una campaña (mkt_com_campanas.auto.reglas). */
 export type Regla = {
   id: string; cuando: "entra" | "sale" | "lleno" | "fecha";
-  accion: "etiqueta" | "webhook" | "crear_grupo" | "cerrar" | "abrir" | "nombre" | "descripcion" | "foto";
+  accion: "etiqueta" | "webhook" | "privado" | "crear_grupo" | "cerrar" | "abrir" | "nombre" | "descripcion" | "foto";
   valor?: string; at?: string | null; activa?: boolean; hecho_at?: string | null;
   margen?: number; descripcion?: string; cerrar?: boolean; bloquear?: boolean; foto?: string;
+  // privado al entrar
+  via?: "cola" | "api"; numero?: string; espera_min?: number; por_hora?: number; por_dia?: number; horario?: boolean; plantilla?: string;
 };
+export type NumeroTodo = { numero: string; nombre: string; modo: string; plantilla: string };
+export const leerTodosNumeros = (eid: string) => accion<{ numeros: NumeroTodo[] }>("numeros", { empresa: eid }).then((r) => r.numeros);
+/** Privados de una campaña por regla y estado. */
+export async function leerPrivados(cid: string): Promise<Record<string, Record<string, number>>> {
+  const { data, error } = await supabase().from("mkt_com_privados").select("regla_id,estado").eq("campana_id", cid).limit(5000);
+  fallo(error);
+  const r: Record<string, Record<string, number>> = {};
+  for (const x of data ?? []) { r[x.regla_id] ??= {}; r[x.regla_id][x.estado] = (r[x.regla_id][x.estado] ?? 0) + 1; }
+  return r;
+}
 export const reglasDe = (c: Campana): Regla[] => (Array.isArray((c.auto as { reglas?: unknown })?.reglas) ? (c.auto as { reglas: Regla[] }).reglas : []);
 export type Enlace = { id: string; campana_id: string; origen: string; slug: string; created_at: string };
 export type MsgPlantilla = { id: string; hito: string; offset_min: number; tipo: TipoEnvio; texto: string; media_ruta?: string | null; mime?: string | null };
