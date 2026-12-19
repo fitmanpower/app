@@ -15,7 +15,7 @@ export type DepsFlujos = {
   /** Variables de los textos ({nombre}, {cuando}, {meet}…) para esa llamada. */
   variables: (citaId: string) => Promise<Record<string, string>>;
   whatsapp: (eid: string, desde: string, para: string, texto: string, closer?: Persona | null, media?: AdjuntoFlujo) => Promise<boolean>;
-  email: (eid: string, para: string, asunto: string, texto: string, closer?: Persona | null) => Promise<boolean>;
+  email: (eid: string, para: string, asunto: string, texto: string, closer?: Persona | null, desde?: string | null) => Promise<boolean>;
 };
 
 const ESPERA_MAX_PASOS = 25;
@@ -118,7 +118,7 @@ ${p.ia?.instrucciones ? `\nQUÉ TIENE QUE DECIR:\n${rellenar(p.ia.instrucciones,
     if (canal === "email") {
       if (!dest.email) return { ok: false, detalle: "No tiene email" };
       const extra = (p.adjuntos ?? []).map((a) => `${a.nombre || (a.tipo === "video" ? "Vídeo" : a.tipo === "imagen" ? "Imagen" : "Archivo")}: ${a.url}`).join("\n");
-      ok = await d.email(eid, dest.email, rellenar(p.asunto || "FitManPower · {calendario}", vars).replace(/\*/g, ""), extra ? `${texto}\n\n${extra}` : texto, closer);
+      ok = await d.email(eid, dest.email, rellenar(p.asunto || "FitManPower · {calendario}", vars).replace(/\*/g, ""), extra ? `${texto}\n\n${extra}` : texto, closer, p.desde_email);
     } else if (canal === "instagram") {
       const o = await enviarInstagram(db, eid, { persona_id: cita.persona_id, email: cita.email, telefono: cita.telefono, instagram: cita.instagram },
         [texto, ...(p.adjuntos ?? []).map((a) => a.url)].filter(Boolean).join("\n"));

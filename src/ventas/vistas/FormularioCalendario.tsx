@@ -189,23 +189,28 @@ function EstadoFrm({ f }: { f: Frm }) {
 type Fila = { fase: string; paso: string | null; respuestas: Record<string, unknown>; cita_id: string | null; email: string | null; telefono: string | null; params: Record<string, string> | null };
 
 /** Embudo del calendario entre dos días (incluidos): visitas → hora → datos → cada pregunta → preguntas terminadas → reservas. */
-export function Embudo({ agenda, f, desde, hasta }: { agenda: Agenda; f: Frm | null; desde: string; hasta: string }) {
-  const clave = `${agenda.id}|${desde}|${hasta}`;
+/** enlace: sin poner = todos; "" = el principal; slug = ese enlace. */
+export function Embudo({ agenda, f, desde, hasta, enlace }: { agenda: Agenda; f: Frm | null; desde: string; hasta: string; enlace?: string }) {
+  const clave = `${agenda.id}|${desde}|${hasta}|${enlace ?? "*"}`;
   const [res, setRes] = useState<{ k: string; filas: Fila[]; vis: { visitas: number; horas: number } } | null>(null);
   useEffect(() => {
     let vivo = true;
     const fin = new Date(new Date(hasta + "T00:00:00").getTime() + 864e5).toISOString();
-    Promise.all([
-      supabase().from("mkt_frm_respuestas").select("fase,paso,respuestas,cita_id,email,telefono,params").eq("agenda_id", agenda.id)
-        .gte("created_at", new Date(desde + "T00:00:00").toISOString()).lt("created_at", fin).limit(10000),
-      supabase().from("mkt_agenda_visitas").select("visitas,horas").eq("agenda_id", agenda.id).gte("dia", desde).lte("dia", hasta),
-    ]).then(([r, v]) => vivo && setRes({
+    let qr = supabase().from("mkt_frm_respuestas").select("fase,paso,respuestas,cita_id,email,telefono,params").eq("agenda_id", agenda.id)
+      .gte("created_at", new Date(desde + "T00:00:00").toISOString()).lt("created_at", fin).limit(10000);
+    let qv = supabase().from("mkt_agenda_visitas").select("visitas,horas").eq("agenda_id", agenda.id).gte("dia", desde).lte("dia", hasta);
+    // Un enlace: sus respuestas (params.enlace; las del principal no lo llevan) y sus visitas.
+    if (enlace !== undefined) {
+      qr = enlace ? qr.eq("params->>enlace", enlace) : qr.is("params->>enlace", null);
+      qv = qv.eq("enlace", enlace);
+    }
+    Promise.all([qr, qv]).then(([r, v]) => vivo && setRes({
       k: clave,
       filas: ((r.data ?? []) as Fila[]).filter((x) => !x.params?.prueba),
       vis: (v.data ?? []).reduce((s, d) => ({ visitas: s.visitas + d.visitas, horas: s.horas + d.horas }), { visitas: 0, horas: 0 }),
     }));
     return () => { vivo = false; };
-  }, [agenda.id, desde, hasta, clave]);
+  }, [agenda.id, desde, hasta, enlace, clave]);
   const pregs = useMemo(() => (f ? (f.publicado ?? f.borrador).preguntas.filter((p) => !esPantalla(p)) : []), [f]);
   if (!res || res.k !== clave) return <p className="meta">Cargando…</p>;
   const { filas, vis } = res;
@@ -231,6 +236,53 @@ export function Embudo({ agenda, f, desde, hasta }: { agenda: Agenda; f: Frm | n
         </div>
       ))}
       <p className="meta">{repescar} {repescar === 1 ? "persona dejó" : "personas dejaron"} sus datos sin reservar: se les puede repescar con los recordatorios del formulario. Las visitas y los pasos se miden desde el 18 de diciembre y solo con el formulario nuevo publicado.</p>
+    </div>
+  );
+}
+
+/** Formulario de un enlace de reserva: el del calendario o uno propio (de Formularios o creado para el enlace, copiando el del calendario).
+ *  Sus preguntas y qué pasa con cada respuesta se editan aquí mismo. */
+export function FormularioEnlace({ x, valor, onCambio, editor, aviso }: { x: Agenda; valor?: string | null; onCambio: (id: string | undefined) => void; editor: boolean; aviso: (t: string) => void }) {
+  const [forms, setForms] = useState<Frm[] | null>(null);
+  const [creando, setCreando] = useState(false);
+  const [ver, setVer] = useState(false);
+  const leer = () => leerFrm(x.empresa_id).then(setForms, (e) => aviso("No se pudieron leer los formularios: " + e.message));
+  useEffect(() => { leer(); }, [x.empresa_id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const delCal = forms?.find((f) => f.id === x.frm_id) ?? null;
+  const propio = valor ? forms?.find((f) => f.id === valor) ?? null : null;
+  const usables = (forms ?? []).filter((f) => (!f.agenda_id || f.agenda_id === x.id) && f.id !== x.frm_id);
+  const crear = async () => {
+    setCreando(true);
+    try {
+      const contenido = delCal ? (JSON.parse(JSON.stringify(delCal.borrador)) as Contenido) : convertir(null);
+      const id = await crearFormulario(x.empresa_id, { nombre: `Formulario · ${x.nombre} · enlace`, tipo: "cualificacion", contenido });
+      onCambio(id); await leer(); setVer(true);
+      aviso(delCal ? "Formulario creado con las preguntas del calendario. Cámbialo y pulsa «Guardar y publicar»; luego guarda el calendario." : "Formulario creado. Añade las preguntas y publícalo; luego guarda el calendario.");
+    } catch (e) { aviso("No se pudo crear: " + (e as Error).message); }
+    setCreando(false);
+  };
+  return (
+    <div className="gen-bloque">
+      <p className="ge-lbl">Formulario</p>
+      <div className="ge-radios">
+        <label><input type="radio" checked={!valor} disabled={!editor} onChange={() => onCambio(undefined)} /> El del calendario{delCal ? ` (${delCal.nombre})` : x.frm_id ? "" : " (sin formulario nuevo)"}</label>
+        <label><input type="radio" checked={!!valor} disabled={!editor || !forms} onChange={() => { if (!valor && usables[0]) onCambio(usables[0].id); else if (!valor) crear(); }} /> Uno propio para este enlace</label>
+      </div>
+      {!!valor && <>
+        <div className="gfc-enl-frm">
+          <select value={valor} disabled={!editor || !forms} onChange={(e) => onCambio(e.target.value || undefined)}>
+            {!propio && <option value={valor}>…</option>}
+            {usables.map((f) => <option key={f.id} value={f.id}>{f.nombre}{f.tipo === "cualificacion" ? "" : " · " + f.tipo}</option>)}
+          </select>
+          {editor && <button type="button" className="btn ghost" disabled={creando} onClick={crear}>{creando ? "Creando…" : "+ Crear uno (copia del del calendario)"}</button>}
+          {propio && <button type="button" className="btn ghost" onClick={() => setVer((v) => !v)}>{ver ? "Ocultar preguntas" : "✏️ Editar preguntas"}</button>}
+        </div>
+        {propio && <EstadoFrm f={propio} />}
+        {propio && ver && <>
+          <p className="meta">Las preguntas de este enlace y qué pasa con cada respuesta. Si otro calendario o enlace usa el mismo formulario, los cambios valen para todos.</p>
+          <PreguntasCalendario key={propio.id} f={propio} editor={editor} aviso={aviso} onGuardado={leer} />
+        </>}
+      </>}
     </div>
   );
 }

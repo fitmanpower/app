@@ -172,6 +172,7 @@ const diaTxt = (d: string) => new Date(d + "T12:00:00").toLocaleDateString("es-E
  *  Nombre, teléfono y email salen de su ficha; el closer lo pone el reparto del calendario. */
 function AgendarYo({ empresa, personaId, cal, volver, hecho }: { empresa: string; personaId: string; cal: Opcion; volver: () => void; hecho: () => void }) {
   const [huecos, setHuecos] = useState<Hueco[] | null>(null);
+  const [sinCoach, setSinCoach] = useState(false);
   const [dia, setDia] = useState("");
   const [hora, setHora] = useState("");
   const [ct, setCt] = useState({ nombre: "", telefono: "", email: "" });
@@ -181,11 +182,11 @@ function AgendarYo({ empresa, personaId, cal, volver, hecho }: { empresa: string
 
   useEffect(() => {
     let vivo = true;
-    fetch(`${FN_AGENDA}?accion=huecos`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ slug: cal.slug }) })
-      .then((r) => r.json()).then((j) => { if (vivo) setHuecos(Array.isArray(j.huecos) ? j.huecos : []); }).catch(() => { if (vivo) setHuecos([]); });
-    supabase().from("mkt_personas").select("nombre,telefono,email").eq("id", personaId).maybeSingle().then(({ data }) => {
+    // Primero su ficha: en un calendario de clientes con «solo su coach», sus datos dicen de quién son los huecos.
+    Promise.resolve(supabase().from("mkt_personas").select("nombre,telefono,email").eq("id", personaId).maybeSingle()).then(({ data }) => {
       if (vivo && data) setCt({ nombre: data.nombre ?? "", telefono: data.telefono ?? "", email: data.email ?? "" });
-    });
+      return fetch(`${FN_AGENDA}?accion=huecos`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ slug: cal.slug, email: data?.email ?? null, telefono: data?.telefono ?? null }) });
+    }).then((r) => r.json()).then((j) => { if (vivo) { setHuecos(Array.isArray(j.huecos) ? j.huecos : []); setSinCoach(!!j.sin_coach); } }).catch(() => { if (vivo) setHuecos([]); });
     return () => { vivo = false; };
   }, [cal.slug, personaId]);
 
@@ -207,7 +208,7 @@ function AgendarYo({ empresa, personaId, cal, volver, hecho }: { empresa: string
   return (
     <div className="crm-ag">
       <button type="button" className="crm-ag-volver" onClick={volver}>‹ {cal.t}</button>
-      {!huecos ? <small>Buscando horas libres…</small> : !huecos.length ? <small>No quedan horas libres en este calendario.</small> : <>
+      {!huecos ? <small>Buscando horas libres…</small> : !huecos.length ? <small>{sinCoach ? "No encontramos el coach de este cliente: ponle uno en su ficha de Clientes." : "No quedan horas libres en este calendario."}</small> : <>
         <div className="crm-ag-dias">{dias.slice(0, 14).map((d) => <button type="button" key={d} className={d === diaSel ? "on" : ""} onClick={() => { setDia(d); setHora(""); }}>{diaTxt(d)}</button>)}</div>
         <div className="crm-ag-horas">{horas.map((h) => <button type="button" key={h.inicio} className={h.inicio === hora ? "on" : ""} onClick={() => setHora(h.inicio)}>{horaDe(h.inicio)}</button>)}</div>
       </>}

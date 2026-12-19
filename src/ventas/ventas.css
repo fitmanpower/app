@@ -804,3 +804,11 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 .flu .frm-fila>label{display:flex;flex-direction:column;gap:3px;flex:1 1 150px;font-size:12.5px;font-weight:600}
 .flu .frm-check{display:flex;flex-direction:row!important;align-items:center;gap:6px;font-size:13px}
 .flu textarea,.flu input[type=text],.flu input[type=url],.flu input[type=number],.flu select{font:inherit}
+/* Formulario propio de un enlace y ajustes del calendario de clientes */
+.gfc-enl-frm{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}
+.gfc-enl-frm select{min-width:220px;max-width:100%}
+.gcl-ajustes .ge-radios{margin:4px 0 8px}
+.gcl-ajustes small{display:block;color:var(--muted,#6b7280);line-height:1.45}
+.av-todos{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 12px;margin-bottom:12px;border:1px solid #e5e7eb;border-radius:10px;background:#fafafa}
+.av-todos span{font-weight:600}
+.av-todos small{flex-basis:100%;color:var(--muted,#6b7280)}
