@@ -129,7 +129,8 @@ function datosGrupo(g: any, yo: string) {
     cerrado: !!g?.announce, info_at: new Date().toISOString(), sincronizado_at: new Date().toISOString(), fuera: false,
   };
 }
-const FUERA = /not-authorized|item-not-found|forbidden|not a participant|no participa|403|404/i;
+// Solo estos errores significan que ya no estamos en el grupo; cualquier otro (servidor ocupado, tiempo agotado…) se reintenta.
+const FUERA = /not-authorized|item-not-found|forbidden|not a participant|no participa/i;
 
 /** Lee los datos de los grupos pendientes (o los más antiguos) de un número, varios a la vez, hasta agotar el tiempo. */
 async function completarGrupos(eid: string, n: Numero, s: Servidor, hasta: number, todos = false) {
@@ -138,21 +139,24 @@ async function completarGrupos(eid: string, n: Numero, s: Servidor, hasta: numbe
   if (!todos) q = q.is("info_at", null);
   const { data: gs } = await q.order("info_at", { ascending: true, nullsFirst: true }).limit(600);
   const cola = [...(gs ?? [])] as { id: string; jid: string }[];
-  let hechos = 0;
+  let hechos = 0, seguidos = 0;
   const trabajador = async () => {
-    while (cola.length && Date.now() < hasta) {
+    while (cola.length && Date.now() < hasta && seguidos < 8) {
       const g = cola.shift()!;
       try {
         const info = await infoGrupo(s, n, g.jid);
+        if (!info?.id) throw new Error("Respuesta vacía");
         await db.from("mkt_com_grupos").update(datosGrupo(info, yo)).eq("id", g.id);
+        seguidos = 0;
       } catch (e) {
         const msg = String((e as Error).message ?? e);
-        await db.from("mkt_com_grupos").update({ info_at: new Date().toISOString(), fuera: FUERA.test(msg) }).eq("id", g.id);
+        if (FUERA.test(msg)) await db.from("mkt_com_grupos").update({ info_at: new Date().toISOString(), fuera: true }).eq("id", g.id);
+        else { seguidos++; console.error("info grupo", g.jid, msg.slice(0, 200)); await dormir(1500); }
       }
       hechos++;
     }
   };
-  await Promise.all(Array.from({ length: 6 }, trabajador));
+  await Promise.all(Array.from({ length: 3 }, trabajador));
   return { hechos, pendientes: cola.length };
 }
 
