@@ -592,17 +592,17 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 .mia-codigo{display:flex;gap:8px;align-items:center;margin-top:6px}
 .mia-codigo code{background:var(--soft,#f3f3f3);padding:4px 8px;border-radius:6px;font-size:12px;user-select:all}
 /* Formulario del calendario (motor de Formularios) */
-.gfc-capa{position:fixed;inset:0;z-index:60;background:#fff;display:flex;flex-direction:column}
+.gfc-capa{position:fixed;inset:0;z-index:60;background:var(--bg,#fff);display:flex;flex-direction:column}
 .gfc-capa-cab{display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid #e5e7eb}
 .gfc-capa-cab .sp,.gfc-orden .sp{flex:1}
 .gfc-capa .frm-main{flex:1;overflow:auto}
-.gfc-frm{border:1px solid #e5e7eb;border-radius:10px;padding:12px 14px;margin:10px 0;background:#fafafa}
+.gfc-frm{border:1px solid #e5e7eb;border-radius:10px;padding:12px 14px;margin:10px 0;background:var(--soft,#fafafa)}
 .gfc-warn{color:#b45309;margin:6px 0;font-size:13px}
 .gfc-bts{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
 .gfc-viejo{margin:12px 0;border:1px dashed #d1d5db;border-radius:10px;padding:10px 12px}
 .gfc-viejo summary{cursor:pointer;font-weight:600}
 .gfc-orden{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:6px}
-.gfc-orden li{display:flex;align-items:center;gap:10px;border:1px solid #e5e7eb;border-radius:10px;padding:8px 12px;background:#fff}
+.gfc-orden li{display:flex;align-items:center;gap:10px;border:1px solid #e5e7eb;border-radius:10px;padding:8px 12px;background:var(--bg,#fff)}
 .gfc-n{width:24px;height:24px;border-radius:50%;background:#f9b900;color:#111;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:13px}
 .gfc-cual p{margin:6px 0}
 .gfc-pt{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px}
@@ -610,7 +610,7 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 .gfc-e{display:grid;grid-template-columns:minmax(160px,34%) 1fr 90px;gap:10px;align-items:center;font-size:14px}
 .gfc-e.sub{font-size:12px;color:#6b7280}
 .gfc-e-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.gfc-e-b{height:12px;background:#f3f4f6;border-radius:999px;overflow:hidden}
+.gfc-e-b{height:12px;background:var(--soft,#f3f4f6);border-radius:999px;overflow:hidden}
 .gfc-e-b i{display:block;height:100%;background:#f9b900;border-radius:999px}
 .gfc-e.sub .gfc-e-b i{background:#fcd968}
 .gfc-e-n{text-align:right;font-weight:600}
@@ -658,7 +658,7 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 .gat-avz{margin-top:14px}
 .gat-avz summary{cursor:pointer;color:#475467;font-size:13px;margin-bottom:8px}
 .gfc-tit{font-size:15px;font-weight:700;color:var(--ink);margin:18px 0 8px}
-.gfc-nota{font-size:12.5px;background:#f0f9ff;border:1px solid #bae6fd;border-radius:8px;padding:8px 10px;margin:8px 0}
+.gfc-nota{font-size:12.5px;background:light-dark(#f0f9ff,#0c2533);border:1px solid light-dark(#bae6fd,#1e4a63);border-radius:8px;padding:8px 10px;margin:8px 0}
 .gfc-res{display:flex;flex-direction:column;gap:6px}
 .gfc-res-f{display:flex;align-items:center;gap:8px;border:1px solid #eaecf0;border-radius:8px;padding:8px 10px;font-size:13px}
 .gfc-res-n{font-size:12px;color:var(--mut);white-space:nowrap}
@@ -726,10 +726,10 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 .trm-caja{min-height:54px;padding:8px 10px;font-size:13px;outline:none}
 .trm-caja:empty::before{content:attr(data-vacio);color:#98a2b3}
 .trm-caja p{margin:0 0 4px}
-.gfc-contacto{margin:12px 0;padding:10px 12px;border:1px solid #eaecf0;border-radius:8px;background:#fcfcfd;font-size:13px}
+.gfc-contacto{margin:12px 0;padding:10px 12px;border:1px solid #eaecf0;border-radius:8px;background:var(--soft,#fcfcfd);font-size:13px}
 .gfc-contacto-filas{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;margin-top:8px}
 .gfc-contacto-filas label{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.gfc-contacto-filas select{padding:5px 8px;border:1px solid #d0d5dd;border-radius:6px;font:inherit;font-size:12.5px;background:#fff}
+.gfc-contacto-filas select{padding:5px 8px;border:1px solid #d0d5dd;border-radius:6px;font:inherit;font-size:12.5px;background:var(--bg,#fff)}
 /* Si lo deja a medias (recordatorios del formulario en el calendario) */
 .gam .frm-bloque{border:1px solid var(--line,#e5e7eb);border-radius:10px;padding:10px 12px;margin:8px 0;display:flex;flex-direction:column;gap:8px}
 .gam .frm-bloque.off{opacity:.6}
@@ -812,3 +812,13 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 .av-todos{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 12px;margin-bottom:12px;border:1px solid #e5e7eb;border-radius:10px;background:#fafafa}
 .av-todos span{font-weight:600}
 .av-todos small{flex-basis:100%;color:var(--muted,#6b7280)}
+
+/* Editor del calendario en móvil: nada se sale por la derecha */
+@media (max-width:720px){
+  .gfc-orden li{flex-wrap:wrap;row-gap:4px}
+  .gfc-orden li .meta{flex-basis:100%;order:3;padding-left:34px}
+  .gfc-contacto-filas{grid-template-columns:1fr}
+  .gfc-contacto-filas label{flex-wrap:wrap}
+  .gfc-nota,.gfc-warn,.gfc-contacto,.gfc-frm{overflow-wrap:anywhere}
+  .gfc-enl-frm select{min-width:0;width:100%}
+}
