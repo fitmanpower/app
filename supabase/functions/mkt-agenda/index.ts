@@ -554,6 +554,55 @@ function fichaDe(cita: CitaFila, agenda: Agenda | null, closer: Persona | null, 
  * Manda los avisos de un momento («reservada», «cancelada»…) según la configuración del calendario.
  * soloIds: solo esas reglas (recordatorios). Devuelve qué se mandó por regla.
  */
+/** El setter de una llamada en el equipo: por su nombre en la llamada o, con atribución automática, el primero que la atribución da. */
+async function setterDe(cita: { empresa_id: string; setter?: string | null; atribucion_setter?: { a?: unknown[] } | null }): Promise<Persona | null> {
+  const n = (t?: unknown) => String(t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+  const at = Array.isArray(cita.atribucion_setter?.a) ? cita.atribucion_setter!.a!.map((x) => (typeof x === "string" ? x : (x as { nombre?: string })?.nombre)) : [];
+  const nombres = [cita.setter, ...at].map(n).filter((x) => x && x !== "atribucion automatica" && x !== "setter ia" && !x.startsWith("ia"));
+  if (!nombres.length) return null;
+  const { data: eq } = await db.from("mkt_equipo").select("*").eq("empresa_id", cita.empresa_id).eq("activo", true);
+  for (const nm of nombres) {
+    const p = (eq ?? []).find((x) => n(x.nombre) === nm) ?? ((eq ?? []).filter((x) => n(x.nombre).split(" ")[0] === nm.split(" ")[0]).length === 1 ? (eq ?? []).find((x) => n(x.nombre).split(" ")[0] === nm.split(" ")[0]) : null);
+    if (p) return p as Persona;
+  }
+  return null;
+}
+
+/** Llamada duplicada: la misma persona (ficha, email o teléfono) ya tiene otra llamada por hacer.
+ *  Se avisa a quien las gestiona (closer y setter de las dos) por email, queda una nota en su conversación y en el historial de las dos. */
+async function avisarDuplicada(citaId: string) {
+  const { data: c } = await db.from("mkt_citas").select("id,empresa_id,agenda_id,persona_id,nombre,email,telefono,inicio,equipo_id,setter,historial").eq("id", citaId).maybeSingle();
+  if (!c) return;
+  const tel9 = String(c.telefono ?? "").replace(/\D/g, "").slice(-9);
+  const conds = [c.persona_id ? `persona_id.eq.${c.persona_id}` : "", c.email ? `email.ilike.${String(c.email).replace(/[,()]/g, "")}` : "", tel9.length === 9 ? `telefono.ilike.%${tel9}` : ""].filter(Boolean);
+  if (!conds.length) return;
+  const { data: otras } = await db.from("mkt_citas").select("id,agenda_id,inicio,equipo_id,setter,historial,mkt_agendas(nombre)")
+    .eq("empresa_id", c.empresa_id).neq("id", c.id).in("estado", [...ACTIVAS, ...POR_REAGENDAR])
+    .gte("inicio", new Date(Date.now() - 3600e3).toISOString()).or(conds.join(",")).order("inicio").limit(5);
+  if (!otras?.length) return;
+  const at = new Date().toISOString();
+  const ids = otras.map((o) => o.id as string);
+  await db.from("mkt_citas").update({ historial: [...(Array.isArray(c.historial) ? c.historial : []), { t: at, tipo: "duplicada", con: ids }] }).eq("id", c.id);
+  for (const o of otras) await db.from("mkt_citas").update({ historial: [...(Array.isArray(o.historial) ? o.historial : []), { t: at, tipo: "duplicada", con: [c.id] }] }).eq("id", o.id);
+  const { data: ag } = c.agenda_id ? await db.from("mkt_agendas").select("nombre").eq("id", c.agenda_id).maybeSingle() : { data: null };
+  const { data: eq } = await db.from("mkt_equipo").select("id,nombre,email").eq("empresa_id", c.empresa_id).eq("activo", true);
+  const nom = (id?: string | null) => (eq ?? []).find((p) => p.id === id)?.nombre?.split(" ")[0] ?? "sin closer";
+  const linea = (x: { inicio: string; equipo_id?: string | null; mkt_agendas?: { nombre?: string } | null }, cal?: string | null) => `${cal ?? x.mkt_agendas?.nombre ?? "Llamada"}: ${fechaTxt(new Date(x.inicio))} con ${nom(x.equipo_id)}`;
+  const lineas = [linea(c, ag?.nombre ?? null) + " (la nueva)", ...otras.map((o) => linea(o as never))];
+  await notaLead(db, c.empresa_id, { persona_id: c.persona_id, nombre: c.nombre, email: c.email, telefono: c.telefono },
+    `⚠️ Llamada duplicada: tiene ${otras.length + 1} llamadas por hacer.\n` + lineas.map((l) => "• " + l).join("\n") + "\nRevisad cuál se queda y cancelad o cambiad la otra.", { minutos: 1 }).catch(() => null);
+  // Quien las gestiona: los closers y los setters (por nombre en el equipo) de todas.
+  const para = new Set<string>();
+  for (const x of [c, ...otras]) {
+    const cl = (eq ?? []).find((p) => p.id === x.equipo_id); if (cl?.email) para.add(cl.email.toLowerCase());
+    const st = x.setter ? await setterDe({ empresa_id: c.empresa_id, setter: x.setter }) : null; if (st?.email) para.add(st.email.toLowerCase());
+  }
+  const esc = (t: string) => t.replace(/[&<>]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[ch]!));
+  const html = `<p>⚠️ <b>${esc(c.nombre ?? "Un lead")}</b> tiene <b>${otras.length + 1} llamadas</b> por hacer:</p><ul>${lineas.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>` +
+    `<p>Revisad cuál se queda y cancelad o cambiad la otra para no tener la agenda ocupada dos veces.</p><p><a href="${APP_URL}/ventas/citas">Abrir las llamadas</a></p>`;
+  for (const e of para) await email(c.empresa_id, e, `⚠️ Llamada duplicada · ${c.nombre ?? "lead"}`, html).catch((er) => console.error("duplicada", er));
+}
+
 async function avisar(momento: Momento, citaId: string, extra: { antes?: string; motivo?: string; por?: string } = {}, soloIds?: string[]) {
   const ctx = await contextoCita(citaId);
   if (!ctx?.agenda) return {} as Record<string, boolean>;
@@ -573,9 +622,12 @@ async function avisar(momento: Momento, citaId: string, extra: { antes?: string;
     antes: extra.antes ? fechaTxt(new Date(extra.antes), zona) : "",
   });
   const out: Record<string, boolean> = {};
+  // Avisos al setter: el que lleva la llamada (por su nombre en el equipo).
+  const setter = reglas.some((n) => n.para === "setter") ? await setterDe(cita as CitaFila & { atribucion_setter?: { a?: unknown[] } | null }) : null;
   for (const n of reglas) {
     const def = textoDefecto(n);
     const aLead = n.para === "lead";
+    const eq = n.para === "setter" ? setter : closer;
     const v = vars(aLead ? zl : ZONA);
     const texto = rellenar(n.texto?.trim() || def.texto, v);
     const asunto = rellenar(n.asunto?.trim() || def.asunto, v).replace(/\*/g, "");
@@ -583,11 +635,11 @@ async function avisar(momento: Momento, citaId: string, extra: { antes?: string;
     try {
       if (n.canal === "slack") ok = await slack(cita.empresa_id, texto, n.desde);
       else if (n.canal === "email") {
-        const para = aLead ? cita.email : closer?.email;
+        const para = aLead ? cita.email : eq?.email;
         const meet = momento === "cancelada" || momento === "no_asiste" ? null : cita.meet_url;
         if (para) ok = await email(cita.empresa_id, para, asunto, aLead ? emailLead(texto, momento === "cancelada" ? null : v.cuando, meet, n.enlaces ? gestionar : null) : emailEquipo(texto, meet), n.desde || "admin", closer);
       } else if (n.canal === "whatsapp") {
-        const para = aLead ? cita.telefono : closer?.telefono;
+        const para = aLead ? cita.telefono : eq?.telefono;
         const conEnlace = n.enlaces && gestionar ? `${texto}\n\nCambiar la hora o cancelar: ${gestionar}` : texto;
         if (para) ok = await whatsapp(cita.empresa_id, n.desde || "empresa", para, conEnlace, closer);
       }
@@ -901,6 +953,7 @@ Deno.serve(async (req) => {
         if (momento && persona_id) await db.from("mkt_personas").update({ momento_embudo: momento }).eq("id", persona_id);
         if (a.pixeles?.length) await enviarPixeles(db, a, cita.id, { tipo: "estado", estado: "confirmada" }).catch((e) => console.error("pixeles", e));
       }
+      await avisarDuplicada(cita.id).catch((e) => console.error("duplicada", e));
       return json({ ok: true, id: cita.id, meet_url: ev?.meet ?? null, sin_google: !per.google?.conectado, closer: per.nombre });
     }
 
@@ -1138,6 +1191,8 @@ Deno.serve(async (req) => {
         `📅 Ha reservado llamada en «${a.nombre}»: ${fechaTxt(inicio)} con ${closer.nombre.split(" ")[0]}` +
         (estado === "cancelada" ? " (cancelada al momento: no cualifica)" : estado === "pendiente_setteo" ? " · pendiente de setteo" : "") + (momento ? ` · 📍 ${momento}` : "") + (notaCalc?.nota != null ? ` · nota de lead ${String(notaCalc.nota).replace(".", ",")}/10` : "") + ".", { minutos: 5 });
       if (pidNota) await db.from("mkt_citas").update({ persona_id: pidNota }).eq("id", cita.id).is("persona_id", null);
+      // ¿Ya tenía otra llamada por hacer? Aviso a quien las gestiona.
+      if (estado !== "cancelada") await avisarDuplicada(cita.id).catch((e) => console.error("duplicada", e));
       if (elr) await db.from("mkt_enlaces_lead").update({ cita_id: cita.id }).eq("codigo", elr.codigo);
       if (pidNota && momento) await db.from("mkt_personas").update({ momento_embudo: momento }).eq("id", pidNota);
       if (a.setter === "Atribución automática" && (a as { atribucion_id?: string | null }).atribucion_id) {

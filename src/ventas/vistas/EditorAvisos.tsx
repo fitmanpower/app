@@ -20,7 +20,7 @@ function desdeOpciones(canal: CanalAviso, equipo: Persona[]) {
   return [{ k: "", t: "Slack de Conexiones" }, { k: "otro", t: "Otro canal (webhook de Slack)" }];
 }
 function resumen(n: Notificacion, equipo: Persona[]) {
-  const para = n.canal === "slack" ? "Equipo" : n.para === "lead" ? "Lead" : "Closer";
+  const para = n.canal === "slack" ? "Equipo" : n.para === "lead" ? "Lead" : n.para === "setter" ? "Setter" : "Closer";
   const d = desdeOpciones(n.canal, equipo).find((o) => o.k === (n.canal === "slack" && n.desde ? "otro" : n.desde ?? (n.canal === "email" ? "admin" : n.canal === "whatsapp" ? "empresa" : "")));
   return `${para}${d ? ` · desde ${d.t.split(" (")[0].replace(/^Tu /, "tu ")}` : ""}`;
 }
@@ -84,7 +84,7 @@ function Aviso({ n, equipo, editor, abierta, onAbrir, onCambio, onQuitar }: { n:
               onCambio({ canal: c, desde: c === "email" ? "admin" : c === "whatsapp" ? "empresa" : "", ...(c === "slack" ? { para: "closer" as const, enlaces: false } : {}) });
             }}>{CANALES.map((c) => <option key={c.k} value={c.k}>{c.t}</option>)}</select></label>
             {n.canal !== "slack" && <label className="ge-campo">Para<select value={n.para} disabled={!editor} onChange={(e) => onCambio({ para: e.target.value as Notificacion["para"] })}>
-              <option value="lead">El lead</option><option value="closer">El closer de la llamada</option></select></label>}
+              <option value="lead">El lead</option><option value="closer">El closer de la llamada</option><option value="setter">El setter de la llamada</option></select></label>}
             <label className="ge-campo">Desde<select value={desde} disabled={!editor} onChange={(e) => onCambio({ desde: e.target.value === "otro" ? "https://hooks.slack.com/services/" : e.target.value })}>
               {desdeOpciones(n.canal, equipo).map((o) => <option key={o.k} value={o.k}>{o.t}</option>)}</select></label>
             {n.momento === "recordatorio" && <label className="ge-campo">Cuánto antes<div className="ge-num av-antes">

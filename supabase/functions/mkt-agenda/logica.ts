@@ -790,7 +790,7 @@ export type CanalAviso = "email" | "whatsapp" | "slack";
  *  - slack: "" = el Slack de Conexiones, o una URL de webhook (otro canal).
  */
 export type Notificacion = {
-  id: string; activo: boolean; momento: Momento; antes_min?: number; canal: CanalAviso; para: "lead" | "closer";
+  id: string; activo: boolean; momento: Momento; antes_min?: number; canal: CanalAviso; para: "lead" | "closer" | "setter";
   desde?: string; asunto?: string; texto?: string; enlaces?: boolean; solo?: "todas" | "cualifica" | "no_cualifica";
 };
 export const MOMENTOS: { k: Momento; t: string }[] = [
