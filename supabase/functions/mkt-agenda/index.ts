@@ -259,6 +259,8 @@ async function crearEvento(a: Agenda, closer: Persona, inicio: Date, fin: Date, 
     if ("id" in z) zoom = z; else console.error("zoom", z.error);
   }
   let ev: { id: string; meet: string | null } | null = null;
+  const { data: tk } = await db.from("mkt_citas").select("token").eq("id", x.citaId).maybeSingle();
+  const gestion = tk?.token ? `${APP_URL}/c/${tk.token}` : null;
   if (closer.google?.conectado) try {
     const t = await tokenGoogle(a.empresa_id, closer.id);
     if (t) {
@@ -273,7 +275,10 @@ async function crearEvento(a: Agenda, closer: Persona, inicio: Date, fin: Date, 
         body: JSON.stringify({
           summary: titulo,
           description: [
-            ...[zoom && `Zoom: ${zoom.url}`, x.motivos.length ? (x.motivos.every((m) => m.startsWith("Requiere setteo")) ? `🟠 REQUIERE SETTEO: ${x.motivos.map((m) => m.replace("Requiere setteo · ", "")).join(" · ")}` : `⚠️ NO CUALIFICA: ${x.motivos.join(" · ")}`) : "", x.telefono && `Teléfono: ${x.telefono}`, x.email && `Email: ${x.email}`, x.instagram && `Instagram: ${x.instagram}`].filter(Boolean),
+            // Sin «requiere setteo» ni «no cualifica»: el lead también ve el evento. Eso es interno (estado de la llamada en la app).
+            // Enlace para cambiar la hora o cancelar (lo ve el lead en el evento y en la invitación de Google).
+            ...(gestion ? [`¿No puedes a esa hora? Cambiar la hora: ${gestion}?a=cambiar`, `Cancelar la llamada: ${gestion}?a=cancelar`, ""] : []),
+            ...[zoom && `Zoom: ${zoom.url}`, x.telefono && `Teléfono: ${x.telefono}`, x.email && `Email: ${x.email}`, x.instagram && `Instagram: ${x.instagram}`].filter(Boolean),
             "",
             ...x.respuestas.filter((r) => r.valor && r.valor.length).map((r) => `${r.titulo}: ${Array.isArray(r.valor) ? r.valor.join(", ") : r.valor}`),
           ].join("\n"),
@@ -811,6 +816,12 @@ Deno.serve(async (req) => {
       if (!puede) return json({ error: cita.estado === "cancelada" ? "Esta llamada ya está cancelada" : "Esta llamada ya no se puede cambiar. Escríbenos por WhatsApp." }, 400);
       const motivo = String(body.motivo ?? "").trim().slice(0, 500);
       if (accion !== "cita_huecos" && motivo.length < 3) return json({ error: "Cuéntanos el motivo, por favor" }, 400);
+      // Desde el chat de la app (setter con sesión): el cambio queda como hecho por el equipo, no por el lead.
+      const jwtEq = req.headers.get("authorization")?.replace(/^Bearer /, "");
+      const { data: uEq } = jwtEq && jwtEq.split(".").length === 3 ? await db.auth.getUser(jwtEq).catch(() => ({ data: { user: null } })) : { data: { user: null } };
+      const { data: mEq } = uEq?.user ? await db.from("mkt_miembros").select("rol").eq("empresa_id", cita.empresa_id).eq("user_id", uEq.user.id).maybeSingle() : { data: null };
+      const { data: yoEq } = mEq ? await db.from("mkt_equipo").select("nombre").eq("empresa_id", cita.empresa_id).eq("user_id", uEq!.user!.id).maybeSingle() : { data: null };
+      const quienEq = mEq ? (yoEq?.nombre?.split(" ")[0] ?? uEq!.user!.email ?? "El equipo") : null;
       const historial = Array.isArray(cita.historial) ? cita.historial : [];
 
       if (accion === "cancelar") {
@@ -835,7 +846,7 @@ Deno.serve(async (req) => {
       const closerId = mismo ? cita.equipo_id! : elegirCloser(a, h.libres, {})!;
       const nuevo = equipo.find((p) => p.id === closerId)!;
       const cambios: Record<string, unknown> = { inicio: inicio.toISOString(), fin: fin.toISOString(), updated_at: new Date().toISOString(),
-        historial: [...historial, { t: new Date().toISOString(), tipo: "reagendada", por: "lead", motivo, antes: cita.inicio }], ...(reagenda ? { estado: "agendada" } : {}) };
+        historial: [...historial, { t: new Date().toISOString(), tipo: "reagendada", por: quienEq ? "equipo" : "lead", ...(quienEq ? { quien: uEq!.user!.email ?? null } : {}), motivo, antes: cita.inicio }], ...(reagenda ? { estado: "agendada" } : {}) };
       if (reagenda) cita.estado = "agendada";
       if (mismo && cita.google_event_id) {
         await tocarEvento(cita.empresa_id, cl as Persona | null, cita.google_event_id, { inicio, fin });
@@ -847,7 +858,7 @@ Deno.serve(async (req) => {
       }
       await db.from("mkt_citas").update(cambios).eq("id", cita.id);
       await notaLead(db, cita.empresa_id, cita as CitaFila & { persona_id?: string | null },
-        `🔁 ${reagenda ? "Ha elegido nueva hora" : "Ha cambiado su llamada"}: ${reagenda ? "" : "del " + fechaTxt(new Date(cita.inicio)) + " "}al ${fechaTxt(inicio)} con ${nuevo.nombre.split(" ")[0]}. Motivo: «${motivo}»`, { minutos: 5 });
+        `🔁 ${quienEq ? `${quienEq} le ha cambiado la llamada` : reagenda ? "Ha elegido nueva hora" : "Ha cambiado su llamada"}: ${reagenda ? "" : "del " + fechaTxt(new Date(cita.inicio)) + " "}al ${fechaTxt(inicio)} con ${nuevo.nombre.split(" ")[0]}. Motivo: «${motivo}»`, { minutos: 5 });
       await procesarCola();
       return json({ ok: true, inicio: inicio.toISOString(), fin: fin.toISOString(), closer: nuevo.nombre.split(" ")[0] });
     }
