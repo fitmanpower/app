@@ -203,5 +203,5 @@ ${p.ia?.instrucciones ? `\nQUÉ TIENE QUE DECIR:\n${rellenar(p.ia.instrucciones,
     return fin("hecha");
   }
 
-  return { iniciar, procesar };
+  return { iniciar, procesar, textoIA };
 }
