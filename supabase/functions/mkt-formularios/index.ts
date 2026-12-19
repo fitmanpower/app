@@ -541,7 +541,7 @@ async function recordatorios(req: Request) {
       const vars: Record<string, string> = {
         nombre: r.nombre ?? "", email: r.email ?? "", telefono: r.telefono ?? "", formulario: f.nombre,
         // Si empezó desde un calendario, el enlace lleva a su página de reserva (sigue por donde lo dejó y elige hora).
-        enlace: r.agenda_id && agendas.get(r.agenda_id) ? `${APP_URL}/r/${agendas.get(r.agenda_id)}?seguir=${r.token}` : `${APP_URL}/f/${f.slug}?seguir=${r.token}`,
+        enlace: r.agenda_id && (r.params?.enlace || agendas.get(r.agenda_id)) ? `${APP_URL}/r/${r.params?.enlace || agendas.get(r.agenda_id)}?seguir=${r.token}` : `${APP_URL}/f/${f.slug}?seguir=${r.token}`,
       };
       let ok = false, err: string | null = null;
       let texto = "";

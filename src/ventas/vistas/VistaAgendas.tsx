@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useMarketing } from "@/marketing/Contexto";
 import { borrarAgenda, guardarAgenda, guardarFormulario, guardarPersona, leerAgendas, leerEquipo, leerFormularios } from "../datos";
-import { FormularioCalendario, SiNoCualifica } from "./FormularioCalendario";
+import { FormularioCalendario, FormularioEnlace, SiNoCualifica } from "./FormularioCalendario";
 import { MetricasCalendario } from "./MetricasCalendario";
 import { EditorConfirmacion } from "./EditorConfirmacion";
 import { origenesActuales, sistemaDe, sistemasDe, TIPOS_CALENDARIO } from "@/marketing/logica/origenes";
@@ -78,7 +78,7 @@ function cambiosDe(e: Enlace, equipo: Persona[]): string[] {
   if (e.miembros?.length) out.push("Closers: " + e.miembros.map((m) => nom(m.equipo_id)).join(", "));
   if (e.momento) out.push("📍 " + e.momento);
   if (e.setter) out.push("Setter: " + e.setter);
-  if (e.frm_preseleccion_id) out.push("Formulario propio");
+  if (e.frm_preseleccion_id || e.frm_id) out.push("Formulario propio");
   if (e.limite_horario && Object.keys(e.limite_horario).length) out.push("Horario propio");
   if (e.antelacion_h != null) out.push("Aviso " + avisoTxt(e.antelacion_h));
   if (e.ventana_dias != null) out.push(`${e.ventana_dias} días vista`);
@@ -297,6 +297,7 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, seccion, en
               <label className="ge-campo">Tipo de calendario<select value={x.tipo ?? "leads"} disabled={!editor} onChange={(e) => set("tipo", e.target.value)}>{TIPOS_CALENDARIO.map((t) => <option key={t.k} value={t.k}>{t.t}</option>)}</select>
                 <small>{TIPOS_CALENDARIO.find((t) => t.k === (x.tipo ?? "leads"))?.d}</small></label>
               {x.tipo === "contratacion" && <FormPreseleccion eid={x.empresa_id} valor={x.frm_preseleccion_id} onCambio={(v) => set("frm_preseleccion_id", v)} editor={editor} />}
+              {x.tipo === "clientes" && <AjustesClientes x={x} set={set} editor={editor} />}
               {(x.tipo ?? "leads") === "leads" && <label className="ge-campo">Sistema de captación<select value={x.fuente} disabled={!editor} onChange={(e) => set("fuente", e.target.value)}>
                 {!sistemasDe(origenesActuales()).some((s) => s.k === x.fuente) && <option value={x.fuente}>{origenDe({ fuente: x.fuente })} (antiguo)</option>}
                 {sistemasDe(origenesActuales()).filter((s) => s.activo !== false || s.k === x.fuente).map((s) => <option key={s.k} value={s.k}>{s.icono} {s.nombre}</option>)}
@@ -309,7 +310,7 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, seccion, en
             <label className="ge-switch"><input type="checkbox" checked={x.activo} disabled={!editor} onChange={(e) => set("activo", e.target.checked)} /><span />Calendario activo</label>
           </>}
 
-          {sec === "enlaces" && <Enlaces x={x} set={set} equipo={equipo} editor={editor} copiar={copiar} abierto={enlace} />}
+          {sec === "enlaces" && <Enlaces x={x} set={set} equipo={equipo} editor={editor} copiar={copiar} abierto={enlace} aviso={aviso} />}
 
           {sec === "cualifica" && <FormularioCalendario x={x} set={set} editor={editor} aviso={aviso} viejos={forms} />}
 
@@ -454,7 +455,7 @@ function Aviso({ v, editor, onChange, vacio }: { v: number | undefined; editor: 
 const OPC: { k: "ventana_dias" | "intervalo_min" | "por_hueco"; t: string; u: string }[] = [
   { k: "ventana_dias", t: "Días vista", u: "días" }, { k: "intervalo_min", t: "Intervalo", u: "min" }, { k: "por_hueco", t: "Citas por hueco", u: "" },
 ];
-function Enlaces({ x, set, equipo, editor, copiar, abierto }: { x: Agenda; set: <K extends keyof Agenda>(k: K, v: Agenda[K]) => void; equipo: Persona[]; editor: boolean; copiar: (s: string) => void; abierto?: string }) {
+function Enlaces({ x, set, equipo, editor, copiar, abierto, aviso }: { x: Agenda; set: <K extends keyof Agenda>(k: K, v: Agenda[K]) => void; equipo: Persona[]; editor: boolean; copiar: (s: string) => void; abierto?: string; aviso: (t: string) => void }) {
   const es = x.enlaces ?? [];
   const [abiertos, setAbiertos] = useState<string[]>(abierto ? [abierto] : es.length === 1 ? [es[0].slug] : []);
   const cambiar = (i: number, c: Partial<Enlace>) => set("enlaces", es.map((e, j) => (j === i ? { ...e, ...c } : e)));
@@ -469,7 +470,7 @@ function Enlaces({ x, set, equipo, editor, copiar, abierto }: { x: Agenda; set: 
   const nombreDe = (id: string) => equipo.find((p) => p.id === id)?.nombre ?? "?";
   return <>
     <h3>Enlaces de reserva</h3>
-    <p className="ge-sub-t">Variantes de este calendario (mismo formulario, cualificación y avisos). Cada enlace puede tener sus closers, setter, horario y reglas; lo que dejes «igual» sigue al calendario y cambia cuando cambies el calendario.</p>
+    <p className="ge-sub-t">Variantes de este calendario (mismos avisos y página de confirmación). Cada enlace puede tener su formulario, closers, setter, horario y reglas; lo que dejes «igual» sigue al calendario y cambia cuando cambies el calendario.</p>
     <div className="gen">
       <div className="gen-fila gen-principal">
         <span className="gen-n"><b>Principal</b><small>/r/{x.slug}</small></span>
@@ -506,6 +507,7 @@ function Enlaces({ x, set, equipo, editor, copiar, abierto }: { x: Agenda; set: 
                     onChange={(v) => { const n = v.target.checked ? [...propios, { equipo_id: p.id, prioridad: x.miembros.find((y) => y.equipo_id === p.id)?.prioridad ?? 0.5 }] : propios.filter((y) => y.equipo_id !== p.id); cambiar(i, { miembros: n.length ? n : undefined }); }} />{p.nombre}</label>;
                 })}</div>}
               </div>
+              <FormularioEnlace x={x} valor={e.frm_id} onCambio={(v) => cambiar(i, { frm_id: v })} editor={editor} aviso={aviso} />
               <div className="gen-opc">
                 {x.tipo === "contratacion" && <FormPreseleccion eid={x.empresa_id} valor={e.frm_preseleccion_id} igual={x.frm_preseleccion_id ?? null} onCambio={(v) => cambiar(i, { frm_preseleccion_id: v ?? undefined })} editor={editor} />}
                 <label className="ge-campo" title="Dónde se manda este enlace. Se guarda en la llamada y en la ficha del lead para saber en qué momento del embudo agendó.">Momento del embudo
@@ -752,4 +754,27 @@ function FormPreseleccion({ eid, valor, onCambio, editor, igual }: { eid: string
       {lista.map((f) => <option key={f.id} value={f.id}>{f.nombre}</option>)}
     </select>
     <small>{igual !== undefined ? "Haz un enlace por formulario (puesto): todos en el mismo calendario de contratación." : "Al reservar, la llamada se une a la respuesta del candidato en ese formulario (mismo email o teléfono). Si tienes varios formularios, cámbialo en cada enlace de reserva."}</small></label>;
+}
+
+/** Ajustes propios de un calendario de clientes: con quién reservan. */
+function AjustesClientes({ x, set, editor }: { x: Agenda; set: <K extends keyof Agenda>(k: K, v: Agenda[K]) => void; editor: boolean }) {
+  const rc = x.reparto_cfg ?? {};
+  const cambiar = (c: Partial<NonNullable<Agenda["reparto_cfg"]>>) => set("reparto_cfg", { ...rc, ...c });
+  return (
+    <div className="ge-campo gcl-ajustes">
+      <span>Con quién reservan</span>
+      <div className="ge-radios">
+        <label><input type="radio" checked={!rc.solo_coach} disabled={!editor} onChange={() => cambiar({ solo_coach: false })} /> Con cualquiera del calendario (según el reparto)</label>
+        <label><input type="radio" checked={!!rc.solo_coach} disabled={!editor} onChange={() => cambiar({ solo_coach: true })} /> Solo con su coach: se ven únicamente los huecos del responsable del cliente</label>
+      </div>
+      {rc.solo_coach && <>
+        <label className="ge-campo">Si no sabemos quién es o no tiene coach
+          <select value={rc.sin_coach ?? "todos"} disabled={!editor} onChange={(e) => cambiar({ sin_coach: e.target.value as "todos" | "bloquear" })}>
+            <option value="todos">Ver los huecos de todos los del calendario</option>
+            <option value="bloquear">No dejar reservar (pedirle que use el enlace de su coach)</option>
+          </select></label>
+        <small>El cliente se reconoce por su enlace personal (📅 en su chat) o por el email o el teléfono que deja; su coach es el «Responsable» de su ficha en Clientes (o el coach de su ficha del CRM), y se busca en el equipo por email o nombre. El coach no hace falta que esté entre los closers, pero sí que tenga su horario puesto. Si el calendario va antes que los datos de contacto y el enlace no dice quién es, al reservar se comprueba que la hora esté libre con su coach.</small>
+      </>}
+    </div>
+  );
 }

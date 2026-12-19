@@ -16,7 +16,9 @@ import { Publico, despertarFormularios, precargarFormulario, type EnCalendario }
 type Info = { nombre: string; descripcion: string; duracion_min: number; zona: string; logo?: string; apariencia?: Apariencia | null; formulario: { preguntas: Pregunta[]; ajustes: { whatsapp?: string } } | null;
   frm?: { slug: string } | null; pasos?: PasoReserva[]; whatsapp?: string | null;
   /** Enlace personal del lead (?l=…): los datos que ya tenemos, para rellenarlos y no volver a pedirlos. */
-  quien?: { nombre?: string | null; email?: string | null; telefono?: string | null; instagram?: string | null } | null };
+  quien?: { nombre?: string | null; email?: string | null; telefono?: string | null; instagram?: string | null } | null;
+  /** Calendario de clientes: solo se ofrecen los huecos de su coach (hace falta saber quién es). */
+  por_coach?: boolean };
 type Hueco = { inicio: string };
 type Paso = { t: "cargando" } | { t: "error"; msg: string } | { t: "fecha" } | { t: "datos" } | { t: "contacto" } | { t: "frm" } | { t: "bloqueado"; msg: string } | { t: "hecho"; titulo: string; msg: string; meet?: string; inicio?: string; fin?: string; calendario?: string; closer?: string; whatsapp?: string; bloques?: BloqueFin[]; nombre?: string; cita?: string };
 /** Datos de contacto del paso propio (con formulario nuevo): los tres obligatorios. */
@@ -197,11 +199,12 @@ export function Reserva({ slug }: { slug: string }) {
   // en cuanto se sabe el formulario, se precargan sus preguntas.
   const huecosYa = useRef<Promise<{ huecos: Hueco[] }> | null>(null);
   useEffect(() => {
-    huecosYa.current = llamar("huecos", { slug });
-    huecosYa.current.catch(() => { huecosYa.current = null; });
-    despertarFormularios();
     // Quién es, si el enlace lo dice (enlace personal o de un recordatorio): para dejar la nota «ha abierto el enlace» en su conversación.
     const q0 = new URLSearchParams(window.location.search);
+    // Con el enlace personal o su email/teléfono, un calendario de clientes ofrece solo los huecos de su coach.
+    huecosYa.current = llamar("huecos", { slug, l: q0.get("l"), email: q0.get("email"), telefono: q0.get("telefono") ?? q0.get("phone") ?? q0.get("tel") });
+    huecosYa.current.catch(() => { huecosYa.current = null; });
+    despertarFormularios();
     const quien = { nombre: q0.get("nombre") ?? "", email: q0.get("email") ?? "", telefono: q0.get("telefono") ?? q0.get("phone") ?? q0.get("tel") ?? "", instagram: q0.get("instagram") ?? q0.get("ig") ?? "" };
     llamar("info", { slug, quien, l: q0.get("l"), seguir: q0.get("seguir"), prueba: q0.has("prueba") || undefined }).then(async (j: Info) => {
       if (j.frm) precargarFormulario(j.frm.slug).catch(() => {});
@@ -257,8 +260,16 @@ export function Reserva({ slug }: { slug: string }) {
 
   useEffect(() => {
     if (paso.t !== "fecha" || huecos) return;
-    (huecosYa.current ?? llamar("huecos", { slug })).then((j: { huecos: Hueco[] }) => setHuecos(j.huecos), (e) => setPaso({ t: "error", msg: e.message }));
-  }, [paso, huecos, slug]);
+    // La precarga vale una vez; después (hora ocupada, o calendario de clientes en el que ya sabemos quién es) se piden de nuevo.
+    const l = new URLSearchParams(window.location.search).get("l");
+    const conDatos = info?.por_coach && (resp.email || resp.telefono);
+    const p = !conDatos && huecosYa.current ? huecosYa.current : llamar("huecos", { slug, l, email: resp.email || null, telefono: resp.telefono || null });
+    huecosYa.current = null;
+    p.then((j: { huecos: Hueco[]; sin_coach?: boolean }) => {
+      if (j.sin_coach) setPaso({ t: "error", msg: "No encontramos a tu coach con estos datos. Usa el enlace que te ha mandado tu coach o escríbele, por favor." });
+      else setHuecos(j.huecos);
+    }, (e) => setPaso({ t: "error", msg: e.message }));
+  }, [paso, huecos, slug]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const porDia = useMemo(() => {
     const m = new Map<string, Hueco[]>();
@@ -382,12 +393,12 @@ export function Reserva({ slug }: { slug: string }) {
       setEnviando(true); setAviso(null);
       try {
         const contacto = { nombre: String(resp.nombre ?? ""), email: String(resp.email ?? ""), telefono: String(resp.telefono ?? ""), instagram: String(resp.instagram ?? "") };
-        const j = await llamar("reservar", { slug, inicio: horaYa, token: tokenRef.current, contacto, atribucion, zona, px: datosPixel() });
+        const j = await llamar("reservar", { slug, l: atribucion.l ?? null, inicio: horaYa, token: tokenRef.current, contacto, atribucion, zona, px: datosPixel() });
         if (j.url) { window.location.assign(j.url); return; }
         setPaso({ t: "hecho", titulo: j.titulo, msg: j.mensaje, meet: j.meet_url, inicio: j.inicio, fin: j.fin, calendario: j.calendario, closer: j.closer, whatsapp: j.whatsapp, bloques: j.bloques, nombre: j.nombre ?? String(resp.nombre ?? ""), cita: j.cita });
       } catch (e) {
         const msg = (e as Error).message;
-        if (/ya no está libre/.test(msg)) { setHuecos(null); setHora(null); setMarcada(null); setBi(orden.indexOf("calendario")); setPaso({ t: "fecha" }); }
+        if (/no está libre/.test(msg)) { setHuecos(null); setHora(null); setMarcada(null); setBi(orden.indexOf("calendario")); setPaso({ t: "fecha" }); }
         else if (/Faltan respuestas/.test(msg)) { setHechos((h) => { const n = new Set(h); n.delete("preguntas"); return n; }); irA(orden.indexOf("preguntas")); }
         setAviso(msg);
       }
@@ -407,12 +418,12 @@ export function Reserva({ slug }: { slug: string }) {
       const respuestas = respuestasConOcultas();
       const c = await llamar("comprobar", { slug, respuestas });
       if (c.bloquear) { setPaso({ t: "bloqueado", msg: c.mensaje }); setEnviando(false); return; }
-      const j = await llamar("reservar", { slug, inicio: hora, respuestas, atribucion, zona, px: datosPixel() });
+      const j = await llamar("reservar", { slug, l: atribucion.l ?? null, inicio: hora, respuestas, atribucion, zona, px: datosPixel() });
       if (j.url) { window.location.assign(j.url); return; }
       setPaso({ t: "hecho", titulo: j.titulo, msg: j.mensaje, meet: j.meet_url, inicio: j.inicio, fin: j.fin, calendario: j.calendario, closer: j.closer, whatsapp: j.whatsapp, bloques: j.bloques, nombre: j.nombre ?? String(resp.nombre ?? ""), cita: j.cita });
     } catch (e) {
       const msg = (e as Error).message;
-      if (/ya no está libre/.test(msg)) { setHuecos(null); setHora(null); setMarcada(null); setPaso({ t: "fecha" }); }
+      if (/no está libre/.test(msg)) { setHuecos(null); setHora(null); setMarcada(null); setPaso({ t: "fecha" }); }
       setAviso(msg);
     }
     setEnviando(false);

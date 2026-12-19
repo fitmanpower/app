@@ -54,6 +54,10 @@ export type RepartoCfg = {
   llamadas_dias?: number;
   /** …de este calendario (defecto) o de todos los calendarios. */
   llamadas_de?: "calendario" | "todos";
+  /** Calendario de clientes: solo se ofrecen los huecos del coach (responsable) del cliente. */
+  solo_coach?: boolean;
+  /** Si no se sabe quién es el cliente o no tiene coach: se ofrecen los huecos de todos los del calendario (defecto) o no deja reservar. */
+  sin_coach?: "todos" | "bloquear";
   /** Días hacia atrás para calcular el % de cierre (defecto 90). */
   dias?: number;
 };
@@ -81,6 +85,8 @@ export type Enlace = {
   frm_preseleccion_id?: string | null;
   /** Momento del embudo en el que se manda este enlace (en clase, setter, email, grupo de WhatsApp…): se guarda en la llamada y en la ficha del lead. */
   momento?: string | null;
+  /** Formulario propio de este enlace (mkt_frm_formularios). Vacío = el del calendario. */
+  frm_id?: string | null;
 };
 /** Momentos del embudo de partida para los enlaces (se puede escribir cualquier otro). */
 export const MOMENTOS_EMBUDO = ["En la clase en directo", "Grabación de la clase", "Grupo de WhatsApp", "Email", "Setter por DM", "Setter por WhatsApp", "Bio de Instagram", "Stories", "Página de ventas / VSL", "Anuncio", "Repesca"];
@@ -728,6 +734,21 @@ export function conEnlace(a: Agenda, slug: string): Agenda & { enlace: string | 
   const limpio = Object.fromEntries(Object.entries(cambios).filter(([, v]) => v !== undefined && v !== null && v !== "" && !(Array.isArray(v) && !v.length)
     && !(typeof v === "object" && !Array.isArray(v) && !Object.keys(v).length)));
   return { ...a, ...limpio, activo: a.activo && activo !== false, enlace: e.slug };
+}
+
+/** Quién del equipo es el coach de un cliente: por email, usuario o nombre (el completo o, si solo hay uno así, el primer nombre). */
+export function coachEnEquipo(coach: { nombre?: string | null; email?: string | null; user_id?: string | null }, equipo: { id: string; nombre: string; email?: string | null; user_id?: string | null }[]): string | null {
+  const n = (t?: string | null) => String(t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+  const em = n(coach.email);
+  if (em) { const p = equipo.find((e) => n(e.email) === em); if (p) return p.id; }
+  if (coach.user_id) { const p = equipo.find((e) => e.user_id === coach.user_id); if (p) return p.id; }
+  const nom = n(coach.nombre);
+  if (!nom) return null;
+  const igual = equipo.find((e) => n(e.nombre) === nom);
+  if (igual) return igual.id;
+  const pri = nom.split(" ")[0];
+  const mismos = equipo.filter((e) => n(e.nombre).split(" ")[0] === pri);
+  return mismos.length === 1 ? mismos[0].id : null;
 }
 
 /** El teléfono siempre es obligatorio: si el formulario no lo pregunta, se añade. */

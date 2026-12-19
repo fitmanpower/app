@@ -234,3 +234,50 @@ export function Embudo({ agenda, f, desde, hasta }: { agenda: Agenda; f: Frm | n
     </div>
   );
 }
+
+/** Formulario de un enlace de reserva: el del calendario o uno propio (de Formularios o creado para el enlace, copiando el del calendario).
+ *  Sus preguntas y qué pasa con cada respuesta se editan aquí mismo. */
+export function FormularioEnlace({ x, valor, onCambio, editor, aviso }: { x: Agenda; valor?: string | null; onCambio: (id: string | undefined) => void; editor: boolean; aviso: (t: string) => void }) {
+  const [forms, setForms] = useState<Frm[] | null>(null);
+  const [creando, setCreando] = useState(false);
+  const [ver, setVer] = useState(false);
+  const leer = () => leerFrm(x.empresa_id).then(setForms, (e) => aviso("No se pudieron leer los formularios: " + e.message));
+  useEffect(() => { leer(); }, [x.empresa_id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const delCal = forms?.find((f) => f.id === x.frm_id) ?? null;
+  const propio = valor ? forms?.find((f) => f.id === valor) ?? null : null;
+  const usables = (forms ?? []).filter((f) => (!f.agenda_id || f.agenda_id === x.id) && f.id !== x.frm_id);
+  const crear = async () => {
+    setCreando(true);
+    try {
+      const contenido = delCal ? (JSON.parse(JSON.stringify(delCal.borrador)) as Contenido) : convertir(null);
+      const id = await crearFormulario(x.empresa_id, { nombre: `Formulario · ${x.nombre} · enlace`, tipo: "cualificacion", contenido });
+      onCambio(id); await leer(); setVer(true);
+      aviso(delCal ? "Formulario creado con las preguntas del calendario. Cámbialo y pulsa «Guardar y publicar»; luego guarda el calendario." : "Formulario creado. Añade las preguntas y publícalo; luego guarda el calendario.");
+    } catch (e) { aviso("No se pudo crear: " + (e as Error).message); }
+    setCreando(false);
+  };
+  return (
+    <div className="gen-bloque">
+      <p className="ge-lbl">Formulario</p>
+      <div className="ge-radios">
+        <label><input type="radio" checked={!valor} disabled={!editor} onChange={() => onCambio(undefined)} /> El del calendario{delCal ? ` (${delCal.nombre})` : x.frm_id ? "" : " (sin formulario nuevo)"}</label>
+        <label><input type="radio" checked={!!valor} disabled={!editor || !forms} onChange={() => { if (!valor && usables[0]) onCambio(usables[0].id); else if (!valor) crear(); }} /> Uno propio para este enlace</label>
+      </div>
+      {!!valor && <>
+        <div className="gfc-enl-frm">
+          <select value={valor} disabled={!editor || !forms} onChange={(e) => onCambio(e.target.value || undefined)}>
+            {!propio && <option value={valor}>…</option>}
+            {usables.map((f) => <option key={f.id} value={f.id}>{f.nombre}{f.tipo === "cualificacion" ? "" : " · " + f.tipo}</option>)}
+          </select>
+          {editor && <button type="button" className="btn ghost" disabled={creando} onClick={crear}>{creando ? "Creando…" : "+ Crear uno (copia del del calendario)"}</button>}
+          {propio && <button type="button" className="btn ghost" onClick={() => setVer((v) => !v)}>{ver ? "Ocultar preguntas" : "✏️ Editar preguntas"}</button>}
+        </div>
+        {propio && <EstadoFrm f={propio} />}
+        {propio && ver && <>
+          <p className="meta">Las preguntas de este enlace y qué pasa con cada respuesta. Si otro calendario o enlace usa el mismo formulario, los cambios valen para todos.</p>
+          <PreguntasCalendario key={propio.id} f={propio} editor={editor} aviso={aviso} onGuardado={leer} />
+        </>}
+      </>}
+    </div>
+  );
+}

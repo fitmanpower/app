@@ -15,7 +15,7 @@ import { notaLead } from "./actividad.ts";
 import { enviarPixeles } from "./pixeles.ts";
 import { motorFlujos } from "./flujos.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { MENSAJE_GRACIAS, TITULO_GRACIAS, paginaFin, type ResultadoReserva, porcentajesCierre, modoDe, PASOS_DEFECTO, pasosDe, type Prellamada, ACTIVAS, POR_REAGENDAR, aplica, estadoDe, calcularHuecos, revisarHuecos, conEnlace, conTelefono, elegirCloser, formPublico, motivosNoCualifica, notificacionesDe, origenDe, rellenar, textoDefecto, tituloAviso, tituloEvento, type AdjuntoFlujo, type Agenda, type Formulario, type Momento, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
+import { MENSAJE_GRACIAS, TITULO_GRACIAS, paginaFin, type ResultadoReserva, porcentajesCierre, modoDe, PASOS_DEFECTO, pasosDe, type Prellamada, ACTIVAS, POR_REAGENDAR, aplica, estadoDe, calcularHuecos, revisarHuecos, coachEnEquipo, conEnlace, conTelefono, elegirCloser, formPublico, motivosNoCualifica, notificacionesDe, origenDe, rellenar, textoDefecto, tituloAviso, tituloEvento, type AdjuntoFlujo, type Agenda, type Formulario, type Momento, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
 import { activarMeet, apuntarGrabacion, codigoMeet, crearZoom, proveedorDe } from "./video.ts";
 import { atribuir, reglasCompletas, type MensajeAtrib } from "./atribucion.ts";
 
@@ -82,15 +82,51 @@ async function agendaDe(slugIn: string) {
   // Si no es el enlace principal, se busca entre los enlaces de cada calendario.
   if (!a) ({ data: a } = await db.from("mkt_agendas").select("*").contains("enlaces", JSON.stringify([{ slug }])).limit(1).maybeSingle());
   // Un enlace desactivado tampoco deja reservar (conEnlace lo marca como inactivo).
-  if (!a || !conEnlace(a as Agenda, slug).activo) throw new Error("Esta agenda no existe o no está disponible ahora mismo");
+  const ae = a ? conEnlace(a as Agenda, slug) : null;
+  if (!a || !ae?.activo) throw new Error("Esta agenda no existe o no está disponible ahora mismo");
   const { data: f } = a.formulario_id ? await db.from("mkt_formularios").select("*").eq("id", a.formulario_id).maybeSingle() : { data: null };
   const form = (f as Formulario) ?? null;
   // El teléfono siempre es obligatorio.
   const conTel = form ? { ...form, preguntas: conTelefono(form.preguntas ?? []) } : { id: "", empresa_id: a.empresa_id, nombre: "", preguntas: conTelefono([{ id: "nombre", tipo: "texto", titulo: "Nombre completo", obligatoria: true, campo: "nombre" }]), ajustes: {} } as Formulario;
   // Formulario del apartado Formularios (un solo motor): solo si está activo y publicado; si no, sigue el antiguo.
-  const { data: frm } = a.frm_id ? await db.from("mkt_frm_formularios").select("id,slug,activo,publicado,publicado_at").eq("id", a.frm_id).maybeSingle() : { data: null };
+  // Un enlace puede llevar su propio formulario (ae.frm_id ya trae el del enlace o, si no tiene, el del calendario).
+  const { data: frm } = ae.frm_id ? await db.from("mkt_frm_formularios").select("id,slug,activo,publicado,publicado_at").eq("id", ae.frm_id).maybeSingle() : { data: null };
   const nuevo = frm && frm.activo && frm.publicado ? frm as FrmForm : null;
-  return { a: conEnlace(a as Agenda, slug), f: conTel, frm: nuevo };
+  return { a: ae, f: conTel, frm: nuevo };
+}
+
+/** Calendario de clientes con «solo su coach»: busca al cliente (enlace personal, email o teléfono) y deja solo a su coach.
+ *  bloquear = no se sabe quién es (o no tiene coach) y el calendario no deja reservar así. */
+async function soloSuCoach(a: Agenda, q: { l?: unknown; email?: unknown; telefono?: unknown }): Promise<{ a: Agenda; coach: string | null; bloquear: boolean }> {
+  const rc = a.reparto_cfg ?? {};
+  if (a.tipo !== "clientes" || !rc.solo_coach) return { a, coach: null, bloquear: false };
+  const eid = a.empresa_id;
+  const el = await enlaceLead(q.l, eid);
+  const email = (limpio(q.email) ?? el?.p.email ?? "").toLowerCase() || null;
+  const tel9 = String(limpio(q.telefono, 40) ?? el?.p.telefono ?? "").replace(/\D/g, "").slice(-9);
+  type P = { coach: string | null; cliente_id: string | null };
+  let p: P | null = null;
+  if (el) ({ data: p } = await db.from("mkt_personas").select("coach,cliente_id").eq("id", el.persona_id).maybeSingle());
+  if (!p && email) ({ data: p } = await db.from("mkt_personas").select("coach,cliente_id").eq("empresa_id", eid).eq("email", email).limit(1).maybeSingle());
+  if (!p && tel9.length === 9) ({ data: p } = await db.from("mkt_personas").select("coach,cliente_id").eq("empresa_id", eid).eq("tel9", tel9).limit(1).maybeSingle());
+  let cl: { coach_id: string | null } | null = null;
+  if (p?.cliente_id) ({ data: cl } = await db.from("mkt_cl_clientes").select("coach_id").eq("id", p.cliente_id).maybeSingle());
+  if (!cl?.coach_id && email) ({ data: cl } = await db.from("mkt_cl_clientes").select("coach_id").eq("empresa_id", eid).ilike("email", email).not("coach_id", "is", null).limit(1).maybeSingle());
+  if (!cl?.coach_id && tel9.length === 9) ({ data: cl } = await db.from("mkt_cl_clientes").select("coach_id").eq("empresa_id", eid).ilike("telefono", `%${tel9}`).not("coach_id", "is", null).limit(1).maybeSingle());
+  const coaches: { nombre?: string | null; email?: string | null; user_id?: string | null }[] = [];
+  if (cl?.coach_id) { const { data: c } = await db.from("mkt_cl_equipo").select("nombre,email,user_id").eq("id", cl.coach_id).maybeSingle(); if (c) coaches.push(c); }
+  if (p?.coach) coaches.push({ nombre: p.coach });
+  if (coaches.length) {
+    const { data: eq } = await db.from("mkt_equipo").select("id,nombre,email,user_id").eq("empresa_id", eid).eq("activo", true);
+    for (const c of coaches) {
+      const id = coachEnEquipo(c, eq ?? []);
+      if (!id) continue;
+      // El coach aunque no esté entre los closers del calendario (con su horario y su Google).
+      const m = a.miembros.find((x) => x.equipo_id === id) ?? { equipo_id: id, prioridad: 1 };
+      return { a: { ...a, miembros: [m] }, coach: id, bloquear: false };
+    }
+  }
+  return { a, coach: null, bloquear: rc.sin_coach === "bloquear" };
 }
 
 // ───── Formularios del apartado Formularios dentro de la reserva ─────
@@ -805,6 +841,10 @@ Deno.serve(async (req) => {
         const r0 = await agendaDe(String(body.slug)).catch(() => null);
         if (!r0 || r0.a.empresa_id !== eid) return json({ error: "Ese calendario no existe o está desactivado" }, 400);
         agSetter = r0.a;
+        // Calendario de clientes «solo su coach»: con el email y el teléfono de su ficha.
+        const sc = await soloSuCoach(agSetter, { email: body.email, telefono: body.telefono });
+        if (sc.bloquear) return json({ error: "No encontramos el coach de este cliente: ponle uno en su ficha o usa otro calendario." }, 400);
+        agSetter = sc.a;
         const { huecos } = await huecosDe(agSetter);
         const h = huecos.find((x) => x.inicio === new Date(String(body.inicio ?? "")).toISOString());
         if (!h) return json({ error: "Esa hora ya no está libre. Elige otra." }, 409);
@@ -946,7 +986,7 @@ Deno.serve(async (req) => {
       return json({ nombre: a.nombre, descripcion: a.descripcion, duracion_min: a.duracion_min, zona: ZONA, formulario: f ? formPublico(f) : null, apariencia: a.apariencia ?? null,
         // Formulario nuevo: la página carga sus preguntas de mkt-formularios con este slug. pasos = orden de la reserva.
         frm: frm ? { slug: frm.slug } : null, pasos: frm ? pasosDe(a) : PASOS_DEFECTO, whatsapp: frm ? pre.whatsapp ?? null : f?.ajustes?.whatsapp ?? null,
-        quien: el ? el.p : null });
+        quien: el ? el.p : null, por_coach: a.tipo === "clientes" && !!a.reparto_cfg?.solo_coach });
     }
 
     // El lead avanza un paso (eligió hora, dio sus datos o empezó/terminó las preguntas): se guarda en su respuesta
@@ -970,6 +1010,8 @@ Deno.serve(async (req) => {
       }
       const params: Record<string, string> = {};
       for (const [k, v] of Object.entries(body.params ?? {}).slice(0, 40)) if (typeof v === "string" && /^[\w-]{1,60}$/.test(k)) params[k] = v.slice(0, 300);
+      // Enlace por el que reserva: el recordatorio de «lo dejó a medias» vuelve a ese mismo enlace (con su formulario).
+      if (a.enlace) params.enlace = a.enlace;
       const t = nuevoToken();
       const { error } = await db.from("mkt_frm_respuestas").insert({ empresa_id: a.empresa_id, formulario_id: frm.id, token: t, version: frm.publicado_at, params,
         agenda_id: a.id, paso, ...contacto, user_agent: String(req.headers.get("user-agent") ?? "").slice(0, 300) });
@@ -1005,7 +1047,9 @@ Deno.serve(async (req) => {
     }
 
     if (accion === "huecos") {
-      const { huecos } = await huecosDe(a);
+      const sc = await soloSuCoach(a, { l: body.l, email: body.email, telefono: body.telefono });
+      if (sc.bloquear) return json({ huecos: [], sin_coach: true });
+      const { huecos } = await huecosDe(sc.a);
       return json({ huecos: huecos.map((h) => ({ inicio: h.inicio })) });
     }
 
@@ -1028,9 +1072,13 @@ Deno.serve(async (req) => {
       const ctFrm = rf ? { nombre: limpio(body.contacto?.nombre) ?? rf.nombre, email: (limpio(body.contacto?.email) ?? rf.email)?.toLowerCase() ?? null, telefono: limpio(body.contacto?.telefono, 40) ?? rf.telefono, instagram: limpio(body.contacto?.instagram, 80)?.replace(/^@/, "") ?? null } : null;
       if (ctFrm && String(ctFrm.telefono ?? "").replace(/\D/g, "").length < 8) return json({ error: "Falta tu teléfono" }, 400);
 
-      const { huecos, equipo } = await huecosDe(a);
+      // Calendario de clientes «solo su coach»: la hora tiene que estar libre con su coach.
+      const fj = frm ? {} as Record<string, string> : ordenar(preguntas, r).fijos;
+      const sc = await soloSuCoach(a, { l: body.l, email: ctFrm?.email ?? body.contacto?.email ?? fj.email, telefono: ctFrm?.telefono ?? body.contacto?.telefono ?? fj.telefono });
+      if (sc.bloquear) return json({ error: "No encontramos a tu coach con estos datos. Pídele que te mande su enlace, por favor." }, 400);
+      const { huecos, equipo } = await huecosDe(sc.a);
       const h = huecos.find((x) => x.inicio === new Date(body.inicio).toISOString());
-      if (!h) return json({ error: "Esa hora ya no está libre. Elige otra, por favor." }, 409);
+      if (!h) return json({ error: sc.coach ? "Esa hora no está libre con tu coach. Elige otra, por favor." : "Esa hora ya no está libre. Elige otra, por favor." }, 409);
       // Llamadas que lleva cada uno: las de los últimos N días (y las ya agendadas), de este calendario o de todos.
       const rc = a.reparto_cfg ?? {};
       let qr = db.from("mkt_citas").select("equipo_id").neq("estado", "cancelada").gte("inicio", new Date(Date.now() - Math.max(1, rc.llamadas_dias || 30) * 864e5).toISOString());
