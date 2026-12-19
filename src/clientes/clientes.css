@@ -173,7 +173,7 @@
 .fpm .kpi b{display:block;font-size:30px;font-weight:800;line-height:1.1}
 .fpm .kpi span{color:var(--mut);font-size:14px}
 .fpm .kpi.y{background:var(--y);color:var(--yk);border-color:var(--y)}
-.fpm .kpi.y span{color:#4a4000}
+.fpm .kpi.y span{color:light-dark(#4a4000,#ffec70)}
 .fpm .banner{background:var(--blk);color:#fff;border-radius:16px;padding:22px 24px;display:flex;gap:18px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:18px;position:relative;overflow:hidden}
 .fpm .banner h2{color:#fff;margin:0 0 4px;font-size:22px}
 .fpm .banner p{margin:0;color:#c9c9c9}
@@ -471,7 +471,7 @@
 .fpm .exchips summary::after{content:"";margin-left:auto;width:8px;height:8px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);transition:transform .15s}
 .fpm .exchips[open] summary::after{transform:rotate(-135deg)}
 .fpm .exchips>.row{margin-top:8px;gap:8px}
-.fpm .chipb{border:1px solid #d6d6d6;background:#fff;color:#121212;border-radius:999px;padding:6px 14px;font-size:14px;min-height:0;cursor:pointer}
+.fpm .chipb{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;padding:6px 14px;font-size:14px;min-height:0;cursor:pointer}
 .fpm .chipb:hover{border-color:#121212}
 .fpm .chipb.on{background:#f9b900;border-color:#f9b900;font-weight:600}
 /* Editor de workouts: tabla + librería lateral */

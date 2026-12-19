@@ -131,16 +131,16 @@
 .crm-vias li.cal{background:light-dark(#fff3e8,#2a1b0c);border-radius:8px;padding:6px 8px;margin:2px -8px}
 .crm-vias .m{color:var(--mut)}
 .crm-vias .cu{color:var(--mut);font-size:12px;white-space:nowrap}
-.crm-msg.nota{align-self:center;background:#fff8db;border:1px dashed #e0b400;color:#5c4a00;max-width:90%}
+.crm-msg.nota{align-self:center;background:light-dark(#fff8db,#352d0d);border:1px dashed #e0b400;color:light-dark(#5c4a00,#ffe370);max-width:90%}
 .crm-msg audio.crm-adj-audio{max-width:240px;height:36px;display:block}
 .crm-msg video.crm-adj-video{max-width:260px;border-radius:8px;display:block}
 .crm-adj-doc{all:unset;cursor:pointer;display:inline-block;text-decoration:underline;margin-top:4px}
 .crm-adj-error{color:#b42318;font-size:12px}
 .crm-adj-cargando{color:var(--mut);font-size:12px}
 .crm-escribir-extra{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center}
-.crm-escribir-extra .btn.on{background:#fff8db;border-color:#e0b400}
-.crm-escribir-fila.nota textarea{background:#fffdf0;border-color:#e0b400}
-.crm-grabando{background:#fee4e2;border-color:#f04438;color:#b42318}
+.crm-escribir-extra .btn.on{background:light-dark(#fff8db,#352d0d);border-color:#e0b400}
+.crm-escribir-fila.nota textarea{background:light-dark(#fffdf0,#35300d);border-color:#e0b400}
+.crm-grabando{background:light-dark(#fee4e2,#35100d);border-color:#f04438;color:#b42318}
 .crm-resumen{border-bottom:1px solid var(--line);padding:6px 12px;display:flex;flex-direction:column;gap:6px;background:var(--soft)}
 .crm-resumen-cab{all:unset;cursor:pointer;display:flex;justify-content:space-between;font-weight:600;font-size:13px}
 .crm-resumen-txt{white-space:pre-wrap;font-size:13px;line-height:1.45}
@@ -194,7 +194,7 @@
 .wa-video.vacio{all:unset;cursor:pointer;position:relative;display:grid;place-items:center;width:260px;height:170px;border-radius:6px;background:linear-gradient(160deg,#2b2b2b,#111)}
 .wa-video-play{width:52px;height:52px;border-radius:50%;background:rgba(0,0,0,.45);color:#fff;display:grid;place-items:center}
 .wa-video-pie{position:absolute;left:8px;bottom:6px;color:#fff;font-size:12px;text-shadow:0 1px 2px #000}
-.wa-video.vacio .crm-adj-error{position:absolute;bottom:26px;left:8px;right:8px;background:#fff;padding:2px 4px;border-radius:4px}
+.wa-video.vacio .crm-adj-error{position:absolute;bottom:26px;left:8px;right:8px;background:var(--bg);padding:2px 4px;border-radius:4px}
 .wa-doc{all:unset;cursor:pointer;display:flex;align-items:center;gap:10px;padding:10px;border-radius:6px;background:light-dark(rgba(0,0,0,.05),rgba(255,255,255,.07));width:min(280px,60vw);box-sizing:border-box}
 .wa-doc-ico{flex:none;width:34px;height:40px;border-radius:4px;background:#e5484d;color:#fff;font-size:9.5px;font-weight:800;display:grid;place-items:end center;padding-bottom:5px;box-sizing:border-box}
 .wa-doc-txt{display:flex;flex-direction:column;min-width:0}
@@ -440,8 +440,8 @@ main.cv-main{padding:0;max-width:none;margin:0}
 .au-texto{width:100%;font:inherit;font-size:13px;border:1px solid var(--line,#ddd);border-radius:8px;padding:6px 8px;resize:vertical}
 /* 📅 Enlace de reserva personal (EnlaceReserva.tsx) */
 .crm-enl{position:relative}
-.crm-enl-pop{position:absolute;bottom:42px;left:0;z-index:20;width:300px;background:#fff;border:1px solid var(--line,#e5e7eb);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.15);padding:12px;display:flex;flex-direction:column;gap:8px;font-size:13px}
-.crm-enl-pop small{color:#6b7280}
+.crm-enl-pop{position:absolute;bottom:42px;left:0;z-index:20;width:300px;background:var(--bg);border:1px solid var(--line,#e5e7eb);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.15);padding:12px;display:flex;flex-direction:column;gap:8px;font-size:13px}
+.crm-enl-pop small{color:var(--mut)}
 .crm-enl-pop label{display:flex;flex-direction:column;gap:3px;font-weight:600;font-size:12px}
 .crm-enl-pop select,.crm-enl-pop input{font:inherit;font-weight:400}
 .crm-enl-b{display:flex;gap:6px;justify-content:flex-end}
@@ -451,7 +451,7 @@ main.cv-main{padding:0;max-width:none;margin:0}
 .crm-enl-lista{display:flex;flex-direction:column;max-height:280px;overflow:auto;margin:0 -6px}
 .crm-enl-g{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;padding:6px 6px 2px}
 .crm-enl-op{display:flex;align-items:center;border-radius:8px}
-.crm-enl-op:hover{background:#f3f4f6}
+.crm-enl-op:hover{background:var(--soft)}
 .crm-enl-t{all:unset;cursor:pointer;flex:1;padding:7px 6px;display:flex;flex-direction:column;gap:1px;min-width:0}
 .crm-enl-t small{font-size:11px}
 .crm-enl-t:disabled{cursor:default;opacity:.6}
@@ -459,31 +459,31 @@ main.cv-main{padding:0;max-width:none;margin:0}
 .crm-enl-pin.on{color:#eab308}
 .crm-enl-pin:hover{color:#eab308}
 /* 🔗 Duplicados (Duplicados.tsx) */
-.crm-dup{border:1px solid var(--line,#e5e7eb);border-radius:12px;padding:12px;margin:8px 0;display:flex;flex-direction:column;gap:8px;background:#fff}
+.crm-dup{border:1px solid var(--line,#e5e7eb);border-radius:12px;padding:12px;margin:8px 0;display:flex;flex-direction:column;gap:8px;background:var(--bg)}
 .crm-dup-cab{display:flex;justify-content:space-between;align-items:center}
-.crm-dup>small{color:#6b7280}
-.crm-dup-f{display:grid;grid-template-columns:150px 1fr 1fr;gap:10px;align-items:center;border-top:1px solid #f1f2f4;padding-top:8px}
+.crm-dup>small{color:var(--mut)}
+.crm-dup-f{display:grid;grid-template-columns:150px 1fr 1fr;gap:10px;align-items:center;border-top:1px solid var(--line);padding-top:8px}
 .crm-dup-m{font-size:12px;font-weight:600;color:#7c3aed}
 .crm-dup-p{display:flex;flex-direction:column;gap:3px;font-size:13px}
-.crm-dup-p small{color:#6b7280;word-break:break-all}
+.crm-dup-p small{color:var(--mut);word-break:break-all}
 .crm-dup-p .btn{align-self:flex-start}
 @media (max-width:700px){.crm-dup-f{grid-template-columns:1fr}}
 
 /* 📅 › Agendar yo */
 .crm-enl-pop.ancho{width:340px}
-.crm-enl-modos{display:flex;gap:4px;background:#f3f4f6;border-radius:9px;padding:3px}
-.crm-enl-modos button{all:unset;cursor:pointer;flex:1;text-align:center;padding:5px 0;border-radius:7px;font-size:12px;font-weight:600;color:#6b7280}
-.crm-enl-modos button.on{background:#fff;color:#111;box-shadow:0 1px 2px rgba(0,0,0,.1)}
+.crm-enl-modos{display:flex;gap:4px;background:var(--soft);border-radius:9px;padding:3px}
+.crm-enl-modos button{all:unset;cursor:pointer;flex:1;text-align:center;padding:5px 0;border-radius:7px;font-size:12px;font-weight:600;color:var(--mut)}
+.crm-enl-modos button.on{background:var(--bg);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.1)}
 .crm-ag{display:flex;flex-direction:column;gap:8px}
 .crm-ag-volver{all:unset;cursor:pointer;font-weight:700;font-size:13px}
 .crm-ag-dias,.crm-ag-horas{display:flex;flex-wrap:wrap;gap:5px;max-height:120px;overflow:auto}
-.crm-ag-dias button,.crm-ag-horas button{border:1px solid #e5e7eb;background:#fff;border-radius:8px;padding:5px 8px;font:inherit;font-size:12px;cursor:pointer;text-transform:capitalize}
+.crm-ag-dias button,.crm-ag-horas button{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:5px 8px;font:inherit;font-size:12px;cursor:pointer;text-transform:capitalize}
 .crm-ag-dias button.on,.crm-ag-horas button.on{background:#f9b900;border-color:#f9b900;color:#111;font-weight:700}
 .crm-ag label{display:flex;flex-direction:column;gap:3px;font-weight:600;font-size:12px}
-.crm-ag input{font:inherit;font-weight:400;padding:5px 7px;border:1px solid #e5e7eb;border-radius:7px}
+.crm-ag input{font:inherit;font-weight:400;padding:5px 7px;border:1px solid var(--line);border-radius:7px}
 .crm-ag label.crm-ag-chk{flex-direction:row;align-items:center;gap:6px;font-weight:400}
 .crm-ag-ok{display:flex;flex-direction:column;gap:8px}
-.crm-ag-cita{display:flex;flex-direction:column;gap:4px;padding:8px 10px;border-radius:9px;background:#fff7d6;border:1px solid #fde68a}
+.crm-ag-cita{display:flex;flex-direction:column;gap:4px;padding:8px 10px;border-radius:9px;background:light-dark(#fff7d6,#352d0d);border:1px solid light-dark(#fde68a,#7a681f)}
 .crm-ag-cita-b{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
 
 /* Barra de escribir estrecha (móvil o poco ancho): nota, adjuntar, 📅 y emojis van tras un «+» para dejar sitio al texto */
