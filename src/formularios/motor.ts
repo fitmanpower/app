@@ -98,6 +98,8 @@ export type Accion = {
   id: string; activa?: boolean; nombre?: string;
   tipo: "email" | "whatsapp" | "estado";
   a: "persona" | "equipo";
+  /** Email: por dónde sale (ver Recordatorio.envio). */
+  envio?: string;
   para?: string;                                    // equipo: email o teléfono (varios separados por comas)
   estado?: string;                                  // tipo «estado»: a qué estado de la clasificación pasa la respuesta
   asunto?: string;                                  // email
@@ -127,6 +129,8 @@ export type Recordatorio = {
   desde?: string;                                   // ISO: solo a quien dejó de responder después de crearlo (no se manda a abandonos antiguos)
   /** WhatsApp: desde qué número (id de la conexión «wa_…»); vacío = el principal. */
   numero?: string;
+  /** Email: vacío = Gmail conectado (y si falla, el gestor de envíos); «gestor» o uno concreto (resend, brevo, sendgrid, mailgun, postmark). */
+  envio?: string;
   /** fijo = se manda el texto tal cual; ia = la IA lo escribe para esa persona con sus respuestas (y su conversación). */
   modo?: "fijo" | "ia";
   ia?: { instrucciones?: string; conversacion?: boolean };

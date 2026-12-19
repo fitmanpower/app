@@ -388,9 +388,9 @@ async function ejecutarAcciones(r: Any, f: Form, c: Contenido, resp0: Respuestas
       let ok = false, err: string | null = null;
       try {
         ok = t.tipo === "email"
-          ? await email(db, f.empresa_id, d, rellenar(t.asunto || f.nombre, c, resp0, vars), texto)
+          ? await email(db, f.empresa_id, d, rellenar(t.asunto || f.nombre, c, resp0, vars), texto, t.envio)
           : await whatsapp(db, f.empresa_id, d, texto);
-        if (!ok) err = t.tipo === "email" ? "No se pudo enviar el email (revisa Gmail o Resend en Conexiones)" : "No se pudo enviar el WhatsApp (revisa el número en Conexiones)";
+        if (!ok) err = t.tipo === "email" ? "No se pudo enviar el email (revisa Gmail o el gestor de envíos en Conexiones)" : "No se pudo enviar el WhatsApp (revisa el número en Conexiones)";
       } catch (e) { err = (e as Error).message?.slice(0, 200) ?? "Error"; }
       log.push({ id: t.id, ...extra, nombre: t.nombre ?? null, tipo: t.tipo, a: t.a, para: d, ok, error: err, at: new Date().toISOString() });
     }
@@ -554,9 +554,9 @@ async function recordatorios(req: Request) {
             ok = o.ok; err = o.error ?? null;
           } else {
             ok = x.tipo === "email"
-              ? await email(db, f.empresa_id, para, rellenar(x.asunto || `Termina «${f.nombre}»`, c, r.respuestas ?? {}, vars), texto)
+              ? await email(db, f.empresa_id, para, rellenar(x.asunto || `Termina «${f.nombre}»`, c, r.respuestas ?? {}, vars), texto, x.envio)
               : await whatsapp(db, f.empresa_id, para, texto, x.numero);
-            if (!ok) err = x.tipo === "email" ? "No se pudo enviar el email (revisa Gmail o Resend en Conexiones)" : "No se pudo enviar el WhatsApp (revisa el número en Conexiones)";
+            if (!ok) err = x.tipo === "email" ? "No se pudo enviar el email (revisa Gmail o el gestor de envíos en Conexiones)" : "No se pudo enviar el WhatsApp (revisa el número en Conexiones)";
           }
         } catch (e) { err = (e as Error).message?.slice(0, 200) ?? "Error"; }
       }

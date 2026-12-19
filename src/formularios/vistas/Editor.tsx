@@ -2,6 +2,7 @@
 // Editor de un formulario: lista de pantallas a la izquierda, la pregunta elegida en el centro y la vista previa a la derecha.
 // Se guarda solo (borrador). Lo que ve la gente no cambia hasta pulsar «Publicar».
 import Link from "next/link";
+import { SelectEnvioEmail } from "./EnvioEmail";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { llamar } from "../api";
@@ -452,6 +453,7 @@ function Tarea({ a, c, estados, set, borrar, enFinal }: { a: Accion; c: Contenid
         <EditorGrupo g={a.si} c={c} onCambio={(g) => set({ si: g })} vacio="Sin condiciones de respuestas." />
       </>)}
       {a.tipo === "email" && <label>Asunto<input type="text" value={a.asunto ?? ""} onChange={(e) => set({ asunto: e.target.value })} /></label>}
+      {a.tipo === "email" && <SelectEnvioEmail valor={a.envio} editor onCambio={(v) => set({ envio: v })} />}
       {a.tipo !== "estado" && <>
         <label>Mensaje<textarea rows={5} value={a.texto} onChange={(e) => set({ texto: e.target.value })} /></label>
         <small className="frm-mut">Puedes usar {VARIABLES.join(" ")} y *negrita*. {"{enlace}"} lleva a esta respuesta en la app (para el equipo).</small>

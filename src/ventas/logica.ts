@@ -165,6 +165,7 @@ export type CondFlujo =
 export type PasoFlujo =
   | { id: string; tipo: "mensaje"; canal: "whatsapp" | "email" | "conversacion"; para: "lead" | "closer" | "setter";
       /** WhatsApp: «closer», «empresa» o el id de un número (wa_…). */ desde?: string;
+      /** Email: «admin» (Gmail de Conexiones), «closer», un Gmail del equipo, «gestor» (el gestor de envíos conectado) o uno concreto (resend, brevo…). */ desde_email?: string;
       modo?: "fijo" | "ia"; texto: string; asunto?: string; ia?: { instrucciones?: string; conversacion?: boolean }; adjuntos?: AdjuntoFlujo[] }
   | { id: string; tipo: "esperar"; modo: "tiempo" | "antes"; minutos: number }
   | { id: string; tipo: "si"; cond: CondFlujo; si: PasoFlujo[]; no: PasoFlujo[] }
@@ -806,6 +807,11 @@ export const VARIABLES_AVISO: { k: string; t: string }[] = [
   { k: "calendario", t: "Calendario" }, { k: "meet", t: "Enlace de Meet" }, { k: "enlace", t: "Enlace para cambiar o cancelar" },
   { k: "motivo", t: "Motivo (al cambiar o cancelar)" }, { k: "telefono", t: "Teléfono" }, { k: "email", t: "Email" },
   { k: "setter", t: "Setter" }, { k: "titulo", t: "Título del aviso al equipo (✅ nueva, ⚠️ pendiente de setteo…)" }, { k: "no_cualifica", t: "Por qué no cualifica" }, { k: "ficha", t: "Ficha completa (datos, formulario y origen)" },
+];
+
+/** Gestores de envío de emails que se pueden conectar en Conexiones. */
+export const GESTORES_EMAIL_UI: { k: string; t: string }[] = [
+  { k: "resend", t: "Resend" }, { k: "brevo", t: "Brevo" }, { k: "sendgrid", t: "SendGrid" }, { k: "mailgun", t: "Mailgun" }, { k: "postmark", t: "Postmark" },
 ];
 
 /** Texto por defecto de cada aviso (si la regla no trae el suyo). */

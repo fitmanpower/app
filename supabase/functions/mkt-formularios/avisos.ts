@@ -1,6 +1,7 @@
 // Envío de las tareas automáticas de los formularios: emails (Gmail del admin y, si no, Resend) y WhatsApp
 // (números de Conexiones: API de Meta, Whapi o nuestro servidor Evolution). Misma lógica que los avisos de mkt-agenda.
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
+import { enviarPorGestores, GESTORES_EMAIL } from "./envio-email.ts";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -87,21 +88,18 @@ async function enviarGmail(db: SupabaseClient, eid: string, deEmail: string, nom
   return r.ok;
 }
 
-/** Email desde el Gmail del admin (Conexiones) y, si falla, por Resend. */
-export async function email(db: SupabaseClient, eid: string, para: string, asunto: string, texto: string): Promise<boolean> {
+/** Email desde el Gmail del admin (Conexiones) y, si falla, por el gestor de envíos conectado (Resend, Brevo…).
+ *  desde = «gestor» o un gestor concreto: sin pasar por el Gmail. */
+export async function email(db: SupabaseClient, eid: string, para: string, asunto: string, texto: string, desde?: string | null): Promise<boolean> {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(para)) return false;
   const html = plantillaEmail(texto);
-  const { data: c } = await db.from("mkt_credenciales").select("secreto,datos").eq("empresa_id", eid).eq("herramienta", "resend").maybeSingle();
-  const d = (c?.datos ?? {}) as { from?: string; gmail?: string; gmail_nombre?: string; reply_to?: string };
+  const { data: c } = await db.from("mkt_credenciales").select("datos").eq("empresa_id", eid).eq("herramienta", "resend").maybeSingle();
+  const d = (c?.datos ?? {}) as { gmail?: string; gmail_nombre?: string; reply_to?: string };
   const admin = d.gmail?.trim().toLowerCase();
-  if (admin) {
-    try { if (await enviarGmail(db, eid, admin, d.gmail_nombre || "FitManPower", para, asunto, texto, html)) return true; } catch (e) { console.error("gmail", e); }
+  const porGestor = !!desde && (desde === "gestor" || (GESTORES_EMAIL as readonly string[]).includes(desde));
+  const gmail = !porGestor && desde && desde.includes("@") ? desde.trim().toLowerCase() : admin;
+  if (!porGestor && gmail) {
+    try { if (await enviarGmail(db, eid, gmail, d.gmail_nombre || "FitManPower", para, asunto, texto, html)) return true; } catch (e) { console.error("gmail", e); }
   }
-  if (!c?.secreto) return false;
-  const r = await fetch("https://api.resend.com/emails", {
-    method: "POST", headers: { authorization: `Bearer ${c.secreto}`, "content-type": "application/json" },
-    body: JSON.stringify({ from: d.from || "FitManPower <agenda@avisos.fitmanpower.com>", to: [para], subject: asunto, html, text: texto, ...((d.reply_to || admin) ? { reply_to: d.reply_to || admin } : {}) }),
-  });
-  if (!r.ok) console.error("resend", r.status, (await r.text()).slice(0, 200));
-  return r.ok;
+  return enviarPorGestores(db, eid, { para, asunto, html, texto, reply_to: d.reply_to || admin || null }, porGestor && desde !== "gestor" ? desde : null);
 }

@@ -809,3 +809,6 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 .gfc-enl-frm select{min-width:220px;max-width:100%}
 .gcl-ajustes .ge-radios{margin:4px 0 8px}
 .gcl-ajustes small{display:block;color:var(--muted,#6b7280);line-height:1.45}
+.av-todos{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 12px;margin-bottom:12px;border:1px solid #e5e7eb;border-radius:10px;background:#fafafa}
+.av-todos span{font-weight:600}
+.av-todos small{flex-basis:100%;color:var(--muted,#6b7280)}

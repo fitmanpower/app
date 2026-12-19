@@ -12,6 +12,7 @@
 //        (JWT; admin/editor para cualquiera, «solo ver» solo para sí) añadir una llamada a mano: evento en su Google con Meet/Zoom y grabación automática.
 // Despliegue con verify_jwt = false (es pública). Escribe con service role.
 import { notaLead } from "./actividad.ts";
+import { enviarPorGestores, GESTORES_EMAIL } from "./envio-email.ts";
 import { enviarPixeles } from "./pixeles.ts";
 import { motorFlujos } from "./flujos.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -430,23 +431,23 @@ async function enviarGmail(eid: string, deEmail: string, nombre: string, para: s
  */
 async function email(eid: string, para: string, asunto: string, html: string, desde = "admin", closer?: Persona | null) {
   if (!para) return false;
-  const { data: c } = await db.from("mkt_credenciales").select("secreto,datos").eq("empresa_id", eid).eq("herramienta", "resend").maybeSingle();
-  const d = (c?.datos ?? {}) as { from?: string; gmail?: string; gmail_nombre?: string; reply_to?: string };
+  // La configuración del Gmail de envío (y el remitente de Resend) está en la credencial «resend».
+  const { data: c } = await db.from("mkt_credenciales").select("datos").eq("empresa_id", eid).eq("herramienta", "resend").maybeSingle();
+  const d = (c?.datos ?? {}) as { gmail?: string; gmail_nombre?: string; reply_to?: string };
   const admin = d.gmail?.trim().toLowerCase();
-  const intentos: [string, string][] = [];
-  if (desde === "closer" && closer?.google?.email) intentos.push([closer.google.email.toLowerCase(), `${closer.nombre.split(" ")[0]} · FitManPower`]);
-  else if (desde.includes("@")) intentos.push([desde.trim().toLowerCase(), d.gmail_nombre || "FitManPower"]);
-  if (desde !== "resend" && admin && !intentos.some(([e]) => e === admin)) intentos.push([admin, d.gmail_nombre || "FitManPower"]);
-  for (const [de, nombre] of intentos) {
-    try { if (await enviarGmail(eid, de, nombre, para, asunto, html)) return true; } catch (e) { console.error("gmail", e); }
+  // «gestor» = el gestor de envíos conectado; o uno concreto (resend, brevo, sendgrid, mailgun, postmark).
+  const porGestor = desde === "gestor" || (GESTORES_EMAIL as readonly string[]).includes(desde);
+  if (!porGestor) {
+    const intentos: [string, string][] = [];
+    if (desde === "closer" && closer?.google?.email) intentos.push([closer.google.email.toLowerCase(), `${closer.nombre.split(" ")[0]} · FitManPower`]);
+    else if (desde.includes("@")) intentos.push([desde.trim().toLowerCase(), d.gmail_nombre || "FitManPower"]);
+    if (admin && !intentos.some(([e]) => e === admin)) intentos.push([admin, d.gmail_nombre || "FitManPower"]);
+    for (const [de, nombre] of intentos) {
+      try { if (await enviarGmail(eid, de, nombre, para, asunto, html)) return true; } catch (e) { console.error("gmail", e); }
+    }
   }
-  if (!c?.secreto) return false;
-  const r = await fetch("https://api.resend.com/emails", {
-    method: "POST", headers: { authorization: `Bearer ${c.secreto}`, "content-type": "application/json" },
-    body: JSON.stringify({ from: d.from || "FitManPower <agenda@avisos.fitmanpower.com>", to: [para], subject: asunto, html, text: aTexto(html), ...((d.reply_to || admin) ? { reply_to: d.reply_to || admin } : {}) }),
-  });
-  if (!r.ok) { console.error("resend", r.status, (await r.text()).slice(0, 200)); return false; }
-  return true;
+  // Por el gestor de envíos (o, si el Gmail falla, por el primero conectado).
+  return enviarPorGestores(db, eid, { para, asunto, html, texto: aTexto(html), reply_to: d.reply_to || admin || null }, porGestor && desde !== "gestor" ? desde : null);
 }
 /** Versión en texto plano del email (sin ella, Gmail lo manda más a spam). */
 const aTexto = (html: string) => html.replace(/<a [^>]*href="([^"]+)"[^>]*>([^<]*)<\/a>/g, "$2: $1").replace(/<(br|\/p|\/h\d|\/div|\/tr|\/li)[^>]*>/g, "\n").replace(/<[^>]+>/g, "")
@@ -672,7 +673,7 @@ const flujos = motorFlujos({
   contexto: async (id) => { const c = await contextoCita(id); return c ? { cita: c.cita, agenda: c.agenda, closer: c.closer } : null; },
   variables: variablesCita,
   whatsapp: (eid, desde, para, texto, closer, media) => whatsapp(eid, desde, para, texto, closer, media),
-  email: (eid, para, asunto, texto, closer) => email(eid, para, asunto, emailLead(texto, null, null, null), "admin", closer),
+  email: (eid, para, asunto, texto, closer, desde) => email(eid, para, asunto, emailLead(texto, null, null, null), desde || "admin", closer),
 });
 /** Empieza los flujos sin hacer esperar a quien llama (el lead o el panel). */
 function lanzarFlujos(citaId: string, disparador: "reservada" | "reagendada" | "cancelada" | "no_asiste") {

@@ -14,7 +14,9 @@ function desdeOpciones(canal: CanalAviso, equipo: Persona[]) {
     { k: "admin", t: "Tu Gmail (el elegido en Conexiones)" },
     { k: "closer", t: "Gmail del closer de la llamada" },
     ...equipo.filter((p) => p.google?.conectado && p.google.email).map((p) => ({ k: p.google.email!.toLowerCase(), t: `${p.nombre} · ${p.google.email}` })),
+    { k: "gestor", t: "Gestor de envíos conectado (Resend, Brevo…)" },
     { k: "resend", t: "Resend (agenda@avisos.fitmanpower.com)" },
+    { k: "brevo", t: "Brevo" }, { k: "sendgrid", t: "SendGrid" }, { k: "mailgun", t: "Mailgun" }, { k: "postmark", t: "Postmark" },
   ];
   if (canal === "whatsapp") return [{ k: "empresa", t: "Número de la empresa" }, { k: "closer", t: "Número del closer de la llamada" }];
   return [{ k: "", t: "Slack de Conexiones" }, { k: "otro", t: "Otro canal (webhook de Slack)" }];
@@ -32,8 +34,21 @@ export function EditorAvisos({ lista, onChange, equipo, editor }: { lista: Notif
     const n: Notificacion = { id: nuevoId(), activo: true, momento: m, canal: "email", para: "lead", desde: "admin", enlaces: m !== "cancelada" && m !== "no_asiste", ...(m === "recordatorio" ? { antes_min: 60 } : {}) };
     onChange([...lista, n]); setAbierta(n.id);
   };
+  // Todos los emails de este calendario por la misma vía (Gmail conectado o gestor de envíos).
+  const emails = lista.filter((n) => n.canal === "email");
+  const vias = [...new Set(emails.map((n) => n.desde || "admin"))];
   return (
     <div className="av">
+      {editor && emails.length > 0 && (
+        <div className="av-todos">
+          <span>Todos los emails salen por</span>
+          <select value={vias.length === 1 ? vias[0] : ""} onChange={(e) => { const v = e.target.value; if (v) onChange(lista.map((n) => (n.canal === "email" ? { ...n, desde: v } : n))); }}>
+            {vias.length !== 1 && <option value="">Cada aviso el suyo</option>}
+            {desdeOpciones("email", equipo).map((o) => <option key={o.k} value={o.k}>{o.t}</option>)}
+          </select>
+          <small>Gmail = sale de un correo vuestro; gestor de envíos = Resend, Brevo, SendGrid, Mailgun o Postmark (se conectan en Conexiones). Si falla, se prueba con el siguiente.</small>
+        </div>
+      )}
       {MOMENTOS.map((m) => {
         const de = lista.filter((n) => n.momento === m.k).sort((a, b) => (b.antes_min ?? 0) - (a.antes_min ?? 0));
         return (

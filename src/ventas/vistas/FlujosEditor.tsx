@@ -6,6 +6,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useNumerosWa } from "@/formularios/vistas/RecordatoriosEditor";
+import { SelectEnvioEmail } from "@/formularios/vistas/EnvioEmail";
 import { DISPARADORES, ESTADOS_ELEGIBLES, flujoRecomendado, type AdjuntoFlujo, type Agenda, type CondFlujo, type Flujo, type PasoFlujo } from "../logica";
 
 const nid = () => "f" + Math.random().toString(36).slice(2, 9);
@@ -194,6 +195,7 @@ function EdMensaje({ p, ctx, cambiar }: { p: Extract<PasoFlujo, { tipo: "mensaje
       {p.canal !== "email" && <label>Desde<select value={p.desde ?? ""} disabled={!editor} onChange={(e) => cambiar({ desde: e.target.value || undefined })}>
         <option value="">El número principal</option><option value="closer">El WhatsApp del closer</option>
         {ctx.numeros.map((n) => <option key={n.id} value={n.id}>{n.nombre}</option>)}</select></label>}
+      {(p.canal === "email" || p.canal === "conversacion") && <SelectEnvioEmail titulo={p.canal === "email" ? "Enviar por" : "Si va por email, por"} valor={p.desde_email} editor={editor} onCambio={(v) => cambiar({ desde_email: v })} />}
       <label>Texto<select value={p.modo ?? "fijo"} disabled={!editor} onChange={(e) => cambiar({ modo: e.target.value as "fijo" | "ia" })}>
         <option value="fijo">Fijo (con variables)</option><option value="ia">Lo escribe la IA</option></select></label>
     </div>

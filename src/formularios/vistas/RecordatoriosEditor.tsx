@@ -3,6 +3,7 @@
 // se elija o Instagram), y si se manda un texto fijo o lo escribe la IA para esa persona (leyendo antes su conversación).
 // Se usa en el editor de Formularios y en la pestaña Formulario de cada calendario («Si lo deja a medias»).
 import { useEffect, useState } from "react";
+import { SelectEnvioEmail } from "./EnvioEmail";
 import { supabase } from "@/lib/supabase";
 import { nid, type Recordatorio } from "../motor";
 
@@ -67,6 +68,7 @@ export function RecordatoriosEditor({ rs, poner, numeros, editor = true, calenda
             <label><input type="radio" checked={ia} disabled={!editor} onChange={() => set(i, { modo: "ia", ia: { instrucciones: a.ia?.instrucciones ?? INSTRUCCIONES, conversacion: a.ia?.conversacion ?? true } })} /> Lo escribe la IA para cada persona</label>
           </div>
           {(a.tipo === "email" || a.tipo === "conversacion") && <label>Asunto{a.tipo === "conversacion" ? " (si acaba yendo por email)" : ""}<input type="text" value={a.asunto ?? ""} disabled={!editor} onChange={(e) => set(i, { asunto: e.target.value })} /></label>}
+          {(a.tipo === "email" || a.tipo === "conversacion") && <SelectEnvioEmail valor={a.envio} editor={editor} onCambio={(v) => set(i, { envio: v })} />}
           {ia ? <>
             <label>Qué tiene que escribir la IA<textarea rows={3} value={a.ia?.instrucciones ?? ""} disabled={!editor} onChange={(e) => set(i, { ia: { ...a.ia, instrucciones: e.target.value } })} /></label>
             <label className="frm-check"><input type="checkbox" checked={!!a.ia?.conversacion} disabled={!editor} onChange={(e) => set(i, { ia: { ...a.ia, conversacion: e.target.checked } })} /> Antes de escribir, la IA lee su conversación con vosotros (Instagram y WhatsApp)</label>
