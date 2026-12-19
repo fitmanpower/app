@@ -742,20 +742,6 @@ function TipoAgendamiento({ x, set, editor, num, equipo, cierre }: { x: Agenda; 
   </>;
 }
 
-/** Contratación: formulario de preselección de los candidatos (va aparte de la reserva). La reserva se une a su respuesta por email o teléfono. */
-function FormPreseleccion({ eid, valor, onCambio, editor, igual }: { eid: string; valor: string | null | undefined; onCambio: (v: string | null) => void; editor: boolean; igual?: string | null }) {
-  const [forms, setForms] = useState<Frm[] | null>(null);
-  useEffect(() => { leerFrm(eid).then(setForms, () => setForms([])); }, [eid]);
-  const lista = (forms ?? []).filter((f) => f.tipo === "contratacion" || f.id === valor);
-  const nombre = (id: string | null | undefined) => forms?.find((f) => f.id === id)?.nombre ?? "ninguno";
-  return <label className="ge-campo">Formulario de preselección
-    <select value={valor ?? ""} disabled={!editor || !forms} onChange={(e) => onCambio(e.target.value || null)}>
-      <option value="">{igual !== undefined ? `Igual que el calendario (${nombre(igual)})` : "— Ninguno —"}</option>
-      {lista.map((f) => <option key={f.id} value={f.id}>{f.nombre}</option>)}
-    </select>
-    <small>{igual !== undefined ? "Haz un enlace por formulario (puesto): todos en el mismo calendario de contratación." : "Al reservar, la llamada se une a la respuesta del candidato en ese formulario (mismo email o teléfono). Si tienes varios formularios, cámbialo en cada enlace de reserva."}</small></label>;
-}
-
 /** Ajustes propios de un calendario de clientes: con quién reservan. */
 function AjustesClientes({ x, set, editor }: { x: Agenda; set: <K extends keyof Agenda>(k: K, v: Agenda[K]) => void; editor: boolean }) {
   const rc = x.reparto_cfg ?? {};
@@ -777,4 +763,18 @@ function AjustesClientes({ x, set, editor }: { x: Agenda; set: <K extends keyof 
       </>}
     </div>
   );
+}
+
+/** Contratación: formulario de preselección de los candidatos (va aparte de la reserva). La reserva se une a su respuesta por email o teléfono. */
+function FormPreseleccion({ eid, valor, onCambio, editor, igual }: { eid: string; valor: string | null | undefined; onCambio: (v: string | null) => void; editor: boolean; igual?: string | null }) {
+  const [forms, setForms] = useState<Frm[] | null>(null);
+  useEffect(() => { leerFrm(eid).then(setForms, () => setForms([])); }, [eid]);
+  const lista = (forms ?? []).filter((f) => f.tipo === "contratacion" || f.id === valor);
+  const nombre = (id: string | null | undefined) => forms?.find((f) => f.id === id)?.nombre ?? "ninguno";
+  return <label className="ge-campo">Formulario de preselección
+    <select value={valor ?? ""} disabled={!editor || !forms} onChange={(e) => onCambio(e.target.value || null)}>
+      <option value="">{igual !== undefined ? `Igual que el calendario (${nombre(igual)})` : "— Ninguno —"}</option>
+      {lista.map((f) => <option key={f.id} value={f.id}>{f.nombre}</option>)}
+    </select>
+    <small>{igual !== undefined ? "Haz un enlace por formulario (puesto): todos en el mismo calendario de contratación." : "Al reservar, la llamada se une a la respuesta del candidato en ese formulario (mismo email o teléfono). Si tienes varios formularios, cámbialo en cada enlace de reserva."}</small></label>;
 }
