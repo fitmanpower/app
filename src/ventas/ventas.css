@@ -859,3 +859,11 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 .rec-est.on{color:var(--g);border-color:var(--g)}
 .rec-empezar{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}
 .pre-h{font-size:14px;margin:16px 0 6px}
+
+/* «Copiar de otro calendario» (CopiarCalendario.tsx) */
+.cp-fila{display:flex;justify-content:flex-end;margin:-6px 0 8px}
+.cp-btn{font-size:12px}
+.cp-caja{border:1px dashed var(--line,#eaecf0);background:var(--soft,#f8fafc);border-radius:8px;padding:12px 14px;margin:0 0 14px;display:flex;flex-direction:column;gap:8px}
+.cp-acc{display:flex;gap:8px;flex-wrap:wrap}
+.cp-hecho{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border:1px solid var(--line,#eaecf0);background:var(--soft,#f8fafc);color:var(--ink);border-radius:8px;padding:8px 12px;margin:0 0 14px;font-size:13px}
+.cp-hecho span{flex:1;min-width:200px}

@@ -18,6 +18,7 @@ import { EditorAvisos, type PestanaAvisos } from "./EditorAvisos";
 import { EditorPixeles } from "./EditorPixeles";
 import { FlujosEditor, RecetasPrellamada } from "./FlujosEditor";
 import { EditorDescripcion } from "./EditorDescripcion";
+import { CopiarDeOtro, copiarDe, sePuedeCopiar } from "./CopiarCalendario";
 import { ReglasAtribucion } from "./ReglasAtribucion";
 import { leerTipos, type TipoLlamada } from "@/crm/grabaciones";
 import { leerFormularios as leerFrm, type Formulario as Frm } from "@/formularios/datos";
@@ -129,7 +130,7 @@ export function VistaAgendas() {
 
   if (!agendas) return <div className="empty">Cargando calendarios…</div>;
   const a = agendas.find((x) => x.id === abierta?.id);
-  if (a) return <Editor key={a.id} a={a} equipo={equipo} forms={forms} editor={editor} aviso={aviso} onCerrar={() => { setAbierta(null); leer(); }} copiar={copiar} onFormNuevo={leer} seccion={abierta?.sec} enlace={abierta?.enlace} />;
+  if (a) return <Editor key={a.id} a={a} equipo={equipo} forms={forms} editor={editor} aviso={aviso} onCerrar={() => { setAbierta(null); leer(); }} copiar={copiar} onFormNuevo={leer} seccion={abierta?.sec} enlace={abierta?.enlace} otras={agendas.filter((o) => o.id !== a.id)} />;
 
   const origenes = [...new Map(agendas.map((x) => [claveOrigen(x), origenDe(x)])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
   const filas = agendas.filter((x) => (!origen || claveOrigen(x) === origen) && (estado === "todo" || (estado === "activo") === x.activo) && (!busca || x.nombre.toLowerCase().includes(busca.toLowerCase())));
@@ -222,8 +223,17 @@ const SECCIONES: { k: Seccion; t: string; avanzada?: boolean; consejo: string }[
   { k: "enlaces", t: "Enlaces de reserva", avanzada: true, consejo: "Un calendario por origen; cada enlace es una variante con sus closers, setter, horario o reglas. Lo que dejes igual sigue al calendario: si cambias los closers del calendario, cambian en todos los enlaces que no tengan los suyos." },
 ];
 
-function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, seccion, enlace }: { a: Agenda; equipo: Persona[]; forms: Formulario[]; editor: boolean; aviso: (t: string) => void; onCerrar: () => void; copiar: (s: string) => void; onFormNuevo: () => Promise<unknown>; seccion?: Seccion; enlace?: string }) {
+function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, seccion, enlace, otras }: { a: Agenda; equipo: Persona[]; forms: Formulario[]; editor: boolean; aviso: (t: string) => void; onCerrar: () => void; copiar: (s: string) => void; onFormNuevo: () => Promise<unknown>; seccion?: Seccion; enlace?: string; otras: Agenda[] }) {
   const [x, setX] = useState<Agenda>(a);
+  // «Copiar de otro calendario»: ver = vuelve a montar el apartado (editores que leen el valor al abrir); antes = para deshacer.
+  const [ver, setVer] = useState(0);
+  const [copiado, setCopiado] = useState<{ antes: Agenda; de: string; nota: string } | null>(null);
+  const copiarDeOtro = async (de: Agenda, todo: boolean) => {
+    try {
+      const r = await copiarDe(x, de, todo ? "todo" : sec);
+      setCopiado({ antes: x, de: de.nombre, nota: r.nota }); setX(r.x); setVer((v) => v + 1);
+    } catch (e) { aviso("No se pudo copiar: " + (e as Error).message); }
+  };
   const [sec, setSec] = useState<Seccion>(seccion ?? "basicos");
   const [avanzada, setAvanzada] = useState(!!SECCIONES.find((s) => s.k === seccion)?.avanzada);
   const [seguro, setSeguro] = useState(false);
@@ -262,7 +272,7 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, seccion, en
       const { id, empresa_id, ...resto } = x;
       delete (resto as { updated_at?: string }).updated_at;
       await guardarAgenda({ id, empresa_id, ...resto, slug, nombre: x.nombre.trim() || a.nombre });
-      aviso("Cambios guardados");
+      aviso("Cambios guardados"); setCopiado(null);
     } catch (e) { aviso((e as Error).message.includes("duplicate") ? "Esa URL ya la usa otro calendario" : "No se pudo guardar: " + (e as Error).message); }
   };
   const info = SECCIONES.find((s) => s.k === sec)!;
@@ -287,7 +297,12 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, seccion, en
           <div className="ge-consejo"><b>💡 Consejo rápido</b><p>{info.consejo}</p></div>
         </nav>
 
-        <section className="ge-card">
+        <section className="ge-card" key={sec + ver}>
+          {editor && sePuedeCopiar(sec) && (copiado
+            ? <div className="cp-hecho"><span>⧉ Copiado de <b>{copiado.de}</b>.{copiado.nota} Revísalo y pulsa «Guardar cambios».</span>
+                <button type="button" className="btn ghost" onClick={() => { setX(copiado.antes); setCopiado(null); setVer((v) => v + 1); }}>Deshacer</button>
+                <button type="button" className="btn ghost" aria-label="Cerrar" onClick={() => setCopiado(null)}>×</button></div>
+            : <CopiarDeOtro key={sec} sec={sec} otras={otras} onCopiar={copiarDeOtro} />)}
           {sec === "basicos" && <>
             <h3>Detalles básicos</h3><p className="ge-sub-t">Información básica para identificar este calendario.</p>
             <label className="ge-campo">Nombre del calendario<input type="text" value={x.nombre} disabled={!editor} onChange={(e) => set("nombre", e.target.value)} />
