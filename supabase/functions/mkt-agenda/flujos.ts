@@ -4,7 +4,7 @@
 // mkt_flujo_ejec con el paso en el que va (ruta) y cuándo le toca (proxima_at); el cron de cada minuto la hace avanzar.
 // deno-lint-ignore-file no-explicit-any
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
-import { pasoEn, resultadoCita, siguienteRuta, rellenar, type Agenda, type AdjuntoFlujo, type CondFlujo, type DisparadorFlujo, type Flujo, type PasoFlujo, type Persona, type RutaFlujo } from "./logica.ts";
+import { momentoHora, pasoEn, proximaHora, resultadoCita, siguienteRuta, rellenar, ZONA_FLUJOS, type Agenda, type AdjuntoFlujo, type CondFlujo, type DisparadorFlujo, type Flujo, type PasoFlujo, type Persona, type RutaFlujo } from "./logica.ts";
 import { enviarInstagram, notaLead, personaDe, ultimoCanal } from "./actividad.ts";
 import { ia, json } from "./ia.ts";
 
@@ -195,8 +195,34 @@ ${p.ia?.instrucciones ? `\nQUÉ TIENE QUE DECIR:\n${rellenar(p.ia.instrucciones,
           ruta = siguienteRuta(flujo.pasos, ruta);
           continue;
         }
+        if (p.tipo === "cada_dia") {
+          // Cada día a una hora (la del lead) hasta la llamada: el log guarda cuándo toca la próxima vuelta y si ya se hizo.
+          const zona = ctx.cita.zona || ZONA_FLUJOS;
+          let ult: any = null;
+          for (let i = log.length - 1; i >= 0; i--) if (log[i].paso === p.id && log[i].tipo === "cada_dia") { ult = log[i]; break; }
+          if (ult && !ult.hecho && ult.toca) {
+            if (Date.now() < Date.parse(ult.toca) - 60e3) {
+              await db.from("mkt_flujo_ejec").update({ ruta, proxima_at: ult.toca, log }).eq("id", id);
+              return true;
+            }
+            ult.hecho = at;
+            if (p.pasos.length) { ruta = [...ruta, "cada", 0]; continue; }
+          }
+          const desde = new Date(Math.max(Date.now(), ult?.toca ? Date.parse(ult.toca) + 60e3 : 0));
+          const t = proximaHora(desde, p.hora, zona);
+          if (!p.pasos.length || t.getTime() >= Date.parse(ctx.cita.inicio)) {
+            log.push({ at, paso: p.id, tipo: "cada_dia_fin", ok: true, detalle: "Ya no hay más días antes de la llamada" });
+            ruta = siguienteRuta(flujo.pasos, ruta);
+            continue;
+          }
+          log.push({ at, paso: p.id, tipo: "cada_dia", toca: t.toISOString(), detalle: `Próxima vez: ${t.toISOString()}` });
+          await db.from("mkt_flujo_ejec").update({ ruta, proxima_at: t.toISOString(), log }).eq("id", id);
+          return true;
+        }
         if (p.tipo === "esperar") {
-          const hasta = p.modo === "antes" ? Date.parse(ctx.cita.inicio) - p.minutos * 60e3 : Date.now() + p.minutos * 60e3;
+          const hasta = p.modo === "antes" ? Date.parse(ctx.cita.inicio) - p.minutos * 60e3
+            : p.modo === "hora" ? momentoHora(ctx.cita.inicio, p.dia ?? 1, p.hora ?? "10:00", ctx.cita.zona || ZONA_FLUJOS).getTime()
+            : Date.now() + p.minutos * 60e3;
           const sig = siguienteRuta(flujo.pasos, ruta);
           if (hasta > Date.now() + 30e3 && sig) {
             log.push({ at, paso: p.id, tipo: "esperar", detalle: `Espera hasta ${new Date(hasta).toISOString()}` });
