@@ -38,8 +38,11 @@ function resumen(n: Notificacion, equipo: Persona[]) {
   return `${para}${d ? ` · desde ${d.t.split(" (")[0].replace(/^Tu /, "tu ")}` : ""}`;
 }
 
-export function EditorAvisos({ lista, onChange, equipo, editor }: { lista: Notificacion[]; onChange: (l: Notificacion[]) => void; equipo: Persona[]; editor: boolean }) {
-  const [tab, setTab] = useState<Pestana>("cualifica");
+export type PestanaAvisos = Pestana;
+export function EditorAvisos({ lista, onChange, equipo, editor, pestana, sinPestanas }: { lista: Notificacion[]; onChange: (l: Notificacion[]) => void; equipo: Persona[]; editor: boolean;
+  /** Pestaña elegida desde fuera (Automatizar prellamada); con sinPestanas no se pinta la barra de pestañas. */ pestana?: Pestana; sinPestanas?: boolean }) {
+  const [tabPropia, setTab] = useState<Pestana>("cualifica");
+  const tab = pestana ?? tabPropia;
   const [abierta, setAbierta] = useState<string | null>(null);
   const cambiar = (id: string, c: Partial<Notificacion>) => onChange(lista.map((n) => (n.id === id ? { ...n, ...c } : n)));
   const enTab = (n: Notificacion, t: Pestana) => (t === "equipo" ? esEquipo(n) : !esEquipo(n) && resultadosDe(n).includes(t));
@@ -70,7 +73,7 @@ export function EditorAvisos({ lista, onChange, equipo, editor }: { lista: Notif
   const propios = (r: Resultado) => lista.filter((n) => !esEquipo(n) && resultadosDe(n).length === 1 && resultadosDe(n)[0] === r).length;
   return (
     <div className="av">
-      {editor && emails.length > 0 && (
+      {editor && emails.length > 0 && (!sinPestanas || tab === "equipo") && (
         <div className="av-todos">
           <span>Todos los emails salen por</span>
           <select value={vias.length === 1 ? vias[0] : ""} onChange={(e) => { const v = e.target.value; if (v) onChange(lista.map((n) => (n.canal === "email" ? { ...n, desde: v } : n))); }}>
@@ -80,16 +83,16 @@ export function EditorAvisos({ lista, onChange, equipo, editor }: { lista: Notif
           <small>Gmail = sale de un correo vuestro; gestor de envíos = Resend, Brevo, SendGrid, Mailgun o Postmark (se conectan en Conexiones). Si falla, se prueba con el siguiente.</small>
         </div>
       )}
-      <div className="av-tabs" role="tablist">
+      {!sinPestanas && <div className="av-tabs" role="tablist">
         {pestanas.map((p) => (
           <button key={p.k} type="button" role="tab" aria-selected={tab === p.k} className={"av-tab" + (tab === p.k ? " on" : "")} onClick={() => { setTab(p.k); setAbierta(null); }}>
             {p.t}<span className="av-tab-n">{lista.filter((n) => n.activo && enTab(n, p.k)).length}</span>
           </button>
         ))}
-      </div>
-      <p className="av-tab-ayuda">{tab === "equipo"
+      </div>}
+      {!sinPestanas && <p className="av-tab-ayuda">{tab === "equipo"
         ? "Avisos al closer, al setter o a Slack. Por defecto salen en todas las llamadas; en cada uno puedes elegir solo un resultado."
-        : `Lo que recibe el lead cuando el formulario da «${nombreRes(tab)}». Sin formulario, la llamada cuenta como «Cualifica».`}</p>
+        : `Lo que recibe el lead cuando el formulario da «${nombreRes(tab)}». Sin formulario, la llamada cuenta como «Cualifica».`}</p>}
       {editor && tab !== "equipo" && (
         <div className="av-copiar">
           {RESULTADOS.filter((r) => r.k !== tab && propios(r.k) > 0).map((r) => (

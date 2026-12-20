@@ -11,12 +11,12 @@ import { FormularioCalendario, FormularioEnlace, SiNoCualifica } from "./Formula
 import { MetricasCalendario } from "./MetricasCalendario";
 import { EditorConfirmacion } from "./EditorConfirmacion";
 import { origenesActuales, sistemaDe, sistemasDe, TIPOS_CALENDARIO } from "@/marketing/logica/origenes";
-import { MIN_LLAMADAS_CIERRE, MODOS_AGENDA, MOMENTOS_EMBUDO, modoDe, notificacionesDe, porcentajesCierre, PREGUNTA_TELEFONO, slugDe, TITULO_EVENTO, type Agenda, type CondicionExtra, condicionesExtra, type DiaExtra, type Enlace, type Formulario, type Franja, type Horario, type Persona, type Recordatorio } from "../logica";
+import { RESULTADOS, MIN_LLAMADAS_CIERRE, MODOS_AGENDA, MOMENTOS_EMBUDO, modoDe, notificacionesDe, porcentajesCierre, PREGUNTA_TELEFONO, slugDe, TITULO_EVENTO, type Agenda, type CondicionExtra, condicionesExtra, type DiaExtra, type Enlace, type Formulario, type Franja, type Horario, type Persona, type Recordatorio } from "../logica";
 import { Franjas } from "./VistaEquipo";
 import { RevisarCalendario } from "./RevisarCalendario";
-import { EditorAvisos } from "./EditorAvisos";
+import { EditorAvisos, type PestanaAvisos } from "./EditorAvisos";
 import { EditorPixeles } from "./EditorPixeles";
-import { FlujosEditor } from "./FlujosEditor";
+import { FlujosEditor, RecetasPrellamada } from "./FlujosEditor";
 import { EditorDescripcion } from "./EditorDescripcion";
 import { ReglasAtribucion } from "./ReglasAtribucion";
 import { leerTipos, type TipoLlamada } from "@/crm/grabaciones";
@@ -217,7 +217,7 @@ const SECCIONES: { k: Seccion; t: string; avanzada?: boolean; consejo: string }[
   { k: "disponibilidad", t: "Disponibilidad", consejo: "El horario de cada closer se cambia en Configuración › Disponibilidad. Su Google Calendar oculta las horas ocupadas." },
   { k: "reglas", t: "Reglas de reserva", consejo: "Aumentar el aviso mínimo de programación evita reservas de última hora." },
   { k: "formulario", t: "Página de confirmación", avanzada: true, consejo: "Lo que ve el lead después de reservar." },
-  { k: "notificaciones", t: "Automatizaciones", consejo: "Una pestaña por resultado de la agenda (cualifica, requiere setteo, no cualifica) y otra para el equipo. En cada una: al reservar, antes de la llamada, si no se presenta y si cambia o cancela. Las {variables} se rellenan solas." },
+  { k: "notificaciones", t: "Automatizar prellamada", consejo: "Mensajes y estado de la llamada según el resultado (cualifica, requiere setteo, no cualifica): pasos en orden con esperas y «Si…». Y los avisos al equipo." },
   { k: "pixeles", t: "Enviar a píxeles", avanzada: true, consejo: "Manda a Meta (o a cualquier otra herramienta) solo los leads buenos: los que cualifican, los que hacen la llamada o los que compran. Así las campañas buscan más gente como ellos." },
   { k: "enlaces", t: "Enlaces de reserva", avanzada: true, consejo: "Un calendario por origen; cada enlace es una variante con sus closers, setter, horario o reglas. Lo que dejes igual sigue al calendario: si cambias los closers del calendario, cambian en todos los enlaces que no tengan los suyos." },
 ];
@@ -424,13 +424,12 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, seccion, en
           </>}
 
           {sec === "notificaciones" && <>
-            <h3>Automatizaciones</h3><p className="ge-sub-t">Qué recibe cada lead según el resultado de su formulario, y qué avisos le llegan al equipo. Cada mensaje: canal, cuándo, horas en las que no se escribe, texto fijo o escrito por la IA leyendo su conversación, y «solo si no ha contestado». Los emails al lead pueden llevar enlaces para cambiar la hora o cancelar (siempre con motivo).</p>
-            <EditorAvisos lista={notificacionesDe(x)} onChange={(l) => set("notificaciones", l)} equipo={equipo} editor={editor} />
-            <details className="flu-avanzadas" open={!!x.flujos?.length}>
-              <summary>Automatizaciones avanzadas (paso a paso)</summary>
-              <p className="ge-sub-t">Para casos especiales: esperas, ramas según lo que diga la IA, cambiar el estado de la llamada o dejar notas al setter. Lo normal es no necesitarlas.</p>
+            <h3>Automatizar prellamada <small className="ge-sub-t">(mensajes y estado)</small></h3>
+            <PrellamadaPorResultado x={x} set={set} editor={editor} aviso={aviso} equipo={equipo} />
+            {(x.flujos ?? []).some((f) => !f.resultado) && <details className="flu-avanzadas">
+              <summary>Otras automatizaciones (antiguas, para todos los resultados)</summary>
               <FlujosEditor x={x} set={set} editor={editor} aviso={aviso} />
-            </details>
+            </details>}
           </>}
 
           {editor && sec === "basicos" && (
@@ -803,5 +802,32 @@ function SelectTipoLlamada({ empresa, valor, editor, onCambio, igual }: { empres
       </select>
       <small>Al grabarse, la llamada se analiza con lo que tenga configurado ese tipo en Llamadas › Tipos de llamada (instrucciones, puntuación, métricas…).</small>
     </label>
+  );
+}
+
+/** «Automatizar prellamada»: una pestaña por resultado (receta de pasos + mensajes automáticos) y otra para los avisos del equipo. */
+function PrellamadaPorResultado({ x, set, editor, aviso, equipo }: { x: Agenda; set: <K extends keyof Agenda>(k: K, v: Agenda[K]) => void; editor: boolean; aviso: (t: string) => void; equipo: Persona[] }) {
+  const [tab, setTab] = useState<PestanaAvisos>("cualifica");
+  const pestanas: { k: PestanaAvisos; t: string }[] = [...RESULTADOS.map((r) => ({ k: r.k as PestanaAvisos, t: `${r.i} ${r.t}` })), { k: "equipo", t: "👥 Avisos al equipo" }];
+  const ayuda: Record<PestanaAvisos, string> = {
+    cualifica: "El formulario dice que cualifica (o el calendario no tiene formulario).",
+    setteo: "El formulario dice que necesita hablar antes con el setter. Cuando el setter la confirme, arranca la prellamada del closer.",
+    no_cualifica: "El formulario dice que no cualifica. Solo pasa si en «Página de confirmación › Si no cualifica» la llamada se crea (avisar); si se cancela o se bloquea, no hay llamada.",
+    equipo: "Avisos al closer, al setter o a Slack: a quién, por dónde (email, WhatsApp, Slack), desde qué cuenta y con qué texto.",
+  };
+  return (
+    <div className="pre">
+      <div className="av-tabs" role="tablist">
+        {pestanas.map((p) => (
+          <button key={p.k} type="button" role="tab" aria-selected={tab === p.k} className={"av-tab" + (tab === p.k ? " on" : "")} onClick={() => setTab(p.k)}>{p.t}</button>
+        ))}
+      </div>
+      <p className="av-tab-ayuda">{ayuda[tab]}</p>
+      {tab !== "equipo" && <>
+        <RecetasPrellamada x={x} set={set} editor={editor} aviso={aviso} resultado={tab} />
+        <h4 className="pre-h">Mensajes automáticos (confirmación y recordatorios antes de la llamada)</h4>
+      </>}
+      <EditorAvisos lista={notificacionesDe(x)} onChange={(l) => set("notificaciones", l)} equipo={equipo} editor={editor} pestana={tab} sinPestanas />
+    </div>
   );
 }
