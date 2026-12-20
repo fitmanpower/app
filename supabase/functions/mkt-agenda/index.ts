@@ -781,8 +781,8 @@ async function procesarCola() {
     // Se reclama la fila (si otra ejecución ya la cogió, no se repite).
     const { data: mia } = await db.from("mkt_avisos_cola").update({ procesado_at: new Date().toISOString() }).eq("id", x.id).is("procesado_at", null).select("id");
     if (!mia?.length) continue;
-    const r = await avisar(x.momento as Momento, x.cita_id, x.datos ?? {});
-    if (["reagendada", "cancelada", "no_asiste"].includes(x.momento)) await flujos.iniciar(x.cita_id, x.momento as "reagendada").catch((e) => console.error("flujos", e));
+    const r = x.momento === "confirmada" ? {} as Record<string, boolean> : await avisar(x.momento as Momento, x.cita_id, x.datos ?? {});
+    if (["reagendada", "cancelada", "no_asiste", "confirmada"].includes(x.momento)) await flujos.iniciar(x.cita_id, x.momento as "reagendada").catch((e) => console.error("flujos", e));
     const { data: c } = await db.from("mkt_citas").select("avisos,agenda_id,inicio").eq("id", x.cita_id).maybeSingle();
     if (c) {
       let avisos = { ...(c.avisos ?? {}) } as Record<string, unknown>;

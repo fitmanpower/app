@@ -852,3 +852,10 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 .av-linea>li::before{content:"";position:absolute;left:-20px;top:4px;width:10px;height:10px;border-radius:50%;background:var(--y)}
 .flu-avanzadas{margin-top:18px;border-top:1px solid var(--line);padding-top:10px}
 .flu-avanzadas>summary{cursor:pointer;font-weight:700;font-size:14px}
+/* Automatizar prellamada: recetas por resultado */
+.rec-mom{border:1px solid var(--line);border-radius:10px;margin:0 0 10px;padding:8px 12px;background:var(--bg)}
+.rec-mom>summary{display:flex;align-items:center;gap:10px;cursor:pointer;font-size:14px}
+.rec-est{margin-left:auto;font-size:12px;color:var(--mut);border:1px solid var(--line);border-radius:999px;padding:1px 8px}
+.rec-est.on{color:var(--g);border-color:var(--g)}
+.rec-empezar{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}
+.pre-h{font-size:14px;margin:16px 0 6px}

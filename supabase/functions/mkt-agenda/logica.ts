@@ -152,10 +152,10 @@ export type Agenda = {
 // ───── Automatizaciones de prellamada ─────
 // Un flujo empieza con un disparador (reserva, cambio, cancelación, no se presenta) y sigue sus pasos en orden:
 // mensajes (fijos o escritos por la IA, con archivos), esperas, ramas «si… / si no…», cambiar el estado o una nota interna.
-export type DisparadorFlujo = "reservada" | "reagendada" | "cancelada" | "no_asiste";
+export type DisparadorFlujo = "reservada" | "confirmada" | "reagendada" | "cancelada" | "no_asiste";
 export const DISPARADORES: { k: DisparadorFlujo; t: string }[] = [
-  { k: "reservada", t: "Cuando reserva una llamada" }, { k: "reagendada", t: "Cuando cambia la hora" },
-  { k: "cancelada", t: "Cuando se cancela" }, { k: "no_asiste", t: "Cuando no se presenta" },
+  { k: "reservada", t: "Cuando reserva una llamada" }, { k: "confirmada", t: "Cuando el setter la confirma (pendiente de setteo → confirmada)" },
+  { k: "reagendada", t: "Cuando cambia la hora" }, { k: "cancelada", t: "Cuando se cancela" }, { k: "no_asiste", t: "Cuando no se presenta" },
 ];
 export type AdjuntoFlujo = { url: string; tipo: "imagen" | "video" | "documento"; nombre?: string };
 /** Condición de una rama. «ia» = la IA lee la conversación con el lead y responde sí o no a la pregunta. */
@@ -166,14 +166,19 @@ export type CondFlujo =
   | { k: "ia"; pregunta: string };
 export type PasoFlujo =
   | { id: string; tipo: "mensaje"; canal: "whatsapp" | "email" | "conversacion"; para: "lead" | "closer" | "setter";
-      /** WhatsApp: «closer», «empresa» o el id de un número (wa_…). */ desde?: string;
+      /** WhatsApp: «closer», «setter» (el número del setter de la llamada), «empresa» o el id de un número (wa_…). */ desde?: string;
+      /** Con IA: en nombre de quién escribe (el setter presenta al closer, el closer da los datos…). */ como?: "equipo" | "setter" | "closer";
       /** Email: «admin» (Gmail de Conexiones), «closer», un Gmail del equipo, «gestor» (el gestor de envíos conectado) o uno concreto (resend, brevo…). */ desde_email?: string;
       modo?: "fijo" | "ia"; texto: string; asunto?: string; ia?: { instrucciones?: string; conversacion?: boolean }; adjuntos?: AdjuntoFlujo[] }
-  | { id: string; tipo: "esperar"; modo: "tiempo" | "antes"; minutos: number }
+  | { id: string; tipo: "esperar"; /** «respuesta» = hasta que el lead conteste, como mucho «minutos». */ modo: "tiempo" | "antes" | "respuesta"; minutos: number }
   | { id: string; tipo: "si"; cond: CondFlujo; si: PasoFlujo[]; no: PasoFlujo[] }
   | { id: string; tipo: "estado"; estado: string }
   | { id: string; tipo: "nota"; texto: string };
-export type Flujo = { id: string; nombre?: string; activo?: boolean; disparador: DisparadorFlujo; pasos: PasoFlujo[] };
+export type Flujo = { id: string; nombre?: string; activo?: boolean; disparador: DisparadorFlujo; pasos: PasoFlujo[];
+  /** Receta de una pestaña de «Automatizar prellamada»: solo arranca con ese resultado de la agenda. Sin él, con todos. */
+  resultado?: Resultado };
+/** Id de la receta de una pestaña y un momento. */
+export const idReceta = (r: Resultado, d: DisparadorFlujo) => `rec-${r}-${d}`;
 
 /** Ruta de un paso dentro del flujo: índices y ramas, p. ej. [2, "si", 0] = primer paso del «sí» del tercer paso. */
 export type RutaFlujo = (number | "si" | "no")[];
@@ -226,6 +231,49 @@ export function flujoRecomendado(nid: () => string): Flujo {
       ] },
     ],
   };
+}
+
+/** Pasos del closer antes de la llamada (se usan en «Cualifica» al reservar y en «Setteo» cuando el setter la confirma). */
+function pasosCloser(nid: () => string): PasoFlujo[] {
+  return [
+    { id: nid(), tipo: "esperar", modo: "tiempo", minutos: 2 },
+    { id: nid(), tipo: "mensaje", canal: "whatsapp", para: "lead", desde: "closer", modo: "fijo",
+      texto: "Hola {nombre}, soy {closer} 👋 Te escribo para confirmarte nuestra llamada del {cuando}.\n\nEnlace: {meet}\n\nSi te surge algo, puedes cambiarla aquí: {enlace}" },
+    { id: nid(), tipo: "estado", estado: "contactada" },
+  ];
+}
+/** Receta sugerida de cada pestaña y momento (se crea apagada). */
+export function recetaSugerida(r: Resultado, d: DisparadorFlujo, nid: () => string): PasoFlujo[] {
+  const setterIA = (instrucciones: string): PasoFlujo => ({ id: nid(), tipo: "mensaje", canal: "conversacion", para: "lead", como: "setter", modo: "ia", texto: "", ia: { instrucciones, conversacion: true } });
+  if (d === "reservada" && r === "cualifica") return [
+    { id: nid(), tipo: "esperar", modo: "tiempo", minutos: 5 },
+    setterIA("Felicítale por reservar su llamada ({cuando}) y preséntale a {closer}, que será quien le atienda y le escribirá ahora por WhatsApp. Corto y cercano, siguiendo la conversación."),
+    ...pasosCloser(nid),
+  ];
+  if (d === "reservada" && r === "setteo") return [
+    { id: nid(), tipo: "estado", estado: "pendiente_setteo" },
+    { id: nid(), tipo: "esperar", modo: "tiempo", minutos: 5 },
+    setterIA("Ha reservado su llamada ({cuando}), pero antes queremos conocerle mejor. Hazle 1 o 2 preguntas para entender su situación y su objetivo, siguiendo la conversación."),
+    { id: nid(), tipo: "esperar", modo: "respuesta", minutos: 24 * 60 },
+    { id: nid(), tipo: "si", cond: { k: "respondio" }, si: [], no: [
+      { id: nid(), tipo: "mensaje", canal: "whatsapp", para: "setter", modo: "fijo", texto: "⚠️ {nombre_completo} (pendiente de setteo, llamada {cuando}) no ha contestado en 24 h. Escríbele: {telefono}" },
+    ] },
+  ];
+  if (d === "confirmada") return pasosCloser(nid);
+  if (d === "reservada" && r === "no_cualifica") return [
+    { id: nid(), tipo: "estado", estado: "no_cualifica_pre" },
+    { id: nid(), tipo: "nota", texto: "❌ No cualifica para la llamada: {no_cualifica}" },
+    { id: nid(), tipo: "mensaje", canal: "whatsapp", para: "setter", modo: "fijo", texto: "❌ {nombre_completo} ha reservado pero no cualifica ({no_cualifica}). Llamada {cuando} anulada." },
+    { id: nid(), tipo: "esperar", modo: "tiempo", minutos: 5 },
+    setterIA("Explícale con cariño que, por lo que nos ha contado, ahora mismo la llamada no es para él/ella y por qué ({no_cualifica}). Dale una alternativa útil y déjale la puerta abierta: si cree que es un error, que nos lo diga."),
+    { id: nid(), tipo: "esperar", modo: "respuesta", minutos: 3 * 1440 },
+    { id: nid(), tipo: "si", cond: { k: "ia", pregunta: "¿Dice que ha sido un error y que sí encaja (o aporta datos que cambian el motivo)?" }, si: [
+      { id: nid(), tipo: "estado", estado: "agendada" },
+      { id: nid(), tipo: "nota", texto: "🔄 Llamada reactivada: el lead dice que fue un error. Revisa la conversación." },
+      { id: nid(), tipo: "mensaje", canal: "whatsapp", para: "setter", modo: "fijo", texto: "🔄 {nombre_completo} dice que fue un error: su llamada del {cuando} vuelve a estar activa. Revísalo: {telefono}" },
+    ], no: [] },
+  ];
+  return [];
 }
 
 /** Un envío a un píxel. Meta: API de conversiones (servidor a servidor, con email y teléfono cifrados para que Meta lo empareje).
@@ -814,8 +862,9 @@ export const RESULTADOS: { k: Resultado; t: string; i: string }[] = [
 ];
 /** Resultado de una llamada. Sin formulario (o sin respuesta) cuenta como «cualifica». */
 export function resultadoCita(c: { cualifica?: boolean | null; cualificacion?: string | null; estado?: string | null }): Resultado {
-  if (c.cualificacion === "setteo" || c.estado === "pendiente_setteo") return "setteo";
-  if (c.cualificacion === "no_cualifica" || c.cualifica === false) return "no_cualifica";
+  if (c.cualificacion === "cualifica" || c.cualificacion === "setteo" || c.cualificacion === "no_cualifica") return c.cualificacion;
+  if (c.cualifica === false) return "no_cualifica";
+  if (c.estado === "pendiente_setteo") return "setteo";
   return "cualifica";
 }
 /** Resultados a los que va un aviso (los antiguos usaban «solo»). */
