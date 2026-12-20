@@ -5,7 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import {
-  borrarEnlace, cambioMasivo, crearEnlace, crearGrupos, enlaceCampana, fechaHora, guardarCampana, guardarGrupo,
+  borrarEnlace, cambioMasivo, crearEnlace, crearGrupos, duplicarCampana, enlaceCampana, fechaHora, guardarCampana, guardarGrupo,
   leerEmbudo, leerEnlaces, leerGrupos, leerMetricas, moverGrupos, num, pct, reglasDe, renovarInvitacion, slugDe, subirArchivo, topeDe, vincularGrupos,
   type Campana, type Embudo, type Enlace, type Grupo, type Metricas as TMetricas,
 } from "./datos";
@@ -13,6 +13,7 @@ import { Modal, type Datos } from "./VistaComunidades";
 import { MensajesCampana } from "./Envios";
 import { ReglasCampana } from "./Automatizaciones";
 import { Metricas } from "./Metricas";
+import { SecuenciaCampana } from "./Secuencia";
 
 const copiar = (t: string, aviso: (s: string) => void) => navigator.clipboard.writeText(t).then(() => aviso("Copiado"), () => aviso(t));
 
@@ -108,14 +109,14 @@ function FichaCampana({ d, c, sincronizar, sincronizando }: { d: Datos; c: Campa
   const router = useRouter();
   const ruta = usePathname();
   const params = useSearchParams();
-  const pest = (params.get("p") ?? "grupos") as "grupos" | "mensajes" | "auto" | "metricas";
+  const pest = (params.get("p") ?? "grupos") as "grupos" | "secuencia" | "mensajes" | "auto" | "metricas";
   const gs = useMemo(() => d.grupos.filter((g) => g.campana_id === c.id).sort((a, b) => a.orden - b.orden), [d.grupos, c.id]);
   const tope = topeDe(c, d.ajustes);
   const activo = gs.find((g) => g.invitacion && g.miembros < tope);
   const [emb, setEmb] = useState<Embudo | null>(null);
   const [enlaces, setEnlaces] = useState<Enlace[]>([]);
   const [sel, setSel] = useState<Set<string>>(new Set());
-  const [modal, setModal] = useState<"vincular" | "crear" | "masivo" | "mover" | null>(null);
+  const [modal, setModal] = useState<"vincular" | "crear" | "masivo" | "mover" | "duplicar" | null>(null);
   const [ocupado, setOcupado] = useState<string | null>(null);
   const cargar = useCallback(() => {
     leerEmbudo(eid, c.id).then(setEmb, () => {});
@@ -146,6 +147,7 @@ function FichaCampana({ d, c, sincronizar, sincronizando }: { d: Datos; c: Campa
             : <h2>{c.nombre}</h2>}
           {c.congelada_at && <p className="sis-mut">Métricas congeladas el {fechaHora(c.congelada_at)} (se movieron sus grupos)</p>}
         </div>
+        {d.editor && <button type="button" className="btn" onClick={() => setModal("duplicar")} title="Copia la campaña con su secuencia y automatizaciones, con las fechas movidas">⧉ Duplicar con otras fechas</button>}
         {d.editor && (
           <select value={c.estado} onChange={(e) => cambiar({ estado: e.target.value as Campana["estado"] })} aria-label="Estado">
             <option value="activa">Activa</option><option value="pausada">Pausada</option><option value="cerrada">Cerrada</option><option value="archivada">Archivada</option>
@@ -154,12 +156,13 @@ function FichaCampana({ d, c, sincronizar, sincronizando }: { d: Datos; c: Campa
       </div>
 
       <nav className="sis-tabs com-tabs" aria-label="Pestañas de la campaña">
-        {([["grupos", `Grupos (${gs.filter((g) => !g.fuera).length})`], ["mensajes", "Mensajes"], ["auto", `Automatizaciones (${reglasDe(c).length})`], ["metricas", "Métricas"]] as const).map(([k, t]) => (
+        {([["grupos", `Grupos (${gs.filter((g) => !g.fuera).length})`], ["secuencia", `Secuencia (${c.secuencia.length})`], ["mensajes", "Mensajes sueltos"], ["auto", `Automatizaciones (${reglasDe(c).length})`], ["metricas", "Métricas"]] as const).map(([k, t]) => (
           <button key={k} type="button" className={"sis-tab" + (pest === k ? " on" : "")} onClick={() => router.push(`${ruta}?c=${c.id}&p=${k}`)}>{t}</button>
         ))}
       </nav>
 
-      {pest === "mensajes" ? <MensajesCampana d={d} c={c} />
+      {pest === "secuencia" ? <SecuenciaCampana d={d} c={c} />
+        : pest === "mensajes" ? <MensajesCampana d={d} c={c} />
         : pest === "auto" ? <ReglasCampana d={d} c={c} />
         : pest === "metricas" ? <Metricas d={d} c={c} />
         : <>
@@ -233,6 +236,7 @@ function FichaCampana({ d, c, sincronizar, sincronizando }: { d: Datos; c: Campa
       </>}
 
       {modal === "vincular" && <Vincular d={d} c={c} onCerrar={() => setModal(null)} sincronizar={sincronizar} sincronizando={sincronizando} />}
+      {modal === "duplicar" && <Duplicar d={d} c={c} onCerrar={() => setModal(null)} onHecho={(id) => { setModal(null); router.push(`${ruta}?c=${id}&p=secuencia`); }} />}
       {modal === "crear" && <CrearGrupo d={d} c={c} onCerrar={() => setModal(null)} />}
       {modal === "masivo" && <Masivo d={d} ids={elegidos} onCerrar={() => setModal(null)} />}
       {modal === "mover" && <Mover d={d} c={c} ids={elegidos} onCerrar={() => { setModal(null); setSel(new Set()); }} />}
@@ -426,6 +430,28 @@ function Mover({ d, c, ids, onCerrar }: { d: Datos; c: Campana; ids: string[]; o
           catch (e) { aviso((e as Error).message); }
           setOcupado(false);
         }}>{ocupado ? "Moviendo…" : "Mover"}</button></div>
+      </div>
+    </Modal>
+  );
+}
+
+function Duplicar({ d, c, onCerrar, onHecho }: { d: Datos; c: Campana; onCerrar: () => void; onHecho: (id: string) => void }) {
+  const { sesion, aviso } = useMarketing();
+  const [dias, setDias] = useState(7);
+  const [nombre, setNombre] = useState("");
+  const [ocupado, setOcupado] = useState(false);
+  return (
+    <Modal titulo={`Duplicar «${c.nombre}»`} onCerrar={onCerrar}>
+      <div className="sis-ed">
+        <label>Nombre de la nueva<input value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder={`${c.nombre} (siguiente)`} /></label>
+        <label>Mover todas las fechas<span className="com-fila"><input type="number" min={1} max={365} value={dias} style={{ width: 80 }} onChange={(e) => setDias(Number(e.target.value) || 7)} /> días</span></label>
+        <p className="sis-mut">Se copian las fechas clave, la secuencia, las automatizaciones, el tope, el número y la serie. Los grupos no: créalos o impórtalos en la nueva.</p>
+        <div className="com-fila"><span className="sp" /><button type="button" className="btn primary" disabled={ocupado} onClick={async () => {
+          setOcupado(true);
+          try { const id = await duplicarCampana(sesion.empresaId, c.id, dias, nombre.trim()); await d.recargar(); aviso("Campaña duplicada"); onHecho(id); }
+          catch (e) { aviso((e as Error).message); }
+          setOcupado(false);
+        }}>{ocupado ? "Duplicando…" : "Duplicar"}</button></div>
       </div>
     </Modal>
   );

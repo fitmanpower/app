@@ -124,3 +124,20 @@
 .com-reglas .t{flex:1;display:flex;flex-direction:column}
 .com-reglas .t small{color:var(--mut);font-size:12px}
 .com-regla-ed{border:1px solid var(--ink);border-radius:10px;padding:12px}
+
+/* secuencia */
+.com-pasos{list-style:none;margin:8px 0;padding:0;display:flex;flex-direction:column;gap:8px}
+.com-pasos li{display:grid;grid-template-columns:150px 1fr auto;gap:12px;align-items:start;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.com-pasos li.off{opacity:.55}
+.com-pasos li.hecho{background:var(--soft)}
+.com-pasos li.error{border-color:var(--r)}
+.com-pasos li.saltado{opacity:.6}
+.com-pasos .cuando{font-size:12.5px;font-weight:700;color:var(--a)}
+.com-pasos li.hecho .cuando{color:var(--mut)}
+.com-pasos .t{display:flex;flex-direction:column;gap:3px}
+.com-pasos .t small{font-size:12px;color:var(--mut)}.com-pasos .t small.r{color:var(--r)}
+.com-pasos .acc{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12.5px}
+.com-pasos .bts{display:flex;gap:4px}
+.com-accion{border:1px solid var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.com-cuando select,.com-cuando input{width:auto}
+@media (max-width:700px){.com-pasos li{grid-template-columns:1fr}}

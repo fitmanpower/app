@@ -1,0 +1,284 @@
+"use client";
+// Secuencia de una campaña: fechas clave (clases, apertura de carrito…) y pasos anclados a ellas
+// («5 días antes de Clase 1 a las 10:00»), con repetición opcional. Cada paso hace una o varias cosas:
+// mensaje (texto, foto, vídeo, archivo o nota de voz), descripción, foto, nombre, cerrar/abrir el chat, pasar los grupos
+// a otra campaña, crear un grupo o crear la siguiente campaña (copia con las fechas movidas). Lo ejecuta mkt-comunidades.
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMarketing } from "@/marketing/Contexto";
+import {
+  claveDe, crearSerie, enlaceCampana, fechaHora, guardarCampana, leerPasosHechos, leerSeries, pasoAt, subirArchivo,
+  type AccionPaso, type Campana, type Hito, type Paso, type PasoHecho, type Serie, type TipoEnvio,
+} from "./datos";
+import { Grabadora, TIPOS_ENVIO } from "./Envios";
+import { Modal, type Datos } from "./VistaComunidades";
+
+const nid = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : String(Math.random()).slice(2));
+const local = (s?: string | null) => { if (!s) return ""; const x = new Date(s); return new Date(x.getTime() - x.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
+const dia = (d: Date) => d.toLocaleString("es-ES", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+const ACCIONES: { k: AccionPaso["tipo"]; t: string; ico: string }[] = [
+  { k: "mensaje", t: "Mensaje", ico: "💬" },
+  { k: "descripcion", t: "Cambiar descripción", ico: "📝" },
+  { k: "foto", t: "Cambiar foto", ico: "🖼️" },
+  { k: "nombre", t: "Cambiar nombre", ico: "✏️" },
+  { k: "cerrar", t: "Cerrar el chat (solo admins)", ico: "🔒" },
+  { k: "abrir", t: "Abrir el chat", ico: "🔓" },
+  { k: "crear_grupo", t: "Crear un grupo nuevo", ico: "👥" },
+  { k: "siguiente", t: "Crear la siguiente campaña", ico: "⏭️" },
+  { k: "mover", t: "Pasar los grupos a otra campaña", ico: "↔️" },
+];
+const UNIDAD = { min: "minutos", h: "horas", d: "días" } as const;
+
+export function descPaso(p: Paso, hitos: Hito[]) {
+  const h = hitos.find((x) => x.k === p.ancla)?.nombre ?? "¿fecha?";
+  const cuando = !p.cuanto ? `En el momento de ${h}` : `${p.cuanto} ${UNIDAD[p.unidad ?? "d"]} ${p.antes ? "antes" : "después"} de ${h}`;
+  const hora = p.unidad === "d" && p.hora ? ` a las ${p.hora}` : "";
+  const rep = p.repetir ? ` · se repite cada ${p.repetir.cada} ${{ h: "h", d: "días", sem: "semanas" }[p.repetir.unidad]} (${p.repetir.veces} veces)` : "";
+  return cuando + hora + rep;
+}
+
+export function SecuenciaCampana({ d, c }: { d: Datos; c: Campana }) {
+  const { sesion, aviso } = useMarketing();
+  const [hechos, setHechos] = useState<PasoHecho[]>([]);
+  const [ahora, setAhora] = useState(0);
+  const [ed, setEd] = useState<Paso | null>(null);
+  const [verFechas, setVerFechas] = useState(false);
+  const cargar = useCallback(() => { leerPasosHechos(c.id).then((h) => { setHechos(h); setAhora(Date.now()); }, () => {}); }, [c.id]);
+  useEffect(() => { cargar(); const t = setInterval(cargar, 30000); return () => clearInterval(t); }, [cargar]);
+  const guardar = async (cambios: Partial<Campana>) => {
+    try { await guardarCampana({ id: c.id, empresa_id: sesion.empresaId, ...cambios }); await d.recargar(); return true; }
+    catch (e) { aviso((e as Error).message); return false; }
+  };
+  const pasos = c.secuencia;
+  // Línea de tiempo: cada paso (y cada repetición) con su fecha calculada.
+  const linea = useMemo(() => pasos.flatMap((p) => Array.from({ length: p.repetir ? Math.min(60, Math.max(1, p.repetir.veces || 1)) : 1 }, (_, n) => ({ p, n, at: pasoAt(c.hitos, p, n) })))
+    .sort((a, b) => (a.at?.getTime() ?? Infinity) - (b.at?.getTime() ?? Infinity)), [pasos, c.hitos]);
+  const estado = (p: Paso, n: number) => hechos.find((h) => h.paso_id === p.id && h.n === n);
+  const fechasOrden = [...c.hitos].filter((h) => h.at).sort((a, b) => Date.parse(a.at!) - Date.parse(b.at!));
+
+  return (
+    <section className="com-seq">
+      <div className="sis-sec">
+        <div className="com-fila"><h3>📅 Fechas clave</h3><span className="sp" />
+          {d.editor && <button type="button" className="btn mini" onClick={() => setVerFechas(true)}>{c.hitos.length ? "Editar fechas" : "+ Poner fechas"}</button>}</div>
+        {!c.hitos.length ? <p className="sis-mut">Pon las fechas importantes de esta campaña (Clase 1, Clase 2, Clase 3, cierre de carrito…). Los pasos de abajo se colocan solos respecto a ellas, y al llegar cada una se guarda una foto de las métricas.</p> : (
+          <div className="com-chips">{fechasOrden.map((h) => <span key={h.k} className="com-chip">{h.nombre}: <b>{dia(new Date(h.at!))}</b></span>)}
+            {c.hitos.filter((h) => !h.at).map((h) => <span key={h.k} className="com-chip">{h.nombre}: <i>sin fecha</i></span>)}</div>
+        )}
+      </div>
+
+      <div className="sis-sec">
+        <div className="com-fila"><h3>Pasos</h3><span className="sp" />
+          {d.editor && <button type="button" className="btn primary" disabled={!c.hitos.length} title={c.hitos.length ? "" : "Pon antes las fechas clave"}
+            onClick={() => setEd({ id: nid(), ancla: c.hitos[0]?.k ?? "", cuanto: 1, unidad: "d", antes: true, hora: "10:00", acciones: [] })}>+ Añadir paso</button>}
+        </div>
+        {!pasos.length && <div className="sis-vacio">Sin pasos. Ejemplo: «5 días antes de Clase 1 a las 10:00 → mensaje de bienvenida», «2 días antes → mensaje y cambio de foto», «1 día después de la última clase → pasar los grupos a la campaña siguiente».</div>}
+        <ul className="com-pasos">
+          {linea.map(({ p, n, at }) => {
+            const e = estado(p, n);
+            const pasado = !!ahora && !!at && at.getTime() < ahora;
+            return (
+              <li key={`${p.id}:${n}`} className={(p.activo === false ? "off " : "") + (e?.estado ?? (pasado ? "saltado" : ""))}>
+                <span className="cuando">{at ? dia(at) : "Sin fecha"}</span>
+                <div className="t">
+                  <b>{p.nombre || descPaso(p, c.hitos)}{n ? ` · repetición ${n + 1}` : ""}</b>
+                  {p.nombre && <small>{descPaso(p, c.hitos)}</small>}
+                  <div className="acc">{p.acciones.map((a) => <span key={a.id} title={ACCIONES.find((x) => x.k === a.tipo)?.t}>{ACCIONES.find((x) => x.k === a.tipo)?.ico} {resumenAccion(a, d)}</span>)}
+                    {!p.acciones.length && <span className="sis-mut">Sin acciones</span>}</div>
+                  {e && <small className={e.estado === "error" ? "r" : ""}>{e.estado === "hecho" ? `✓ Hecho ${fechaHora(e.hecho_at)}` : e.estado === "error" ? `⚠ ${e.error}` : e.estado === "enmarcha" ? "En marcha…" : "Saltado"}</small>}
+                  {!e && pasado && <small className="sis-mut">Ya pasó sin hacerse (se creó o cambió la fecha después)</small>}
+                </div>
+                {d.editor && n === 0 && <div className="bts">
+                  <button type="button" className="btn mini" onClick={() => setEd(p)}>Editar</button>
+                  <button type="button" className="btn mini ghost" title="Duplicar paso" onClick={() => void guardar({ secuencia: [...pasos, { ...structuredClone(p), id: nid(), acciones: p.acciones.map((a) => ({ ...a, id: nid() })) }] })}>⧉</button>
+                  <button type="button" className="btn mini ghost" aria-label="Quitar paso" onClick={() => { if (confirm("¿Quitar este paso?")) void guardar({ secuencia: pasos.filter((x) => x.id !== p.id) }); }}>✕</button>
+                </div>}
+              </li>
+            );
+          })}
+        </ul>
+        <p className="sis-mut">Los mensajes salen por la cola anti-bloqueo (un grupo detrás de otro con pausas). Un paso nunca se hace dos veces; si su hora pasó hace más de 12 h cuando lo creas, se salta.</p>
+      </div>
+
+      <SerieCampana d={d} c={c} guardar={guardar} />
+
+      {verFechas && <EditorFechas c={c} onCerrar={() => setVerFechas(false)} onGuardar={async (hitos) => { if (await guardar({ hitos })) setVerFechas(false); }} />}
+      {ed && <EditorPaso d={d} c={c} p={ed} onCerrar={() => setEd(null)} onGuardar={async (p) => {
+        const ok = await guardar({ secuencia: pasos.some((x) => x.id === p.id) ? pasos.map((x) => x.id === p.id ? p : x) : [...pasos, p] });
+        if (ok) { setEd(null); aviso("Paso guardado"); }
+      }} />}
+    </section>
+  );
+}
+
+function resumenAccion(a: AccionPaso, d: Datos) {
+  if (a.tipo === "mensaje") return (a.envio?.texto ?? "").slice(0, 50) || ({ audio: "Nota de voz", imagen: "Imagen", video: "Vídeo", texto: "Mensaje" } as Record<string, string>)[a.envio?.tipo ?? "texto"];
+  if (a.tipo === "nombre") return `«${a.valor ?? ""}»`;
+  if (a.tipo === "descripcion") return "Descripción nueva";
+  if (a.tipo === "mover") return a.destino === "siguiente" ? "A la siguiente campaña" : `A «${d.campanas.find((x) => x.id === a.destino)?.nombre ?? "?"}»`;
+  if (a.tipo === "siguiente") return `Siguiente campaña (+${a.dias ?? 7} días)`;
+  return ACCIONES.find((x) => x.k === a.tipo)?.t ?? a.tipo;
+}
+
+function EditorFechas({ c, onCerrar, onGuardar }: { c: Campana; onCerrar: () => void; onGuardar: (h: Hito[]) => Promise<void> }) {
+  const [hitos, setHitos] = useState<Hito[]>(c.hitos.length ? c.hitos : [{ k: "", nombre: "Clase 1", at: null }]);
+  const usados = (c.secuencia ?? []).map((p) => p.ancla);
+  return (
+    <Modal titulo="Fechas clave" onCerrar={onCerrar}>
+      <div className="sis-ed">
+        {hitos.map((h, i) => (
+          <div key={i} className="com-fila">
+            <input value={h.nombre} onChange={(e) => setHitos(hitos.map((x, j) => j === i ? { ...x, nombre: e.target.value } : x))} placeholder="Clase 1" />
+            <input type="datetime-local" value={local(h.at)} onChange={(e) => setHitos(hitos.map((x, j) => j === i ? { ...x, at: e.target.value ? new Date(e.target.value).toISOString() : null } : x))} />
+            <button type="button" className="btn mini ghost" aria-label="Quitar fecha" onClick={() => {
+              if (h.k && usados.includes(h.k) && !confirm("Hay pasos colocados respecto a esta fecha; se quedarán sin fecha. ¿Quitarla?")) return;
+              setHitos(hitos.filter((_, j) => j !== i));
+            }}>✕</button>
+          </div>
+        ))}
+        <button type="button" className="btn mini" onClick={() => setHitos([...hitos, { k: "", nombre: `Clase ${hitos.length + 1}`, at: null }])}>+ Fecha</button>
+        <small className="sis-mut">Si cambias una fecha, todos sus pasos se mueven con ella.</small>
+        <div className="com-fila"><span className="sp" /><button type="button" className="btn primary" onClick={() => {
+          const ks = new Set<string>();
+          void onGuardar(hitos.filter((h) => h.nombre.trim()).map((h) => {
+            let k = h.k || claveDe(h.nombre); while (!h.k && ks.has(k)) k += "_2";
+            ks.add(k); return { ...h, nombre: h.nombre.trim(), k };
+          }));
+        }}>Guardar</button></div>
+      </div>
+    </Modal>
+  );
+}
+
+function EditorPaso({ d, c, p: inicial, onCerrar, onGuardar }: { d: Datos; c: Campana; p: Paso; onCerrar: () => void; onGuardar: (p: Paso) => Promise<void> }) {
+  const { sesion, aviso } = useMarketing();
+  const [p, setP] = useState<Paso>(inicial);
+  const [archivos, setArchivos] = useState<Record<string, Blob>>({});
+  const [ocupado, setOcupado] = useState(false);
+  const set = (x: Partial<Paso>) => setP((v) => ({ ...v, ...x }));
+  const setA = (id: string, x: Partial<AccionPaso>) => setP((v) => ({ ...v, acciones: v.acciones.map((a) => a.id === id ? { ...a, ...x } : a) }));
+  const at = pasoAt(c.hitos, p);
+  const anadir = (tipo: AccionPaso["tipo"]) => set({ acciones: [...p.acciones, {
+    id: nid(), tipo, ...(tipo === "mensaje" ? { envio: { tipo: "texto" as TipoEnvio, texto: "" } } : {}),
+    ...(tipo === "siguiente" ? { dias: 7, crear_grupos: true } : {}), ...(tipo === "mover" ? { destino: "siguiente" } : {}),
+    ...(tipo === "crear_grupo" ? { valor: `${c.nombre} {n}` } : {}),
+  }] });
+  const listo = async () => {
+    if (!p.ancla) return aviso("Elige la fecha clave");
+    if (!p.acciones.length) return aviso("Añade al menos una acción");
+    setOcupado(true);
+    try {
+      const acciones: AccionPaso[] = [];
+      for (const a of p.acciones) {
+        const b = archivos[a.id];
+        if (a.tipo === "mensaje" && b) {
+          const nombre = b instanceof File ? b.name : `nota.${(b.type.split("/")[1] ?? "ogg").split(";")[0]}`;
+          acciones.push({ ...a, envio: { ...a.envio!, media_ruta: await subirArchivo(sesion.empresaId, b, nombre), mime: b.type || null } });
+        } else if (a.tipo === "foto" && b) acciones.push({ ...a, ruta: await subirArchivo(sesion.empresaId, b, b instanceof File ? b.name : "foto.jpg") });
+        else acciones.push(a);
+      }
+      const mal = acciones.find((a) => a.tipo === "mensaje" && !a.envio?.texto?.trim() && !a.envio?.media_ruta);
+      if (mal) throw new Error("Hay un mensaje vacío");
+      await onGuardar({ ...p, acciones });
+    } catch (e) { aviso((e as Error).message); }
+    setOcupado(false);
+  };
+  const otras = d.campanas.filter((x) => x.id !== c.id && x.estado !== "archivada");
+  return (
+    <Modal titulo="Paso de la secuencia" ancho onCerrar={onCerrar}>
+      <div className="sis-ed">
+        <label>Nombre (opcional)<input value={p.nombre ?? ""} onChange={(e) => set({ nombre: e.target.value })} placeholder="Calentamiento día 1" /></label>
+        <div className="com-fila com-cuando">
+          <input type="number" min={0} max={999} value={p.cuanto} onChange={(e) => set({ cuanto: Math.max(0, Number(e.target.value) || 0) })} aria-label="Cuánto" style={{ width: 70 }} />
+          <select value={p.unidad} onChange={(e) => set({ unidad: e.target.value as Paso["unidad"] })} aria-label="Unidad"><option value="min">minutos</option><option value="h">horas</option><option value="d">días</option></select>
+          <select value={p.antes ? "antes" : "despues"} onChange={(e) => set({ antes: e.target.value === "antes" })} aria-label="Antes o después"><option value="antes">antes de</option><option value="despues">después de</option></select>
+          <select value={p.ancla} onChange={(e) => set({ ancla: e.target.value })} aria-label="Fecha clave">
+            {c.hitos.map((h) => <option key={h.k} value={h.k}>{h.nombre}</option>)}
+          </select>
+          {p.unidad === "d" && <label className="com-check">a las <input type="time" value={p.hora ?? ""} onChange={(e) => set({ hora: e.target.value })} /></label>}
+        </div>
+        <small className="sis-mut">{at ? `→ ${dia(at)}` : "La fecha clave aún no tiene fecha"}{p.unidad === "d" && !p.hora ? " (a la misma hora que la fecha clave)" : ""}</small>
+        <label className="com-check"><input type="checkbox" checked={!!p.repetir} onChange={(e) => set({ repetir: e.target.checked ? { cada: 1, unidad: "d", veces: 5 } : null })} /> Repetir</label>
+        {p.repetir && (
+          <div className="com-fila">
+            cada <input type="number" min={1} max={99} value={p.repetir.cada} style={{ width: 60 }} onChange={(e) => set({ repetir: { ...p.repetir!, cada: Math.max(1, Number(e.target.value) || 1) } })} />
+            <select value={p.repetir.unidad} onChange={(e) => set({ repetir: { ...p.repetir!, unidad: e.target.value as "h" | "d" | "sem" } })}><option value="h">horas</option><option value="d">días</option><option value="sem">semanas</option></select>
+            , <input type="number" min={1} max={60} value={p.repetir.veces} style={{ width: 60 }} onChange={(e) => set({ repetir: { ...p.repetir!, veces: Math.min(60, Math.max(1, Number(e.target.value) || 1)) } })} /> veces en total
+          </div>
+        )}
+
+        <h4>Qué se hace</h4>
+        {p.acciones.map((a, i) => (
+          <div key={a.id} className="com-accion">
+            <div className="com-fila"><b>{ACCIONES.find((x) => x.k === a.tipo)?.ico} {ACCIONES.find((x) => x.k === a.tipo)?.t}</b><span className="sp" />
+              <button type="button" className="btn mini ghost" disabled={i === 0} aria-label="Subir" onClick={() => { const xs = [...p.acciones]; [xs[i - 1], xs[i]] = [xs[i], xs[i - 1]]; set({ acciones: xs }); }}>↑</button>
+              <button type="button" className="btn mini ghost" aria-label="Quitar" onClick={() => set({ acciones: p.acciones.filter((x) => x.id !== a.id) })}>✕</button></div>
+            {a.tipo === "mensaje" && <>
+              <div className="com-chips">{TIPOS_ENVIO.map((t) => <button key={t.k} type="button" className={"com-chip" + (a.envio?.tipo === t.k ? " on" : "")}
+                onClick={() => { setA(a.id, { envio: { ...a.envio!, tipo: t.k, media_ruta: null, mime: null } }); setArchivos(({ [a.id]: _x, ...r }) => r); }}>{t.t}</button>)}</div>
+              {a.envio?.tipo === "audio" && <Grabadora onListo={(b) => setArchivos((r) => { const n = { ...r }; if (b) n[a.id] = b; else delete n[a.id]; return n; })} />}
+              {a.envio?.tipo && a.envio.tipo !== "texto" && <label>{a.envio.tipo === "audio" ? "o sube un audio" : "Archivo"}{a.envio.media_ruta && !archivos[a.id] ? <small className="sis-mut"> (ya hay uno; elige otro para cambiarlo)</small> : null}
+                <input type="file" accept={a.envio.tipo === "audio" ? "audio/*" : a.envio.tipo === "imagen" ? "image/*" : "video/*"} onChange={(e) => { const f = e.target.files?.[0]; if (f) setArchivos((r) => ({ ...r, [a.id]: f })); }} /></label>}
+              <textarea rows={4} value={a.envio?.texto ?? ""} onChange={(e) => setA(a.id, { envio: { ...a.envio!, texto: e.target.value } })}
+                placeholder={a.envio?.tipo === "texto" ? "Mañana a las 19:00 empieza la clase 1 👉 https://…" : "Texto (opcional)"} />
+            </>}
+            {a.tipo === "nombre" && <input value={a.valor ?? ""} onChange={(e) => setA(a.id, { valor: e.target.value })} placeholder="Webinar · Clase 1 HOY {n}" />}
+            {a.tipo === "descripcion" && <textarea rows={3} value={a.valor ?? ""} onChange={(e) => setA(a.id, { valor: e.target.value })} />}
+            {a.tipo === "foto" && <input type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0]; if (f) setArchivos((r) => ({ ...r, [a.id]: f })); }} />}
+            {a.tipo === "crear_grupo" && <input value={a.valor ?? ""} onChange={(e) => setA(a.id, { valor: e.target.value })} placeholder={`${c.nombre} {n}`} />}
+            {a.tipo === "siguiente" && <div className="com-fila">
+              <label>Fechas movidas<input type="number" min={1} max={365} value={a.dias ?? 7} style={{ width: 70 }} onChange={(e) => setA(a.id, { dias: Number(e.target.value) || 7 })} /> días</label>
+              <label>Nombre<input value={a.nombre ?? ""} onChange={(e) => setA(a.id, { nombre: e.target.value })} placeholder={`${c.nombre} (siguiente)`} /></label>
+              <label className="com-check"><input type="checkbox" checked={a.crear_grupos !== false} onChange={(e) => setA(a.id, { crear_grupos: e.target.checked })} /> Crearle su primer grupo</label>
+              <small className="sis-mut">Copia esta campaña con sus fechas clave, secuencia y automatizaciones, todo movido esos días. Si está en una serie, el enlace fijo pasará a ella al empezar su captación.</small>
+            </div>}
+            {a.tipo === "mover" && <select value={a.destino ?? ""} onChange={(e) => setA(a.id, { destino: e.target.value })}>
+              <option value="siguiente">La siguiente campaña (la creada por un paso anterior)</option>
+              {otras.map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}
+            </select>}
+          </div>
+        ))}
+        <div className="com-chips">{ACCIONES.map((x) => <button key={x.k} type="button" className="com-chip" onClick={() => anadir(x.k)}>+ {x.ico} {x.t}</button>)}</div>
+        <label className="com-check"><input type="checkbox" checked={p.activo !== false} onChange={(e) => set({ activo: e.target.checked })} /> Activo</label>
+        <div className="com-fila"><span className="sp" />
+          <button type="button" className="btn ghost" onClick={onCerrar}>Cancelar</button>
+          <button type="button" className="btn primary" disabled={ocupado} onClick={listo}>{ocupado ? "Guardando…" : "Guardar paso"}</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+/** Serie: un enlace fijo para los anuncios que lleva a la campaña que está captando (fechas de captación de cada una). */
+function SerieCampana({ d, c, guardar }: { d: Datos; c: Campana; guardar: (x: Partial<Campana>) => Promise<boolean> }) {
+  const { sesion, aviso } = useMarketing();
+  const [series, setSeries] = useState<Serie[]>([]);
+  const [nueva, setNueva] = useState("");
+  useEffect(() => { leerSeries(sesion.empresaId).then(setSeries, () => {}); }, [sesion.empresaId]);
+  const s = series.find((x) => x.id === c.serie_id);
+  const hermanas = d.campanas.filter((x) => x.serie_id && x.serie_id === c.serie_id).sort((a, b) => (a.capta_desde ?? "").localeCompare(b.capta_desde ?? ""));
+  return (
+    <div className="sis-sec">
+      <h3>🔁 Serie (webinars encadenados)</h3>
+      <p className="sis-mut">Si haces una edición cada semana, mete las campañas en una serie y usa en los anuncios su <b>enlace fijo</b>: cada lead entra en la campaña que está captando ese día. Con el paso «Crear la siguiente campaña» la de la semana siguiente se crea sola con sus fechas.</p>
+      {d.editor && <div className="com-fila">
+        <select value={c.serie_id ?? ""} onChange={(e) => void guardar({ serie_id: e.target.value || null })} aria-label="Serie">
+          <option value="">Sin serie</option>{series.map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}
+        </select>
+        <input value={nueva} onChange={(e) => setNueva(e.target.value)} placeholder="Nueva serie: Webinar semanal" />
+        <button type="button" className="btn mini" disabled={!nueva.trim()} onClick={async () => {
+          try { const x = await crearSerie(sesion.empresaId, nueva); setSeries([...series, x]); setNueva(""); await guardar({ serie_id: x.id }); } catch (e) { aviso((e as Error).message); }
+        }}>Crear</button>
+      </div>}
+      {s && <>
+        <div className="com-enlace"><div><small>Enlace fijo de la serie «{s.nombre}»</small><code>{enlaceCampana(s.slug)}</code></div>
+          <button type="button" className="btn" onClick={() => navigator.clipboard.writeText(enlaceCampana(s.slug)).then(() => aviso("Copiado"))}>Copiar</button></div>
+        <div className="com-fila">
+          <label>Capta desde<input type="datetime-local" disabled={!d.editor} defaultValue={local(c.capta_desde)} onBlur={(e) => void guardar({ capta_desde: e.target.value ? new Date(e.target.value).toISOString() : null })} /></label>
+          <label>hasta<input type="datetime-local" disabled={!d.editor} defaultValue={local(c.capta_hasta)} onBlur={(e) => void guardar({ capta_hasta: e.target.value ? new Date(e.target.value).toISOString() : null })} /></label>
+        </div>
+        <ul className="com-log">{hermanas.map((x) => <li key={x.id}><span>{x.id === c.id ? "▶" : "•"}</span><div>{x.nombre}<small>Capta {x.capta_desde ? fechaHora(x.capta_desde) : "—"} → {x.capta_hasta ? fechaHora(x.capta_hasta) : "—"}</small></div></li>)}</ul>
+      </>}
+    </div>
+  );
+}
