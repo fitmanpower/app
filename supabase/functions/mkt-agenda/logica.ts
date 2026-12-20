@@ -170,7 +170,10 @@ export type PasoFlujo =
       /** Con IA: en nombre de quién escribe (el setter presenta al closer, el closer da los datos…). */ como?: "equipo" | "setter" | "closer";
       /** Email: «admin» (Gmail de Conexiones), «closer», un Gmail del equipo, «gestor» (el gestor de envíos conectado) o uno concreto (resend, brevo…). */ desde_email?: string;
       modo?: "fijo" | "ia"; texto: string; asunto?: string; ia?: { instrucciones?: string; conversacion?: boolean }; adjuntos?: AdjuntoFlujo[] }
-  | { id: string; tipo: "esperar"; /** «respuesta» = hasta que el lead conteste, como mucho «minutos». */ modo: "tiempo" | "antes" | "respuesta"; minutos: number }
+  | { id: string; tipo: "esperar"; /** «respuesta» = hasta que el lead conteste, como mucho «minutos». «hora» = hasta la hora «hora» del día «dia» (días antes de la llamada; 0 = el mismo día), en la hora del lead. */
+      modo: "tiempo" | "antes" | "respuesta" | "hora"; minutos: number; dia?: number; hora?: string }
+  /** Cada día a la hora «hora» (la del lead) hasta la llamada: hace sus pasos (mensajes, notas, «Si…»). */
+  | { id: string; tipo: "cada_dia"; hora: string; pasos: PasoFlujo[] }
   | { id: string; tipo: "si"; cond: CondFlujo; si: PasoFlujo[]; no: PasoFlujo[] }
   | { id: string; tipo: "estado"; estado: string }
   | { id: string; tipo: "nota"; texto: string };
@@ -181,12 +184,13 @@ export type Flujo = { id: string; nombre?: string; activo?: boolean; disparador:
 export const idReceta = (r: Resultado, d: DisparadorFlujo) => `rec-${r}-${d}`;
 
 /** Ruta de un paso dentro del flujo: índices y ramas, p. ej. [2, "si", 0] = primer paso del «sí» del tercer paso. */
-export type RutaFlujo = (number | "si" | "no")[];
+export type RutaFlujo = (number | "si" | "no" | "cada")[];
 export function pasoEn(pasos: PasoFlujo[], ruta: RutaFlujo): PasoFlujo | null {
   let lista = pasos, p: PasoFlujo | null = null;
   for (let i = 0; i < ruta.length; i++) {
     const r = ruta[i];
     if (typeof r === "number") { p = lista[r] ?? null; if (!p) return null; }
+    else if (r === "cada") { if (!p || p.tipo !== "cada_dia") return null; lista = p.pasos; }
     else { if (!p || p.tipo !== "si") return null; lista = p[r]; }
   }
   return p;
@@ -195,18 +199,38 @@ export function pasoEn(pasos: PasoFlujo[], ruta: RutaFlujo): PasoFlujo | null {
 function listaEn(pasos: PasoFlujo[], prefijo: RutaFlujo): PasoFlujo[] {
   if (!prefijo.length) return pasos;
   const p = pasoEn(pasos, prefijo.slice(0, -1));
-  return p && p.tipo === "si" ? p[prefijo[prefijo.length - 1] as "si" | "no"] : [];
+  const k = prefijo[prefijo.length - 1];
+  if (p && p.tipo === "cada_dia" && k === "cada") return p.pasos;
+  return p && p.tipo === "si" && (k === "si" || k === "no") ? p[k] : [];
 }
-/** Siguiente paso tras el de la ruta (sin entrar en sus ramas): el de después en su lista o, al acabar una rama, el que sigue al «si». */
+/**
+ * Siguiente paso tras el de la ruta (sin entrar en sus ramas): el de después en su lista o, al acabar una rama, el que sigue al «si».
+ * Al acabar los pasos de un «cada día» vuelve a ese paso (que espera al día siguiente o, si ya no toca, sigue).
+ */
 export function siguienteRuta(pasos: PasoFlujo[], ruta: RutaFlujo): RutaFlujo | null {
   let r = [...ruta];
   while (r.length) {
     const i = r[r.length - 1] as number;
     if (i + 1 < listaEn(pasos, r.slice(0, -1)).length) return [...r.slice(0, -1), i + 1];
     if (r.length === 1) return null;
+    const rama = r[r.length - 2];
     r = r.slice(0, -2);
+    if (rama === "cada") return r;
   }
   return null;
+}
+/** Zona del lead para los pasos «a una hora» (si no se sabe, la de España). */
+export const ZONA_FLUJOS = "Europe/Madrid";
+/** «Esperar hasta» la hora «hora» de «dia» días antes del día de la llamada (en la zona del lead). */
+export function momentoHora(inicioLlamada: string, dia: number, hora: string, zona: string = ZONA_FLUJOS): Date {
+  const f = fechaEn(new Date(inicioLlamada), zona);
+  return aUtc(sumarDias(f, -Math.max(0, Math.round(dia || 0))), hora || "10:00", zona);
+}
+/** Próxima vez (después de «desde») que en la zona del lead son las «hora». */
+export function proximaHora(desde: Date, hora: string, zona: string = ZONA_FLUJOS): Date {
+  const hoy = fechaEn(desde, zona);
+  const t = aUtc(hoy, hora || "10:00", zona);
+  return t.getTime() > desde.getTime() ? t : aUtc(sumarDias(hoy, 1), hora || "10:00", zona);
 }
 /** Flujo de partida recomendado (prellamada): bienvenida, vídeo, confirmación el día antes y aviso al setter si no confirma. */
 export function flujoRecomendado(nid: () => string): Flujo {
