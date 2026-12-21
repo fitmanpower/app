@@ -34,8 +34,20 @@ export function AjustesCampana({ d, c }: { d: Datos; c: Campana }) {
         creador: cfg.creador || null, emisores: (cfg.emisores ?? []).filter((x) => x !== (cfg.creador || c.numero)) };
       await guardarCampana({ id: c.id, empresa_id: eid, tope: Math.min(1024, Math.max(10, Number(tope) || 850)), auto: { ...c.auto, grupo: nuevo } });
       setCfg(nuevo); setFoto(null);
+      // Lo que ha cambiado (nombre, descripción, foto, quién escribe o edita) se pone también en todos los grupos que ya tiene la campaña.
+      const antes = cfgGrupo(c), cambios: Parameters<typeof cambioMasivo>[2] = {};
+      if ((nuevo.nombre ?? "").trim() && (nuevo.nombre ?? "") !== (antes.nombre ?? "{{campana}} {n}")) cambios.nombre = nuevo.nombre;
+      if ((nuevo.descripcion ?? "") !== (antes.descripcion ?? "")) cambios.descripcion = nuevo.descripcion ?? "";
+      if (foto && ruta) cambios.foto = ruta;
+      if ((nuevo.cerrar !== false) !== (antes.cerrar !== false)) cambios.cerrar = nuevo.cerrar !== false;
+      if ((nuevo.bloquear !== false) !== (antes.bloquear !== false)) cambios.bloquear = nuevo.bloquear !== false;
+      if (Object.keys(cambios).length && gs.length) {
+        setOcupado("aplicar:0");
+        const r = await cambioMasivo(eid, gs.map((x) => x.id), cambios, (n) => setOcupado(`aplicar:${n}`));
+        const mal = r.filter((x) => !x.ok);
+        aviso(mal.length ? `Guardado. ${r.length - mal.length} grupos cambiados; ${mal.length} con error: ${mal[0].error}` : `Guardado y cambiado en los ${r.length} grupos`);
+      } else aviso("Ajustes guardados");
       await d.recargar();
-      aviso("Ajustes guardados");
       return nuevo;
     } catch (e) { aviso((e as Error).message); return null; }
     finally { setOcupado(null); }
@@ -80,7 +92,7 @@ export function AjustesCampana({ d, c }: { d: Datos; c: Campana }) {
     <section className="com-ajustes">
       <div className="sis-sec">
         <h3>👥 Grupos de esta campaña</h3>
-        <p className="sis-mut">Así se crean los grupos nuevos de la campaña (a mano, al llenarse o desde la secuencia).</p>
+        <p className="sis-mut">Así se crean los grupos nuevos de la campaña (a mano, al llenarse o desde la secuencia). Al guardar, lo que cambies aquí se cambia también en todos los grupos que ya tiene (con pausas; no cierres la pantalla hasta que acabe).</p>
         <div className="sis-ed">
           <label>Nombre de cada grupo
             <input type="text" value={cfg.nombre ?? ""} disabled={!editor} onChange={(e) => set({ nombre: e.target.value })} placeholder="{{campana}} {n}" />
@@ -150,10 +162,10 @@ export function AjustesCampana({ d, c }: { d: Datos; c: Campana }) {
 
       {editor && (
         <div className="com-fila">
-          <button type="button" className="btn primary" disabled={!!ocupado} onClick={guardarYReponer}>{ocupado === "guardar" ? "Guardando…" : ocupado === "reponer" ? "Creando grupos de reserva (con pausas)…" : "Guardar ajustes"}</button>
+          <button type="button" className="btn primary" disabled={!!ocupado} onClick={guardarYReponer}>{ocupado === "guardar" ? "Guardando…" : ocupado?.startsWith("aplicar") ? `Cambiando los grupos… ${ocupado.split(":")[1] ?? 0}/${gs.length}` : ocupado === "reponer" ? "Creando grupos de reserva (con pausas)…" : "Guardar ajustes"}</button>
           <button type="button" className="btn" disabled={!!ocupado} onClick={crearAhora}>{ocupado === "crear" ? "Creando (con pausas)…" : `Crear ${cfg.cantidad ?? 1} grupo${(cfg.cantidad ?? 1) > 1 ? "s" : ""} ahora`}</button>
           <button type="button" className="btn" disabled={!!ocupado || !gs.length} onClick={aplicar} title="Pone la descripción, la foto y los permisos de arriba a los grupos que ya tiene la campaña">
-            {ocupado?.startsWith("aplicar") ? `Aplicando… ${ocupado.split(":")[1] ?? 0}/${gs.length}` : `Aplicar a los ${gs.length} grupos actuales`}</button>
+            {ocupado?.startsWith("aplicar") ? `Aplicando… ${ocupado.split(":")[1] ?? 0}/${gs.length}` : `Volver a aplicar todo a los ${gs.length} grupos`}</button>
         </div>
       )}
 
