@@ -1,18 +1,24 @@
 -- Comunidades: ajustes de grupo por campaña (auto.grupo: nombre, descripción, foto, quién escribe, quién edita,
--- crear grupos solos al llenarse con margen de huecos). Variables de texto (campana.variables) ya existían.
+-- grupos de reserva que se reponen solos, número que crea y números que envían). Variables de texto (campana.variables) ya existían.
 
--- Campañas que necesitan un grupo nuevo: regla «lleno → crear grupo» o ajuste «crear grupos solos»; quedan menos huecos que el margen.
+-- Campañas que necesitan grupos nuevos:
+--  · ajuste «grupos de reserva» (auto.grupo.auto_crear): hay menos grupos con hueco que 1 (el que se llena) + reserva;
+--  · regla antigua «lleno → crear grupo»: quedan menos huecos libres que el margen.
 create or replace function public.mkt_com_necesitan_grupo() returns setof uuid
 language sql stable security definer set search_path = public as $$
   select c.id from mkt_com_campanas c
    where c.estado = 'activa'
-     and (exists (select 1 from jsonb_array_elements(case when jsonb_typeof(c.auto->'reglas') = 'array' then c.auto->'reglas' else '[]' end) r
-                   where r->>'cuando' = 'lleno' and r->>'accion' = 'crear_grupo' and coalesce((r->>'activa')::boolean, true))
-          or coalesce((c.auto->'grupo'->>'auto_crear')::boolean, false))
      and coalesce(nullif(c.auto->>'auto_grupo_at', '')::timestamptz, '-infinity') < now() - interval '10 minutes'
-     and (select coalesce(sum(greatest(mkt_com_tope(c) - g.miembros, 0)), 0) from mkt_com_grupos g where g.campana_id = c.id and g.invitacion is not null and not g.fuera)
-         < coalesce((select max(nullif(r->>'margen', '')::int) from jsonb_array_elements(case when jsonb_typeof(c.auto->'reglas') = 'array' then c.auto->'reglas' else '[]' end) r where r->>'cuando' = 'lleno'),
-                    nullif(c.auto->'grupo'->>'margen', '')::int, 50);
+     and (
+       (coalesce((c.auto->'grupo'->>'auto_crear')::boolean, false)
+        and (select count(*) from mkt_com_grupos g where g.campana_id = c.id and g.invitacion is not null and not g.fuera and g.miembros < mkt_com_tope(c))
+            < 1 + least(greatest(coalesce(nullif(c.auto->'grupo'->>'reserva', '')::int, 2), 0), 10))
+       or
+       (exists (select 1 from jsonb_array_elements(case when jsonb_typeof(c.auto->'reglas') = 'array' then c.auto->'reglas' else '[]' end) r
+                 where r->>'cuando' = 'lleno' and r->>'accion' = 'crear_grupo' and coalesce((r->>'activa')::boolean, true))
+        and (select coalesce(sum(greatest(mkt_com_tope(c) - g.miembros, 0)), 0) from mkt_com_grupos g where g.campana_id = c.id and g.invitacion is not null and not g.fuera)
+            < coalesce((select max(nullif(r->>'margen', '')::int) from jsonb_array_elements(case when jsonb_typeof(c.auto->'reglas') = 'array' then c.auto->'reglas' else '[]' end) r where r->>'cuando' = 'lleno'), 50))
+     );
 $$;
 revoke all on function public.mkt_com_necesitan_grupo() from public, anon, authenticated;
 

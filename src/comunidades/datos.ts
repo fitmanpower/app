@@ -229,7 +229,7 @@ export async function borrarCampana(id: string) {
   const { error } = await supabase().from("mkt_com_campanas").delete().eq("id", id);
   fallo(error);
 }
-export async function guardarGrupo(id: string, cambios: Partial<Pick<Grupo, "campana_id" | "orden">>) {
+export async function guardarGrupo(id: string, cambios: Partial<Pick<Grupo, "campana_id" | "orden" | "numero">>) {
   const { error } = await supabase().from("mkt_com_grupos").update(cambios).eq("id", id);
   fallo(error);
 }
@@ -306,7 +306,10 @@ export async function cambioMasivo(eid: string, grupos: string[], cambios: { nom
 }
 
 /** Ajustes de los grupos de una campaña (se guardan en campana.auto.grupo). */
-export type CfgGrupo = { nombre?: string; descripcion?: string; foto?: string | null; cerrar?: boolean; bloquear?: boolean; auto_crear?: boolean; margen?: number; cantidad?: number };
+export type CfgGrupo = { nombre?: string; descripcion?: string; foto?: string | null; cerrar?: boolean; bloquear?: boolean; auto_crear?: boolean; margen?: number; cantidad?: number;
+  reserva?: number; creador?: string | null; emisores?: string[] };
+/** Crea ya los grupos que falten para tener el que se llena + los de reserva. */
+export const reponerGrupos = (eid: string, campana: string) => accion<{ creados: string[] }>("reponer", { empresa: eid, campana }).then((r) => r.creados);
 export const cfgGrupo = (c: Campana): CfgGrupo => (c.auto?.grupo && typeof c.auto.grupo === "object" ? c.auto.grupo : {}) as CfgGrupo;
 
 /** Variables que se pueden usar en mensajes, nombres y descripciones: {{campana}}, {{fecha_…}}/{{hora_…}} de cada fecha clave y las propias. */

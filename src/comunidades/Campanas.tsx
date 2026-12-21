@@ -6,8 +6,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import {
   borrarEnlace, cambioMasivo, crearEnlace, crearGrupos, duplicarCampana, enlaceCampana, fechaHora, guardarCampana, guardarGrupo,
-  cfgGrupo, leerEmbudo, leerEnlaces, leerGrupos, leerMetricas, moverGrupos, num, pct, reglasDe, renovarInvitacion, slugDe, subirArchivo, topeDe, vincularGrupos,
-  type Campana, type Embudo, type Enlace, type Grupo, type Metricas as TMetricas,
+  cfgGrupo, leerEmbudo, leerTodosNumeros, leerEnlaces, leerGrupos, leerMetricas, moverGrupos, num, pct, reglasDe, renovarInvitacion, slugDe, subirArchivo, topeDe, vincularGrupos,
+  type Campana, type Embudo, type Enlace, type Grupo, type Metricas as TMetricas, type NumeroTodo,
 } from "./datos";
 import { Modal, type Datos } from "./VistaComunidades";
 import { MensajesCampana } from "./Envios";
@@ -119,6 +119,8 @@ function FichaCampana({ d, c, sincronizar, sincronizando }: { d: Datos; c: Campa
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [modal, setModal] = useState<"vincular" | "crear" | "masivo" | "mover" | "duplicar" | null>(null);
   const [ocupado, setOcupado] = useState<string | null>(null);
+  const [nums, setNums] = useState<NumeroTodo[]>([]);
+  useEffect(() => { leerTodosNumeros(eid).then((n) => setNums(n.filter((x) => x.modo === "evo")), () => {}); }, [eid]);
   const cargar = useCallback(() => {
     leerEmbudo(eid, c.id).then(setEmb, () => {});
     leerEnlaces(c.id).then(setEnlaces, () => {});
@@ -200,7 +202,7 @@ function FichaCampana({ d, c, sincronizar, sincronizando }: { d: Datos; c: Campa
           <table className="com-tabla">
             <thead><tr>
               <th><input type="checkbox" aria-label="Elegir todos" checked={sel.size === gs.length} onChange={(e) => setSel(e.target.checked ? new Set(gs.map((g) => g.id)) : new Set())} /></th>
-              <th>Grupo</th><th>Llenado</th><th>Estado</th><th>Enlace</th><th />
+              <th>Grupo</th><th>Llenado</th><th>Estado</th>{nums.length > 1 && <th>Envía</th>}<th>Enlace</th><th />
             </tr></thead>
             <tbody>
               {gs.map((g, i) => {
@@ -212,6 +214,13 @@ function FichaCampana({ d, c, sincronizar, sincronizando }: { d: Datos; c: Campa
                     <td><b>{g.nombre ?? g.jid}</b><small>{g.origen === "creado" ? "Creado aquí" : "Vinculado"}{g.cerrado ? " · 🔒 solo admins" : ""}</small></td>
                     <td><div className="com-barra-llen" title={`${g.miembros} / ${tope}`}><i style={{ width: `${Math.min(100, (g.miembros / tope) * 100)}%` }} className={lleno ? "r" : g.miembros > tope * 0.9 ? "a" : ""} /></div><small>{num(g.miembros)} / {num(tope)}</small></td>
                     <td><span className={"sis-chip" + (g.id === activo?.id ? " y" : "")}>{est}</span></td>
+                    {nums.length > 1 && <td>
+                      <select value={g.numero ?? ""} disabled={!d.editor} aria-label="Número que manda los mensajes en este grupo" title="Número que manda los mensajes en este grupo (tiene que estar dentro y ser administrador)"
+                        onChange={async (e) => { await guardarGrupo(g.id, { numero: e.target.value || null }).catch((er) => aviso((er as Error).message)); await d.recargar(); }}>
+                        {!g.numero && <option value="">—</option>}
+                        {nums.map((n) => <option key={n.numero} value={n.numero}>{n.nombre}</option>)}
+                      </select>
+                    </td>}
                     <td>{g.invitacion ? <button type="button" className="btn mini" onClick={() => copiar(g.invitacion!, aviso)}>Copiar</button> : "—"}
                       {d.editor && g.admin && <button type="button" className="btn mini ghost" disabled={ocupado === g.id} title="Volver a leer el enlace de WhatsApp"
                         onClick={async () => { setOcupado(g.id); try { await renovarInvitacion(eid, g.id); await d.recargar(); } catch (e) { aviso((e as Error).message); } setOcupado(null); }}>↻</button>}

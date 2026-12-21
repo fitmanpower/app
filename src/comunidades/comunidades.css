@@ -151,3 +151,4 @@
 .com-var span { font-size: 12px; color: var(--mut); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .com-var.auto code { opacity: .8; }
 .com-todos { margin: 4px 0; font-weight: 600; }
+.com-lbl { display: block; font-size: 13px; margin-bottom: 4px; }
