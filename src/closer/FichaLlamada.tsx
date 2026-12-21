@@ -59,8 +59,9 @@ export function FichaLlamada({ l, origen, closer, oferta, fivo, onCerrar, onGuar
             <div><span>Inicio</span><b>{l.inicio_programa ? fechaCorta(l.inicio_programa) : "—"}</b></div>
             <div><span>Coach</span><b>{l.coach || "—"}</b></div>
           </div>
-          <div className="cl-semaforo grande">{CHECKS_ALTA.map((c) => <span key={c.k} className={ch[c.k] ? "ok" : "no"}>{ch[c.k] ? "✓" : "○"} {c.t}</span>)}</div>
+          <div className="cl-semaforo grande">{CHECKS_ALTA.map((c) => <span key={c.k} className={ch[c.k] ? "ok" : "no"} title={c.auto}>{ch[c.k] ? "✓" : "○"} {c.t}</span>)}</div>
           {l.notas_coach && <p className="cl-nota-coach"><b>Notas para el coach:</b> {l.notas_coach}</p>}
+          <small className="mut">El semáforo se marca solo: pago completo, fecha de inicio, coach y grupo creado por el alta automática.</small>
           <button type="button" className="btn mini" onClick={onEditarResultado}>Editar datos del cierre</button>
         </section>}
 

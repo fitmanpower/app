@@ -26,8 +26,6 @@ export function ModalResultado({ llamada: l, ofertas, coaches, inicial, titulo, 
   const [recolectado, setRecolectado] = useState(l.recolectado != null ? String(l.recolectado) : "");
   const [inicio, setInicio] = useState(l.inicio_programa ?? "");
   const [coach, setCoach] = useState(l.coach ?? "");
-  const [pagoOk, setPagoOk] = useState(l.pago_ok);
-  const [grupo, setGrupo] = useState(l.grupo_wa);
   const [notasCoach, setNotasCoach] = useState(l.notas_coach ?? "");
   const [nota, setNota] = useState("");
   const [guardando, setGuardando] = useState(false);
@@ -49,7 +47,7 @@ export function ModalResultado({ llamada: l, ofertas, coaches, inicial, titulo, 
   };
   const elegir = (k: Resultado) => {
     setRes(k);
-    if (k === "cerrada" && !l.resultado) { setPagoOk(true); if (!recolectado && contratado) setRecolectado(contratado); }
+    if (k === "cerrada" && !l.resultado && !recolectado && contratado) setRecolectado(contratado);
   };
 
   const guardar = async () => {
@@ -66,7 +64,7 @@ export function ModalResultado({ llamada: l, ofertas, coaches, inicial, titulo, 
     if (res === "no_entra") cambios.resultado_motivo = motivo.trim();
     if (cierre) Object.assign(cambios, {
       oferta_id: oferta, pago_metodo: metodo, contratado: n(contratado), recolectado: n(recolectado), comision: comision == null ? "" : String(comision),
-      inicio_programa: inicio, coach: coach.trim(), pago_ok: pagoOk, grupo_wa: grupo, notas_coach: notasCoach.trim(),
+      inicio_programa: inicio, coach: coach.trim(), notas_coach: notasCoach.trim(),
     });
     if (nota.trim()) cambios.nota_nueva = nota.trim();
     setGuardando(true);
@@ -107,8 +105,7 @@ export function ModalResultado({ llamada: l, ofertas, coaches, inicial, titulo, 
           <label>{res === "reserva" ? "Importe de la reserva (recolectado)" : "Recolectado hoy"}<input inputMode="decimal" value={recolectado} onChange={(e) => setRecolectado(e.target.value)} placeholder="€" /></label>
           <label>Fecha de inicio del programa<input type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} /></label>
           <label>Coach<input list="cl-coaches" value={coach} onChange={(e) => setCoach(e.target.value)} /></label>
-          <label className="cl-check"><input type="checkbox" checked={pagoOk} onChange={(e) => setPagoOk(e.target.checked)} /> Pago confirmado</label>
-          <label className="cl-check"><input type="checkbox" checked={grupo} onChange={(e) => setGrupo(e.target.checked)} /> Grupo WA creado</label>
+          <p className="cl-ancho cl-auto">El pago OK y el grupo de WhatsApp no se marcan a mano: se ponen solos (pago completo y alta automática). Los ves en el semáforo de alta.</p>
           <label className="cl-ancho">Notas para el coach<textarea rows={3} value={notasCoach} onChange={(e) => setNotasCoach(e.target.value)} placeholder="Qué le preocupa, objetivos, horarios…" /></label>
           {comision != null && <p className="cl-comision">Comisión estimada: <b>{euros(comision)}</b> ({of?.comision_pct} % de lo contratado)</p>}
         </div>}

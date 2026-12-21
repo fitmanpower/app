@@ -163,6 +163,13 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
   const filtroSetter: FiltroNumeros | undefined = verSetter && claveFiltro ? JSON.parse(claveFiltro) : undefined;
   const esDeSetter = (m: MensajeGuardado) => !!verSetter && m.canal !== "NOTA" && ((m.canal ?? "IG") === "IG" || (!!filtroSetter && !veMensaje(m, filtroSetter)));
   const nMsgs = msgs?.length ?? 0;
+  // Con verSetter, los mensajes seguidos del setter van juntos en un tramo con otro fondo detrás (las notas siguen al tramo en el que caen).
+  const tramos: { setter: boolean; desde: number; idx: number[] }[] = [];
+  (msgs ?? []).forEach((m, i) => {
+    const ult = tramos[tramos.length - 1];
+    const s = m.canal === "NOTA" ? (ult?.setter ?? false) : esDeSetter(m);
+    if (ult && ult.setter === s) ult.idx.push(i); else tramos.push({ setter: s, desde: i, idx: [i] });
+  });
   useEffect(() => { abajo.current?.scrollIntoView({ block: "end" }); }, [nMsgs, sel]);
 
   // Por dónde se contesta: lo elegido, si no el canal de su último mensaje, si no el que haya.
@@ -263,7 +270,7 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
           })()}
           <div className="crm-chat-cuerpo wa-fondo">
             {!msgs?.length && (error ? <p className="crm-vacio">No se pudo leer la conversación: {error}</p> : !msgs ? <p className="crm-vacio">Cargando la conversación…</p> : <p className="crm-vacio">{tieneIg ? "Instagram no devuelve mensajes de esta conversación." : "Aún no hay mensajes. Puedes escribirle por WhatsApp."}</p>)}
-            {msgs?.map((m, i) => {
+            {msgs && tramos.map((t) => <div key={t.desde} className={t.setter ? "wa-tramo-setter" : "wa-tramo"}>{t.idx.map((i) => { const m = msgs[i];
               const d = diaTxt(m.at), nuevoDia = d !== ultDia;
               ultDia = d;
               const prev = i > 0 ? msgs[i - 1] : null;
@@ -281,7 +288,7 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
                 <div key={clave(m)} style={{ display: "contents" }}>
                   {nuevoDia && <div className="crm-dia">{d}</div>}
                   {verSetter && m.canal !== "NOTA" && esDeSetter(m) !== prevSetter && <div className="crm-dia de-setter">{esDeSetter(m) ? "Conversación del setter" : "Desde tu WhatsApp"}</div>}
-                  <div id={"m-" + m.mid} className={"crm-msg" + (m.canal === "NOTA" ? " nota" : m.nos ? " nos" : "") + (seguido ? " seguido" : "") + (media ? " con-media" : "") + (m.anclado_at ? " anclado" : "") + (esDeSetter(m) ? " de-setter" : "")}
+                  <div id={"m-" + m.mid} className={"crm-msg" + (m.canal === "NOTA" ? " nota" : m.nos ? " nos" : "") + (seguido ? " seguido" : "") + (media ? " con-media" : "") + (m.anclado_at ? " anclado" : "")}
                     title={esDeSetter(m) ? "Conversación del setter (" + ((m.canal ?? "IG") === "IG" ? "Instagram" : "WhatsApp de setting") + ")" : undefined}
                     style={color ? ({ "--c": color } as CSSProperties) : undefined}>
                     {editor && canal === "WA" && m.mid?.startsWith("wa:") && <button type="button" className="wa-pin wa-resp" onClick={() => setRespondiendo(m)} title="Responder a este mensaje" aria-label="Responder"><IcoResponder t={14} /></button>}
@@ -330,7 +337,7 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
                   </div>
                 </div>
               );
-            })}
+            })}</div>)}
             <div ref={abajo} />
           </div>
           {editor && (

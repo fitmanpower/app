@@ -152,9 +152,9 @@ export function VistaCloser() {
     guardar(l, c).catch(() => {});
   };
   const tocarCheck = (l: LlamadaCloser, k: CheckAlta) => {
-    if (k === "pago") return guardar(l, { pago_ok: !l.pago_ok }).catch(() => {});
-    if (k === "grupo") return guardar(l, { grupo_wa: !l.grupo_wa }).catch(() => {});
-    setModal({ id: l.id, inicial: l.resultado, deEstado: false, titulo: "Datos del alta" });
+    // Solo admin, como corrección a mano: lo normal es que se marquen solos.
+    if (k === "pago") guardar(l, { pago_ok: !l.pago_ok }).catch(() => {});
+    if (k === "grupo") guardar(l, { grupo_wa: !l.grupo_wa }).catch(() => {});
   };
   const filtroNumDe = (l: LlamadaCloser): FiltroNumeros => {
     const cl = numeros.filter((n) => n.uso === "closer");
@@ -275,9 +275,12 @@ export function VistaCloser() {
                       {esCierre(l) && (l.contratado != null || l.recolectado != null) && <small className="cl-importe">{euros(l.recolectado)}{l.contratado != null && l.contratado !== l.recolectado ? ` de ${euros(l.contratado)}` : ""}</small>}
                       {l.resultado === "no_entra" && l.resultado_motivo && <small className="cl-importe">{l.resultado_motivo}</small>}</td>
                     <td><input type="datetime-local" className={"cl-fup" + (fupAbierto(l) && fe ? " " + fe : "") + (l.fup_at ? "" : " vacio")} value={aLocal(l.fup_at)} onChange={(e) => cambiarFup(l, e.target.value)} title={fe === "vencido" ? "Follow-up vencido" : fe === "hoy" ? "Follow-up hoy" : "Fecha del follow-up"} /></td>
-                    <td>{esCierre(l) ? <div className="cl-semaforo">{CHECKS_ALTA.map((c) => (
-                      <button key={c.k} type="button" className={ch[c.k] ? "ok" : "no"} onClick={() => tocarCheck(l, c.k)} title={c.t + (ch[c.k] ? ": hecho" : ": falta")}>{ch[c.k] ? "✓" : "○"} {c.t}</button>
-                    ))}</div> : <span className="mut">—</span>}</td>
+                    <td>{esCierre(l) ? <div className="cl-semaforo">{CHECKS_ALTA.map((c) => {
+                      const t = c.t + (ch[c.k] ? ": hecho" : ": falta") + " · " + c.auto + (vis.admin && (c.k === "pago" || c.k === "grupo") ? ". Como admin puedes marcarlo a mano." : "");
+                      return vis.admin && (c.k === "pago" || c.k === "grupo")
+                        ? <button key={c.k} type="button" className={ch[c.k] ? "ok" : "no"} onClick={() => tocarCheck(l, c.k)} title={t}>{ch[c.k] ? "✓" : "○"} {c.t}</button>
+                        : <span key={c.k} className={ch[c.k] ? "ok" : "no"} title={t}>{ch[c.k] ? "✓" : "○"} {c.t}</span>;
+                    })}</div> : <span className="mut">—</span>}</td>
                     <td className="cl-notas-celda"><button type="button" className="frm-link cl-previa" onClick={() => setFicha(l.id)}>
                       {ult ? <span>{ult.texto}</span> : l.freno ? <span>Freno: {l.freno}</span> : fv?.resumen?.resumen ? <span>{fv.resumen.resumen}</span> : <span className="mut">Añadir nota</span>}
                       {fv && <span className={"cl-fivo" + (fv.resumen?.resumen ? " ok" : "")} title={fv.resumen?.resumen ? "Tiene resumen de Fivo" : "Grabación sin resumen todavía"}>Fivo</span>}

@@ -49,12 +49,17 @@ export const FRENOS = ["Dinero", "Pareja / familia", "Tiempo", "Miedo a no conse
 export const MOTIVOS_NO_ENTRA = ["No le encaja el precio", "No es el momento", "No cree que funcione", "Prefiere otra opción", "No cualifica", "Otro"];
 
 // ───── Semáforo de alta ─────
+// Control del alta: el closer no marca nada a mano; cada check se pone solo (y lo hará la automatización de alta cuando exista).
 export const CHECKS_ALTA = [
-  { k: "pago", t: "Pago OK" }, { k: "inicio", t: "Inicio" }, { k: "coach", t: "Coach" }, { k: "grupo", t: "Grupo WA" },
+  { k: "pago", t: "Pago OK", auto: "Se marca solo cuando lo recolectado cubre lo contratado (o cuando llegue el pago completo)" },
+  { k: "inicio", t: "Inicio", auto: "Se marca solo al poner la fecha de inicio del programa" },
+  { k: "coach", t: "Coach", auto: "Se marca solo al asignar coach" },
+  { k: "grupo", t: "Grupo WA", auto: "Se marcará solo cuando el alta automática cree el grupo de WhatsApp" },
 ] as const;
 export type CheckAlta = (typeof CHECKS_ALTA)[number]["k"];
 export function checksAlta(l: LlamadaCloser): Record<CheckAlta, boolean> {
-  return { pago: !!l.pago_ok, inicio: !!l.inicio_programa, coach: !!l.coach?.trim(), grupo: !!l.grupo_wa };
+  const c = Number(l.contratado) || 0, r = Number(l.recolectado) || 0;
+  return { pago: !!l.pago_ok || (c > 0 && r >= c), inicio: !!l.inicio_programa, coach: !!l.coach?.trim(), grupo: !!l.grupo_wa };
 }
 export const faltaAlta = (l: LlamadaCloser) => esCierre(l) && Object.values(checksAlta(l)).some((x) => !x);
 
