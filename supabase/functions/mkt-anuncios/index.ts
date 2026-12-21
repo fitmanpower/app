@@ -24,14 +24,26 @@ async function g(path: string, params: Record<string, string>, token: string, me
   if (j.error) throw new Error(`Meta ${j.error.code}: ${j.error.error_user_msg ?? j.error.message}`);
   return j;
 }
+/** Si Meta pide menos datos («reduce the amount of data», código 1), repite con páginas más pequeñas. */
+async function gPocoAPoco(path: string, params: Record<string, string>, token: string) {
+  let limite = Number(params.limit ?? 100);
+  for (;;) {
+    try { return await g(path, { ...params, ...(path.startsWith("http") ? {} : { limit: String(limite) }) }, token); }
+    catch (e) {
+      if (!/Meta 1:|reduce the amount/i.test(String((e as Error).message)) || limite <= 5) throw e;
+      limite = Math.max(5, Math.floor(limite / 3));
+      if (path.startsWith("http")) { const u = new URL(path); u.searchParams.set("limit", String(limite)); path = u.toString(); }
+    }
+  }
+}
 /** Todas las páginas de una lista de Meta. */
-async function todas(path: string, params: Record<string, string>, token: string, max = 60) {
+async function todas(path: string, params: Record<string, string>, token: string, max = 400) {
   const out: any[] = [];
-  let j = await g(path, params, token);
+  let j = await gPocoAPoco(path, params, token);
   for (let i = 0; i < max; i++) {
     out.push(...(j.data ?? []));
     if (!j.paging?.next) break;
-    j = await g(j.paging.next, {}, token);
+    j = await gPocoAPoco(j.paging.next, {}, token);
   }
   return out;
 }
@@ -69,7 +81,7 @@ async function sync(eid: string, dias: number | null) {
     // 1) Anuncios con su campaña, conjunto y creatividad.
     const ads = await todas(`/${cuenta}/ads`, {
       fields: "id,name,status,effective_status,created_time,campaign{id,name,status,objective,daily_budget},adset{id,name,status,daily_budget},creative{thumbnail_url,image_url,title,body,video_id,instagram_permalink_url,object_story_spec,asset_feed_spec,link_url}",
-      limit: "200", thumbnail_width: "320", thumbnail_height: "320",
+      limit: "50", thumbnail_width: "320", thumbnail_height: "320",
     }, token);
     const filas = ads.map((a) => {
       const cr = a.creative ?? {}, oss = cr.object_story_spec ?? {}, ld = oss.link_data ?? {}, vd = oss.video_data ?? {}, af = cr.asset_feed_spec ?? {};
@@ -97,10 +109,10 @@ async function sync(eid: string, dias: number | null) {
     for (let fin = 0; fin < n; fin += 30) {
       const h = new Date(hasta.getTime() - fin * 86400000), d = new Date(hasta.getTime() - Math.min(n - 1, fin + 29) * 86400000);
       const filasDia = (await todas(`/${cuenta}/insights`, {
-        level: "ad", time_increment: "1", limit: "500", use_unified_attribution_setting: "true",
+        level: "ad", time_increment: "1", limit: "200", use_unified_attribution_setting: "true",
         fields: "ad_id,spend,impressions,reach,inline_link_clicks,actions",
         time_range: JSON.stringify({ since: dia(d), until: dia(h) }),
-      }, token, 200)).map((r) => ({
+      }, token, 1000)).map((r) => ({
         empresa_id: eid, ad_id: r.ad_id, fecha: r.date_start, gasto: num(r.spend), impresiones: num(r.impressions), alcance: num(r.reach),
         clics: num(r.inline_link_clicks),
         visitas_landing: accion(r.actions, "landing_page_view", "omni_landing_page_view"),
