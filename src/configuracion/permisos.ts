@@ -26,6 +26,8 @@ export const APARTADOS: Apartado[] = [
   { k: "crm_clientes", t: "CRM · Clientes (coach)", rutas: ["/crm/clientes"] },
   // Llamadas grabadas (venta, follow up, onboarding, seguimiento…), con su propio apartado en el menú; la clave sigue siendo la de antes.
   { k: "crm_grabaciones", t: "Grabaciones", rutas: ["/llamadas", "/crm/grabaciones", "/crm/grabacion"] },
+  // Grabaciones de pantalla (nuestro «Loom»): grabar, ver, SOPs grabados y feedback de llamadas. De partida, todos los puestos.
+  { k: "pantallas", t: "Grabaciones de pantalla", rutas: ["/grabaciones-pantalla"] },
   // Sistemas del negocio: SOPs, playbooks y scorecards (cada documento puede ser solo para algunos puestos).
   { k: "sistemas", t: "Sistemas (SOPs, playbooks, scorecards)", rutas: ["/sistemas"] },
   // Métricas: un panel por área. CEO y Finanzas, de partida solo administradores; setters y closers ven solo sus números.
@@ -46,10 +48,10 @@ export const NIVELES: { k: Nivel; t: string; d: string }[] = [
 export type Puesto = { k: string; t: string; nivel: Nivel; apartados: string[]; id?: string; orden?: number };
 export const PUESTOS: Puesto[] = [
   { k: "admin", t: "Administrador", nivel: "admin", apartados: APARTADOS.map((a) => a.k) },
-  { k: "closer", t: "Closer", nivel: "lector", apartados: ["mi_agenda", "conv_closer", "crm_llamadas", "crm_grabaciones", "metricas_closing"] },
-  { k: "setter", t: "Setter", nivel: "editor", apartados: ["calendarios", "mi_agenda", "conversaciones", "crm_setting", "metricas_setting"] },
-  { k: "marketing", t: "Marketing", nivel: "editor", apartados: ["instagram", "embudos", "anuncios", "comunidades", "formularios", "landings", "metricas_marketing"] },
-  { k: "coach", t: "Coach", nivel: "lector", apartados: ["mi_agenda", "soporte", "clientes", "crm_clientes", "crm_grabaciones", "metricas_servicio"] },
+  { k: "closer", t: "Closer", nivel: "lector", apartados: ["mi_agenda", "conv_closer", "crm_llamadas", "crm_grabaciones", "pantallas", "metricas_closing"] },
+  { k: "setter", t: "Setter", nivel: "editor", apartados: ["calendarios", "mi_agenda", "conversaciones", "crm_setting", "pantallas", "metricas_setting"] },
+  { k: "marketing", t: "Marketing", nivel: "editor", apartados: ["instagram", "embudos", "anuncios", "comunidades", "formularios", "landings", "pantallas", "metricas_marketing"] },
+  { k: "coach", t: "Coach", nivel: "lector", apartados: ["mi_agenda", "soporte", "clientes", "crm_clientes", "crm_grabaciones", "pantallas", "metricas_servicio"] },
 ];
 
 /** Apartados que ve una persona: los de su puesto (puestos = los de la empresa); si no tiene puesto (usuarios antiguos), todos salvo los de solo ver (Mi agenda). */

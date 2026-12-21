@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { PLANTILLAS, aTexto, plano, type Plantilla } from "./bloques";
 import { Compartir } from "./Compartir";
+import { useGrabador } from "@/pantallas/Grabador";
 import {
   borrarCarpeta, guardarCarpeta, guardarSistema, leerCarpetas, leerSistemas, puedoEditar, rutaDe, TIPOS_SISTEMA, USOS,
   type Carpeta, type Sistema, type TipoSistema,
@@ -18,6 +19,7 @@ const fecha = (s: string) => new Date(s).toLocaleDateString("es-ES", { day: "num
 
 export function VistaSistemas() {
   const { sesion, aviso } = useMarketing();
+  const grabador = useGrabador();
   const router = useRouter();
   const ruta = usePathname();
   const params = useSearchParams();
@@ -172,6 +174,7 @@ export function VistaSistemas() {
             <span style={{ flex: 1 }} />
             {puede && <>
               <button type="button" className="btn primary mini" onClick={() => setPlantillas(true)}>+ Documento</button>
+              {grabador.puede && <button type="button" className="btn mini" onClick={() => grabador.abrir({ tipo: "sop", carpetaId: sel })} title="Graba tu pantalla haciendo la tarea: la IA escribe el SOP con capturas">🎬 Grabar SOP</button>}
               <button type="button" className="btn mini" onClick={nuevaCarpeta}>+ Carpeta</button>
               {actual && <>
                 <button type="button" className="btn mini" onClick={() => setCompartir(true)}>{actual.privado ? "🔒" : "🌐"} Compartir</button>

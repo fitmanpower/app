@@ -13,6 +13,7 @@ import { Chip } from "./Cabecera";
 import { Nota } from "./VistaGrabaciones";
 import { leerSistema, type CriterioSc } from "@/sistemas/datos";
 import { EvaluacionScorecard } from "@/sistemas/Evaluacion";
+import { FeedbackLlamada } from "@/pantallas/FeedbackLlamada";
 
 type Pest = "resumen" | "analisis" | "transcripcion";
 
@@ -173,6 +174,12 @@ export function Grabacion({ id }: { id: string }) {
             )}
             {editor && g.estado === "lista" && !editando && <button className="btn mini" disabled={ocupado} onClick={analizar} style={{ marginTop: 10 }}>{ocupado ? "Analizando…" : "↻ Volver a analizar con IA"}</button>}
           </section>
+
+          {(() => {
+            const e = eq.find((p) => p.id === g.equipo_id);
+            return <FeedbackLlamada grabacionId={g.id} equipo={e ? { id: e.id, nombre: e.nombre, email: e.email } : null}
+              sobre={g.mkt_personas?.nombre ? `llamada con ${g.mkt_personas.nombre}` : g.titulo ?? "llamada"} />;
+          })()}
 
           {(!!g.automatizaciones?.length || (editor && g.estado === "lista")) && (
             <section className="crm-sec">

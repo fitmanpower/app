@@ -8,6 +8,7 @@ import { supabase } from "@/lib/supabase";
 import { EditorRico } from "@/formularios/vistas/EditorRico";
 import { EnLinea, Rico, lineaDeHtml, lineaHtml } from "@/formularios/rico";
 import { bloque, esDeTexto, incrustar, TIPOS_BLOQUE, type Bloque, type TipoBloque } from "./bloques";
+import { idDePantalla, VideoEnDoc } from "@/pantallas/VideoEnDoc";
 
 export type DocEnlazable = { id: string; titulo: string; icono?: string | null; ico: string };
 type Donde = "ini" | "fin" | { desdeFin: number };
@@ -439,12 +440,14 @@ function BloqueImagen({ b, empresaId, onCambio }: { b: Bloque; empresaId: string
 
 function BloqueVideo({ b, onCambio }: { b: Bloque; onCambio: (x: Partial<Bloque>) => void }) {
   if (!b.url) return (
-    <div className="sis-b-vacio">▶ <input type="url" placeholder="Pega el enlace de YouTube, Loom, Vimeo o Google Drive y pulsa Intro" style={{ flex: 1 }}
-      onKeyDown={(e) => { if (e.key === "Enter") { const v = e.currentTarget.value.trim(); if (/^https?:\/\//.test(v)) onCambio({ url: v }); } }} /></div>
+    <div className="sis-b-vacio">▶ <input type="url" placeholder="Pega el enlace de YouTube, Loom, Vimeo, Google Drive o de una grabación de pantalla de la app y pulsa Intro" style={{ flex: 1 }}
+      onKeyDown={(e) => { if (e.key === "Enter") { const v = e.currentTarget.value.trim(); if (/^https?:\/\//.test(v) || idDePantalla(v)) onCambio({ url: v }); } }} /></div>
   );
   return <div><Video url={b.url} /><button type="button" className="btn ghost mini" onClick={() => onCambio({ url: "" })}>Cambiar vídeo</button></div>;
 }
 function Video({ url }: { url: string }) {
+  const propia = idDePantalla(url);
+  if (propia) return <VideoEnDoc id={propia} />;
   const src = incrustar(url);
   return src
     ? <div className="sis-b-video"><iframe src={src} title="Vídeo" allow="autoplay; fullscreen; picture-in-picture" allowFullScreen /></div>
