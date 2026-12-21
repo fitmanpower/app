@@ -88,7 +88,7 @@ function PintaBloque({ b, c }: { b: Bloque; c: Ctx }): ReactNode {
     }
     case "video": {
       const v = videoDe(b.url, b.auto);
-      if (!v) return c.editor ? <div className="lp-vacio lp-vacio-video">▶ Pega el enlace del vídeo (YouTube, Vimeo, Loom, Wistia o .mp4)</div> : null;
+      if (!v) return c.editor ? <div className="lp-vacio lp-vacio-video">▶ Elige una grabación de pantalla o pega el enlace del vídeo (YouTube, Vimeo, Loom, Wistia o .mp4)</div> : null;
       return <div className="lp-video" data-lp-video={b.id} data-lp-hitos={b.hitos?.length ? JSON.stringify(b.hitos) : undefined} style={estiloDe(e, { borderRadius: b.radio ?? "var(--lp-radio)" })}>
         {v.tipo === "mp4" ? <video src={v.src} controls playsInline autoPlay={b.auto} muted={b.auto} preload="metadata" />
           : <iframe src={v.src} title="Vídeo" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowFullScreen loading="lazy" />}

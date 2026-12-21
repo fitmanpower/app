@@ -193,3 +193,8 @@ export function rutaCarpeta(cs: CarpetaPan[], id: string | null): string {
 
 /** Enlace para verla sin entrar en la app (activa el enlace público si no lo estaba). */
 export function enlacePublico(p: Pick<Pantalla, "token">) { return `${window.location.origin}/v/${p.token}`; }
+/** Código para insertar el reproductor en cualquier página (iframe de /e/<token>, 16:9 y adaptable). */
+export function codigoInsertar(p: Pick<Pantalla, "token" | "titulo">) {
+  const t = p.titulo.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
+  return `<div style="position:relative;width:100%;aspect-ratio:16/9"><iframe src="${window.location.origin}/e/${p.token}" title="${t}" style="position:absolute;inset:0;width:100%;height:100%;border:0;border-radius:12px" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen loading="lazy"></iframe></div>`;
+}

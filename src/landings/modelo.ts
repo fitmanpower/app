@@ -174,12 +174,18 @@ export function normalizar(x: unknown): Landing {
   };
 }
 
-// ── Vídeo: de un enlace de YouTube, Vimeo, Loom, Wistia o un .mp4 al reproductor que toca ─────────────────────────
+/** Enlace de una grabación de pantalla de la app (…/v/<token> o …/e/<token>). */
+export const PANTALLA = /\/(?:v|e)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:[?#/]|$)/i;
+
+// ── Vídeo: de un enlace de una grabación de pantalla, YouTube, Vimeo, Loom, Wistia o un .mp4 al reproductor que toca ─────────────────────────
 export function videoDe(url: string, auto = false): { tipo: "iframe" | "mp4"; src: string } | null {
   const u = url.trim();
   if (!u) return null;
   const ap = auto ? "1" : "0";
-  let m = u.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/|live\/)|youtu\.be\/)([\w-]{11})/);
+  // Grabación de pantalla de la app (enlace público /v/<token> o /e/<token>): su reproductor propio, que avisa del segundo visto.
+  let m = u.match(PANTALLA);
+  if (m) return { tipo: "iframe", src: `/e/${m[1]}${auto ? "?auto=1" : ""}` };
+  m = u.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/|live\/)|youtu\.be\/)([\w-]{11})/);
   if (m) return { tipo: "iframe", src: `https://www.youtube-nocookie.com/embed/${m[1]}?rel=0&modestbranding=1&playsinline=1&enablejsapi=1${auto ? "&autoplay=1&mute=1" : ""}` };
   m = u.match(/vimeo\.com\/(?:video\/)?(\d+)/);
   if (m) return { tipo: "iframe", src: `https://player.vimeo.com/video/${m[1]}?api=1&autoplay=${ap}${auto ? "&muted=1" : ""}` };
@@ -210,8 +216,8 @@ export const deMinutos = (t: string): number | undefined => {
   if (!p.length || p.some((x) => Number.isNaN(x))) return undefined;
   return p.reduce((a, x) => a * 60 + x, 0);
 };
-/** Solo se puede medir el tiempo visto en YouTube, Vimeo y .mp4. */
-export const videoMedible = (url: string) => /youtu\.?be|vimeo\.com|\.(mp4|webm|mov)(\?|$)/i.test(url);
+/** Solo se puede medir el tiempo visto en grabaciones de pantalla, YouTube, Vimeo y .mp4. */
+export const videoMedible = (url: string) => PANTALLA.test(url) || /youtu\.?be|vimeo\.com|\.(mp4|webm|mov)(\?|$)/i.test(url);
 
 /** Avisos antes de publicar (no bloquean). */
 export function revisar(l: Landing): string[] {

@@ -13,7 +13,7 @@ import {
 import { Reproductor, type ControlVideo } from "./Reproductor";
 import { crearSop } from "./sop";
 import { EnviarClienta } from "./EnviarClienta";
-import { enlacePublico, leerCarpetasPan, rutaCarpeta, type CarpetaPan } from "./datos";
+import { codigoInsertar, enlacePublico, leerCarpetasPan, rutaCarpeta, type CarpetaPan } from "./datos";
 
 type Pest = "resumen" | "transcripcion" | "editar" | "comentarios";
 
@@ -92,6 +92,11 @@ export function DetallePantalla({ id }: { id: string }) {
           if (!p.publico) { if (!mia) { aviso("Solo quien la grabó puede activar el enlace público"); return; } await guardar({ publico: true }); }
           try { await navigator.clipboard.writeText(u); aviso("Enlace copiado: lo puede ver cualquiera que lo tenga"); } catch { window.prompt("Copia el enlace:", u); }
         }}>🔗 Copiar enlace</button>}
+        {p.tipo !== "feedback" && <button className="btn mini" title="Código para meter el vídeo en una web, una landing externa o Notion. En nuestras Landings basta con elegirla en el bloque Vídeo." onClick={async () => {
+          if (!p.publico) { if (!mia) { aviso("Solo quien la grabó puede activar el enlace público"); return; } await guardar({ publico: true }); }
+          const c = codigoInsertar(p);
+          try { await navigator.clipboard.writeText(c); aviso("Código copiado: pégalo en la página donde quieras el vídeo"); } catch { window.prompt("Copia el código:", c); }
+        }}>&lt;/&gt; Insertar</button>}
         {mia && p.tipo !== "feedback" && <button className="btn mini" onClick={() => setEnviar(true)}>📤 Enviar a clienta</button>}
         {mia && (
           <select className="pan-sel-carpeta" value={p.carpeta_pan_id ?? ""} aria-label="Carpeta" title="Carpeta"

@@ -1,6 +1,6 @@
 "use client";
 // Medición de la visita y automatizaciones del vídeo:
-// - clics (para el mapa de calor), hasta dónde baja y cuánto ve de cada vídeo (YouTube, Vimeo o .mp4);
+// - clics (para el mapa de calor), hasta dónde baja y cuánto ve de cada vídeo (grabación de pantalla, YouTube, Vimeo o .mp4);
 // - bloques escondidos que aparecen cuando el vídeo llega a su punto, y eventos del píxel en un punto del vídeo.
 // No guarda nada de la persona: solo un número al azar por visita. registrar=false (vista previa) solo hace las automatizaciones.
 import { useEffect } from "react";
@@ -104,9 +104,10 @@ export function Medidor({ slug, registrar }: { slug: string; registrar: boolean 
     const mensaje = (e: MessageEvent) => {
       const bid = e.source ? marcos.get(e.source as Window) : undefined;
       if (!bid) return;
-      let d: { event?: string; info?: { currentTime?: number; duration?: number }; data?: { seconds?: number; duration?: number } };
+      let d: { fmp?: string; s?: number; d?: number; event?: string; info?: { currentTime?: number; duration?: number }; data?: { seconds?: number; duration?: number } };
       try { d = typeof e.data === "string" ? JSON.parse(e.data) : e.data; } catch { return; }
-      if (/youtube/.test(e.origin) && d?.event === "infoDelivery" && d.info?.currentTime != null) tiempo(bid, d.info.currentTime, d.info.duration);
+      if (d?.fmp === "pantalla" && e.origin === location.origin && typeof d.s === "number") tiempo(bid, d.s, typeof d.d === "number" ? d.d : undefined);
+      else if (/youtube/.test(e.origin) && d?.event === "infoDelivery" && d.info?.currentTime != null) tiempo(bid, d.info.currentTime, d.info.duration);
       else if (/vimeo/.test(e.origin)) {
         if (d?.event === "ready") (e.source as Window).postMessage(JSON.stringify({ method: "addEventListener", value: "timeupdate" }), "*");
         else if (d?.event === "timeupdate" && d.data?.seconds != null) tiempo(bid, d.data.seconds, d.data.duration);

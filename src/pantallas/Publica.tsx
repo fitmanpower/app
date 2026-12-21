@@ -8,11 +8,10 @@ import { Reproductor, type ControlVideo } from "./Reproductor";
 type Datos = { titulo: string; descripcion: string | null; autor: string | null; duracion_s: number | null; recortes: Recorte[]; resumen: ResumenPantalla | null;
   transcripcion: Linea[]; mime: string | null; creada: string; partes: string[]; poster: string | null };
 
-export function PantallaPublica({ token }: { token: string }) {
+/** Datos públicos de la grabación (enlaces firmados de sus trozos), por su token. */
+function usePublica(token: string) {
   const [d, setD] = useState<Datos | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [ahora, setAhora] = useState(0);
-  const ctl = useRef<ControlVideo>(null);
   useEffect(() => {
     supabase().functions.invoke(`mkt-pantallas?accion=publica`, { body: { token } }).then(async ({ data, error: e }) => {
       if (e) {
@@ -23,6 +22,35 @@ export function PantallaPublica({ token }: { token: string }) {
       setD(data as Datos);
     });
   }, [token]);
+  return { d, error };
+}
+
+/**
+ * Reproductor solo (/e/<token>), para meterlo en un iframe en cualquier página: landings, webs externas, Notion…
+ * Avisa a la página que lo contiene del segundo que va viendo ({fmp: "pantalla", s, d}) para medir y lanzar automatizaciones.
+ */
+export function PantallaIncrustada({ token, auto }: { token: string; auto?: boolean }) {
+  const { d, error } = usePublica(token);
+  const ultimo = useRef(-1);
+  const onTiempo = useCallback((s: number) => {
+    const n = Math.floor(s);
+    if (n === ultimo.current || window.parent === window) return;
+    ultimo.current = n;
+    window.parent.postMessage({ fmp: "pantalla", token, s, d: d?.duracion_s ?? undefined }, "*");
+  }, [token, d?.duracion_s]);
+  if (error) return <div className="pan-incrustado msg">{error}</div>;
+  if (!d) return <div className="pan-incrustado msg"><span className="pan-cargando" aria-hidden /></div>;
+  return (
+    <div className="pan-incrustado">
+      <Reproductor partes={d.partes} mime={d.mime} duracion={d.duracion_s} recortes={d.recortes ?? []} poster={d.poster} onTiempo={onTiempo} auto={auto} lleno />
+    </div>
+  );
+}
+
+export function PantallaPublica({ token }: { token: string }) {
+  const { d, error } = usePublica(token);
+  const [ahora, setAhora] = useState(0);
+  const ctl = useRef<ControlVideo>(null);
   const onTiempo = useCallback((s: number) => setAhora(s), []);
   if (error) return <div className="pan-publica"><p>{error}</p></div>;
   if (!d) return <div className="pan-publica"><p className="m">Cargando…</p></div>;

@@ -164,3 +164,8 @@
 .pan-hall button:hover{background:var(--soft)}
 .pan-destinos{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:0 0 10px;display:flex;flex-direction:column;gap:6px}
 .pan-destinos legend{font-weight:700;font-size:13px;padding:0 4px}
+/* Reproductor insertado (/e/<token>) dentro de un iframe: ocupa todo el marco, sin bordes. */
+html:has(.pan-incrustado),body:has(.pan-incrustado){margin:0;height:100%;background:#000;overflow:hidden}
+.pan-incrustado{position:fixed;inset:0;background:#000}
+.pan-incrustado.msg{display:flex;align-items:center;justify-content:center;color:#ccc;font:14px/1.4 system-ui,sans-serif;padding:16px;text-align:center}
+.pan-video.lleno{border-radius:0;aspect-ratio:auto;width:100%;height:100%}
