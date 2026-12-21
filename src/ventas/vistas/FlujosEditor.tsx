@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useNumerosWa } from "@/formularios/vistas/RecordatoriosEditor";
 import { SelectEnvioEmail } from "@/formularios/vistas/EnvioEmail";
-import { DISPARADORES, ESTADOS_ELEGIBLES, flujoRecomendado, idReceta, recetaSugerida, type AdjuntoFlujo, type Agenda, type CondFlujo, type DisparadorFlujo, type Flujo, type PasoFlujo, type Resultado } from "../logica";
+import { DISPARADORES, RESULTADOS, ESTADOS_ELEGIBLES, flujoRecomendado, idReceta, recetaSugerida, type AdjuntoFlujo, type Agenda, type CondFlujo, type DisparadorFlujo, type Flujo, type PasoFlujo, type Resultado } from "../logica";
 
 const nid = () => "f" + Math.random().toString(36).slice(2, 9);
 const VARS = ["nombre", "nombre_completo", "cuando", "fecha", "hora", "closer", "setter", "meet", "enlace", "calendario", "telefono", "email", "no_cualifica", "ficha"];
@@ -135,9 +135,26 @@ export function RecetasPrellamada({ x, set, editor, aviso, resultado }: { x: Age
     if (!c) return set("flujos", todas.filter((f) => f.id !== id));
     set("flujos", ya ? todas.map((f) => (f.id === id ? { ...f, ...c } : f)) : [...todas, { id, resultado, disparador: d, activo: false, nombre: "", pasos: [], ...c }]);
   };
+  // Usar otra pestaña como base: copia sus recetas (con pasos nuevos, apagadas) en los momentos que aquí están vacíos.
+  const momentos = MOMENTOS_RECETA(resultado);
+  const recetasDe = (r: Resultado) => momentos.map((m) => todas.find((f) => f.id === idReceta(r, m.k))).filter((f): f is Flujo => !!f && f.pasos.length > 0);
+  const copiarDe = (r: Resultado) => {
+    const vacios = momentos.filter((m) => !(receta(m.k)?.pasos.length));
+    const nuevas = recetasDe(r).filter((f) => vacios.some((m) => m.k === f.disparador))
+      .map((f) => ({ ...f, id: idReceta(resultado, f.disparador), resultado, activo: false, pasos: conIdsNuevos(f.pasos) }));
+    if (!nuevas.length) { aviso("Aquí ya hay pasos en esos momentos: bórralos primero si quieres copiar los de la otra pestaña."); return; }
+    const ids = new Set(nuevas.map((f) => f.id));
+    set("flujos", [...todas.filter((f) => !ids.has(f.id)), ...nuevas]);
+    const saltados = recetasDe(r).length - nuevas.length;
+    aviso(`Copiado: ${nuevas.length} momento${nuevas.length === 1 ? "" : "s"}, apagado${nuevas.length === 1 ? "" : "s"}${saltados ? ` (${saltados} no, porque aquí ya tenían pasos)` : ""}. Cámbialo a tu gusto y pulsa «Guardar cambios».`);
+  };
+  const otras = RESULTADOS.filter((r) => r.k !== resultado && recetasDe(r.k).length > 0);
   return (
     <div className="flu rec">
-      {MOMENTOS_RECETA(resultado).map((m) => {
+      {editor && otras.length > 0 && <div className="av-copiar">
+        {otras.map((r) => <button key={r.k} type="button" className="ge-mas" onClick={() => copiarDe(r.k)}>⧉ Usar de base las recetas de «{r.t}» ({recetasDe(r.k).length})</button>)}
+      </div>}
+      {momentos.map((m) => {
         const f = receta(m.k);
         const sugerida = recetaSugerida(resultado, m.k, nid);
         const n = f?.pasos.length ?? 0;
@@ -241,7 +258,7 @@ function Paso({ p, ctx, cambiar, quitar, mover }: { p: PasoFlujo; ctx: Ctx; camb
         {p.tipo === "nota" && <label className="ge-campo">Texto de la nota (la ve el setter en la conversación del lead)
           <textarea rows={2} value={p.texto} disabled={!ctx.editor} onChange={(e) => cambiar({ texto: e.target.value })} /></label>}
       </div>}
-      {p.tipo === "cada_dia" && <div className="flu-ramas">
+      {p.tipo === "cada_dia" && <div className="flu-ramas una">
         <div className="flu-rama si"><div className="flu-rama-t">🔁 Cada día</div><Pasos pasos={p.pasos} poner={(pasos) => cambiar({ pasos })} ctx={ctx} /></div>
       </div>}
       {p.tipo === "si" && <div className="flu-ramas">

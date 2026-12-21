@@ -13,6 +13,12 @@ const LINEA: { k: Momento; t: string }[] = [
 /** Avisos al equipo (closer, setter o Slack); el resto van al lead. */
 const esEquipo = (n: Notificacion) => n.canal === "slack" || n.para !== "lead";
 const nombreRes = (r: Resultado) => RESULTADOS.find((x) => x.k === r)!.t;
+/** Aviso al equipo puesto solo para algunos resultados: sale también en la pestaña de esos resultados. */
+const soloAlgunos = (n: Notificacion) => resultadosDe(n).length < RESULTADOS.length;
+/** Qué avisos salen en cada pestaña: en las de resultado, los del lead y los del equipo solo para ese resultado; en Equipo, todos los del equipo. */
+const enPestana = (n: Notificacion, t: Pestana) => (t === "equipo" ? esEquipo(n) : resultadosDe(n).includes(t) && (!esEquipo(n) || soloAlgunos(n)));
+/** Los que son solo de esa pestaña (para «Copiar los de…»). */
+const soloDe = (n: Notificacion, r: Resultado) => resultadosDe(n).length === 1 && resultadosDe(n)[0] === r;
 
 const CANALES: { k: CanalAviso; t: string; i: string }[] = [
   { k: "email", t: "Email", i: "✉️" }, { k: "whatsapp", t: "WhatsApp", i: "💬" }, { k: "slack", t: "Slack", i: "#" },
@@ -45,7 +51,7 @@ export function EditorAvisos({ lista, onChange, equipo, editor, pestana, sinPest
   const tab = pestana ?? tabPropia;
   const [abierta, setAbierta] = useState<string | null>(null);
   const cambiar = (id: string, c: Partial<Notificacion>) => onChange(lista.map((n) => (n.id === id ? { ...n, ...c } : n)));
-  const enTab = (n: Notificacion, t: Pestana) => (t === "equipo" ? esEquipo(n) : !esEquipo(n) && resultadosDe(n).includes(t));
+  const enTab = enPestana;
   const anadir = (m: Momento) => {
     const equipoTab = tab === "equipo";
     const n: Notificacion = {
@@ -63,14 +69,14 @@ export function EditorAvisos({ lista, onChange, equipo, editor, pestana, sinPest
   };
   const copiarDe = (de: Resultado) => {
     if (tab === "equipo") return;
-    const copias = lista.filter((n) => !esEquipo(n) && resultadosDe(n).length === 1 && resultadosDe(n)[0] === de).map((n) => ({ ...n, id: nuevoId(), resultado: [tab] as Resultado[] }));
+    const copias = lista.filter((n) => soloDe(n, de)).map((n) => ({ ...n, id: nuevoId(), resultado: [tab] as Resultado[] }));
     if (copias.length) onChange([...lista, ...copias]);
   };
   // Todos los emails de este calendario por la misma vía (Gmail conectado o gestor de envíos).
   const emails = lista.filter((n) => n.canal === "email");
   const vias = [...new Set(emails.map((n) => n.desde || "admin"))];
   const pestanas: { k: Pestana; t: string }[] = [...RESULTADOS.map((r) => ({ k: r.k as Pestana, t: `${r.i} ${r.t}` })), { k: "equipo", t: "👥 Equipo" }];
-  const propios = (r: Resultado) => lista.filter((n) => !esEquipo(n) && resultadosDe(n).length === 1 && resultadosDe(n)[0] === r).length;
+  const propios = (r: Resultado) => lista.filter((n) => soloDe(n, r)).length;
   return (
     <div className="av">
       {editor && emails.length > 0 && (!sinPestanas || tab === "equipo") && (
@@ -92,7 +98,7 @@ export function EditorAvisos({ lista, onChange, equipo, editor, pestana, sinPest
       </div>}
       {!sinPestanas && <p className="av-tab-ayuda">{tab === "equipo"
         ? "Avisos al closer, al setter o a Slack. Por defecto salen en todas las llamadas; en cada uno puedes elegir solo un resultado."
-        : `Lo que recibe el lead cuando el formulario da «${nombreRes(tab)}». Sin formulario, la llamada cuenta como «Cualifica».`}</p>}
+        : `Lo que se manda (al lead, al closer, al setter o a Slack) cuando el formulario da «${nombreRes(tab)}». Sin formulario, la llamada cuenta como «Cualifica».`}</p>}
       {editor && tab !== "equipo" && (
         <div className="av-copiar">
           {RESULTADOS.filter((r) => r.k !== tab && propios(r.k) > 0).map((r) => (
@@ -158,9 +164,9 @@ function Aviso({ n, tab, equipo, editor, abierta, onAbrir, onCambio, onQuitar, o
             <label className="ge-campo">Canal<select value={n.canal} disabled={!editor} onChange={(e) => {
               const c = e.target.value as CanalAviso;
               onCambio({ canal: c, desde: c === "email" ? "admin" : c === "whatsapp" ? "empresa" : "", ...(c === "slack" ? { para: "closer" as const, enlaces: false } : {}) });
-            }}>{CANALES.filter((c) => equipoTab || c.k !== "slack").map((c) => <option key={c.k} value={c.k}>{c.t}</option>)}</select></label>
-            {n.canal !== "slack" && equipoTab && <label className="ge-campo">Para<select value={n.para} disabled={!editor} onChange={(e) => onCambio({ para: e.target.value as Notificacion["para"] })}>
-              <option value="closer">El closer de la llamada</option><option value="setter">El setter de la llamada</option></select></label>}
+            }}>{CANALES.map((c) => <option key={c.k} value={c.k}>{c.t}</option>)}</select></label>
+            {n.canal !== "slack" && <label className="ge-campo">Para<select value={n.para} disabled={!editor} onChange={(e) => { const para = e.target.value as Notificacion["para"]; onCambio(para === "lead" ? { para } : { para, modo: "fijo", enlaces: false }); }}>
+              {!equipoTab && <option value="lead">El lead</option>}<option value="closer">El closer de la llamada</option><option value="setter">El setter de la llamada</option></select></label>}
             <label className="ge-campo">Desde<select value={desde} disabled={!editor} onChange={(e) => onCambio({ desde: e.target.value === "otro" ? "https://hooks.slack.com/services/" : e.target.value })}>
               {desdeOpciones(n.canal, equipo).map((o) => <option key={o.k} value={o.k}>{o.t}</option>)}</select></label>
             {n.momento === "recordatorio" && <label className="ge-campo">Cuánto antes<div className="ge-num av-antes">
@@ -189,6 +195,7 @@ function Aviso({ n, tab, equipo, editor, abierta, onAbrir, onCambio, onQuitar, o
             </div>
           )}
           {compartido && <p className="av-nota">Este mensaje es el mismo en {res.map(nombreRes).join(", ")}: si lo cambias, cambia en todas.{editor && <> <button type="button" className="ge-mas" onClick={onSeparar}>Hacer uno propio para «{nombreRes(tab as Resultado)}»</button></>}</p>}
+          {!equipoTab && soloAlgunos(n) && esEquipo(n) && <p className="av-nota">Aviso al equipo solo para «{res.map(nombreRes).join("» y «")}». También sale en la pestaña «Avisos al equipo».</p>}
           {!equipoTab && <label className="av-check"><input type="checkbox" checked={!!n.sin_respuesta} disabled={!editor} onChange={(e) => onCambio({ sin_respuesta: e.target.checked })} />
             Solo si no nos ha contestado desde que reservó</label>}
           {n.canal === "slack" && desde === "otro" && <label className="ge-campo">Webhook del canal de Slack<input type="url" value={n.desde ?? ""} disabled={!editor} placeholder="https://hooks.slack.com/services/…" onChange={(e) => onCambio({ desde: e.target.value })} />

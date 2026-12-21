@@ -783,6 +783,7 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 .flu .flu-paso-cab:hover .flu-acc{opacity:1}
 .flu .flu-paso-cuerpo{border-top:1px solid var(--line,#eef0f3);padding:10px 12px;display:flex;flex-direction:column;gap:8px;background:var(--bg,#fff);border-radius:0 0 10px 10px}
 .flu .flu-ramas{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:0 10px 10px}
+.flu .flu-ramas.una{grid-template-columns:1fr}
 .flu .flu-rama{border-radius:10px;padding:6px;background:var(--bg,#fff);border:1px dashed var(--line,#d1d5db)}
 .flu .flu-rama-t{text-align:center;font-size:12px;font-weight:700}
 .flu .flu-rama.si .flu-rama-t{color:light-dark(#047857,color-mix(in srgb,#047857 55%,#fff))}.flu .flu-rama.no .flu-rama-t{color:light-dark(#b91c1c,color-mix(in srgb,#b91c1c 55%,#fff))}
