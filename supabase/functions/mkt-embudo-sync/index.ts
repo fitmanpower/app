@@ -1,9 +1,11 @@
 // Rellena las métricas automáticas de los embudos (mkt_embudo_ediciones.valores_auto) desde las herramientas conectadas.
 // Meta Ads (gasto, impresiones, clics, CTR, visitas a la landing, registros) por cuenta + filtro de nombre de campaña,
 // entre el inicio y el fin de captación de cada edición; Sendflow (clics, entradas y salidas de la campaña de la edición).
+// YouTube (pico de espectadores, duración media vista y duración del directo de cada clase con vídeo en cfg.videos).
 //   ?modo=sendflow_campanas  guarda la lista de campañas de Sendflow (cron diario y al conectar)
 //   ?edicion=<uuid>  solo esa edición (botón «Actualizar» de la app)
 //   ?modo=probar     lista las cuentas publicitarias que ve el token (para la pestaña Conexiones)
+//   ?modo=youtube_debug&video=<id>  respuesta cruda de YouTube para un vídeo
 // Protegida con la cabecera x-sync-key (clave aleatoria en mkt_config, solo legible con service role).
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -20,7 +22,7 @@ async function g(path: string, params: Record<string, string> = {}, token = TOKE
   return j;
 }
 
-type Metrica = { k: string; origen?: string; fuente?: string };
+type Metrica = { k: string; origen?: string; fuente?: string; clase?: string };
 type Cfg = { meta?: { cuenta?: string; filtro?: string } };
 
 const accion = (acts: { action_type: string; value: string }[] | undefined, ...tipos: string[]) => {
@@ -144,6 +146,64 @@ async function cortesDe(ed: any) {
   }
   return r;
 }
+// ───── YouTube (clases en directo del webinar): pico de espectadores, duración media vista y duración del directo ─────
+// Cada edición guarda en cfg.videos el id del vídeo de cada clase ({ c1: "…", c2: "…" }). Se usa la conexión de
+// YouTube de la app (refresh token en mkt_credenciales «youtube» + app de Google «google_app»).
+const YT = "https://www.googleapis.com/youtube/v3";
+const YTA = "https://youtubeanalytics.googleapis.com/v2/reports";
+async function tokenYoutube(eid: string): Promise<string | null> {
+  const [{ data: c }, { data: app }] = await Promise.all([
+    db.from("mkt_credenciales").select("secreto").eq("empresa_id", eid).eq("herramienta", "youtube").maybeSingle(),
+    db.from("mkt_credenciales").select("secreto,datos").eq("empresa_id", eid).eq("herramienta", "google_app").maybeSingle(),
+  ]);
+  if (!c?.secreto || !app?.secreto) return null;
+  const r = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: (app.datos as any).client_id, client_secret: app.secreto, refresh_token: c.secreto, grant_type: "refresh_token" }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!j.access_token) throw new Error("YouTube: " + (j.error_description ?? j.error ?? `Google ${r.status}`) + " (vuelve a conectar YouTube)");
+  return j.access_token as string;
+}
+async function ytJ(url: string, token: string) {
+  const r = await fetch(url, { headers: { authorization: `Bearer ${token}` } });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) throw new Error(`YouTube: ${j.error?.message ?? r.status}`);
+  return j;
+}
+/** «PT1H32M10S» → minutos. */
+const minutosIso = (d: string | undefined) => {
+  const m = /^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(d ?? "");
+  if (!m) return null;
+  return (Number(m[1] ?? 0) * 1440) + (Number(m[2] ?? 0) * 60) + Number(m[3] ?? 0) + Number(m[4] ?? 0) / 60;
+};
+/** Datos de un vídeo: duración del directo (inicio–fin reales; si no fue directo, la del vídeo), pico de espectadores
+ *  a la vez (informe «Concurrent viewers», solo con el filtro del vídeo) y duración media vista. */
+async function youtubeVideo(token: string, id: string, debug = false) {
+  const v = (await ytJ(`${YT}/videos?part=liveStreamingDetails,contentDetails,snippet&id=${encodeURIComponent(id)}`, token)).items?.[0];
+  if (!v) throw new Error(`YouTube: el vídeo ${id} no existe o no es de este canal`);
+  const ls = v.liveStreamingDetails ?? {};
+  const ini = ls.actualStartTime ? Date.parse(ls.actualStartTime) : NaN, fin = ls.actualEndTime ? Date.parse(ls.actualEndTime) : NaN;
+  const duracion = Number.isFinite(ini) && Number.isFinite(fin) ? (fin - ini) / 60000 : minutosIso(v.contentDetails?.duration);
+  const desde = String(ls.actualStartTime ?? v.snippet?.publishedAt ?? "2005-01-01").slice(0, 10);
+  const informe = (metricas: string, dims = "") => {
+    const u = new URL(YTA);
+    u.searchParams.set("ids", "channel==MINE"); u.searchParams.set("startDate", desde); u.searchParams.set("endDate", hoy());
+    u.searchParams.set("metrics", metricas); u.searchParams.set("filters", `video==${id}`);
+    if (dims) u.searchParams.set("dimensions", dims);
+    return ytJ(u.toString(), token);
+  };
+  const fila = (j: any) => Object.fromEntries(((j.columnHeaders ?? []) as any[]).map((h, i) => [h.name, j.rows?.[0]?.[i]]));
+  let pico: number | null = null, media: number | null = null;
+  const crudo: Record<string, unknown> = {};
+  try { const j = await informe("peakConcurrentViewers"); crudo.pico = j; const f = fila(j); if (f.peakConcurrentViewers != null) pico = Number(f.peakConcurrentViewers); }
+  catch (e) { crudo.pico = String(e); }
+  // Duración media de TODAS las visualizaciones (directo + diferido), la misma cifra que enseña YouTube Studio.
+  try { const j = await informe("averageViewDuration"); crudo.media = j; const f = fila(j); if (f.averageViewDuration != null) media = Number(f.averageViewDuration) / 60; }
+  catch (e) { crudo.media = String(e); }
+  return { pico, media, duracion, ...(debug ? { crudo, live: ls, titulo: v.snippet?.title } : {}) };
+}
+
 const sinAcentos = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 /** Si la edición no tiene campaña elegida, busca la de su mes (p. ej. «WEBINAR NOVIEMBRE» para una edición de noviembre). */
@@ -213,6 +273,17 @@ Deno.serve(async (req) => {
     return Response.json(res);
   }
 
+  // Diagnóstico: qué devuelve YouTube para un vídeo (?modo=youtube_debug&video=<id>[&empresa=<uuid>]).
+  if (url.searchParams.get("modo") === "youtube_debug") {
+    let eid = url.searchParams.get("empresa");
+    if (!eid) { const { data } = await db.from("mkt_credenciales").select("empresa_id").eq("herramienta", "youtube").limit(1).maybeSingle(); eid = data?.empresa_id ?? null; }
+    try {
+      const tk = eid ? await tokenYoutube(eid) : null;
+      if (!tk) return Response.json({ error: "YouTube sin conectar" });
+      return Response.json(await youtubeVideo(tk, url.searchParams.get("video") ?? "", true));
+    } catch (e) { return Response.json({ error: String(e) }); }
+  }
+
   if (url.searchParams.get("modo") === "probar") {
     try {
       const j = await g("/me/adaccounts", { fields: "id,name,account_status", limit: "50" });
@@ -266,6 +337,9 @@ Deno.serve(async (req) => {
     return sfCache.get(eid)!;
   };
   let sfEsperar = false, sfEsperado = false;
+  // YouTube: un token de acceso por empresa y vuelta (null = sin conectar).
+  const ytTokens = new Map<string, Promise<string | null>>();
+  const ytTokenDe = (eid: string) => { if (!ytTokens.has(eid)) ytTokens.set(eid, tokenYoutube(eid)); return ytTokens.get(eid)!; };
   for (const ed of eds ?? []) {
     const emb = (ed as any).mkt_embudos;
     if (!emb || emb.archivado) continue;
@@ -274,7 +348,8 @@ Deno.serve(async (req) => {
     const autosSf = ms.filter((m) => m.origen === "auto" && m.fuente?.startsWith("sendflow."));
     const autosPag = ms.filter((m) => m.origen === "auto" && m.fuente?.startsWith("pagina."));
     const autosGhl = ms.filter((m) => m.origen === "auto" && m.fuente === "ghl.leads");
-    if (!autosMeta.length && !autosSf.length && !autosPag.length && !autosGhl.length) continue;
+    const autosYt = ms.filter((m) => m.origen === "auto" && m.fuente?.startsWith("youtube.") && m.clase);
+    if (!autosMeta.length && !autosSf.length && !autosPag.length && !autosGhl.length && !autosYt.length) continue;
     // Cada hora se releen solo las ediciones recientes o futuras; las antiguas, una vez, si les falta algún dato.
     const reciente = !!soloEd || !ed.fecha_clave || ed.fecha_clave >= corte;
     // Los cortes (hasta la víspera de una clase) salen de mkt_wa_dia, no de Sendflow directamente.
@@ -284,7 +359,10 @@ Deno.serve(async (req) => {
     const faltaGhl = !!emb.cfg?.ghl?.form && autosGhl.some((m) => (ed.valores_auto ?? {})[m.k] == null);
     // Impresiones (para el CPM de «Cuellos de botella»): las ediciones antiguas se leen de Meta una sola vez si les faltan.
     const faltaImp = !!(ed.inicio ?? ed.fecha_clave) && autosMeta.some((m) => m.fuente === "meta.impresiones" && (ed.valores_auto ?? {})[m.k] == null);
-    if (!reciente && !faltaSf && !faltaGhl && !faltaImp) {
+    // YouTube: las ediciones antiguas se leen una vez si a una clase con vídeo le falta algún dato.
+    const videos = ((ed.cfg as any)?.videos ?? {}) as Record<string, string>;
+    const faltaYt = autosYt.some((m) => videos[m.clase!] && (ed.valores_auto ?? {})[m.k] == null) && !(ed.valores_auto ?? {})._yt_sin_datos;
+    if (!reciente && !faltaSf && !faltaGhl && !faltaImp && !faltaYt) {
       // Edición antigua: solo se recalculan los cortes (por si se han escrito días a mano o por la API).
       if (autosCorte.length) {
         const r = await cortesDe(ed);
@@ -356,6 +434,27 @@ Deno.serve(async (req) => {
           if (e) errores.push("GoHighLevel: " + e.message); else poner(autosGhl, { "ghl.leads": Number(n) });
         }
       }
+    }
+
+    // YouTube: por cada clase con vídeo, pico de espectadores, duración media vista y duración del directo.
+    if (autosYt.length && (reciente || faltaYt)) {
+      try {
+        const tk = await ytTokenDe(ed.empresa_id);
+        if (tk) {
+          let sinDatos = true;
+          for (const c of [...new Set(autosYt.map((m) => m.clase!))]) {
+            const lista = autosYt.filter((m) => m.clase === c);
+            if (!videos[c]) { for (const m of lista) delete va[m.k]; continue; }
+            try {
+              const r = await youtubeVideo(tk, videos[c]);
+              if (r.pico != null || r.media != null) sinDatos = false;
+              poner(lista, { "youtube.pico": r.pico, "youtube.duracion_media": r.media, "youtube.duracion": r.duracion });
+            } catch (e) { errores.push(`${c}: ` + String((e as Error).message ?? e).slice(0, 200)); }
+          }
+          // Vídeos sin estadísticas (p. ej. de otro canal): no se vuelve a intentar cada hora en ediciones antiguas.
+          if (sinDatos && !reciente) va._yt_sin_datos = 1; else delete va._yt_sin_datos;
+        }
+      } catch (e) { errores.push(String((e as Error).message ?? e).slice(0, 300)); }
     }
 
     // Si la edición se lee solo por las impresiones, no se llama a Sendflow (límite de 1 llamada por minuto).
