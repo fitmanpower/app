@@ -2,6 +2,8 @@
 import { supabase } from "@/lib/supabase";
 import { fallo } from "@/marketing/datos/sesion";
 import { normalizar, type Landing } from "./modelo";
+import { crearFormulario, guardarFormulario, leerFormulario, publicar } from "@/formularios/datos";
+import { REGISTRO } from "@/formularios/plantillas-categorias";
 
 export type Pagina = {
   id: string; empresa_id: string; nombre: string; grupo: string; slug: string; activo: boolean;
@@ -85,12 +87,13 @@ export async function subirImagen(eid: string, archivo: File): Promise<string> {
 }
 
 /** Formularios y calendarios de la empresa para elegirlos en los bloques. */
-export async function leerDestinos(eid: string): Promise<{ formularios: { slug: string; nombre: string; activo: boolean }[]; calendarios: { slug: string; nombre: string }[] }> {
+export type Destinos = { formularios: { id: string; slug: string; nombre: string; activo: boolean }[]; calendarios: { slug: string; nombre: string }[] };
+export async function leerDestinos(eid: string): Promise<Destinos> {
   const [f, c] = await Promise.all([
-    sb().from("mkt_frm_formularios").select("slug,nombre,activo").eq("empresa_id", eid).order("nombre"),
+    sb().from("mkt_frm_formularios").select("id,slug,nombre,activo").eq("empresa_id", eid).order("nombre"),
     sb().from("mkt_agendas").select("slug,nombre").eq("empresa_id", eid).order("nombre"),
   ]);
-  return { formularios: (f.data ?? []) as { slug: string; nombre: string; activo: boolean }[], calendarios: ((c.data ?? []) as { slug: string | null; nombre: string }[]).filter((x) => x.slug) as { slug: string; nombre: string }[] };
+  return { formularios: (f.data ?? []) as Destinos["formularios"], calendarios: ((c.data ?? []) as { slug: string | null; nombre: string }[]).filter((x) => x.slug) as { slug: string; nombre: string }[] };
 }
 
 export type Evento = { tipo: "clic" | "scroll" | "video"; bloque: string | null; x: number | null; y: number | null; valor: number | null; extra: number | null; movil: boolean; visita: string; created_at: string };
@@ -105,4 +108,15 @@ export async function leerEventos(pid: string, desde: string): Promise<Evento[]>
     if ((data ?? []).length < 1000) break;
   }
   return out;
+}
+
+/** Crea desde el editor de la landing un formulario de registro (nombre, email, WhatsApp), ya publicado para que la página funcione.
+ *  Luego se cambia como cualquier otro en Herramientas › Formularios. */
+export async function crearFormularioLanding(eid: string, nombre: string): Promise<Destinos["formularios"][number]> {
+  const contenido = structuredClone(REGISTRO);
+  const id = await crearFormulario(eid, { nombre, tipo: "lead_magnet", contenido });
+  await publicar(id, contenido);
+  await guardarFormulario(id, { activo: true });
+  const f = await leerFormulario(id);
+  return { id, slug: f?.slug ?? "", nombre, activo: true };
 }

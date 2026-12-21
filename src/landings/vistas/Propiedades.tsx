@@ -6,7 +6,9 @@ import { subirImagen } from "../datos";
 import { supabase } from "@/lib/supabase";
 import { duracionTxt, guardarPantalla, leerPantallas, type PantallaFila } from "@/pantallas/datos";
 
-type Destinos = { formularios: { slug: string; nombre: string; activo: boolean }[]; calendarios: { slug: string; nombre: string }[] };
+type Destinos = { formularios: { id: string; slug: string; nombre: string; activo: boolean }[]; calendarios: { slug: string; nombre: string }[] };
+/** Crea un formulario de registro nuevo (desde el editor) y devuelve su slug. */
+export type NuevoForm = (nombre: string) => Promise<string>;
 
 export const Campo = ({ t, ayuda, children }: { t: string; ayuda?: string; children: ReactNode }) => (
   <label className="lpe-campo"><span>{t}</span>{children}{ayuda && <small>{ayuda}</small>}</label>
@@ -84,7 +86,7 @@ function EstiloComun({ e, on, texto }: { e: Estilo; on: (x: Estilo) => void; tex
   </details>;
 }
 
-export function PropsBloque({ b, on, eid, destinos, secciones, l }: { b: Bloque; on: (x: Partial<Bloque>) => void; eid: string; destinos: Destinos; secciones: Seccion[]; l: Landing }) {
+export function PropsBloque({ b, on, eid, destinos, secciones, l, nuevoForm }: { b: Bloque; on: (x: Partial<Bloque>) => void; eid: string; destinos: Destinos; secciones: Seccion[]; l: Landing; nuevoForm?: NuevoForm }) {
   const est = <EstiloComun e={b.estilo ?? {}} on={(estilo) => on({ estilo })} texto={b.tipo === "texto" || b.tipo === "lista"} />;
   switch (b.tipo) {
     case "texto": return <>
@@ -150,9 +152,10 @@ export function PropsBloque({ b, on, eid, destinos, secciones, l }: { b: Bloque;
       {est}
     </>;
     case "formulario": return <>
-      <Campo t="Formulario" ayuda="Los formularios se crean en Herramientas › Formularios"><select value={b.slug} onChange={(e) => on({ slug: e.target.value })}>
+      <Campo t="Formulario" ayuda="Elige uno de Herramientas › Formularios o crea uno aquí"><select value={b.slug} onChange={(e) => on({ slug: e.target.value })}>
         <option value="">{esDeFuera(b.slug) ? "Formulario de fuera (enlace de abajo)" : "Elige…"}</option>{destinos.formularios.map((f) => <option key={f.slug} value={f.slug}>{f.nombre}{f.activo ? "" : " (sin publicar)"}</option>)}
       </select></Campo>
+      <CrearOEditar slug={b.slug} destinos={destinos} nuevoForm={nuevoForm} nombre={`Registro · ${l.ajustes.titulo || "landing"}`} on={(slug) => on({ slug })} />
       <EnlaceFuera v={b.slug} on={(slug) => on({ slug })} />
       <Campo t="Alto inicial" ayuda="Luego se ajusta solo al contenido"><Num v={b.alto} on={(alto) => on({ alto })} min={200} max={2000} sufijo="px" /></Campo>
       {est}
@@ -217,8 +220,8 @@ export function PropsSeccion({ s, on, eid, nCols, onCols }: { s: Seccion; on: (x
   </>;
 }
 
-export function PropsPagina({ a, on, eid, destinos, nombre, slug, grupo, onNombre, onSlug, onGrupo, grupos }: {
-  a: Ajustes; on: (x: Partial<Ajustes>) => void; eid: string; destinos: Destinos;
+export function PropsPagina({ a, on, eid, destinos, nombre, slug, grupo, onNombre, onSlug, onGrupo, grupos, nuevoForm }: {
+  a: Ajustes; on: (x: Partial<Ajustes>) => void; eid: string; destinos: Destinos; nuevoForm?: NuevoForm;
   nombre: string; slug: string; grupo: string; onNombre: (x: string) => void; onSlug: (x: string) => void; onGrupo: (x: string) => void; grupos: string[];
 }) {
   const [s, setS] = useState(slug);
@@ -258,6 +261,7 @@ export function PropsPagina({ a, on, eid, destinos, nombre, slug, grupo, onNombr
         {(a.emergente.tipo === "calendario" ? destinos.calendarios : destinos.formularios).map((x) => <option key={x.slug} value={x.slug}>{x.nombre}</option>)}
         {esDeFuera(a.emergente.slug) && <option value={a.emergente.slug}>De fuera (enlace de abajo)</option>}
       </select></Campo>
+      {a.emergente.tipo === "formulario" && <CrearOEditar slug={a.emergente.slug} destinos={destinos} nuevoForm={nuevoForm} nombre={`Registro · ${a.titulo || nombre || "landing"}`} on={(slug) => on({ emergente: { ...a.emergente!, slug } })} />}
       <EnlaceFuera v={a.emergente.slug} on={(slug) => on({ emergente: { ...a.emergente!, slug } })} />
       <Campo t="Título de la ventana (opcional)"><input value={a.emergente.titulo ?? ""} onChange={(e) => on({ emergente: { ...a.emergente!, titulo: e.target.value || undefined } })} /></Campo>
     </>}
@@ -350,4 +354,22 @@ function EnlaceFuera({ v, on }: { v: string; on: (slug: string) => void }) {
   return <Campo t="…o enlace de otra herramienta" ayuda="Por ejemplo el de un formulario de GHL (https://api.leadconnectorhq.com/widget/form/…)">
     <input value={t} placeholder="https://…" onChange={(e) => { setT(e.target.value); const x = e.target.value.trim(); if (esDeFuera(x)) on(x); else if (!x && esDeFuera(v)) on(""); }} />
   </Campo>;
+}
+
+/** Debajo del selector de formulario: crear uno de registro sin salir del editor, o abrir el elegido en Formularios para cambiarlo. */
+function CrearOEditar({ slug, destinos, nuevoForm, nombre, on }: { slug: string; destinos: Destinos; nuevoForm?: NuevoForm; nombre: string; on: (slug: string) => void }) {
+  const [creando, setCreando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const actual = destinos.formularios.find((f) => f.slug === slug);
+  const crear = async () => {
+    if (!nuevoForm) return;
+    setCreando(true); setError(null);
+    try { on(await nuevoForm(nombre)); } catch (e) { setError((e as Error).message); }
+    setCreando(false);
+  };
+  return <div className="lpe-fila" style={{ gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
+    {nuevoForm && <button type="button" className="btn mini" disabled={creando} onClick={() => void crear()} title="Nombre, email y WhatsApp, ya publicado. Luego lo cambias en Formularios">{creando ? "Creando…" : "＋ Crear formulario de registro"}</button>}
+    {actual && <a className="btn mini ghost" href={`/formularios/${actual.id}`} target="_blank" rel="noopener">✏️ Editar este formulario</a>}
+    {error && <small className="lpe-error">{error}</small>}
+  </div>;
 }

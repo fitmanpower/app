@@ -4,7 +4,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type DragEvent, type MouseEvent } from "react";
 import { useMarketing } from "@/marketing/Contexto";
-import { enlaceLanding, guardarPagina, leerDestinos, leerEventos, leerPagina, leerPaginas, publicarPagina, type Evento, type Pagina } from "../datos";
+import { crearFormularioLanding, enlaceLanding, guardarPagina, leerDestinos, leerEventos, leerPagina, leerPaginas, publicarPagina, type Destinos, type Evento, type Pagina } from "../datos";
 import { CATALOGO, nombreBloque, nuevaSeccion, nuevoBloque, resumenBloque, revisar, type Bloque, type Landing } from "../modelo";
 import * as op from "../ops";
 import { Render, urlFuente } from "../Render";
@@ -26,7 +26,7 @@ export function Editor({ id }: { id: string }) {
   const [movil, setMovil] = useState(false);
   const [estado, setEstado] = useState<"guardado" | "pendiente" | "guardando" | "error">("guardado");
   const [confirmar, setConfirmar] = useState<string[] | null>(null);
-  const [destinos, setDestinos] = useState<{ formularios: { slug: string; nombre: string; activo: boolean }[]; calendarios: { slug: string; nombre: string }[] }>({ formularios: [], calendarios: [] });
+  const [destinos, setDestinos] = useState<Destinos>({ formularios: [], calendarios: [] });
   const [grupos, setGrupos] = useState<string[]>([]);
   const [marca, setMarca] = useState<Marca>(null);
   const atras = useRef<Landing[]>([]), alante = useRef<Landing[]>([]);
@@ -53,6 +53,13 @@ export function Editor({ id }: { id: string }) {
     leerDestinos(sesion.empresaId).then(setDestinos, () => {});
     leerPaginas(sesion.empresaId).then((ps) => setGrupos([...new Set(ps.map((x) => x.grupo).filter(Boolean))]), () => {});
   }, [id, sesion.empresaId]);
+
+  /** Formulario de registro nuevo desde el editor: se crea publicado y pasa a la lista para elegirlo. */
+  const nuevoForm = async (nombre: string) => {
+    const f = await crearFormularioLanding(sesion.empresaId, nombre);
+    setDestinos((d) => ({ ...d, formularios: [...d.formularios, f].sort((x, y) => x.nombre.localeCompare(y.nombre)) }));
+    return f.slug;
+  };
 
   const guardar = useCallback(async () => {
     if (!lRef.current) return;
@@ -324,7 +331,7 @@ export function Editor({ id }: { id: string }) {
         <div className="lpe-der-cuerpo" key={sel ? sel.id : "pagina"}>
           <fieldset disabled={!editor}>
             {sel?.t === "b" && bSel ? <>
-              <PropsBloque b={bSel} l={l} eid={sesion.empresaId} destinos={destinos} secciones={l.secciones}
+              <PropsBloque b={bSel} l={l} eid={sesion.empresaId} destinos={destinos} secciones={l.secciones} nuevoForm={nuevoForm}
                 on={(c) => cambiarCampo(bSel.id + Object.keys(c).join(), (x) => op.cambiarBloque(x, bSel.id, c))} />
               {bSel.tipo === "video" ? <PropsHitos b={bSel} on={(hitos) => cambiar((x) => op.cambiarBloque(x, bSel.id, { hitos }))} />
                 : <PropsAparecer b={bSel} l={l} on={(estilo) => cambiar((x) => op.cambiarBloque(x, bSel.id, { estilo }))} />}
@@ -345,7 +352,7 @@ export function Editor({ id }: { id: string }) {
                   <small className="frm-mut">En {movil ? "📱 móvil" : "🖥️ ordenador"} (cambia arriba para ver el otro). Los colores sobre la página son los clics: azul pocos, rojo muchos. Elige un vídeo para ver cuánto lo ven.</small>
                 </>; })()}
               </div>}
-              <PropsPagina a={l.ajustes} eid={sesion.empresaId} destinos={destinos} grupos={grupos}
+              <PropsPagina a={l.ajustes} eid={sesion.empresaId} destinos={destinos} grupos={grupos} nuevoForm={nuevoForm}
                 nombre={p.nombre} slug={p.slug} grupo={p.grupo}
                 onNombre={(nombre) => guardarDatos({ nombre })} onGrupo={(grupo) => { setP({ ...p, grupo }); guardarDatos({ grupo }); }} onSlug={(slug) => guardarDatos({ slug })}
                 on={(c) => cambiarCampo("ajustes" + Object.keys(c).join(), (x) => ({ ...x, ajustes: { ...x.ajustes, ...c } }))} /></>}
