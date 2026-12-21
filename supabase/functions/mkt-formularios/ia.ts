@@ -43,8 +43,11 @@ export const GROQ_TEXTO = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"];
 const GROQ_AUDIO = ["whisper-large-v3-turbo", "whisper-large-v3"];
 const NOMBRE: Record<string, string> = { claude: "Claude", gemini: "Gemini", gemini_servidor: "Gemini", groq: "Groq" };
 
-/** Todas las IAs están ocupadas o caídas: es pasajero, se puede reintentar más tarde. */
-export class LimiteIA extends Error {}
+/** Todas las IAs están ocupadas o caídas: es pasajero, se puede reintentar más tarde.
+ *  «propio» = alguna IA estaba libre pero no pudo con esto en concreto (un audio que no entiende): lo siguiente de la cola sí puede salir. */
+export class LimiteIA extends Error {
+  constructor(m: string, public propio = false) { super(m); }
+}
 
 // ───── Fallos: qué ha pasado y cuánto tiempo hay que apartar a esa IA ─────
 type Alcance = "nada" | "modelo" | "proveedor";
@@ -112,7 +115,7 @@ export async function enCadena<T>(db: SupabaseClient, empresa: string, tarea: Ta
   const guardadas = new Map(((data ?? []) as { clave: string; hasta: string }[]).map((x) => [x.clave, Date.parse(x.hasta)]));
   const libreEn = (s: Paso<T>) => Math.max(0, ...[s.p, `${s.p}/${s.m}`].flatMap((k) => [guardadas.get(k) ?? 0, enMemoria.get(`${empresa}|${k}`) ?? 0]));
   const fallos: string[] = [];
-  let pasajero = false;
+  let pasajero = false, propio = false;
 
   const probar = async (s: Paso<T>): Promise<{ v: T; modelo: string } | null> => {
     const queda = fin - Date.now();
@@ -128,6 +131,7 @@ export async function enCadena<T>(db: SupabaseClient, empresa: string, tarea: Ta
       const f = e instanceof FalloIA ? e : sinRespuesta(e);
       olvidarSiRetirado(f.message, s.p.startsWith("gemini") ? s.m : undefined);
       pasajero ||= f.pasajero;
+      propio ||= f.alcance === "nada" && !f.pasajero;
       fallos.push(`${NOMBRE[s.p] ?? s.p} (${s.m}): ${f.message}`);
       apuntar(db, { ...fila, ok: false, ms: Date.now() - t0, error: f.message.slice(0, 300) });
       if (f.alcance !== "nada") {
@@ -156,7 +160,7 @@ export async function enCadena<T>(db: SupabaseClient, empresa: string, tarea: Ta
   }
   apuntar(db, { empresa_id: empresa, tarea, proveedor: "ninguna", modelo: "", ok: false, error: fallos.join(" · ").slice(0, 300) || "Todas apartadas" });
   console.error("ia sin respuesta", tarea, fallos.join(" · "));
-  if (pasajero) throw new LimiteIA("Todas las IAs conectadas están sin cupo o caídas ahora mismo; prueba en un rato.");
+  if (pasajero) throw new LimiteIA("Todas las IAs conectadas están sin cupo o caídas ahora mismo; prueba en un rato.", propio);
   throw new Error("La IA no respondió: " + fallos.join(" · ").slice(0, 300));
 }
 
@@ -344,13 +348,22 @@ async function subirAGemini(key: string, a: Audio, senal: AbortSignal): Promise<
     body: JSON.stringify({ file: { display_name: "audio" } }) }).catch((e) => { throw sinRespuesta(e); });
   const up = ini.headers.get("x-goog-upload-url");
   if (!up) { const t = await ini.text(); throw falloDe(ini.status, "No dejó subir el audio", t.slice(0, 2000)); }
-  let f = (await pedir(up, { method: "POST", signal: senal, headers: { "X-Goog-Upload-Offset": "0", "X-Goog-Upload-Command": "upload, finalize", "content-type": mime }, body: a.blob })).file;
+  let f = (await pedir(up, { method: "POST", signal: senal, headers: { "X-Goog-Upload-Offset": "0", "X-Goog-Upload-Command": "upload, finalize", "content-type": mime }, body: await a.blob.arrayBuffer() })).file;
   for (let i = 0; i < 30 && f?.state === "PROCESSING"; i++) {
     await new Promise((x) => setTimeout(x, 2000));
     f = await pedir(`${GM}/v1beta/${f.name}`, { headers: H, signal: senal });
   }
   if (!f?.uri || f.state !== "ACTIVE") throw new FalloIA("No terminó de preparar el audio", "nada", 0, true);
   return f;
+}
+
+/** Hasta aquí el audio va dentro de la petición (Gemini admite 20 MB en total); si pesa más, se sube aparte. */
+const EN_PETICION = 12e6;
+async function enBase64(b: Blob): Promise<string> {
+  const u = new Uint8Array(await b.arrayBuffer());
+  let s = "";
+  for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000));
+  return btoa(s);
 }
 
 /** Transcribe un audio. Con «equipo», cada línea dice quién habla; sin él, «q» va vacío. Lista vacía = no se oye a nadie. */
@@ -364,12 +377,17 @@ export async function transcribir(db: SupabaseClient, empresa: string, a: Audio,
     if (!subidos.has(key)) { const p = subirAGemini(key, a, s); subidos.set(key, p); p.catch(() => subidos.delete(key)); }
     return subidos.get(key)!;
   };
+  let b64: Promise<string> | undefined;
   const gemini = await pasosGemini<Linea[]>(c, "ligero", async (key, mo, s) => {
-    const f = await subir(key, s);
-    const r = await pedirGemini(key, mo, {
-      contents: [{ role: "user", parts: [{ file_data: { mime_type: a.mime.split(";")[0] || "audio/webm", file_uri: f.uri } }, { text: pide }] }],
+    const mime_type = a.mime.split(";")[0] || "audio/webm";
+    const pedirCon = (parte: Any) => pedirGemini(key, mo, {
+      contents: [{ role: "user", parts: [parte, { text: pide }] }],
       generationConfig: { temperature: 0.1, maxOutputTokens: 65000, responseMimeType: "application/json", ...pensarGemini(mo, 0) },
     }, s);
+    const subido = async () => pedirCon({ file_data: { mime_type, file_uri: (await subir(key, s)).uri } });
+    // Los audios largos de WhatsApp subidos aparte salen como «corrupted, or malformed» y dentro de la petición no. Si pasa al revés, se prueba la otra vía.
+    const r = a.blob.size > EN_PETICION ? await subido()
+      : await pedirCon({ inline_data: { mime_type, data: await (b64 ??= enBase64(a.blob)) } }).catch((e) => { if (/corrupted|malformed/i.test(String(e?.message))) return subido(); throw e; });
     let l: Any[];
     try { l = json<{ l?: Any[] }>(r.v).l ?? []; } catch { throw new FalloIA("La transcripción llegó cortada"); }
     return { uso: r.uso, v: l.map((x) => ({ s: Math.max(0, Math.round(Number(x.s) || 0)), q: a.equipo ? String(x.q ?? "Participante").slice(0, 60) : "", t: String(x.t ?? "").trim() })).filter((x) => x.t) };

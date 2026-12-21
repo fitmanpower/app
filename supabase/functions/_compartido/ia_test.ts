@@ -100,6 +100,19 @@ Deno.test({ ...op, name: "voz: Gemini primero; si se cae, Whisper", fn: async ()
   b = base(TODAS); l = red({ gemini: deGemini('{"l":[{"s":0,"t":"hola"}]}') });
   igual((await transcribir(b.db, b.empresa, audio)).lineas[0].t, "hola"); igual(l, ["gemini"]);
 } });
+Deno.test({ ...op, name: "voz: audio que no entienden y el resto sin cupo → no para la cola; todo sin cupo → sí", fn: async () => {
+  const mal = error(400, "Unable to process input: the file or media data is empty, corrupted, or malformed.");
+  Deno.env.delete("GEMINI_API_KEY");
+  let b = base({ gemini: "g" }); red({ gemini: (u, i) => (u.includes("lite") ? mal : error(429, "quota per day"))(), });
+  let e = await transcribir(b.db, b.empresa, audio).catch((x) => x); igual([e instanceof LimiteIA, e.propio], [true, true]);
+  b = base({ gemini: "g" }); red({ gemini: error(429, "quota per day") });
+  e = await transcribir(b.db, b.empresa, audio).catch((x) => x); igual([e instanceof LimiteIA, e.propio], [true, false]);
+} });
+Deno.test({ ...op, name: "voz: va dentro de la petición; si la rechaza, subida aparte", fn: async () => {
+  const b = base(TODAS), vias: string[] = [];
+  red({ gemini: (_u, i) => { const d = "inline_data" in JSON.parse(i.body).contents[0].parts[0]; vias.push(d ? "dentro" : "aparte"); return (d ? error(400, "file corrupted, or malformed") : deGemini('{"l":[{"s":0,"t":"hola"}]}'))(); } });
+  igual((await transcribir(b.db, b.empresa, audio)).lineas[0].t, "hola"); igual(vias, ["dentro", "aparte"]);
+} });
 Deno.test({ ...op, name: "voz: silencio → lista vacía, sin frases inventadas", fn: async () => {
   const b = base(TODAS); red({ gemini: error(503, "down"), whisper: () => Response.json({ segments: [{ start: 0, text: " Subtítulos realizados por la comunidad de Amara.org", no_speech_prob: 0.4 }], duration: 3 }) });
   igual((await transcribir(b.db, b.empresa, audio)).lineas, []);
