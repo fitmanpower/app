@@ -39,7 +39,7 @@ const LogoIg = () => <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden
 /** Logo de FitManPower (copiado de su web a nuestro almacenamiento público). */
 const LOGO = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/mkt-portadas/marca/logo.webp`;
 
-const IG = ["/marketing/hoy", "/marketing/planificar", "/marketing/perfil", "/marketing/contenidos", "/marketing/stories"];
+const IG = ["/marketing/instagram", "/marketing/hoy", "/marketing/planificar", "/marketing/perfil", "/marketing/contenidos", "/marketing/stories"];
 
 export function Lateral() {
   const ruta = usePathname();
@@ -90,13 +90,16 @@ export function Lateral() {
           <button type="button" className="lat-ocultar" onClick={cambiarOculto} title="Ocultar el menú" aria-label="Ocultar el menú">«</button>
         </div>
         <nav>
-          {(ve("/marketing/hoy") || ve("/marketing/embudos") || ve("/comunidades")) && <div className="lat-sec">Marketing</div>}
-          {item("/marketing/hoy", "Instagram", IG.includes(ruta), <span className="lat-ico" aria-hidden><LogoIg /></span>)}
+          {(ve("/marketing/hoy") || ve("/comunidades")) && <div className="lat-sec">Marketing</div>}
+          {item("/marketing/instagram", "Instagram", IG.includes(ruta), <span className="lat-ico" aria-hidden><LogoIg /></span>)}
           {item("/comunidades", "Comunidades de WhatsApp", ruta.startsWith("/comunidades"), <span className="lat-ico" aria-hidden><IconoComunidad size={16} /></span>)}
 
           {ve("/marketing/embudos") && <div className="lat-sec">Embudos</div>}
           {ve("/marketing/embudos") && embudos.map((e) => item(`/marketing/embudos/${e.id}`, e.nombre, ruta === `/marketing/embudos/${e.id}`, <span className="lat-ico" aria-hidden>{iconoEmbudo(e.nombre)}</span>))}
           {ve("/marketing/embudos") && item("/marketing/embudos", "Todos los embudos", ruta === "/marketing/embudos", <span className="lat-ico" aria-hidden>➕</span>)}
+
+          {ve("/marketing/anuncios") && <div className="lat-sec">Anuncios</div>}
+          {item("/marketing/anuncios", "Meta Ads", ruta.startsWith("/marketing/anuncios"), <span className="lat-ico" aria-hidden>📣</span>)}
 
           {ve("/conversaciones") && <div className="lat-sec">Setting</div>}
           {item("/conversaciones", "Conversaciones", ruta.startsWith("/conversaciones"), <span className="lat-ico" aria-hidden>💬</span>)}

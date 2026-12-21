@@ -4,8 +4,9 @@ import { usePathname } from "next/navigation";
 import { useMarketing } from "../Contexto";
 import { hoy } from "../logica/contenido";
 
-// Cabecera del apartado Instagram (embudo especial): sus pestañas y el botón de nueva pieza.
+// Cabecera del apartado Instagram (embudo especial): sus pestañas (Panel general primero) y el botón de nueva pieza.
 const PESTANAS = [
+  { href: "/marketing/instagram", t: "Panel" },
   { href: "/marketing/hoy", t: "Hoy" },
   { href: "/marketing/planificar", t: "Planificar" },
   { href: "/marketing/perfil", t: "Perfil" },
