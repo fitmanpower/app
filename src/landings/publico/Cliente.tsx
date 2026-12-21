@@ -2,7 +2,7 @@
 // Lo que pasa en el navegador de la visita: contar la visita y los clics, píxel de Meta, ventana emergente y código propio de la cabecera.
 import { useEffect, useRef, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
-import type { Ajustes } from "../modelo";
+import { srcIncrustado, type Ajustes } from "../modelo";
 import { Incrustado } from "./Incrustado";
 import { Medidor } from "./Medidor";
 
@@ -57,7 +57,7 @@ export function Cliente({ slug, ajustes, prueba }: { slug: string; ajustes: Ajus
       <div className="lp-emergente-caja">
         <button type="button" className="lp-emergente-x" aria-label="Cerrar" onClick={() => dlg.current?.close()}>✕</button>
         {em.titulo && <h2>{em.titulo}</h2>}
-        <Incrustado src={`/${em.tipo === "calendario" ? "r" : "f"}/${em.slug}?incrustado=1${consulta ? "&" + consulta : ""}`} alto={em.tipo === "calendario" ? 680 : 520} titulo={em.titulo || "Formulario"} />
+        <Incrustado src={srcIncrustado(em.tipo, em.slug, consulta)} alto={em.tipo === "calendario" ? 680 : 520} titulo={em.titulo || "Formulario"} />
       </div>
     </dialog>
   </>);

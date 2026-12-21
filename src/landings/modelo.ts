@@ -61,6 +61,15 @@ export type Ajustes = {
 };
 export type Landing = { version: 1; ajustes: Ajustes; secciones: Seccion[] };
 
+/** Un formulario o calendario «de fuera» (p. ej. un formulario de GHL) se guarda como su enlace completo en vez del slug. */
+export const esDeFuera = (slug: string) => /^https:\/\/\S+$/i.test(slug.trim());
+/** Dirección del marco de un formulario/calendario: de la app (/f, /r con ?incrustado=1) o el enlace de fuera, con los utm de la visita. */
+export function srcIncrustado(tipo: "formulario" | "calendario", slug: string, consulta: string): string {
+  const q = (base: string, extra: string) => (extra ? base + (base.includes("?") ? "&" : "?") + extra : base);
+  if (esDeFuera(slug)) return q(slug.trim(), consulta);
+  return q(`/${tipo === "calendario" ? "r" : "f"}/${slug}`, ["incrustado=1", consulta].filter(Boolean).join("&"));
+}
+
 export const FUENTES = ["Montserrat", "Inter", "Poppins", "Roboto", "Open Sans", "Lato", "Playfair Display", "Merriweather", "Oswald", "Bebas Neue"];
 
 export const nid = () => Math.random().toString(36).slice(2, 10);

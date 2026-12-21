@@ -1,7 +1,7 @@
 "use client";
 // Panel derecho del editor: lo que se puede cambiar del bloque, la sección o la página elegida.
 import { useRef, useState, type ReactNode } from "react";
-import { aMinutos, deMinutos, FUENTES, nombreBloque, PANTALLA, videoMedible, videosDe, type Ajustes, type Alinear, type Bloque, type Estilo, type EventoPixel, type Hito, type Landing, type Seccion } from "../modelo";
+import { aMinutos, deMinutos, FUENTES, nombreBloque, PANTALLA, videoMedible, videosDe, type Ajustes, type Alinear, type Bloque, type Estilo, type EventoPixel, type Hito, type Landing, type Seccion, esDeFuera } from "../modelo";
 import { subirImagen } from "../datos";
 import { supabase } from "@/lib/supabase";
 import { duracionTxt, guardarPantalla, leerPantallas, type PantallaFila } from "@/pantallas/datos";
@@ -151,8 +151,9 @@ export function PropsBloque({ b, on, eid, destinos, secciones, l }: { b: Bloque;
     </>;
     case "formulario": return <>
       <Campo t="Formulario" ayuda="Los formularios se crean en Herramientas › Formularios"><select value={b.slug} onChange={(e) => on({ slug: e.target.value })}>
-        <option value="">Elige…</option>{destinos.formularios.map((f) => <option key={f.slug} value={f.slug}>{f.nombre}{f.activo ? "" : " (sin publicar)"}</option>)}
+        <option value="">{esDeFuera(b.slug) ? "Formulario de fuera (enlace de abajo)" : "Elige…"}</option>{destinos.formularios.map((f) => <option key={f.slug} value={f.slug}>{f.nombre}{f.activo ? "" : " (sin publicar)"}</option>)}
       </select></Campo>
+      <EnlaceFuera v={b.slug} on={(slug) => on({ slug })} />
       <Campo t="Alto inicial" ayuda="Luego se ajusta solo al contenido"><Num v={b.alto} on={(alto) => on({ alto })} min={200} max={2000} sufijo="px" /></Campo>
       {est}
     </>;
@@ -255,7 +256,9 @@ export function PropsPagina({ a, on, eid, destinos, nombre, slug, grupo, onNombr
       <Campo t={a.emergente.tipo === "calendario" ? "Calendario" : "Formulario"}><select value={a.emergente.slug} onChange={(e) => on({ emergente: { ...a.emergente!, slug: e.target.value } })}>
         <option value="">Elige…</option>
         {(a.emergente.tipo === "calendario" ? destinos.calendarios : destinos.formularios).map((x) => <option key={x.slug} value={x.slug}>{x.nombre}</option>)}
+        {esDeFuera(a.emergente.slug) && <option value={a.emergente.slug}>De fuera (enlace de abajo)</option>}
       </select></Campo>
+      <EnlaceFuera v={a.emergente.slug} on={(slug) => on({ emergente: { ...a.emergente!, slug } })} />
       <Campo t="Título de la ventana (opcional)"><input value={a.emergente.titulo ?? ""} onChange={(e) => on({ emergente: { ...a.emergente!, titulo: e.target.value || undefined } })} /></Campo>
     </>}
     <h3 className="lpe-h">Seguimiento</h3>
@@ -339,4 +342,12 @@ function ElegirPantalla({ eid, url, on }: { eid: string; url: string; on: (u: st
       {error && <small className="lpe-error">{error}</small>}
     </Campo>
   );
+}
+
+/** Formulario o calendario de otra herramienta (p. ej. GHL: …/widget/form/<id>): se pega el enlace completo. */
+function EnlaceFuera({ v, on }: { v: string; on: (slug: string) => void }) {
+  const [t, setT] = useState(esDeFuera(v) ? v : "");
+  return <Campo t="…o enlace de otra herramienta" ayuda="Por ejemplo el de un formulario de GHL (https://api.leadconnectorhq.com/widget/form/…)">
+    <input value={t} placeholder="https://…" onChange={(e) => { setT(e.target.value); const x = e.target.value.trim(); if (esDeFuera(x)) on(x); else if (!x && esDeFuera(v)) on(""); }} />
+  </Campo>;
 }
