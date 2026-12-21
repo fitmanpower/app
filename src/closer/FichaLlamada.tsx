@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useState } from "react";
 import { TEMPERATURA } from "@/crm/grabaciones";
 import type { FivoCita, LlamadaCloser, Oferta } from "./datos";
-import { checksAlta, CHECKS_ALTA, esCierre, estadoUI, ESTADOS_UI, euros, fechaCorta, fechaHora, FRENOS, resultadoDe } from "./logica";
+import { estadoDe } from "@/ventas/logica";
+import { checksAlta, CHECKS_ALTA, esCierre, euros, fechaCorta, fechaHora, FRENOS, resultadoDe } from "./logica";
 
 export function FichaLlamada({ l, origen, closer, oferta, fivo, onCerrar, onGuardar, onEditarResultado, onWhatsApp }: {
   l: LlamadaCloser; origen: string; closer: string; oferta: Oferta | null; fivo: FivoCita | null;
@@ -13,7 +14,7 @@ export function FichaLlamada({ l, origen, closer, oferta, fivo, onCerrar, onGuar
   const [nota, setNota] = useState("");
   const [freno, setFreno] = useState(l.freno ?? "");
   const [guardando, setGuardando] = useState(false);
-  const est = ESTADOS_UI.find((e) => e.k === estadoUI(l.estado))!;
+  const est = estadoDe(l.estado);
   const res = resultadoDe(l.resultado);
   const ch = checksAlta(l);
   const r = fivo?.resumen;
@@ -41,7 +42,7 @@ export function FichaLlamada({ l, origen, closer, oferta, fivo, onCerrar, onGuar
           <div><span>Origen</span><b>{origen}</b></div>
           <div><span>Setter</span><b>{l.setter || "—"}</b>{l.persona_id && <Link href={`/conversaciones?p=${l.persona_id}`} target="_blank">Conversación del setter ↗</Link>}</div>
           <div><span>Closer</span><b>{closer}</b></div>
-          <div><span>Estado</span><b className={"est ll-" + est.color}>{est.t}</b></div>
+          <div><span>Estado</span><b className="cl-pill" style={{ background: est.color + "22", color: est.color }}>{est.t}</b></div>
           <div><span>Resultado</span><b>{res ? <span className={"cl-pill r-" + res.k}>{res.t}</span> : "—"}</b>
             <button type="button" className="frm-link" onClick={onEditarResultado}>{res ? "Cambiar" : "Poner resultado"}</button></div>
         </div>

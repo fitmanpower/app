@@ -113,3 +113,4 @@ main.cl-main{max-width:none}
 .cl-datos .r-cerrada{color:#1c6b37}.cl-datos .r-reserva{color:#1d4ed8}.cl-datos .r-en_fup{color:#7a5a00}.cl-datos .r-no_entra{color:#a1261b}.cl-datos .r-sin_cerrar{color:#555}
 .cl-auto{margin:0;font-size:12.5px;color:var(--mut);background:var(--soft);border-radius:8px;padding:8px 10px}
 .cl-semaforo span{cursor:default}
+.cl-estado-sel{font-weight:700;max-width:190px}
