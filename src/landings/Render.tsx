@@ -1,25 +1,29 @@
 // Pinta una landing. Sirve igual en la página pública (en el servidor) y dentro del editor (lienzo).
 // En el editor cada sección, columna y bloque lleva data-lp-* para seleccionarlo y arrastrarlo; no hay funciones aquí.
 import type { CSSProperties, ReactNode } from "react";
-import { aMinutos, enlaceWhatsApp, videoDe, type Bloque, type Estilo, type Landing, type Seccion } from "./modelo";
+import { aMinutos, enlaceWhatsApp, videoDe, type Bloque, type Estilo, type Landing, type Seccion, esDeFuera, srcIncrustado } from "./modelo";
 import { Cuenta } from "./publico/Cuenta";
 import { Incrustado } from "./publico/Incrustado";
 
 // ── Texto con formato sencillo: **negrita**, *cursiva*, ==resaltado== (color de acento), [texto](enlace) ─────────────
 const RE = /(\*\*[^*]+\*\*|==[^=]+==|\*[^*\s][^*]*\*|\[[^\]]+\]\([^)\s]+\))/g;
+/** Trozos de una línea con sus marcas; se pueden anidar (p. ej. **==negrita en color==**). */
+function trozos(l: string, k: string): ReactNode[] {
+  return l.split(RE).map((p, j) => {
+    const key = `${k}-${j}`;
+    if (!p) return null;
+    if (p.length > 4 && p.startsWith("**") && p.endsWith("**")) return <strong key={key}>{trozos(p.slice(2, -2), key)}</strong>;
+    if (p.length > 4 && p.startsWith("==") && p.endsWith("==")) return <span key={key} className="lp-acento">{trozos(p.slice(2, -2), key)}</span>;
+    const m = p.match(/^\[([^\]]+)\]\(([^)\s]+)\)$/);
+    if (m) return /^(https?:|mailto:|tel:|#|\/)/.test(m[2]) ? <a key={key} href={m[2]}>{m[1]}</a> : m[1];
+    if (p.length > 2 && p.startsWith("*") && p.endsWith("*")) return <em key={key}>{trozos(p.slice(1, -1), key)}</em>;
+    return p;
+  });
+}
+
 export function Rico({ texto }: { texto: string }) {
   const lineas = (texto ?? "").split("\n");
-  return <>{lineas.map((l, i) => (
-    <span key={i}>{i > 0 && <br />}{l.split(RE).map((p, j) => {
-      if (!p) return null;
-      if (p.startsWith("**") && p.endsWith("**")) return <strong key={j}>{p.slice(2, -2)}</strong>;
-      if (p.startsWith("==") && p.endsWith("==")) return <span key={j} className="lp-acento">{p.slice(2, -2)}</span>;
-      const m = p.match(/^\[([^\]]+)\]\(([^)\s]+)\)$/);
-      if (m) return /^(https?:|mailto:|tel:|#|\/)/.test(m[2]) ? <a key={j} href={m[2]}>{m[1]}</a> : m[1];
-      if (p.length > 2 && p.startsWith("*") && p.endsWith("*")) return <em key={j}>{p.slice(1, -1)}</em>;
-      return p;
-    })}</span>
-  ))}</>;
+  return <>{lineas.map((l, i) => <span key={i}>{i > 0 && <br />}{trozos(l, String(i))}</span>)}</>;
 }
 
 const TAM = { titular: 36, subtitulo: 22, parrafo: 17, pretitular: 16 } as const;
@@ -109,9 +113,9 @@ function PintaBloque({ b, c }: { b: Bloque; c: Ctx }): ReactNode {
     case "formulario":
     case "calendario": {
       if (!b.slug) return c.editor ? <div className="lp-vacio">{b.tipo === "formulario" ? "📝 Elige qué formulario va aquí" : "📅 Elige qué calendario va aquí"}</div> : null;
-      const src = conConsulta(`/${b.tipo === "formulario" ? "f" : "r"}/${b.slug}`, ["incrustado=1", c.consulta].filter(Boolean).join("&"));
+      const src = srcIncrustado(b.tipo, b.slug, c.consulta);
       if (c.editor) return <div className="lp-incrustado-ed" style={{ minHeight: Math.min(b.alto ?? 560, 420) }}>
-        <span>{b.tipo === "formulario" ? "📝 Formulario" : "📅 Calendario"} <b>/{b.tipo === "formulario" ? "f" : "r"}/{b.slug}</b></span>
+        <span>{b.tipo === "formulario" ? "📝 Formulario" : "📅 Calendario"} <b>{esDeFuera(b.slug) ? "de fuera (enlace)" : `/${b.tipo === "formulario" ? "f" : "r"}/${b.slug}`}</b></span>
         <small>Se verá completo en la vista previa y en la página publicada</small>
       </div>;
       return <div style={estiloDe(e)}><Incrustado src={src} alto={b.alto ?? (b.tipo === "calendario" ? 720 : 560)} titulo={b.tipo === "formulario" ? "Formulario" : "Reserva tu llamada"} /></div>;
