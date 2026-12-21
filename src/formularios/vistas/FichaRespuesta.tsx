@@ -243,7 +243,8 @@ export function FichaRespuesta({ id, rid, lateral, onCerrar, onCambio }: Props) 
         </div>
       )}
       {r.fase === "completa" && f.tipo === "contratacion" && <BloqueLlamada key={r.id + ":llamada"} r={r} cita={citaDe(citas, r)} editor={editor} guardar={guardar} />}
-      {r.fase === "completa" && f.tipo === "contratacion" && <GrabacionesCandidato key={r.id + ":grab"} respuestaId={r.id} citaId={citaDe(citas, r)?.id ?? null} />}
+      {r.fase === "completa" && f.tipo === "contratacion" && <GrabacionesCandidato key={r.id + ":grab"} respuestaId={r.id} citaId={citaDe(citas, r)?.id ?? null} editor={editor}
+        onEvaluada={(e) => guardar({ llamada: { ...(r.llamada ?? {}), puntos: e.total, ...(e.nota ? { nota: e.nota } : {}) } })} />}
 
       <div className="frm-ficha-cols" key={r.id}>
         <section>
