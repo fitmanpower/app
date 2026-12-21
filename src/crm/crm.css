@@ -496,3 +496,7 @@ main.cv-main{padding:0;max-width:none;margin:0}
   .wa-extras{display:none}
   .wa-extras.abierto{display:flex;position:absolute;bottom:calc(100% + 8px);left:0;gap:4px;padding:4px;border-radius:24px;background:var(--bg,#fff);border:1px solid var(--line,#e5e7eb);box-shadow:0 8px 24px rgba(0,0,0,.18);z-index:15}
 }
+/* Closer: lo que habló antes el setter (Instagram o WhatsApp de setting) va en tramos con otro fondo detrás de las burbujas */
+.wa-tramo{display:contents}
+.wa-tramo-setter{display:flex;flex-direction:column;gap:2px;margin:4px -4.35%;padding:6px 4.35% 12px;background:light-dark(#dbe6f7,#18233a);border-block:1px solid light-dark(#c4d4ee,#2a3a5c)}
+.wa-fondo .crm-dia.de-setter{background:light-dark(#c4d4ee,#2a3a5c);color:light-dark(#1e3a6b,#c9d8f3);font-weight:700}
