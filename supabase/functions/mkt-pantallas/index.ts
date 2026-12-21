@@ -114,10 +114,12 @@ async function transcribir(blob: Blob, mime: string, quien: string): Promise<Lin
     if (!res) { ultimo = "tardó demasiado"; continue; }
     j = await res.json().catch(() => ({}));
     if (res.ok && !j.error) { ok = true; break; }
-    ultimo = String(j.error?.message ?? res.status);
-    if (res.status === 429 || /quota|exhausted/i.test(ultimo)) limite = true; // cada modelo tiene su cupo: se prueba el siguiente
-    olvidarSiRetirado(ultimo, mo);
-    if (!probarOtro(res.status, ultimo)) break;
+    const msg = String(j.error?.message ?? res.status);
+    // Un modelo retirado no es la causa: se guarda el error de los que sí existen (p. ej. el cupo).
+    if (!ultimo || !/no longer available|not found|is not supported/i.test(msg)) ultimo = msg;
+    if (res.status === 429 || /quota|exhausted/i.test(msg)) limite = true; // cada modelo tiene su cupo: se prueba el siguiente
+    olvidarSiRetirado(msg, mo);
+    if (!probarOtro(res.status, msg)) break;
   }
   fetch(`${GM}/v1beta/${f.name}`, { method: "DELETE", headers: { "x-goog-api-key": GEMINI } }).catch(() => {});
   if (!ok) throw (limite || /429|quota|cupo/i.test(ultimo) ? new LimiteIA("La IA ha llegado a su límite gratuito; se reintentará sola.") : new Error("Gemini no pudo transcribir: " + ultimo));
