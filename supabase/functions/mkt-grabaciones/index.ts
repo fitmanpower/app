@@ -531,6 +531,21 @@ async function datosEmpresa(eid: string) {
 }
 
 const NO_HECHAS = ["cancelada", "pendiente_reagenda", "reagendada"];
+/** Estados de una llamada que aún no se ha hecho: si hay grabación con el lead, pasa sola a «Realizada». */
+const POR_HACER = ["agendada", "pendiente_setteo", "confirmada", "contactada", "no_asiste"];
+/**
+ * La llamada del calendario se ha hecho (hay grabación): «Realizada» si hablaron al menos dos personas
+ * o, si no se sabe quién habló, si duró 5 minutos o más. Si solo habló una (el lead no vino), no se toca.
+ */
+async function marcarRealizada(citaId: string, grabId: string, hablaron: number, dur: number) {
+  if (hablaron === 1 || (hablaron === 0 && dur < 300)) return;
+  const { data: c } = await db.from("mkt_citas").select("estado,historial").eq("id", citaId).maybeSingle();
+  if (!c || !POR_HACER.includes(c.estado)) return;
+  const at = new Date().toISOString();
+  const historial = Array.isArray(c.historial) ? c.historial : [];
+  await db.from("mkt_citas").update({ estado: "realizada", updated_at: at,
+    historial: [...historial, { t: at, tipo: "estado", por: "grabacion", de: c.estado, a: "realizada", grabacion: grabId, detalle: `Hecha según la grabación (${Math.round(dur / 60)} min)` }] }).eq("id", citaId).eq("estado", c.estado);
+}
 /** Intenta recoger una grabación. Devuelve el estado en que queda. */
 async function recogerUna(g: Grab, eq: Persona[], tipos: Tipo[]): Promise<string> {
   // Si viene de la agenda, manda la hora y el estado de la llamada (puede haberse movido o cancelado).
@@ -569,6 +584,7 @@ async function recogerUna(g: Grab, eq: Persona[], tipos: Tipo[]): Promise<string
   const listo = { estado: "lista", motivo: r.motivo ?? null, inicio: r.inicio, fin: r.fin, duracion_s: dur > 0 ? dur : null, video: r.video, participantes: r.participantes,
     transcripcion: r.lineas, revisada_at: new Date().toISOString() };
   await db.from("mkt_grabaciones").update(listo).eq("id", g.id);
+  if (g.cita_id) await marcarRealizada(g.cita_id, g.id, r.participantes.length, dur).catch((e) => console.error("realizada", g.id, e));
   await procesar({ ...g, ...listo } as Grab, eq, tipos);
   return "lista";
 }
