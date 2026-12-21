@@ -1,4 +1,4 @@
-import { Suspense } from "react";
-import { VistaBandeja } from "@/crm/vistas/VistaBandeja";
+import { VistaCloser } from "@/closer/VistaCloser";
 
-export default function Pagina() { return <Suspense><VistaBandeja modo="closer" /></Suspense>; }
+// Prellamadas: panel de llamadas de venta de los closers (la bandeja de WhatsApp está en /closer/chats).
+export default function Pagina() { return <main className="cl-main"><VistaCloser /></main>; }

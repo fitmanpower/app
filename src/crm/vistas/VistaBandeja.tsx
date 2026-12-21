@@ -22,8 +22,8 @@ const FILTROS: Record<Uso, { k: Filtro; t: string }[]> = {
   closer: [{ k: "todas", t: "Todas" }, { k: "sin_leer", t: "Sin leer" }],
   soporte: [],
 };
-const BASE: Record<Uso, string> = { setting: "/conversaciones", closer: "/closer", soporte: "/servicio/soporte" };
-const TITULO: Record<Uso, string> = { setting: "Conversaciones", closer: "Prellamadas y follow-ups", soporte: "Soporte" };
+const BASE: Record<Uso, string> = { setting: "/conversaciones", closer: "/closer/chats", soporte: "/servicio/soporte" };
+const TITULO: Record<Uso, string> = { setting: "Conversaciones", closer: "Bandeja de prellamadas", soporte: "Soporte" };
 /** Último mensaje en la lista: las notas de voz con el micro de WhatsApp, no con emoji. */
 const previa = (t: string | null | undefined) => {
   const x = t || "";
@@ -158,7 +158,7 @@ export function VistaBandeja({ modo = "setting" }: { modo?: Uso }) {
     <div className={"cv" + (abierto ? " con" : "")}>
       <section className="cv-lista" aria-label="Conversaciones">
         <div className="cv-lista-cab">
-          <div className="cv-titulo"><h1>{TITULO[modo]}</h1>{editor && <button type="button" className="btn primary" onClick={() => setNueva(true)}>{modo === "soporte" ? "+ Nuevo grupo" : "+ Nueva"}</button>}</div>
+          <div className="cv-titulo">{modo === "closer" && <a href="/closer" className="btn ghost mini" title="Volver al panel de llamadas">←</a>}<h1>{TITULO[modo]}</h1>{editor && <button type="button" className="btn primary" onClick={() => setNueva(true)}>{modo === "soporte" ? "+ Nuevo grupo" : "+ Nueva"}</button>}</div>
           {modo !== "setting" && <MiWhatsapp empresa={sesion.empresaId} compacto />}
           <input type="search" placeholder={filtro === "grupos" ? "Buscar grupo" : "Buscar nombre, @usuario o teléfono"} value={q} onChange={(e) => { setPagina(0); setQ(e.target.value); }} />
           <div className="crm-bd-chips">
@@ -216,7 +216,7 @@ export function VistaBandeja({ modo = "setting" }: { modo?: Uso }) {
           <button className="crm-bd-volver btn ghost" onClick={() => router.replace(base, { scroll: false })}>← {TITULO[modo]}</button>
           {grupo ? <Conversacion key={grupo.jid} personaId="" tieneIg={false} grupo={grupo} foto={grupoSel?.foto} docs={[]} alto alNoLeido={() => void noLeido()} uso={modo} />
             : !numeros ? <p className="crm-vacio">Cargando…</p>
-            : <Conversacion key={sel} personaId={sel!} titulo={persona ? nombreDe(persona) : undefined} foto={persona?.foto} tieneIg={modo === "closer" ? false : persona ? !!persona.ig_id : true} tieneWa={modo === "closer" ? true : !!persona?.telefono} docs={[]} alto alNoLeido={() => void noLeido()} uso={modo} filtroNum={filtroNum} />}
+            : <Conversacion key={sel} personaId={sel!} titulo={persona ? nombreDe(persona) : undefined} foto={persona?.foto} tieneIg={persona ? !!persona.ig_id : modo !== "closer"} tieneWa={modo === "closer" ? true : !!persona?.telefono} docs={[]} alto alNoLeido={() => void noLeido()} uso={modo} filtroNum={filtroNum} verSetter={modo === "closer"} />}
         </> : <div className="cv-nada wa-fondo"><p>Elige una conversación de la lista.</p></div>}
       </section>
 

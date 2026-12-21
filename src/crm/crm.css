@@ -496,3 +496,9 @@ main.cv-main{padding:0;max-width:none;margin:0}
   .wa-extras{display:none}
   .wa-extras.abierto{display:flex;position:absolute;bottom:calc(100% + 8px);left:0;gap:4px;padding:4px;border-radius:24px;background:var(--bg,#fff);border:1px solid var(--line,#e5e7eb);box-shadow:0 8px 24px rgba(0,0,0,.18);z-index:15}
 }
+/* Closer: lo que habló antes el setter (Instagram o WhatsApp de setting), con otro fondo */
+.wa-fondo .crm-msg.de-setter{background:#e3ecfb;color:#1e2a3b}
+.wa-fondo .crm-msg.nos.de-setter{background:#cddcf6}
+.wa-fondo .crm-msg.de-setter:not(.nos):not(.nota):not(.seguido)::before{border-right-color:#e3ecfb}
+.wa-fondo .crm-msg.nos.de-setter:not(.seguido)::after{border-left-color:#cddcf6}
+.wa-fondo .crm-dia.de-setter{background:#cddcf6;color:#1e3a6b;font-weight:700}

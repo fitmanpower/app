@@ -84,8 +84,9 @@ function VideoEnlace({ v }: { v: NonNullable<ReturnType<typeof videoDe>> }) {
   );
 }
 
-export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo, docs, alto, alNoLeido, uso, filtroNum }: { personaId: string; titulo?: string; foto?: string | null; tieneIg: boolean; tieneWa?: boolean; grupo?: { jid: string; nombre: string }; docs: { url: string; t: string }[]; alto?: boolean; alNoLeido?: () => void;
-  /** Apartado desde el que se escribe (elige el número: el del closer, o los de setting). */ uso?: Uso; /** Qué números de WhatsApp se ven en este apartado. */ filtroNum?: FiltroNumeros }) {
+export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo, docs, alto, alNoLeido, uso, filtroNum, verSetter }: { personaId: string; titulo?: string; foto?: string | null; tieneIg: boolean; tieneWa?: boolean; grupo?: { jid: string; nombre: string }; docs: { url: string; t: string }[]; alto?: boolean; alNoLeido?: () => void;
+  /** Apartado desde el que se escribe (elige el número: el del closer, o los de setting). */ uso?: Uso; /** Qué números de WhatsApp se ven en este apartado. */ filtroNum?: FiltroNumeros;
+  /** Closer: se ve también todo lo que habló antes el setter (Instagram y números de setting), con otro fondo; se sigue contestando por WhatsApp. */ verSetter?: boolean }) {
   const { sesion, editor, aviso } = useMarketing();
   const hayChat = tieneIg || !!tieneWa || !!grupo;
   const fuentes: Fuente[] = [
@@ -97,7 +98,7 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
   const [error, setError] = useState("");
   const [texto, setTexto] = useState("");
   const [enviando, setEnviando] = useState(false);
-  const [via, setVia] = useState<"IG" | "WA" | null>(null);
+  const [via, setVia] = useState<"IG" | "WA" | null>(verSetter ? "WA" : null);
   const [nota, setNota] = useState(false);
   const [extras, setExtras] = useState(false); // barra estrecha (móvil): nota, adjuntar, 📅 y emojis tras el «+»
   const [resumir, setResumir] = useState(0);
@@ -149,15 +150,18 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
     if (grupo || (!tieneIg && !tieneWa)) return;
     let vivo = true;
     const f: FiltroNumeros | undefined = claveFiltro ? JSON.parse(claveFiltro) : undefined;
-    leerMensajes(personaId, f).then((m) => vivo && setMsgs((x) => unir(x ?? [], m)), () => {});
+    leerMensajes(personaId, verSetter ? undefined : f).then((m) => vivo && setMsgs((x) => unir(x ?? [], m)), () => {});
     if (!tieneIg) Promise.resolve().then(() => vivo && setMsgs((x) => x ?? []));
     else leerConversaciones(sesion.empresaId, personaId).then(
       (r) => vivo && setMsgs((x) => unir(x ?? [], r.conversaciones.flatMap((c) => c.mensajes as MensajeGuardado[]))),
       (e) => vivo && setError(e.message));
     marcarLeido(personaId).catch(() => {});
-    const parar = escucharMensajes(sesion.empresaId, personaId, (m) => { if (!veMensaje(m, f)) return; setMsgs((x) => unir(x ?? [], [m])); if (!m.nos) marcarLeido(personaId).catch(() => {}); });
+    const parar = escucharMensajes(sesion.empresaId, personaId, (m) => { if (!verSetter && !veMensaje(m, f)) return; setMsgs((x) => unir(x ?? [], [m])); if (!m.nos) marcarLeido(personaId).catch(() => {}); });
     return () => { vivo = false; parar(); };
-  }, [sesion.empresaId, personaId, tieneIg, tieneWa, grupo, claveFiltro]);
+  }, [sesion.empresaId, personaId, tieneIg, tieneWa, grupo, claveFiltro, verSetter]);
+  // Con verSetter: mensajes que no son del número del closer (Instagram o WhatsApp de setting) = conversación del setter.
+  const filtroSetter: FiltroNumeros | undefined = verSetter && claveFiltro ? JSON.parse(claveFiltro) : undefined;
+  const esDeSetter = (m: MensajeGuardado) => !!verSetter && m.canal !== "NOTA" && ((m.canal ?? "IG") === "IG" || (!!filtroSetter && !veMensaje(m, filtroSetter)));
   const nMsgs = msgs?.length ?? 0;
   useEffect(() => { abajo.current?.scrollIntoView({ block: "end" }); }, [nMsgs, sel]);
 
@@ -269,11 +273,16 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
               const color = !m.nos && m.canal !== "NOTA" ? colorDe(quien) : undefined;
               const media = !!m.adjunto && esAdjuntoWa(m.adjunto);
               const texto = media && esEtiquetaArchivo(m.texto) ? "" : m.texto;
+              // Cambio entre lo del setter y lo del closer: una etiqueta como la del día (solo con verSetter).
+              let prevSetter = false;
+              if (verSetter) for (let j = i - 1; j >= 0; j--) if (msgs[j].canal !== "NOTA") { prevSetter = esDeSetter(msgs[j]); break; }
               const nombre = grupo && !m.nos && m.canal !== "NOTA" ? (m.autor || (m.autor_tel ? "+" + m.autor_tel : "")) : "";
               return (
                 <div key={clave(m)} style={{ display: "contents" }}>
                   {nuevoDia && <div className="crm-dia">{d}</div>}
-                  <div id={"m-" + m.mid} className={"crm-msg" + (m.canal === "NOTA" ? " nota" : m.nos ? " nos" : "") + (seguido ? " seguido" : "") + (media ? " con-media" : "") + (m.anclado_at ? " anclado" : "")}
+                  {verSetter && m.canal !== "NOTA" && esDeSetter(m) !== prevSetter && <div className="crm-dia de-setter">{esDeSetter(m) ? "Conversación del setter" : "Desde tu WhatsApp"}</div>}
+                  <div id={"m-" + m.mid} className={"crm-msg" + (m.canal === "NOTA" ? " nota" : m.nos ? " nos" : "") + (seguido ? " seguido" : "") + (media ? " con-media" : "") + (m.anclado_at ? " anclado" : "") + (esDeSetter(m) ? " de-setter" : "")}
+                    title={esDeSetter(m) ? "Conversación del setter (" + ((m.canal ?? "IG") === "IG" ? "Instagram" : "WhatsApp de setting") + ")" : undefined}
                     style={color ? ({ "--c": color } as CSSProperties) : undefined}>
                     {editor && canal === "WA" && m.mid?.startsWith("wa:") && <button type="button" className="wa-pin wa-resp" onClick={() => setRespondiendo(m)} title="Responder a este mensaje" aria-label="Responder"><IcoResponder t={14} /></button>}
                     {editor && m.canal === "WA" && m.mid?.startsWith("wa:") && <button type="button" className="wa-pin wa-reac-btn" onClick={() => setEligiendo(eligiendo === m.mid ? null : m.mid)} title="Reaccionar" aria-label="Reaccionar" aria-expanded={eligiendo === m.mid}><IcoCarita t={14} /></button>}
