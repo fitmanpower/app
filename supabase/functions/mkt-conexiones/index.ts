@@ -2,6 +2,7 @@
 //   POST ?accion=probar&h=<herramienta>   (JWT del usuario) comprueba la credencial guardada y actualiza mkt_conexiones
 //   POST ?accion=oauth&h=meta|youtube     (JWT de admin, body {vuelta}) devuelve la URL de inicio de sesión de Meta/Google
 //   POST ?accion=wa_qr&h=wa_…  QR para vincular un número · POST ?accion=evo_crear {instancia} crea instancia en Evolution
+//   POST ?accion=wa_nuevo {nombre?, uso?, equipo_id?} añade un número por QR en un paso (instancia + credencial + QR)
 //   GET  /callback                        vuelta de Meta/Google: guarda el token y redirige a la app
 // Las credenciales viven en mkt_credenciales (solo service role). Despliegue con verify_jwt = false: la función valida el JWT.
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -345,13 +346,19 @@ async function evoInstancias(eid: string) {
 /** Datos visibles en la app (sin el token): se copian a mkt_conexiones.cfg. */
 const waPublico = (d: Record<string, any>) => ({ nombre: d.nombre ?? "", numero: d.numero ?? "", modo: d.modo === "api" || d.modo === "evo" ? d.modo : "qr", instancia: d.instancia ?? "", equipo_id: d.equipo_id || null,
   principal: !!d.principal, phone_number_id: d.phone_number_id ?? "", plantilla: d.plantilla ?? "", idioma: d.idioma ?? "es" });
-async function probarWhatsapp(eid: string, c: { secreto: string; datos: Record<string, any> }) {
+async function probarWhatsapp(eid: string, c: { secreto: string; datos: Record<string, any>; herramienta?: string }) {
   const d = c.datos ?? {};
   if (d.modo === "evo") {
     if (!d.instancia) throw new Error("Falta elegir la instancia del servidor");
     const i = (await evoInstancias(eid)).find((x) => x.nombre === d.instancia);
     if (!i) throw new Error(`La instancia «${d.instancia}» ya no existe en el servidor`);
     if (i.estado !== "open") return { detalle: "Falta escanear el código QR con el WhatsApp de ese número", cfg: { ...waPublico(d), conectado: false, qr: true } };
+    // Recién vinculado: el teléfono (y el nombre, si no tenía) salen del propio WhatsApp.
+    if ((!d.numero && i.numero) || ((!d.nombre || d.nombre_auto) && i.perfil)) {
+      if (!d.numero && i.numero) d.numero = "+" + i.numero;
+      if ((!d.nombre || d.nombre_auto) && i.perfil) { d.nombre = i.perfil; delete d.nombre_auto; }
+      await db.from("mkt_credenciales").update({ datos: d, updated_at: new Date().toISOString() }).eq("empresa_id", eid).eq("herramienta", c.herramienta ?? "").then(() => {}, () => {});
+    }
     const w = await evoWebhook(eid, i.nombre).catch((e) => ({ ok: false, motivo: String((e as Error).message ?? e) }));
     return { detalle: `Servidor propio · ${i.numero ? "+" + i.numero : i.nombre}${i.perfil ? ` (${i.perfil})` : ""}${w.ok ? " · mensajes en Conversaciones" : (w as { global?: boolean }).global ? " · mensajes por el webhook global" : ` · sin mensajes en la app: ${w.motivo}`}`, cfg: { ...waPublico(d), conectado: true, bandeja: w.ok } };
   }
@@ -762,6 +769,41 @@ Deno.serve(async (req) => {
       if (!b) return json({ error: j?.error?.message ?? j?.message ?? `Whapi respondió ${r.status}` }, 400);
       return json({ qr: b.startsWith("data:") ? b : `data:image/png;base64,${b}`, expira: j.expire ?? 20 });
     }
+    // Añadir un número en un paso: crea la instancia en el servidor propio, la guarda como número de la app y devuelve el QR.
+    if (accion === "wa_nuevo") {
+      await usuario(req, eid, true);
+      if (!(await cred(eid, "evolution"))) return json({ error: "Conecta antes el servidor propio (Evolution)" }, 400);
+      const { data: ya } = await db.from("mkt_credenciales").select("herramienta").eq("empresa_id", eid).like("herramienta", "wa\\_%");
+      const id = "wa_" + Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => "abcdefghijkmnpqrstuvwxyz23456789"[b % 32]).join("");
+      const nombre = String(body.nombre ?? "").trim().slice(0, 60) || `Número ${(ya?.length ?? 0) + 1}`;
+      const instancia = (nombre.normalize("NFD").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase().slice(0, 28) || "numero") + "-" + id.slice(3, 7);
+      const cr = await evo(eid, "/instance/create", { method: "POST", body: JSON.stringify({ instanceName: instancia, integration: "WHATSAPP-BAILEYS", qrcode: true }) });
+      const datos = { modo: "evo", instancia, nombre, nombre_auto: !String(body.nombre ?? "").trim(), numero: "", principal: ya?.length ? "" : "1", idioma: "es",
+        uso: ["setting", "closer", "soporte"].includes(String(body.uso)) ? String(body.uso) : "setting", equipo_id: String(body.equipo_id ?? "") };
+      const { error } = await db.from("mkt_credenciales").insert({ empresa_id: eid, herramienta: id, secreto: "evolution", datos });
+      if (error) return json({ error: error.message }, 400);
+      await estado(eid, id, "comprobando", "Esperando a que escanees el QR", { ...waPublico(datos), conectado: false, qr: true });
+      let b = String(cr?.qrcode?.base64 ?? "");
+      if (!b) {
+        await new Promise((r) => setTimeout(r, 1500));
+        const j = await evo(eid, `/instance/connect/${encodeURIComponent(instancia)}`).catch(() => null);
+        b = String(j?.base64 ?? j?.qrcode?.base64 ?? "");
+      }
+      return json({ ok: true, h: id, qr: b ? (b.startsWith("data:") ? b : `data:image/png;base64,${b}`) : null });
+    }
+    // Cambiar solo el nombre de un número (sin tocar el resto de sus datos).
+    if (accion === "wa_renombrar") {
+      await usuario(req, eid, true);
+      if (!/^wa_[a-z0-9]{4,20}$/.test(h)) return json({ error: "Número no válido" }, 400);
+      const c = await cred(eid, h);
+      if (!c) return json({ error: "Ese número no existe" }, 400);
+      const datos: Record<string, any> = { ...(c.datos ?? {}), nombre: String(body.nombre ?? "").trim().slice(0, 60) };
+      delete datos.nombre_auto;
+      await db.from("mkt_credenciales").update({ datos, updated_at: new Date().toISOString() }).eq("empresa_id", eid).eq("herramienta", h);
+      const { data: con } = await db.from("mkt_conexiones").select("cfg").eq("empresa_id", eid).eq("herramienta", h).maybeSingle();
+      if (con) await db.from("mkt_conexiones").update({ cfg: { ...(con.cfg ?? {}), nombre: datos.nombre } }).eq("empresa_id", eid).eq("herramienta", h);
+      return json({ ok: true });
+    }
     // Servidor propio (Evolution): crear una instancia nueva para un número que aún no está vinculado.
     if (accion === "evo_crear") {
       await usuario(req, eid, true);
@@ -780,7 +822,7 @@ Deno.serve(async (req) => {
       if (!c) { await estado(eid, h, "pendiente", "Sin conectar"); return json({ ok: false, detalle: "Sin conectar" }); }
       if (/^wa_[a-z0-9]{4,20}$/.test(h)) {
         try {
-          const r = await probarWhatsapp(eid, c);
+          const r = await probarWhatsapp(eid, { ...c, herramienta: h });
           const ok = (r.cfg as any).conectado;
           await estado(eid, h, ok ? "ok" : "error", r.detalle, r.cfg);
           return json({ ok, detalle: r.detalle, qr: !ok });
