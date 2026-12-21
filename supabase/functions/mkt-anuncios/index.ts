@@ -151,8 +151,9 @@ Deno.serve(async (req) => {
       for (const eid of eids) {
         try { res[eid] = await sync(eid, dias ? Math.max(1, Math.min(1100, Number(dias))) : null); }
         catch (e) {
+          // No se toca el detalle de la conexión: de él sale la cuenta publicitaria.
           res[eid] = { error: String((e as Error).message) };
-          await db.from("mkt_conexiones").update({ detalle: "Anuncios: " + String((e as Error).message).slice(0, 200) }).eq("empresa_id", eid).eq("herramienta", "meta_ads");
+          console.error("mkt-anuncios", eid, (e as Error).message);
         }
       }
       return json(res);
