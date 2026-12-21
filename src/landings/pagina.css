@@ -28,6 +28,8 @@
 .lp-img[style*="text-align: right"] img{margin-right:0}
 .lp-galeria{display:grid;grid-template-columns:repeat(var(--cols),minmax(0,1fr));gap:10px}
 .lp-galeria img{width:100%;aspect-ratio:1;object-fit:cover}
+.lp-galeria-orig{align-items:start}
+.lp-galeria-orig img{aspect-ratio:auto;height:auto}
 .lp-video{position:relative;aspect-ratio:16/9;overflow:hidden;background:#000;box-shadow:0 10px 30px rgb(0 0 0/.15)}
 .lp-video iframe,.lp-video video{position:absolute;inset:0;width:100%;height:100%;border:0}
 
@@ -81,7 +83,7 @@
   .lp-titular{font-size:calc(var(--t) * .74px)}
   .lp-subtitulo{font-size:calc(var(--t) * .86px)}
   .lp-boton{padding:14px 18px;font-size:calc(var(--t) * .9px)}
-  .lp-galeria{grid-template-columns:repeat(min(var(--cols),2),minmax(0,1fr))}
+  .lp-galeria{grid-template-columns:repeat(var(--cols-m,1),minmax(0,1fr))}
   .lp-cuenta div{min-width:58px}
   .lp-cuenta b{font-size:24px}
 }
