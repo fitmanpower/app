@@ -1,12 +1,13 @@
 // Motor de IA de toda la app: cada tarea tiene una IA principal y otras de reserva, y si una falla se pasa sola a la siguiente.
 //
-//   transcribir   Groq (Whisper) → Gemini              notas de voz y grabaciones de pantalla
-//   voces         Gemini → Groq + reparto de voces     llamadas en las que hay que saber quién habla
-//   volumen       Claude Haiku → Gemini → Groq         resumir, puntuar, clasificar
+//   transcribir   Gemini Flash-Lite → Groq (Whisper)            notas de voz y grabaciones de pantalla
+//   voces         Gemini Flash-Lite → Groq + reparto de voces   llamadas en las que hay que saber quién habla
+//   volumen       Gemini Flash-Lite → Claude Haiku → Groq       resumir, puntuar, clasificar
 //   pensar        Claude Opus → Gemini → Haiku → Groq  asistente, roleplay y redactar
-//   ver           Gemini → Claude Haiku                leer capturas
-//   video         Gemini                               vídeos (es la única que los ve)
+//   ver           Gemini Flash-Lite → Claude Haiku              leer capturas
+//   video         Gemini                                        vídeos (es la única que los ve)
 //
+// Con Gemini basta: si falla un Flash-Lite se prueban los Flash. Claude y Groq son opcionales y entran al conectarlas.
 // Solo entran las IAs con clave: la de Conexiones (mkt_credenciales) o la del servidor (GEMINI_API_KEY, ANTHROPIC_API_KEY, GROQ_API_KEY).
 // Una IA sin cupo, sin saldo o caída se aparta un rato (mkt_ia_pausas) para que las demás funciones no pierdan tiempo con ella.
 // Cada intento queda apuntado en mkt_ia_uso (se ve en Configuración › Conexiones).
@@ -251,7 +252,7 @@ export async function ia(db: SupabaseClient, empresa: string, sistema: string, t
   const paraOtras = sistema + (op.json ? (op.esquema ? `\n\nForma del JSON:\n${JSON.stringify(op.esquema)}` : "") + SOLO_JSON : "");
   const claude = (m: string): Paso<string>[] => (c.claude && (op.imagenes ?? []).every((x) => /^image\/(jpeg|png|webp|gif)$/.test(x.mime))
     ? [{ p: "claude", m, hacer: (s, ms) => textoClaude(c.claude!, m, paraOtras, msgs, op, s, ms) }] : []);
-  const gemini = await pasosGemini(c, tarea === "ver" ? "ligero" : "normal", async (key, mo, s) => {
+  const gemini = await pasosGemini(c, tarea === "pensar" ? "normal" : "ligero", async (key, mo, s) => {
     const r = await pedirGemini(key, mo, {
       systemInstruction: { parts: [{ text: sistema }] },
       contents: msgs.map((m, i) => ({ role: m.rol === "assistant" ? "model" : "user",
@@ -267,7 +268,7 @@ export async function ia(db: SupabaseClient, empresa: string, sistema: string, t
   const groq: Paso<string>[] = c.groq && !op.imagenes?.length ? GROQ_TEXTO.map((m) => ({ p: "groq", m, hacer: (s) => textoGroq(c.groq!, m, paraOtras, msgs, op, s) })) : [];
   const pasos = tarea === "pensar" ? [...claude(CLAUDE_FUERTE), ...gemini, ...claude(CLAUDE_LIGERO), ...groq]
     : tarea === "ver" ? [...gemini, ...claude(CLAUDE_LIGERO)]
-    : [...claude(CLAUDE_LIGERO), ...gemini, ...groq];
+    : [...gemini, ...claude(CLAUDE_LIGERO), ...groq];
   const r = await enCadena(db, empresa, tarea, pasos, op.tope ?? (op.json ? 140e3 : 70e3), tarea === "pensar" && op.json ? 110e3 : op.json ? 90e3 : 40e3);
   return { texto: r.v, modelo: r.modelo };
 }
@@ -363,7 +364,7 @@ export async function transcribir(db: SupabaseClient, empresa: string, a: Audio,
     if (!subidos.has(key)) { const p = subirAGemini(key, a, s); subidos.set(key, p); p.catch(() => subidos.delete(key)); }
     return subidos.get(key)!;
   };
-  const gemini = await pasosGemini<Linea[]>(c, "normal", async (key, mo, s) => {
+  const gemini = await pasosGemini<Linea[]>(c, "ligero", async (key, mo, s) => {
     const f = await subir(key, s);
     const r = await pedirGemini(key, mo, {
       contents: [{ role: "user", parts: [{ file_data: { mime_type: a.mime.split(";")[0] || "audio/webm", file_uri: f.uri } }, { text: pide }] }],
@@ -375,7 +376,7 @@ export async function transcribir(db: SupabaseClient, empresa: string, a: Audio,
   });
   const groq: Paso<Linea[]>[] = c.groq ? GROQ_AUDIO.map((m) => ({ p: "groq", m, hacer: (s) => whisper(c.groq!, m, a, s) })) : [];
   try {
-    const r = await enCadena(db, empresa, a.equipo ? "voces" : "transcribir", a.equipo ? [...gemini, ...groq] : [...groq, ...gemini], tope, 150e3);
+    const r = await enCadena(db, empresa, a.equipo ? "voces" : "transcribir", [...gemini, ...groq], tope, 150e3);
     const deWhisper = GROQ_AUDIO.includes(r.modelo);
     const lineas = !deWhisper ? r.v : juntar(a.equipo ? await repartirVoces(db, empresa, r.v, a.equipo) : r.v);
     return { lineas, modelo: r.modelo };

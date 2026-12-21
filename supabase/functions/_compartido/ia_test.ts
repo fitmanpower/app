@@ -58,30 +58,30 @@ const audio = { blob: new Blob(["x"]), mime: "audio/ogg; codecs=opus", que: "Not
 const op = { sanitizeOps: false, sanitizeResources: false };
 
 Deno.test({ ...op, name: "todo bien: responde la principal y no se llama a nadie más", fn: async () => {
-  const b = base(TODAS), l = red({ claude: deClaude("hola") });
-  igual((await pregunta(b)).texto, "hola"); igual(l, ["claude"]); igual(b.uso[0].ok, true);
+  const b = base(TODAS), l = red({ gemini: deGemini("hola") });
+  igual((await pregunta(b)).texto, "hola"); igual(l, ["gemini"]); igual(b.uso[0].modelo, "gemini-3.5-flash-lite"); igual(b.uso[0].ok, true);
 } });
-Deno.test({ ...op, name: "Claude sin saldo → Gemini, y la siguiente vez ni se intenta Claude", fn: async () => {
+Deno.test({ ...op, name: "asistente: Claude sin saldo → Gemini, y la siguiente vez ni se intenta Claude", fn: async () => {
   const b = base(TODAS), l = red({ claude: error(400, "Your credit balance is too low to access the Anthropic API."), gemini: deGemini("de gemini") });
-  igual((await pregunta(b)).texto, "de gemini"); igual((await pregunta(b)).texto, "de gemini");
+  igual((await pregunta(b, { tarea: "pensar" })).texto, "de gemini"); igual((await pregunta(b, { tarea: "pensar" })).texto, "de gemini");
   igual(l, ["claude", "gemini", "gemini"]); igual(b.pausas[0].clave, "claude");
 } });
-Deno.test({ ...op, name: "Claude caída y Gemini sin cupo → Groq", fn: async () => {
+Deno.test({ ...op, name: "Gemini sin cupo y Claude caída → Groq", fn: async () => {
   const b = base(TODAS), l = red({ claude: error(529, "Overloaded"), gemini: error(429, "You exceeded your current quota, free_tier_requests per day"), groq: deGroq("de groq") });
-  igual((await pregunta(b)).texto, "de groq"); igual(l, ["claude", "gemini", "gemini", "groq"]);
+  igual((await pregunta(b)).texto, "de groq"); igual(l, ["gemini", "gemini", "claude", "groq"]);
 } });
 Deno.test({ ...op, name: "clave de Claude mal puesta → sigue con Gemini", fn: async () => {
   const b = base(TODAS); red({ claude: error(401, "invalid x-api-key"), gemini: deGemini("ok") });
   igual((await pregunta(b, { tarea: "pensar" })).texto, "ok");
 } });
 Deno.test({ ...op, name: "JSON roto → la siguiente IA", fn: async () => {
-  const b = base(TODAS); red({ claude: deClaude('{"a": 1'), gemini: deGemini('{"a": 2}') });
+  const b = base(TODAS); red({ gemini: deGemini('{"a": 1'), claude: deClaude('{"a": 2}') });
   igual(json((await pregunta(b, { json: true })).texto), { a: 2 });
 } });
 Deno.test({ ...op, name: "una IA colgada no se come todo el tiempo", fn: async () => {
   const b = base(TODAS);
   red({ claude: (_u, i) => new Promise((_, no) => i.signal.addEventListener("abort", () => no(new DOMException("t", "AbortError")))), gemini: deGemini("ok") });
-  const t0 = Date.now(); igual((await pregunta(b, { tope: 14000 })).texto, "ok");
+  const t0 = Date.now(); igual((await pregunta(b, { tarea: "pensar", tope: 14000 })).texto, "ok");
   if (Date.now() - t0 > 12000) throw new Error("tardó " + (Date.now() - t0));
 } });
 Deno.test({ ...op, name: "límite de unos segundos en la única IA → espera y responde", fn: async () => {
@@ -93,15 +93,15 @@ Deno.test({ ...op, name: "todas sin cupo → LimiteIA (se reintenta más tarde)"
   const b = base(TODAS); red({ claude: error(429, "rate limit"), gemini: error(429, "quota per day"), groq: error(503, "down") });
   const e = await pregunta(b).catch((x) => x); igual(e instanceof LimiteIA, true); igual(b.uso.at(-1).proveedor, "ninguna");
 } });
-Deno.test({ ...op, name: "voz: Whisper primero; si se cae, Gemini", fn: async () => {
+Deno.test({ ...op, name: "voz: Gemini primero; si se cae, Whisper", fn: async () => {
   const seg = { segments: [{ start: 0, text: " Hola,", no_speech_prob: 0 }, { start: 2, text: " ¿qué tal?", no_speech_prob: 0 }], duration: 4 };
-  let b = base(TODAS), l = red({ whisper: () => Response.json(seg) });
-  igual((await transcribir(b.db, b.empresa, audio)).lineas, [{ s: 0, q: "", t: "Hola, ¿qué tal?" }]); igual(l, ["whisper"]); igual(b.uso[0].segundos, 4);
-  b = base(TODAS); l = red({ whisper: error(500, "x"), gemini: deGemini('{"l":[{"s":0,"t":"hola"}]}') });
-  igual((await transcribir(b.db, b.empresa, audio)).lineas[0].t, "hola"); igual(l, ["whisper", "whisper", "gemini"]);
+  let b = base(TODAS), l = red({ gemini: error(500, "x"), whisper: () => Response.json(seg) });
+  igual((await transcribir(b.db, b.empresa, audio)).lineas, [{ s: 0, q: "", t: "Hola, ¿qué tal?" }]); igual(l, ["gemini", "gemini", "whisper"]); igual(b.uso[2].segundos, 4);
+  b = base(TODAS); l = red({ gemini: deGemini('{"l":[{"s":0,"t":"hola"}]}') });
+  igual((await transcribir(b.db, b.empresa, audio)).lineas[0].t, "hola"); igual(l, ["gemini"]);
 } });
 Deno.test({ ...op, name: "voz: silencio → lista vacía, sin frases inventadas", fn: async () => {
-  const b = base(TODAS); red({ whisper: () => Response.json({ segments: [{ start: 0, text: " Subtítulos realizados por la comunidad de Amara.org", no_speech_prob: 0.4 }], duration: 3 }) });
+  const b = base(TODAS); red({ gemini: error(503, "down"), whisper: () => Response.json({ segments: [{ start: 0, text: " Subtítulos realizados por la comunidad de Amara.org", no_speech_prob: 0.4 }], duration: 3 }) });
   igual((await transcribir(b.db, b.empresa, audio)).lineas, []);
 } });
 Deno.test({ ...op, name: "llamada sin Gemini → Whisper y otra IA reparte las voces", fn: async () => {

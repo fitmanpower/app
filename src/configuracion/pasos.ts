@@ -134,7 +134,7 @@ export const AREAS: Area[] = [
     id: "marketing", titulo: "📈 Marketing",
     pasos: [
       { id: "meta", titulo: "Meta (Instagram y anuncios)", porque: "Reels, stories, comentarios, DMs y gasto de anuncios.", ir: { t: "Abrir", href: "/configuracion/conexiones?h=meta" }, comprobar: (d) => conectada(d, "meta") },
-      { id: "gemini", titulo: "Gemini (IA)", porque: "Ve los reels, lee capturas, transcribe llamadas y es la reserva de las demás IAs. Con facturación activada, para que no se corte.", ir: { t: "Abrir", href: "/configuracion/conexiones?h=gemini" }, comprobar: (d) => conectada(d, "gemini") },
+      { id: "gemini", titulo: "Gemini (IA)", porque: "Es la IA principal: transcribe, resume, puntúa, ve los reels y lleva el asistente. Con facturación activada, para que no se corte.", ir: { t: "Abrir", href: "/configuracion/conexiones?h=gemini" }, comprobar: (d) => conectada(d, "gemini") },
       { id: "ghl", titulo: "GoHighLevel (registros de los embudos)", porque: "Cuenta los registros de cada edición con los envíos del formulario (integración privada de la subcuenta, no de la agencia, con permiso forms.readonly).",
         como: ["GHL › Settings › Private Integrations de la subcuenta Fitman Power", "Permisos de lectura: formularios (forms.readonly)", "Pega el token y el Location ID en Conexiones", "En cada embudo, Ajustes › Formulario de registro"],
         ir: { t: "Abrir", href: "/configuracion/conexiones?h=ghl" },
@@ -146,11 +146,11 @@ export const AREAS: Area[] = [
   {
     id: "formularios", titulo: "📝 Formularios",
     pasos: [
-      { id: "groq", titulo: "Groq (transcribir audios)",
-        porque: "Transcribe las notas de voz y las grabaciones. Sin Groq lo hace Gemini, que si está en el plan gratuito se queda sin cupo.",
+      { id: "groq", titulo: "Groq (reserva para transcribir)", opcional: true,
+        porque: "Si Gemini se cae, transcribe las notas de voz y las grabaciones.",
         ir: { t: "Abrir", href: "/configuracion/conexiones?h=groq" }, comprobar: (d) => conectada(d, "groq") },
-      { id: "claude", titulo: "Claude (asistente, resúmenes, puntuaciones y roleplay)",
-        porque: "Es la IA principal del asistente y de los resúmenes. Sin ella lo hace todo Gemini y no hay reserva.",
+      { id: "claude", titulo: "Claude (asistente y roleplay)", opcional: true,
+        porque: "Hace mejor el asistente y el roleplay. Sin ella los lleva Gemini.",
         ir: { t: "Abrir", href: "/configuracion/conexiones?h=anthropic" }, comprobar: (d) => conectada(d, "anthropic") },
     ],
   },

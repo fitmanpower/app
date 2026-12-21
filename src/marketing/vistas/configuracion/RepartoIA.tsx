@@ -8,9 +8,9 @@ import type { Conexion } from "@/marketing/embudos/datos";
 type Prov = "anthropic" | "gemini" | "groq";
 const NOMBRE: Record<Prov, string> = { anthropic: "Claude", gemini: "Gemini", groq: "Groq" };
 const TAREAS: { k: string; t: string; ias: Prov[] }[] = [
-  { k: "transcribir", t: "Transcribir notas de voz y grabaciones de pantalla", ias: ["groq", "gemini"] },
+  { k: "transcribir", t: "Transcribir notas de voz y grabaciones de pantalla", ias: ["gemini", "groq"] },
   { k: "voces", t: "Transcribir llamadas separando quién habla", ias: ["gemini", "groq"] },
-  { k: "volumen", t: "Resumir, puntuar y clasificar", ias: ["anthropic", "gemini", "groq"] },
+  { k: "volumen", t: "Resumir, puntuar y clasificar", ias: ["gemini", "anthropic", "groq"] },
   { k: "pensar", t: "Asistente, roleplay y redactar", ias: ["anthropic", "gemini", "groq"] },
   { k: "ver", t: "Leer capturas", ias: ["gemini", "anthropic"] },
   { k: "video", t: "Ver reels y vídeos", ias: ["gemini"] },
@@ -37,14 +37,14 @@ export function RepartoIA({ empresa, cs, onAbrir }: { empresa: string; cs: Conex
     const suyas = (d?.pausas ?? []).filter((x) => deServidor(x.clave) === p);
     return suyas.find((x) => !x.clave.includes("/")) ?? suyas[0];
   };
-  const faltan = (["groq", "anthropic", "gemini"] as Prov[]).filter((p) => !puesta(p));
+  const sinCupo = d?.pausas.some((x) => deServidor(x.clave) === "gemini" && /gratuito/i.test(x.motivo ?? ""));
 
   return (
     <div className="con-ia">
-      <p className="meta">Cada tarea usa la primera IA de la lista. Si se queda sin cupo, sin saldo o se cae, la app pasa sola a la siguiente.</p>
-      {faltan.length > 0 && (
-        <p className="note">Para que no haya cortes falta conectar{" "}
-          {faltan.map((p, i) => <span key={p}>{i > 0 && (i === faltan.length - 1 ? " y " : ", ")}<button type="button" className="con-ia-enlace" onClick={() => onAbrir(p)}>{NOMBRE[p]}</button></span>)}.</p>
+      <p className="meta">Cada tarea usa la primera IA de la lista. Si se queda sin cupo, sin saldo o se cae, la app pasa sola a la siguiente. Con Gemini de pago basta; Claude y Groq son opcionales.</p>
+      {(!puesta("gemini") || sinCupo) && (
+        <p className="note">{sinCupo ? "Gemini se ha quedado sin cupo gratuito. Para que no haya cortes, activa la facturación: " : "Para que la IA funcione falta conectar "}
+          <button type="button" className="con-ia-enlace" onClick={() => onAbrir("gemini")}>{sinCupo ? "ver cómo" : "Gemini"}</button>.</p>
       )}
       <ul>
         {TAREAS.map((t) => {
