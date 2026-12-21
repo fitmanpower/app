@@ -40,7 +40,8 @@ export async function modelosGemini(key: string, tipo: "normal" | "ligero" = "no
     return [...c.slice(0, 1), ...xs.filter((n) => n.includes("latest")), ...c.slice(1)];
   };
   const normales = orden(l.filter((n) => !lite(n))), ligeros = orden(l.filter(lite));
-  const todos = tipo === "ligero" ? [...ligeros, ...normales] : [...normales, ...ligeros];
+  // Siempre van de los dos tipos: cada modelo tiene su cupo y los lite suelen ser los últimos en agotarlo.
+  const todos = tipo === "ligero" ? [...ligeros.slice(0, 3), ...normales] : [...normales.slice(0, 4), ...ligeros];
   const lista = [...new Set([...todos, ...RESERVA.filter((n) => !l.length || l.includes(n))])].filter((n) => !retirados.has(n));
   return (lista.length ? lista : RESERVA).slice(0, 6);
 }
