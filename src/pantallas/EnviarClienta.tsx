@@ -14,6 +14,8 @@ export function EnviarClienta({ p, onListo, onCerrar }: { p: Pantalla; onListo: 
   const { sesion, aviso } = useMarketing();
   const [q, setQ] = useState("");
   const [hall, setHall] = useState<Clienta[]>([]);
+  const [hallG, setHallG] = useState<Grupo[]>([]);
+  const [soloGrupo, setSoloGrupo] = useState<Grupo | null>(null);
   const [cl, setCl] = useState<Clienta | null>(null);
   const [grupos, setGrupos] = useState<Grupo[]>([]);
   const [coach, setCoach] = useState<{ nombre: string; email: string | null } | null>(null);
@@ -24,10 +26,15 @@ export function EnviarClienta({ p, onListo, onCerrar }: { p: Pantalla; onListo: 
   // Buscar clientas del Planificador.
   useEffect(() => {
     const t = setTimeout(() => {
-      if (q.trim().length < 2) { setHall([]); return; }
+      if (q.trim().length < 2) { setHall([]); setHallG([]); return; }
+      const t = q.trim().replace(/[%,()]/g, " ");
       supabase().from("mkt_cl_clientes").select("id,nombre,telefono,email,coach_id").eq("empresa_id", sesion.empresaId)
-        .or(`nombre.ilike.%${q.trim().replace(/[%,()]/g, " ")}%,email.ilike.%${q.trim().replace(/[%,()]/g, " ")}%`).limit(8)
+        .or(`nombre.ilike.%${t}%,email.ilike.%${t}%`).limit(8)
         .then(({ data }) => setHall((data ?? []) as Clienta[]));
+      // También sus grupos de soporte de WhatsApp: la clienta y su coach se asignan solos al mandarlo.
+      supabase().from("mkt_wa_grupos").select("jid,nombre").eq("empresa_id", sesion.empresaId).eq("oculto", false).ilike("nombre", `%${t}%`)
+        .order("msg_at", { ascending: false, nullsFirst: false }).limit(8)
+        .then(({ data }) => setHallG((data ?? []) as Grupo[]));
     }, 250);
     return () => clearTimeout(t);
   }, [q, sesion.empresaId]);
@@ -55,6 +62,19 @@ export function EnviarClienta({ p, onListo, onCerrar }: { p: Pantalla; onListo: 
   }, [cl, sesion.empresaId]);
   const elegir = (c: Clienta) => { setCl(c); setTexto(`Hola ${c.nombre.split(" ")[0]}, te he grabado este vídeo 👇\n${enlacePublico(p)}`); };
 
+  const enviarGrupo = async () => {
+    if (!soloGrupo || !texto.trim()) return;
+    setEnviando(true);
+    try {
+      if (!p.publico) await guardarPantalla(p.id, { publico: true });
+      await enviarMensaje(sesion.empresaId, "", texto.trim(), "WA", soloGrupo.jid, undefined, "soporte");
+      // La base de datos asigna sola el grupo, la clienta y su coach al guardar el mensaje: se lee lo que ha quedado.
+      const { data } = await supabase().from("mkt_pantallas").select("publico,grupo_jid,cliente_id,coach_id,coach_nombre,coach_email,enviada").eq("id", p.id).maybeSingle();
+      onListo({ publico: true, ...((data ?? {}) as Partial<Pantalla>) });
+      aviso(`Enviado a «${soloGrupo.nombre ?? "el grupo"}»`);
+    } catch (e) { aviso("No se pudo enviar: " + (e as Error).message); setEnviando(false); }
+  };
+
   const enviar = async () => {
     if (!cl || !destino || !texto.trim()) return;
     setEnviando(true);
@@ -66,10 +86,13 @@ export function EnviarClienta({ p, onListo, onCerrar }: { p: Pantalla; onListo: 
         ? await enviarMensaje(sesion.empresaId, "", texto.trim(), "WA", grupo, undefined, "soporte")
         : await nuevaConversacion(sesion.empresaId, cl.telefono ?? "", texto.trim(), "soporte");
       const y = await yo(sesion.empresaId);
-      const envio: Envio = { canal: grupo ? "grupo" : "whatsapp", destino: grupo ?? cl.telefono ?? "", nombre: grupo ? grupos.find((x) => x.jid === grupo)?.nombre ?? cl.nombre : cl.nombre, at: new Date().toISOString(), por: y.nombre };
+      const mid = (m as { mid?: string } | null)?.mid;
+      const envio: Envio = { ...(mid ? { mid } : {}), canal: grupo ? "grupo" : "whatsapp", destino: grupo ?? cl.telefono ?? "", nombre: grupo ? grupos.find((x) => x.jid === grupo)?.nombre ?? cl.nombre : cl.nombre, at: new Date().toISOString(), por: y.nombre };
       const cambios = {
         publico: true, cliente_id: cl.id, coach_id: cl.coach_id, coach_nombre: coach?.nombre ?? null, coach_email: coach?.email?.toLowerCase() ?? null,
-        persona_id: (m as { persona_id?: string | null })?.persona_id ?? p.persona_id ?? null, enviada: [...(p.enviada ?? []), envio],
+        persona_id: (m as { persona_id?: string | null })?.persona_id ?? p.persona_id ?? null, ...(grupo ? { grupo_jid: p.grupo_jid ?? grupo } : {}),
+        // Si el envío ya lo apuntó la base de datos al guardar el mensaje (mismo mid), no se repite.
+        enviada: [...(p.enviada ?? []).filter((x) => !mid || x.mid !== mid), envio],
       };
       await guardarPantalla(p.id, cambios);
       onListo(cambios);
@@ -81,13 +104,27 @@ export function EnviarClienta({ p, onListo, onCerrar }: { p: Pantalla; onListo: 
     <div className="pan-velo" onClick={(e) => { if (e.target === e.currentTarget) onCerrar(); }}>
       <div className="pan-opc" role="dialog" aria-label="Enviar a una clienta">
         <div className="pan-opc-top"><b>📤 Enviar a una clienta por su chat</b><span className="sp" /><button type="button" className="btn ghost mini" onClick={onCerrar} aria-label="Cerrar">✕</button></div>
-        {!cl ? (
+        {soloGrupo ? (
           <>
-            <label className="pan-campo">Clienta
-              <input type="search" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Busca por nombre o email" />
+            <p className="pan-nota">👥 Grupo <b>«{soloGrupo.nombre ?? soloGrupo.jid}»</b> <button type="button" className="crm-mas" onClick={() => setSoloGrupo(null)}>cambiar</button><br />
+              <span className="m">Al mandarlo, el vídeo queda en la conversación del grupo y, si la clienta está en el Planificador, en su ficha y la de su coach.</span></p>
+            <label className="pan-campo">Mensaje<textarea rows={4} value={texto} onChange={(e) => setTexto(e.target.value)} /></label>
+            <div className="pan-opc-pie">
+              <button type="button" className="btn ghost" onClick={onCerrar}>Cancelar</button>
+              <button type="button" className="btn primary" onClick={enviarGrupo} disabled={enviando || !texto.trim()}>{enviando ? "Enviando…" : "Enviar"}</button>
+            </div>
+          </>
+        ) : !cl ? (
+          <>
+            <label className="pan-campo">Clienta o grupo
+              <input type="search" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Busca por nombre, email o grupo" />
             </label>
-            {!!hall.length && <ul className="pan-hall">{hall.map((c) => <li key={c.id}><button type="button" onClick={() => elegir(c)}><b>{c.nombre}</b> <span className="m">{c.email ?? c.telefono ?? ""}</span></button></li>)}</ul>}
-            {q.trim().length >= 2 && !hall.length && <p className="m">Ninguna clienta del Planificador con ese nombre.</p>}
+            {!!(hall.length || hallG.length) && <ul className="pan-hall">
+              {hall.map((c) => <li key={c.id}><button type="button" onClick={() => elegir(c)}><b>{c.nombre}</b> <span className="m">{c.email ?? c.telefono ?? ""}</span></button></li>)}
+              {hallG.map((g) => <li key={g.jid}><button type="button" onClick={() => { setSoloGrupo(g); setTexto(`Hola, os he grabado este vídeo 👇\n${enlacePublico(p)}`); }}>👥 <b>{g.nombre ?? g.jid}</b> <span className="m">grupo de WhatsApp</span></button></li>)}
+            </ul>}
+            {q.trim().length >= 2 && !hall.length && !hallG.length && <p className="m">Ninguna clienta ni grupo con ese nombre.</p>}
+            <p className="m pan-ayuda">También puedes copiar el enlace y pegarlo en cualquier chat (aquí o en el WhatsApp del móvil): el vídeo se asigna solo a esa conversación.</p>
           </>
         ) : (
           <>

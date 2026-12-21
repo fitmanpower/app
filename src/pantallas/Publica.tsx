@@ -4,10 +4,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { mmss, type Linea, type Recorte, type ResumenPantalla } from "./datos";
 import { Reproductor, type ControlVideo } from "./Reproductor";
+import { Reacciones } from "./Reacciones";
 
 type Datos = { titulo: string; descripcion: string | null; autor: string | null; duracion_s: number | null; recortes: Recorte[]; resumen: ResumenPantalla | null;
   transcripcion: Linea[]; mime: string | null; creada: string; partes: string[]; poster: string | null; comentarios?: ComentarioPublico[] };
-type ComentarioPublico = { id: string; nombre: string | null; s: number | null; texto: string; created_at: string };
+type ComentarioPublico = { id: string; nombre: string | null; s: number | null; texto: string; emoji?: string | null; created_at: string };
 
 /** Datos públicos de la grabación (enlaces firmados de sus trozos), por su token. */
 function usePublica(token: string) {
@@ -57,6 +58,7 @@ export function PantallaPublica({ token }: { token: string }) {
   const [ahora, setAhora] = useState(0);
   const [pest, setPest] = useState<Pest>("resumen");
   const [coms, setComs] = useState<ComentarioPublico[] | null>(null);
+  const [reaccionando, setReaccionando] = useState(false);
   const ctl = useRef<ControlVideo>(null);
   const onTiempo = useCallback((s: number) => setAhora(s), []);
   const ir = useCallback((s: number) => ctl.current?.ir(s), []);
@@ -78,6 +80,14 @@ export function PantallaPublica({ token }: { token: string }) {
       <div className="pan-cols">
         <div className="pan-izq">
           <Reproductor ref={ctl} partes={d.partes} mime={d.mime} duracion={d.duracion_s} recortes={d.recortes ?? []} poster={d.poster} onTiempo={onTiempo} />
+          <Reacciones lista={lista} duracion={d.duracion_s} ir={ir} enviando={reaccionando} onEmoji={async (emoji) => {
+            setReaccionando(true);
+            let nombre = "";
+            try { nombre = localStorage.getItem(NOMBRE) ?? ""; } catch { /* sin almacenamiento */ }
+            const { data } = await supabase().functions.invoke(`mkt-pantallas?accion=comentar`, { body: { token, nombre, emoji, s: Math.round(ctl.current?.ahora() ?? 0) } });
+            setReaccionando(false);
+            if ((data as { comentarios?: ComentarioPublico[] })?.comentarios) setComs((data as { comentarios: ComentarioPublico[] }).comentarios);
+          }} />
           {d.descripcion && <p className="pan-desc-pub">{d.descripcion}</p>}
           {!!r?.capitulos?.length && (
             <ul className="pan-caps">
@@ -140,7 +150,7 @@ function ComentariosPublicos({ token, lista, ctl, ir, onNuevos }: { token: strin
         <div key={c.id} className="pan-com">
           <div><b>{c.nombre ?? "—"}</b> <span className="m">{new Date(c.created_at).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>
             {c.s != null && <button className="pan-ts" onClick={() => ir(Number(c.s))}>▶ {mmss(Number(c.s))}</button>}</div>
-          <p style={{ whiteSpace: "pre-wrap" }}>{c.texto}</p>
+          {c.emoji ? <p><span className="pan-emoji">{c.emoji}</span> <span className="m">reaccionó</span></p> : <p style={{ whiteSpace: "pre-wrap" }}>{c.texto}</p>}
         </div>
       ))}
       <input className="pan-nombre-pub" value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Tu nombre" maxLength={60} aria-label="Tu nombre" />

@@ -10,10 +10,11 @@ import {
   borrarComentario, borrarPantalla, comentar, enlacesVideo, fnPan, guardarPantalla, leerComentarios, leerPantalla, marcarVista, mmss, duracionTxt, posters, TIPOS_PANTALLA, yo,
   type Comentario, type Linea, type Pantalla, type Recorte, type ResumenPantalla,
 } from "./datos";
-import { Reproductor, type ControlVideo } from "./Reproductor";
+import { Reproductor, videoEntero, type ControlVideo } from "./Reproductor";
+import { Reacciones } from "./Reacciones";
 import { crearSop } from "./sop";
 import { EnviarClienta } from "./EnviarClienta";
-import { codigoInsertar, enlacePublico, leerCarpetasPan, rutaCarpeta, type CarpetaPan } from "./datos";
+import { canalTxt, codigoInsertar, enlacePublico, leerCarpetasPan, rutaCarpeta, type CarpetaPan } from "./datos";
 
 type Pest = "resumen" | "transcripcion" | "editar" | "comentarios";
 
@@ -23,6 +24,8 @@ export function DetallePantalla({ id }: { id: string }) {
   const params = useSearchParams();
   const [p, setP] = useState<Pantalla | null | undefined>(undefined);
   const [partes, setPartes] = useState<string[] | null>(null);
+  const [coms, setComs] = useState<Comentario[]>([]);
+  const [reaccionando, setReaccionando] = useState(false);
   const [poster, setPoster] = useState<string | null>(null);
   const [pest, setPest] = useState<Pest>("resumen");
   const [ahora, setAhora] = useState(0);
@@ -43,6 +46,9 @@ export function DetallePantalla({ id }: { id: string }) {
   }, [id, aviso]);
   useEffect(() => { const t = setTimeout(() => { void cargar(); }, 0); return () => clearTimeout(t); }, [cargar]);
   useEffect(() => { void yo(sesion.empresaId).then((y) => setMiEmail(y.email)); }, [sesion.empresaId]);
+  // Comentarios y reacciones (también los de quien lo ve por el enlace).
+  const cargarComs = useCallback(() => { leerComentarios(id).then(setComs, () => {}); }, [id]);
+  useEffect(() => { const t = setTimeout(cargarComs, 0); return () => clearTimeout(t); }, [cargarComs]);
 
   // Enlaces del vídeo cuando ya está subido entero (y la miniatura).
   const nPartes = p?.video?.partes ?? 0, listo = !!p && p.estado !== "grabando";
@@ -85,7 +91,14 @@ export function DetallePantalla({ id }: { id: string }) {
         {p.estado === "procesando" && <span className="pan-chip am"><span className="pan-cargando" aria-hidden /> {p.motivo ?? "La IA la está transcribiendo"}</span>}
         {p.estado === "grabando" && <span className="pan-chip am">⏺ Grabándose</span>}
         {p.estado === "error" && <span className="pan-chip rj">⚠️ {p.motivo ?? "Error"}</span>}
-        {p.estado === "lista" && p.motivo && <span className="pan-chip gris" title={p.motivo}>{p.motivo.slice(0, 80)}</span>}
+        {p.estado === "lista" && p.motivo && <span className="pan-chip gris" title={p.motivo}>{/límite|quota|cupo/i.test(p.motivo) ? "⏳ La IA de Google ha agotado su cupo: la transcripción y el resumen se harán solos cuando vuelva" : p.motivo.slice(0, 80)}</span>}
+        {mia && p.estado !== "grabando" && !p.transcripcion?.length && (p.audio?.partes ?? 0) > 0 && (
+          <button className="btn mini" title="Volver a pedir a la IA la transcripción y el resumen" onClick={async () => {
+            setP({ ...p, estado: "procesando", motivo: "Transcribiendo" });
+            try { await fnPan("procesar", { empresa: p.empresa_id, id: p.id }); } catch (e) { aviso((e as Error).message); }
+            void cargar();
+          }}>🔄 Transcribir de nuevo</button>
+        )}
         <span className="sp" />
         {p.tipo !== "feedback" && <button className="btn mini primary" title="Copia el enlace para que lo vea cualquiera, sin entrar en la app" onClick={async () => {
           const u = enlacePublico(p);
@@ -97,6 +110,15 @@ export function DetallePantalla({ id }: { id: string }) {
           const c = codigoInsertar(p);
           try { await navigator.clipboard.writeText(c); aviso("Código copiado: pégalo en la página donde quieras el vídeo"); } catch { window.prompt("Copia el código:", c); }
         }}>&lt;/&gt; Insertar</button>}
+        {!!partes?.length && <button className="btn mini" title="Descargar el vídeo (.webm; se abre con Chrome, VLC o se sube a YouTube/Drive tal cual)" onClick={async () => {
+          aviso("Preparando la descarga…");
+          try {
+            const u = await videoEntero(partes, p.video?.mime, p.duracion_s);
+            const a = document.createElement("a");
+            a.href = u; a.download = `${(p.titulo || "grabacion").replace(/[\\/:*?"<>|]+/g, " ").trim().slice(0, 80)}.${String(p.video?.mime ?? "").includes("mp4") ? "mp4" : "webm"}`;
+            document.body.appendChild(a); a.click(); setTimeout(() => a.remove(), 2000);
+          } catch (e) { aviso("No se pudo descargar: " + (e as Error).message); }
+        }}>⬇ Descargar</button>}
         {mia && p.tipo !== "feedback" && <button className="btn mini" onClick={() => setEnviar(true)}>📤 Enviar a clienta</button>}
         {mia && (
           <select className="pan-sel-carpeta" value={p.carpeta_pan_id ?? ""} aria-label="Carpeta" title="Carpeta"
@@ -124,7 +146,7 @@ export function DetallePantalla({ id }: { id: string }) {
       )}
 
       {!!p.enviada?.length && (
-        <div className="pan-feed">📤 Enviada a {p.enviada.map((e, i) => <span key={i}>{i ? ", " : ""}<b>{e.nombre}</b> <span className="m">({e.canal === "grupo" ? "grupo" : "WhatsApp"} · {new Date(e.at).toLocaleDateString("es-ES", { day: "numeric", month: "short" })} · {e.por})</span></span>)}
+        <div className="pan-feed">📤 Enviada a {p.enviada.map((e, i) => <span key={i}>{i ? ", " : ""}<b>{e.nombre}</b> <span className="m">({canalTxt(e.canal)} · {new Date(e.at).toLocaleDateString("es-ES", { day: "numeric", month: "short" })} · {e.por})</span></span>)}
           {p.coach_nombre && <span className="m"> · coach: {p.coach_nombre}</span>}</div>
       )}
       {enviar && <EnviarClienta p={p} onCerrar={() => setEnviar(false)} onListo={(c) => { setEnviar(false); setP({ ...p, ...c } as Pantalla); }} />}
@@ -132,6 +154,14 @@ export function DetallePantalla({ id }: { id: string }) {
       <div className="pan-cols">
         <div className="pan-izq">
           <Reproductor ref={ctl} partes={partes} mime={p.video?.mime} duracion={p.duracion_s} recortes={p.recortes} poster={poster} onTiempo={onTiempo} onListo={listoVideo} />
+          <Reacciones lista={coms} duracion={p.duracion_s} ir={ir} enviando={reaccionando} onEmoji={async (emoji) => {
+            setReaccionando(true);
+            try {
+              const y = await yo(sesion.empresaId);
+              await comentar({ pantalla_id: p.id, empresa_id: p.empresa_id, nombre: y.nombre, s: Math.round(ctl.current?.ahora() ?? 0), texto: "", emoji });
+              cargarComs();
+            } catch (e) { aviso((e as Error).message); } finally { setReaccionando(false); }
+          }} />
           {!!r?.capitulos?.length && (
             <ul className="pan-caps">
               {r.capitulos.map((c, i) => {
@@ -146,14 +176,14 @@ export function DetallePantalla({ id }: { id: string }) {
 
         <div className="pan-der">
           <nav className="crm-tabs gr-tabs">
-            {([["resumen", "Resumen"], ["transcripcion", "Transcripción"], ...(mia ? [["editar", "✂️ Recortar"]] : []), ["comentarios", "Comentarios"]] as [Pest, string][]).map(([k, t]) => (
+            {([["resumen", "Resumen"], ["transcripcion", "Transcripción"], ...(mia ? [["editar", "✂️ Recortar"]] : []), ["comentarios", `Comentarios${coms.length ? ` (${coms.length})` : ""}`]] as [Pest, string][]).map(([k, t]) => (
               <button key={k} className={"crm-tab" + (pest === k ? " on" : "")} onClick={() => setPest(k)}>{t}</button>
             ))}
           </nav>
           {pest === "resumen" && <Resumen p={p} mia={mia} guardar={guardar} onRehecho={(x) => setP({ ...p, resumen: x })} />}
           {pest === "transcripcion" && <Transcripcion p={p} mia={mia} ahora={ahora} ir={ir} guardar={guardar} />}
           {pest === "editar" && mia && <Recortes p={p} ctl={ctl} ahora={ahora} guardar={guardar} />}
-          {pest === "comentarios" && <Comentarios p={p} ctl={ctl} ir={ir} />}
+          {pest === "comentarios" && <Comentarios p={p} ctl={ctl} ir={ir} cs={coms} cargar={cargarComs} />}
         </div>
       </div>
     </div>
@@ -361,13 +391,10 @@ function Recortes({ p, ctl, ahora, guardar }: { p: Pantalla; ctl: React.RefObjec
   );
 }
 
-function Comentarios({ p, ctl, ir }: { p: Pantalla; ctl: React.RefObject<ControlVideo | null>; ir: (s: number) => void }) {
+function Comentarios({ p, ctl, ir, cs, cargar }: { p: Pantalla; ctl: React.RefObject<ControlVideo | null>; ir: (s: number) => void; cs: Comentario[]; cargar: () => void }) {
   const { sesion, aviso } = useMarketing();
-  const [cs, setCs] = useState<Comentario[]>([]);
   const [t, setT] = useState("");
   const [conT, setConT] = useState(true);
-  const cargar = useCallback(() => { leerComentarios(p.id).then(setCs, (e) => aviso((e as Error).message)); }, [p.id, aviso]);
-  useEffect(() => { cargar(); }, [cargar]);
   const enviar = async () => {
     if (!t.trim()) return;
     try {
@@ -384,7 +411,7 @@ function Comentarios({ p, ctl, ir }: { p: Pantalla; ctl: React.RefObject<Control
           <div><b>{c.nombre ?? "—"}</b>{c.externo && <span className="pan-chip gris" title="Lo escribió alguien que lo vio por el enlace público">🔗 por el enlace</span>} <span className="m">{new Date(c.created_at).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>
             {c.s != null && <button className="pan-ts" onClick={() => ir(Number(c.s))}>▶ {mmss(Number(c.s))}</button>}
             {c.user_id === sesion.userId && <button className="crm-mas" onClick={async () => { await borrarComentario(c.id).catch(() => {}); cargar(); }}>borrar</button>}</div>
-          <p style={{ whiteSpace: "pre-wrap" }}>{c.texto}</p>
+          {c.emoji ? <p><span className="pan-emoji">{c.emoji}</span> <span className="m">reaccionó</span></p> : <p style={{ whiteSpace: "pre-wrap" }}>{c.texto}</p>}
         </div>
       ))}
       <textarea rows={3} value={t} onChange={(e) => setT(e.target.value)} placeholder="Escribe un comentario…" onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void enviar(); }} />

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
-import { borrarCarpetaPan, duracionTxt, guardarCarpetaPan, guardarPantalla, leerCarpetasPan, leerPantallas, posters, rutaCarpeta, TIPOS_PANTALLA, yo, type CarpetaPan, type FiltroPantallas, type PantallaFila } from "./datos";
+import { borrarCarpetaPan, duracionTxt, enlacePublico, guardarCarpetaPan, guardarPantalla, leerCarpetasPan, leerPantallas, posters, rutaCarpeta, TIPOS_PANTALLA, yo, type CarpetaPan, type FiltroPantallas, type PantallaFila } from "./datos";
 import { useGrabador } from "./Grabador";
 
 type Vista = NonNullable<FiltroPantallas["vista"]>;
@@ -114,6 +114,16 @@ export function VistaPantallas() {
                   <span className="pan-dur">{duracionTxt(f.duracion_s)}</span>
                   {f.estado !== "lista" && <span className="pan-est">{f.estado === "procesando" ? "Transcribiendo…" : f.estado === "grabando" ? "⏺ Grabando" : "⚠️ Error"}</span>}
                   {nuevo && <span className="pan-nuevo">Nuevo</span>}
+                  {f.tipo !== "feedback" && (f.publico || f.user_id === sesion.userId) && (
+                    <button type="button" className="pan-copiar" title="Copiar el enlace para que lo vea cualquiera, sin entrar en la app" onClick={async (e) => {
+                      e.preventDefault(); e.stopPropagation();
+                      const u = enlacePublico(f);
+                      try {
+                        if (!f.publico) { await guardarPantalla(f.id, { publico: true }); setFilas((l) => l?.map((x) => (x.id === f.id ? { ...x, publico: true } : x)) ?? l); }
+                        await navigator.clipboard.writeText(u); aviso("Enlace copiado: lo puede ver cualquiera que lo tenga");
+                      } catch { window.prompt("Copia el enlace:", u); }
+                    }}>🔗 Copiar enlace</button>
+                  )}
                 </div>
                 <div className="pan-info">
                   <b>{f.titulo || "Sin título"}</b>
