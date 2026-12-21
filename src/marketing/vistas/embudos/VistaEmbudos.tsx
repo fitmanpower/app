@@ -8,6 +8,7 @@ import { contarEdiciones, crearEmbudo, leerEmbudos } from "../../embudos/datos";
 import { generar, PLANTILLAS, type Bloques, type Embudo } from "../../embudos/logica";
 import { SelectorBloques } from "./Constructor";
 import { avisarEmbudos } from "../../componentes/Lateral";
+import { desdeBloques, flujoWebinar } from "../../embudos/flujo";
 
 const fecha = (d: string) => new Date(d + "T12:00").toLocaleDateString("es-ES", { day: "numeric", month: "short", year: "numeric" });
 
@@ -35,7 +36,7 @@ export function VistaEmbudos() {
     try {
       const id = await crearEmbudo(sesion.empresaId, {
         nombre: nombre.trim(), descripcion: "", edicion_nombre: p.edicion, fecha_clave_nombre: p.fecha,
-        metricas: generar(bloques), orden: lista?.length ?? 0, cfg: { bloques, extra: [] },
+        metricas: generar(bloques), orden: lista?.length ?? 0, cfg: { bloques, extra: [], flujo: plantilla === "webinar" && JSON.stringify(bloques) === JSON.stringify(p.b) ? flujoWebinar(bloques.clases ?? 4) : desdeBloques(bloques) },
       });
       avisarEmbudos();
       router.push(`/marketing/embudos/${id}`);

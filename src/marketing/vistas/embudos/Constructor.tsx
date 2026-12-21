@@ -32,10 +32,10 @@ export function SelectorBloques({ b, onCambio, disabled }: { b: Bloques; onCambi
   );
 }
 
-type Props = { bloques: Bloques; extra: Metrica[]; metricas: Metrica[]; quitadas?: string[]; editor: boolean; onGuardar: (b: Bloques, extra: Metrica[], ms: Metrica[]) => Promise<void>; onAvanzado: () => void };
+type Props = { bloques: Bloques; extra: Metrica[]; metricas: Metrica[]; quitadas?: string[]; editor: boolean; onGuardar: (b: Bloques, extra: Metrica[], ms: Metrica[]) => Promise<void>; onAvanzado: () => void; conMapa?: boolean; irAMapa?: () => void };
 
 /** Pestaña «Pasos» de un embudo: pasos, datos extra y objetivos. */
-export function Constructor({ bloques, extra: extra0, metricas, quitadas, editor, onGuardar, onAvanzado }: Props) {
+export function Constructor({ bloques, extra: extra0, metricas, quitadas, editor, onGuardar, onAvanzado, conMapa, irAMapa }: Props) {
   const [b, setB] = useState<Bloques>(bloques);
   const [extra, setExtra] = useState<Metrica[]>(extra0);
   const [objs, setObjs] = useState<Record<string, number | null>>(() => Object.fromEntries(metricas.filter((m) => m.obj !== undefined).map((m) => [m.k, m.obj ?? null])));
@@ -49,8 +49,14 @@ export function Constructor({ bloques, extra: extra0, metricas, quitadas, editor
   return (
     <>
       <h2>1. ¿Qué pasos tiene este embudo?</h2>
-      <p className="sub">Toca para encender o apagar. La app pone sola las cifras, los porcentajes entre pasos y lo que cuesta cada uno.</p>
-      <SelectorBloques b={b} onCambio={setB} disabled={!editor} />
+      {conMapa ? (
+        <p className="sub">Los pasos se montan en el <button type="button" className="btn small" onClick={irAMapa}>🗺️ Mapa</button>. Las cifras, los porcentajes entre pasos y los costes salen solos de él.</p>
+      ) : (
+        <>
+          <p className="sub">Toca para encender o apagar. La app pone sola las cifras, los porcentajes entre pasos y lo que cuesta cada uno.</p>
+          <SelectorBloques b={b} onCambio={setB} disabled={!editor} />
+        </>
+      )}
 
       <h2>2. ¿Quieres medir algo más?</h2>
       {extra.length === 0 && !nuevo && <p className="sub">No hace falta. Si echas algo en falta, añádelo aquí.</p>}
