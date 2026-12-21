@@ -258,7 +258,7 @@ function Paso({ p, ctx, cambiar, quitar, mover }: { p: PasoFlujo; ctx: Ctx; camb
         {p.tipo === "nota" && <label className="ge-campo">Texto de la nota (la ve el setter en la conversación del lead)
           <textarea rows={2} value={p.texto} disabled={!ctx.editor} onChange={(e) => cambiar({ texto: e.target.value })} /></label>}
       </div>}
-      {p.tipo === "cada_dia" && <div className="flu-ramas">
+      {p.tipo === "cada_dia" && <div className="flu-ramas una">
         <div className="flu-rama si"><div className="flu-rama-t">🔁 Cada día</div><Pasos pasos={p.pasos} poner={(pasos) => cambiar({ pasos })} ctx={ctx} /></div>
       </div>}
       {p.tipo === "si" && <div className="flu-ramas">
