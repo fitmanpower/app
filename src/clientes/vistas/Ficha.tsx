@@ -11,6 +11,8 @@ import { Pagina } from "../Marco";
 import { FichaNutricion } from "../nutri/Ficha";
 import { sellForm, payForm, TablaPagos, TarjetaBono } from "../negocio";
 import { Icono, Pestanas, Sel, Who } from "../ui";
+import { VideosCliente } from "@/pantallas/VideosCliente";
+import "@/pantallas/pantallas.css";
 
 export const PESTANAS: [string, string, string, string][] = [
   ["planificacion", "Planificación", "Entrenos, hábitos, métricas y mensajes en el calendario", "plan"],
@@ -319,6 +321,7 @@ function Evolucion({ k, c }: { k: Kit; c: any }) {
 function Seguimiento({ k, c }: { k: Kit; c: any }) {
   const ck = (c.checkins || []).slice().sort((a: any, b: any) => (a.date < b.date ? 1 : -1));
   return <>
+    <VideosCliente clienteId={c.id} />
     <div className="row" style={{ marginBottom: 12 }}><p className="muted grow" style={{ margin: 0 }}>Revisiones con tu cliente: sensaciones, adherencia y ajustes.</p>
       <button className="p" onClick={() => checkForm(k, c.id)}><Icono k="plus" />Nuevo check-in</button></div>
     {ck.length ? <ul className="list">{ck.map((x: any) => (

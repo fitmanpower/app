@@ -11,6 +11,7 @@ import { leerDatosPM } from "@/configuracion/VistaPuestaEnMarcha";
 import { resumen } from "@/configuracion/pasos";
 import { apartadoDeRuta, CRM_APARTADOS, inicioDe } from "@/configuracion/permisos";
 import { IconoComunidad } from "@/comunidades/Icono";
+import { sinVer } from "@/pantallas/datos";
 
 /** Avisa al menú de que la lista de embudos ha cambiado (crear, renombrar, archivar, borrar). */
 export const avisarEmbudos = () => window.dispatchEvent(new Event("fmp-embudos"));
@@ -59,6 +60,17 @@ export function Lateral() {
   // Contador de «Puesta en marcha» (solo administradores).
   const [pm, setPm] = useState<{ hechos: number; total: number } | null>(null);
   useEffect(() => { if (admin) leerDatosPM(sesion.empresaId).then((d) => setPm(resumen(d)), () => {}); }, [admin, sesion.empresaId, ruta]);
+
+  // Feedback en vídeo que me han mandado y aún no he visto.
+  const [nuevos, setNuevos] = useState(0);
+  const vePantallas = sesion.apartados.includes("pantallas");
+  useEffect(() => {
+    if (!vePantallas) return;
+    const leer = () => sinVer(sesion.empresaId).then(setNuevos, () => {});
+    void leer();
+    const i = setInterval(leer, 120000);
+    return () => clearInterval(i);
+  }, [vePantallas, sesion.empresaId, ruta]);
 
   useEffect(() => {
     const leer = () => leerEmbudos(sesion.empresaId).then((e) => setEmbudos(e.filter((x) => !x.archivado)), () => {});
@@ -119,8 +131,10 @@ export function Lateral() {
           {ve("/crm") && <div className="lat-sec">CRM</div>}
           {item("/crm", "Personas", ruta.startsWith("/crm"), <span className="lat-ico" aria-hidden>🗂️</span>)}
 
-          {ve("/llamadas") && <div className="lat-sec">Grabaciones</div>}
+          {(ve("/llamadas") || ve("/grabaciones-pantalla")) && <div className="lat-sec">Grabaciones</div>}
           {item("/llamadas", "Llamadas grabadas", ruta.startsWith("/llamadas"), <span className="lat-ico" aria-hidden>🎥</span>)}
+          {item("/grabaciones-pantalla", "Grabaciones de pantalla", ruta.startsWith("/grabaciones-pantalla"), <span className="lat-ico" aria-hidden>🎬</span>,
+            nuevos ? <span className="lat-cont" title="Feedback sin ver">{nuevos}</span> : undefined)}
 
           {(ve("/clientes") || ve("/servicio/soporte")) && <div className="lat-sec">Servicio</div>}
           {item("/servicio/soporte", "Soporte", ruta.startsWith("/servicio/soporte"), <span className="lat-ico" aria-hidden>🛟</span>)}
