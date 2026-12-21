@@ -769,7 +769,7 @@ async function transcribirPendientes(): Promise<Record<string, unknown>> {
       const m = lista[i++];
       try { await transcribirMensaje(m.empresa_id, m.mid, m.adjunto); hechos++; }
       catch (e) {
-        if (e instanceof LimiteIA) { parar = true; return; }
+        if (e instanceof LimiteIA && !e.propio) { parar = true; return; }
         fallos++;
         const n = (previos.get(m.mid)?.intentos ?? 0) + 1;
         await db.from("mkt_ia_cola").upsert({ mid: m.mid, empresa_id: m.empresa_id, intentos: n, proximo: new Date(t0 + 10 * 60e3 * 3 ** n).toISOString(), error: String((e as Error).message ?? e).slice(0, 300), updated_at: ahora });
