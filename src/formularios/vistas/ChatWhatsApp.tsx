@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
-import { nuevaConversacion, pedirFotos } from "@/crm/datos";
+import { nuevaConversacion, pedirFotos, type FiltroNumeros, type Uso } from "@/crm/datos";
 import { Conversacion } from "@/crm/vistas/Conversacion";
 import { Enlazado } from "./Enlazado";
 import { leerConversacionesTel, tel9De, type ConvTel } from "../datos";
@@ -20,7 +20,8 @@ export const telWa = (t: string) => {
 };
 const hora = (s: string) => new Date(s).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
-export default function ChatWhatsApp({ empresa, telefono, nombre, conv, onCerrar }: { empresa: string; telefono: string; nombre?: string | null;
+export default function ChatWhatsApp({ empresa, telefono, nombre, conv, onCerrar, uso = "setting", filtroNum, verSetter }: { empresa: string; telefono: string; nombre?: string | null;
+  /** Desde qué apartado se escribe: elige el número (Closer = el número del closer). */ uso?: Uso; filtroNum?: FiltroNumeros; /** Ver también lo que habló antes el setter (otro fondo). */ verSetter?: boolean;
   /** Ficha del CRM de ese teléfono, si ya se conoce (la lista de respuestas la tiene). */ conv?: ConvTel | null; onCerrar: () => void }) {
   const tel = telWa(telefono);
   const [persona, setPersona] = useState<ConvTel | null | undefined>(conv ?? undefined);
@@ -64,17 +65,17 @@ export default function ChatWhatsApp({ empresa, telefono, nombre, conv, onCerrar
             <Link href={`/conversaciones?p=${persona.id}`} className="btn mini ghost" title="Abrir esta conversación en Conversaciones">Abrir en Conversaciones ↗</Link>
             <button type="button" className="btn mini" onClick={onCerrar} aria-label="Cerrar">✕</button>
           </div>
-          <Conversacion key={persona.id} personaId={persona.id} titulo={titulo} foto={persona.foto} tieneIg={false} tieneWa docs={[]} alto uso="setting" />
+          <Conversacion key={persona.id} personaId={persona.id} titulo={titulo} foto={persona.foto} tieneIg={!!verSetter && !!persona.ig_id} tieneWa docs={[]} alto uso={uso} filtroNum={filtroNum} verSetter={verSetter} />
         </aside>
       </div>
     );
   }
-  return <PrimerMensaje empresa={empresa} tel={tel} nombre={nombre} cargando={persona === undefined} onCerrar={onCerrar} cerrarConEsc={cerrarConEsc}
+  return <PrimerMensaje empresa={empresa} tel={tel} uso={uso} nombre={nombre} cargando={persona === undefined} onCerrar={onCerrar} cerrarConEsc={cerrarConEsc}
     alCrear={(id) => setPersona({ id, nombre: nombre ?? null, foto: null, foto_at: null, sin_leer: 0, msg_at: new Date().toISOString(), msg_nos: true, ig_id: null })} />;
 }
 
 /** Aún no hay ficha con ese teléfono: lo que haya guardado y el primer mensaje. En cuanto sale, se abre el chat completo. */
-function PrimerMensaje({ empresa, tel, nombre, cargando, onCerrar, cerrarConEsc, alCrear }: { empresa: string; tel: string; nombre?: string | null; cargando: boolean;
+function PrimerMensaje({ empresa, tel, uso, nombre, cargando, onCerrar, cerrarConEsc, alCrear }: { empresa: string; tel: string; uso: Uso; nombre?: string | null; cargando: boolean;
   onCerrar: () => void; cerrarConEsc: (e: React.KeyboardEvent) => void; alCrear: (persona: string) => void }) {
   const [msgs, setMsgs] = useState<Msg[] | null>(null);
   const [texto, setTexto] = useState("");
@@ -108,7 +109,7 @@ function PrimerMensaje({ empresa, tel, nombre, cargando, onCerrar, cerrarConEsc,
     if (!t || enviando) return;
     setEnviando(true); setErr(null);
     try {
-      const m = await nuevaConversacion(empresa, tel, t, "setting");
+      const m = await nuevaConversacion(empresa, tel, t, uso);
       setTexto("");
       if (m.persona_id) { alCrear(m.persona_id); return; }
       setMsgs((x) => [...(x ?? []), { mid: m.mid, at: m.at, nos: true, texto: t }]);

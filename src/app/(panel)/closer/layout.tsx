@@ -1,5 +1,7 @@
 import "@/crm/crm.css";
+import "@/formularios/vistas/panel.css";
+import "@/closer/closer.css";
 
-export default function LayoutConversaciones({ children }: { children: React.ReactNode }) {
-  return <main className="cv-main">{children}</main>;
+export default function LayoutCloser({ children }: { children: React.ReactNode }) {
+  return <>{children}</>;
 }

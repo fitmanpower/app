@@ -1,0 +1,314 @@
+"use client";
+// Prellamadas: panel de los closers con sus llamadas de venta (calendarios de leads), con el mismo diseño de tabla, filtros y panel lateral
+// que Respuestas de los formularios de contratación. Cada closer ve las suyas y las de su gente a cargo; los admins, todas.
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMarketing } from "@/marketing/Contexto";
+import { leerAgendas, leerEquipo } from "@/ventas/datos";
+import { leerNumerosUso, type FiltroNumeros, type NumeroUso } from "@/crm/datos";
+import { Avatar } from "@/crm/vistas/PanelChat";
+import ChatWhatsApp from "@/formularios/vistas/ChatWhatsApp";
+import { leerConversacionesTel, tel9De, type ConvTel } from "@/formularios/datos";
+import { guardarLlamada, inicioWebinar, leerFivo, leerLlamadasCloser, leerOfertas, leerVisibles, type Agenda, type FivoCita, type LlamadaCloser, type Oferta, type Persona, type Resultado, type Visibles } from "./datos";
+import {
+  aLocal, CHIPS, checksAlta, CHECKS_ALTA, cumpleChip, deLocal, esCierre, esHoy, estadoCita, estadoUI, ESTADOS_UI, euros, fechaHora, fupAbierto, fupEstado,
+  metricas, pct, PERIODOS, rangoPeriodo, RESULTADOS, resultadoDe, type Chip, type CheckAlta, type EstadoUI, type Periodo,
+} from "./logica";
+import { ModalResultado } from "./ModalResultado";
+import { FichaLlamada } from "./FichaLlamada";
+import { Ajustes } from "./Ajustes";
+
+type Col = "lead" | "wa" | "fecha" | "estado" | "resultado" | "fup";
+type Modal = { id: string; inicial: Resultado | null; deEstado: boolean; titulo?: string };
+const DIAS_ATRAS = 120;
+
+export function VistaCloser() {
+  const { sesion, aviso } = useMarketing();
+  const eid = sesion.empresaId;
+  const [vis, setVis] = useState<Visibles | null>(null);
+  const [agendas, setAgendas] = useState<Agenda[]>([]);
+  const [equipo, setEquipo] = useState<(Persona & { responsable_id?: string | null })[]>([]);
+  const [ofertas, setOfertas] = useState<Oferta[]>([]);
+  const [webinar, setWebinar] = useState<{ desde: string; nombre: string } | null>(null);
+  const [numeros, setNumeros] = useState<NumeroUso[]>([]);
+  const [ls, setLs] = useState<LlamadaCloser[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [convs, setConvs] = useState<Map<string, ConvTel>>(new Map());
+  const [fivo, setFivo] = useState<Map<string, FivoCita>>(new Map());
+
+  const [periodo, setPeriodo] = useState<Periodo>("semana");
+  const [chip, setChip] = useState<Chip | null>("hoy");
+  const [q, setQ] = useState("");
+  const [fOrigen, setFOrigen] = useState("");
+  const [fEstado, setFEstado] = useState<EstadoUI | "">("");
+  const [fCloser, setFCloser] = useState("");
+  const [orden, setOrden] = useState<{ k: Col; asc: boolean } | null>(null);
+  const [modal, setModal] = useState<Modal | null>(null);
+  const [ficha, setFicha] = useState<string | null>(null);
+  const [chat, setChat] = useState<LlamadaCloser | null>(null);
+  const [ajustes, setAjustes] = useState(false);
+
+  const historico = chip === "historico";
+  const ventas = useMemo(() => agendas.filter((a) => (a.tipo ?? "leads") === "leads").map((a) => a.id), [agendas]);
+
+  const leerBase = useCallback(() => {
+    Promise.all([leerVisibles(eid), leerAgendas(eid), leerEquipo(eid), leerOfertas(eid).catch(() => []), inicioWebinar(eid).catch(() => null), leerNumerosUso(eid).catch(() => [])])
+      .then(([v, a, e, o, w, n]) => { setVis(v); setAgendas(a); setEquipo(e); setOfertas(o); setWebinar(w); setNumeros(n); }, (e) => setError(String(e.message ?? e)));
+  }, [eid]);
+  useEffect(() => { leerBase(); }, [leerBase]);
+
+  const leer = useCallback(() => {
+    if (!vis) return;
+    const ini = new Date(); ini.setDate(ini.getDate() - DIAS_ATRAS);
+    const w = webinar ? new Date(webinar.desde) : ini;
+    const desde = historico ? null : new Date(Math.min(ini.getTime(), w.getTime())).toISOString();
+    leerLlamadasCloser(eid, ventas, desde).then(setLs, (e) => setError(String(e.message ?? e)));
+  }, [eid, ventas, vis, webinar, historico]);
+  useEffect(() => { leer(); }, [leer]);
+
+  // Solo lo del closer y su gente a cargo (admin: todo).
+  const mias = useMemo(() => (!ls || !vis ? [] : vis.admin ? ls : ls.filter((l) => l.equipo_id && vis.ids.includes(l.equipo_id))), [ls, vis]);
+  const verCloser = !!vis && (vis.admin || vis.ids.length > 1);
+  const closersVisibles = useMemo(() => equipo.filter((p) => vis?.admin ? mias.some((l) => l.equipo_id === p.id) || p.roles?.includes("closer") : vis?.ids.includes(p.id)), [equipo, vis, mias]);
+
+  // WhatsApp de cada lead (sin leer, foto, quién escribió lo último). Cada 20 s.
+  const telsClave = useMemo(() => [...new Set(mias.map((l) => tel9De(l.telefono)).filter(Boolean))].sort().join(","), [mias]);
+  const leerWa = useCallback(() => { if (telsClave) leerConversacionesTel(eid, telsClave.split(",")).then(setConvs, () => {}); }, [eid, telsClave]);
+  useEffect(() => {
+    leerWa();
+    const t = setInterval(() => { if (document.visibilityState === "visible") leerWa(); }, 20000);
+    return () => clearInterval(t);
+  }, [leerWa]);
+  const idsClave = useMemo(() => mias.filter((l) => new Date(l.inicio) < new Date()).map((l) => l.id).sort().join(","), [mias]);
+  useEffect(() => { if (idsClave) leerFivo(idsClave.split(",")).then(setFivo, () => {}); }, [idsClave]);
+
+  const agendaDe = useMemo(() => new Map(agendas.map((a) => [a.id, a])), [agendas]);
+  const origenDe = (l: LlamadaCloser) => agendaDe.get(l.agenda_id ?? "")?.nombre ?? "—";
+  const nombreCloser = (id: string | null) => equipo.find((p) => p.id === id)?.nombre ?? "Sin closer";
+  const coaches = useMemo(() => [...new Set([...equipo.filter((p) => p.roles?.includes("coach")).map((p) => p.nombre), ...mias.map((l) => l.coach).filter(Boolean) as string[]])].sort(), [equipo, mias]);
+
+  // Base de métricas y tabla: closer y origen elegidos.
+  const base = useMemo(() => mias.filter((l) => (!fCloser || l.equipo_id === fCloser) && (!fOrigen || l.agenda_id === fOrigen)), [mias, fCloser, fOrigen]);
+  const rango = useMemo(() => rangoPeriodo(periodo, webinar?.desde ?? null), [periodo, webinar]);
+  const m = useMemo(() => metricas(base, rango.desde, rango.hasta), [base, rango]);
+  const cont = useMemo(() => ({
+    hoy: base.filter((l) => esHoy(l.inicio) && !["cancelada", "pendiente_reagenda"].includes(l.estado)).length,
+    fupHoy: base.filter((l) => fupAbierto(l) && fupEstado(l.fup_at) === "hoy").length,
+    fupVencidos: base.filter((l) => fupAbierto(l) && fupEstado(l.fup_at) === "vencido").length,
+    alta: base.filter((l) => cumpleChip("alta", l)).length,
+  }), [base]);
+  const cuentasChip = useMemo(() => Object.fromEntries(CHIPS.map((c) => [c.k, base.filter((l) => cumpleChip(c.k, l)).length])) as Record<Chip, number>, [base]);
+
+  const lista = useMemo(() => {
+    const t = q.trim().toLowerCase();
+    const ahora = new Date();
+    const hace = new Date(); hace.setDate(hace.getDate() - DIAS_ATRAS);
+    const l = base.filter((x) => cumpleChip(chip, x) && (!fEstado || estadoUI(x.estado) === fEstado)
+      && (chip !== null || historico || new Date(x.inicio) >= hace)
+      && (!t || [x.nombre, x.email, x.telefono, x.instagram, x.setter, x.freno, ...x.notas_closer.map((n) => n.texto)].some((v) => String(v ?? "").toLowerCase().includes(t))));
+    const val = (x: LlamadaCloser, k: Col): number | string => {
+      switch (k) {
+        case "lead": return (x.nombre || x.email || "").toLowerCase();
+        case "wa": { const w = convs.get(tel9De(x.telefono) ?? ""); return (w?.sin_leer ?? 0) * 1e13 + (w?.msg_at ? new Date(w.msg_at).getTime() : 0); }
+        case "estado": return ESTADOS_UI.findIndex((e) => e.k === estadoUI(x.estado));
+        case "resultado": return RESULTADOS.findIndex((r) => r.k === x.resultado);
+        case "fup": return x.fup_at ? new Date(x.fup_at).getTime() : 9e15;
+        default: return new Date(x.inicio).getTime();
+      }
+    };
+    // Orden por defecto según el filtro: follow-ups por fecha de FUp; lo que viene, de antes a después; lo pasado, lo último primero.
+    const o = orden ?? (chip === "fups" ? { k: "fup" as Col, asc: true } : chip === "hoy" || chip === "prellamada" ? { k: "fecha" as Col, asc: true } : { k: "fecha" as Col, asc: false });
+    return [...l].sort((a, b) => {
+      if (!orden && chip === null) { // Sin filtro: primero lo que viene (más cercano), luego lo pasado (más reciente).
+        const fa = new Date(a.inicio) >= ahora, fb = new Date(b.inicio) >= ahora;
+        if (fa !== fb) return fa ? -1 : 1;
+        const d = new Date(a.inicio).getTime() - new Date(b.inicio).getTime();
+        return fa ? d : -d;
+      }
+      const x = val(a, o.k), y = val(b, o.k); const d = x < y ? -1 : x > y ? 1 : 0; return o.asc ? d : -d;
+    });
+  }, [base, chip, fEstado, q, orden, convs, historico]);
+
+  const actualizar = (n: LlamadaCloser) => setLs((x) => x?.map((y) => (y.id === n.id ? n : y)) ?? null);
+  const guardar = async (l: LlamadaCloser, cambios: Record<string, unknown>) => {
+    try { actualizar(await guardarLlamada(l.id, cambios)); }
+    catch (e) { aviso("No se pudo guardar: " + (e as Error).message); throw e; }
+  };
+  const cambiarEstado = (l: LlamadaCloser, ui: EstadoUI) => {
+    if (ui === "realizada") return setModal({ id: l.id, inicial: l.resultado, deEstado: true });
+    guardar(l, { estado: estadoCita(ui, l) }).catch(() => {});
+  };
+  const cambiarResultado = (l: LlamadaCloser, r: Resultado | "") => {
+    if (r === "sin_cerrar" || r === "") {
+      const c: Record<string, unknown> = { resultado: r, fup_at: "" };
+      if (r && estadoUI(l.estado) === "pendiente") c.estado = estadoCita("realizada", l, "sin_cerrar");
+      return guardar(l, c).catch(() => {});
+    }
+    setModal({ id: l.id, inicial: r, deEstado: false });
+  };
+  const cambiarFup = (l: LlamadaCloser, v: string) => {
+    const c: Record<string, unknown> = { fup_at: deLocal(v) };
+    if (v && !esCierre(l) && l.resultado !== "en_fup") { c.resultado = "en_fup"; if (estadoUI(l.estado) === "pendiente") c.estado = estadoCita("realizada", l, "en_fup"); }
+    guardar(l, c).catch(() => {});
+  };
+  const tocarCheck = (l: LlamadaCloser, k: CheckAlta) => {
+    // Solo admin, como corrección a mano: lo normal es que se marquen solos.
+    if (k === "pago") guardar(l, { pago_ok: !l.pago_ok }).catch(() => {});
+    if (k === "grupo") guardar(l, { grupo_wa: !l.grupo_wa }).catch(() => {});
+  };
+  const filtroNumDe = (l: LlamadaCloser): FiltroNumeros => {
+    const cl = numeros.filter((n) => n.uso === "closer");
+    const suyos = cl.filter((n) => n.equipo_id === l.equipo_id);
+    return { solo: (suyos.length ? suyos : cl).map((n) => n.numero) };
+  };
+
+  const ordenarPor = (k: Col) => setOrden((o) => (o?.k === k ? { k, asc: !o.asc } : { k, asc: k !== "wa" }));
+  const th = (k: Col, children: React.ReactNode) => (
+    <th aria-sort={orden?.k === k ? (orden.asc ? "ascending" : "descending") : undefined}>
+      <button type="button" className="frm-th" onClick={() => ordenarPor(k)}>{children}<span className="frm-flecha">{orden?.k === k ? (orden.asc ? "▲" : "▼") : "↕"}</span></button>
+    </th>
+  );
+
+  if (error) return <div className="empty">No se pudo cargar el panel: {error}</div>;
+  if (!vis || !ls) return <div className="empty">Cargando llamadas…</div>;
+  const enModal = modal ? ls.find((x) => x.id === modal.id) ?? null : null;
+  const enFicha = ficha ? ls.find((x) => x.id === ficha) ?? null : null;
+  const hayFiltros = !!(fOrigen || fEstado || fCloser || q);
+
+  return (
+    <>
+      <div className="bar">
+        <h1>Prellamadas</h1>
+        <div className="frm-seg" role="tablist" aria-label="Periodo">
+          {PERIODOS.map((p) => <button key={p.k} type="button" role="tab" aria-selected={periodo === p.k} onClick={() => setPeriodo(p.k)}
+            title={p.k === "webinar" ? (webinar ? `Desde el ${new Date(webinar.desde).toLocaleDateString("es-ES")} (${webinar.nombre})` : "No hay edición del webinar en Embudos: se usa este mes") : undefined}>{p.t}</button>)}
+        </div>
+        <span className="sp" />
+        <Link href="/closer/chats" className="btn mini">Bandeja de WhatsApp</Link>
+        {vis.admin && <button type="button" className="btn mini" onClick={() => setAjustes(true)}>Ofertas y equipo</button>}
+        <button type="button" className="btn mini" onClick={() => { leer(); leerWa(); }}>Actualizar</button>
+      </div>
+
+      <div className="cl-kpis">
+        <div className="cl-kpi"><span>Agendadas</span><b>{m.agendadas}</b></div>
+        <div className="cl-kpi"><span>Realizadas</span><b>{m.realizadas}</b><small>{pct(m.asistencia)} asistencia · {m.vencidas} vencidas</small></div>
+        <div className="cl-kpi"><span>Cerradas</span><b>{m.cerradas}</b><small>{m.completas} pagadas · {m.reservas} reservas</small></div>
+        <div className="cl-kpi"><span>% Cierre</span><b>{pct(m.cierre)}</b><small>sobre realizadas</small></div>
+        <div className="cl-kpi"><span>Recolectado</span><b>{euros(m.recolectado)}</b></div>
+        <div className="cl-kpi"><span>Contratado</span><b>{euros(m.contratado)}</b><small>base programa, sin financiación</small></div>
+        <div className="cl-kpi"><span>Comisión estimada</span><b>{euros(m.comision)}</b></div>
+      </div>
+
+      <div className="cl-hoy">
+        <button type="button" onClick={() => setChip("hoy")}><b>{cont.hoy}</b> llamadas hoy</button>
+        <button type="button" onClick={() => setChip("fups")}><b className={cont.fupHoy ? "naranja" : ""}>{cont.fupHoy}</b> FUps hoy · <b className={cont.fupVencidos ? "rojo" : ""}>{cont.fupVencidos}</b> vencidos</button>
+        <button type="button" onClick={() => setChip("alta")}><b className={cont.alta ? "naranja" : ""}>{cont.alta}</b> cierres con datos pendientes</button>
+      </div>
+
+      <div className="frm-filtros">
+        <div className="frm-seg cl-chips">
+          {CHIPS.map((c) => (
+            <button key={c.k} type="button" aria-pressed={chip === c.k} title={c.ayuda} onClick={() => { setChip((x) => (x === c.k ? null : c.k)); setOrden(null); }}>
+              {c.t}{c.k === "fups" ? <>{cont.fupVencidos > 0 && <span className="cl-badge rojo">{cont.fupVencidos}</span>}{cont.fupHoy > 0 && <span className="cl-badge naranja">{cont.fupHoy}</span>}{!cont.fupVencidos && !cont.fupHoy && <span>{cuentasChip.fups}</span>}</>
+                : c.k !== "historico" && <span>{cuentasChip[c.k]}</span>}
+            </button>
+          ))}
+        </div>
+        <input type="search" className="frm-buscar" placeholder="Buscar nombre, teléfono, nota…" value={q} onChange={(e) => setQ(e.target.value)} />
+      </div>
+      <div className="frm-filtros frm-filtros2">
+        <label>Origen<select value={fOrigen} onChange={(e) => setFOrigen(e.target.value)}>
+          <option value="">Todos</option>{agendas.filter((a) => ventas.includes(a.id)).map((a) => <option key={a.id} value={a.id}>{a.nombre}</option>)}</select></label>
+        <label>Estado de llamada<select value={fEstado} onChange={(e) => setFEstado(e.target.value as EstadoUI | "")}>
+          <option value="">Todos</option>{ESTADOS_UI.map((e) => <option key={e.k} value={e.k}>{e.t}</option>)}</select></label>
+        {verCloser && <label>Closer<select value={fCloser} onChange={(e) => setFCloser(e.target.value)}>
+          <option value="">Todos</option>{closersVisibles.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}</select></label>}
+        {hayFiltros && <button type="button" className="btn mini ghost" onClick={() => { setFOrigen(""); setFEstado(""); setFCloser(""); setQ(""); }}>Quitar filtros</button>}
+        <span className="sp" /><span className="mut">{lista.length} {lista.length === 1 ? "llamada" : "llamadas"}</span>
+      </div>
+
+      {!lista.length ? <div className="empty">{mias.length ? "Nada con estos filtros." : vis.admin || vis.yo.length ? "Todavía no hay llamadas de venta." : "Tu usuario no está en el equipo de Calendarios: pide a un admin que te añada como closer."}</div> : (
+        <div className={"frm-tabla-w" + (ficha ? " con-panel" : "")}>
+          <table className="frm-tabla frm-tabla-clic cl-tabla">
+            <thead><tr>
+              {th("lead", "Lead")}{th("wa", "WhatsApp")}{th("fecha", "Fecha llamada")}{th("estado", "Estado de llamada")}{th("resultado", "Resultado")}{th("fup", "Follow-up")}
+              <th>Alta</th><th>Notas / Fivo</th>
+            </tr></thead>
+            <tbody>
+              {lista.map((l) => {
+                const w = convs.get(tel9De(l.telefono) ?? "");
+                const n = w?.sin_leer ?? 0;
+                const ui = estadoUI(l.estado);
+                const est = ESTADOS_UI.find((e) => e.k === ui)!;
+                const res = resultadoDe(l.resultado);
+                const fe = fupEstado(l.fup_at);
+                const pasada = new Date(l.fin || l.inicio) < new Date();
+                // Aviso de WhatsApp: mensajes sin leer, o (llamada pendiente) nadie le ha escrito desde que reservó: falta primer toque / prellamada.
+                const sinToque = ui === "pendiente" && !pasada && (!w?.msg_at || new Date(w.msg_at) < new Date(l.created_at) || w.msg_nos === false);
+                const tituloWa = n ? `${n} ${n === 1 ? "mensaje" : "mensajes"} sin leer` : sinToque ? (w?.msg_nos === false ? "Te ha escrito: falta responder" : "Falta el primer toque / prellamada") : w?.msg_at ? "Conversación al día" : "Aún no habéis hablado";
+                const ult = l.notas_closer[l.notas_closer.length - 1];
+                const fv = fivo.get(l.id);
+                const ch = checksAlta(l);
+                return (
+                  <tr key={l.id} className={(ficha === l.id ? "sel" : "") + (["cancelada", "pendiente_reagenda", "reagendada"].includes(l.estado) ? " elim" : "")}
+                    onClick={(e) => { if ((e.target as HTMLElement).closest("a,button,select,input,label")) return; setFicha(l.id); }}>
+                    <td><button type="button" className="cl-lead" onClick={() => setFicha(l.id)}>
+                      <b>{l.nombre || l.email || "Sin nombre"}</b>
+                      <span>{[l.telefono, l.email].filter(Boolean).join(" · ")}</span>
+                      <span className="cl-chips-lead"><span className="cl-origen" title={l.enlace ? "Enlace: " + l.enlace : undefined}>{origenDe(l)}</span>{l.setter && <span className="cl-setter">Setter: {l.setter}</span>}{verCloser && !fCloser && <span className="cl-setter">Closer: {nombreCloser(l.equipo_id)}</span>}</span>
+                    </button></td>
+                    <td>{l.telefono ? (
+                      <button type="button" className={"btn mini frm-wa" + (n ? " nuevo" : sinToque ? " pendiente" : "")} onClick={() => setChat(l)} title={tituloWa + " · " + l.telefono}>
+                        {w?.foto ? <Avatar mini nombre={l.nombre || "?"} foto={w.foto} /> : <span aria-hidden="true">💬</span>} WhatsApp
+                        {n > 0 ? <span className="frm-wa-bola" aria-label={tituloWa}>{n > 99 ? "99+" : n}</span> : sinToque ? <span className="frm-wa-bola punto" aria-label={tituloWa} /> : null}
+                      </button>) : <span className="mut">—</span>}</td>
+                    <td className="cl-fecha"><b className={esHoy(l.inicio) ? "cl-hoy-txt" : ""}>{fechaHora(l.inicio)}</b>
+                      {pasada && ui === "pendiente" && <span className="cl-sin-res">Sin resultado</span>}
+                      {l.persona_id && <Link href={`/conversaciones?p=${l.persona_id}`} target="_blank" className="cl-mini-link" title="Conversación del setter con este lead">Conversación del setter ↗</Link>}</td>
+                    <td><select className={"frm-ll-sel ll-" + est.color} value={ui} onChange={(e) => cambiarEstado(l, e.target.value as EstadoUI)}>
+                      {ESTADOS_UI.map((x) => <option key={x.k} value={x.k}>{x.t}</option>)}
+                    </select></td>
+                    <td><select className={"cl-pill-sel r-" + (res?.k ?? "vacio")} value={l.resultado ?? ""} onChange={(e) => cambiarResultado(l, e.target.value as Resultado | "")}>
+                      <option value="">—</option>
+                      {RESULTADOS.filter((r) => r.k !== "no_entra" || l.resultado === "no_entra").map((r) => <option key={r.k} value={r.k}>{r.t}</option>)}
+                    </select>
+                      {esCierre(l) && (l.contratado != null || l.recolectado != null) && <small className="cl-importe">{euros(l.recolectado)}{l.contratado != null && l.contratado !== l.recolectado ? ` de ${euros(l.contratado)}` : ""}</small>}
+                      {l.resultado === "no_entra" && l.resultado_motivo && <small className="cl-importe">{l.resultado_motivo}</small>}</td>
+                    <td><input type="datetime-local" className={"cl-fup" + (fupAbierto(l) && fe ? " " + fe : "") + (l.fup_at ? "" : " vacio")} value={aLocal(l.fup_at)} onChange={(e) => cambiarFup(l, e.target.value)} title={fe === "vencido" ? "Follow-up vencido" : fe === "hoy" ? "Follow-up hoy" : "Fecha del follow-up"} /></td>
+                    <td>{esCierre(l) ? <div className="cl-semaforo">{CHECKS_ALTA.map((c) => {
+                      const t = c.t + (ch[c.k] ? ": hecho" : ": falta") + " · " + c.auto + (vis.admin && (c.k === "pago" || c.k === "grupo") ? ". Como admin puedes marcarlo a mano." : "");
+                      return vis.admin && (c.k === "pago" || c.k === "grupo")
+                        ? <button key={c.k} type="button" className={ch[c.k] ? "ok" : "no"} onClick={() => tocarCheck(l, c.k)} title={t}>{ch[c.k] ? "✓" : "○"} {c.t}</button>
+                        : <span key={c.k} className={ch[c.k] ? "ok" : "no"} title={t}>{ch[c.k] ? "✓" : "○"} {c.t}</span>;
+                    })}</div> : <span className="mut">—</span>}</td>
+                    <td className="cl-notas-celda"><button type="button" className="frm-link cl-previa" onClick={() => setFicha(l.id)}>
+                      {ult ? <span>{ult.texto}</span> : l.freno ? <span>Freno: {l.freno}</span> : fv?.resumen?.resumen ? <span>{fv.resumen.resumen}</span> : <span className="mut">Añadir nota</span>}
+                      {fv && <span className={"cl-fivo" + (fv.resumen?.resumen ? " ok" : "")} title={fv.resumen?.resumen ? "Tiene resumen de Fivo" : "Grabación sin resumen todavía"}>Fivo</span>}
+                    </button></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {enModal && modal && <ModalResultado llamada={enModal} ofertas={ofertas} coaches={coaches} inicial={modal.inicial} titulo={modal.titulo}
+        onCerrar={() => setModal(null)}
+        onGuardar={async (c) => {
+          const r = c.resultado as Resultado;
+          const u = estadoUI(enModal.estado);
+          // Al poner resultado la llamada queda como Realizada (salvo que ya estuviera marcada como No cualifica).
+          if (modal.deEstado || u === "pendiente" || u === "realizada") c.estado = estadoCita("realizada", enModal, r);
+          await guardar(enModal, c);
+          setModal(null);
+        }} />}
+      {enFicha && <FichaLlamada l={enFicha} origen={origenDe(enFicha)} closer={nombreCloser(enFicha.equipo_id)} oferta={ofertas.find((o) => o.id === enFicha.oferta_id) ?? null}
+        fivo={fivo.get(enFicha.id) ?? null} onCerrar={() => setFicha(null)} onGuardar={(c) => guardar(enFicha, c)}
+        onEditarResultado={() => setModal({ id: enFicha.id, inicial: enFicha.resultado, deEstado: false })} onWhatsApp={() => setChat(enFicha)} />}
+      {chat?.telefono && <ChatWhatsApp empresa={eid} telefono={chat.telefono} nombre={chat.nombre} conv={convs.get(tel9De(chat.telefono) ?? "") ?? null}
+        uso="closer" filtroNum={filtroNumDe(chat)} verSetter onCerrar={() => { setChat(null); leerWa(); }} />}
+      {ajustes && <Ajustes eid={eid} ofertas={ofertas} equipo={equipo} onCerrar={() => setAjustes(false)} onCambio={leerBase} />}
+    </>
+  );
+}
