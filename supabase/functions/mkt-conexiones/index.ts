@@ -13,6 +13,11 @@ const G = "https://graph.facebook.com/v23.0";
 const META_APP_ID = "27329286640103038"; // app «GROK BOT» del Business de FitMan Power (se puede cambiar en la app)
 const META_SCOPES = ["ads_read", "business_management", "pages_show_list", "pages_read_engagement", "instagram_basic", "instagram_manage_insights", "instagram_manage_comments", "instagram_manage_messages", "pages_manage_metadata"];
 const GOOGLE_SCOPES = ["https://www.googleapis.com/auth/youtube.readonly", "https://www.googleapis.com/auth/yt-analytics.readonly"];
+// Google Sheets: solo leer los Sheets de métricas (apartado Métricas, función mkt-metricas). Nunca se escribe en ellos.
+const SHEETS_SCOPES = ["https://www.googleapis.com/auth/spreadsheets.readonly"];
+const LIBROS_FMP: Record<string, string> = {
+  ceo: "1X5BdV6V7XdGbJXBEY3Hh51n1-UIEcOzfjseKB_ZcQR0", finanzas: "11aIVCmq-SYWeAN4YGfLB9QY3DqXH8ERiLSNgneRvqhI", ventas: "15uDoW6IdBB2nb8GmxsJawlLh5AcRYqXdCtFG4RnnDYs",
+};
 // calendarlist.readonly: ver sus calendarios para elegir dónde salen las llamadas y cuáles cuentan como ocupado.
 // calendar.app.created: crear un calendario propio para la agenda (p. ej. una cuenta compartida por varios closers).
 const GCAL_SCOPES = ["openid", "email", "https://www.googleapis.com/auth/calendar.events", "https://www.googleapis.com/auth/calendar.freebusy",
@@ -384,6 +389,28 @@ const PROBAR: Record<string, (eid: string, c: { secreto: string; datos: Record<s
     await getJ(`${G}/oauth/access_token?client_id=${encodeURIComponent(c.datos.app_id)}&client_secret=${encodeURIComponent(c.secreto)}&grant_type=client_credentials`);
     return { detalle: `App de Meta ${c.datos.app_id} lista para iniciar sesión` };
   },
+  async sheets(eid, c) {
+    const app = await cred(eid, "google_app");
+    if (!app) throw new Error("Falta la app de Google");
+    const tk = await getJ("https://oauth2.googleapis.com/token", {
+      method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ client_id: app.datos.client_id, client_secret: app.secreto, refresh_token: c.secreto, grant_type: "refresh_token" }),
+    });
+    const { data: cx } = await db.from("mkt_conexiones").select("cfg").eq("empresa_id", eid).eq("herramienta", "sheets").maybeSingle();
+    const libros = { ...LIBROS_FMP, ...((cx?.cfg as any)?.libros ?? {}) } as Record<string, string>;
+    const nombres: string[] = [];
+    for (const id of Object.values(libros)) {
+      const j = await getJ(`https://sheets.googleapis.com/v4/spreadsheets/${id}?fields=properties.title`, { headers: { authorization: `Bearer ${tk.access_token}` } });
+      nombres.push(j.properties?.title ?? id);
+    }
+    // Primera lectura de las métricas al momento (luego, cada hora).
+    const k = (await db.from("mkt_config").select("valor").eq("clave", "sync_key").maybeSingle()).data?.valor;
+    if (k) {
+      const p = fetch(Deno.env.get("SUPABASE_URL")! + `/functions/v1/mkt-metricas?accion=sync&empresa=${eid}`, { method: "POST", headers: { "x-sync-key": k } }).catch(() => {});
+      (globalThis as any).EdgeRuntime?.waitUntil?.(p);
+    }
+    return { detalle: `Lee ${nombres.join(" · ")} (solo lectura, cada hora)`, cfg: { ...((cx?.cfg as object) ?? {}), libros } };
+  },
   async google_app(_eid, c) { return { detalle: `App de Google ${String(c.datos.client_id).slice(0, 14)}… guardada` }; },
   async youtube(eid) {
     const t = await tokenGoogle(eid);
@@ -500,7 +527,8 @@ Deno.serve(async (req) => {
           body: new URLSearchParams({ client_id: app.datos.client_id, client_secret: app.secreto, code, redirect_uri: CALLBACK, grant_type: "authorization_code" }),
         });
         if (!j.refresh_token) throw new Error("Google no devolvió permiso permanente: quita el acceso de la app en tu cuenta de Google y vuelve a conectar");
-        await db.from("mkt_credenciales").upsert({ empresa_id: e.empresa_id, herramienta: "youtube", secreto: j.refresh_token, datos: { por: e.user_id }, updated_at: new Date().toISOString() });
+        if (e.herramienta === "sheets" && !String(j.scope ?? "").includes("spreadsheets")) throw new Error("Hay que marcar la casilla de permiso para ver tus hojas de cálculo");
+        await db.from("mkt_credenciales").upsert({ empresa_id: e.empresa_id, herramienta: e.herramienta === "sheets" ? "sheets" : "youtube", secreto: j.refresh_token, datos: { por: e.user_id }, updated_at: new Date().toISOString() });
       }
       const c = (await cred(e.empresa_id, e.herramienta))!;
       const r = await PROBAR[e.herramienta](e.empresa_id, c);
@@ -727,13 +755,13 @@ Deno.serve(async (req) => {
         u.searchParams.set("state", st); u.searchParams.set("scope", META_SCOPES.join(",")); u.searchParams.set("response_type", "code");
         return json({ url: u.toString() });
       }
-      if (h === "youtube") {
+      if (h === "youtube" || h === "sheets") {
         const app = await cred(eid, "google_app");
         if (!app) return json({ falta_app: true, redirect_uri: CALLBACK });
-        await db.from("mkt_oauth_estados").insert({ estado: st, empresa_id: eid, herramienta: "youtube", user_id: uid, vuelta });
+        await db.from("mkt_oauth_estados").insert({ estado: st, empresa_id: eid, herramienta: h, user_id: uid, vuelta });
         const u = new URL("https://accounts.google.com/o/oauth2/v2/auth");
         u.searchParams.set("client_id", app.datos.client_id); u.searchParams.set("redirect_uri", CALLBACK);
-        u.searchParams.set("state", st); u.searchParams.set("scope", GOOGLE_SCOPES.join(" ")); u.searchParams.set("response_type", "code");
+        u.searchParams.set("state", st); u.searchParams.set("scope", (h === "sheets" ? SHEETS_SCOPES : GOOGLE_SCOPES).join(" ")); u.searchParams.set("response_type", "code");
         u.searchParams.set("access_type", "offline"); u.searchParams.set("prompt", "consent");
         return json({ url: u.toString() });
       }

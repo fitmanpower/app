@@ -41,6 +41,9 @@ const LOGO = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/m
 
 const IG = ["/marketing/instagram", "/marketing/hoy", "/marketing/planificar", "/marketing/perfil", "/marketing/contenidos", "/marketing/stories"];
 
+/** Paneles de Métricas, en el orden en que se busca el primero que puede ver cada persona. */
+const METRICAS = ["/metricas", "/metricas/finanzas", "/metricas/marketing", "/metricas/setting", "/metricas/closing", "/metricas/servicio"];
+
 export function Lateral() {
   const ruta = usePathname();
   const { sesion, admin } = useMarketing();
@@ -90,6 +93,12 @@ export function Lateral() {
           <button type="button" className="lat-ocultar" onClick={cambiarOculto} title="Ocultar el menú" aria-label="Ocultar el menú">«</button>
         </div>
         <nav>
+          {/* Un solo apartado en el menú: los paneles (CEO, Finanzas…) son pestañas arriba. Abre el primero que puede ver. */}
+          {(() => { const m = METRICAS.find((x) => ve(x)); return m ? <>
+            <div className="lat-sec">Métricas</div>
+            {item(m, "Métricas", ruta.startsWith("/metricas"), <span className="lat-ico" aria-hidden>📊</span>)}
+          </> : null; })()}
+
           {(ve("/marketing/hoy") || ve("/comunidades")) && <div className="lat-sec">Marketing</div>}
           {item("/marketing/instagram", "Instagram", IG.includes(ruta), <span className="lat-ico" aria-hidden><LogoIg /></span>)}
           {item("/comunidades", "Comunidades de WhatsApp", ruta.startsWith("/comunidades"), <span className="lat-ico" aria-hidden><IconoComunidad size={16} /></span>)}
