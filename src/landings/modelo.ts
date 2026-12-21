@@ -25,7 +25,7 @@ export type Bloque =
   | { id: string; tipo: "texto"; variante: "titular" | "subtitulo" | "parrafo" | "pretitular"; texto: string; estilo: Estilo }
   | { id: string; tipo: "lista"; items: string[]; icono: "check" | "punto" | "numero" | "flecha" | "cruz"; estilo: Estilo }
   | { id: string; tipo: "imagen"; url: string; alt: string; enlace?: string; radio?: number; estilo: Estilo }
-  | { id: string; tipo: "galeria"; urls: string[]; columnas: number; radio?: number; estilo: Estilo }
+  | { id: string; tipo: "galeria"; urls: string[]; columnas: number; /** En móvil (por defecto 1). */ columnasMovil?: number; /** «original» = sin recortar (cada imagen con su alto); por defecto cuadradas. */ formato?: "cuadrado" | "original"; radio?: number; estilo: Estilo }
   | { id: string; tipo: "video"; url: string; auto?: boolean; radio?: number; hitos?: Hito[]; estilo: Estilo }
   | { id: string; tipo: "boton"; texto: string; subtexto?: string; accion: AccionBoton; destino: string; completo?: boolean; colorBoton?: string; colorTexto?: string; pixel?: EventoPixel; estilo: Estilo }
   | { id: string; tipo: "formulario"; slug: string; alto?: number; estilo: Estilo }

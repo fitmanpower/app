@@ -86,7 +86,7 @@ function PintaBloque({ b, c }: { b: Bloque; c: Ctx }): ReactNode {
     }
     case "galeria": {
       if (!b.urls.length) return c.editor ? <div className="lp-vacio">▦ Añade imágenes a la galería</div> : null;
-      return <div className="lp-galeria" style={estiloDe(e, { ["--cols" as string]: b.columnas || 3 })}>
+      return <div className={`lp-galeria${b.formato === "original" ? " lp-galeria-orig" : ""}`} style={estiloDe(e, { ["--cols" as string]: b.columnas || 3, ["--cols-m" as string]: b.columnasMovil || 1 })}>
         {b.urls.map((u, i) => <img key={i} src={u} alt="" loading="lazy" style={{ borderRadius: b.radio ?? 8 }} />)}
       </div>;
     }
