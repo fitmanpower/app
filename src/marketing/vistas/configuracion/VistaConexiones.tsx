@@ -27,6 +27,10 @@ const HERRAMIENTAS: Herr[] = [
   { k: "youtube", t: "YouTube", grupo: "Redes y anuncios", color: "#FF0000", icono: siYoutube, tipo: "oauth",
     para: "Asistencia y retención de las clases en directo",
     trae: ["Asistencia a cada clase en directo", "Visualizaciones y duración media vista"] },
+  { k: "sheets", t: "Google Sheets", grupo: "Captación y ventas", color: "#0F9D58", letra: "GS", tipo: "oauth",
+    para: "Apartado Métricas mientras los datos sigan en los Sheets (solo lectura)",
+    trae: ["Cuadro de mandos › CEO: crecimiento, servicio y objetivos", "Finanzas › GLOBAL: facturación, gastos y beneficio",
+      "Setter KPI y Setter KPI IA: setting por setter", "📞 Llamadas: closing por closer (solo se lee, no se importa al CRM)"] },
   { k: "ghl", t: "GoHighLevel", grupo: "Captación y ventas", color: "#188BF6", letra: "HL", tipo: "clave",
     para: "Registros de los embudos",
     trae: ["Registros (envíos del formulario de cada embudo)", "Calendarios"],
@@ -314,10 +318,10 @@ function Asistente({ h, c, admin, empresa, onCerrar, probar, guardar }: {
             catch (e) { setRes({ ok: false, detalle: (e as Error).message }); }
           }} /> : (
             <>
-              <p>Pulsa el botón, inicia sesión con tu cuenta de {h.k === "youtube" ? "Google y elige el canal" : h.t} y acepta los permisos. Vuelves aquí solo.</p>
+              <p>Pulsa el botón, inicia sesión con tu cuenta de {h.k === "youtube" ? "Google y elige el canal" : h.k === "sheets" ? "Google (la que tiene los Sheets)" : h.t} y acepta los permisos. Vuelves aquí solo.</p>
               <ul className="con-trae">{h.trae.map((t) => <li key={t}>{t}</li>)}</ul>
               <button className="btn marca grande" style={{ background: h.color }} type="button" disabled={ocupado} onClick={oauth}>
-                {ocupado ? "Abriendo…" : `Continuar con ${h.k === "youtube" ? "Google" : h.t}`}
+                {ocupado ? "Abriendo…" : `Continuar con ${h.k === "youtube" || h.k === "sheets" ? "Google" : h.t}`}
               </button>
             </>
           )

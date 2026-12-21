@@ -41,6 +41,12 @@ const LOGO = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/m
 
 const IG = ["/marketing/instagram", "/marketing/hoy", "/marketing/planificar", "/marketing/perfil", "/marketing/contenidos", "/marketing/stories"];
 
+/** Paneles de Métricas en el menú (cada uno con su permiso). */
+const METRICAS = [
+  { r: "/metricas", t: "CEO", i: "📊" }, { r: "/metricas/finanzas", t: "Finanzas", i: "💶" }, { r: "/metricas/marketing", t: "Marketing", i: "📈" },
+  { r: "/metricas/setting", t: "Setting", i: "💬" }, { r: "/metricas/closing", t: "Closing", i: "📞" }, { r: "/metricas/servicio", t: "Servicio", i: "🏆" },
+];
+
 export function Lateral() {
   const ruta = usePathname();
   const { sesion, admin } = useMarketing();
@@ -90,6 +96,9 @@ export function Lateral() {
           <button type="button" className="lat-ocultar" onClick={cambiarOculto} title="Ocultar el menú" aria-label="Ocultar el menú">«</button>
         </div>
         <nav>
+          {METRICAS.some((m) => ve(m.r)) && <div className="lat-sec">Métricas</div>}
+          {METRICAS.map((m) => item(m.r, m.t, m.r === "/metricas" ? ruta === "/metricas" : ruta.startsWith(m.r), <span className="lat-ico" aria-hidden>{m.i}</span>))}
+
           {(ve("/marketing/hoy") || ve("/comunidades")) && <div className="lat-sec">Marketing</div>}
           {item("/marketing/instagram", "Instagram", IG.includes(ruta), <span className="lat-ico" aria-hidden><LogoIg /></span>)}
           {item("/comunidades", "Comunidades de WhatsApp", ruta.startsWith("/comunidades"), <span className="lat-ico" aria-hidden><IconoComunidad size={16} /></span>)}
