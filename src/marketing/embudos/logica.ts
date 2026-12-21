@@ -18,6 +18,8 @@ export type Metrica = {
   clase?: string;
   /** Herramienta que aún no se puede conectar de la que saldrá el dato (p. ej. «Stripe · cobros»). Mientras, a mano. */
   pide?: string;
+  /** Paso del mapa del que sale esta métrica (las métricas se crean solas al montar el embudo). */
+  paso?: string;
 };
 /** Vista guardada de la tabla: qué filas se esconden. */
 export type Vista = { id: string; nombre: string; ocultas: string[] };

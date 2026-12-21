@@ -7,8 +7,9 @@ import { supabase } from "@/lib/supabase";
 import { calcular, fmt, semaforo, type Edicion, type Embudo, type Metrica, type Valor } from "../../embudos/logica";
 import {
   colocar, crearPaso, CORTO, desdeBloques, metricasPaso, textoCuando, textoRepite,
-  CONDICIONES, DIAS, PLATAFORMAS, TIPOS, type Cuando, type Flujo, type Paso, type Repite, type TipoPaso,
+  CONDICIONES, DIAS, PLATAFORMAS, TIPOS, type Cuando, type Envio, type Flujo, type Paso, type Repite, type TipoPaso,
 } from "../../embudos/flujo";
+import { CON_RANGO, destinoPaso, diasClases, diasDe, metricasPiezas, ordenPasos, type Destino } from "../../embudos/piezas";
 import "./mapa.css";
 
 const W = 250, H = 158, GX = 36, GY = 64, PAD = 24;
@@ -16,12 +17,13 @@ type Calc = Map<string, Valor>;
 
 const fCorta = (d: string | null) => (d ? new Date(d + "T12:00").toLocaleDateString("es-ES", { day: "numeric", month: "short" }) : "sin fecha");
 
-type Props = { emb: Embudo; eds: Edicion[]; editor: boolean; onGuardar: (f: Flujo) => Promise<void>; irATabla: () => void };
+type Props = { emb: Embudo; eds: Edicion[]; editor: boolean; onGuardar: (f: Flujo) => Promise<void>; irATabla: () => void; empezarEditando?: boolean };
 
-export function Mapa({ emb, eds, editor, onGuardar, irATabla }: Props) {
+export function Mapa({ emb, eds, editor, onGuardar, irATabla, empezarEditando }: Props) {
   const inicial = useMemo<Flujo>(() => emb.cfg?.flujo ?? desdeBloques(emb.cfg?.bloques ?? {}), [emb.cfg?.flujo, emb.cfg?.bloques]);
   const [f, setF] = useState<Flujo>(inicial);
-  const [editando, setEditando] = useState(false);
+  const [editando, setEditando] = useState(!!empezarEditando && editor);
+  const [modo, setModo] = useState<"mapa" | "dias">("mapa");
   const [sel, setSel] = useState<string | null>(null);
   const [menu, setMenu] = useState<string | null>(null); // paso desde el que se añade («+»), o "inicio"
   const [guardando, setGuardando] = useState(false);
@@ -74,6 +76,10 @@ export function Mapa({ emb, eds, editor, onGuardar, irATabla }: Props) {
   return (
     <div className="mapa">
       <div className="bar">
+        <div className="seg" role="group" aria-label="Cómo verlo">
+          <button type="button" aria-pressed={modo === "mapa"} onClick={() => setModo("mapa")}>🗺️ Paso a paso</button>
+          <button type="button" aria-pressed={modo === "dias"} onClick={() => setModo("dias")}>📅 Por días</button>
+        </div>
         {!editando && eds.length > 0 && (
           <label className="meta" style={{ display: "flex", alignItems: "center", gap: 6 }}>Cifras de
             <select value={edId} onChange={(e) => setEdId(e.target.value)}>
@@ -93,11 +99,13 @@ export function Mapa({ emb, eds, editor, onGuardar, irATabla }: Props) {
           </>
         )}
       </div>
-      {editando && <p className="meta mapa-ayuda">Pulsa <b>+</b> debajo de un paso para añadir el siguiente. Pulsa <b>+</b> otra vez en el mismo paso y tendrás dos caminos a la vez (p. ej. WhatsApp y emails). Pulsa un paso para configurarlo.</p>}
+      {editando && modo === "mapa" && <p className="meta mapa-ayuda">Pulsa <b>+</b> debajo de una pieza para añadir la siguiente. Pulsa <b>+</b> otra vez en la misma pieza y tendrás dos caminos a la vez (p. ej. comunidad y emails). Pulsa una pieza para configurarla: sus métricas se crean solas.</p>}
       {editando && <Repeticion f={f} fecha={emb.fecha_clave_nombre} onCambio={setF} />}
       {!editando && textoRepEmbudo(f, emb.fecha_clave_nombre) && <p className="meta">{textoRepEmbudo(f, emb.fecha_clave_nombre)}</p>}
 
-      <div className="mapa-lienzo" style={{ minHeight: f.pasos.length ? alto : 160 }}>
+      {modo === "dias" && <PorDias f={f} emb={emb} ed={eds.find((e) => e.id === edId) ?? null} sel={sel} onElegir={setSel} />}
+
+      {modo === "mapa" && <div className="mapa-lienzo" style={{ minHeight: f.pasos.length ? alto : 160 }}>
         <div style={{ position: "relative", width: ancho, height: alto, margin: "0 auto" }}>
           <svg className="mapa-flechas" width={ancho} height={alto} aria-hidden>
             <defs><marker id="mp-punta" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor" /></marker></defs>
@@ -122,7 +130,7 @@ export function Mapa({ emb, eds, editor, onGuardar, irATabla }: Props) {
 
           {f.pasos.map((p) => (
             <Tarjeta key={p.id} p={p} x={x(p.id)} y={y(p.id)} ms={emb.metricas} calc={calc} calcs={calcs} edId={edId}
-              primera={primeraClase.get(p.id) ?? 1} fecha={emb.fecha_clave_nombre} editando={editando} activo={sel === p.id}
+              primera={primeraClase.get(p.id) ?? 1} fecha={emb.fecha_clave_nombre} editando={editando} activo={sel === p.id} abrir={destinoPaso(p, emb.id)}
               onClick={() => (editando ? setSel(p.id) : setSel(sel === p.id ? null : p.id))}
               onMas={() => setMenu(menu === p.id ? null : p.id)} menuAbierto={menu === p.id} onElegir={(t) => anadir(p.id, t)} />
           ))}
@@ -135,12 +143,12 @@ export function Mapa({ emb, eds, editor, onGuardar, irATabla }: Props) {
             </div>
           )}
         </div>
-      </div>
+      </div>}
 
       {editando && paso && (
         <PanelPaso key={paso.id} p={paso} f={f} emb={emb} onCambio={cambiarPaso} onQuitar={() => quitarPaso(paso.id)} onCerrar={() => setSel(null)} />
       )}
-      {!editando && paso && <DetallePaso p={paso} emb={emb} calc={calc} primera={primeraClase.get(paso.id) ?? 1} onCerrar={() => setSel(null)} />}
+      {!editando && paso && <DetallePaso p={paso} emb={emb} calc={calc} calcs={calcs} eds={ordenadas} edId={edId} primera={primeraClase.get(paso.id) ?? 1} onCerrar={() => setSel(null)} />}
     </div>
   );
 }
@@ -205,12 +213,22 @@ function cifra(m: Metrica, calc: Calc, calcs: Map<string, Calc>, edId: string) {
     const vv = c.get(m.k)?.v ?? null, bb = m.color === "pct" && m.rel?.[0] ? c.get(m.rel[0].k)?.v : null;
     return m.color === "pct" ? (vv != null && bb ? vv / bb : null) : vv;
   }).filter((n): n is number => n != null);
-  return { v, pct, color: semaforo(deColor, m, otras) };
+  const rv = m.rel?.find((r) => r.modo === "valor");
+  const extra = rv ? { k: rv.k, t: rv.t, v: calc.get(rv.k)?.v ?? null } : null;
+  return { v, pct, color: semaforo(deColor, m, otras), extra };
 }
 
-function Tarjeta({ p, x, y, ms, calc, calcs, edId, primera, fecha, editando, activo, onClick, onMas, menuAbierto, onElegir }: {
+/** Botón para abrir la pieza donde vive (la landing, la comunidad, el calendario, los anuncios…). */
+function Abrir({ d, grande }: { d: Destino; grande?: boolean }) {
+  const cls = grande ? "btn primary" : "mp-abrir";
+  return d.fuera
+    ? <a className={cls} href={d.href} target="_blank" rel="noreferrer" title={d.t} onClick={(e) => e.stopPropagation()}>{grande ? d.t + " ↗" : "↗"}</a>
+    : <Link className={cls} href={d.href} title={d.t} onClick={(e) => e.stopPropagation()}>{grande ? d.t + " →" : "↗"}</Link>;
+}
+
+function Tarjeta({ p, x, y, ms, calc, calcs, edId, primera, fecha, editando, activo, abrir, onClick, onMas, menuAbierto, onElegir }: {
   p: Paso; x: number; y: number; ms: Metrica[]; calc: Calc | null; calcs: Map<string, Calc>; edId: string; primera: number; fecha: string;
-  editando: boolean; activo: boolean; onClick: () => void; onMas: () => void; menuAbierto: boolean; onElegir: (t: TipoPaso) => void;
+  editando: boolean; activo: boolean; abrir: Destino | null; onClick: () => void; onMas: () => void; menuAbierto: boolean; onElegir: (t: TipoPaso) => void;
 }) {
   const tipo = TIPOS[p.tipo];
   const def = new Map(ms.map((m) => [m.k, m]));
@@ -231,7 +249,7 @@ function Tarjeta({ p, x, y, ms, calc, calcs, edId, primera, fecha, editando, act
               return (
                 <span key={k} className="mp-cifra">
                   <span className="n" title={m.n}>{CORTO[k] ?? m.n.replace(/ \(.*\)$/, "")}</span>
-                  <span className={"v " + c.color}>{fmt(c.v, m.fmt)}{c.pct != null && <small> · {fmt(c.pct, "pct")}</small>}</span>
+                  <span className={"v " + c.color}>{fmt(c.v, m.fmt)}{c.pct != null && <small> · {fmt(c.pct, "pct")}</small>}{c.extra?.v != null && <small> · {fmt(c.extra.v, "pct")} visto</small>}</span>
                 </span>
               );
             })}
@@ -240,6 +258,7 @@ function Tarjeta({ p, x, y, ms, calc, calcs, edId, primera, fecha, editando, act
           <span className="mp-sub">{textoRepite(p.repite) || (p.nota ?? "")}</span>
         )}
       </button>
+      {!editando && abrir && <Abrir d={abrir} />}
       {editando && (
         <>
           <button type="button" className="mp-mas" onClick={onMas} aria-label={`Añadir un paso después de ${p.t}`} title={p.sal.length ? "Añadir otro camino a la vez" : "Añadir el siguiente paso"}>+</button>
@@ -250,19 +269,37 @@ function Tarjeta({ p, x, y, ms, calc, calcs, edId, primera, fecha, editando, act
   );
 }
 
-// ───────────── Detalle (modo ver) ─────────────
-function DetallePaso({ p, emb, calc, primera, onCerrar }: { p: Paso; emb: Embudo; calc: Calc | null; primera: number; onCerrar: () => void }) {
-  const ks = metricasPaso(p, emb.metricas, primera);
+// ───────────── Detalle (modo ver): la pieza abierta, con todas sus cifras y cómo van en las últimas ediciones ─────────────
+function DetallePaso({ p, emb, calc, calcs, eds, edId, primera, onCerrar }: { p: Paso; emb: Embudo; calc: Calc | null; calcs: Map<string, Calc>; eds: Edicion[]; edId: string; primera: number; onCerrar: () => void }) {
   const def = new Map(emb.metricas.map((m) => [m.k, m]));
+  const propias = emb.metricas.filter((m) => m.paso === p.id && !m.oculta).map((m) => m.k);
+  const ks = (propias.length ? propias : metricasPaso(p, emb.metricas, primera)).filter((k) => def.has(k));
+  const ultimas = eds.slice(0, 4).reverse();
+  const d = destinoPaso(p, emb.id);
   return (
-    <aside className="mp-panel" aria-label={p.t}>
+    <aside className="mp-panel ancho" aria-label={p.t}>
       <div className="mp-panel-cab"><span aria-hidden>{TIPOS[p.tipo].ico}</span><b>{p.t}</b><span className="sp" /><button className="btn ghost" type="button" onClick={onCerrar} aria-label="Cerrar">✕</button></div>
+      {d && <div className="mp-enlaces"><Abrir d={d} grande /></div>}
       <Resumen p={p} emb={emb} />
-      {calc && ks.length > 0 && (
-        <table className="mp-tabla"><tbody>
-          {ks.map((k) => { const m = def.get(k)!; return <tr key={k}><td>{m.n}</td><td style={{ textAlign: "right" }}><b>{fmt(calc.get(k)?.v ?? null, m.fmt)}</b></td></tr>; })}
-        </tbody></table>
-      )}
+      {ks.length > 0 ? (
+        <table className="mp-tabla">
+          <thead><tr><th>Métrica</th>{ultimas.map((e) => <th key={e.id} className={e.id === edId ? "sel" : ""} style={{ textAlign: "right" }}>{e.nombre}</th>)}</tr></thead>
+          <tbody>
+            {ks.map((k) => {
+              const m = def.get(k)!;
+              return (
+                <tr key={k}>
+                  <td title={m.ayuda}>{m.n}{m.origen === "auto" ? <small className="meta"> · auto</small> : m.origen === "formula" ? <small className="meta"> · cálculo</small> : <small className="meta"> · a mano</small>}</td>
+                  {ultimas.map((e) => { const c = calcs.get(e.id); const r = c ? cifra(m, c, calcs, e.id) : null; return (
+                    <td key={e.id} style={{ textAlign: "right" }} className={e.id === edId ? "sel" : ""}><b className={r?.color ?? ""}>{fmt(r?.v ?? null, m.fmt)}</b>{r?.pct != null && <small className="meta"> {fmt(r.pct, "pct")}</small>}</td>
+                  ); })}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      ) : <p className="meta">Esta pieza no tiene cifras propias.</p>}
+      {!calc && <p className="meta">Cuando haya ediciones, aquí verás sus cifras una al lado de la otra.</p>}
       <Enlaces p={p} />
     </aside>
   );
@@ -282,14 +319,8 @@ function Resumen({ p, emb }: { p: Paso; emb: Embudo }) {
 }
 
 function Enlaces({ p }: { p: Paso }) {
-  const ir: { href: string; t: string }[] = [];
-  if (p.tipo === "whatsapp") ir.push({ href: p.cfg.campana ? `/comunidades?c=${p.cfg.campana}` : "/comunidades", t: "Abrir en Comunidades de WhatsApp" });
-  if (p.tipo === "llamada") ir.push({ href: "/ventas/calendario", t: "Abrir Calendarios" });
-  if (p.tipo === "formulario" && p.cfg.formulario) ir.push({ href: `/formularios/${p.cfg.formulario}`, t: "Abrir el formulario" });
-  if (p.tipo === "email") ir.push({ href: "/configuracion/conexiones", t: "Gestor de envíos de email" });
-  if (p.tipo === "anuncios") ir.push({ href: "/marketing/anuncios", t: "Ver estos anuncios" });
-  if (!ir.length) return null;
-  return <div className="mp-enlaces">{ir.map((e) => <Link key={e.href} className="btn small" href={e.href}>{e.t} →</Link>)}</div>;
+  if (p.tipo !== "anuncios") return null;
+  return <div className="mp-enlaces"><Link className="btn small" href="/marketing/anuncios">Todos los anuncios →</Link></div>;
 }
 
 // ───────────── Configurar un paso (modo editar) ─────────────
@@ -317,7 +348,8 @@ function PanelPaso({ p, f, emb, onCambio, onQuitar, onCerrar }: { p: Paso; f: Fl
     <aside className="mp-panel" aria-label={`Configurar ${p.t}`}>
       <div className="mp-panel-cab"><span aria-hidden>{TIPOS[p.tipo].ico}</span><b>{TIPOS[p.tipo].t}</b><span className="sp" /><button className="btn ghost" type="button" onClick={onCerrar} aria-label="Cerrar">✕</button></div>
 
-      <label>Nombre del paso<input type="text" value={p.t} onChange={(e) => onCambio({ ...p, t: e.target.value })} /></label>
+      <label>Nombre de la pieza<input type="text" value={p.t} onChange={(e) => onCambio({ ...p, t: e.target.value })} /></label>
+      <MetricasPieza p={p} f={f} />
       {plats && (
         <label>Plataforma
           <select value={txt("plataforma")} onChange={(e) => set("plataforma", e.target.value)}>
@@ -366,7 +398,10 @@ function PanelPaso({ p, f, emb, onCambio, onQuitar, onCerrar }: { p: Paso; f: Fl
           <label>Enlace del directo<input type="url" value={txt("url")} onChange={(e) => set("url", e.target.value)} placeholder="https://youtube.com/live/… (cambia en cada edición)" /></label>
         </>
       )}
-      {p.tipo === "email" && <Emails p={p} fecha={emb.fecha_clave_nombre} onCambio={(v) => set("emails", v)} />}
+      {p.tipo === "email" && <Envios titulo="Emails de la secuencia" que="Asunto" l={p.cfg.emails} fecha={emb.fecha_clave_nombre} onCambio={(v) => set("emails", v)} />}
+      {p.tipo === "whatsapp" && <Envios titulo="Mensajes programados en el grupo" que="Mensaje" l={p.cfg.mensajes} fecha={emb.fecha_clave_nombre} onCambio={(v) => set("mensajes", v)} />}
+      {p.tipo === "directo" && <DiasClases p={p} fecha={emb.fecha_clave_nombre} onCambio={(v) => set("dias", v)} />}
+      {CON_RANGO.includes(p.tipo) && <RangoDias p={p} fecha={emb.fecha_clave_nombre} onCambio={(desde, hasta) => onCambio({ ...p, cfg: { ...p.cfg, desde, hasta } })} />}
       {p.tipo === "venta" && (
         <div className="formrow">
           <label>Oferta<input type="text" value={txt("oferta")} onChange={(e) => set("oferta", e.target.value)} placeholder="Adelgaza Sin Ansiedad" /></label>
@@ -466,20 +501,116 @@ function Repetir({ r, onCambio }: { r?: Repite; onCambio: (r: Repite) => void })
   );
 }
 
-function Emails({ p, fecha, onCambio }: { p: Paso; fecha: string; onCambio: (v: { dia: number; asunto: string }[]) => void }) {
-  const l = Array.isArray(p.cfg.emails) ? p.cfg.emails : [];
+/** Lo que se mide en esta pieza (se crea solo al guardar el mapa). */
+function MetricasPieza({ p, f }: { p: Paso; f: Flujo }) {
+  const ms = useMemo(() => metricasPiezas(f).filter((m) => m.paso === p.id && !m.oculta), [f, p.id]);
+  if (!ms.length) return null;
+  return (
+    <div className="mp-mide">
+      <span className="meta">📊 Se mide solo:</span>
+      {ms.map((m) => <span key={m.k} className={"mp-chip" + (m.origen === "auto" ? " auto" : "")} title={m.origen === "auto" ? "Se lee sola de la conexión" : m.origen === "formula" ? "Se calcula sola" : m.pide ? `A mano hasta conectar ${m.pide}` : "La apuntas tú en cada edición"}>{m.n}</span>)}
+    </div>
+  );
+}
+
+const diaTxt = (d: number, fecha: string) => (d === 0 ? fecha.toLowerCase() : `${Math.abs(d)} ${Math.abs(d) === 1 ? "día" : "días"} ${d < 0 ? "antes" : "después"}`);
+
+function RangoDias({ p, fecha, onCambio }: { p: Paso; fecha: string; onCambio: (desde?: number, hasta?: number) => void }) {
+  const a = typeof p.cfg.desde === "number" ? p.cfg.desde : null, b = typeof p.cfg.hasta === "number" ? p.cfg.hasta : null;
+  const on = a != null && b != null;
   return (
     <fieldset className="mp-campo">
-      <legend>Emails de la secuencia</legend>
-      <small className="meta">Día respecto a {fecha.toLowerCase()} (−2 = dos días antes, 0 = ese día).</small>
+      <legend>¿Qué días está en marcha?</legend>
+      <label className="meta" style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        <input type="checkbox" checked={on} onChange={(e) => (e.target.checked ? onCambio(-7, -1) : onCambio(undefined, undefined))} /> Ponerlo en el calendario por días
+      </label>
+      {on && (
+        <div className="formrow">
+          <label className="meta">Desde el día<input type="number" value={a} onChange={(e) => onCambio(Number(e.target.value) || 0, b)} style={{ width: 80 }} /></label>
+          <label className="meta">hasta el día<input type="number" value={b} onChange={(e) => onCambio(a, Number(e.target.value) || 0)} style={{ width: 80 }} /></label>
+        </div>
+      )}
+      {on && <small className="meta">De {diaTxt(a, fecha)} a {diaTxt(b, fecha)} (0 = {fecha.toLowerCase()}).</small>}
+    </fieldset>
+  );
+}
+
+function DiasClases({ p, fecha, onCambio }: { p: Paso; fecha: string; onCambio: (v: number[]) => void }) {
+  const d = diasClases(p);
+  return (
+    <fieldset className="mp-campo">
+      <legend>Día de cada clase</legend>
+      <small className="meta">Respecto a {fecha.toLowerCase()} (0 = ese día, −1 = el día antes).</small>
+      <div className="formrow">
+        {d.map((x, i) => <label key={i} className="meta">Clase {i + 1}<input type="number" value={x} onChange={(e) => onCambio(d.map((y, j) => (j === i ? Number(e.target.value) || 0 : y)))} style={{ width: 70 }} /></label>)}
+      </div>
+    </fieldset>
+  );
+}
+
+function Envios({ titulo, que, l: l0, fecha, onCambio }: { titulo: string; que: string; l: Paso["cfg"][string]; fecha: string; onCambio: (v: Envio[]) => void }) {
+  const l: Envio[] = Array.isArray(l0) ? (l0 as unknown[]).filter((x): x is Envio => typeof x === "object" && x !== null) : [];
+  const cambia = (i: number, c: Partial<Envio>) => onCambio(l.map((x, j) => (j === i ? { ...x, ...c } : x)));
+  return (
+    <fieldset className="mp-campo">
+      <legend>{titulo}</legend>
+      <small className="meta">Día respecto a {fecha.toLowerCase()} (−2 = dos días antes, 0 = ese día). Salen en «📅 Por días».</small>
       {l.map((e, i) => (
         <div key={i} className="mp-salida">
-          <input type="number" value={e.dia} onChange={(ev) => onCambio(l.map((x, j) => (j === i ? { ...x, dia: Number(ev.target.value) || 0 } : x)))} aria-label="Día" style={{ width: 70 }} />
-          <input type="text" value={e.asunto} placeholder="Asunto" onChange={(ev) => onCambio(l.map((x, j) => (j === i ? { ...x, asunto: ev.target.value } : x)))} aria-label="Asunto" />
-          <button className="btn ghost danger" type="button" onClick={() => onCambio(l.filter((_, j) => j !== i))} aria-label="Quitar email">✕</button>
+          <input type="number" value={e.dia} onChange={(ev) => cambia(i, { dia: Number(ev.target.value) || 0 })} aria-label="Día" style={{ width: 64 }} />
+          <input type="time" value={e.hora ?? ""} onChange={(ev) => cambia(i, { hora: ev.target.value || undefined })} aria-label="Hora" style={{ width: 96 }} />
+          <input type="text" value={e.asunto} placeholder={que} onChange={(ev) => cambia(i, { asunto: ev.target.value })} aria-label={que} />
+          <button className="btn ghost danger" type="button" onClick={() => onCambio(l.filter((_, j) => j !== i))} aria-label="Quitar">✕</button>
         </div>
       ))}
-      <div><button className="btn small" type="button" onClick={() => onCambio([...l, { dia: l.length ? l[l.length - 1].dia + 1 : -3, asunto: "" }])}>+ Añadir email</button></div>
+      <div><button className="btn small" type="button" onClick={() => onCambio([...l, { dia: l.length ? l[l.length - 1].dia + 1 : -3, asunto: "" }])}>+ Añadir</button></div>
     </fieldset>
+  );
+}
+
+// ───────────── Por días: lo que pasa cada día, con las piezas en paralelo ─────────────
+function PorDias({ f, emb, ed, sel, onElegir }: { f: Flujo; emb: Embudo; ed: Edicion | null; sel: string | null; onElegir: (id: string) => void }) {
+  const dias = useMemo(() => diasDe(f), [f]);
+  const pasos = ordenPasos(f).filter((p) => dias.has(p.id));
+  const todos = [...dias.values()].flatMap((d) => [...(d.rango ?? []), ...d.puntos.map((x) => x.dia)]);
+  if (!todos.length) return <div className="empty">Aún no hay días puestos. En «✏️ Editar el mapa», pon en cada pieza qué días está en marcha, el día de cada clase y los emails y mensajes.</div>;
+  const min = Math.min(...todos), max = Math.max(...todos);
+  const cols = Array.from({ length: max - min + 1 }, (_, i) => min + i);
+  const clases = new Map<number, string[]>();
+  for (const d of dias.values()) for (const x of d.puntos) if (x.clase) clases.set(x.dia, [...(clases.get(x.dia) ?? []), x.t]);
+  const base = ed?.fecha_clave ? new Date(ed.fecha_clave + "T12:00") : null;
+  const fechaDe = (d: number) => {
+    if (!base) return d === 0 ? emb.fecha_clave_nombre : `Día ${d > 0 ? "+" : ""}${d}`;
+    const x = new Date(base); x.setDate(x.getDate() + d);
+    return x.toLocaleDateString("es-ES", { weekday: "short", day: "numeric", month: "short" });
+  };
+  return (
+    <div className="pd" style={{ gridTemplateColumns: `minmax(150px,190px) repeat(${cols.length}, minmax(104px,1fr))` }}>
+      <div className="pd-cab pd-esq">{base ? `${ed!.nombre}` : "Días respecto a " + emb.fecha_clave_nombre.toLowerCase()}</div>
+      {cols.map((d) => (
+        <div key={d} className={"pd-cab" + (clases.has(d) ? " clase" : "") + (d === 0 ? " clave" : "")}>
+          <b>{fechaDe(d)}</b>
+          {base && <small>{d === 0 ? emb.fecha_clave_nombre : `Día ${d > 0 ? "+" : ""}${d}`}</small>}
+          {clases.has(d) && <span className="pd-hay">🎥 {clases.get(d)!.join(" · ")}</span>}
+        </div>
+      ))}
+      {pasos.map((p) => {
+        const d = dias.get(p.id)!;
+        return (
+          <div key={p.id} className="pd-fila" style={{ display: "contents", "--pc": TIPOS[p.tipo].color } as React.CSSProperties}>
+            <button type="button" className={"pd-nom" + (sel === p.id ? " sel" : "")} onClick={() => onElegir(p.id)}><span aria-hidden>{TIPOS[p.tipo].ico}</span> {p.t}</button>
+            {cols.map((c) => {
+              const en = d.rango && c >= d.rango[0] && c <= d.rango[1];
+              const ps = d.puntos.filter((x) => x.dia === c).sort((a, b) => (a.hora ?? "").localeCompare(b.hora ?? ""));
+              return (
+                <div key={c} className={"pd-celda" + (en ? " en" : "") + (en && c === d.rango![0] ? " ini" : "") + (en && c === d.rango![1] ? " fin" : "") + (clases.has(c) ? " clase" : "")}>
+                  {ps.map((x, i) => <span key={i} className={"pd-chip" + (x.clase ? " cl" : "")} title={x.t}>{x.hora && <small>{x.hora}</small>} {x.t}</span>)}
+                </div>
+              );
+            })}
+          </div>
+        );
+      })}
+    </div>
   );
 }

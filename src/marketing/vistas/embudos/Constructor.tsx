@@ -3,6 +3,8 @@
 // y la app pone sola las métricas, los % y los costes. Para algo que no esté, «+ Añadir un dato».
 import { useMemo, useState } from "react";
 import { aTexto, claveDe, fmt, leerNumero, metricasDe, BLOQUES, type Bloques, type Formato, type Metrica } from "../../embudos/logica";
+import type { Flujo } from "../../embudos/flujo";
+import { metricasDeFlujo } from "../../embudos/piezas";
 
 /** Interruptores de pasos. */
 export function SelectorBloques({ b, onCambio, disabled }: { b: Bloques; onCambio: (b: Bloques) => void; disabled?: boolean }) {
@@ -32,17 +34,17 @@ export function SelectorBloques({ b, onCambio, disabled }: { b: Bloques; onCambi
   );
 }
 
-type Props = { bloques: Bloques; extra: Metrica[]; metricas: Metrica[]; quitadas?: string[]; editor: boolean; onGuardar: (b: Bloques, extra: Metrica[], ms: Metrica[]) => Promise<void>; onAvanzado: () => void; conMapa?: boolean; irAMapa?: () => void };
+type Props = { bloques: Bloques; extra: Metrica[]; metricas: Metrica[]; quitadas?: string[]; editor: boolean; onGuardar: (b: Bloques, extra: Metrica[], ms: Metrica[]) => Promise<void>; onAvanzado: () => void; conMapa?: boolean; irAMapa?: () => void; flujo?: Flujo };
 
 /** Pestaña «Pasos» de un embudo: pasos, datos extra y objetivos. */
-export function Constructor({ bloques, extra: extra0, metricas, quitadas, editor, onGuardar, onAvanzado, conMapa, irAMapa }: Props) {
+export function Constructor({ bloques, extra: extra0, metricas, quitadas, editor, onGuardar, onAvanzado, conMapa, irAMapa, flujo }: Props) {
   const [b, setB] = useState<Bloques>(bloques);
   const [extra, setExtra] = useState<Metrica[]>(extra0);
   const [objs, setObjs] = useState<Record<string, number | null>>(() => Object.fromEntries(metricas.filter((m) => m.obj !== undefined).map((m) => [m.k, m.obj ?? null])));
   const [guardando, setGuardando] = useState(false);
   const [nuevo, setNuevo] = useState(false);
 
-  const ms = useMemo(() => metricasDe(b, extra, metricas, quitadas).map((m) => (m.k in objs ? { ...m, obj: objs[m.k] } : m)), [b, extra, metricas, quitadas, objs]);
+  const ms = useMemo(() => (flujo ? metricasDeFlujo(flujo, extra, metricas, quitadas) : metricasDe(b, extra, metricas, quitadas)).map((m) => (m.k in objs ? { ...m, obj: objs[m.k] } : m)), [b, extra, metricas, quitadas, objs, flujo]);
   const cambiado = JSON.stringify(ms) !== JSON.stringify(metricas) || JSON.stringify(b) !== JSON.stringify(bloques);
   const conObjetivo = ms.filter((m) => m.mejor && !m.oculta);
 
