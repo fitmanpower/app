@@ -76,7 +76,7 @@ export function Lateral() {
   };
   useEffect(() => { if (!ve(ruta) || (ruta.startsWith("/configuracion/") && ruta !== "/configuracion/conexiones" && !admin)) window.location.replace(inicioDe(sesion.apartados)); });
   const item = (href: string, t: string, activo: boolean, extra?: React.ReactNode, fin?: React.ReactNode) => !ve(href) ? null : (
-    <Link href={href} className="lat-i" aria-current={activo ? "page" : undefined}>{extra}{t}{fin}</Link>
+    <Link key={href} href={href} className="lat-i" aria-current={activo ? "page" : undefined}>{extra}{t}{fin}</Link>
   );
 
   return (
@@ -92,9 +92,11 @@ export function Lateral() {
         <nav>
           {(ve("/marketing/hoy") || ve("/marketing/embudos") || ve("/comunidades")) && <div className="lat-sec">Marketing</div>}
           {item("/marketing/hoy", "Instagram", IG.includes(ruta), <span className="lat-ico" aria-hidden><LogoIg /></span>)}
+          {item("/comunidades", "Comunidades de WhatsApp", ruta.startsWith("/comunidades"), <span className="lat-ico" aria-hidden><IconoComunidad size={16} /></span>)}
+
+          {ve("/marketing/embudos") && <div className="lat-sec">Embudos</div>}
           {ve("/marketing/embudos") && embudos.map((e) => item(`/marketing/embudos/${e.id}`, e.nombre, ruta === `/marketing/embudos/${e.id}`, <span className="lat-ico" aria-hidden>{iconoEmbudo(e.nombre)}</span>))}
           {ve("/marketing/embudos") && item("/marketing/embudos", "Todos los embudos", ruta === "/marketing/embudos", <span className="lat-ico" aria-hidden>➕</span>)}
-          {item("/comunidades", "Comunidades de WhatsApp", ruta.startsWith("/comunidades"), <span className="lat-ico" aria-hidden><IconoComunidad size={16} /></span>)}
 
           {ve("/conversaciones") && <div className="lat-sec">Setting</div>}
           {item("/conversaciones", "Conversaciones", ruta.startsWith("/conversaciones"), <span className="lat-ico" aria-hidden>💬</span>)}

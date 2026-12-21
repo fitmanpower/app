@@ -5,23 +5,25 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { useMarketing } from "../../Contexto";
 import { actualizarAuto, borrarEdicion, borrarEmbudo, crearEdicion, guardarEdicion, guardarEmbudo, leerEmbudo } from "../../embudos/datos";
-import { generar, type Bloques, type Edicion, type Embudo, type Metrica } from "../../embudos/logica";
+import { generar, metricasDe, type Bloques, type Edicion, type Embudo, type Metrica } from "../../embudos/logica";
 import { TablaEmbudo } from "./TablaEmbudo";
 import { EditorMetricas } from "./EditorMetricas";
 import { Constructor } from "./Constructor";
 import { Asistente } from "./Asistente";
 import { PanelCuellos } from "./CuellosBotella";
+import { Mapa } from "./Mapa";
+import { aBloques, type Flujo } from "../../embudos/flujo";
 import { avisarEmbudos } from "../../componentes/Lateral";
 import { supabase } from "@/lib/supabase";
 
-type Ver = "resultados" | "cuellos" | "metricas" | "ajustes";
-const TXT: Record<Ver, string> = { resultados: "Resultados", cuellos: "🚦 Cuellos de botella", metricas: "Pasos y métricas", ajustes: "Ajustes" };
+type Ver = "mapa" | "resultados" | "cuellos" | "metricas" | "ajustes";
+const TXT: Record<Ver, string> = { mapa: "🗺️ Mapa", resultados: "Resultados", cuellos: "🚦 Cuellos de botella", metricas: "Métricas", ajustes: "Ajustes" };
 
 export function VistaEmbudo({ id }: { id: string }) {
   const { editor, aviso, sesion } = useMarketing();
   const router = useRouter();
   const qs = useSearchParams();
-  const [ver, setVer] = useState<Ver>((qs.get("ver") as Ver) || "resultados");
+  const [ver, setVer] = useState<Ver>((qs.get("ver") as Ver) || "mapa");
   const [emb, setEmb] = useState<Embudo | null>(null);
   const [eds, setEds] = useState<Edicion[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -81,6 +83,16 @@ export function VistaEmbudo({ id }: { id: string }) {
     catch (e) { aviso("No se pudo guardar: " + (e as Error).message); }
   };
 
+  /** Guarda el mapa: de él salen los pasos (y las métricas) y los filtros de Meta y del formulario de registro. */
+  const guardarMapa = async (flujo: Flujo) => {
+    const b = aBloques(flujo);
+    const ms = metricasDe(b, emb.cfg?.extra ?? [], emb.metricas, emb.cfg?.quitadas);
+    const ads = flujo.pasos.find((p) => p.tipo === "anuncios" && p.cfg.filtro);
+    const cfg = { ...emb.cfg, flujo, bloques: b, meta: ads ? { ...emb.cfg?.meta, filtro: String(ads.cfg.filtro) } : emb.cfg?.meta };
+    try { await guardarEmbudo(emb.id, { metricas: ms, cfg }); setEmb({ ...emb, metricas: ms, cfg }); aviso("Mapa guardado"); }
+    catch (e) { aviso("No se pudo guardar: " + (e as Error).message); throw e; }
+  };
+
   return (
     <>
       <p className="meta"><Link href="/marketing/embudos">← Embudos</Link></p>
@@ -88,13 +100,14 @@ export function VistaEmbudo({ id }: { id: string }) {
         <h1>{emb.nombre}</h1>
         <span className="sp" />
         <div className="seg" role="group" aria-label="Vista">
-          {(["resultados", "cuellos", "metricas", "ajustes"] as Ver[]).map((v) => (
+          {(["mapa", "resultados", "cuellos", "metricas", "ajustes"] as Ver[]).map((v) => (
             <button key={v} type="button" aria-pressed={ver === v} onClick={() => setVer(v)}>{TXT[v]}</button>
           ))}
         </div>
       </div>
       {emb.descripcion && <p className="sub">{emb.descripcion}</p>}
 
+      {ver === "mapa" && <Mapa emb={emb} eds={eds} editor={editor} onGuardar={guardarMapa} irATabla={() => setVer("resultados")} />}
       {ver === "resultados" && (
         <TablaEmbudo emb={emb} eds={eds} editor={editor} onCambiar={cambiarEdicion} onNueva={nuevaEdicion} onBorrar={quitarEdicion} onRefrescar={refrescar}
           irAMetricas={() => setVer("metricas")} onCuellos={verCuellos}
@@ -114,7 +127,7 @@ export function VistaEmbudo({ id }: { id: string }) {
       ) : (
         <>
         <Asistente emb={emb} editor={editor} onAplicar={guardarMetricas} />
-        <Constructor key={JSON.stringify(emb.cfg?.bloques ?? {}) + emb.metricas.length} bloques={emb.cfg?.bloques ?? {}} metricas={emb.metricas} editor={editor} onGuardar={guardarPasos} onAvanzado={() => setAvanzado(true)}
+        <Constructor key={JSON.stringify(emb.cfg?.bloques ?? {}) + emb.metricas.length} bloques={emb.cfg?.bloques ?? {}} metricas={emb.metricas} editor={editor} onGuardar={guardarPasos} onAvanzado={() => setAvanzado(true)} conMapa={!!emb.cfg?.flujo} irAMapa={() => setVer("mapa")}
           extra={emb.cfg?.extra ?? (emb.cfg?.bloques ? [] : emb.metricas)} quitadas={emb.cfg?.quitadas} />
         </>
       ))}

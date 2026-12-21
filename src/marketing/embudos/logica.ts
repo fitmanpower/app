@@ -1,4 +1,5 @@
 // Embudos configurables: métricas definidas por el usuario (datos y fórmulas) y su cálculo por edición.
+import type { Flujo } from "./flujo";
 // Una métrica vale, por orden: lo metido a mano > lo traído por una conexión > su fórmula.
 
 export type Formato = "num" | "eur" | "pct" | "x" | "tiempo";
@@ -26,7 +27,7 @@ export type Bloques = { meta?: boolean; landing?: boolean; whatsapp?: boolean; c
 export type Embudo = {
   id: string; empresa_id: string; nombre: string; descripcion: string;
   edicion_nombre: string; fecha_clave_nombre: string; metricas: Metrica[];
-  cfg: { meta?: { cuenta?: string; filtro?: string }; ghl?: { form?: string }; bloques?: Bloques; extra?: Metrica[]; quitadas?: string[]; avanzado?: boolean; vistas?: Vista[] }; orden: number; archivado: boolean;
+  cfg: { meta?: { cuenta?: string; filtro?: string }; ghl?: { form?: string }; bloques?: Bloques; extra?: Metrica[]; quitadas?: string[]; avanzado?: boolean; vistas?: Vista[]; flujo?: Flujo }; orden: number; archivado: boolean;
 };
 export type Edicion = {
   id: string; embudo_id: string; empresa_id: string; nombre: string;
