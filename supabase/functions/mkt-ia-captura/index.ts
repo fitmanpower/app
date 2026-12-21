@@ -1,12 +1,10 @@
-// Lee con Gemini las capturas de las estadísticas de un reel (Instagram no da por API los seguidores que trae un reel
+// Lee con IA las capturas de las estadísticas de un reel (Instagram no da por API los seguidores que trae un reel
 // ni su alcance a no seguidores) y guarda los números en mkt_ig_media (seg_reel, alcance_no_seg, seg_fuente='captura').
 // La llama la app con la sesión del usuario: solo un admin o editor de la empresa del reel.
 // Cuerpo: { media: "<ig_media_id>", imagenes: [{ mime: "image/jpeg", data: "<base64>" }] } (máx. 4).
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { modelosGemini, olvidarSiRetirado, probarOtro } from "./gemini-modelos.ts";
+import { ia, json, LimiteIA } from "./ia.ts";
 
-const GM = "https://generativelanguage.googleapis.com";
-const KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -26,7 +24,6 @@ Convierte "1,2 mil" o "1.2K" a 1200.`;
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
-  if (!KEY) return resp({ error: "Falta conectar Gemini (secreto GEMINI_API_KEY)." }, 400);
   const jwt = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
   const { data: u } = await db.auth.getUser(jwt);
   if (!u?.user) return resp({ error: "Sesión no válida" }, 401);
@@ -38,42 +35,24 @@ Deno.serve(async (req) => {
   const { data: mi } = await db.from("mkt_miembros").select("rol").eq("empresa_id", m.empresa_id).eq("user_id", u.user.id).maybeSingle();
   if (!mi || !["admin", "editor"].includes(mi.rol)) return resp({ error: "Sin permiso" }, 403);
 
-  const parts: any[] = [];
   for (const im of imagenes) {
     if (typeof im?.data !== "string" || im.data.length > 8_000_000 || !/^image\/(jpeg|png|webp|heic)$/.test(im?.mime)) return resp({ error: "Imagen no válida" }, 400);
-    parts.push({ inline_data: { mime_type: im.mime, data: im.data } });
   }
-  parts.push({ text: PROMPT });
-
-  let out: any = null, ultimo = "", limite = false;
-  for (const mo of await modelosGemini(KEY)) {
-    const r = await fetch(`${GM}/v1beta/models/${mo}:generateContent`, {
-      method: "POST",
-      headers: { "x-goog-api-key": KEY, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{ parts }],
-        generationConfig: {
-          temperature: 0, responseMimeType: "application/json",
-          responseSchema: {
-            type: "OBJECT",
-            properties: {
-              seguidores: { type: "NUMBER", nullable: true }, alcance: { type: "NUMBER", nullable: true },
-              alcance_no_seguidores: { type: "NUMBER", nullable: true }, pct_no_seguidores: { type: "NUMBER", nullable: true },
-              pct_de: { type: "STRING", nullable: true },
-            },
-          },
+  let out: any;
+  try {
+    const r = await ia(db, m.empresa_id, "Lees capturas de pantalla y devuelves sus números en JSON.", [{ rol: "user", t: PROMPT }], {
+      tarea: "ver", json: true, max: 1000, esfuerzo: "low", imagenes: imagenes.map((x: any) => ({ mime: x.mime, data: x.data })),
+      esquema: {
+        type: "OBJECT",
+        properties: {
+          seguidores: { type: "NUMBER", nullable: true }, alcance: { type: "NUMBER", nullable: true },
+          alcance_no_seguidores: { type: "NUMBER", nullable: true }, pct_no_seguidores: { type: "NUMBER", nullable: true },
+          pct_de: { type: "STRING", nullable: true },
         },
-      }),
+      },
     });
-    const j = await r.json().catch(() => ({}));
-    if (r.ok && !j.error) { out = JSON.parse(j.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? "").join("") || "{}"); break; }
-    ultimo = j.error?.message ?? `HTTP ${r.status}`;
-    olvidarSiRetirado(ultimo);
-    if (r.status === 429) { limite = true; continue; } // cada modelo tiene su cupo: se prueba el siguiente
-    if (!probarOtro(r.status, ultimo)) break;
-  }
-  if (!out && limite) return resp({ error: "Gemini ha llegado a su límite gratuito; prueba más tarde." }, 429);
-  if (!out) return resp({ error: "Gemini no respondió: " + ultimo.slice(0, 200) }, 502);
+    out = json(r.texto);
+  } catch (e) { return resp({ error: (e as Error).message }, e instanceof LimiteIA ? 429 : 502); }
 
   const n = (v: any) => (typeof v === "number" && isFinite(v) && v >= 0 ? Math.round(v) : null);
   const seg = n(out.seguidores), alcance = n(out.alcance) ?? m.alcance ?? null;

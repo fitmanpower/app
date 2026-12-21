@@ -9,10 +9,11 @@
 //   POST ?accion=resumen    (JWT miembro, body {empresa, persona|grupo}) resumen con IA (Gemini) que queda como nota interna fijada
 //   POST ?accion=resumen_noche (cron, x-sync-key) resume las conversaciones con mensajes nuevos desde su último resumen
 //   POST ?accion=guardar_media (cron, x-sync-key) copia a Storage los archivos que aún solo están en el servidor de WhatsApp
+//   POST ?accion=ia_pendientes (cron, x-sync-key) transcribe las notas de voz que se quedaron sin texto (IA ocupada, corte…)
 // La dirección la da de alta mkt-conexiones en cada instancia al comprobar el número. No toca la integración con Chatwoot.
 // Despliegue con verify_jwt = false: Evolution no manda JWT; la función comprueba el token.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { modelosGemini, olvidarSiRetirado, pensarGemini } from "./gemini-modelos.ts";
+import { ia, juntar, LimiteIA, transcribir, verVideo } from "./ia.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const ok = () => new Response("ok");
@@ -186,10 +187,6 @@ async function nombrarGrupos(eid: string, inst: string, jids?: string[]) {
     if (j?.subject) await db.from("mkt_wa_grupos").update({ nombre: j.subject }).eq("empresa_id", eid).eq("jid", g.jid);
   }
 }
-const GM = "https://generativelanguage.googleapis.com";
-// Modelos: los que la clave puede usar ahora mismo (gemini-modelos.ts), así no se queda colgado cuando Google retira uno.
-const modelos = (KEY: string) => modelosGemini(KEY);
-const pensar = (mo: string) => pensarGemini(mo, 0);
 // ───── Vídeos enlazados en la conversación (YouTube y Loom públicos) para que el resumen sepa qué se dice en ellos ─────
 const RE_YT = /(?:youtube\.com\/(?:watch\?(?:[^\s#]*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([\w-]{11})/gi;
 const RE_LOOM = /loom\.com\/(?:share|embed)\/([0-9a-f]{20,})/gi;
@@ -259,55 +256,17 @@ async function videosDe(lista: { at: string; texto?: string | null }[]) {
   return { youtube: [...yt].map((id) => `https://www.youtube.com/watch?v=${id}`), looms };
 }
 
-async function resumirIA(texto: string, grupo: boolean, youtube: string[] = []) {
-  const KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
-  if (!KEY) throw new Error("Falta la clave de Gemini en el servidor");
+async function resumirIA(eid: string, texto: string, grupo: boolean, youtube: string[] = []) {
   const formato = " Formato muy escaneable en Markdown: secciones con el título en negrita en su propia línea (**Así**), debajo viñetas con «- » de una línea cada una, y en negrita lo clave (nombres, cifras, fechas, objeciones, lo pendiente). Sin introducción ni despedida, sin tablas ni títulos con #. Si un apartado no tiene datos, omítelo. Sin inventar nada. Si hay vídeos (YouTube adjuntos o transcripciones de Loom), añade el apartado **Vídeos enviados** con lo esencial de cada uno (quién lo envió y qué explica) y tenlo en cuenta en el resto.";
   const reglas = (grupo
     ? "Eres asistente de un equipo de coaching fitness. Resume en español este grupo de WhatsApp con estos apartados: **Situación actual** (en qué punto está ahora la persona: progreso, ánimo, problemas, lo último que ha contado; si escriben varias personas, una viñeta por persona con su nombre en negrita), **Desde el último resumen** (solo lo nuevo que ha pasado en los mensajes marcados como nuevos; omítelo si no hay resumen anterior), **Dudas o quejas**, **Pendiente de responder**. Usa el resumen anterior, si lo hay, como contexto, pero no lo repitas: lo que importa es cómo está la persona hoy."
     : "Eres asistente de un equipo de ventas de coaching fitness. Resume en español esta conversación con un lead o cliente con estos apartados: **Quién es**, **Objetivo y problema**, **Objeciones**, **Punto de la venta**, **Próximos pasos**, **Pendiente de responder**.") + formato;
-  const fallos: string[] = [];
-  let videos = youtube.map((u) => ({ file_data: { file_uri: u } }));
-  for (const mo of await modelos(KEY)) {
-    const r = await fetch(`${GM}/v1beta/models/${mo}:generateContent`, {
-      method: "POST", signal: AbortSignal.timeout(videos.length ? 90000 : 30000), headers: { "x-goog-api-key": KEY, "content-type": "application/json" },
-      body: JSON.stringify({ systemInstruction: { parts: [{ text: reglas }] }, contents: [{ role: "user", parts: [...videos, { text: texto }] }],
-        generationConfig: { temperature: 0.2, ...pensar(mo), ...(videos.length ? { mediaResolution: "MEDIA_RESOLUTION_LOW" } : {}) } }),
-    }).catch(() => null);
-    // Si el vídeo de YouTube no se puede ver (privado, demasiado largo…), se resume sin él.
-    if (videos.length && (!r || r.status === 400)) { fallos.push(`${mo}: no pudo ver el vídeo`); videos = []; continue; }
-    if (!r) { fallos.push(`${mo}: tardó demasiado`); continue; }
-    const j = await r.json().catch(() => ({}));
-    const t = j.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? "").join("").trim();
-    if (r.ok && t) return t as string;
-    fallos.push(`${mo}: ${(j.error?.message ?? `HTTP ${r.status}`).slice(0, 120)}`);
-    olvidarSiRetirado(j.error?.message ?? "");
-    if ([400, 401, 403].includes(r.status) && !/model|not found|no longer/i.test(j.error?.message ?? "")) break;
+  // Con vídeos de YouTube hace falta Gemini (es quien los ve). Si no puede (privado, largo, sin cupo…), se resume sin ellos.
+  if (youtube.length) {
+    try { return (await verVideo(db, eid, reglas, [...youtube.map((u) => ({ file_data: { file_uri: u } })), { text: texto }], 80e3)).texto; }
+    catch (e) { console.error("resumen sin vídeos", (e as Error).message); }
   }
-  throw new Error("La IA no respondió: " + fallos.join(" · ").slice(0, 400));
-}
-/** Texto de una nota de voz (Gemini escucha el audio tal cual llega de WhatsApp). */
-async function transcribirIA(b64: string, mime: string) {
-  const KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
-  if (!KEY) throw new Error("Falta la clave de Gemini en el servidor");
-  const reglas = "Transcribe literalmente esta nota de voz de WhatsApp, en el idioma en que se habla. Devuelve solo el texto, con puntuación, sin comillas ni comentarios. Si no se oye nadie hablar, devuelve exactamente: (sin voz)";
-  const fallos: string[] = [];
-  for (const mo of await modelos(KEY)) {
-    const r = await fetch(`${GM}/v1beta/models/${mo}:generateContent`, {
-      method: "POST", signal: AbortSignal.timeout(45000), headers: { "x-goog-api-key": KEY, "content-type": "application/json" },
-      body: JSON.stringify({ systemInstruction: { parts: [{ text: reglas }] },
-        contents: [{ role: "user", parts: [{ inline_data: { mime_type: mime.split(";")[0] || "audio/ogg", data: b64 } }, { text: "Transcribe el audio." }] }],
-        generationConfig: { temperature: 0, ...pensar(mo) } }),
-    }).catch(() => null);
-    if (!r) { fallos.push(`${mo}: tardó demasiado`); continue; }
-    const j = await r.json().catch(() => ({}));
-    const t = j.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? "").join("").trim();
-    if (r.ok && t) return t as string;
-    fallos.push(`${mo}: ${(j.error?.message ?? `HTTP ${r.status}`).slice(0, 120)}`);
-    olvidarSiRetirado(j.error?.message ?? "");
-    if ([400, 401, 403].includes(r.status) && !/model|not found|no longer/i.test(j.error?.message ?? "")) break;
-  }
-  throw new Error("La IA no pudo transcribir: " + fallos.join(" · ").slice(0, 400));
+  return (await ia(db, eid, reglas, [{ rol: "user", t: texto }], { max: 4000, esfuerzo: "low", tope: 60e3 })).texto.trim();
 }
 /** Primer vídeo de YouTube o Loom enlazado en un texto. */
 function videoEnlazado(t: string | null | undefined): { yt?: string; loom?: string } | null {
@@ -321,51 +280,30 @@ function videoEnlazado(t: string | null | undefined): { yt?: string; loom?: stri
 async function resumirVideoMensaje(eid: string, mid: string, texto: string) {
   const v = videoEnlazado(texto);
   if (!v) throw new Error("El mensaje no tiene vídeo");
-  const KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
-  if (!KEY) throw new Error("Falta la clave de Gemini en el servidor");
-  let parts: unknown[];
-  if (v.yt) parts = [{ file_data: { file_uri: `https://www.youtube.com/watch?v=${v.yt}` } }, { text: "Resume el vídeo." }];
-  else {
+  let loom = "";
+  if (!v.yt) {
     const l = await transcripcionLoom(v.loom!).catch(() => null);
     if (!l) throw new Error("No se pudo leer la transcripción del Loom (¿es privado?)");
-    parts = [{ text: `Loom «${l.titulo}». Transcripción:\n${l.texto.slice(0, 20000)}` }];
+    loom = `Loom «${l.titulo}». Transcripción:\n${l.texto.slice(0, 20000)}`;
   }
   const reglas = "Resume en español, en UNA sola frase corta (máximo 35 palabras), de qué trata este vídeo y sus puntos clave. Empieza por «En el vídeo». Ejemplo: «En el vídeo se explica cómo hacer la sentadilla y se comentan 3 puntos: la postura, la profundidad y la respiración.» Devuelve solo la frase, sin comillas. No inventes nada.";
-  const fallos: string[] = [];
-  for (const mo of await modelos(KEY)) {
-    const r = await fetch(`${GM}/v1beta/models/${mo}:generateContent`, {
-      method: "POST", signal: AbortSignal.timeout(v.yt ? 90000 : 30000), headers: { "x-goog-api-key": KEY, "content-type": "application/json" },
-      body: JSON.stringify({ systemInstruction: { parts: [{ text: reglas }] }, contents: [{ role: "user", parts }],
-        generationConfig: { temperature: 0.2, ...pensar(mo), ...(v.yt ? { mediaResolution: "MEDIA_RESOLUTION_LOW" } : {}) } }),
-    }).catch(() => null);
-    if (!r) { fallos.push(`${mo}: tardó demasiado`); continue; }
-    const j = await r.json().catch(() => ({}));
-    const t = j.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? "").join("").trim();
-    if (r.ok && t) {
-      const frase = String(t).replace(/^["«»]+|["«»]+$/g, "").trim().slice(0, 600);
-      await db.from("mkt_mensajes").update({ transcripcion: frase }).eq("empresa_id", eid).eq("mid", mid);
-      return frase;
-    }
-    fallos.push(`${mo}: ${(j.error?.message ?? `HTTP ${r.status}`).slice(0, 120)}`);
-    olvidarSiRetirado(j.error?.message ?? "");
-    // Vídeo de YouTube que la IA no puede ver (privado, demasiado largo…): no insistir con otros modelos.
-    if ([400, 401, 403].includes(r.status) && !/model|not found|no longer/i.test(j.error?.message ?? "")) break;
-  }
-  throw new Error("La IA no pudo resumir el vídeo: " + fallos.join(" · ").slice(0, 400));
+  const r = v.yt ? await verVideo(db, eid, reglas, [{ file_data: { file_uri: `https://www.youtube.com/watch?v=${v.yt}` } }, { text: "Resume el vídeo." }])
+    : await ia(db, eid, reglas, [{ rol: "user", t: loom }], { max: 400, esfuerzo: "low" });
+  const frase = r.texto.trim().replace(/^["«»]+|["«»]+$/g, "").trim().slice(0, 600);
+  await db.from("mkt_mensajes").update({ transcripcion: frase }).eq("empresa_id", eid).eq("mid", mid);
+  return frase;
 }
 /** Descarga la nota de voz de un mensaje, la transcribe y guarda el texto en el mensaje. */
 async function transcribirMensaje(eid: string, mid: string, adj: string) {
   const [donde, mime = ""] = adj.replace(/^(evo|st):/, "").split("|");
-  let b64 = "";
+  let blob: Blob | null = null;
   if (adj.startsWith("evo:")) {
     const j = await evo(await servidor(eid), `/chat/getBase64FromMediaMessage/${encodeURIComponent(donde)}`, { message: { key: { id: mid.slice(3) } }, convertToMp4: false });
-    b64 = String(j?.base64 ?? "");
-  } else if (adj.startsWith("st:")) {
-    const { data: f } = await db.storage.from(BUCKET).download(donde);
-    if (f) { const u8 = new Uint8Array(await f.arrayBuffer()); let bin = ""; for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode(...u8.subarray(i, i + 0x8000)); b64 = btoa(bin); }
-  }
-  if (!b64) throw new Error("El servidor ya no tiene este audio");
-  const texto = (await transcribirIA(b64, mime)).slice(0, 8000);
+    if (j?.base64) blob = new Blob([Uint8Array.from(atob(String(j.base64)), (c) => c.charCodeAt(0))]);
+  } else if (adj.startsWith("st:")) blob = (await db.storage.from(BUCKET).download(donde)).data;
+  if (!blob?.size) throw new Error("El servidor ya no tiene este audio");
+  const { lineas } = await transcribir(db, eid, { blob, mime: mime.split(";")[0] || "audio/ogg", que: "Es una nota de voz de WhatsApp." }, 100e3);
+  const texto = (juntar(lineas, 1e6).map((l) => l.t).join(" ") || "(sin voz)").slice(0, 8000);
   await db.from("mkt_mensajes").update({ transcripcion: texto }).eq("empresa_id", eid).eq("mid", mid);
   return texto;
 }
@@ -496,10 +434,10 @@ Deno.serve(async (req) => {
   if (accion) {
     const body = await req.json().catch(() => ({}));
     const eid = String(body.empresa ?? "");
-    if (accion === "resumen_noche" || accion === "guardar_media") {
+    if (accion === "resumen_noche" || accion === "guardar_media" || accion === "ia_pendientes") {
       const { data: k } = await db.from("mkt_config").select("valor").eq("clave", "sync_key").maybeSingle();
       if (!k?.valor || req.headers.get("x-sync-key") !== k.valor) return json({ error: "No autorizado" }, 401);
-      return json(accion === "guardar_media" ? await guardarMediaPendiente() : await resumenNoche());
+      return json(accion === "ia_pendientes" ? await transcribirPendientes() : accion === "guardar_media" ? await guardarMediaPendiente() : await resumenNoche());
     }
     try { return await acciones(req, accion, eid, body); }
     catch (e) { return json({ error: String((e as Error).message ?? e) }, 400); }
@@ -769,7 +707,7 @@ async function hacerResumen(eid: string, d: { grupo?: string; pid?: string }, ui
   const txt = corte ? `RESUMEN ANTERIOR (${corte.slice(0, 16).replace("T", " ")}):\n${String(prev!.resumen_ia).slice(0, 4000)}\n\nCONVERSACIÓN:\n${cuerpo}` : cuerpo;
   const v = await videosDe(lista).catch(() => ({ youtube: [] as string[], looms: [] as string[] }));
   const conVideos = v.looms.length ? `${txt}\n\nTRANSCRIPCIONES DE LOOM ENVIADOS EN LA CONVERSACIÓN:\n${v.looms.join("\n")}` : txt;
-  const resumen = (await resumirIA(conVideos, !!grupo, v.youtube)).replace(/^```(?:markdown)?\s*|\s*```$/g, "").trim();
+  const resumen = (await resumirIA(eid, conVideos, !!grupo, v.youtube)).replace(/^```(?:markdown)?\s*|\s*```$/g, "").trim();
   const ahora = new Date().toISOString();
   const cambios = { resumen_ia: resumen, resumen_at: ahora, resumen_n: reales.length };
   if (grupo) await db.from("mkt_wa_grupos").update(cambios).eq("empresa_id", eid).eq("jid", grupo);
@@ -809,7 +747,35 @@ async function resumenNoche(): Promise<Record<string, number>> {
         if (c.grupo) await db.from("mkt_wa_grupos").update({ resumen_at: ahora }).eq("empresa_id", c.eid).eq("jid", c.grupo);
         else await db.from("mkt_personas").update({ resumen_at: ahora }).eq("id", c.pid);
       }
-    } catch (e) { fallos++; console.error("resumen noche", (e as Error).message); if (/IA no respondió/.test((e as Error).message)) break; }
+    } catch (e) { fallos++; console.error("resumen noche", (e as Error).message); if (e instanceof LimiteIA) break; }
   }
   return { pendientes: cola.length, hechos, saltados, fallos };
+}
+
+/** Notas de voz de los últimos 7 días sin transcribir (cron): de la más nueva a la más antigua, cuatro a la vez.
+ *  Si un audio falla por él mismo se deja para más tarde (mkt_ia_cola), hasta 6 veces; si no hay ninguna IA libre, se para y sigue en la próxima. */
+async function transcribirPendientes(): Promise<Record<string, unknown>> {
+  const t0 = Date.now(), ahora = new Date().toISOString();
+  const [{ data: ms }, { data: cola }] = await Promise.all([
+    db.from("mkt_mensajes").select("mid,empresa_id,adjunto").like("adjunto", "%|audio/%").is("transcripcion", null).is("borrado_at", null)
+      .gte("at", new Date(t0 - 7 * 864e5).toISOString()).lt("at", new Date(t0 - 3 * 60e3).toISOString()).order("at", { ascending: false }).limit(1000),
+    db.from("mkt_ia_cola").select("mid,intentos,proximo").gt("updated_at", new Date(t0 - 8 * 864e5).toISOString()).limit(1000),
+  ]);
+  const previos = new Map((cola ?? []).map((c: any) => [c.mid as string, c as { intentos: number; proximo: string }]));
+  const lista = (ms ?? []).filter((m: any) => { const c = previos.get(m.mid); return !c || (c.intentos < 6 && Date.parse(c.proximo) <= t0); }) as { mid: string; empresa_id: string; adjunto: string }[];
+  let hechos = 0, fallos = 0, i = 0, parar = false;
+  const obrero = async () => {
+    while (!parar && i < lista.length && Date.now() - t0 < 45e3) {
+      const m = lista[i++];
+      try { await transcribirMensaje(m.empresa_id, m.mid, m.adjunto); hechos++; }
+      catch (e) {
+        if (e instanceof LimiteIA) { parar = true; return; }
+        fallos++;
+        const n = (previos.get(m.mid)?.intentos ?? 0) + 1;
+        await db.from("mkt_ia_cola").upsert({ mid: m.mid, empresa_id: m.empresa_id, intentos: n, proximo: new Date(t0 + 10 * 60e3 * 3 ** n).toISOString(), error: String((e as Error).message ?? e).slice(0, 300), updated_at: ahora });
+      }
+    }
+  };
+  await Promise.all([obrero(), obrero(), obrero(), obrero()]);
+  return { pendientes: lista.length, hechos, fallos, sin_ia: parar };
 }
