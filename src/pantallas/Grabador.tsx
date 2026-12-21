@@ -21,7 +21,9 @@ type Ctx = { abrir: (o?: OpcionesGrabar) => void; fase: Fase; puede: boolean };
 const C = createContext<Ctx>({ abrir: () => {}, fase: "cerrado", puede: false });
 export const useGrabador = () => useContext(C);
 
-const MIME_VIDEO = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm", "video/mp4;codecs=avc1,mp4a.40.2", "video/mp4"];
+// MP4 (H.264) primero: es lo único que se ve en todos lados, iPhone incluido (Safari en iOS no reproduce los webm de Chrome).
+const MIME_VIDEO = ["video/mp4;codecs=avc1,mp4a.40.2", "video/mp4;codecs=avc1.42E01E,mp4a.40.2", "video/mp4;codecs=avc1,opus", "video/mp4",
+  "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"];
 const MIME_AUDIO = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
 const elegir = (l: string[]) => (typeof MediaRecorder === "undefined" ? "" : l.find((m) => MediaRecorder.isTypeSupported(m)) ?? "");
 const ahoraMs = () => Date.now();

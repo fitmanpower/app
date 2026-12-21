@@ -93,7 +93,8 @@ export const Reproductor = forwardRef<ControlVideo, Props>(function Reproductor(
     <div className={"pan-video" + (compacto ? " compacto" : "") + (lleno ? " lleno" : "")}>
       {/* El primer trozo de recorte al principio: empezar ya después. */}
       <video ref={v} src={src ?? undefined} poster={poster ?? undefined} controls playsInline preload="metadata" autoPlay={auto} muted={auto}
-        onLoadedMetadata={(e) => { const r = rec.current.find((c) => c.a <= 0.05); if (r) e.currentTarget.currentTime = r.b; onListo?.(); }} />
+        onLoadedMetadata={(e) => { const r = rec.current.find((c) => c.a <= 0.05); if (r) e.currentTarget.currentTime = r.b; onListo?.(); }}
+        onError={() => { if (src && String(mime ?? "").includes("webm")) setError("Este vídeo se grabó en formato WebM y este navegador (iPhone/iPad) no lo reproduce. Ábrelo en el ordenador o descárgalo. Las grabaciones nuevas ya salen en MP4 y se ven en el móvil."); }} />
       {!src && !error && <div className="pan-carga"><span className="pan-cargando" aria-hidden /> Cargando el vídeo… {carga}%</div>}
       {error && <div className="pan-carga err">{error}</div>}
       {src && (
