@@ -8,6 +8,7 @@ import { supabase } from "@/lib/supabase";
 import { useMarketing } from "../../Contexto";
 import { leerConexiones, type Conexion } from "../../embudos/datos";
 import { fallo } from "../../datos/sesion";
+import { RepartoIA } from "./RepartoIA";
 import { WhatsappNumeros } from "./WhatsappNumeros";
 
 type Campo = { k: string; t: string; ph?: string; secreto?: boolean; patron?: RegExp };
@@ -108,18 +109,29 @@ const HERRAMIENTAS: Herr[] = [
     trae: ["Setter IA de mensajes directos", "Etiquetas y pasos de cada conversación"],
     campos: [{ k: "secreto", t: "Clave API", secreto: true }],
     pasos: [<>En Zerochats, busca <b>API</b> en los ajustes de tu cuenta.</>, <>Copia la <b>clave API</b> y pégala abajo.</>] },
+  { k: "groq", t: "Groq", grupo: "Inteligencia artificial", color: "#F55036", letra: "gq", tipo: "clave",
+    para: "Transcribir audios (Whisper) y reserva de las demás",
+    trae: ["Transcribir las notas de voz de WhatsApp y las grabaciones de pantalla", "Reserva para resumir y para el asistente"],
+    campos: [{ k: "secreto", t: "Clave API", ph: "gsk_…", secreto: true, patron: /^gsk_/ }],
+    abrir: { t: "Abrir Groq", url: "https://console.groq.com/keys" },
+    pasos: [<>Pulsa el botón de arriba y crea la cuenta (puedes entrar con Google).</>,
+      <>En <b>Settings → Billing</b> pasa al plan <b>Developer</b> y pon una tarjeta: el plan gratuito tiene cupo y se corta.</>,
+      <>En <b>Settings → Data Controls</b> activa <b>Zero Data Retention</b>, para que Groq no guarde los audios.</>,
+      <>En <b>API Keys</b> pulsa <b>Create API Key</b>, copia la clave (empieza por <code>gsk_</code>) y pégala abajo.</>] },
   { k: "gemini", t: "Gemini", grupo: "Inteligencia artificial", color: "#8E75B2", icono: siGooglegemini, tipo: "clave",
-    para: "Ver los reels, leer capturas y el asistente de embudos",
-    trae: ["Ver los reels y clasificarlos (idea, gancho)", "Leer capturas de Instagram", "Asistente para configurar embudos"],
-    campos: [{ k: "secreto", t: "Clave API", ph: "AIza…", secreto: true, patron: /^AIza/ }],
+    para: "Ver reels, capturas y llamadas; reserva de las demás",
+    trae: ["Ver los reels y los vídeos de YouTube", "Leer capturas de Instagram", "Transcribir llamadas separando quién habla", "Reserva para resumir, transcribir y para el asistente"],
+    campos: [{ k: "secreto", t: "Clave API", ph: "AIza…", secreto: true, patron: /^(AIza|AQ\.)/ }],
     abrir: { t: "Abrir Google AI Studio", url: "https://aistudio.google.com/apikey" },
-    pasos: [<>Pulsa el botón de arriba e inicia sesión con tu cuenta de Google.</>, <>Pulsa <b>Create API key</b>.</>, <>Copia la clave (empieza por <code>AIza</code>) y pégala abajo.</>] },
+    pasos: [<>Pulsa el botón de arriba e inicia sesión con tu cuenta de Google.</>, <>Pulsa <b>Create API key</b>.</>,
+      <>En esa misma lista pulsa <b>Set up billing</b> en el proyecto de la clave: en el plan gratuito hay cupo y Google puede usar los datos para mejorar sus productos.</>, <>Copia la clave y pégala abajo.</>] },
   { k: "anthropic", t: "Claude", grupo: "Inteligencia artificial", color: "#D97757", icono: siClaude, tipo: "clave",
-    para: "Analizar conversaciones y leads",
-    trae: ["Analizar conversaciones y leads", "Meter datos en la app por API"],
+    para: "Asistente, resúmenes, puntuaciones y roleplay",
+    trae: ["Asistente de la app, roleplay y textos (Claude Opus)", "Resumir, puntuar y clasificar (Claude Haiku, el más barato)", "Reserva para leer capturas"],
     campos: [{ k: "secreto", t: "Clave API", ph: "sk-ant-…", secreto: true, patron: /^sk-ant-/ }],
     abrir: { t: "Abrir la consola de Claude", url: "https://console.anthropic.com/settings/keys" },
-    pasos: [<>Pulsa el botón de arriba e inicia sesión.</>, <>Pulsa <b>Create Key</b>.</>, <>Copia la clave (empieza por <code>sk-ant-</code>) y pégala abajo.</>] },
+    pasos: [<>Pulsa el botón de arriba e inicia sesión (es una cuenta aparte de la de claude.ai).</>, <>En <b>Billing</b> añade saldo y activa la <b>recarga automática</b>, para que no se corte al gastarlo.</>,
+      <>En <b>API keys</b> pulsa <b>Create Key</b>, copia la clave (empieza por <code>sk-ant-</code>) y pégala abajo.</>] },
   { k: "xai", t: "Grok", grupo: "Inteligencia artificial", color: "#000000", icono: siX, tipo: "clave",
     para: "Usar Grok dentro de la app",
     trae: ["Usar Grok dentro de la app"],
@@ -211,6 +223,7 @@ export function VistaConexiones() {
       {grupos.map((g) => (
         <section key={g}>
           <h2 className="con-grupo">{g}</h2>
+          {g === "Inteligencia artificial" && !q && <RepartoIA empresa={sesion.empresaId} cs={cs} onAbrir={setAbierta} />}
           <div className="con-tiles">
             {lista.filter((x) => x.grupo === g).map((x) => {
               const est = estado(x.k)?.estado ?? "pendiente";

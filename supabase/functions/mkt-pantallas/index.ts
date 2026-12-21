@@ -9,15 +9,12 @@
 // Despliegue con verify_jwt = false (la página pública no tiene sesión): la función valida el JWT o la clave del cron.
 // deno-lint-ignore-file no-explicit-any
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
-import { ia, json as jsonIA, LimiteIA } from "./ia.ts";
-import { modelosGemini, olvidarSiRetirado, pensarGemini, probarOtro } from "./gemini-modelos.ts";
+import { ia, json as jsonIA, LimiteIA, transcribir } from "./ia.ts";
 import { enviarPorGestores } from "./envio-email.ts";
 
 const URL_SB = Deno.env.get("SUPABASE_URL")!;
 const CLAVE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const GEMINI = Deno.env.get("GEMINI_API_KEY") ?? "";
 const APP = Deno.env.get("APP_URL") ?? "https://team.fitmanpower.com";
-const GM = "https://generativelanguage.googleapis.com";
 const BUCKET = "mkt-pantallas";
 const db: SupabaseClient = createClient(URL_SB, CLAVE);
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type, apikey, x-client-info" };
@@ -53,7 +50,7 @@ const puedeVer = (p: Pan, u: { id: string; email: string; admin: boolean }) =>
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 const textoDe = (l: Linea[]) => l.map((x) => `[${mmss(x.s)}] ${x.t}`).join("\n");
 
-// ───── Audio: juntar los trozos y transcribir con Gemini ─────
+// ───── Audio: juntar los trozos y transcribir ─────
 async function audioEntero(p: Pan): Promise<{ blob: Blob; mime: string } | null> {
   const base = `${p.empresa_id}/${p.id}`;
   const mime = String(p.audio?.mime || "audio/webm");
@@ -84,49 +81,10 @@ async function audioEntero(p: Pan): Promise<{ blob: Blob; mime: string } | null>
   return { blob: data, mime };
 }
 
-async function transcribir(blob: Blob, mime: string, quien: string): Promise<Linea[]> {
-  if (!GEMINI) throw new Error("Falta el secreto GEMINI_API_KEY para transcribir");
-  const ini = await fetch(`${GM}/upload/v1beta/files`, {
-    method: "POST",
-    headers: { "x-goog-api-key": GEMINI, "X-Goog-Upload-Protocol": "resumable", "X-Goog-Upload-Command": "start", "X-Goog-Upload-Header-Content-Length": String(blob.size),
-      "X-Goog-Upload-Header-Content-Type": mime, "content-type": "application/json" },
-    body: JSON.stringify({ file: { display_name: "grabacion-pantalla" } }),
-  });
-  const up = ini.headers.get("x-goog-upload-url");
-  if (!up) throw new Error("Gemini no dejó subir el audio (" + ini.status + ")");
-  const r = await fetch(up, { method: "POST", headers: { "X-Goog-Upload-Offset": "0", "X-Goog-Upload-Command": "upload, finalize", "content-type": mime }, body: blob });
-  const f = (await r.json().catch(() => ({})))?.file;
-  if (!f?.uri) throw new Error("Gemini no aceptó el audio");
-  for (let i = 0; i < 30 && f.state === "PROCESSING"; i++) {
-    await new Promise((x) => setTimeout(x, 2000));
-    const s = await fetch(`${GM}/v1beta/${f.name}`, { headers: { "x-goog-api-key": GEMINI } }).then((x) => x.json()).catch(() => ({}));
-    f.state = s.state ?? f.state;
-  }
-  if (f.state !== "ACTIVE") throw new Error("Gemini sigue preparando el audio");
-  const pide = `Es una grabación de pantalla en la que ${quien} explica algo mientras enseña su pantalla (un proceso, un feedback, una idea). Transcribe en español, entero y literal, lo que se dice. Si no se dice nada, devuelve la lista vacía. Devuelve JSON {"l": [{"s": segundo_de_inicio, "t": "texto"}]} con frases de 1 a 3 líneas.`;
-  let j: any = {}, ok = false, ultimo = "", limite = false;
-  for (const mo of await modelosGemini(GEMINI)) {
-    const res = await fetch(`${GM}/v1beta/models/${mo}:generateContent`, {
-      method: "POST", headers: { "x-goog-api-key": GEMINI, "content-type": "application/json" },
-      body: JSON.stringify({ contents: [{ role: "user", parts: [{ file_data: { mime_type: mime, file_uri: f.uri } }, { text: pide }] }],
-        generationConfig: { temperature: 0.1, maxOutputTokens: 65000, responseMimeType: "application/json", ...pensarGemini(mo, 0) } }),
-    }).catch(() => null);
-    if (!res) { ultimo = "tardó demasiado"; continue; }
-    j = await res.json().catch(() => ({}));
-    if (res.ok && !j.error) { ok = true; break; }
-    const msg = String(j.error?.message ?? res.status);
-    // Un modelo retirado no es la causa: se guarda el error de los que sí existen (p. ej. el cupo).
-    if (!ultimo || !/no longer available|not found|is not supported/i.test(msg)) ultimo = msg;
-    if (res.status === 429 || /quota|exhausted/i.test(msg)) limite = true; // cada modelo tiene su cupo: se prueba el siguiente
-    olvidarSiRetirado(msg, mo);
-    if (!probarOtro(res.status, msg)) break;
-  }
-  fetch(`${GM}/v1beta/${f.name}`, { method: "DELETE", headers: { "x-goog-api-key": GEMINI } }).catch(() => {});
-  if (!ok) throw (limite || /429|quota|cupo/i.test(ultimo) ? new LimiteIA("La IA ha llegado a su límite gratuito; se reintentará sola.") : new Error("Gemini no pudo transcribir: " + ultimo));
-  const txt = j.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? "").join("") ?? "";
-  let l: any[] = [];
-  try { l = JSON.parse(txt.slice(txt.indexOf("{"), txt.lastIndexOf("}") + 1)).l ?? []; } catch { l = []; }
-  return l.map((x) => ({ s: Math.max(0, Math.round(Number(x.s) || 0)), t: String(x.t ?? "").trim() })).filter((x) => x.t);
+async function transcribirPantalla(p: Pan, a: { blob: Blob; mime: string }): Promise<Linea[]> {
+  const url = a.blob.size > 24e6 && p.audio?.path ? (await db.storage.from(BUCKET).createSignedUrl(p.audio.path, 1800)).data?.signedUrl : null;
+  const r = await transcribir(db, p.empresa_id, { ...a, url, que: `Es una grabación de pantalla en la que ${p.autor_nombre ?? "la persona"} explica algo mientras enseña su pantalla (un proceso, un feedback, una idea).` });
+  return r.lineas.map((x) => ({ s: x.s, t: x.t }));
 }
 
 // ───── Resumen con IA ─────
@@ -174,6 +132,8 @@ ${li("✅ Lo que hiciste bien", r.bien)}${li("🎯 Lo que puedes mejorar", r.mej
 }
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
 
+/** Intentos cuando todas las IAs están ocupadas: 6 seguidos y luego uno por hora. */
+const INTENTOS = 54;
 /** Transcribir + resumir. Deja la grabación en «lista» (aunque la IA falle: el vídeo se puede ver igual). */
 async function procesar(p: Pan) {
   await db.from("mkt_pantallas").update({ estado: "procesando", motivo: "Transcribiendo", intentos: p.intentos + 1 }).eq("id", p.id);
@@ -182,7 +142,7 @@ async function procesar(p: Pan) {
   try {
     if (!lineas.length) {
       const a = await audioEntero(p);
-      lineas = a ? await transcribir(a.blob, a.mime, p.autor_nombre ?? "la persona") : [];
+      lineas = a ? await transcribirPantalla(p, a) : [];
       if (!a) motivo = "Sin audio: se grabó sin micrófono";
       else if (!lineas.length) motivo = "No se dijo nada (o no se entendió el audio)";
     }
@@ -197,8 +157,8 @@ async function procesar(p: Pan) {
   } catch (e) {
     const limite = e instanceof LimiteIA;
     const msg = String((e as Error).message ?? e).slice(0, 300);
-    // Con límite de la IA se reintenta en el repaso (hasta 6 veces); el vídeo ya se puede ver.
-    await db.from("mkt_pantallas").update({ transcripcion: lineas, estado: limite && p.intentos < 6 ? "procesando" : "lista", motivo: (limite ? "⏳ " : "⚠️ ") + msg }).eq("id", p.id);
+    // Con límite de la IA se reintenta en el repaso (cada 5 min; tras 6 intentos, cada hora durante 2 días); el vídeo ya se puede ver.
+    await db.from("mkt_pantallas").update({ transcripcion: lineas, estado: limite && p.intentos < INTENTOS ? "procesando" : "lista", motivo: (limite ? "⏳ " : "⚠️ ") + msg }).eq("id", p.id);
     p.estado = "lista";
   }
   await avisar(p).catch((e) => console.error("avisar", p.id, e));
@@ -212,7 +172,7 @@ async function sop(p: Pan) {
   const sis = `Eres experto en procesos de FitManPower (coaching de pérdida de grasa). Con la transcripción (minuto:segundo) de una grabación de pantalla en la que ${p.autor_nombre ?? "alguien"} enseña cómo hacer una tarea, escribe un SOP claro para que cualquier persona nueva lo haga igual.
 Responde en español, JSON: {"titulo": "Cómo …", "objetivo": "para qué sirve, 1 frase", "cuando": "cuándo se hace", "quien": "quién lo hace (puesto), si se sabe", "antes": ["lo que hace falta antes de empezar"], "pasos": [{"s": segundo_donde_se_ve_el_paso, "titulo": "verbo + qué", "detalle": "cómo exactamente, con nombres de botones o pantallas que se ven o se dicen"}], "errores": ["errores típicos a evitar"], "hecho": "cómo saber que está bien hecho"}.
 De 3 a 15 pasos, en orden, sin inventar nada que no se diga o no se deduzca de la grabación.`;
-  const r = await ia(db, p.empresa_id, sis, [{ rol: "user", t: `Título: ${p.titulo}\n${p.descripcion ?? ""}\n\n${textoDe(l).slice(0, 180000)}` }], { json: true, max: 8000, esfuerzo: "medium" });
+  const r = await ia(db, p.empresa_id, sis, [{ rol: "user", t: `Título: ${p.titulo}\n${p.descripcion ?? ""}\n\n${textoDe(l).slice(0, 180000)}` }], { tarea: "pensar", json: true, max: 8000, esfuerzo: "medium" });
   const j = jsonIA<any>(r.texto);
   const lista = (v: unknown) => (Array.isArray(v) ? v.map((x) => String(x ?? "").trim()).filter(Boolean).slice(0, 20) : []);
   return {
@@ -243,7 +203,8 @@ async function repasar() {
   const hace = (m: number) => new Date(Date.now() - m * 60e3).toISOString();
   // Cortadas a medias (pestaña cerrada mientras grababa): tras 3 h sin subir nada, se terminan con lo que haya.
   const { data: cortadas } = await db.from("mkt_pantallas").select("*").eq("estado", "grabando").lt("updated_at", hace(180)).limit(10);
-  const { data: pendientes } = await db.from("mkt_pantallas").select("*").eq("estado", "procesando").lt("updated_at", hace(4)).lt("intentos", 7).limit(5);
+  const { data: pendientes } = await db.from("mkt_pantallas").select("*").eq("estado", "procesando").lt("intentos", INTENTOS + 1)
+    .or(`and(intentos.lt.7,updated_at.lt.${hace(4)}),updated_at.lt.${hace(60)}`).limit(5);
   let n = 0;
   for (const p of [...(cortadas ?? []), ...(pendientes ?? [])] as Pan[]) {
     if (!Number(p.video?.partes ?? 0)) { await db.from("mkt_pantallas").update({ estado: "error", motivo: "No llegó a subirse vídeo" }).eq("id", p.id); continue; }

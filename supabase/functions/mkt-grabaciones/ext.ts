@@ -1,12 +1,10 @@
 // Extensión de Chrome «FitManPower Grabador»: graba el audio de cualquier Meet abierto en Chrome (también los que no están en el calendario)
-// y lo sube por trozos. Aquí: alta de la grabación, enlaces de subida, cierre, y transcripción del audio con Gemini cuando la recoge el cron.
+// y lo sube por trozos. Aquí: alta de la grabación, enlaces de subida, cierre, y transcripción del audio con IA cuando la recoge el cron.
 // Identifica a la persona con su código personal (mkt_equipo.token_google, el mismo de su enlace de conexiones).
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
-import { modelosGemini, olvidarSiRetirado, pensarGemini, probarOtro } from "./gemini-modelos.ts";
+import { transcribir } from "./ia.ts";
 
 export const BUCKET = "mkt-grabaciones";
-const GM = "https://generativelanguage.googleapis.com";
-const GEMINI = Deno.env.get("GEMINI_API_KEY") ?? "";
 type Linea = { s: number; q: string; t: string };
 
 export class FalloExt extends Error {}
@@ -71,7 +69,7 @@ export async function extFin(db: SupabaseClient, b: any) {
   return { ok: true };
 }
 
-/** Junta los trozos en un solo archivo (una vez) y lo transcribe con Gemini. */
+/** Junta los trozos en un solo archivo (una vez) y lo transcribe. */
 export async function recogerExtension(db: SupabaseClient, g: any, nombreEquipo: string):
   Promise<{ e: "esperar"; motivo?: string } | { e: "nada"; motivo: string } | { e: "lista"; inicio: string; fin: string; video: Record<string, any>; lineas: Linea[]; participantes: { nombre: string }[]; motivo?: string }> {
   const v = g.video ?? {};
@@ -98,56 +96,13 @@ export async function recogerExtension(db: SupabaseClient, g: any, nombreEquipo:
     Object.assign(v, { path: ruta, tam: total });
     await db.from("mkt_grabaciones").update({ video: { ...v } }).eq("id", g.id);
   }
-  if (!GEMINI) return { e: "esperar", motivo: "Falta el secreto GEMINI_API_KEY para transcribir el audio" };
   const { data: blob, error } = await db.storage.from(BUCKET).download(ruta);
   if (error || !blob) return { e: "esperar", motivo: "No se pudo leer el audio" };
-  const lineas = await transcribir(blob, v.mime || "audio/webm", nombreEquipo);
+  const url = blob.size > 24e6 ? (await db.storage.from(BUCKET).createSignedUrl(ruta, 1800)).data?.signedUrl : null;
+  const { lineas } = await transcribir(db, g.empresa_id, { blob, mime: v.mime || "audio/webm", url, que: "Es una llamada grabada.", equipo: nombreEquipo });
   const fin = g.fin ?? new Date().toISOString();
   return { e: "lista", inicio: g.inicio, fin, video: { ...v, tipo: "audio", dueno: g.equipo_id }, lineas,
     participantes: [...new Set(lineas.map((l) => l.q))].map((n) => ({ nombre: n })), ...(!lineas.length ? { motivo: "No se entendió nada en el audio" } : {}) };
-}
-
-/** Transcripción con quién habla, por Gemini (Files API). */
-async function transcribir(blob: Blob, mime: string, nombreEquipo: string): Promise<Linea[]> {
-  const ini = await fetch(`${GM}/upload/v1beta/files`, {
-    method: "POST",
-    headers: { "x-goog-api-key": GEMINI, "X-Goog-Upload-Protocol": "resumable", "X-Goog-Upload-Command": "start", "X-Goog-Upload-Header-Content-Length": String(blob.size),
-      "X-Goog-Upload-Header-Content-Type": mime, "content-type": "application/json" },
-    body: JSON.stringify({ file: { display_name: "llamada" } }),
-  });
-  const up = ini.headers.get("x-goog-upload-url");
-  if (!up) throw new Error("Gemini no dejó subir el audio (" + ini.status + ")");
-  const r = await fetch(up, { method: "POST", headers: { "X-Goog-Upload-Offset": "0", "X-Goog-Upload-Command": "upload, finalize", "content-type": mime }, body: blob });
-  const f = (await r.json().catch(() => ({})))?.file;
-  if (!f?.uri) throw new Error("Gemini no aceptó el audio");
-  for (let i = 0; i < 30 && f.state === "PROCESSING"; i++) {
-    await new Promise((x) => setTimeout(x, 2000));
-    const s = await fetch(`${GM}/v1beta/${f.name}`, { headers: { "x-goog-api-key": GEMINI } }).then((x) => x.json()).catch(() => ({}));
-    f.state = s.state ?? f.state;
-  }
-  if (f.state !== "ACTIVE") throw new Error("Gemini sigue preparando el audio");
-  const pide = `Transcribe esta llamada en español, entera y literal, separando quién habla. Una de las voces es ${nombreEquipo} (del equipo de FitManPower); llama a esa persona «${nombreEquipo}». A las demás, por su nombre si se dice en la llamada y si no «Otra persona». Devuelve JSON {"l": [{"s": segundo_de_inicio, "q": "quién", "t": "texto"}]} con frases de hasta 3-4 líneas.`;
-  // Se prueba con los modelos que Google tenga disponibles ahora (si uno se retira o no tiene cupo, el siguiente).
-  let j: any = {}, ok = false, ultimo = "";
-  for (const mo of await modelosGemini(GEMINI)) {
-    const res = await fetch(`${GM}/v1beta/models/${mo}:generateContent`, {
-      method: "POST", headers: { "x-goog-api-key": GEMINI, "content-type": "application/json" },
-      body: JSON.stringify({ contents: [{ role: "user", parts: [{ file_data: { mime_type: mime, file_uri: f.uri } }, { text: pide }] }],
-        generationConfig: { temperature: 0.1, maxOutputTokens: 65000, responseMimeType: "application/json", ...pensarGemini(mo, 0) } }),
-    }).catch(() => null);
-    if (!res) { ultimo = "tardó demasiado"; continue; }
-    j = await res.json().catch(() => ({}));
-    if (res.ok && !j.error) { ok = true; break; }
-    ultimo = String(j.error?.message ?? res.status);
-    olvidarSiRetirado(ultimo);
-    if (!probarOtro(res.status, ultimo)) break;
-  }
-  fetch(`${GM}/v1beta/${f.name}`, { method: "DELETE", headers: { "x-goog-api-key": GEMINI } }).catch(() => {});
-  if (!ok) throw new Error("Gemini no pudo transcribir: " + ultimo);
-  const txt = j.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? "").join("") ?? "";
-  let l: any[] = [];
-  try { l = JSON.parse(txt.slice(txt.indexOf("{"), txt.lastIndexOf("}") + 1)).l ?? []; } catch { l = []; }
-  return l.map((x) => ({ s: Math.max(0, Math.round(Number(x.s) || 0)), q: String(x.q ?? "Participante").slice(0, 60), t: String(x.t ?? "").trim() })).filter((x) => x.t);
 }
 
 /** Enlace firmado para escuchar el audio dentro de la app. */

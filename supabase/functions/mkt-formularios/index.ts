@@ -215,7 +215,7 @@ async function roleplay(b: Any) {
     let primero = (p.cfg?.primerMensaje ?? "").trim();
     let modelo: string | null = null;
     if (!primero) {
-      const o = await ia(db, r.empresa_id, sistema, [{ rol: "user", t: "(La conversación empieza ahora. Escribe tu primer mensaje como lead, por ejemplo respondiendo a una historia o al mensaje automático que te llegó tras comentar.)" }], { max: 2000, esfuerzo: "low" });
+      const o = await ia(db, r.empresa_id, sistema, [{ rol: "user", t: "(La conversación empieza ahora. Escribe tu primer mensaje como lead, por ejemplo respondiendo a una historia o al mensaje automático que te llegó tras comentar.)" }], { tarea: "pensar", max: 2000, esfuerzo: "low" });
       primero = o.texto.replace(/\[FIN\]/g, "").trim();
       modelo = o.modelo;
     }
@@ -252,7 +252,7 @@ async function roleplay(b: Any) {
   const suyos = turnos.filter((x) => x.rol === "user").length;
   let fin = suyos >= turnosMax, motivo = fin ? "limite" : null, modelo = null;
   try {
-    const o = await ia(db, r.empresa_id, sistema + (fin ? "\n\nEste es el último mensaje que vas a escribir: cierra la conversación de forma natural." : ""), turnos, { max: 2000, esfuerzo: "low" });
+    const o = await ia(db, r.empresa_id, sistema + (fin ? "\n\nEste es el último mensaje que vas a escribir: cierra la conversación de forma natural." : ""), turnos, { tarea: "pensar", max: 2000, esfuerzo: "low" });
     modelo = o.modelo;
     let t = o.texto.trim();
     if (/\[FIN\]/.test(t)) { fin = true; motivo = motivo ?? "lead"; t = t.replace(/\[FIN\]/g, "").trim(); }
@@ -336,7 +336,7 @@ async function cualificarConIA(empresa: string, c: Contenido, resp: Respuestas, 
   const dudosa = (p: (typeof qs)[number], motivo: string): Linea => ({ p: p.id, titulo: p.titulo, detalle: motivo, efecto: "setteo", puntos: 0, ia: true });
   try {
     const o = await Promise.race([
-      ia(db, empresa, sistema, [{ rol: "user", t: doc }], { json: true, max: 1500, esfuerzo: "low" }),
+      ia(db, empresa, sistema, [{ rol: "user", t: doc }], { json: true, max: 1500, esfuerzo: "low", tope: 24000 }),
       new Promise<never>((_, no) => setTimeout(() => no(new Error("tiempo")), 25000)),
     ]);
     const out = json<{ r?: { n?: number; d?: string; motivo?: string }[] }>(o.texto);
@@ -490,7 +490,7 @@ Pon el enlace tal cual, en una línea aparte: ${vars.enlace}
 Devuelve SOLO el texto del mensaje, sin comillas ni explicaciones.
 ${x.ia?.instrucciones ? "\nINSTRUCCIONES DEL EQUIPO:\n" + x.ia.instrucciones : ""}${x.texto.trim() ? "\n\nEJEMPLO O BASE (adáptalo a la persona):\n" + x.texto : ""}`;
   const datos = `NOMBRE: ${vars.nombre || "(sin nombre)"}\nRESPUESTAS QUE DIO HASTA AHORA:\n${textoParaIA(c, r.respuestas ?? {}) || "(ninguna todavía)"}${conv ? "\n\nCONVERSACIÓN PREVIA CON NOSOTROS (más antigua primero):\n" + conv : ""}`;
-  const o = await ia(db, f.empresa_id, sistema, [{ rol: "user", t: datos }], { max: 1200, esfuerzo: "low" });
+  const o = await ia(db, f.empresa_id, sistema, [{ rol: "user", t: datos }], { tarea: "pensar", max: 1200, esfuerzo: "low" });
   let t = o.texto.trim().replace(/^["«]|["»]$/g, "").trim();
   if (!t) throw new Error("La IA no devolvió texto");
   t = t.replace(/\{enlace\}/g, vars.enlace);
@@ -587,7 +587,7 @@ async function asistente(req: Request, b: Any) {
     const actual = JSON.stringify(normalizar(b.formulario)).slice(0, 60000);
     mensajes[mensajes.length - 1].t = `FORMULARIO ACTUAL (borrador):\n${actual}\n\nPETICIÓN:\n${mensajes[mensajes.length - 1].t}`;
   }
-  const o = await ia(db, b.empresa, SISTEMA_ASISTENTE, mensajes, { json: true, max: 32000, esfuerzo: "medium" });
+  const o = await ia(db, b.empresa, SISTEMA_ASISTENTE, mensajes, { tarea: "pensar", json: true, max: 32000, esfuerzo: "medium" });
   let out: Any;
   try { out = json(o.texto); } catch { throw new Fallo("La IA ha devuelto algo que no se entiende; vuelve a intentarlo.", 502); }
   const formulario = out?.formulario && Array.isArray(out.formulario.preguntas) ? out.formulario : null;

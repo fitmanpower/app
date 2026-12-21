@@ -100,7 +100,7 @@ export function motorFlujos(d: DepsFlujos) {
 DATOS DE LA LLAMADA: ${Object.entries(vars).filter(([k]) => ["nombre", "cuando", "closer", "calendario", "meet", "enlace"].includes(k) && vars[k]).map(([k, v]) => `${k}: ${v}`).join(" · ")}
 ${p.ia?.instrucciones ? `\nQUÉ TIENE QUE DECIR:\n${rellenar(p.ia.instrucciones, vars)}` : ""}${p.texto?.trim() ? `\n\nEJEMPLO O BASE (adáptalo):\n${rellenar(p.texto, vars)}` : ""}`;
     const datos = `RESPUESTAS DEL FORMULARIO:\n${(cita.respuestas ?? []).map((r: any) => `- ${r.titulo}: ${Array.isArray(r.valor) ? r.valor.join(", ") : r.valor}`).join("\n") || "(ninguna)"}${conv ? `\n\nCONVERSACIÓN CON EL LEAD (más antigua primero):\n${conv}` : ""}`;
-    const o = await ia(db, cita.empresa_id, sistema, [{ rol: "user", t: datos }], { max: 1200, esfuerzo: "low" });
+    const o = await ia(db, cita.empresa_id, sistema, [{ rol: "user", t: datos }], { tarea: "pensar", max: 1200, esfuerzo: "low" });
     const t = o.texto.trim().replace(/^["«]|["»]$/g, "").trim();
     if (!t) throw new Error("La IA no devolvió texto");
     return t;

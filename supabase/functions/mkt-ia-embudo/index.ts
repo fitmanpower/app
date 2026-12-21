@@ -1,12 +1,10 @@
 // Asistente de IA para configurar los pasos y métricas de un embudo hablando en lenguaje normal.
 // La app manda la lista actual de métricas, las fuentes automáticas disponibles y lo que pide el usuario;
-// Gemini devuelve SOLO las métricas nuevas o cambiadas (+ las claves a quitar) y un resumen; la app lo junta con la lista actual. La app lo enseña y solo se guarda si el usuario acepta.
+// La IA devuelve SOLO las métricas nuevas o cambiadas (+ las claves a quitar) y un resumen; la app lo junta con la lista actual. La app lo enseña y solo se guarda si el usuario acepta.
 // Solo admin o editor de la empresa del embudo. Cuerpo: { embudo, mensaje, historial: [{rol:"yo"|"ia", t}], metricas, fuentes }.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { modelosGemini, olvidarSiRetirado, pensarGemini, probarOtro } from "./gemini-modelos.ts";
+import { ia, json, LimiteIA, type Turno } from "./ia.ts";
 
-const GM = "https://generativelanguage.googleapis.com";
-const KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -67,7 +65,6 @@ const SCHEMA = {
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
-  if (!KEY) return resp({ error: "Falta conectar Gemini en Conexiones." }, 400);
   // Usuario con sesión (la app) o la clave interna de sincronización (pruebas desde el servidor).
   const clave = req.headers.get("x-sync-key");
   let interno = false;
@@ -94,40 +91,16 @@ Deno.serve(async (req) => {
   const contexto = `EMBUDO: «${e.nombre}» (cada vuelta se llama «${e.edicion_nombre}»).
 FUENTES (datos que la app puede leer solos): ${JSON.stringify(fuentes)}
 MÉTRICAS ACTUALES: ${JSON.stringify(metricas)}`;
-  const contents = [
-    { role: "user", parts: [{ text: contexto }] },
-    { role: "model", parts: [{ text: '{"respuesta":"Entendido, tengo el embudo delante.","cambios":[],"metricas":null}' }] },
+  const turnos: Turno[] = [
+    { rol: "user", t: contexto },
+    { rol: "assistant", t: '{"respuesta":"Entendido, tengo el embudo delante.","cambios":[],"metricas":null}' },
     ...(Array.isArray(historial) ? historial.slice(-10) : []).filter((h: any) => typeof h?.t === "string")
-      .map((h: any) => ({ role: h.rol === "ia" ? "model" : "user", parts: [{ text: h.rol === "ia" ? JSON.stringify({ respuesta: h.t, cambios: [], metricas: null }) : h.t.slice(0, 4000) }] })),
-    { role: "user", parts: [{ text: mensaje }] },
+      .map((h: any): Turno => (h.rol === "ia" ? { rol: "assistant", t: JSON.stringify({ respuesta: h.t, cambios: [], metricas: null }) } : { rol: "user", t: h.t.slice(0, 4000) })),
+    { rol: "user", t: mensaje },
   ];
-
-  let out: any = null, ultimo = "", limite = false;
-  // Primero el rápido (responde en segundos); si falla o no hay cupo, los demás.
-  for (const mo of await modelosGemini(KEY, "ligero")) {
-    const r = await fetch(`${GM}/v1beta/models/${mo}:generateContent`, {
-      method: "POST", signal: AbortSignal.timeout(25000),
-      headers: { "x-goog-api-key": KEY, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: REGLAS }] },
-        contents,
-        // Sin «pensar» largo en los modelos 2.5: responde en segundos en vez de más de un minuto.
-        generationConfig: { temperature: 0.2, responseMimeType: "application/json", responseSchema: SCHEMA, ...pensarGemini(mo, mo.includes("lite") ? 0 : 512) },
-      }),
-    }).catch(() => null);
-    if (!r) { ultimo = "tardó demasiado"; continue; }
-    const j = await r.json().catch(() => ({}));
-    if (r.ok && !j.error) {
-      try { out = JSON.parse(j.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? "").join("") || "{}"); break; }
-      catch { ultimo = "respuesta no válida"; continue; }
-    }
-    ultimo = j.error?.message ?? `HTTP ${r.status}`;
-    olvidarSiRetirado(ultimo);
-    if (r.status === 429) { limite = true; continue; } // cada modelo tiene su cupo gratuito: probar el siguiente
-    if (!probarOtro(r.status, ultimo)) break;
-  }
-  if (!out && limite) return resp({ error: "La IA ha llegado a su límite gratuito; prueba en un rato.", detalle: ultimo.slice(0, 300) }, 429);
-  if (!out) return resp({ error: "La IA no respondió: " + ultimo.slice(0, 200) }, 502);
+  let out: any;
+  try { out = json((await ia(db, e.empresa_id, REGLAS, turnos, { json: true, max: 16000, esfuerzo: "low", esquema: SCHEMA, tope: 100e3 })).texto); }
+  catch (err) { return resp({ error: (err as Error).message }, err instanceof LimiteIA ? 429 : 502); }
   const cambiadas = Array.isArray(out.metricas) ? out.metricas : [], quitar = Array.isArray(out.quitar) ? out.quitar.map(String) : [];
   return resp({ respuesta: String(out.respuesta ?? ""), cambios: Array.isArray(out.cambios) ? out.cambios.map(String) : [], metricas: cambiadas.length || quitar.length ? cambiadas : null, quitar });
 });
