@@ -411,7 +411,7 @@ function PanelEdicion({ ed, emb, editor, onCambiar, onBorrar, onRefrescar, onCer
       </div>
       {clases.length > 0 && (
         <>
-          <p className="meta" style={{ margin: 0 }}>Vídeo de YouTube de cada clase (enlace del directo). Con él, la tabla enlaza a YouTube Studio y la app podrá leer asistencia y retención solas.</p>
+          <p className="meta" style={{ margin: 0 }}>Vídeo de YouTube de cada clase (enlace del directo). Con él, la tabla enlaza a YouTube Studio y la app lee sola el pico de espectadores, la duración media vista y la duración del directo (lo que escribas a mano en la celda manda).</p>
           <div className="formrow">
             {clases.map((c) => (
               <label key={c} style={{ flex: "1 1 220px" }}>{nombreClase(c)}
