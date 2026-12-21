@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
+import { AvisarAltura } from "@/landings/publico/AvisarAltura";
 import { Publico } from "@/formularios/publico/Publico";
 import "@/formularios/publico/publico.css";
 import { plano } from "@/formularios/rico";
@@ -30,7 +31,7 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1, them
 
 async function Contenido({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const [{ slug }, q] = await Promise.all([params, searchParams]);
-  return <Publico slug={slug} prueba={q.prueba === "1"} />;
+  return <><Publico slug={slug} prueba={q.prueba === "1"} /><AvisarAltura /></>;
 }
 
 export default function PaginaFormulario(props: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {

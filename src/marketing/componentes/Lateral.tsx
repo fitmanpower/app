@@ -133,8 +133,9 @@ export function Lateral() {
           {ve("/sistemas") && <div className="lat-sec">Sistemas</div>}
           {item("/sistemas", "SOPs, playbooks y scorecards", ruta.startsWith("/sistemas"), <span className="lat-ico" aria-hidden>🧭</span>)}
 
-          {ve("/formularios") && <div className="lat-sec">Herramientas</div>}
+          {(ve("/formularios") || ve("/landings")) && <div className="lat-sec">Herramientas</div>}
           {item("/formularios", "Formularios", ruta.startsWith("/formularios"), <span className="lat-ico" aria-hidden>📝</span>)}
+          {item("/landings", "Landings", ruta.startsWith("/landings"), <span className="lat-ico" aria-hidden>🧱</span>)}
         </nav>
         <div className="lat-pie">
           {(admin || ve("/configuracion/conexiones")) && (

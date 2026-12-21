@@ -10,6 +10,7 @@ export const APARTADOS: Apartado[] = [
   { k: "anuncios", t: "Anuncios (Meta Ads)", rutas: ["/marketing/anuncios"] },
   { k: "comunidades", t: "Comunidades de WhatsApp", rutas: ["/comunidades"] },
   { k: "formularios", t: "Formularios (selección, tests…)", rutas: ["/formularios"] },
+  { k: "landings", t: "Landings (páginas de captación)", rutas: ["/landings"] },
   { k: "mi_agenda", t: "Mi agenda", rutas: ["/ventas/mi-agenda"] },
   { k: "calendarios", t: "Calendarios", rutas: ["/ventas"] },
   { k: "conexiones", t: "Conexiones", rutas: ["/configuracion/conexiones"] },
@@ -47,7 +48,7 @@ export const PUESTOS: Puesto[] = [
   { k: "admin", t: "Administrador", nivel: "admin", apartados: APARTADOS.map((a) => a.k) },
   { k: "closer", t: "Closer", nivel: "lector", apartados: ["mi_agenda", "conv_closer", "crm_llamadas", "crm_grabaciones", "metricas_closing"] },
   { k: "setter", t: "Setter", nivel: "editor", apartados: ["calendarios", "mi_agenda", "conversaciones", "crm_setting", "metricas_setting"] },
-  { k: "marketing", t: "Marketing", nivel: "editor", apartados: ["instagram", "embudos", "anuncios", "comunidades", "formularios", "metricas_marketing"] },
+  { k: "marketing", t: "Marketing", nivel: "editor", apartados: ["instagram", "embudos", "anuncios", "comunidades", "formularios", "landings", "metricas_marketing"] },
   { k: "coach", t: "Coach", nivel: "lector", apartados: ["mi_agenda", "soporte", "clientes", "crm_clientes", "crm_grabaciones", "metricas_servicio"] },
 ];
 
