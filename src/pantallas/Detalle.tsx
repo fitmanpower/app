@@ -381,7 +381,7 @@ function Comentarios({ p, ctl, ir }: { p: Pantalla; ctl: React.RefObject<Control
       {!cs.length && <p className="m">Sin comentarios. {p.tipo === "feedback" ? "Quien recibe el feedback puede contestar aquí." : ""}</p>}
       {cs.map((c) => (
         <div key={c.id} className="pan-com">
-          <div><b>{c.nombre ?? "—"}</b> <span className="m">{new Date(c.created_at).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>
+          <div><b>{c.nombre ?? "—"}</b>{c.externo && <span className="pan-chip gris" title="Lo escribió alguien que lo vio por el enlace público">🔗 por el enlace</span>} <span className="m">{new Date(c.created_at).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>
             {c.s != null && <button className="pan-ts" onClick={() => ir(Number(c.s))}>▶ {mmss(Number(c.s))}</button>}
             {c.user_id === sesion.userId && <button className="crm-mas" onClick={async () => { await borrarComentario(c.id).catch(() => {}); cargar(); }}>borrar</button>}</div>
           <p style={{ whiteSpace: "pre-wrap" }}>{c.texto}</p>

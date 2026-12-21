@@ -27,7 +27,7 @@ export type Pantalla = {
 export type Envio = { canal: "grupo" | "whatsapp"; destino: string; nombre: string; at: string; por: string };
 export type CarpetaPan = { id: string; empresa_id: string; padre_id: string | null; nombre: string; icono: string | null; orden: number; created_by: string | null };
 export type PantallaFila = Omit<Pantalla, "transcripcion"> & { trozo?: string };
-export type Comentario = { id: string; pantalla_id: string; user_id: string; nombre: string | null; s: number | null; texto: string; created_at: string };
+export type Comentario = { id: string; pantalla_id: string; user_id: string | null; externo?: boolean; nombre: string | null; s: number | null; texto: string; created_at: string };
 
 export const TIPOS_PANTALLA: Record<TipoPantalla, { t: string; ico: string; d: string }> = {
   normal: { t: "Vídeo", ico: "🎬", d: "Explica algo enseñando tu pantalla" },
