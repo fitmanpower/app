@@ -823,3 +823,11 @@ td.v i.aviso { font-style: normal; color: #c0392b; margin-left: 4px; cursor: hel
 .mi-wa .wa-punto{display:inline-block;margin:0 4px 0 0;vertical-align:middle}
 .mi-wa.compacto{padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);margin-top:8px}
 .mi-wa.compacto .meta{margin:0;font-size:12.5px}
+/* Números de WhatsApp: añadir con un botón (QR) y lista con estado */
+.wa-anadir{display:flex;flex-direction:column;gap:4px;align-items:flex-start}
+.wa-resumen{font-size:12px}
+.wa-fila{display:flex;align-items:center;gap:8px}
+.wa-fila .wa-num{flex:1;min-width:0}
+.wa-acc{display:flex;gap:6px;flex-wrap:wrap}
+.wa-est{font-style:normal;font-size:11px;font-weight:600;padding:1px 7px;border-radius:99px;margin-left:6px;background:#fee4e2;color:#b42318}
+.wa-est.ok{background:#dcfae6;color:#067647}

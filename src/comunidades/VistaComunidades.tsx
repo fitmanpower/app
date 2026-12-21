@@ -1,7 +1,6 @@
 "use client";
 // Comunidades de WhatsApp (nuestro «Sendflow»): barra fija con el semáforo de los números, alertas y ajustes.
 // Debajo, las campañas (solo nombre). Dentro de cada campaña: Grupos, Mensajes, Automatizaciones y Métricas.
-import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { supabase } from "@/lib/supabase";
@@ -12,6 +11,7 @@ import {
 import { Campanas } from "./Campanas";
 import { Ajustes as AjustesGlobales } from "./Automatizaciones";
 import { IconoComunidad } from "./Icono";
+import { WhatsappNumeros } from "@/marketing/vistas/configuracion/WhatsappNumeros";
 
 export type Datos = {
   campanas: Campana[]; grupos: Grupo[]; plantillas: Plantilla[]; ajustes: Ajustes | null;
@@ -31,7 +31,7 @@ export function Modal({ onCerrar, titulo, children, ancho }: { onCerrar: () => v
 }
 
 export function VistaComunidades() {
-  const { sesion, editor, aviso } = useMarketing();
+  const { sesion, editor, admin, aviso } = useMarketing();
   const eid = sesion.empresaId;
 
   const [campanas, setCampanas] = useState<Campana[]>([]);
@@ -111,21 +111,13 @@ export function VistaComunidades() {
       {!cargado ? <p className="sis-mut">Cargando…</p> : <Campanas d={d} sincronizar={sincronizar} sincronizando={sinc} />}
 
       {verNumeros && (
-        <Modal titulo="Números de WhatsApp" onCerrar={() => setVerNumeros(false)}>
-          <p className="sis-mut">Los números son los de Configuración › Conexiones › WhatsApp (servidor propio, sesión por QR). Se comprueban solos cada 5 minutos y, si uno se desconecta, salta una alerta aquí y en el aviso externo.</p>
-          <div className="com-nums">
-            {(numeros ?? []).map((n) => (
-              <div key={n.numero} className="com-num">
-                <span className={`com-punto ${n.estado === "conectado" ? "g" : "r"}`} aria-hidden />
-                <div className="t"><b>{n.nombre ?? n.numero}{n.principal ? " · principal" : ""}</b><small>{n.telefono ?? ""} {n.error ? `· ${n.error}` : ""}</small><small>Comprobado {fechaHora(n.comprobado_at)}</small></div>
-                {editor && <button type="button" className="btn mini" disabled={sinc} onClick={() => sincronizar(n.numero)}>{sinc ? "…" : "Sincronizar grupos"}</button>}
-              </div>
-            ))}
-            {numeros?.length === 0 && <p className="sis-vacio">No hay números de WhatsApp en el servidor propio.</p>}
-          </div>
+        <Modal titulo="Números de WhatsApp" ancho onCerrar={() => { setVerNumeros(false); void comprobar(); }}>
+          <WhatsappNumeros empresa={eid} admin={admin} onCambio={() => { void comprobar(); }}
+            extra={(id, ok) => editor && ok && (numeros ?? []).some((n) => n.numero === id)
+              ? <button type="button" className="btn mini" disabled={sinc} onClick={() => sincronizar(id)}>{sinc ? "…" : "Sincronizar grupos"}</button> : null} />
           <div className="com-fila">
-            <button type="button" className="btn" disabled={comprobando} onClick={comprobar}>{comprobando ? "Comprobando…" : "↻ Comprobar ahora"}</button>
-            <Link className="btn" href="/configuracion/conexiones?h=whatsapp">Gestionar números / reconectar (QR)</Link>
+            <button type="button" className="btn ghost" disabled={comprobando} onClick={comprobar}>{comprobando ? "Comprobando…" : "↻ Comprobar ahora"}</button>
+            <small className="sis-mut">Se comprueban solos cada 5 minutos; si uno se desconecta, salta una alerta.{ultima ? ` Última: ${fechaHora(ultima)}.` : ""}</small>
           </div>
         </Modal>
       )}
