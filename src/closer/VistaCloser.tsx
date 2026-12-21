@@ -5,14 +5,15 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { leerAgendas, leerEquipo } from "@/ventas/datos";
+import { ESTADOS_CITA, ESTADOS_ELEGIBLES, estadoDe } from "@/ventas/logica";
 import { leerNumerosUso, type FiltroNumeros, type NumeroUso } from "@/crm/datos";
 import { Avatar } from "@/crm/vistas/PanelChat";
 import ChatWhatsApp from "@/formularios/vistas/ChatWhatsApp";
 import { leerConversacionesTel, tel9De, type ConvTel } from "@/formularios/datos";
 import { guardarLlamada, inicioWebinar, leerFivo, leerLlamadasCloser, leerOfertas, leerVisibles, type Agenda, type FivoCita, type LlamadaCloser, type Oferta, type Persona, type Resultado, type Visibles } from "./datos";
 import {
-  aLocal, CHIPS, checksAlta, CHECKS_ALTA, cumpleChip, deLocal, esCierre, esHoy, estadoCita, estadoUI, ESTADOS_UI, euros, fechaHora, fupAbierto, fupEstado,
-  metricas, pct, PERIODOS, rangoPeriodo, RESULTADOS, resultadoDe, type Chip, type CheckAlta, type EstadoUI, type Periodo,
+  aLocal, CHIPS, checksAlta, CHECKS_ALTA, cumpleChip, deLocal, esCierre, esHoy, estadoCita, estadoUI, euros, fechaHora, fupAbierto, fupEstado,
+  metricas, pct, PERIODOS, rangoPeriodo, RESULTADOS, resultadoDe, type Chip, type CheckAlta, type Periodo,
 } from "./logica";
 import { ModalResultado } from "./ModalResultado";
 import { FichaLlamada } from "./FichaLlamada";
@@ -40,7 +41,7 @@ export function VistaCloser() {
   const [chip, setChip] = useState<Chip | null>("hoy");
   const [q, setQ] = useState("");
   const [fOrigen, setFOrigen] = useState("");
-  const [fEstado, setFEstado] = useState<EstadoUI | "">("");
+  const [fEstado, setFEstado] = useState("");
   const [fCloser, setFCloser] = useState("");
   const [orden, setOrden] = useState<{ k: Col; asc: boolean } | null>(null);
   const [modal, setModal] = useState<Modal | null>(null);
@@ -103,14 +104,14 @@ export function VistaCloser() {
     const t = q.trim().toLowerCase();
     const ahora = new Date();
     const hace = new Date(); hace.setDate(hace.getDate() - DIAS_ATRAS);
-    const l = base.filter((x) => cumpleChip(chip, x) && (!fEstado || estadoUI(x.estado) === fEstado)
+    const l = base.filter((x) => cumpleChip(chip, x) && (!fEstado || x.estado === fEstado)
       && (chip !== null || historico || new Date(x.inicio) >= hace)
       && (!t || [x.nombre, x.email, x.telefono, x.instagram, x.setter, x.freno, ...x.notas_closer.map((n) => n.texto)].some((v) => String(v ?? "").toLowerCase().includes(t))));
     const val = (x: LlamadaCloser, k: Col): number | string => {
       switch (k) {
         case "lead": return (x.nombre || x.email || "").toLowerCase();
         case "wa": { const w = convs.get(tel9De(x.telefono) ?? ""); return (w?.sin_leer ?? 0) * 1e13 + (w?.msg_at ? new Date(w.msg_at).getTime() : 0); }
-        case "estado": return ESTADOS_UI.findIndex((e) => e.k === estadoUI(x.estado));
+        case "estado": return ESTADOS_CITA.findIndex((e) => e.k === x.estado);
         case "resultado": return RESULTADOS.findIndex((r) => r.k === x.resultado);
         case "fup": return x.fup_at ? new Date(x.fup_at).getTime() : 9e15;
         default: return new Date(x.inicio).getTime();
@@ -134,9 +135,12 @@ export function VistaCloser() {
     try { actualizar(await guardarLlamada(l.id, cambios)); }
     catch (e) { aviso("No se pudo guardar: " + (e as Error).message); throw e; }
   };
-  const cambiarEstado = (l: LlamadaCloser, ui: EstadoUI) => {
-    if (ui === "realizada") return setModal({ id: l.id, inicial: l.resultado, deEstado: true });
-    guardar(l, { estado: estadoCita(ui, l) }).catch(() => {});
+  // Mismos estados que Calendarios. Llamada hecha (Realizada, Cerrada, No cerrada): se abre el paso del resultado.
+  const cambiarEstado = (l: LlamadaCloser, k: string) => {
+    if (k === "realizada") return setModal({ id: l.id, inicial: l.resultado, deEstado: true });
+    if (k === "cerrada") return setModal({ id: l.id, inicial: l.resultado === "reserva" ? "reserva" : "cerrada", deEstado: true });
+    if (k === "no_cerrada") return setModal({ id: l.id, inicial: l.resultado === "en_fup" ? "en_fup" : "no_entra", deEstado: true });
+    guardar(l, { estado: k }).catch(() => {});
   };
   const cambiarResultado = (l: LlamadaCloser, r: Resultado | "") => {
     if (r === "sin_cerrar" || r === "") {
@@ -219,8 +223,8 @@ export function VistaCloser() {
       <div className="frm-filtros frm-filtros2">
         <label>Origen<select value={fOrigen} onChange={(e) => setFOrigen(e.target.value)}>
           <option value="">Todos</option>{agendas.filter((a) => ventas.includes(a.id)).map((a) => <option key={a.id} value={a.id}>{a.nombre}</option>)}</select></label>
-        <label>Estado de llamada<select value={fEstado} onChange={(e) => setFEstado(e.target.value as EstadoUI | "")}>
-          <option value="">Todos</option>{ESTADOS_UI.map((e) => <option key={e.k} value={e.k}>{e.t}</option>)}</select></label>
+        <label>Estado de llamada<select value={fEstado} onChange={(e) => setFEstado(e.target.value)}>
+          <option value="">Todos</option>{ESTADOS_ELEGIBLES.map((e) => <option key={e.k} value={e.k}>{e.t}</option>)}</select></label>
         {verCloser && <label>Closer<select value={fCloser} onChange={(e) => setFCloser(e.target.value)}>
           <option value="">Todos</option>{closersVisibles.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}</select></label>}
         {hayFiltros && <button type="button" className="btn mini ghost" onClick={() => { setFOrigen(""); setFEstado(""); setFCloser(""); setQ(""); }}>Quitar filtros</button>}
@@ -239,7 +243,7 @@ export function VistaCloser() {
                 const w = convs.get(tel9De(l.telefono) ?? "");
                 const n = w?.sin_leer ?? 0;
                 const ui = estadoUI(l.estado);
-                const est = ESTADOS_UI.find((e) => e.k === ui)!;
+                const est = estadoDe(l.estado);
                 const res = resultadoDe(l.resultado);
                 const fe = fupEstado(l.fup_at);
                 const pasada = new Date(l.fin || l.inicio) < new Date();
@@ -265,8 +269,8 @@ export function VistaCloser() {
                     <td className="cl-fecha"><b className={esHoy(l.inicio) ? "cl-hoy-txt" : ""}>{fechaHora(l.inicio)}</b>
                       {pasada && ui === "pendiente" && <span className="cl-sin-res">Sin resultado</span>}
                       {l.persona_id && <Link href={`/conversaciones?p=${l.persona_id}`} target="_blank" className="cl-mini-link" title="Conversación del setter con este lead">Conversación del setter ↗</Link>}</td>
-                    <td><select className={"frm-ll-sel ll-" + est.color} value={ui} onChange={(e) => cambiarEstado(l, e.target.value as EstadoUI)}>
-                      {ESTADOS_UI.map((x) => <option key={x.k} value={x.k}>{x.t}</option>)}
+                    <td><select className="frm-ll-sel cl-estado-sel" style={{ background: est.color + "22", color: est.color, borderColor: est.color + "55" }} value={l.estado} onChange={(e) => cambiarEstado(l, e.target.value)} title={est.ayuda}>
+                      {(ESTADOS_ELEGIBLES.some((x) => x.k === l.estado) ? ESTADOS_ELEGIBLES : [...ESTADOS_ELEGIBLES, est]).map((x) => <option key={x.k} value={x.k}>{x.t}</option>)}
                     </select></td>
                     <td><select className={"cl-pill-sel r-" + (res?.k ?? "vacio")} value={l.resultado ?? ""} onChange={(e) => cambiarResultado(l, e.target.value as Resultado | "")}>
                       <option value="">—</option>
