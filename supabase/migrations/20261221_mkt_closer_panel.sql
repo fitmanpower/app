@@ -124,8 +124,9 @@ begin
     comision         = case when p ? 'comision' then nullif(p->>'comision','')::numeric else comision end,
     inicio_programa  = case when p ? 'inicio_programa' then nullif(p->>'inicio_programa','')::date else inicio_programa end,
     coach            = case when p ? 'coach' then nullif(p->>'coach','') else coach end,
-    pago_ok          = case when p ? 'pago_ok' then coalesce((p->>'pago_ok')::boolean, false) else pago_ok end,
-    grupo_wa         = case when p ? 'grupo_wa' then coalesce((p->>'grupo_wa')::boolean, false) else grupo_wa end,
+    -- Pago OK y grupo de WhatsApp se ponen solos (pago completo / alta automática); a mano solo quien edita la empresa.
+    pago_ok          = case when p ? 'pago_ok' and mkt_es_miembro(c.empresa_id, true) then coalesce((p->>'pago_ok')::boolean, false) else pago_ok end,
+    grupo_wa         = case when p ? 'grupo_wa' and mkt_es_miembro(c.empresa_id, true) then coalesce((p->>'grupo_wa')::boolean, false) else grupo_wa end,
     notas_coach      = case when p ? 'notas_coach' then nullif(p->>'notas_coach','') else notas_coach end,
     updated_at       = now()
   where id = p_id;
