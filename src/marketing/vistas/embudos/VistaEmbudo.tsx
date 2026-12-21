@@ -13,6 +13,7 @@ import { Asistente } from "./Asistente";
 import { PanelCuellos } from "./CuellosBotella";
 import { Mapa } from "./Mapa";
 import { aBloques, type Flujo } from "../../embudos/flujo";
+import { metricasDeFlujo, metricasPiezas } from "../../embudos/piezas";
 import { avisarEmbudos } from "../../componentes/Lateral";
 import { supabase } from "@/lib/supabase";
 
@@ -71,7 +72,7 @@ export function VistaEmbudo({ id }: { id: string }) {
   };
   /** IA o edición a mano: lo que no sale de los pasos se guarda como «dato extra» y se recuerdan los pasos quitados. */
   const guardarMetricas = async (ms: Metrica[]) => {
-    const deBloques = generar(emb.cfg?.bloques ?? {}).map((m) => m.k);
+    const deBloques = (emb.cfg?.flujo ? metricasPiezas(emb.cfg.flujo) : generar(emb.cfg?.bloques ?? {})).map((m) => m.k);
     const ks = new Set(ms.map((m) => m.k));
     const cfg = { ...emb.cfg, extra: ms.filter((m) => !deBloques.includes(m.k)), quitadas: deBloques.filter((k) => !ks.has(k)) };
     try { await guardarEmbudo(emb.id, { metricas: ms, cfg }); setEmb({ ...emb, metricas: ms, cfg }); aviso("Métricas guardadas"); }
@@ -86,7 +87,8 @@ export function VistaEmbudo({ id }: { id: string }) {
   /** Guarda el mapa: de él salen los pasos (y las métricas) y los filtros de Meta y del formulario de registro. */
   const guardarMapa = async (flujo: Flujo) => {
     const b = aBloques(flujo);
-    const ms = metricasDe(b, emb.cfg?.extra ?? [], emb.metricas, emb.cfg?.quitadas);
+    // Las métricas salen de las piezas del mapa; lo que el usuario añadió a mano («datos extra») se conserva.
+    const ms = metricasDeFlujo(flujo, emb.cfg?.extra ?? [], emb.metricas, emb.cfg?.quitadas);
     const ads = flujo.pasos.find((p) => p.tipo === "anuncios" && p.cfg.filtro);
     const cfg = { ...emb.cfg, flujo, bloques: b, meta: ads ? { ...emb.cfg?.meta, filtro: String(ads.cfg.filtro) } : emb.cfg?.meta };
     try { await guardarEmbudo(emb.id, { metricas: ms, cfg }); setEmb({ ...emb, metricas: ms, cfg }); aviso("Mapa guardado"); }
@@ -107,7 +109,7 @@ export function VistaEmbudo({ id }: { id: string }) {
       </div>
       {emb.descripcion && <p className="sub">{emb.descripcion}</p>}
 
-      {ver === "mapa" && <Mapa emb={emb} eds={eds} editor={editor} onGuardar={guardarMapa} irATabla={() => setVer("resultados")} />}
+      {ver === "mapa" && <Mapa emb={emb} eds={eds} editor={editor} onGuardar={guardarMapa} irATabla={() => setVer("resultados")} empezarEditando={qs.get("editar") === "1"} />}
       {ver === "resultados" && (
         <TablaEmbudo emb={emb} eds={eds} editor={editor} onCambiar={cambiarEdicion} onNueva={nuevaEdicion} onBorrar={quitarEdicion} onRefrescar={refrescar}
           irAMetricas={() => setVer("metricas")} onCuellos={verCuellos}
@@ -127,7 +129,7 @@ export function VistaEmbudo({ id }: { id: string }) {
       ) : (
         <>
         <Asistente emb={emb} editor={editor} onAplicar={guardarMetricas} />
-        <Constructor key={JSON.stringify(emb.cfg?.bloques ?? {}) + emb.metricas.length} bloques={emb.cfg?.bloques ?? {}} metricas={emb.metricas} editor={editor} onGuardar={guardarPasos} onAvanzado={() => setAvanzado(true)} conMapa={!!emb.cfg?.flujo} irAMapa={() => setVer("mapa")}
+        <Constructor key={JSON.stringify(emb.cfg?.bloques ?? {}) + emb.metricas.length} bloques={emb.cfg?.bloques ?? {}} flujo={emb.cfg?.flujo} metricas={emb.metricas} editor={editor} onGuardar={guardarPasos} onAvanzado={() => setAvanzado(true)} conMapa={!!emb.cfg?.flujo} irAMapa={() => setVer("mapa")}
           extra={emb.cfg?.extra ?? (emb.cfg?.bloques ? [] : emb.metricas)} quitadas={emb.cfg?.quitadas} />
         </>
       ))}

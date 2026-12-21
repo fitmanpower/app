@@ -2,6 +2,7 @@
 // Se guarda en mkt_embudos.cfg.flujo. De él salen los bloques (y por tanto las métricas) del embudo, así el panel de
 // resultados sigue funcionando igual.
 import type { Bloques, Metrica } from "./logica";
+import { plantillaWebinar } from "./piezas";
 
 export type TipoPaso =
   | "anuncios" | "organico" | "landing" | "formulario" | "gracias" | "whatsapp" | "email"
@@ -16,10 +17,12 @@ export type Cuando = {
 export type Repite = { cada: "no" | "dia" | "semana" | "mes"; dias?: number[]; hora?: string; veces?: number };
 /** Una flecha a otro paso. Con t («Sí», «Antes del jueves», «En los días de las clases») es un camino con condición. */
 export type Salida = { a: string; t?: string };
+/** Un email o un mensaje programado: día respecto a la fecha clave (−2 = dos días antes), hora y asunto/texto. */
+export type Envio = { dia: number; asunto: string; hora?: string };
 export type Paso = {
   id: string; tipo: TipoPaso; t: string; nota?: string;
   cuando?: Cuando; repite?: Repite; sal: Salida[];
-  cfg: Record<string, string | number | boolean | undefined | { dia: number; asunto: string }[]>;
+  cfg: Record<string, string | number | boolean | undefined | number[] | Envio[]>;
 };
 export type Flujo = { pasos: Paso[]; repite?: { cada: "no" | "semana" | "dos_semanas" | "mes"; dia?: number; hora?: string } };
 
@@ -72,22 +75,8 @@ export const crearPaso = (tipo: TipoPaso, extra: Partial<Paso> = {}): Paso => {
   return p;
 };
 
-/** Mapa del embudo de webinar tal y como lo describió Carlos. */
-export function flujoWebinar(clases = 4): Flujo {
-  const ads = crearPaso("anuncios", { t: "Anuncios", cfg: { plataforma: "Meta (Facebook e Instagram)", filtro: "WEBINAR" } });
-  const land = crearPaso("landing", { t: "Landing de registro", cfg: { plataforma: "GoHighLevel" } });
-  const gr = crearPaso("gracias", { t: "Página de gracias" });
-  const wa = crearPaso("whatsapp", { t: "Comunidad de WhatsApp", cfg: { plataforma: "Comunidades de la app" } });
-  const em = crearPaso("email", { t: "Secuencia de emails", cfg: { plataforma: "Gestor de envíos de la app" } });
-  const cl = crearPaso("directo", { t: clases > 1 ? `${clases} clases en directo` : "Clase en directo", cuando: { modo: "dias_clases" }, cfg: { clases, plataforma: "YouTube" } });
-  const ll = crearPaso("llamada", { t: "Llamadas de venta", cuando: { modo: "despues_clave", n: 1, unidad: "dias" } });
-  const vt = crearPaso("venta", { t: "Venta" });
-  ads.sal = [{ a: land.id }]; land.sal = [{ a: gr.id }];
-  gr.sal = [{ a: wa.id }, { a: em.id }];
-  wa.sal = [{ a: cl.id, t: "En los días de las clases" }]; em.sal = [{ a: cl.id }];
-  cl.sal = [{ a: ll.id, t: "En los días siguientes" }]; ll.sal = [{ a: vt.id }];
-  return { pasos: [ads, land, gr, wa, em, cl, ll, vt], repite: { cada: "semana" } };
-}
+/** Mapa del embudo de webinar tal y como lo describió Carlos (con sus días, emails y mensajes). */
+export function flujoWebinar(clases = 4): Flujo { return plantillaWebinar(clases); }
 
 /** Para un embudo que aún no tiene mapa: uno a partir de sus pasos encendidos. */
 export function desdeBloques(b: Bloques): Flujo {
@@ -174,6 +163,14 @@ export const CORTO: Record<string, string> = {
 
 /** Métricas que se ven en la tarjeta de cada paso (de la edición elegida). n = nº de clase en la que empieza este paso. */
 export function metricasPaso(p: Paso, ms: Metrica[], primeraClase = 1): string[] {
+  // Embudos montados con piezas: cada métrica sabe de qué paso sale.
+  if (ms.some((m) => m.paso)) {
+    const ks = ms.filter((m) => m.paso === p.id && !m.oculta).map((m) => m.k);
+    if (p.tipo !== "directo") return ks;
+    // Clases: asistencia de la primera y la última, cuántos ven la oferta y luego el resto (la retención va dentro de cada clase).
+    const asis = ks.filter((k) => k.startsWith("asis_"));
+    return [asis[0], asis.length > 1 ? asis[asis.length - 1] : null, ks.includes("en_venta") ? "en_venta" : null, ...asis.slice(1, -1)].filter((k): k is string => !!k);
+  }
   const hay = new Set(ms.filter((m) => !m.oculta || m.k === "impresiones").map((m) => m.k));
   const de = (ks: string[]) => ks.filter((k) => hay.has(k));
   switch (p.tipo) {

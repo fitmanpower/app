@@ -39,7 +39,9 @@ function leerCriterios(): Criterios {
 export function VistaAnuncios() {
   const { sesion, editor, aviso } = useMarketing();
   const eid = sesion.empresaId;
-  const [tab, setTab] = useState<Tab>("resumen");
+  // Desde el mapa de un embudo se llega con ?embudo=<id>: se abren sus campañas ya filtradas.
+  const deUrl = (k: string) => (typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get(k));
+  const [tab, setTab] = useState<Tab>(() => (deUrl("tab") as Tab | null) ?? (deUrl("embudo") ? "campanas" : "resumen"));
   const [periodo, setPeriodo] = useState<Periodo>(() => periodoGuardado("fmpPerAnuncios", { dias: 30 }));
   const [ads, setAds] = useState<Anuncio[] | null>(null);
   const [meta, setMeta] = useState<Map<string, Meta>>(new Map());
@@ -50,7 +52,7 @@ export function VistaAnuncios() {
   const [listo, setListo] = useState<string | null>(null);
   const [criterios, setCriterios] = useState<Criterios>(leerCriterios);
   const [ficha, setFicha] = useState<string | null>(null);
-  const [filtroDestino, setFiltroDestino] = useState<string>("todos");
+  const [filtroDestino, setFiltroDestino] = useState<string>(() => deUrl("embudo") ?? "todos");
   const [desde, hasta] = rango(periodo);
 
   const cargarAds = useCallback(() => Promise.all([
