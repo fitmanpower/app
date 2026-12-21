@@ -1,4 +1,6 @@
-/* Landing: lo que ve la gente (y el lienzo del editor). Todo va dentro de .lp para no mezclarse con el panel.
+// Estilos de las landings (página pública y lienzo del editor). Van dentro del HTML de la página pública
+// para que se pinte sin esperar a ningún archivo más.
+export const CSS_LANDING = `/* Landing: lo que ve la gente (y el lienzo del editor). Todo va dentro de .lp para no mezclarse con el panel.
    Se adapta al ancho de su caja (container queries), así el editor puede enseñar la vista de móvil sin cambiar la ventana. */
 .lp{container-type:inline-size;font-family:var(--lp-fuente);color:var(--lp-texto);background:var(--lp-fondo);line-height:1.5;-webkit-font-smoothing:antialiased;min-height:100%;color-scheme:light}
 .lp *{box-sizing:border-box}
@@ -100,4 +102,4 @@ html.incrustado,html.incrustado body{background:transparent !important;min-heigh
 .lp-revelar.lp-visto{animation:lp-aparece .5s ease-out}
 @keyframes lp-aparece{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 .lp-ed .lp-revelar{opacity:.85;outline:1px dashed #f59e0b;outline-offset:2px}
-.lp-revelar-marca{display:inline-block;margin-bottom:4px;background:#fef3c7;color:#92400e;font:600 11px system-ui,sans-serif;padding:3px 7px;border-radius:5px}
+.lp-revelar-marca{display:inline-block;margin-bottom:4px;background:#fef3c7;color:#92400e;font:600 11px system-ui,sans-serif;padding:3px 7px;border-radius:5px}`;

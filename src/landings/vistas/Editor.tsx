@@ -4,8 +4,9 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type DragEvent, type MouseEvent } from "react";
 import { useMarketing } from "@/marketing/Contexto";
-import { crearFormularioLanding, enlaceLanding, guardarPagina, leerDestinos, leerEventos, leerPagina, leerPaginas, publicarPagina, type Destinos, type Evento, type Pagina } from "../datos";
-import { CATALOGO, nombreBloque, nuevaSeccion, nuevoBloque, resumenBloque, revisar, type Bloque, type Landing } from "../modelo";
+import { crearFormularioLanding, enlaceLanding, guardarAB, guardarPagina, leerDestinos, leerEventos, leerPagina, leerPaginas, publicarPagina, quedarseCon, type Destinos, type Evento, type Pagina } from "../datos";
+import { PanelAB } from "./PanelAB";
+import { CATALOGO, nombreBloque, nuevaSeccion, nuevoBloque, resumenBloque, revisar, type Bloque, type Landing, type TestAB } from "../modelo";
 import * as op from "../ops";
 import { Render, urlFuente } from "../Render";
 import { PropsAparecer, PropsBloque, PropsHitos, PropsPagina, PropsSeccion } from "./Propiedades";
@@ -39,6 +40,16 @@ export function Editor({ id }: { id: string }) {
   const [verDatos, setVerDatos] = useState(false);
   const [eventos, setEventos] = useState<Evento[] | null>(null);
   const [diasDatos, setDiasDatos] = useState(30);
+  // Test A/B: «ver» es la versión que se edita ("a" = la página; las demás viven en ab.variantes).
+  const [ab, setAb] = useState<TestAB | null>(null);
+  const abRef = useRef<TestAB | null>(null);
+  const [ver, setVer] = useState("a");
+  const verRef = useRef("a");
+  const aRef = useRef<Landing | null>(null);
+  const [contA, setContA] = useState<Landing | null>(null);
+  const ponerA = (c: Landing | null) => { aRef.current = c; setContA(c); };
+  const [verAB, setVerAB] = useState(false);
+  const ponerAB = (x: TestAB | null) => { abRef.current = x; setAb(x); };
   useEffect(() => {
     if (!verDatos) return;
     const d = new Date(); d.setDate(d.getDate() - diasDatos);
@@ -48,7 +59,7 @@ export function Editor({ id }: { id: string }) {
   useEffect(() => {
     leerPagina(id).then((x) => {
       if (!x) { setError("Esta landing no existe o no es de tu empresa."); return; }
-      setP(x); setL(x.borrador); lRef.current = x.borrador;
+      setP(x); setL(x.borrador); lRef.current = x.borrador; ponerA(x.borrador); ponerAB(x.ab);
     }, (e) => setError(String(e.message ?? e)));
     leerDestinos(sesion.empresaId).then(setDestinos, () => {});
     leerPaginas(sesion.empresaId).then((ps) => setGrupos([...new Set(ps.map((x) => x.grupo).filter(Boolean))]), () => {});
@@ -64,9 +75,29 @@ export function Editor({ id }: { id: string }) {
   const guardar = useCallback(async () => {
     if (!lRef.current) return;
     setEstado("guardando");
-    try { await guardarPagina(id, { borrador: lRef.current }); setEstado("guardado"); }
+    try {
+      const v = verRef.current, a0 = abRef.current;
+      if (v === "a" || !a0) { ponerA(lRef.current); await guardarPagina(id, { borrador: lRef.current }); }
+      else {
+        const n = { ...a0, variantes: a0.variantes.map((x) => x.id === v ? { ...x, borrador: lRef.current! } : x) };
+        abRef.current = n; setAb(n);
+        await guardarAB(id, n);
+      }
+      setEstado("guardado");
+    }
     catch { setEstado("error"); }
   }, [id]);
+  /** Guarda ya lo pendiente (antes de cambiar de versión o publicar). */
+  const vaciar = async () => { if (t.current) { clearTimeout(t.current); t.current = null; await guardar(); } };
+  /** Pasa a editar otra versión del test. */
+  const irA = async (v: string) => {
+    await vaciar();
+    if (verRef.current === "a") ponerA(lRef.current);
+    const c = v === "a" ? aRef.current : abRef.current?.variantes.find((x) => x.id === v)?.borrador;
+    if (!c) return;
+    verRef.current = v; setVer(v); lRef.current = c; setL(c);
+    atras.current = []; alante.current = []; contarHist(); setSel(null);
+  };
   useEffect(() => () => { if (t.current) { clearTimeout(t.current); guardar(); } }, [guardar]);
   useEffect(() => {
     const f = (e: BeforeUnloadEvent) => { if (t.current) e.preventDefault(); };
@@ -201,14 +232,68 @@ export function Editor({ id }: { id: string }) {
 
   // ── Publicar ─────────────────────────────────────────────────────────────────────────────────────────────────────
   const publicar = async () => {
-    if (t.current) { clearTimeout(t.current); t.current = null; await guardar(); }
+    await vaciar();
+    const a0 = verRef.current === "a" ? lRef.current! : aRef.current!;
     try {
-      await publicarPagina(id, l);
-      setP({ ...p, publicado: l, publicado_at: new Date().toISOString(), activo: true });
+      await publicarPagina(id, a0, abRef.current);
+      if (abRef.current) ponerAB({ ...abRef.current, variantes: abRef.current.variantes.map((x) => ({ ...x, publicado: x.borrador })) });
+      setP({ ...p, publicado: a0, publicado_at: new Date().toISOString(), activo: true });
       setConfirmar(null); aviso("¡Publicada! Ya se ve en " + enlaceLanding(p.slug));
     } catch (e) { aviso("No se pudo publicar: " + (e as Error).message); }
   };
-  const cambiosSinPublicar = !p.publicado || JSON.stringify(p.publicado) !== JSON.stringify(l);
+  const contenidoA = ver === "a" ? l : contA ?? l;
+  const cambiosSinPublicar = !p.publicado || JSON.stringify(p.publicado) !== JSON.stringify(contenidoA)
+    || !!ab?.variantes.some((x) => JSON.stringify(x.publicado ?? null) !== JSON.stringify(ver === x.id ? l : x.borrador));
+
+  // ── Test A/B ─────────────────────────────────────────────────────────────────────────────────────────────────────
+  const repartoIgual = (ids: string[]) => {
+    const base = Math.floor(10 / ids.length) * 10; let extra = 100 - base * ids.length;
+    return Object.fromEntries(ids.map((x) => { const n = base + (extra > 0 ? 10 : 0); extra -= 10; return [x, n]; }));
+  };
+  const guardarTest = async (n: TestAB | null, fuera: boolean) => {
+    const antes = abRef.current; ponerAB(n);
+    try { await guardarAB(id, n, fuera); } catch (e) { ponerAB(antes); aviso("No se pudo guardar el test: " + (e as Error).message); throw e; }
+  };
+  const crearVersion = async () => {
+    await vaciar();
+    const a0 = abRef.current, usados = new Set(a0?.variantes.map((x) => x.id) ?? []);
+    const nid = ["b", "c", "d"].find((x) => !usados.has(x)); if (!nid) return;
+    const copia = structuredClone(verRef.current === "a" ? lRef.current! : aRef.current!);
+    const variantes = [...(a0?.variantes ?? []), { id: nid, nombre: `Versión ${nid.toUpperCase()}`, borrador: copia, publicado: null }];
+    try { await guardarTest({ activo: a0?.activo ?? false, desde: a0?.desde, pesos: repartoIgual(["a", ...variantes.map((x) => x.id)]), variantes }, false); }
+    catch { return; }
+    await irA(nid); setVerAB(true);
+    aviso(`Versión ${nid.toUpperCase()} creada como copia: cambia lo que quieras probar.`);
+  };
+  const ponerPesos = (pesos: Record<string, number>) => { const a0 = abRef.current; if (a0) guardarTest({ ...a0, pesos }, a0.activo).catch(() => {}); };
+  const ponerActivo = (activo: boolean) => {
+    const a0 = abRef.current; if (!a0) return;
+    guardarTest({ ...a0, activo, desde: activo && !a0.desde ? new Date().toISOString() : a0.desde }, true)
+      .then(() => aviso(activo ? "Test en marcha: las visitas se reparten entre las versiones (en menos de 1 minuto)." : "Test en pausa: todos ven la versión A."), () => {});
+  };
+  const borrarVersion = async (v: string) => {
+    const a0 = abRef.current; if (!a0 || v === "a") return;
+    if (!window.confirm(`¿Borrar «${a0.variantes.find((x) => x.id === v)?.nombre}»? Sus resultados dejan de verse.`)) return;
+    await irA("a");
+    const variantes = a0.variantes.filter((x) => x.id !== v);
+    guardarTest(variantes.length ? { ...a0, variantes, pesos: repartoIgual(["a", ...variantes.map((x) => x.id)]) } : null, true).catch(() => {});
+  };
+  const quedarse = async (v: string) => {
+    const a0 = abRef.current; if (!a0) return;
+    const nom = v === "a" ? "la versión A" : `«${a0.variantes.find((x) => x.id === v)?.nombre}»`;
+    if (!window.confirm(`¿Terminar el test y quedarte con ${nom}?\n\nPasa a ser la página para todos (se publica tal como está ahora) y las demás versiones se borran.`)) return;
+    await vaciar();
+    const c = v === "a" ? (verRef.current === "a" ? lRef.current! : aRef.current!) : (verRef.current === v ? lRef.current! : a0.variantes.find((x) => x.id === v)!.borrador);
+    try {
+      await quedarseCon(id, c);
+      ponerAB(null); ponerA(c); verRef.current = "a"; setVer("a"); lRef.current = c; setL(c);
+      atras.current = []; alante.current = []; contarHist(); setSel(null);
+      setP({ ...p, borrador: c, publicado: c, publicado_at: new Date().toISOString(), ab: null });
+      aviso(`Listo: ${nom} es ahora la página.`);
+    } catch (e) { aviso("No se pudo: " + (e as Error).message); }
+  };
+  const evs = (eventos ?? []).filter((e) => !ab || (e.variante || "a") === ver);
+  const nombreVer = (v: string) => v === "a" ? "A" : v.toUpperCase();
 
   const guardarDatos = async (cambios: Partial<Pick<Pagina, "nombre" | "grupo" | "slug">>) => {
     setP({ ...p, ...cambios });
@@ -243,8 +328,12 @@ export function Editor({ id }: { id: string }) {
           <button type="button" aria-pressed={!movil} onClick={() => setMovil(false)} title="Ordenador">🖥️</button>
           <button type="button" aria-pressed={movil} onClick={() => setMovil(true)} title="Móvil">📱</button>
         </span>
+        {ab && ab.variantes.length > 0 && <span className="lpe-seg" title="Versión del test A/B que estás editando">
+          {["a", ...ab.variantes.map((x) => x.id)].map((v) => <button key={v} type="button" aria-pressed={ver === v} onClick={() => irA(v)}>{nombreVer(v)}</button>)}
+        </span>}
+        <button type="button" className={"btn mini" + (verAB ? " on" : "")} onClick={() => { setVerAB(!verAB); setSel(null); }} title="Probar dos versiones de la página y ver cuál consigue más">🧪 A/B{ab?.activo ? " ●" : ""}</button>
         <button type="button" className={"btn mini" + (verDatos ? " on" : "")} onClick={() => setVerDatos(!verDatos)} title="Mapa de calor, hasta dónde bajan y cuánto ven del vídeo">📊 Datos</button>
-        <a className="btn mini" href={`/p/${p.slug}?prueba=1`} target="_blank" rel="noopener">👁 Vista previa</a>
+        <a className="btn mini" href={`/p/${p.slug}?prueba=1${ver !== "a" ? "&v=" + ver : ""}`} target="_blank" rel="noopener">👁 Vista previa</a>
         {p.publicado && p.activo && <a className="btn mini ghost" href={`/p/${p.slug}`} target="_blank" rel="noopener" title={enlaceLanding(p.slug)}>↗ Publicada</a>}
         {editor && (confirmar ? <span className="frm-confirmar">
           <button type="button" className="btn mini primary" onClick={publicar}>Sí, publicar</button>
@@ -310,8 +399,8 @@ export function Editor({ id }: { id: string }) {
           onDrop={soltar}>
           <Render landing={l} editor />
           {verDatos && eventos && <>
-            <MapaCalor lienzo={lienzo} eventos={eventos.filter((e) => e.tipo === "clic" && e.movil === movil)} version={l} />
-            <LineasScroll eventos={eventos.filter((e) => e.movil === movil)} />
+            <MapaCalor lienzo={lienzo} eventos={evs.filter((e) => e.tipo === "clic" && e.movil === movil)} version={l} />
+            <LineasScroll eventos={evs.filter((e) => e.movil === movil)} />
           </>}
         </div>
       </div>
@@ -335,21 +424,23 @@ export function Editor({ id }: { id: string }) {
                 on={(c) => cambiarCampo(bSel.id + Object.keys(c).join(), (x) => op.cambiarBloque(x, bSel.id, c))} />
               {bSel.tipo === "video" ? <PropsHitos b={bSel} on={(hitos) => cambiar((x) => op.cambiarBloque(x, bSel.id, { hitos }))} />
                 : <PropsAparecer b={bSel} l={l} on={(estilo) => cambiar((x) => op.cambiarBloque(x, bSel.id, { estilo }))} />}
-              {bSel.tipo === "video" && verDatos && eventos && <div className="lpe-datos"><b>Cuánto lo ven ({diasDatos} días)</b><Retencion eventos={eventos} bloque={bSel.id} /></div>}
+              {bSel.tipo === "video" && verDatos && eventos && <div className="lpe-datos"><b>Cuánto lo ven ({diasDatos} días)</b><Retencion eventos={evs} bloque={bSel.id} /></div>}
               {sSel && <button type="button" className="btn mini ghost lpe-ir-sec" onClick={() => setSel({ t: "s", id: sSel.id })}>Ajustes de la sección «{sSel.nombre}» →</button>}
             </> : sel?.t === "s" && sSel ? <PropsSeccion s={sSel} eid={sesion.empresaId} nCols={sSel.columnas.length}
                 on={(c) => cambiarCampo(sSel.id + Object.keys(c).join(), (x) => op.cambiarSeccion(x, sSel.id, c))}
                 onCols={(n) => cambiar((x) => op.columnas(x, sSel.id, n))} />
             : sel?.t === "c" ? <p className="frm-mut">Columna vacía: pulsa un bloque de «+ Añadir» para ponerlo aquí, o arrástralo.</p>
-            : <>{verDatos && <div className="lpe-datos">
+            : <>{verAB && <PanelAB pid={id} ab={ab} ver={ver} editor={editor} publicadas={!cambiosSinPublicar && p.activo}
+                onVer={irA} onPesos={ponerPesos} onActivo={ponerActivo} onQuedarse={quedarse} onBorrar={borrarVersion} onCrear={crearVersion} />}
+              {verDatos && <div className="lpe-datos">
                 <div className="lpe-fila"><b>Datos de la página</b><span className="sp" style={{ flex: 1 }} />
                   <select value={diasDatos} onChange={(e) => setDiasDatos(Number(e.target.value))} style={{ width: "auto" }}><option value={7}>7 días</option><option value={30}>30 días</option><option value={90}>90 días</option></select></div>
-                {!eventos ? <p className="frm-mut">Cargando…</p> : (() => { const r = resumen(eventos.filter((e) => e.movil === movil)); return <>
+                {!eventos ? <p className="frm-mut">Cargando…</p> : (() => { const r = resumen(evs.filter((e) => e.movil === movil)); return <>
                   <div className="lpe-datos-n">
                     <span><b>{r.visitas}</b>visitas medidas</span><span><b>{r.clics}</b>clics</span>
                     <span><b>{r.medio} %</b>de la página de media</span><span><b>{r.final} %</b>llega al final</span>
                   </div>
-                  <small className="frm-mut">En {movil ? "📱 móvil" : "🖥️ ordenador"} (cambia arriba para ver el otro). Los colores sobre la página son los clics: azul pocos, rojo muchos. Elige un vídeo para ver cuánto lo ven.</small>
+                  <small className="frm-mut">{ab ? `Versión ${nombreVer(ver)} · ` : ""}En {movil ? "📱 móvil" : "🖥️ ordenador"} (cambia arriba para ver el otro). Los colores sobre la página son los clics: azul pocos, rojo muchos. Elige un vídeo para ver cuánto lo ven.</small>
                 </>; })()}
               </div>}
               <PropsPagina a={l.ajustes} eid={sesion.empresaId} destinos={destinos} grupos={grupos} nuevoForm={nuevoForm}
