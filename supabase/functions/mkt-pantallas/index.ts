@@ -4,7 +4,7 @@
 //   POST ?accion=resumir {empresa, id}    (JWT, quien la grabó o admin) vuelve a hacer el resumen con la transcripción (p. ej. tras editarla)
 //   POST ?accion=sop {empresa, id}        (JWT, quien puede verla) la IA escribe el SOP paso a paso con el segundo de cada paso (el navegador saca las capturas)
 //   POST ?accion=publica {token}          (sin sesión) datos, comentarios y enlaces firmados de una grabación con el enlace público activado
-//   POST ?accion=comentar {token, nombre, texto, s} (sin sesión) comentario de quien la ve por el enlace; avisa por email a quien la grabó
+//   POST ?accion=comentar {token, nombre, texto, s, emoji?} (sin sesión) comentario o reacción de quien la ve por el enlace; los comentarios avisan por email a quien la grabó
 //   POST ?accion=repasar                  (cron cada 5 min, x-sync-key) termina las que se quedaron a medias
 // Despliegue con verify_jwt = false (la página pública no tiene sesión): la función valida el JWT o la clave del cron.
 // deno-lint-ignore-file no-explicit-any
@@ -23,6 +23,7 @@ const db: SupabaseClient = createClient(URL_SB, CLAVE);
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type, apikey, x-client-info" };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...CORS, "content-type": "application/json" } });
 class Fallo extends Error {}
+const EMOJIS = ["👍", "❤️", "😂", "😮", "👏", "🔥", "🙌", "🤔"];
 
 type Linea = { s: number; t: string };
 type Pan = {
@@ -103,7 +104,7 @@ async function transcribir(blob: Blob, mime: string, quien: string): Promise<Lin
   }
   if (f.state !== "ACTIVE") throw new Error("Gemini sigue preparando el audio");
   const pide = `Es una grabación de pantalla en la que ${quien} explica algo mientras enseña su pantalla (un proceso, un feedback, una idea). Transcribe en español, entero y literal, lo que se dice. Si no se dice nada, devuelve la lista vacía. Devuelve JSON {"l": [{"s": segundo_de_inicio, "t": "texto"}]} con frases de 1 a 3 líneas.`;
-  let j: any = {}, ok = false, ultimo = "";
+  let j: any = {}, ok = false, ultimo = "", limite = false;
   for (const mo of await modelosGemini(GEMINI)) {
     const res = await fetch(`${GM}/v1beta/models/${mo}:generateContent`, {
       method: "POST", headers: { "x-goog-api-key": GEMINI, "content-type": "application/json" },
@@ -114,11 +115,12 @@ async function transcribir(blob: Blob, mime: string, quien: string): Promise<Lin
     j = await res.json().catch(() => ({}));
     if (res.ok && !j.error) { ok = true; break; }
     ultimo = String(j.error?.message ?? res.status);
-    olvidarSiRetirado(ultimo);
+    if (res.status === 429 || /quota|exhausted/i.test(ultimo)) limite = true; // cada modelo tiene su cupo: se prueba el siguiente
+    olvidarSiRetirado(ultimo, mo);
     if (!probarOtro(res.status, ultimo)) break;
   }
   fetch(`${GM}/v1beta/${f.name}`, { method: "DELETE", headers: { "x-goog-api-key": GEMINI } }).catch(() => {});
-  if (!ok) throw (/429|quota|cupo/i.test(ultimo) ? new LimiteIA("La IA ha llegado a su límite gratuito; se reintentará sola.") : new Error("Gemini no pudo transcribir: " + ultimo));
+  if (!ok) throw (limite || /429|quota|cupo/i.test(ultimo) ? new LimiteIA("La IA ha llegado a su límite gratuito; se reintentará sola.") : new Error("Gemini no pudo transcribir: " + ultimo));
   const txt = j.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? "").join("") ?? "";
   let l: any[] = [];
   try { l = JSON.parse(txt.slice(txt.indexOf("{"), txt.lastIndexOf("}") + 1)).l ?? []; } catch { l = []; }
@@ -231,7 +233,7 @@ async function enlaces(p: Pan) {
 
 /** Comentarios de la grabación (los de dentro y los de quien la ve por el enlace). */
 async function comentariosDe(id: string) {
-  const { data } = await db.from("mkt_pan_comentarios").select("id,nombre,s,texto,externo,created_at").eq("pantalla_id", id).order("created_at").limit(300);
+  const { data } = await db.from("mkt_pan_comentarios").select("id,nombre,s,texto,emoji,externo,created_at").eq("pantalla_id", id).order("created_at").limit(300);
   return data ?? [];
 }
 
@@ -275,20 +277,22 @@ Deno.serve(async (req) => {
 
     if (accion === "comentar") {
       const tk = String(body.token ?? "");
-      const nombre = String(body.nombre ?? "").trim().slice(0, 60), texto = String(body.texto ?? "").trim().slice(0, 2000);
+      // Reacción (emoji en un segundo del vídeo, sin texto) o comentario (nombre + texto).
+      const emoji = EMOJIS.includes(String(body.emoji ?? "")) ? String(body.emoji) : null;
+      const nombre = String(body.nombre ?? "").trim().slice(0, 60) || (emoji ? "Alguien" : ""), texto = emoji ? "" : String(body.texto ?? "").trim().slice(0, 2000);
       if (!/^[0-9a-f-]{36}$/i.test(tk)) return json({ error: "Enlace no válido" }, 404);
-      if (!nombre || !texto) return json({ error: "Pon tu nombre y el comentario" }, 400);
+      if (!emoji && (!nombre || !texto)) return json({ error: "Pon tu nombre y el comentario" }, 400);
       const { data } = await db.from("mkt_pantallas").select("*").eq("token", tk).eq("publico", true).maybeSingle();
       if (!data) return json({ error: "Este vídeo no existe o ya no se comparte" }, 404);
       const p = data as Pan;
-      // Freno a los abusos: como mucho 30 comentarios de fuera por grabación y hora.
+      // Freno a los abusos: como mucho 60 comentarios o reacciones de fuera por grabación y hora.
       const { count } = await db.from("mkt_pan_comentarios").select("id", { count: "exact", head: true }).eq("pantalla_id", p.id).eq("externo", true)
         .gte("created_at", new Date(Date.now() - 3600e3).toISOString());
-      if ((count ?? 0) >= 30) return json({ error: "Demasiados comentarios seguidos: prueba en un rato" }, 429);
+      if ((count ?? 0) >= 60) return json({ error: "Demasiados comentarios seguidos: prueba en un rato" }, 429);
       const s = Number.isFinite(Number(body.s)) && body.s !== null ? Math.max(0, Math.round(Number(body.s))) : null;
-      const { error } = await db.from("mkt_pan_comentarios").insert({ pantalla_id: p.id, empresa_id: p.empresa_id, user_id: null, externo: true, nombre, s, texto });
+      const { error } = await db.from("mkt_pan_comentarios").insert({ pantalla_id: p.id, empresa_id: p.empresa_id, user_id: null, externo: true, nombre, s, texto, emoji });
       if (error) throw new Error(error.message);
-      if (p.autor_email) {
+      if (p.autor_email && !emoji) {
         const enlace = `${APP}/grabaciones-pantalla/${p.id}`;
         const html = `<div style="font-family:Arial,sans-serif;font-size:15px;color:#222;max-width:560px"><p><b>${esc(nombre)}</b> ha comentado tu vídeo «${esc(p.titulo)}»${s != null ? ` en el ${mmss(s)}` : ""}:</p>
 <p style="background:#f6f6f6;padding:10px 12px;border-radius:8px;white-space:pre-wrap">${esc(texto)}</p><p><a href="${enlace}">Ver el vídeo y contestar</a></p></div>`;

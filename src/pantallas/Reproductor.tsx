@@ -16,6 +16,26 @@ type Props = {
 // Lo ya juntado se guarda mientras dure la pestaña (para no bajarlo otra vez al volver a la misma grabación).
 const cache = new Map<string, string>();
 
+/** Baja los trozos del vídeo y los junta en uno (con su duración). Devuelve un enlace local (blob:) que sirve para verlo o descargarlo. */
+export async function videoEntero(partes: string[], mime?: string | null, duracion?: number | null, progreso?: (pct: number) => void): Promise<string> {
+  const clave = partes.map((u) => u.split("?")[0]).join("|");
+  const ya = cache.get(clave);
+  if (ya) return ya;
+  const trozos: Blob[] = [];
+  for (let i = 0; i < partes.length; i++) {
+    const r = await fetch(partes[i]);
+    if (!r.ok) throw new Error("No se pudo bajar el vídeo (" + r.status + ")");
+    trozos.push(await r.blob());
+    progreso?.(Math.round(((i + 1) / partes.length) * 100));
+  }
+  const tipo = (mime ?? "video/webm").split(";")[0];
+  let blob = new Blob(trozos, { type: tipo });
+  if (tipo.includes("webm") && duracion) blob = await fixWebmDuration(blob, duracion * 1000, { logger: false }).catch(() => blob);
+  const u = URL.createObjectURL(blob);
+  cache.set(clave, u);
+  return u;
+}
+
 export const Reproductor = forwardRef<ControlVideo, Props>(function Reproductor({ partes, mime, duracion, recortes = [], poster, onTiempo, onListo, compacto, auto, lleno }, ref) {
   const v = useRef<HTMLVideoElement>(null);
   const [src, setSrc] = useState<string | null>(null);
@@ -38,23 +58,8 @@ export const Reproductor = forwardRef<ControlVideo, Props>(function Reproductor(
     const ya = cache.get(clave);
     if (ya) { setSrc(ya); return; }
     let vivo = true;
-    (async () => {
-      setCarga(0); setError(null);
-      const trozos: Blob[] = [];
-      for (let i = 0; i < partes.length; i++) {
-        const r = await fetch(partes[i]);
-        if (!r.ok) throw new Error("No se pudo bajar el vídeo (" + r.status + ")");
-        trozos.push(await r.blob());
-        if (!vivo) return;
-        setCarga(Math.round(((i + 1) / partes.length) * 100));
-      }
-      const tipo = (mime ?? "video/webm").split(";")[0];
-      let blob = new Blob(trozos, { type: tipo });
-      if (tipo.includes("webm") && duracion) blob = await fixWebmDuration(blob, duracion * 1000, { logger: false }).catch(() => blob);
-      const u = URL.createObjectURL(blob);
-      cache.set(clave, u);
-      if (vivo) setSrc(u);
-    })().catch((e) => { if (vivo) setError((e as Error).message); });
+    videoEntero(partes, mime, duracion, (n) => { if (vivo) setCarga(n); })
+      .then((u) => { if (vivo) setSrc(u); }, (e) => { if (vivo) setError((e as Error).message); });
     return () => { vivo = false; };
   }, [clave]); // eslint-disable-line react-hooks/exhaustive-deps -- los enlaces firmados cambian; lo que cuenta es qué archivos son
 

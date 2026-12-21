@@ -2,9 +2,9 @@
 // Grabador de pantalla (nuestro «Loom»), presente en todas las pantallas: pestaña «⏺ Grabar» a la derecha, debajo de la de IA.
 // Graba la pantalla, una ventana o una pestaña, con el micrófono, el sonido de lo que se comparte y la cámara en una burbuja.
 // El vídeo y el audio se suben por trozos mientras se graba (si se cierra la pestaña no se pierde lo grabado).
-// Al terminar, la función mkt-pantallas transcribe, resume y saca capítulos; se abre la grabación para verla y editarla.
+// Al terminar, la función mkt-pantallas transcribe, resume y saca capítulos; la grabación se abre en otra pestaña (no se pierde la página en la que estabas).
 // Otras pantallas lo abren con opciones: useGrabador().abrir({ tipo: "feedback", grabacionId, para… }) o { tipo: "sop", carpetaId }.
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useMarketing } from "@/marketing/Contexto";
@@ -25,6 +25,12 @@ const MIME_VIDEO = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", 
 const MIME_AUDIO = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
 const elegir = (l: string[]) => (typeof MediaRecorder === "undefined" ? "" : l.find((m) => MediaRecorder.isTypeSupported(m)) ?? "");
 const ahoraMs = () => Date.now();
+/** Pestaña nueva para la grabación, abierta en el mismo clic (si se abre después, el navegador la bloquea). */
+function abrirPestana(): Window | null {
+  const w = window.open("", "_blank");
+  if (w) { try { w.document.title = "Guardando el vídeo…"; w.document.body.innerHTML = '<p style="font:16px system-ui,sans-serif;padding:40px;color:#555">Guardando el vídeo…</p>'; } catch { /* otra pestaña */ } }
+  return w;
+}
 const TAM_PARTE = 2 * 1024 * 1024; // el vídeo se sube en trozos de unos 2 MB mientras se graba: al terminar solo falta el último
 const SEG_AUDIO = 30;             // el audio, cada 30 s
 
@@ -54,7 +60,6 @@ class Cola {
 export function GrabadorProvider({ children }: { children: React.ReactNode }) {
   const { sesion, aviso } = useMarketing();
   const ruta = usePathname();
-  const router = useRouter();
   const [fase, setFase] = useState<Fase>("cerrado");
   const [op, setOp] = useState<OpcionesGrabar>({});
   const [tipo, setTipo] = useState<TipoPantalla>("normal");
@@ -245,9 +250,10 @@ export function GrabadorProvider({ children }: { children: React.ReactNode }) {
     r.stop();
   });
 
-  const terminar = async () => {
+  /** Termina y guarda. `pestana`: la pestaña nueva abierta al pulsar «Terminar», donde se abre la grabación (así no se pierde la página en la que estabas). */
+  const terminar = async (pestana?: Window | null) => {
     const x = g.current;
-    if (!x || x.terminando || x.cancelado) return;
+    if (!x || x.terminando || x.cancelado) { pestana?.close(); return; }
     x.terminando = true;
     const dur = (x.acumulado + (x.recV.state === "recording" ? Date.now() - x.tramo : 0)) / 1000;
     await Promise.all([parar(x.recV), parar(x.recA)]);
@@ -265,9 +271,11 @@ export function GrabadorProvider({ children }: { children: React.ReactNode }) {
       void fnPan("procesar", { empresa: x.fila.empresa_id, id: x.fila.id }).catch(() => { /* lo termina el repaso */ });
       g.current = null;
       setFase("cerrado");
-      router.push(`/grabaciones-pantalla/${x.fila.id}`);
-      aviso("✓ Vídeo guardado: ya puedes verlo y copiar el enlace");
+      const url = `/grabaciones-pantalla/${x.fila.id}`;
+      if (pestana && !pestana.closed) { pestana.location.href = url; aviso("✓ Vídeo guardado: lo tienes abierto en otra pestaña"); }
+      else aviso("✓ Vídeo guardado: lo tienes arriba del todo en Grabaciones de pantalla");
     } catch (e) {
+      pestana?.close();
       g.current = null;
       setFase("cerrado");
       aviso((e as Error).message + ". Lo que se subió se puede ver en Grabaciones de pantalla.");
@@ -310,7 +318,7 @@ export function GrabadorProvider({ children }: { children: React.ReactNode }) {
         <div className="pan-barra" role="toolbar" aria-label="Grabación en marcha">
           <span className={"pan-rec" + (pausa ? " pausa" : "")} aria-hidden />
           <b className="pan-t">{mmss(t)}</b>
-          <button type="button" className="btn mini primary" onClick={terminar} title="Terminar y guardar">✓ Terminar</button>
+          <button type="button" className="btn mini primary" onClick={() => void terminar(abrirPestana())} title="Terminar y guardar (se abre en otra pestaña)">✓ Terminar</button>
           <button type="button" className="btn mini" onClick={alternarPausa}>{pausa ? "▶ Seguir" : "⏸ Pausa"}</button>
           {conMic && <button type="button" className="btn mini" onClick={alternarMudo} title={mudo ? "Activar micrófono" : "Silenciar micrófono"}>{mudo ? "🔇" : "🎙️"}</button>}
           {camStream && "documentPictureInPicture" in window && !camFuera && <button type="button" className="btn mini" onClick={() => setCamFuera(true)} title="Sacar la cámara encima de todas las ventanas">📌 Cámara</button>}

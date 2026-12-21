@@ -21,13 +21,14 @@ export type Pantalla = {
   sistema_id: string | null; carpeta_id: string | null; grabacion_id: string | null;
   para_equipo_id: string | null; para_email: string | null; para_nombre: string | null; visto_at: string | null; avisado_at: string | null;
   vistas: number; created_at: string; updated_at: string;
-  carpeta_pan_id: string | null; cliente_id: string | null; persona_id: string | null; coach_id: string | null; coach_nombre: string | null; coach_email: string | null;
+  carpeta_pan_id: string | null; cliente_id: string | null; persona_id: string | null; grupo_jid: string | null; coach_id: string | null; coach_nombre: string | null; coach_email: string | null;
   enviada: Envio[];
 };
-export type Envio = { canal: "grupo" | "whatsapp"; destino: string; nombre: string; at: string; por: string };
+export type Envio = { canal: "grupo" | "whatsapp" | "instagram"; destino: string; nombre: string; at: string; por: string; mid?: string; auto?: boolean };
+export const canalTxt = (c: Envio["canal"]) => (c === "grupo" ? "grupo de soporte" : c === "instagram" ? "Instagram" : "WhatsApp");
 export type CarpetaPan = { id: string; empresa_id: string; padre_id: string | null; nombre: string; icono: string | null; orden: number; created_by: string | null };
 export type PantallaFila = Omit<Pantalla, "transcripcion"> & { trozo?: string };
-export type Comentario = { id: string; pantalla_id: string; user_id: string | null; externo?: boolean; nombre: string | null; s: number | null; texto: string; created_at: string };
+export type Comentario = { id: string; pantalla_id: string; user_id: string | null; externo?: boolean; emoji?: string | null; nombre: string | null; s: number | null; texto: string; created_at: string };
 
 export const TIPOS_PANTALLA: Record<TipoPantalla, { t: string; ico: string; d: string }> = {
   normal: { t: "Vídeo", ico: "🎬", d: "Explica algo enseñando tu pantalla" },
@@ -35,7 +36,7 @@ export const TIPOS_PANTALLA: Record<TipoPantalla, { t: string; ico: string; d: s
   feedback: { t: "Feedback de llamada", ico: "💬", d: "Comenta una llamada grabada: le llega a quien la hizo" },
 };
 
-const COLS = "id,empresa_id,user_id,autor_nombre,autor_email,titulo,descripcion,tipo,estado,motivo,video,audio,poster,duracion_s,recortes,resumen,resumen_modelo,compartir,token,publico,sistema_id,carpeta_id,grabacion_id,para_equipo_id,para_email,para_nombre,visto_at,avisado_at,vistas,created_at,updated_at,carpeta_pan_id,cliente_id,persona_id,coach_id,coach_nombre,coach_email,enviada";
+const COLS = "id,empresa_id,user_id,autor_nombre,autor_email,titulo,descripcion,tipo,estado,motivo,video,audio,poster,duracion_s,recortes,resumen,resumen_modelo,compartir,token,publico,sistema_id,carpeta_id,grabacion_id,para_equipo_id,para_email,para_nombre,visto_at,avisado_at,vistas,created_at,updated_at,carpeta_pan_id,cliente_id,persona_id,coach_id,coach_nombre,coach_email,enviada,grupo_jid";
 
 export const ext = (mime?: string | null) => (String(mime ?? "").includes("mp4") ? "mp4" : "webm");
 export const rutaParte = (p: { empresa_id: string; id: string }, letra: "v" | "a", n: number, mime?: string) => `${p.empresa_id}/${p.id}/${letra}-${String(n).padStart(5, "0")}.${ext(mime)}`;
@@ -46,7 +47,7 @@ export const mmss = (s: number) => {
 };
 export const duracionTxt = (s: number | null) => (s == null ? "—" : s < 60 ? `${Math.round(s)} s` : mmss(s));
 
-export type FiltroPantallas = { q?: string; vista?: "todas" | "mias" | "para_mi" | "sop" | "feedback" | "clientas"; email?: string; userId?: string; carpeta?: string | null; cliente?: string };
+export type FiltroPantallas = { q?: string; vista?: "todas" | "mias" | "para_mi" | "sop" | "feedback" | "clientas"; email?: string; userId?: string; carpeta?: string | null; cliente?: string; persona?: string; grupo?: string };
 export async function leerPantallas(eid: string, f: FiltroPantallas): Promise<PantallaFila[]> {
   const sb = supabase();
   let ids: string[] | null = null, trozos: Record<string, string> = {};
@@ -69,6 +70,8 @@ export async function leerPantallas(eid: string, f: FiltroPantallas): Promise<Pa
   if (f.vista === "clientas") c = c.not("cliente_id", "is", null);
   if (f.carpeta) c = c.eq("carpeta_pan_id", f.carpeta);
   if (f.cliente) c = c.eq("cliente_id", f.cliente);
+  if (f.persona) c = c.eq("persona_id", f.persona);
+  if (f.grupo) c = c.eq("grupo_jid", f.grupo);
   const { data, error } = await c.order("created_at", { ascending: false }).limit(300);
   fallo(error);
   return ((data ?? []) as PantallaFila[]).map((x) => ({ ...x, recortes: x.recortes ?? [], trozo: trozos[x.id] }));
@@ -83,7 +86,7 @@ export async function feedbackDeLlamada(grabacionId: string): Promise<PantallaFi
   fallo(error);
   return (data ?? []) as PantallaFila[];
 }
-export type CambiosPantalla = Partial<Pick<Pantalla, "carpeta_pan_id" | "cliente_id" | "persona_id" | "coach_id" | "coach_nombre" | "coach_email" | "enviada" | "titulo" | "descripcion" | "recortes" | "transcripcion" | "resumen" | "compartir" | "publico" | "sistema_id" | "carpeta_id" | "estado" | "motivo" | "video" | "audio" | "poster" | "duracion_s">>;
+export type CambiosPantalla = Partial<Pick<Pantalla, "carpeta_pan_id" | "cliente_id" | "persona_id" | "grupo_jid" | "coach_id" | "coach_nombre" | "coach_email" | "enviada" | "titulo" | "descripcion" | "recortes" | "transcripcion" | "resumen" | "compartir" | "publico" | "sistema_id" | "carpeta_id" | "estado" | "motivo" | "video" | "audio" | "poster" | "duracion_s">>;
 export async function guardarPantalla(id: string, cambios: CambiosPantalla) {
   const { error } = await supabase().from("mkt_pantallas").update(cambios).eq("id", id);
   fallo(error);
@@ -132,7 +135,7 @@ export async function leerComentarios(pid: string): Promise<Comentario[]> {
   fallo(error);
   return (data ?? []) as Comentario[];
 }
-export async function comentar(c: { pantalla_id: string; empresa_id: string; nombre: string; s: number | null; texto: string }) {
+export async function comentar(c: { pantalla_id: string; empresa_id: string; nombre: string; s: number | null; texto: string; emoji?: string }) {
   const { error } = await supabase().from("mkt_pan_comentarios").insert(c);
   fallo(error);
 }

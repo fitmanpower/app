@@ -176,3 +176,20 @@ html:has(.pan-incrustado),body:has(.pan-incrustado){margin:0;height:100%;backgro
 .pan-res h4{margin:14px 0 4px;font-size:13.5px}
 .pan-res ul{margin:0;padding-left:18px}
 .pan-nombre-pub{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+/* Copiar el enlace desde la tarjeta de la lista (aparece al pasar el ratón; en el móvil, siempre). */
+.pan-copiar{position:absolute;top:8px;right:8px;border:0;border-radius:8px;background:#000000b3;color:#fff;font-family:inherit;font-size:12px;font-weight:600;line-height:1;padding:7px 9px;cursor:pointer;opacity:0;transition:opacity .15s}
+.pan-tarjeta:hover .pan-copiar,.pan-copiar:focus-visible{opacity:1}
+.pan-copiar:hover{background:#000}
+@media(hover:none){.pan-copiar{opacity:1}}
+/* Reacciones con emoji (bajo el vídeo) */
+.pan-reac{margin-top:10px;display:flex;flex-direction:column;gap:6px}
+.pan-reac-fila{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.pan-reac-btns{display:inline-flex;gap:2px;background:var(--soft);border-radius:999px;padding:3px 6px}
+.pan-reac-btns button{border:0;background:none;font-size:19px;line-height:1;padding:5px;border-radius:999px;cursor:pointer;transition:transform .12s}
+.pan-reac-btns button:hover{transform:scale(1.25);background:var(--bg)}
+.pan-reac-btns button:disabled{opacity:.5}
+.pan-reac-cuenta{display:inline-flex;gap:10px;font-size:13.5px;color:var(--mut)}
+.pan-reac-linea{position:relative;height:24px;border-top:2px solid var(--line);margin:4px 10px 0}
+.pan-reac-linea button{position:absolute;top:-12px;transform:translateX(-50%);border:0;background:none;font-size:16px;padding:0;cursor:pointer;line-height:1}
+.pan-reac-linea button:hover{transform:translateX(-50%) scale(1.3)}
+.pan-com .pan-emoji{font-size:18px}
