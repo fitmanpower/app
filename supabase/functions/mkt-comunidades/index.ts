@@ -6,6 +6,7 @@
 //   POST ?accion=sincronizar  (JWT editor, {empresa, numero?}) lista los grupos que ya existen en cada número
 //   POST ?accion=vincular     (JWT editor, {empresa, campana, grupos[]}) vincula grupos a una campaña: enlace de invitación y miembros actuales
 //   POST ?accion=crear_grupo  (JWT editor, {empresa, campana, nombre, descripcion?, cantidad?, cerrar?, bloquear?}) crea grupos nuevos en el número de la campaña
+//   POST ?accion=reponer      (JWT editor, {empresa, campana}) crea los grupos que falten para el que se llena + los de reserva
 //   POST ?accion=masivo       (JWT editor, {empresa, grupos[], nombre?, descripcion?, foto?, cerrar?, bloquear?}) cerrar = solo admins escriben; bloquear = solo admins editan la info cambia todos a la vez («{n}» = número del grupo)
 //   POST ?accion=invitacion   (JWT editor, {empresa, grupo, nueva?}) vuelve a leer (o renueva) el enlace de invitación
 //   POST ?accion=mover        (JWT editor, {empresa, grupos[], destino, congelar, transicion{nombre?, descripcion?, mensaje?}})
@@ -223,34 +224,83 @@ async function vincular(eid: string, cid: string, ids: string[]) {
   return res;
 }
 
-/** Crea grupos nuevos para una campaña (con nombre «… {n}»). */
-async function crearGrupos(eid: string, cid: string, nombre: string, descripcion: string, cantidad: number, cerrar = false, bloquear = false) {
+/** Ajustes de los grupos de una campaña (auto.grupo): cómo se crean y cuándo se crea uno solo. */
+type CfgGrupo = { nombre?: string; descripcion?: string; foto?: string | null; cerrar?: boolean; bloquear?: boolean; auto_crear?: boolean; margen?: number; cantidad?: number;
+  reserva?: number; creador?: string | null; emisores?: string[] };
+const cfgGrupo = (c: any): CfgGrupo => (c?.auto?.grupo && typeof c.auto.grupo === "object" ? c.auto.grupo : {}) as CfgGrupo;
+
+/** Variables de texto de una campaña: las que pone el usuario + {{campana}} + {{fecha_<clave>}} y {{hora_<clave>}} de cada fecha clave. */
+function varsDe(c: any): Record<string, string> {
+  const v: Record<string, string> = { campana: String(c?.nombre ?? "") };
+  for (const h of (Array.isArray(c?.hitos) ? c.hitos : []) as { k?: string; at?: string | null }[]) {
+    if (!h?.k || !h.at || isNaN(Date.parse(h.at))) continue;
+    const p = Object.fromEntries(new Intl.DateTimeFormat("es-ES", { timeZone: "Europe/Madrid", weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+      .formatToParts(new Date(h.at)).map((x) => [x.type, x.value]));
+    v[`fecha_${h.k}`] = `${p.weekday} ${p.day} de ${p.month}`;
+    v[`hora_${h.k}`] = `${p.hour}:${p.minute}`;
+  }
+  for (const [k, x] of Object.entries((c?.variables ?? {}) as Record<string, unknown>)) if (typeof x === "string") v[k] = x;
+  return v;
+}
+
+/** Crea grupos nuevos para una campaña (con nombre «… {n}»). Lo que no se pase sale de los ajustes de grupo de la campaña. */
+async function crearGrupos(eid: string, cid: string, o: { nombre?: string; descripcion?: string; cantidad?: number; cerrar?: boolean; bloquear?: boolean; foto?: string | null } = {}) {
   const s = await servidor(eid);
   const { data: c } = await db.from("mkt_com_campanas").select("*").eq("id", cid).eq("empresa_id", eid).maybeSingle();
   if (!c) throw new Error("Campaña no encontrada");
-  const n = await numeroDe(eid, c.numero);
+  const cfg = cfgGrupo(c), vars = varsDe(c);
+  const nombre = rellenar(o.nombre?.trim() || cfg.nombre?.trim() || `${c.nombre} {n}`, vars);
+  const descripcion = rellenar(o.descripcion ?? cfg.descripcion ?? "", vars).trim();
+  const cerrar = o.cerrar ?? cfg.cerrar ?? true, bloquear = o.bloquear ?? cfg.bloquear ?? true;
+  const foto = o.foto ?? cfg.foto ?? null, cantidad = o.cantidad ?? 1;
+  // Número que crea los grupos (queda de administrador y no manda mensajes) y números que mandan (se añaden como administradores,
+  // uno por grupo, por turnos). Sin emisores, el que crea también manda.
+  const ns = await numeros(eid);
+  const n = ns.find((x) => x.herramienta === cfg.creador) ?? await numeroDe(eid, c.numero);
   if (!n) throw new Error("No hay ningún número de WhatsApp en el servidor propio");
+  const emisores = (cfg.emisores ?? []).map((h) => ns.find((x) => x.herramienta === h)).filter((x): x is Numero => !!x && x.herramienta !== n.herramienta);
+  const telEmisor = new Map<string, string>();
+  for (const e of emisores) { const t = await propioTel(s, eid, e).catch(() => ""); if (t && /^\d+$/.test(t)) telEmisor.set(e.herramienta, t); }
+  const telCreador = await propioTel(s, eid, n).catch(() => "");
   const { count } = await db.from("mkt_com_grupos").select("id", { count: "exact", head: true }).eq("campana_id", cid);
   let orden = count ?? 0;
   const creados: string[] = [];
   for (let i = 0; i < Math.min(Math.max(cantidad, 1), 10); i++) {
     orden++;
     const subject = (nombre.includes("{n}") ? nombre.replaceAll("{n}", String(orden)) : cantidad > 1 || orden > 1 ? `${nombre} ${orden}` : nombre).slice(0, 100);
-    const j = await evo(s, `/group/create/${inst(n)}`, { subject, description: descripcion || undefined, participants: [] });
+    const e = emisores.length ? emisores[(orden - 1) % emisores.length] : null;
+    const telE = e ? telEmisor.get(e.herramienta) ?? "" : "";
+    const j = await evo(s, `/group/create/${inst(n)}`, { subject, description: descripcion || undefined, participants: telE ? [telE] : [] });
     const jid = String(j?.id ?? j?.groupJid ?? j?.gid ?? j?.groupMetadata?.id ?? "");
     if (!jid.endsWith("@g.us")) throw new Error("WhatsApp no devolvió el grupo creado");
     const q = `${inst(n)}?groupJid=${encodeURIComponent(jid)}`;
     if (cerrar) await evo(s, `/group/updateSetting/${q}`, { action: "announcement" }).catch((e) => log(eid, "aviso", "grupos", `«${subject}»: no se pudo cerrar el chat (${e})`));
     if (bloquear) await evo(s, `/group/updateSetting/${q}`, { action: "locked" }).catch((e) => log(eid, "aviso", "grupos", `«${subject}»: no se pudo bloquear la info (${e})`));
     const url = await invitacion(s, n, jid).catch(() => null);
+    // El emisor: miembro de partida (no cuenta como entrada) y administrador. Si no entró al crear el grupo, entra con el enlace.
+    let emisorOk = false;
+    if (e && telE) {
+      try {
+        const yaDentro = (await participantes(s, n, jid).catch(() => [] as string[])).includes(telE);
+        if (!yaDentro && url) { await evo(s, `/group/acceptInviteCode/${inst(e)}?inviteCode=${encodeURIComponent(url.split("/").pop() ?? "")}`); await dormir(2000); }
+        await evo(s, `/group/updateParticipant/${q}`, { action: "promote", participants: [telE] });
+        emisorOk = true;
+      } catch (er) { await log(eid, "aviso", "grupos", `«${subject}»: no se pudo poner de administrador al número que envía (${er}); enviará el que lo creó.`); }
+    } else if (e) await log(eid, "aviso", "grupos", `«${subject}»: no sé el teléfono del número que envía (¿está conectado?); enviará el que lo creó.`);
     const { data: g } = await db.from("mkt_com_grupos").upsert({
-      empresa_id: eid, jid, campana_id: cid, numero: n.herramienta, nombre: subject, descripcion: descripcion || null, invitacion: url,
+      empresa_id: eid, jid, campana_id: cid, numero: emisorOk && e ? e.herramienta : n.herramienta, nombre: subject, descripcion: descripcion || null, invitacion: url,
       miembros: 1, admin: true, cerrado: cerrar, orden, origen: "creado", vinculado_at: new Date().toISOString(), sincronizado_at: new Date().toISOString(), info_at: new Date().toISOString(),
     }, { onConflict: "empresa_id,jid" }).select("id").single();
-    if (g) creados.push(g.id);
-    await log(eid, "info", "grupos", `Grupo «${subject}» creado en «${c.nombre}».`, { grupo: g?.id, campana: cid });
+    if (g) {
+      creados.push(g.id);
+      const propios = [telCreador, telE].filter((t) => t && /^\d+$/.test(t));
+      if (propios.length) await db.from("mkt_com_miembros").upsert(propios.map((t) => ({ grupo_id: g.id, tel: t, empresa_id: eid, alta_at: null, baja_at: null })), { onConflict: "grupo_id,tel", ignoreDuplicates: true });
+      if (emisorOk) await db.from("mkt_com_grupos").update({ miembros: 2 }).eq("id", g.id);
+    }
+    await log(eid, "info", "grupos", `Grupo «${subject}» creado en «${c.nombre}»${emisorOk && e ? ` (lo creó ${n.datos?.nombre ?? n.herramienta}; envía ${e.datos?.nombre ?? e.herramienta})` : ""}.`, { grupo: g?.id, campana: cid });
     await dormir(3000 + Math.random() * 3000);
   }
+  if (foto && creados.length) await masivo(eid, creados, { foto }).catch((e) => log(eid, "aviso", "grupos", `No se pudo poner la foto a los grupos nuevos (${e})`));
   return creados;
 }
 
@@ -259,6 +309,9 @@ async function masivo(eid: string, ids: string[], cambios: { nombre?: string; de
   const s = await servidor(eid);
   const { data: gs } = await db.from("mkt_com_grupos").select("*").eq("empresa_id", eid).in("id", ids).order("orden");
   const foto = cambios.foto ? await urlFirmada(cambios.foto) : null;
+  const cids = [...new Set((gs ?? []).map((g: any) => g.campana_id).filter(Boolean))];
+  const { data: cs } = cids.length ? await db.from("mkt_com_campanas").select("id,nombre,hitos,variables").in("id", cids) : { data: [] };
+  const varsC = new Map<string, Record<string, string>>(((cs ?? []) as any[]).map((c) => [c.id, varsDe(c)]));
   const res: { id: string; ok: boolean; error?: string }[] = [];
   let i = 0;
   for (const g of gs ?? []) {
@@ -269,11 +322,12 @@ async function masivo(eid: string, ids: string[], cambios: { nombre?: string; de
       const q = `${inst(n)}?groupJid=${encodeURIComponent(g.jid)}`;
       const upd: Record<string, unknown> = {};
       if (cambios.nombre?.trim()) {
-        const subject = cambios.nombre.replaceAll("{n}", String(g.orden || i)).slice(0, 100);
+        const subject = rellenar(cambios.nombre, varsC.get(g.campana_id) ?? {}).replaceAll("{n}", String(g.orden || i)).slice(0, 100);
         await evo(s, `/group/updateGroupSubject/${q}`, { subject }); upd.nombre = subject;
       }
       if (cambios.descripcion !== undefined && cambios.descripcion !== null) {
-        await evo(s, `/group/updateGroupDescription/${q}`, { description: cambios.descripcion.replaceAll("{n}", String(g.orden || i)) }); upd.descripcion = cambios.descripcion;
+        const desc = rellenar(cambios.descripcion, varsC.get(g.campana_id) ?? {}).replaceAll("{n}", String(g.orden || i));
+        await evo(s, `/group/updateGroupDescription/${q}`, { description: desc }); upd.descripcion = desc;
       }
       if (foto) await evo(s, `/group/updateGroupPicture/${q}`, { image: foto });
       if (typeof cambios.cerrar === "boolean") {
@@ -324,12 +378,12 @@ async function expandir() {
     const a = await ajustes(v.empresa_id);
     let total = 0;
     for (const cid of v.campanas ?? []) {
-      const { data: c } = await db.from("mkt_com_campanas").select("id,nombre,variables,numero,estado").eq("id", cid).maybeSingle();
+      const { data: c } = await db.from("mkt_com_campanas").select("id,nombre,hitos,variables,numero,estado").eq("id", cid).maybeSingle();
       if (!c || c.estado === "archivada") continue;
       let q = db.from("mkt_com_grupos").select("id,jid,numero").eq("campana_id", cid);
       if (v.grupos?.length) q = q.in("id", v.grupos);
       const { data: gs } = await q;
-      let texto = v.texto ? rellenar(String(v.texto), (c.variables ?? {}) as Record<string, string>) : null;
+      let texto = v.texto ? rellenar(String(v.texto), varsDe(c)) : null;
       if (texto) texto = await acortar(v.empresa_id, cid, v.id, texto, a.base_url);
       const filas = (gs ?? []).map((g: any) => ({
         empresa_id: v.empresa_id, envio_id: v.id, campana_id: cid, grupo_id: g.id, jid: g.jid, numero: g.numero ?? c.numero, clave: `${v.id}:${g.id}`, texto,
@@ -507,12 +561,12 @@ async function ejecutarPasos(t0: number) {
           const mal = r.filter((x) => !x.ok);
           if (mal.length) errores.push(`${a.tipo}: ${mal.length} grupos con error (${mal[0].error})`);
         } else if (a.tipo === "crear_grupo") {
-          await crearGrupos(t.empresa_id, t.campana_id, a.valor?.trim() || `${c.nombre} {n}`, a.descripcion ?? "", 1, true, true);
+          await crearGrupos(t.empresa_id, t.campana_id, { nombre: a.valor?.trim() || undefined, descripcion: a.descripcion?.trim() ? a.descripcion : undefined });
         } else if (a.tipo === "siguiente") {
           const { data: nid, error } = await db.rpc("mkt_com_duplicar_int", { cid: t.campana_id, dias: Number(a.dias) || 7, nuevo_nombre: a.nombre?.trim() || null });
           if (error) throw new Error(error.message);
           destinoSiguiente = String(nid);
-          if (a.crear_grupos !== false) await crearGrupos(t.empresa_id, destinoSiguiente, `${a.nombre?.trim() || c.nombre} {n}`, "", 1, true, true)
+          if (a.crear_grupos !== false) await crearGrupos(t.empresa_id, destinoSiguiente)
             .catch((e) => errores.push(`crear grupo en la siguiente: ${(e as Error).message ?? e}`));
         } else if (a.tipo === "mover") {
           const destino = a.destino === "siguiente" ? destinoSiguiente : a.destino;
@@ -566,7 +620,7 @@ async function procesarPrivados(t0: number) {
     if (Date.now() - t0 > 125000) break;
     const pospone = (min: number, error?: string) => db.from("mkt_com_privados").update({ proximo_at: new Date(Date.now() + min * 60000).toISOString(), error: error ?? null }).eq("id", p.id);
     if (Date.parse(p.at) < Date.now() - 24 * 3600000) { await db.from("mkt_com_privados").update({ estado: "omitido", error: "Caducado: no hubo hueco en 24 h" }).eq("id", p.id); continue; }
-    if (!camps.has(p.campana_id)) camps.set(p.campana_id, (await db.from("mkt_com_campanas").select("id,nombre,numero,estado,auto").eq("id", p.campana_id).maybeSingle()).data);
+    if (!camps.has(p.campana_id)) camps.set(p.campana_id, (await db.from("mkt_com_campanas").select("id,nombre,numero,estado,auto,hitos,variables").eq("id", p.campana_id).maybeSingle()).data);
     const c = camps.get(p.campana_id);
     const r = ((c?.auto?.reglas ?? []) as Regla[]).find((x) => x.id === p.regla_id);
     if (!c || c.estado === "archivada" || !r || r.activa === false || r.accion !== "privado") { await db.from("mkt_com_privados").update({ estado: "cancelado", error: "La automatización ya no está activa" }).eq("id", p.id); continue; }
@@ -591,7 +645,7 @@ async function procesarPrivados(t0: number) {
     if (!tomado?.length) continue;
     let nombre = "";
     if (p.persona_id) { const { data: per } = await db.from("mkt_personas").select("nombre").eq("id", p.persona_id).maybeSingle(); nombre = String(per?.nombre ?? "").split(" ")[0]; }
-    const texto = String(r.valor ?? "").replace(/\{\s*nombre\s*\}/gi, nombre).replace(/\{\s*campa(ñ|n)a\s*\}/gi, c.nombre).replace(/ {2,}/g, " ").replace(/ ([,.!?])/g, "$1").trim();
+    const texto = rellenar(String(r.valor ?? ""), varsDe(c)).replace(/\{\s*nombre\s*\}/gi, nombre).replace(/\{\s*campa(ñ|n)a\s*\}/gi, c.nombre).replace(/ {2,}/g, " ").replace(/ ([,.!?])/g, "$1").trim();
     try {
       await enviarPrivado(p.empresa_id, n, p.tel, texto, r.plantilla);
       await db.from("mkt_com_privados").update({ estado: "enviado", enviado_at: new Date().toISOString(), error: null }).eq("id", p.id);
@@ -605,6 +659,17 @@ async function procesarPrivados(t0: number) {
     }
   }
   return hechos;
+}
+
+/** Cuántos grupos faltan para tener el que se está llenando + los de reserva (grupos con enlace, dentro y sin llenar). */
+async function faltanReserva(cid: string) {
+  const { data: c } = await db.from("mkt_com_campanas").select("id,empresa_id,tope,auto").eq("id", cid).single();
+  if (!c) return 0;
+  const a = await ajustes(c.empresa_id);
+  const tope = c.tope ?? a.tope ?? 850;
+  const { count } = await db.from("mkt_com_grupos").select("id", { count: "exact", head: true }).eq("campana_id", cid).eq("fuera", false).not("invitacion", "is", null).lt("miembros", tope);
+  const reserva = Math.min(10, Math.max(0, Number(cfgGrupo(c).reserva ?? 2)));
+  return Math.max(0, 1 + reserva - (count ?? 0));
 }
 
 async function automatizaciones() {
@@ -636,11 +701,12 @@ async function automatizaciones() {
     const { data: c } = await db.from("mkt_com_campanas").select("id,empresa_id,nombre,auto").eq("id", cid).single();
     if (!c) continue;
     await db.from("mkt_com_campanas").update({ auto: { ...c.auto, auto_grupo_at: new Date().toISOString() } }).eq("id", c.id);
-    const r = ((c.auto?.reglas ?? []) as Regla[]).find((y) => y.cuando === "lleno" && y.accion === "crear_grupo");
-    if (!r) continue;
+    const r = ((c.auto?.reglas ?? []) as Regla[]).find((y) => y.cuando === "lleno" && y.accion === "crear_grupo" && y.activa !== false);
+    const falta = cfgGrupo(c).auto_crear ? await faltanReserva(c.id) : 0;
+    if (!r && !falta) continue;
     try {
-      const ids = await crearGrupos(c.empresa_id, c.id, r.valor?.trim() || `${c.nombre} {n}`, r.descripcion ?? "", 1, r.cerrar !== false, r.bloquear !== false);
-      if (r.foto && ids.length) await masivo(c.empresa_id, ids, { foto: r.foto }).catch(() => {});
+      await crearGrupos(c.empresa_id, c.id, falta ? { cantidad: Math.min(falta, 5) }
+        : { nombre: r!.valor?.trim() || undefined, descripcion: r!.descripcion?.trim() ? r!.descripcion : undefined, cerrar: r!.cerrar, bloquear: r!.bloquear, foto: r!.foto || undefined });
       await log(c.empresa_id, "info", "auto", `«${c.nombre}»: los grupos se estaban llenando y se ha creado uno nuevo automáticamente.`, { campana: c.id });
     } catch (e) {
       await log(c.empresa_id, "error", "auto", `«${c.nombre}»: no se pudo crear el grupo nuevo automáticamente: ${(e as Error).message ?? e}`, { campana: c.id });
@@ -738,9 +804,20 @@ Deno.serve(async (req) => {
     }
     if (accion === "crear_grupo") {
       await miembro(req, eid, "editar");
-      const nombre = String(body.nombre ?? "").trim();
-      if (!nombre) throw new Error("Pon un nombre al grupo");
-      return json({ creados: await crearGrupos(eid, String(body.campana ?? ""), nombre, String(body.descripcion ?? "").trim(), Number(body.cantidad) || 1, !!body.cerrar, !!body.bloquear) });
+      const bool = (x: unknown) => typeof x === "boolean" ? x : undefined;
+      return json({ creados: await crearGrupos(eid, String(body.campana ?? ""), {
+        nombre: String(body.nombre ?? "").trim() || undefined, descripcion: typeof body.descripcion === "string" ? body.descripcion : undefined,
+        cantidad: Number(body.cantidad) || 1, cerrar: bool(body.cerrar), bloquear: bool(body.bloquear), foto: typeof body.foto === "string" && body.foto ? body.foto : undefined,
+      }) });
+    }
+    if (accion === "reponer") {
+      await miembro(req, eid, "editar");
+      const cid = String(body.campana ?? "");
+      const falta = await faltanReserva(cid);
+      if (!falta) return json({ creados: [] });
+      const { data: c } = await db.from("mkt_com_campanas").select("auto").eq("id", cid).eq("empresa_id", eid).single();
+      await db.from("mkt_com_campanas").update({ auto: { ...(c?.auto ?? {}), auto_grupo_at: new Date().toISOString() } }).eq("id", cid);
+      return json({ creados: await crearGrupos(eid, cid, { cantidad: Math.min(falta, 5) }) });
     }
     if (accion === "masivo") {
       await miembro(req, eid, "editar");

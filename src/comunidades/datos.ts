@@ -229,7 +229,7 @@ export async function borrarCampana(id: string) {
   const { error } = await supabase().from("mkt_com_campanas").delete().eq("id", id);
   fallo(error);
 }
-export async function guardarGrupo(id: string, cambios: Partial<Pick<Grupo, "campana_id" | "orden">>) {
+export async function guardarGrupo(id: string, cambios: Partial<Pick<Grupo, "campana_id" | "orden" | "numero">>) {
   const { error } = await supabase().from("mkt_com_grupos").update(cambios).eq("id", id);
   fallo(error);
 }
@@ -284,11 +284,46 @@ export const estadoNumeros = (eid: string) => accion<{ numeros: NumeroWA[] }>("e
 export const sincronizarGrupos = (eid: string, numero?: string) =>
   accion<{ grupos: number; nuevos: number; pendientes: number; errores: string[] }>("sincronizar", { empresa: eid, numero });
 type Res = { resultado: { id: string; ok: boolean; error?: string }[] };
-export const vincularGrupos = (eid: string, campana: string, grupos: string[]) => accion<Res>("vincular", { empresa: eid, campana, grupos }).then((r) => r.resultado);
-export const crearGrupos = (eid: string, campana: string, nombre: string, descripcion: string, cantidad: number, ajustes: { cerrar?: boolean; bloquear?: boolean } = {}) =>
+/** Importa grupos a una campaña de 15 en 15 (cada grupo pide su enlace y sus miembros a WhatsApp, con pausas). */
+export async function vincularGrupos(eid: string, campana: string, grupos: string[], progreso?: (hechos: number) => void) {
+  const out: Res["resultado"] = [];
+  for (let i = 0; i < grupos.length; i += 15) {
+    out.push(...(await accion<Res>("vincular", { empresa: eid, campana, grupos: grupos.slice(i, i + 15) })).resultado);
+    progreso?.(out.length);
+  }
+  return out;
+}
+export const crearGrupos = (eid: string, campana: string, nombre: string, descripcion: string, cantidad: number, ajustes: { cerrar?: boolean; bloquear?: boolean; foto?: string } = {}) =>
   accion<{ creados: string[] }>("crear_grupo", { empresa: eid, campana, nombre, descripcion, cantidad, ...ajustes }).then((r) => r.creados);
-export const cambioMasivo = (eid: string, grupos: string[], cambios: { nombre?: string; descripcion?: string; foto?: string; cerrar?: boolean; bloquear?: boolean }) =>
-  accion<Res>("masivo", { empresa: eid, grupos, ...cambios }).then((r) => r.resultado);
+/** Cambia varios grupos a la vez, de 25 en 25 (con pausas entre grupo y grupo para no bloquear el número). */
+export async function cambioMasivo(eid: string, grupos: string[], cambios: { nombre?: string; descripcion?: string; foto?: string; cerrar?: boolean; bloquear?: boolean }, progreso?: (hechos: number) => void) {
+  const out: Res["resultado"] = [];
+  for (let i = 0; i < grupos.length; i += 25) {
+    out.push(...(await accion<Res>("masivo", { empresa: eid, grupos: grupos.slice(i, i + 25), ...cambios })).resultado);
+    progreso?.(out.length);
+  }
+  return out;
+}
+
+/** Ajustes de los grupos de una campaña (se guardan en campana.auto.grupo). */
+export type CfgGrupo = { nombre?: string; descripcion?: string; foto?: string | null; cerrar?: boolean; bloquear?: boolean; auto_crear?: boolean; margen?: number; cantidad?: number;
+  reserva?: number; creador?: string | null; emisores?: string[] };
+/** Crea ya los grupos que falten para tener el que se llena + los de reserva. */
+export const reponerGrupos = (eid: string, campana: string) => accion<{ creados: string[] }>("reponer", { empresa: eid, campana }).then((r) => r.creados);
+export const cfgGrupo = (c: Campana): CfgGrupo => (c.auto?.grupo && typeof c.auto.grupo === "object" ? c.auto.grupo : {}) as CfgGrupo;
+
+/** Variables que se pueden usar en mensajes, nombres y descripciones: {{campana}}, {{fecha_…}}/{{hora_…}} de cada fecha clave y las propias. */
+export function varsCampana(c: Campana): { k: string; v: string; auto: boolean }[] {
+  const out: { k: string; v: string; auto: boolean }[] = [{ k: "campana", v: c.nombre, auto: true }];
+  for (const h of c.hitos ?? []) {
+    if (!h.k || !h.at || isNaN(Date.parse(h.at))) continue;
+    const p = Object.fromEntries(new Intl.DateTimeFormat("es-ES", { timeZone: "Europe/Madrid", weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+      .formatToParts(new Date(h.at)).map((x) => [x.type, x.value]));
+    out.push({ k: `fecha_${h.k}`, v: `${p.weekday} ${p.day} de ${p.month}`, auto: true }, { k: `hora_${h.k}`, v: `${p.hour}:${p.minute}`, auto: true });
+  }
+  for (const [k, v] of Object.entries(c.variables ?? {})) out.push({ k, v: String(v), auto: false });
+  return out;
+}
 export const renovarInvitacion = (eid: string, grupo: string, nueva = false) => accion<{ invitacion: string | null }>("invitacion", { empresa: eid, grupo, nueva });
 export const moverGrupos = (eid: string, grupos: string[], destino: string, congelar: boolean, transicion: { nombre?: string; descripcion?: string; mensaje?: string }) =>
   accion<{ movidos: number }>("mover", { empresa: eid, grupos, destino, congelar, transicion });
