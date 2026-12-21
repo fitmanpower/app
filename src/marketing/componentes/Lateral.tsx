@@ -41,11 +41,8 @@ const LOGO = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/m
 
 const IG = ["/marketing/instagram", "/marketing/hoy", "/marketing/planificar", "/marketing/perfil", "/marketing/contenidos", "/marketing/stories"];
 
-/** Paneles de Métricas en el menú (cada uno con su permiso). */
-const METRICAS = [
-  { r: "/metricas", t: "CEO", i: "📊" }, { r: "/metricas/finanzas", t: "Finanzas", i: "💶" }, { r: "/metricas/marketing", t: "Marketing", i: "📈" },
-  { r: "/metricas/setting", t: "Setting", i: "💬" }, { r: "/metricas/closing", t: "Closing", i: "📞" }, { r: "/metricas/servicio", t: "Servicio", i: "🏆" },
-];
+/** Paneles de Métricas, en el orden en que se busca el primero que puede ver cada persona. */
+const METRICAS = ["/metricas", "/metricas/finanzas", "/metricas/marketing", "/metricas/setting", "/metricas/closing", "/metricas/servicio"];
 
 export function Lateral() {
   const ruta = usePathname();
@@ -96,8 +93,11 @@ export function Lateral() {
           <button type="button" className="lat-ocultar" onClick={cambiarOculto} title="Ocultar el menú" aria-label="Ocultar el menú">«</button>
         </div>
         <nav>
-          {METRICAS.some((m) => ve(m.r)) && <div className="lat-sec">Métricas</div>}
-          {METRICAS.map((m) => item(m.r, m.t, m.r === "/metricas" ? ruta === "/metricas" : ruta.startsWith(m.r), <span className="lat-ico" aria-hidden>{m.i}</span>))}
+          {/* Un solo apartado en el menú: los paneles (CEO, Finanzas…) son pestañas arriba. Abre el primero que puede ver. */}
+          {(() => { const m = METRICAS.find((x) => ve(x)); return m ? <>
+            <div className="lat-sec">Métricas</div>
+            {item(m, "Métricas", ruta.startsWith("/metricas"), <span className="lat-ico" aria-hidden>📊</span>)}
+          </> : null; })()}
 
           {(ve("/marketing/hoy") || ve("/comunidades")) && <div className="lat-sec">Marketing</div>}
           {item("/marketing/instagram", "Instagram", IG.includes(ruta), <span className="lat-ico" aria-hidden><LogoIg /></span>)}
