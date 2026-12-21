@@ -293,19 +293,42 @@ async function resumirVideoMensaje(eid: string, mid: string, texto: string) {
   await db.from("mkt_mensajes").update({ transcripcion: frase }).eq("empresa_id", eid).eq("mid", mid);
   return frase;
 }
+/** Nota de voz original (OGG) que guarda el servidor de WhatsApp. Pesa unas 10 veces menos que la copia en MP4. */
+async function audioOriginal(eid: string, inst: string, mid: string): Promise<Blob | null> {
+  const j = await evo(await servidor(eid), `/chat/getBase64FromMediaMessage/${encodeURIComponent(inst)}`, { message: { key: { id: mid.slice(3) } }, convertToMp4: false });
+  if (!j?.base64) return null;
+  return new Blob([Uint8Array.from(atob(String(j.base64)), (c) => c.charCodeAt(0))], { type: String(j.mimetype || "audio/ogg").split(";")[0] });
+}
+/** Desde este tamaño (minuto y medio), Gemini rechaza casi siempre la copia en MP4 por «corrupted, or malformed»: se empieza por el original. */
+const MP4_GRANDE = 1.4e6;
 /** Descarga la nota de voz de un mensaje, la transcribe y guarda el texto en el mensaje. */
 async function transcribirMensaje(eid: string, mid: string, adj: string) {
   const [donde, mime = ""] = adj.replace(/^(evo|st):/, "").split("|");
-  let blob: Blob | null = null;
-  if (adj.startsWith("evo:")) {
-    const j = await evo(await servidor(eid), `/chat/getBase64FromMediaMessage/${encodeURIComponent(donde)}`, { message: { key: { id: mid.slice(3) } }, convertToMp4: false });
-    if (j?.base64) blob = new Blob([Uint8Array.from(atob(String(j.base64)), (c) => c.charCodeAt(0))]);
-  } else if (adj.startsWith("st:")) blob = (await db.storage.from(BUCKET).download(donde)).data;
-  if (!blob?.size) throw new Error("El servidor ya no tiene este audio");
-  const { lineas } = await transcribir(db, eid, { blob, mime: mime.split(";")[0] || "audio/ogg", que: "Es una nota de voz de WhatsApp." }, 100e3);
-  const texto = (juntar(lineas, 1e6).map((l) => l.t).join(" ") || "(sin voz)").slice(0, 8000);
-  await db.from("mkt_mensajes").update({ transcripcion: texto }).eq("empresa_id", eid).eq("mid", mid);
-  return texto;
+  const tipo = mime.split(";")[0] || "audio/ogg";
+  const vias: (() => Promise<{ blob: Blob; mime: string } | null>)[] = [];
+  const original = (inst: string) => async () => { const blob = await audioOriginal(eid, inst, mid); return blob?.size ? { blob, mime: blob.type } : null; };
+  if (adj.startsWith("evo:")) vias.push(original(donde));
+  else if (adj.startsWith("st:")) {
+    const [{ data: copia }, { data: m }] = await Promise.all([
+      db.storage.from(BUCKET).download(donde), db.from("mkt_mensajes").select("conv_id").eq("empresa_id", eid).eq("mid", mid).maybeSingle()]);
+    if (copia?.size) vias.push(() => Promise.resolve({ blob: copia, mime: tipo }));
+    if (tipo === "audio/mp4" && mid.startsWith("wa:") && m?.conv_id) vias[(copia?.size ?? 0) > MP4_GRANDE ? "unshift" : "push"](original(m.conv_id));
+  }
+  let fallo: unknown = null;
+  for (const via of vias) {
+    try {
+      const a = await via();
+      if (!a) continue;
+      const { lineas } = await transcribir(db, eid, { ...a, que: "Es una nota de voz de WhatsApp." }, 100e3);
+      const texto = (juntar(lineas, 1e6).map((l) => l.t).join(" ") || "(sin voz)").slice(0, 8000);
+      await db.from("mkt_mensajes").update({ transcripcion: texto }).eq("empresa_id", eid).eq("mid", mid);
+      return texto;
+    } catch (e) {
+      if (e instanceof LimiteIA && !e.propio) throw e; // no queda ninguna IA libre: con el otro archivo pasaría lo mismo
+      fallo = e;
+    }
+  }
+  throw fallo ?? new Error("El servidor ya no tiene este audio");
 }
 /** Pide a Evolution el archivo de un mensaje y lo sube a Storage sin cargarlo entero en memoria:
  *  lee la respuesta JSON por trozos, decodifica el campo "base64" sobre la marcha y lo envía en streaming. */
