@@ -120,6 +120,13 @@ const MEJORA = normalizar({
   finales: [{ id: "final", titulo: "¡Gracias por proponerlo!", texto: "Lo revisamos en la próxima reunión de equipo. Las propuestas se ordenan por puntos (impacto, urgencia y esfuerzo)." }],
 });
 
+// ─── Registro desde una landing (webinar, reto, lead magnet): lo justo para no perder registros
+export const REGISTRO = normalizar({
+  ocultos: OCULTOS, ajustes: { atras: false, diseno: "simple" },
+  preguntas: contacto(),
+  finales: [{ id: "final", titulo: "¡Ya estás dentro!", texto: "Te acabamos de enviar los detalles. Revisa tu email y tu WhatsApp." }],
+});
+
 // ─── Eventos: inscripción con lo necesario para organizarlo
 const EVENTO = normalizar({
   ocultos: OCULTOS, ajustes: { atras: true, diseno: "simple" },
@@ -159,6 +166,7 @@ export type PlantillaCat = { k: string; t: string; sub: string; tipo: string; co
 const c = (x: Contenido) => () => structuredClone(x);
 
 export const PLANTILLAS_CATEGORIA: PlantillaCat[] = [
+  { k: "registro", t: "Registro para una landing", sub: "Nombre, email y WhatsApp en una sola pantalla. Para ponerlo en una landing (webinar, reto, lead magnet) o en su ventana emergente; guarda de dónde viene cada registro.", tipo: "lead_magnet", contenido: c(REGISTRO) },
   { k: "entrevista", t: "Valoración de entrevista", sub: "La rellena quien entrevista: 5 aspectos de 1 a 5, señales de alarma y recomendación. Ordena candidaturas por nota.", tipo: "contratacion", contenido: c(ENTREVISTA) },
   { k: "cualificacion", t: "Cualificación de leads", sub: "Situación, objetivo, urgencia, inversión y decisión. Puntúa el encaje y manda a reservar llamada solo a quien encaja.", tipo: "cualificacion", contenido: c(CUALIFICACION) },
   { k: "satisfaccion", t: "Satisfacción (NPS)", sub: "Recomendación 0-10, qué gusta y qué mejorar. Separa promotoras, neutras y detractoras, y pide testimonio a las promotoras.", tipo: "satisfaccion", contenido: c(SATISFACCION) },
