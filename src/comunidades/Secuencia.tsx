@@ -11,6 +11,7 @@ import {
 } from "./datos";
 import { Grabadora, TIPOS_ENVIO } from "./Envios";
 import { Modal, type Datos } from "./VistaComunidades";
+import { VariablesCampana } from "./AjustesCampana";
 
 const nid = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : String(Math.random()).slice(2));
 const local = (s?: string | null) => { if (!s) return ""; const x = new Date(s); return new Date(x.getTime() - x.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
@@ -66,6 +67,8 @@ export function SecuenciaCampana({ d, c }: { d: Datos; c: Campana }) {
             {c.hitos.filter((h) => !h.at).map((h) => <span key={h.k} className="com-chip">{h.nombre}: <i>sin fecha</i></span>)}</div>
         )}
       </div>
+
+      <VariablesCampana d={d} c={c} />
 
       <div className="sis-sec">
         <div className="com-fila"><h3>Pasos</h3><span className="sp" />

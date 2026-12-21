@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import {
   borrarEnlace, cambioMasivo, crearEnlace, crearGrupos, duplicarCampana, enlaceCampana, fechaHora, guardarCampana, guardarGrupo,
-  leerEmbudo, leerEnlaces, leerGrupos, leerMetricas, moverGrupos, num, pct, reglasDe, renovarInvitacion, slugDe, subirArchivo, topeDe, vincularGrupos,
+  cfgGrupo, leerEmbudo, leerEnlaces, leerGrupos, leerMetricas, moverGrupos, num, pct, reglasDe, renovarInvitacion, slugDe, subirArchivo, topeDe, vincularGrupos,
   type Campana, type Embudo, type Enlace, type Grupo, type Metricas as TMetricas,
 } from "./datos";
 import { Modal, type Datos } from "./VistaComunidades";
@@ -14,6 +14,7 @@ import { MensajesCampana } from "./Envios";
 import { ReglasCampana } from "./Automatizaciones";
 import { Metricas } from "./Metricas";
 import { SecuenciaCampana } from "./Secuencia";
+import { AjustesCampana } from "./AjustesCampana";
 
 const copiar = (t: string, aviso: (s: string) => void) => navigator.clipboard.writeText(t).then(() => aviso("Copiado"), () => aviso(t));
 
@@ -109,7 +110,7 @@ function FichaCampana({ d, c, sincronizar, sincronizando }: { d: Datos; c: Campa
   const router = useRouter();
   const ruta = usePathname();
   const params = useSearchParams();
-  const pest = (params.get("p") ?? "grupos") as "grupos" | "secuencia" | "mensajes" | "auto" | "metricas";
+  const pest = (params.get("p") ?? "grupos") as "grupos" | "secuencia" | "mensajes" | "auto" | "metricas" | "ajustes";
   const gs = useMemo(() => d.grupos.filter((g) => g.campana_id === c.id).sort((a, b) => a.orden - b.orden), [d.grupos, c.id]);
   const tope = topeDe(c, d.ajustes);
   const activo = gs.find((g) => g.invitacion && g.miembros < tope);
@@ -156,7 +157,7 @@ function FichaCampana({ d, c, sincronizar, sincronizando }: { d: Datos; c: Campa
       </div>
 
       <nav className="sis-tabs com-tabs" aria-label="Pestañas de la campaña">
-        {([["grupos", `Grupos (${gs.filter((g) => !g.fuera).length})`], ["secuencia", `Secuencia (${c.secuencia.length})`], ["mensajes", "Mensajes sueltos"], ["auto", `Automatizaciones (${reglasDe(c).length})`], ["metricas", "Métricas"]] as const).map(([k, t]) => (
+        {([["grupos", `Grupos (${gs.filter((g) => !g.fuera).length})`], ["secuencia", `Secuencia (${c.secuencia.length})`], ["mensajes", "Mensajes sueltos"], ["auto", `Automatizaciones (${reglasDe(c).length})`], ["metricas", "Métricas"], ["ajustes", "⚙ Ajustes"]] as const).map(([k, t]) => (
           <button key={k} type="button" className={"sis-tab" + (pest === k ? " on" : "")} onClick={() => router.push(`${ruta}?c=${c.id}&p=${k}`)}>{t}</button>
         ))}
       </nav>
@@ -165,16 +166,12 @@ function FichaCampana({ d, c, sincronizar, sincronizando }: { d: Datos; c: Campa
         : pest === "mensajes" ? <MensajesCampana d={d} c={c} />
         : pest === "auto" ? <ReglasCampana d={d} c={c} />
         : pest === "metricas" ? <Metricas d={d} c={c} />
+        : pest === "ajustes" ? <AjustesCampana key={c.id} d={d} c={c} />
         : <>
       <div className="com-enlace">
         <div><small>Enlace único (lleva al grupo activo y rota al llenarse)</small><code>{enlaceCampana(c.slug)}</code>
           <small>Ahora: {activo ? `${activo.nombre ?? activo.jid} (${activo.miembros}/${tope})` : "ningún grupo con hueco y enlace"}</small></div>
         <button type="button" className="btn" onClick={() => copiar(enlaceCampana(c.slug), aviso)}>Copiar</button>
-        {d.editor && (
-          <label className="com-tope">Tope por grupo
-            <input type="number" min={10} max={1024} defaultValue={tope} onBlur={(e) => { const v = Number(e.target.value); if (v && v !== tope) void cambiar({ tope: Math.min(1024, Math.max(10, v)) }); }} />
-          </label>
-        )}
       </div>
 
       {m && (
@@ -281,6 +278,7 @@ function Vincular({ d, c, onCerrar, sincronizar, sincronizando }: { d: Datos; c:
   const [q, setQ] = useState("");
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [ocupado, setOcupado] = useState(false);
+  const [hechos, setHechos] = useState(0);
   const [grupos, setGrupos] = useState<Grupo[]>(d.grupos);
   const pendientes = grupos.filter((g) => !g.fuera && !g.info_at).length;
   // Al abrir: si aún no hay grupos leídos, se sincroniza solo. Mientras quedan grupos por leer, la lista se refresca cada 5 s.
@@ -301,7 +299,8 @@ function Vincular({ d, c, onCerrar, sincronizar, sincronizando }: { d: Datos; c:
   const vincular = async () => {
     setOcupado(true);
     try {
-      const r = await vincularGrupos(sesion.empresaId, c.id, [...sel]);
+      setHechos(0);
+      const r = await vincularGrupos(sesion.empresaId, c.id, [...sel], setHechos);
       const mal = r.filter((x) => !x.ok);
       aviso(mal.length ? `${r.length - mal.length} importados; ${mal.length} sin enlace (${mal[0].error})` : `${r.length} grupos importados`);
       await d.recargar(); onCerrar();
@@ -318,6 +317,16 @@ function Vincular({ d, c, onCerrar, sincronizar, sincronizando }: { d: Datos; c:
         Los grupos en los que están tus números de WhatsApp. Al importarlos se guarda su enlace de invitación y los miembros que ya tienen (no cuentan como entradas nuevas). Para el enlace, tu número tiene que ser administrador.
         {pendientes > 0 && <b> Leyendo los datos de {pendientes} grupos (miembros y si eres admin)…</b>}
       </p>
+      {disp.length > 0 && (() => {
+        const todos = disp.every((g) => sel.has(g.id));
+        return (
+          <label className="com-check com-todos">
+            <input type="checkbox" checked={todos} onChange={() => { const n = new Set(sel); for (const g of disp) { if (todos) n.delete(g.id); else n.add(g.id); } setSel(n); }} />
+            {todos ? "Quitar todos" : `Seleccionar todos${q ? " los encontrados" : ""} (${disp.length})`}
+            {!todos && disp.some((g) => g.info_at && !g.admin) && <small className="sis-mut"> · los que no eres admin entran sin enlace de invitación</small>}
+          </label>
+        );
+      })()}
       <div className="com-lista-sel">
         {disp.map((g) => (
           <label key={g.id} className={"com-sel" + (sel.has(g.id) ? " on" : "")}>
@@ -328,23 +337,24 @@ function Vincular({ d, c, onCerrar, sincronizar, sincronizando }: { d: Datos; c:
         ))}
         {!disp.length && <div className="sis-vacio">{sincronizando ? "Buscando tus grupos en WhatsApp…" : "No hay grupos. Pulsa «Volver a buscar»."}</div>}
       </div>
-      <div className="com-fila"><small className="sis-mut">{sel.size ? `${sel.size} elegidos` : ""}</small><span className="sp" /><button type="button" className="btn primary" disabled={!sel.size || ocupado} onClick={vincular}>{ocupado ? "Importando…" : `Importar ${sel.size || ""}`}</button></div>
+      <div className="com-fila"><small className="sis-mut">{sel.size ? `${sel.size} elegidos` : ""}</small><span className="sp" /><button type="button" className="btn primary" disabled={!sel.size || ocupado} onClick={vincular}>{ocupado ? `Importando… ${hechos}/${sel.size}` : `Importar ${sel.size || ""}`}</button></div>
     </Modal>
   );
 }
 
 function CrearGrupo({ d, c, onCerrar }: { d: Datos; c: Campana; onCerrar: () => void }) {
   const { sesion, aviso } = useMarketing();
-  const [nombre, setNombre] = useState(`${c.nombre} {n}`);
-  const [desc, setDesc] = useState("");
-  const [cant, setCant] = useState(1);
-  const [cerrar, setCerrar] = useState(true);
-  const [bloquear, setBloquear] = useState(true);
+  const cfg = cfgGrupo(c);
+  const [nombre, setNombre] = useState(cfg.nombre?.trim() || `{{campana}} {n}`);
+  const [desc, setDesc] = useState(cfg.descripcion ?? "");
+  const [cant, setCant] = useState(cfg.cantidad ?? 1);
+  const [cerrar, setCerrar] = useState(cfg.cerrar !== false);
+  const [bloquear, setBloquear] = useState(cfg.bloquear !== false);
   const [ocupado, setOcupado] = useState(false);
   return (
     <Modal titulo="Crear grupos nuevos" onCerrar={onCerrar}>
       <div className="sis-ed">
-        <label>Nombre<input type="text" value={nombre} onChange={(e) => setNombre(e.target.value)} /><small className="sis-mut">{"{n}"} = número del grupo en la campaña.</small></label>
+        <label>Nombre<input type="text" value={nombre} onChange={(e) => setNombre(e.target.value)} /><small className="sis-mut">{"{n}"} = número del grupo en la campaña. Lo de aquí sale de ⚙ Ajustes de la campaña{cfg.foto ? " (también la foto)" : ""}.</small></label>
         <label>Descripción<textarea rows={3} value={desc} onChange={(e) => setDesc(e.target.value)} /></label>
         <label>Cuántos<input type="number" min={1} max={10} value={cant} onChange={(e) => setCant(Number(e.target.value) || 1)} /></label>
         <label className="com-check"><input type="checkbox" checked={cerrar} onChange={(e) => setCerrar(e.target.checked)} /> Solo los administradores pueden escribir</label>

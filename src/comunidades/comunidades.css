@@ -141,3 +141,13 @@
 .com-accion{border:1px solid var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px}
 .com-cuando select,.com-cuando input{width:auto}
 @media (max-width:700px){.com-pasos li{grid-template-columns:1fr}}
+
+/* Ajustes de la campaña y variables de texto */
+.com-ajustes .sis-ed { max-width: 640px; }
+.com-vars { display: flex; flex-wrap: wrap; gap: 6px; }
+.com-var { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px; max-width: 280px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); cursor: pointer; text-align: left; font: inherit; }
+.com-var:hover { border-color: var(--ink); }
+.com-var code { font-size: 12px; }
+.com-var span { font-size: 12px; color: var(--mut); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.com-var.auto code { opacity: .8; }
+.com-todos { margin: 4px 0; font-weight: 600; }
