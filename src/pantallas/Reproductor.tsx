@@ -9,12 +9,14 @@ export type ControlVideo = { ir: (s: number, reproducir?: boolean) => void; ahor
 type Props = {
   partes: string[] | null; mime?: string | null; duracion?: number | null; recortes?: Recorte[]; poster?: string | null;
   onTiempo?: (s: number) => void; onListo?: () => void; compacto?: boolean;
+  /** Empezar solo y sin sonido (al insertarlo en una página). */ auto?: boolean;
+  /** Ocupar todo el hueco (reproductor insertado en un iframe). */ lleno?: boolean;
 };
 
 // Lo ya juntado se guarda mientras dure la pestaña (para no bajarlo otra vez al volver a la misma grabación).
 const cache = new Map<string, string>();
 
-export const Reproductor = forwardRef<ControlVideo, Props>(function Reproductor({ partes, mime, duracion, recortes = [], poster, onTiempo, onListo, compacto }, ref) {
+export const Reproductor = forwardRef<ControlVideo, Props>(function Reproductor({ partes, mime, duracion, recortes = [], poster, onTiempo, onListo, compacto, auto, lleno }, ref) {
   const v = useRef<HTMLVideoElement>(null);
   const [src, setSrc] = useState<string | null>(null);
   const [carga, setCarga] = useState(0);
@@ -83,9 +85,9 @@ export const Reproductor = forwardRef<ControlVideo, Props>(function Reproductor(
   if (!partes) return <div className={"pan-video vacio" + (compacto ? " compacto" : "")}><span className="pan-cargando" aria-hidden /></div>;
   if (!partes.length) return <div className={"pan-video vacio" + (compacto ? " compacto" : "")}>Esta grabación no tiene vídeo.</div>;
   return (
-    <div className={"pan-video" + (compacto ? " compacto" : "")}>
+    <div className={"pan-video" + (compacto ? " compacto" : "") + (lleno ? " lleno" : "")}>
       {/* El primer trozo de recorte al principio: empezar ya después. */}
-      <video ref={v} src={src ?? undefined} poster={poster ?? undefined} controls playsInline preload="metadata"
+      <video ref={v} src={src ?? undefined} poster={poster ?? undefined} controls playsInline preload="metadata" autoPlay={auto} muted={auto}
         onLoadedMetadata={(e) => { const r = rec.current.find((c) => c.a <= 0.05); if (r) e.currentTarget.currentTime = r.b; onListo?.(); }} />
       {!src && !error && <div className="pan-carga"><span className="pan-cargando" aria-hidden /> Cargando el vídeo… {carga}%</div>}
       {error && <div className="pan-carga err">{error}</div>}

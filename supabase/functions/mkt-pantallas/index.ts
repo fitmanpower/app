@@ -3,7 +3,8 @@
 //   POST ?accion=procesar {empresa, id}   (JWT, quien la grabó) junta el audio, lo transcribe, la IA resume y saca capítulos; si es feedback, avisa por email
 //   POST ?accion=resumir {empresa, id}    (JWT, quien la grabó o admin) vuelve a hacer el resumen con la transcripción (p. ej. tras editarla)
 //   POST ?accion=sop {empresa, id}        (JWT, quien puede verla) la IA escribe el SOP paso a paso con el segundo de cada paso (el navegador saca las capturas)
-//   POST ?accion=publica {token}          (sin sesión) datos y enlaces firmados de una grabación con el enlace público activado
+//   POST ?accion=publica {token}          (sin sesión) datos, comentarios y enlaces firmados de una grabación con el enlace público activado
+//   POST ?accion=comentar {token, nombre, texto, s} (sin sesión) comentario de quien la ve por el enlace; avisa por email a quien la grabó
 //   POST ?accion=repasar                  (cron cada 5 min, x-sync-key) termina las que se quedaron a medias
 // Despliegue con verify_jwt = false (la página pública no tiene sesión): la función valida el JWT o la clave del cron.
 // deno-lint-ignore-file no-explicit-any
@@ -228,6 +229,12 @@ async function enlaces(p: Pan) {
   return { partes: (data ?? []).map((x: any) => x.signedUrl).filter(Boolean), poster };
 }
 
+/** Comentarios de la grabación (los de dentro y los de quien la ve por el enlace). */
+async function comentariosDe(id: string) {
+  const { data } = await db.from("mkt_pan_comentarios").select("id,nombre,s,texto,externo,created_at").eq("pantalla_id", id).order("created_at").limit(300);
+  return data ?? [];
+}
+
 async function repasar() {
   const hace = (m: number) => new Date(Date.now() - m * 60e3).toISOString();
   // Cortadas a medias (pestaña cerrada mientras grababa): tras 3 h sin subir nada, se terminan con lo que haya.
@@ -263,7 +270,31 @@ Deno.serve(async (req) => {
       const p = data as Pan;
       await db.from("mkt_pantallas").update({ vistas: (data as any).vistas + 1 }).eq("id", p.id);
       return json({ titulo: p.titulo, descripcion: p.descripcion, autor: p.autor_nombre, duracion_s: p.duracion_s, recortes: p.recortes, resumen: p.resumen,
-        transcripcion: p.transcripcion, mime: p.video?.mime ?? null, creada: (data as any).created_at, ...(await enlaces(p)) });
+        transcripcion: p.transcripcion, mime: p.video?.mime ?? null, creada: (data as any).created_at, comentarios: await comentariosDe(p.id), ...(await enlaces(p)) });
+    }
+
+    if (accion === "comentar") {
+      const tk = String(body.token ?? "");
+      const nombre = String(body.nombre ?? "").trim().slice(0, 60), texto = String(body.texto ?? "").trim().slice(0, 2000);
+      if (!/^[0-9a-f-]{36}$/i.test(tk)) return json({ error: "Enlace no válido" }, 404);
+      if (!nombre || !texto) return json({ error: "Pon tu nombre y el comentario" }, 400);
+      const { data } = await db.from("mkt_pantallas").select("*").eq("token", tk).eq("publico", true).maybeSingle();
+      if (!data) return json({ error: "Este vídeo no existe o ya no se comparte" }, 404);
+      const p = data as Pan;
+      // Freno a los abusos: como mucho 30 comentarios de fuera por grabación y hora.
+      const { count } = await db.from("mkt_pan_comentarios").select("id", { count: "exact", head: true }).eq("pantalla_id", p.id).eq("externo", true)
+        .gte("created_at", new Date(Date.now() - 3600e3).toISOString());
+      if ((count ?? 0) >= 30) return json({ error: "Demasiados comentarios seguidos: prueba en un rato" }, 429);
+      const s = Number.isFinite(Number(body.s)) && body.s !== null ? Math.max(0, Math.round(Number(body.s))) : null;
+      const { error } = await db.from("mkt_pan_comentarios").insert({ pantalla_id: p.id, empresa_id: p.empresa_id, user_id: null, externo: true, nombre, s, texto });
+      if (error) throw new Error(error.message);
+      if (p.autor_email) {
+        const enlace = `${APP}/grabaciones-pantalla/${p.id}`;
+        const html = `<div style="font-family:Arial,sans-serif;font-size:15px;color:#222;max-width:560px"><p><b>${esc(nombre)}</b> ha comentado tu vídeo «${esc(p.titulo)}»${s != null ? ` en el ${mmss(s)}` : ""}:</p>
+<p style="background:#f6f6f6;padding:10px 12px;border-radius:8px;white-space:pre-wrap">${esc(texto)}</p><p><a href="${enlace}">Ver el vídeo y contestar</a></p></div>`;
+        await enviarPorGestores(db, p.empresa_id, { para: p.autor_email, asunto: `💬 ${nombre} ha comentado «${p.titulo}»`, html, texto: `${nombre}: ${texto}\n\n${enlace}` }).catch(() => false);
+      }
+      return json({ ok: true, comentarios: await comentariosDe(p.id) });
     }
 
     const eid = String(body.empresa ?? "");

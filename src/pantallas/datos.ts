@@ -27,7 +27,7 @@ export type Pantalla = {
 export type Envio = { canal: "grupo" | "whatsapp"; destino: string; nombre: string; at: string; por: string };
 export type CarpetaPan = { id: string; empresa_id: string; padre_id: string | null; nombre: string; icono: string | null; orden: number; created_by: string | null };
 export type PantallaFila = Omit<Pantalla, "transcripcion"> & { trozo?: string };
-export type Comentario = { id: string; pantalla_id: string; user_id: string; nombre: string | null; s: number | null; texto: string; created_at: string };
+export type Comentario = { id: string; pantalla_id: string; user_id: string | null; externo?: boolean; nombre: string | null; s: number | null; texto: string; created_at: string };
 
 export const TIPOS_PANTALLA: Record<TipoPantalla, { t: string; ico: string; d: string }> = {
   normal: { t: "Vídeo", ico: "🎬", d: "Explica algo enseñando tu pantalla" },
@@ -193,3 +193,8 @@ export function rutaCarpeta(cs: CarpetaPan[], id: string | null): string {
 
 /** Enlace para verla sin entrar en la app (activa el enlace público si no lo estaba). */
 export function enlacePublico(p: Pick<Pantalla, "token">) { return `${window.location.origin}/v/${p.token}`; }
+/** Código para insertar el reproductor en cualquier página (iframe de /e/<token>, 16:9 y adaptable). */
+export function codigoInsertar(p: Pick<Pantalla, "token" | "titulo">) {
+  const t = p.titulo.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
+  return `<div style="position:relative;width:100%;aspect-ratio:16/9"><iframe src="${window.location.origin}/e/${p.token}" title="${t}" style="position:absolute;inset:0;width:100%;height:100%;border:0;border-radius:12px" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen loading="lazy"></iframe></div>`;
+}

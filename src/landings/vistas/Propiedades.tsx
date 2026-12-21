@@ -1,8 +1,10 @@
 "use client";
 // Panel derecho del editor: lo que se puede cambiar del bloque, la sección o la página elegida.
 import { useRef, useState, type ReactNode } from "react";
-import { aMinutos, deMinutos, FUENTES, nombreBloque, videoMedible, videosDe, type Ajustes, type Alinear, type Bloque, type Estilo, type EventoPixel, type Hito, type Landing, type Seccion } from "../modelo";
+import { aMinutos, deMinutos, FUENTES, nombreBloque, PANTALLA, videoMedible, videosDe, type Ajustes, type Alinear, type Bloque, type Estilo, type EventoPixel, type Hito, type Landing, type Seccion } from "../modelo";
 import { subirImagen } from "../datos";
+import { supabase } from "@/lib/supabase";
+import { duracionTxt, guardarPantalla, leerPantallas, type PantallaFila } from "@/pantallas/datos";
 
 type Destinos = { formularios: { slug: string; nombre: string; activo: boolean }[]; calendarios: { slug: string; nombre: string }[] };
 
@@ -114,7 +116,8 @@ export function PropsBloque({ b, on, eid, destinos, secciones, l }: { b: Bloque;
       {est}
     </>;
     case "video": return <>
-      <Campo t="Enlace del vídeo" ayuda="YouTube, Vimeo, Loom, Wistia o un archivo .mp4"><input type="url" value={b.url} placeholder="https://www.youtube.com/watch?v=…" onChange={(e) => on({ url: e.target.value.trim() })} autoFocus /></Campo>
+      <ElegirPantalla eid={eid} url={b.url} on={(url) => on({ url })} />
+      <Campo t="Enlace del vídeo" ayuda="Grabación de pantalla, YouTube, Vimeo, Loom, Wistia o un archivo .mp4"><input type="url" value={b.url} placeholder="https://www.youtube.com/watch?v=…" onChange={(e) => on({ url: e.target.value.trim() })} autoFocus /></Campo>
       <label className="lpe-check"><input type="checkbox" checked={!!b.auto} onChange={(e) => on({ auto: e.target.checked })} /> Empezar solo (sin sonido)</label>
       {est}
     </>;
@@ -279,7 +282,7 @@ export function PropsAparecer({ b, l, on }: { b: Bloque; l: Landing; on: (e: Est
       <Campo t="Aparece en el minuto" ayuda="Por ejemplo 12:30. Si ya lo vio en otra visita, le sale directamente.">
         <input value={t} placeholder="12:30" onChange={(e) => { setT(e.target.value); const s = deMinutos(e.target.value); if (s != null) on({ ...b.estilo, revelar: { ...r, seg: s } }); }} />
       </Campo>
-      {!videoMedible(vids.find((v) => v.id === r.video)?.url ?? "") && <small className="lpe-error">Solo funciona con vídeos de YouTube, Vimeo o .mp4.</small>}
+      {!videoMedible(vids.find((v) => v.id === r.video)?.url ?? "") && <small className="lpe-error">Solo funciona con grabaciones de pantalla y vídeos de YouTube, Vimeo o .mp4.</small>}
     </>}
   </details>;
 }
@@ -299,4 +302,41 @@ export function PropsHitos({ b, on }: { b: Extract<Bloque, { tipo: "video" }>; o
     </div>)}
     <button type="button" className="btn mini" onClick={() => on([...hs, { seg: 300, pixel: "ViewContent" }])}>+ Añadir punto</button>
   </details>;
+}
+
+/** Elegir una de las grabaciones de pantalla de la app para el bloque de vídeo (activa su enlace público, que es lo que ve la visita). */
+function ElegirPantalla({ eid, url, on }: { eid: string; url: string; on: (u: string) => void }) {
+  const [l, setL] = useState<PantallaFila[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [yoId, setYoId] = useState<string | null>(null);
+  const abrir = async () => {
+    setError(null);
+    try {
+      const [filas, u] = await Promise.all([leerPantallas(eid, { vista: "todas" }), supabase().auth.getUser()]);
+      setYoId(u.data.user?.id ?? null);
+      setL(filas.filter((p) => p.tipo !== "feedback" && p.estado !== "grabando" && (p.video?.partes ?? 0) > 0));
+    } catch (e) { setError((e as Error).message); }
+  };
+  const actual = url.match(PANTALLA)?.[1];
+  const elegir = async (id: string) => {
+    const p = l?.find((x) => x.id === id);
+    if (!p) return;
+    setError(null);
+    if (!p.publico) {
+      if (p.user_id !== yoId) { setError("Esa grabación no tiene el enlace público activado: pídeselo a quien la grabó (botón «Copiar enlace»)."); return; }
+      try { await guardarPantalla(p.id, { publico: true }); } catch (e) { setError((e as Error).message); return; }
+    }
+    on(`${window.location.origin}/v/${p.token}`);
+  };
+  if (!l) return <div style={{ marginBottom: 10 }}><button type="button" className="btn mini" onClick={abrir}>🎬 Elegir una grabación de pantalla</button>{error && <small className="lpe-error">{error}</small>}</div>;
+  return (
+    <Campo t="Grabación de pantalla" ayuda="Quien visite la página la verá aunque no tenga cuenta: se activa su enlace público">
+      <select value={l.find((p) => p.token === actual)?.id ?? ""} onChange={(e) => void elegir(e.target.value)} autoFocus>
+        <option value="">— Elige una grabación —</option>
+        {l.map((p) => <option key={p.id} value={p.id}>{p.titulo}{p.duracion_s ? ` · ${duracionTxt(p.duracion_s)}` : ""}{p.publico ? "" : " (se activará su enlace)"}</option>)}
+      </select>
+      {!l.length && <small>Aún no hay grabaciones. Graba una con el botón «⏺ Grabar» del lateral.</small>}
+      {error && <small className="lpe-error">{error}</small>}
+    </Campo>
+  );
 }
