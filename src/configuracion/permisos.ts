@@ -9,7 +9,7 @@ export const APARTADOS: Apartado[] = [
   { k: "embudos", t: "Embudos (webinar…)", rutas: ["/marketing/embudos"] },
   { k: "anuncios", t: "Anuncios (Meta Ads)", rutas: ["/marketing/anuncios"] },
   { k: "comunidades", t: "Comunidades de WhatsApp", rutas: ["/comunidades"] },
-  { k: "emails", t: "Emails (campañas masivas)", rutas: ["/emails"] },
+  { k: "emails", t: "Emails (newsletter y secuencias)", rutas: ["/emails"] },
   { k: "formularios", t: "Formularios (selección, tests…)", rutas: ["/formularios"] },
   { k: "landings", t: "Landings (páginas de captación)", rutas: ["/landings"] },
   { k: "mi_agenda", t: "Mi agenda", rutas: ["/ventas/mi-agenda"] },

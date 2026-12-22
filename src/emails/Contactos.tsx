@@ -1,14 +1,15 @@
 "use client";
 // Listas y contactos: importar, entrada automática desde formularios, bajas y rebotes.
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import {
-  accionContacto, borrarLista, crearLista, fecha, guardarLista, importar, leerContactos, leerCsv, leerFormularios, leerListas, nf, POR_PAGINA,
+  accionContacto, borrarLista, crearLista, etiquetar, fecha, guardarLista, importar, leerContactos, leerCsv, leerEtiquetas, leerFormularios, leerListas, nf, POR_PAGINA,
   type Contacto, type FilaCsv, type Lista,
 } from "./datos";
 
 const ESTADOS: Record<Contacto["estado"], { t: string; c: string }> = {
-  activo: { t: "Activo", c: "good" }, baja: { t: "Se dio de baja", c: "" }, rebote: { t: "No existe o rebota", c: "bad" }, queja: { t: "Marcó spam", c: "bad" },
+  activo: { t: "Activo", c: "good" }, dormido: { t: "Dormido: no abre", c: "warn" }, baja: { t: "Se dio de baja", c: "" }, rebote: { t: "No existe o rebota", c: "bad" }, queja: { t: "Marcó spam", c: "bad" },
 };
 
 export function Contactos({ alCambiar }: { alCambiar: () => void }) {
@@ -17,24 +18,32 @@ export function Contactos({ alCambiar }: { alCambiar: () => void }) {
   const [listas, setListas] = useState<Lista[] | null>(null);
   const [forms, setForms] = useState<{ id: string; nombre: string }[]>([]);
   const [lista, setLista] = useState("");
-  const [estado, setEstado] = useState("");
+  const pedido0 = useSearchParams().get("estado") ?? "";
+  const [estado, setEstado] = useState(pedido0);
+  const [etiqueta, setEtiqueta] = useState("");
+  const [etiquetas, setEtiquetas] = useState<{ etiqueta: string; n: number }[]>([]);
   const [buscar, setBuscar] = useState("");
   const [pagina, setPagina] = useState(0);
   const [datos, setDatos] = useState<{ filas: Contacto[]; total: number } | null>(null);
   const [panel, setPanel] = useState<"importar" | "ajustes" | null>(null);
 
   const leerL = useCallback(() => leerListas(eid).then(setListas, (e) => { setListas([]); aviso((e as Error).message); }), [eid, aviso]);
-  useEffect(() => { void leerL(); void leerFormularios(eid).then(setForms); }, [eid, leerL]);
+  useEffect(() => { void leerL(); void leerFormularios(eid).then(setForms); leerEtiquetas(eid).then(setEtiquetas, () => undefined); }, [eid, leerL]);
   const pedido = useRef(0);
   const leerC = useCallback(() => {
     const n = ++pedido.current;
-    return leerContactos(eid, { lista, estado, buscar, pagina }).then((d) => { if (n === pedido.current) setDatos(d); }, (e) => aviso((e as Error).message));
-  }, [eid, lista, estado, buscar, pagina, aviso]);
+    return leerContactos(eid, { lista, estado, etiqueta, buscar, pagina }).then((d) => { if (n === pedido.current) setDatos(d); }, (e) => aviso((e as Error).message));
+  }, [eid, lista, estado, etiqueta, buscar, pagina, aviso]);
   useEffect(() => { const t = setTimeout(leerC, 250); return () => clearTimeout(t); }, [leerC]);
   const todo = async () => { await Promise.all([leerL(), leerC()]); alCambiar(); };
   const accion = async (c: Contacto, a: "quitar_lista" | "baja" | "reactivar") => {
-    if (a === "reactivar" && !window.confirm(`${c.email} se dio de baja. Reactívalo solo si te lo ha pedido.`)) return;
+    if (a === "reactivar" && c.estado === "baja" && !window.confirm(`${c.email} se dio de baja. Reactívalo solo si te lo ha pedido.`)) return;
     try { await accionContacto(eid, [c.id], a, lista || undefined); await todo(); } catch (e) { aviso((e as Error).message); }
+  };
+  const etiquetarA = async (c: Contacto) => {
+    const t = window.prompt(`Etiqueta para ${c.email}. Escribe una que ya tenga para quitársela.${c.etiquetas.length ? `\n\nTiene: ${c.etiquetas.join(", ")}` : ""}`)?.trim();
+    if (!t) return;
+    try { await etiquetar(eid, [c.id], t, !c.etiquetas.includes(t)); await leerC(); setEtiquetas(await leerEtiquetas(eid)); } catch (e) { aviso((e as Error).message); }
   };
   const actual = listas?.find((l) => l.id === lista);
 
@@ -48,6 +57,7 @@ export function Contactos({ alCambiar }: { alCambiar: () => void }) {
         <select aria-label="Estado" value={estado} onChange={(e) => { setEstado(e.target.value); setPagina(0); }}>
           <option value="">Cualquier estado</option>{Object.entries(ESTADOS).map(([k, x]) => <option key={k} value={k}>{x.t}</option>)}
         </select>
+        {etiquetas.length > 0 && <select aria-label="Etiqueta" value={etiqueta} onChange={(e) => { setEtiqueta(e.target.value); setPagina(0); }}><option value="">Cualquier etiqueta</option>{etiquetas.map((x) => <option key={x.etiqueta} value={x.etiqueta}>{x.etiqueta} ({nf(x.n)})</option>)}</select>}
         <input type="search" aria-label="Buscar por email" placeholder="Buscar por email…" value={buscar} onChange={(e) => { setBuscar(e.target.value); setPagina(0); }} />
         <span className="sp" />
         {editor && actual && <button type="button" className="btn ghost" onClick={() => setPanel(panel === "ajustes" ? null : "ajustes")}>⚙ Lista</button>}
@@ -55,18 +65,19 @@ export function Contactos({ alCambiar }: { alCambiar: () => void }) {
       </div>
       {panel === "importar" && <Importar listas={listas} inicial={lista} cerrar={() => setPanel(null)} alTerminar={async (l) => { setLista(l); setPagina(0); await leerL(); await leerC(); alCambiar(); }} />}
       {panel === "ajustes" && actual && <AjustesLista key={actual.id} l={actual} forms={forms} alGuardar={leerL} alBorrar={async () => { setLista(""); setPanel(null); await leerL(); alCambiar(); }} />}
-      {!datos ? <p className="em-mut">Cargando…</p> : !datos.total ? <p className="em-vacio">{lista || estado || buscar ? "Nadie con estos filtros." : "Aún no hay contactos. Exporta tus contactos de GHL en CSV y añádelos aquí."}</p> : <>
+      {!datos ? <p className="em-mut">Cargando…</p> : !datos.total ? <p className="em-vacio">{lista || estado || etiqueta || buscar ? "Nadie con estos filtros." : "Aún no hay contactos. Exporta tus contactos de GHL en CSV y añádelos aquí."}</p> : <>
         <div className="em-scroll"><table className="em-tabla">
           <thead><tr><th>Contacto</th><th>Estado</th><th>Listas</th><th>De dónde salió</th><th>Último clic o apertura</th><th /></tr></thead>
           <tbody>{datos.filas.map((c) => { const act = c.clic_at ?? c.abierto_at; return <tr key={c.id}>
-            <td><b>{c.email}</b><small>{c.nombre}</small></td>
+            <td><b>{c.email}</b><small>{c.nombre}</small>{c.etiquetas.length > 0 && <small>🏷️ {c.etiquetas.join(", ")}</small>}</td>
             <td><span className={"pill " + ESTADOS[c.estado].c}>{ESTADOS[c.estado].t}</span>{c.estado !== "activo" && c.motivo && <small>{c.motivo}</small>}</td>
             <td>{c.listas.map((id) => listas.find((l) => l.id === id)?.nombre).filter(Boolean).join(", ")}</td>
             <td>{c.origen}</td><td>{act ? fecha(act) : "–"}</td>
             <td>{editor && <span className="em-acc">
               {lista && <button type="button" className="btn mini ghost" onClick={() => accion(c, "quitar_lista")}>Quitar de la lista</button>}
               {c.estado === "activo" && <button type="button" className="btn mini ghost" onClick={() => accion(c, "baja")}>Dar de baja</button>}
-              {c.estado === "baja" && <button type="button" className="btn mini ghost" onClick={() => accion(c, "reactivar")}>Reactivar</button>}
+              <button type="button" className="btn mini ghost" onClick={() => etiquetarA(c)}>Etiqueta</button>
+              {(c.estado === "baja" || c.estado === "dormido") && <button type="button" className="btn mini ghost" onClick={() => accion(c, "reactivar")}>{c.estado === "dormido" ? "Volver a escribirle" : "Reactivar"}</button>}
             </span>}</td>
           </tr>; })}</tbody>
         </table></div>

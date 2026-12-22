@@ -1,5 +1,5 @@
 // Emails masivos con Amazon SES. Los datos, el cupo y las bajas están en SQL (mkt_em_*).
-//   POST ?accion=tick        (cron, x-sync-key) prepara las campañas que tocan y manda la cola al ritmo que permite Amazon
+//   POST ?accion=tick        (cron, x-sync-key) prepara las campañas que tocan y manda la cola (newsletters y secuencias), los avisos al equipo y los webhooks
 //   POST ?accion=conectar    (JWT admin, {empresa, access_key, secreto, region}) comprueba la clave y la guarda
 //   POST ?accion=configurar  (JWT admin, {empresa, dominio, remitente, usuario, responder_a, direccion, objetivo, calentar, hora_desde, hora_hasta})
 //                            guarda los ajustes y prepara en Amazon el dominio, el MAIL FROM y los avisos de rebotes y quejas
@@ -10,7 +10,7 @@
 // Despliegue con verify_jwt = false: la función valida el JWT, la clave del cron o la clave de los avisos.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { AwsClient } from "npm:aws4fetch@1.0.20";
-import { conUtm, enlacesDe, renderizar, type Contenido } from "./email.ts";
+import { conEvento, conUtm, enlacesDe, renderizar, type Contenido, type Evento } from "./email.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type, apikey, x-client-info, x-sync-key" };
@@ -117,7 +117,7 @@ async function leerEstado(eid: string) {
   // Sin DMARC, sin rebotes propios o sin avisos no se envía en masa: Gmail y Outlook lo exigen y no veríamos los rebotes.
   const listo = ses.produccion && ses.envio && ses.dominio_ok && ses.mailfrom_ok && ses.dmarc_ok && a.avisos_ok;
   await db.from("mkt_em_ajustes").update({ ses, listo }).eq("empresa_id", eid);
-  await db.from("mkt_conexiones").upsert({ empresa_id: eid, herramienta: "ses", estado: listo ? "ok" : "pendiente", detalle: listo ? `Enviando desde ${a.dominio}` : "Faltan pasos en Emails › Entregabilidad", updated_at: new Date().toISOString() }, { onConflict: "empresa_id,herramienta" });
+  await db.from("mkt_conexiones").upsert({ empresa_id: eid, herramienta: "ses", estado: listo ? "ok" : "pendiente", detalle: listo ? `Enviando desde ${a.dominio}` : "Faltan pasos en Emails › Ajustes", updated_at: new Date().toISOString() }, { onConflict: "empresa_id,herramienta" });
   return { conectado: true, dns, ajustes: { ...a, ses, listo } };
 }
 /** ¿Hay DMARC? Vale el del subdominio o el del dominio principal (se hereda). null = no se pudo mirar. */
@@ -156,14 +156,14 @@ async function prepararAmazon(eid: string, z: Aws, dominio: string) {
 
 // ─────────────────────────────── envío
 
-type Fila = { id: number; campana_id: string; token: string; email: string; nombre: string | null; baja: string; intentos: number };
-type Campana = Contenido & { id: string; empresa_id: string; bloques: Contenido["bloques"] };
+type Fila = { id: number; campana_id: string; token: string; email: string; nombre: string | null; baja: string; intentos: number; evento_at: string | null; evento_enlace: string | null };
+type Campana = Contenido & { id: string; empresa_id: string; bloques: Contenido["bloques"]; secuencia_id: string | null };
 
-function mensaje(a: Ajustes, c: Campana, f: { email: string; nombre: string | null; token?: string; baja: string; id?: number }, prueba = false) {
+function mensaje(a: Ajustes, c: Campana, f: { email: string; nombre: string | null; token?: string; baja: string; id?: number; evento?: Evento | null }, prueba = false, posiciones?: number[]) {
   const b = a.base_url.replace(/\/+$/, "");
   const m = renderizar(c, f, a, {
     baja: `${b}/eb/${f.baja}?c=${c.id}`,
-    ...(f.token ? { clic: (n: number) => `${b}/ec/${c.id}/${n}?t=${f.token}`, pixel: `${b}/eo/${f.token}` } : {}),
+    ...(f.token ? { clic: (n: number) => `${b}/ec/${c.id}/${posiciones ? posiciones[n] : n}?t=${f.token}`, pixel: `${b}/eo/${f.token}` } : {}),
   });
   const utf = (Data: string) => ({ Data, Charset: "UTF-8" });
   return {
@@ -187,10 +187,45 @@ async function tick() {
     const { error } = await db.rpc("mkt_em_preparar", { cid: c.id, urls: enlacesDe(c.bloques).map((u) => conUtm(u, c.nombre)) });
     if (error) console.error("preparar", c.id, error.message);
   }
-  const { data: ems } = await db.from("mkt_em_campanas").select("empresa_id").eq("estado", "enviando");
+  await enviarSalientes();
+  const { data: ems } = await db.rpc("mkt_em_con_cola");
   let total = 0;
-  for (const eid of [...new Set((ems ?? []).map((x) => x.empresa_id as string))]) total += await enviarCola(eid, fin);
+  for (const eid of (ems ?? []) as string[]) {
+    try { total += await enviarCola(eid, fin); } catch (e) { console.error("cola", eid, e); }   // una empresa no para a las demás
+  }
   return total;
+}
+
+/** Avisos al equipo (por email, con Amazon) y webhooks que pide una secuencia. */
+async function enviarSalientes() {
+  const { data } = await db.from("mkt_em_salientes").select("*").eq("estado", "pendiente").lte("proximo_at", new Date().toISOString()).order("id").limit(60);
+  // Se apartan 10 minutos antes de mandarlos: si esto se corta, se reintentan sin pisarse con la siguiente vuelta.
+  if (!data?.length) return;
+  await db.from("mkt_em_salientes").update({ proximo_at: new Date(Date.now() + 600000).toISOString() }).in("id", data.map((x) => x.id));
+  const pone = (id: number, c: object) => db.from("mkt_em_salientes").update(c).eq("id", id);
+  for (let i = 0; i < data.length; i += 10) await Promise.all(data.slice(i, i + 10).map(async (x) => {
+    try {
+      const d = x.datos as { secuencia?: string; email?: string; nombre?: string; texto?: string };
+      if (x.tipo === "webhook") {
+        if (!/^https:\/\/[^\s/]+\.[^\s/]+/.test(x.destino)) throw new Error("El webhook tiene que empezar por https://");
+        const r = await fetch(x.destino, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(d), redirect: "manual", signal: AbortSignal.timeout(10000) });
+        await r.body?.cancel();
+        if (!r.ok) throw new Error(`El webhook respondió ${r.status}`);
+      } else {
+        const [a, z] = await Promise.all([ajustes(x.empresa_id), aws(x.empresa_id)]);
+        if (!z || !a.dominio) throw new Error("Amazon no está conectado");
+        const quien = d.nombre ? `${d.nombre} (${d.email})` : d.email ?? "";
+        await z.ses("POST", "/outbound-emails", {
+          FromEmailAddress: remite(a), Destination: { ToAddresses: [x.destino] }, ConfigurationSetName: CONJUNTO,
+          Content: { Simple: { Subject: { Data: `${d.secuencia}: ${quien}`.replace(/[\r\n]+/g, " ").slice(0, 200), Charset: "UTF-8" }, Body: { Text: { Data: `${d.texto || "Ha llegado a un aviso de la secuencia."}\n\nPersona: ${quien}\nSecuencia: ${d.secuencia}\n`, Charset: "UTF-8" } } } },
+        });
+      }
+      await pone(x.id, { estado: "enviado", error: null });
+    } catch (e) {
+      const n = x.intentos + 1;
+      await pone(x.id, { intentos: n, error: legible(e).slice(0, 300), ...(n >= 4 ? { estado: "fallido" } : { proximo_at: new Date(Date.now() + n * 300000).toISOString() }) });
+    }
+  }));
 }
 
 async function enviarCola(eid: string, fin: number): Promise<number> {
@@ -207,7 +242,9 @@ async function enviarCola(eid: string, fin: number): Promise<number> {
   await db.from("mkt_em_ajustes").update({ ses: { ...a.ses, max24: s.Max24HourSend, ritmo: s.MaxSendRate, enviados24: s.SentLast24Hours } }).eq("empresa_id", eid);
   let quedan = Math.floor(s.Max24HourSend - s.SentLast24Hours);           // límite de Amazon en 24 horas
   const ritmo = Math.max(1, Math.min(20, Math.floor(s.MaxSendRate * 0.8)));   // por segundo, con margen
-  const campanas = new Map<string, Campana>();
+  const campanas = new Map<string, Campana>(), numeros = new Map<string, number[]>();
+  const evento = (f: Fila): Evento | null => f.evento_at ? { at: f.evento_at, enlace: f.evento_enlace } : null;
+  const clave = (f: Fila) => `${f.campana_id}|${f.evento_enlace ?? ""}`;
   let hechos = 0;
   while (Date.now() < fin && quedan > 0) {
     const { data, error } = await db.rpc("mkt_em_tomar", { eid, n: Math.min(ritmo * 5, quedan) });
@@ -219,16 +256,24 @@ async function enviarCola(eid: string, fin: number): Promise<number> {
     try {
       const faltan = [...new Set(filas.map((f) => f.campana_id))].filter((x) => !campanas.has(x));
       if (faltan.length) {
-        const { data: cs, error: e2 } = await db.from("mkt_em_campanas").select("id,empresa_id,nombre,asunto,previo,bloques").in("id", faltan);
+        const { data: cs, error: e2 } = await db.from("mkt_em_campanas").select("id,empresa_id,nombre,asunto,previo,bloques,secuencia_id").in("id", faltan);
         if (e2) throw new Error(e2.message);
         for (const c of cs ?? []) campanas.set(c.id, c as Campana);
+      }
+      // En una secuencia el email se puede cambiar en marcha y el enlace depende de la fecha: cada enlace pide su número antes de enviar.
+      for (const f of filas) {
+        const c = campanas.get(f.campana_id);
+        if (!c?.secuencia_id || numeros.has(clave(f))) continue;
+        const { data: ns, error: e4 } = await db.rpc("mkt_em_enlaces", { cid: c.id, urls: enlacesDe(conEvento(c, evento(f)).bloques).map((u) => conUtm(u, c.nombre)) });
+        if (e4) throw new Error(e4.message);
+        numeros.set(clave(f), ns as number[]);
       }
       for (let i = 0; i < filas.length; i += ritmo) {
         const t0 = Date.now(), trozo = filas.slice(i, i + ritmo);
         if (parar) { res.push(...trozo.map((f) => ({ id: f.id, e: "pendiente", error: parar! }))); continue; }
         await Promise.all(trozo.map(async (f) => {
           let m: ReturnType<typeof mensaje>;
-          try { m = mensaje(a, campanas.get(f.campana_id)!, f); } catch (e) { res.push({ id: f.id, e: "fallido", error: String(e) }); return; }
+          try { const c = campanas.get(f.campana_id)!; m = mensaje(a, conEvento(c, evento(f)), { ...f, evento: evento(f) }, false, c.secuencia_id ? numeros.get(clave(f)) : undefined); } catch (e) { res.push({ id: f.id, e: "fallido", error: String(e) }); return; }
           try { res.push({ id: f.id, e: "enviado", mid: (await z.ses("POST", "/outbound-emails", m)).MessageId }); }
           catch (e) {
             if (!(e instanceof ErrorAws)) { res.push({ id: f.id, e: "revisar", error: "Sin respuesta de Amazon; puede que haya salido: " + String(e) }); return; }
@@ -346,10 +391,16 @@ Deno.serve(async (req) => {
       await miembro(req, eid, "editar");
       const para = texto(b.email, 200).toLowerCase();
       if (!CORREO.test(para)) throw new Error("Escribe un email válido.");
-      const [a, z, { data: c }] = await Promise.all([ajustes(eid), aws(eid), db.from("mkt_em_campanas").select("id,empresa_id,nombre,asunto,previo,bloques").eq("id", String(b.campana)).eq("empresa_id", eid).maybeSingle()]);
-      if (!z || !a.dominio) throw new Error("Falta conectar Amazon SES (pestaña Entregabilidad).");
+      const [a, z, { data: c }] = await Promise.all([ajustes(eid), aws(eid), db.from("mkt_em_campanas").select("id,empresa_id,nombre,asunto,previo,bloques,secuencia_id").eq("id", String(b.campana)).eq("empresa_id", eid).maybeSingle()]);
+      if (!z || !a.dominio) throw new Error("Falta conectar Amazon SES (pestaña Ajustes).");
       if (!c) throw new Error("Campaña no encontrada");
-      try { await z.ses("POST", "/outbound-emails", mensaje(a, c as Campana, { email: para, nombre: null, baja: "00000000-0000-0000-0000-000000000000" }, true)); }
+      let ev: Evento | null = null;
+      if (c.secuencia_id) {
+        const { data: s } = await db.from("mkt_em_secuencias").select("eventos").eq("id", c.secuencia_id).maybeSingle();
+        const es = ((s?.eventos ?? []) as Evento[]).sort((x, y) => Date.parse(x.at) - Date.parse(y.at));
+        ev = es.find((x) => Date.parse(x.at) > Date.now()) ?? es.at(-1) ?? { at: new Date(Date.now() + 3 * 86400000).toISOString(), enlace: a.base_url };
+      }
+      try { await z.ses("POST", "/outbound-emails", mensaje(a, conEvento(c as Campana, ev), { email: para, nombre: null, evento: ev, baja: "00000000-0000-0000-0000-000000000000" }, true)); }
       catch (e) {
         if (e instanceof ErrorAws && /not verified/i.test(e.message)) throw new Error(a.ses.produccion ? "El dominio aún no está verificado: revisa los registros DNS." : "Amazon sigue en modo de pruebas: solo deja enviar a direcciones verificadas en su consola hasta que apruebe la cuenta.");
         throw e;
