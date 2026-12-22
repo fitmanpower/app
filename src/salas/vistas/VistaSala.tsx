@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { crearSesion, borrarSesion, enlaceClase, guardarSala, guardarSesion, leerSala, type Sala, type SesionFila } from "../datos";
-import { aSegundos, cuandoPedirNombre, fuenteDe, hms, parsearNombres, type Ajustes, type AjustesIA, type AjustesParticipantesIA, type RitmoParticipantes } from "../modelo";
+import { aSegundos, cuandoPedirNombre, fuenteDe, hms, parsearNombres, type Ajustes, type AjustesIA, type AjustesParticipantesIA, type AjustesReplay, type RitmoParticipantes } from "../modelo";
 import { Dirigir } from "./Dirigir";
 import { Guion } from "./Guion";
 import { Resultados } from "./Resultados";
@@ -63,6 +63,7 @@ function Preparar({ sala, guardar }: { sala: Sala; guardar: (c: Partial<Sala>) =
   const a = sala.ajustes, aj = (c: Partial<Ajustes>) => guardar({ ajustes: { ...a, ...c } });
   const ia = a.ia_carlos ?? {}, setIa = (c: Partial<AjustesIA>) => aj({ ia_carlos: { ...ia, ...c } });
   const part = a.ia_participantes ?? {}, setPart = (c: Partial<AjustesParticipantesIA>) => aj({ ia_participantes: { ...part, ...c } });
+  const rep = a.replay ?? {}, setRep = (c: Partial<AjustesReplay>) => aj({ replay: { ...rep, ...c } });
   const modoNombre = cuandoPedirNombre(a);
   return (
     <section className="sl-prep">
@@ -154,6 +155,34 @@ function Preparar({ sala, guardar }: { sala: Sala; guardar: (c: Partial<Sala>) =
             }}
           />
         </>}
+      </div>
+
+      <div className="sl-box">
+        <label className="ck sl-box-ck">
+          <input type="checkbox" checked={!!rep.activo} onChange={(e) => setRep({ activo: e.target.checked })} />
+          <b>🎬 Activar replay al terminar la clase</b>
+        </label>
+        {rep.activo && <div className="sl-campos">
+          <label className="sl-campo">
+            Disponible hasta (opcional)
+            <input
+              type="datetime-local"
+              value={rep.hasta ? paraInput(rep.hasta) : ""}
+              onChange={(e) => {
+                const v = e.target.value;
+                void setRep({ hasta: v ? new Date(v).toISOString() : undefined });
+              }}
+            />
+            <small>{rep.hasta ? "Pasada esta fecha se ocultará el replay." : "Vacío = disponible sin fecha límite."}</small>
+          </label>
+          <Campo
+            t="Vídeo del replay (opcional)"
+            v={rep.video ?? ""}
+            ph="https://youtu.be/… o .mp4"
+            ayuda={rep.video && !fuenteDe(rep.video) ? "⚠️ Enlace no válido (YouTube o .mp4)" : "Si lo dejas vacío, usa el vídeo de la clase o el enlace del directo."}
+            alCambiar={(v) => setRep({ video: v.trim() || undefined })}
+          />
+        </div>}
       </div>
 
       <details className="sl-mas"><summary>Textos de entrada, final y enlace de venta</summary><div className="sl-campos">

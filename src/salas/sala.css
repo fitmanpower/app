@@ -90,3 +90,12 @@
 .sala-pide-fila{display:flex;gap:8px;width:100%}
 .sala-pide-fila input{flex:1;min-width:0;min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:8px 12px;font-size:16px}
 .sala-chat form .sala-pide-ok{width:auto;height:auto;min-height:44px;padding:0 16px;border-radius:10px;font-weight:800;font-size:14px}
+
+/* Modo Replay (grabación con controles al terminar la clase) */
+.sala-replay{min-height:100dvh;max-width:960px;margin:0 auto;padding:24px 18px 40px;display:flex;flex-direction:column;gap:14px;justify-content:center}
+.sala-replay h1{font-size:clamp(22px,4vw,30px);font-weight:800;line-height:1.18}
+.sala-replay-cab{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.sala-replay-badge{display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border-radius:999px;background:var(--soft);border:1px solid var(--line);color:var(--y);font-size:12.5px;font-weight:700}
+.sala-esc.replay{border-radius:12px}
+.sala-replay-txt{color:var(--mut);white-space:pre-line;font-size:15.5px}
+.sala-replay-cta{align-self:flex-start;min-width:240px}

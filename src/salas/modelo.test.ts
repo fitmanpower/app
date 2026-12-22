@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   aSegundos, botonActivo, buscarPreguntaParecida, cuandoPedirNombre, curva, enPantalla, etiqueta,
   etiquetaPanel, faseDe, fuenteDe, hms, lineasChat, nombreParticipanteIA, qaPendientes,
-  elegirParticipanteParaMensaje, elegirParticipanteParaQa, elencoParticipantes, esElegibleRespuestaParticipante, intervaloParticipantes, parsearNombres, resolverQa, similitudPregunta, type Cue, type Mensaje, type Visita,
+  elegirParticipanteParaMensaje, elegirParticipanteParaQa, elencoParticipantes, esElegibleRespuestaParticipante, intervaloParticipantes, parsearNombres, replayDisponible, resolverQa, similitudPregunta, type Cue, type Mensaje, type Visita,
 } from "./modelo.ts";
 
 const T0 = Date.parse("2026-12-20T18:00:00Z");
@@ -198,4 +198,24 @@ test("participantes IA: protección anti-bucle (solo responde a oyentes reales c
   assert.equal(esElegibleRespuestaParticipante({ e: true, visita_id: null, t: "Bienvenidas a todas" }), false);
   assert.equal(esElegibleRespuestaParticipante({ e: false, o: true, visita_id: "v-1", t: "Mensaje oculto largo" }), false);
   assert.equal(esElegibleRespuestaParticipante({ e: false, visita_id: "v-1", t: "hola!" }), false);
+});
+
+test("modo replay: activo/inactivo, caducidad y resolución de enlace de vídeo", () => {
+  const yt = "https://youtu.be/dQw4w9WgXcQ";
+  const mp4 = "https://cdn.example.com/clase.mp4";
+  // Inactivo por defecto
+  assert.equal(replayDisponible({ ajustes: {}, video: yt, directo: null }, T0), null);
+  assert.equal(replayDisponible({ ajustes: { replay: { activo: false } }, video: yt, directo: null }, T0), null);
+  // Activo sin límite usando sala.video
+  assert.deepEqual(replayDisponible({ ajustes: { replay: { activo: true } }, video: yt, directo: null }, T0), { url: yt, hasta: null });
+  // Activo en sala directo usando sesion.directo como fallback
+  assert.deepEqual(replayDisponible({ ajustes: { replay: { activo: true } }, video: null, directo: yt }, T0), { url: yt, hasta: null });
+  // Vídeo específico de replay prevalece
+  assert.deepEqual(replayDisponible({ ajustes: { replay: { activo: true, video: mp4 } }, video: yt, directo: null }, T0), { url: mp4, hasta: null });
+  // Con fecha límite: antes disponible, después caducado
+  const hasta = iso(3600);
+  assert.deepEqual(replayDisponible({ ajustes: { replay: { activo: true, hasta } }, video: yt, directo: null }, T0 + 1000), { url: yt, hasta });
+  assert.equal(replayDisponible({ ajustes: { replay: { activo: true, hasta } }, video: yt, directo: null }, T0 + 3600_000), null);
+  // Sin enlace válido no se muestra
+  assert.equal(replayDisponible({ ajustes: { replay: { activo: true, video: "https://loom.com/abc" } }, video: null, directo: null }, T0), null);
 });
