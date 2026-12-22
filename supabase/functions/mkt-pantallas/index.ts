@@ -3,7 +3,6 @@
 //   POST ?accion=procesar {empresa, id}   (JWT, quien la grabó) junta el audio, lo transcribe, la IA resume y saca capítulos; si es feedback, avisa por email
 //   POST ?accion=resumir {empresa, id}    (JWT, quien la grabó o admin) vuelve a hacer el resumen con la transcripción (p. ej. tras editarla)
 //   POST ?accion=sop {empresa, id}        (JWT, quien puede verla) la IA escribe el SOP paso a paso con el segundo de cada paso (el navegador saca las capturas)
-//   POST ?accion=info {token}             (sin sesión) título, autor y miniatura para la vista previa del enlace (no cuenta vista)
 //   POST ?accion=publica {token}          (sin sesión) datos, comentarios y enlaces firmados de una grabación con el enlace público activado
 //   POST ?accion=comentar {token, nombre, texto, s, emoji?} (sin sesión) comentario o reacción de quien la ve por el enlace; los comentarios avisan por email a quien la grabó
 //   POST ?accion=repasar                  (cron cada 5 min, x-sync-key) termina las que se quedaron a medias
@@ -226,16 +225,6 @@ Deno.serve(async (req) => {
       const { data: k } = await db.from("mkt_config").select("valor").eq("clave", "sync_key").maybeSingle();
       if (!k?.valor || req.headers.get("x-sync-key") !== k.valor) return json({ error: "No autorizado" }, 401);
       return json(await repasar());
-    }
-
-    // Vista previa del enlace (WhatsApp, etc.): título, autor y miniatura, sin contar una vista.
-    if (accion === "info") {
-      const tk = String(body.token ?? "");
-      if (!/^[0-9a-f-]{36}$/i.test(tk)) return json({ error: "Enlace no válido" }, 404);
-      const { data } = await db.from("mkt_pantallas").select("titulo,autor_nombre,duracion_s,descripcion,resumen,poster").eq("token", tk).eq("publico", true).maybeSingle();
-      if (!data) return json({ error: "Este vídeo no existe o ya no se comparte" }, 404);
-      const poster = data.poster ? (await db.storage.from(BUCKET).createSignedUrl(data.poster, 3600)).data?.signedUrl ?? null : null;
-      return json({ titulo: data.titulo, autor: data.autor_nombre, duracion_s: data.duracion_s, descripcion: data.descripcion, resumen: (data.resumen as any)?.resumen ?? null, poster });
     }
 
     if (accion === "publica") {
