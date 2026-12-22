@@ -6,11 +6,12 @@ export type Reglas = { modo: "todas" | "alguna"; reglas: Regla[] };
 export const sinReglas = (modo: Reglas["modo"] = "todas"): Reglas => ({ modo, reglas: [] });
 
 export type Opcion = { v: string; t: string };
-export type Catalogo = { listas: Opcion[]; etiquetas: Opcion[]; emails: Opcion[]; formularios: Opcion[]; secuencias: Opcion[]; segmentos: Opcion[]; citas: Opcion[] };
+export type Catalogo = { listas: Opcion[]; etiquetas: Opcion[]; emails: Opcion[]; formularios: Opcion[]; secuencias: Opcion[]; segmentos: Opcion[]; citas: Opcion[];
+  /** Si la secuencia va con un embudo: las fechas de sus lanzamientos y sus variables. */ fechas?: Opcion[]; vars?: Record<string, string> };
 export const CATALOGO_VACIO: Catalogo = { listas: [], etiquetas: [], emails: [], formularios: [], secuencias: [], segmentos: [], citas: [] };
 export const ESTADOS_LLAMADA: Opcion[] = ESTADOS_VISIBLES.map((e) => ({ v: e.k, t: e.t }));
 
-type Tipo = { c: string; g: string; si: string; no: string; elige?: keyof Catalogo; libre?: string; n?: string; dias?: string; opcional?: boolean };
+type Tipo = { c: string; g: string; si: string; no: string; elige?: Exclude<keyof Catalogo, "fechas" | "vars">; libre?: string; n?: string; dias?: string; opcional?: boolean };
 /** dias: texto de detrás del número; vacío o 0 = desde siempre (menos en «alta»). */
 export const TIPOS: Tipo[] = [
   { c: "abrio", g: "Lo que hace con tus emails", si: "Ha abierto algún email", no: "No ha abierto ningún email", dias: "en los últimos días" },

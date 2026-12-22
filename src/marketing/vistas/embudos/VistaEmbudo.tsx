@@ -12,13 +12,14 @@ import { Constructor } from "./Constructor";
 import { Asistente } from "./Asistente";
 import { PanelCuellos } from "./CuellosBotella";
 import { Mapa } from "./Mapa";
+import { Lanzamientos } from "./Lanzamientos";
 import { aBloques, type Flujo } from "../../embudos/flujo";
 import { metricasDeFlujo, metricasPiezas } from "../../embudos/piezas";
 import { avisarEmbudos } from "../../componentes/Lateral";
 import { supabase } from "@/lib/supabase";
 
-type Ver = "mapa" | "resultados" | "cuellos" | "metricas" | "ajustes";
-const TXT: Record<Ver, string> = { mapa: "🗺️ Mapa", resultados: "Resultados", cuellos: "🚦 Cuellos de botella", metricas: "Métricas", ajustes: "Ajustes" };
+type Ver = "mapa" | "lanzamientos" | "resultados" | "cuellos" | "metricas" | "ajustes";
+const TXT: Record<Ver, string> = { mapa: "🗺️ Mapa", lanzamientos: "🚀 Lanzamientos", resultados: "Resultados", cuellos: "🚦 Cuellos de botella", metricas: "Métricas", ajustes: "Ajustes" };
 
 export function VistaEmbudo({ id }: { id: string }) {
   const { editor, aviso, sesion } = useMarketing();
@@ -102,7 +103,7 @@ export function VistaEmbudo({ id }: { id: string }) {
         <h1>{emb.nombre}</h1>
         <span className="sp" />
         <div className="seg" role="group" aria-label="Vista">
-          {(["mapa", "resultados", "cuellos", "metricas", "ajustes"] as Ver[]).map((v) => (
+          {(["mapa", "lanzamientos", "resultados", "cuellos", "metricas", "ajustes"] as Ver[]).map((v) => (
             <button key={v} type="button" aria-pressed={ver === v} onClick={() => setVer(v)}>{TXT[v]}</button>
           ))}
         </div>
@@ -110,6 +111,7 @@ export function VistaEmbudo({ id }: { id: string }) {
       {emb.descripcion && <p className="sub">{emb.descripcion}</p>}
 
       {ver === "mapa" && <Mapa emb={emb} eds={eds} editor={editor} onGuardar={guardarMapa} irATabla={() => setVer("resultados")} empezarEditando={qs.get("editar") === "1"} />}
+      {ver === "lanzamientos" && <Lanzamientos emb={emb} eds={eds} recargar={cargar} />}
       {ver === "resultados" && (
         <TablaEmbudo emb={emb} eds={eds} editor={editor} onCambiar={cambiarEdicion} onNueva={nuevaEdicion} onBorrar={quitarEdicion} onRefrescar={refrescar}
           irAMetricas={() => setVer("metricas")} onCuellos={verCuellos}

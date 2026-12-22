@@ -39,7 +39,7 @@ export const ACCIONES: { k: string; g: string; ico: string; t: string; d: string
 ];
 export const accionDe = (p: Paso) => ACCIONES.find((a) => a.k === (p.t === "espera" ? p.modo : p.t))!;
 
-export const DISPARADORES: { t: Disparador["t"]; n: string; elige?: keyof Catalogo; todos?: string }[] = [
+export const DISPARADORES: { t: Disparador["t"]; n: string; elige?: Exclude<keyof Catalogo, "fechas" | "vars">; todos?: string }[] = [
   { t: "formulario", n: "Completa el formulario", elige: "formularios", todos: "cualquier formulario" },
   { t: "lista", n: "Entra en la lista", elige: "listas", todos: "cualquier lista" },
   { t: "etiqueta", n: "Recibe la etiqueta", todos: "cualquier etiqueta" },
@@ -65,9 +65,10 @@ export function describirPaso(p: Paso, cat: Catalogo, emails: Map<string, Campan
       if (p.modo === "hora") return `Esperar a las ${p.hora}${p.dias.length && p.dias.length < 7 ? ` del próximo ${p.dias.map((d) => DIAS[d - 1]).join(" o ")}` : ""}`;
       if (p.modo === "fecha") return p.at ? `Esperar al ${new Date(p.at).toLocaleString("es-ES", { timeZone: "Europe/Madrid", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}` : "Esperar a un día concreto";
       if (p.modo === "condicion") return `Esperar hasta que: ${describir(p.reglas, cat)} (máximo ${cantidad(p.n, p.u)})`;
-      if (p.d !== undefined) return `Esperar a las ${p.hora ?? "10:00"} ${p.d === 0 ? "del día del evento" : `de ${cantidad(Math.abs(p.d), "d")} ${p.d < 0 ? "antes" : "después"} del evento`}`;
-      if (!p.min) return "Esperar a que empiece el evento";
-      { const { n, u } = partirMin(p.min); return `Esperar hasta ${cantidad(n, u)} ${p.min < 0 ? "antes" : "después"} del evento`; }
+      const ev = p.k ? `de ${cat.fechas?.find((f) => f.v === p.k)?.t ?? p.k}` : "del evento";
+      if (p.d !== undefined) return `Esperar a las ${p.hora ?? "10:00"} ${p.d === 0 ? `del día ${ev}` : `de ${cantidad(Math.abs(p.d), "d")} ${p.d < 0 ? "antes" : "después"} ${ev}`}`;
+      if (!p.min) return p.k ? `Esperar al momento ${ev}` : "Esperar a que empiece el evento";
+      { const { n, u } = partirMin(p.min); return `Esperar hasta ${cantidad(n, u)} ${p.min < 0 ? "antes" : "después"} ${ev}`; }
     case "si": return `Si ${describir(p.reglas, cat)}`;
     case "ab": return `Prueba A/B: ${p.pct} % por el camino A y ${100 - p.pct} % por el B`;
     case "etiqueta": return `${p.op === "quitar" ? "Quitar" : "Poner"} la etiqueta ${p.v ? `«${p.v}»` : "(sin escribir)"}${p.donde === "crm" ? " en el CRM" : ""}`;
@@ -101,9 +102,9 @@ export function revisarSecuencia(s: Editable, eventos: Evento[], cat: Catalogo, 
     if (p.t === "email") {
       const c = emails.get(p.c);
       if (!c) mal("el email ya no existe. Quita el paso y crea otro.");
-      else { const f = revisar(c, true).filter((x) => x.nivel === "mal"); if (f.length) mal(`«${c.nombre}»: ${f.map((x) => x.t).join(" ")}`); if (/\{\{\s*(fecha|hora|enlace)_evento/.test(JSON.stringify([c.asunto, c.previo, c.bloques]))) evento = true; }
+      else { const f = revisar(c, true, cat.vars).filter((x) => x.nivel === "mal"); if (f.length) mal(`«${c.nombre}»: ${f.map((x) => x.t).join(" ")}`); if (/\{\{\s*(fecha|hora|enlace)_evento/.test(JSON.stringify([c.asunto, c.previo, c.bloques]))) evento = true; }
     } else if (p.t === "espera") {
-      if (p.modo === "evento") evento = true;
+      if (p.modo === "evento") { evento = true; if (p.k && !cat.fechas?.some((f) => f.v === p.k)) mal(`la fecha «${p.k}» no está en el lanzamiento del embudo.`); }
       if (p.modo === "fecha" && !p.at) mal("falta la fecha.");
       if (p.modo === "condicion") reglas(p.reglas, p.id, `la condición del paso ${num.get(p.id)}`, true);
     } else if (p.t === "si") reglas(p.reglas, p.id, `la condición del paso ${num.get(p.id)}`, true);
@@ -114,7 +115,7 @@ export function revisarSecuencia(s: Editable, eventos: Evento[], cat: Catalogo, 
     else if (p.t === "webhook" && !/^https:\/\/[^\s]+\.[^\s]+$/.test(p.v.trim())) mal("la dirección tiene que empezar por https://");
     else if (p.t === "ir" && !num.has(p.v)) mal("elige a qué paso va.");
   }
-  if (evento && !eventos.some((e) => Date.parse(e.at) > ahora)) out.push({ nivel: "mal", t: "Usa la fecha del evento, pero no hay ninguna fecha próxima. Añádela en «Fechas del evento»." });
+  if (evento && !eventos.some((e) => Date.parse(e.at) > ahora)) out.push({ nivel: "mal", t: `Usa la fecha del evento, pero no hay ninguna fecha próxima. ${cat.vars ? "Crea el próximo lanzamiento en su embudo." : "Añádela en «Fechas del evento»."}` });
   if (daVueltas(s.pasos)) out.push({ nivel: "mal", t: "Da vueltas sin parar: pon una espera entre los pasos que se repiten." });
   return out;
 }
