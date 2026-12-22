@@ -158,6 +158,18 @@ export function FinBloques({ bloques, d, zona, duracion, alClic }: { bloques: Bl
   })}</div>;
 }
 
+/** Enlace de llamada de seguimiento (?semana=<lunes>): solo los huecos de esa semana. Si esa semana ya no queda
+ *  ninguno, los siguientes que haya; y si tampoco, todos. */
+function soloSemana(l: Hueco[]): Hueco[] {
+  const s = new URLSearchParams(window.location.search).get("semana");
+  if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return l;
+  const ini = new Date(s + "T00:00:00").getTime(), fin = ini + 7 * 864e5;
+  const en = l.filter((h) => { const t = Date.parse(h.inicio); return t >= ini && t < fin; });
+  if (en.length) return en;
+  const despues = l.filter((h) => Date.parse(h.inicio) >= ini);
+  return despues.length ? despues : l;
+}
+
 export function Reserva({ slug }: { slug: string }) {
   const [info, setInfo] = useState<Info | null>(null);
   const [paso, setPaso] = useState<Paso>({ t: "cargando" });
@@ -276,7 +288,7 @@ export function Reserva({ slug }: { slug: string }) {
     huecosYa.current = null;
     p.then((j: { huecos: Hueco[]; sin_coach?: boolean }) => {
       if (j.sin_coach) setPaso({ t: "error", msg: "No encontramos a tu coach con estos datos. Usa el enlace que te ha mandado tu coach o escríbele, por favor." });
-      else setHuecos(j.huecos);
+      else setHuecos(soloSemana(j.huecos));
     }, (e) => setPaso({ t: "error", msg: e.message }));
   }, [paso, huecos, slug]); // eslint-disable-line react-hooks/exhaustive-deps
 

@@ -67,7 +67,7 @@ export function SeguimientoApp({ c }: { k: Kit; c: any }) {
         {prox ? <span style={{ fontSize: 14 }}>Tu próxima llamada toca en la <b>semana {prox.semana}</b>, del {fd(prox.lunes)} al {fd(addD(prox.lunes, 6))}.</span>
           : <span className="muted" style={{ fontSize: 13 }}>Tu entrenador te dirá cada cuántas semanas hacéis la llamada.</span>}
         <span className="muted" style={{ fontSize: 13 }}>Después de cada llamada verás aquí el resumen y lo que acordasteis.</span>
-        {d.slug ? <a className="p btn-link" href={`/r/${d.slug}?${q}`} target="_blank" rel="noopener noreferrer"><Icono k="cal" />Reservar llamada de seguimiento</a>
+        {d.slug ? <a className="p btn-link" href={`/r/${d.slug}?${q}${prox ? `&semana=${prox.lunes}` : ""}`} target="_blank" rel="noopener noreferrer"><Icono k="cal" />Reservar llamada de seguimiento</a>
           : <span className="muted" style={{ fontSize: 13 }}>Tu entrenador aún no tiene abierta la agenda de seguimiento.</span>}
       </div>
 

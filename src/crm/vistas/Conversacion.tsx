@@ -3,6 +3,7 @@
 // solos (webhook de Meta o de nuestro servidor de WhatsApp) y se puede escribir desde aquí, por Instagram o por WhatsApp.
 // Con «grupo» enseña un grupo de WhatsApp. Si la llamada viene de la hoja, también el documento con la conversación.
 import { BotonEnlaceReserva, personalizarEnlaces } from "./EnlaceReserva";
+import { AvisoSeguimiento, BotonSeguimiento, useSeguimientoGrupo } from "./BotonSeguimiento";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { IcoCarita, IcoCheck, IcoNota, IcoPapelera, IcoChincheta, IcoChispa, IcoClip, IcoEnviar, IcoResponder } from "./Iconos";
@@ -179,6 +180,9 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
   const ultLead = [...(msgs ?? [])].reverse().find((m) => !m.nos && (m.canal ?? "IG") === "IG")?.at ?? null;
   const v = canal === "WA" ? { puede: true, txt: "" } : ventana(ultLead);
   const destino = grupo ? { grupo: grupo.jid, uso } : { persona: personaId, uso };
+  // Soporte: la clienta del grupo y su llamada de seguimiento (botón 📅 y aviso la semana antes; solo lo ve el equipo).
+  const seg = useSeguimientoGrupo(sesion.empresaId, uso === "soporte" ? grupo : undefined);
+  const ponerTexto = (x: string) => { setTexto((t) => (t.trim() ? t.replace(/\s*$/, "\n") : "") + x); cajaTexto.current?.focus(); };
   const subir = async (f: File | Blob, nombre: string, audio = false) => {
     if (enviando) return;
     setEnviando(true);
@@ -354,6 +358,7 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
                   <button type="button" className="wa-icono" onClick={() => setRespondiendo(null)} aria-label="Cancelar respuesta" title="Cancelar">×</button>
                 </div>
               )}
+              {grupo && uso === "soporte" && !nota && <AvisoSeguimiento empresa={sesion.empresaId} grupo={grupo} d={seg} alCrear={ponerTexto} />}
               {nota && <div className="wa-nota-aviso"><IcoNota t={14} /> Nota interna: solo la ve el equipo, no se envía.</div>}
               <div className={"wa-barra" + (nota ? " nota" : "")}>
                 <button type="button" className={"wa-icono wa-mas" + (extras ? " on" : "")} onClick={() => setExtras(!extras)} title={extras ? "Cerrar" : "Nota, adjuntar, enlace de reserva, emojis"} aria-label="Más opciones" aria-expanded={extras}>
@@ -365,7 +370,8 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
                   <input ref={archivoRef} type="file" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void subir(f, f.name); }} />
                 </>}
                 {!nota && !grupo && <BotonEnlaceReserva empresa={sesion.empresaId} personaId={personaId} canal={canal} disabled={!v.puede}
-                  alCrear={(url) => { setTexto((t) => (t.trim() ? t.replace(/\s*$/, "\n") : "") + url); cajaTexto.current?.focus(); }} />}
+                  alCrear={ponerTexto} />}
+                {!nota && grupo && uso === "soporte" && <BotonSeguimiento empresa={sesion.empresaId} d={seg} disabled={!v.puede} alCrear={ponerTexto} />}
                 <BotonEmojis disabled={!v.puede && !nota} alElegir={ponerEmoji} />
                 </div>
                 <textarea ref={cajaTexto} onFocus={() => setExtras(false)} value={texto} onChange={(e) => setTexto(e.target.value)}
