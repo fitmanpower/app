@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { leerAgendas, leerEquipo } from "@/ventas/datos";
-import { ESTADOS_CITA, ESTADOS_ELEGIBLES, estadoDe } from "@/ventas/logica";
+import { ESTADOS_CITA, ESTADOS_ELEGIBLES, ESTADOS_VISIBLES, estadoDe } from "@/ventas/logica";
 import { leerNumerosUso, type FiltroNumeros, type NumeroUso } from "@/crm/datos";
 import { Avatar } from "@/crm/vistas/PanelChat";
 import ChatWhatsApp from "@/formularios/vistas/ChatWhatsApp";
@@ -241,7 +241,7 @@ export function VistaCloser() {
         <label>Origen<select value={fOrigen} onChange={(e) => setFOrigen(e.target.value)}>
           <option value="">Todos</option>{agendas.filter((a) => ventas.includes(a.id)).map((a) => <option key={a.id} value={a.id}>{a.nombre}</option>)}</select></label>
         <label>Estado de llamada<select value={fEstado} onChange={(e) => setFEstado(e.target.value)}>
-          <option value="">Todos</option>{ESTADOS_ELEGIBLES.map((e) => <option key={e.k} value={e.k}>{e.t}</option>)}</select></label>
+          <option value="">Todos</option>{ESTADOS_VISIBLES.map((e) => <option key={e.k} value={e.k}>{e.t}</option>)}</select></label>
         {verCloser && <label>Closer<select value={fCloser} onChange={(e) => setFCloser(e.target.value)}>
           <option value="">Todos</option>{closersVisibles.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}</select></label>}
         {hayFiltros && <button type="button" className="btn mini ghost" onClick={() => { setFOrigen(""); setFEstado(""); setFCloser(""); setQ(""); }}>Quitar filtros</button>}

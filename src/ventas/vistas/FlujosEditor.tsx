@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useNumerosWa } from "@/formularios/vistas/RecordatoriosEditor";
 import { SelectEnvioEmail } from "@/formularios/vistas/EnvioEmail";
-import { DISPARADORES, RESULTADOS, ESTADOS_ELEGIBLES, flujoRecomendado, idReceta, recetaSugerida, type AdjuntoFlujo, type Agenda, type CondFlujo, type DisparadorFlujo, type Flujo, type PasoFlujo, type Resultado } from "../logica";
+import { DISPARADORES, RESULTADOS, ESTADOS_ELEGIBLES, ESTADOS_VISIBLES, flujoRecomendado, idReceta, recetaSugerida, type AdjuntoFlujo, type Agenda, type CondFlujo, type DisparadorFlujo, type Flujo, type PasoFlujo, type Resultado } from "../logica";
 
 const nid = () => "f" + Math.random().toString(36).slice(2, 9);
 const VARS = ["nombre", "nombre_completo", "cuando", "fecha", "hora", "closer", "setter", "meet", "enlace", "calendario", "telefono", "email", "no_cualifica", "ficha"];
@@ -17,7 +17,7 @@ const CONDS: { k: CondFlujo["k"]; t: string }[] = [
   { k: "cualifica", t: "Cualifica (formulario)" }, { k: "setteo", t: "Requiere setteo" }, { k: "no_cualifica", t: "No cualifica" },
   { k: "respondio", t: "Ha contestado (desde la última espera a que conteste)" }, { k: "estado", t: "La llamada está en un estado" }, { k: "ia", t: "La IA revisa la conversación…" },
 ];
-const ESTADO_T = (k: string) => ESTADOS_ELEGIBLES.find((e) => e.k === k)?.t ?? k;
+const ESTADO_T = (k: string) => ESTADOS_VISIBLES.find((e) => e.k === k)?.t ?? k;
 
 type TipoNuevo = PasoFlujo["tipo"] | "respuesta" | "aviso" | "hora";
 const diaTxt = (d: number) => (d === 0 ? "el día de la llamada" : d === 1 ? "el día antes" : `${d} días antes`);
@@ -275,7 +275,7 @@ function EdCond({ c, editor, cambiar }: { c: CondFlujo; editor: boolean; cambiar
       const k = e.target.value as CondFlujo["k"];
       cambiar(k === "estado" ? { k, estados: ["confirmada"] } : k === "ia" ? { k, pregunta: "¿Tiene dudas u objeciones sin resolver antes de la llamada?" } : { k } as CondFlujo);
     }}>{CONDS.map((x) => <option key={x.k} value={x.k}>{x.t}</option>)}</select></label>
-    {c.k === "estado" && <div className="flu-chips">{ESTADOS_ELEGIBLES.map((e) => (
+    {c.k === "estado" && <div className="flu-chips">{ESTADOS_VISIBLES.map((e) => (
       <label key={e.k} className="frm-check"><input type="checkbox" checked={c.estados.includes(e.k)} disabled={!editor}
         onChange={(ev) => cambiar({ k: "estado", estados: ev.target.checked ? [...c.estados, e.k] : c.estados.filter((s) => s !== e.k) })} /> {e.t}</label>))}</div>}
     {c.k === "ia" && <label className="ge-campo">Pregunta para la IA (lee la conversación con el lead y las respuestas del formulario y contesta sí o no)

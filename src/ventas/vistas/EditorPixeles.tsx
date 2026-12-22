@@ -4,13 +4,13 @@
 // Así Meta aprende de los leads buenos (los que cualifican, los que hacen la llamada o los que compran) y no de todos.
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { ESTADOS_ELEGIBLES, EVENTOS_META, type Agenda, type Pixel } from "../logica";
+import { ESTADOS_VISIBLES, EVENTOS_META, type Agenda, type Pixel } from "../logica";
 
 const nid = () => "px" + Math.random().toString(36).slice(2, 8);
 
 function resumen(p: Pixel): string {
   const cuando = p.cuando === "reserva" ? "al reservar"
-    : `al pasar a ${(p.estados ?? []).map((k) => ESTADOS_ELEGIBLES.find((e) => e.k === k)?.t ?? k).join(" o ") || "(elige estado)"}`;
+    : `al pasar a ${(p.estados ?? []).map((k) => ESTADOS_VISIBLES.find((e) => e.k === k)?.t ?? k).join(" o ") || "(elige estado)"}`;
   return `${p.evento || "(sin evento)"} · ${cuando}${p.solo_cualifica ? (p.y_setter ? " · si cualifica o el setter lo pasa al closer" : " · solo si cualifica") : ""}`;
 }
 
@@ -89,7 +89,7 @@ export function EditorPixeles({ x, set, editor, aviso }: { x: Agenda; set: <K ex
           <label className="ge-campo">Cuándo se manda<select value={p.cuando} disabled={!editor} onChange={(e) => cambiar(p.id, { cuando: e.target.value as Pixel["cuando"] })}>
             <option value="reserva">Al reservar la llamada</option><option value="estado">Cuando la llamada pasa a un estado</option></select></label>
           {p.cuando === "estado" && <div className="ge-campo"><span>Estados</span>
-            <div className="px-estados">{ESTADOS_ELEGIBLES.map((e) => (
+            <div className="px-estados">{ESTADOS_VISIBLES.map((e) => (
               <label key={e.k} className="frm-check"><input type="checkbox" checked={!!p.estados?.includes(e.k)} disabled={!editor}
                 onChange={(ev) => cambiar(p.id, { estados: ev.target.checked ? [...(p.estados ?? []), e.k] : (p.estados ?? []).filter((k) => k !== e.k) })} /> {e.t}</label>))}</div>
             <small>Se manda una vez por llamada y estado, en cuanto alguien del equipo (o Google Calendar) la cambia.</small></div>}

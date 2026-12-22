@@ -14,14 +14,14 @@ export const RESULTADOS: { k: Resultado; t: string; d: string }[] = [
 /** Otros finales que se pueden poner desde el aviso de llamadas sin resultado. */
 export const OTROS_FINALES: { k: Resultado; t: string }[] = [
   { k: "no_asiste", t: "No asiste" },
-  { k: "realizada_no_cualifica", t: "Realizada, no cualifica" },
+  { k: "realizada_no_cualifica", t: "No cualifica tras la llamada" },
   { k: "pendiente_reagenda", t: "Pendiente de reagenda" },
 ];
 /** Elegir uno de estos en el desplegable abre el paso guiado (piden datos). */
 export const CON_PASO = ["cerrada", "reserva", "en_fup", "no_cerrada"];
 export const esPendiente = (e: string) => ACTIVAS.includes(e);
 export const esHecha = (e: string) => HECHAS.includes(e);
-/** Sin resultado: aún «por hacer» o «Realizada» a secas. */
+/** Sin resultado: aún «por hacer» o «Falta resultado» (la grabación dice que se hizo). */
 export const sinResultado = (e: string) => esPendiente(e) || e === "realizada";
 export const esCierre = (l: Pick<LlamadaCloser, "estado">) => VENTAS.includes(l.estado);
 
