@@ -151,9 +151,9 @@ export type Repesca = {
   id: string; empresa_id: string; nombre: string; objetivo: string | null; mensaje: string | null;
   estados: string[]; motivos: string[]; tipos: string[]; meses_min: number; activa: boolean; created_at: string;
   embudo_id?: string | null; edicion_id?: string | null; paso_id?: string | null;
-  metricas?: { total: number; escritos: number; responden: number; se_unen: number } | null;
+  metricas?: { total: number; escritos: number; responden: number; se_unen: number; compran?: number } | null;
 };
-export type MarcaRepesca = { repesca_id: string; cita_id: string; estado: "escrito" | "respondio" | "interesada" | "no_interesada" | "se_une" | "descartada"; nota: string | null; por_nombre: string | null; at: string };
+export type MarcaRepesca = { repesca_id: string; cita_id: string; estado: "escrito" | "respondio" | "interesada" | "no_interesada" | "se_une" | "compra" | "descartada"; nota: string | null; por_nombre: string | null; at: string };
 
 /** Motivos de no cierre y tipos de lead de la empresa (vacíos si aún no se han configurado). */
 export async function leerRepescaCfg(eid: string): Promise<RepescaCfg> {
@@ -221,7 +221,26 @@ export async function crearEdicionRepesca(eid: string, embudo: string, nombre: s
   return data as { id: string; nombre: string; fecha_clave: string | null };
 }
 /** Guarda las métricas de la repesca y las suma en la edición del embudo (en las métricas de su pieza). */
-export async function guardarMetricasRepesca(repesca: string, m: { total: number; escritos: number; responden: number; se_unen: number }, claves: Record<string, string>) {
+export async function guardarMetricasRepesca(repesca: string, m: { total: number; escritos: number; responden: number; se_unen: number; compran: number }, claves: Record<string, string>) {
   const { error } = await supabase().rpc("mkt_repesca_metricas_guardar", { p_repesca: repesca, p_metricas: m, p_claves: claves });
   if (error && !/function|schema cache/i.test(error.message)) throw new Error(error.message);
+}
+
+/** Quién está en la comunidad de WhatsApp de la edición de la repesca (por persona o por los 9 últimos dígitos del teléfono). */
+export type Unido = { entra_at: string | null; ya_estaba: boolean; sigue: boolean };
+export type Unidos = { comunidad: boolean; porPersona: Map<string, Unido>; porTel: Map<string, Unido> };
+export async function leerUnidosRepesca(r: { id: string; edicion_id?: string | null }, personas: string[], tels: string[]): Promise<Unidos> {
+  const out: Unidos = { comunidad: false, porPersona: new Map(), porTel: new Map() };
+  if (!r.edicion_id) return out;
+  const { data: cs } = await supabase().from("mkt_com_campanas").select("id").eq("edicion_id", r.edicion_id).limit(1);
+  out.comunidad = !!cs?.length;
+  if (!out.comunidad || (!personas.length && !tels.length)) return out;
+  const { data, error } = await supabase().rpc("mkt_repesca_unidos", { p_repesca: r.id, p_personas: personas, p_tels: tels });
+  if (error) return out; // aún sin la función
+  for (const x of (data ?? []) as ({ persona_id: string | null; tel9: string | null } & Unido)[]) {
+    const u = { entra_at: x.entra_at, ya_estaba: x.ya_estaba, sigue: x.sigue };
+    if (x.persona_id) out.porPersona.set(x.persona_id, u);
+    if (x.tel9) out.porTel.set(x.tel9, u);
+  }
+  return out;
 }

@@ -241,7 +241,7 @@ tr.cl-con-falta>td:first-child{box-shadow:inset 3px 0 0 light-dark(#d92d20,#f970
 .rp-desde{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12.5px;font-weight:700;color:var(--mut)}
 .rp-desde button{display:flex;flex-direction:column;align-items:flex-start;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);border-radius:10px;padding:5px 10px;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
 .rp-desde button small{font-weight:500;color:var(--mut);font-size:11px}
-.rp-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.rp-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
 .rp-kpis>div{border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:2px}
 .rp-kpis span{font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);font-weight:700}
 .rp-kpis b{font-size:24px}
@@ -259,3 +259,4 @@ tr.cl-con-falta>td:first-child{box-shadow:inset 3px 0 0 light-dark(#d92d20,#f970
 .rp-nueva-ed{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.rp-nueva-ed input{flex:1;min-width:110px}
 .rp-sin{justify-self:start;width:auto}
 .rp-aviso{font-size:12.5px;margin:0}
+.rp-kpis small.rp-como{font-size:11px;font-style:italic}
