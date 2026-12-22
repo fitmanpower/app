@@ -84,3 +84,19 @@ button.sl-cue{cursor:pointer}button.sl-cue:hover{background:var(--soft)}
 .sl-mom{display:grid;grid-template-columns:76px 76px minmax(180px,1fr) 170px auto;gap:8px;align-items:end;width:100%;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--soft)}
 .sl-mom select{width:100%;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);padding:8px 10px;min-height:40px;font-size:13.5px;font-weight:500}
 @media (max-width:860px){.sl-mom{grid-template-columns:1fr 1fr}.sl-mom-ind{grid-column:1/-1}}
+
+/* Asistente paso a paso de Preparar */
+.sl-wiz{max-width:860px}
+.sl-pasos{list-style:none;margin:0 0 6px;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.sl-pasos button{width:100%;display:flex;align-items:center;gap:8px;border:1.5px solid var(--line,#ddd);border-radius:10px;background:var(--bg,#fff);padding:8px 10px;cursor:pointer;text-align:left;font-size:13px;font-weight:700;color:var(--mut,#777)}
+.sl-pasos i{flex:none;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:var(--soft,#eee);font-style:normal}
+.sl-pasos button[aria-current=step]{border-color:var(--y,#f5c400);color:var(--ink,#111)}
+.sl-pasos button[aria-current=step] i{background:var(--y,#f5c400);color:#111}
+.sl-pasos button.hecho i{background:var(--ink,#111);color:#fff}
+.sl-guardado{font-size:12.5px;color:var(--mut,#777);margin:0 0 12px}.sl-guardado.error{color:#c0392b}
+.sl-paso{display:flex;flex-direction:column;gap:12px}.sl-paso h2{margin:0}
+.sl-lbl{font-size:13px;font-weight:700;margin:4px 0 -4px}
+.sl-nav{display:flex;gap:8px;margin-top:20px;padding-top:14px;border-top:1px solid var(--line,#ddd)}.sl-nav .sp{flex:1}
+.sl-resumen ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:14px}
+.sl-resumen li.no{color:#c0392b}
+@media (max-width:860px){.sl-pasos{grid-template-columns:repeat(4,auto)}.sl-pasos span{display:none}.sl-pasos button[aria-current=step] span{display:inline}}
