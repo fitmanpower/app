@@ -6,9 +6,9 @@ export type Area = "seguimientos" | "soporte" | "menus" | "llamadas" | "numeros"
 export type TareaDia = { k: string; area: Area; t: string; d?: string };
 
 /** Apartado de la app al que lleva cada tarea (sin ruta = aún no tiene sitio propio). */
-export const AREAS: Record<Area, { ico: string; ruta?: string; abrir?: string }> = {
+export const AREAS: Record<Area, { /** Emoji; Soporte lleva el icono de WhatsApp. */ ico?: string; ruta?: string; abrir?: string }> = {
   seguimientos: { ico: "👀", ruta: "/clientes", abrir: "Planificador" },
-  soporte: { ico: "🛟", ruta: "/servicio/soporte", abrir: "Soporte" },
+  soporte: { ruta: "/servicio/soporte", abrir: "Soporte" },
   menus: { ico: "🥗", ruta: "/clientes/nutricion/clientas", abrir: "Nutrición" },
   llamadas: { ico: "📞", ruta: "/ventas/mi-agenda", abrir: "Mi agenda" },
   numeros: { ico: "📊" },

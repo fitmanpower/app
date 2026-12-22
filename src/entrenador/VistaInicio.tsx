@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { addD, daysBetween, fd, mon, today } from "@/clientes/base";
 import { faltaProgramar, sinCompletar } from "@/clientes/avisos";
+import { IconoWhatsapp } from "@/crm/IconoWhatsapp";
 import { proximaLlamada } from "@/clientes/seguimiento";
 import { leerHechas, leerInicio, marcar, type Clienta, type Datos, type Llamada } from "./datos";
 import { AREAS, diaSemana, laborables, NOMBRE_DIA, progreso, tareasDe, type Area } from "./semana";
@@ -126,7 +127,7 @@ export function VistaInicio() {
                 <li key={t.k} className={si ? "si" : ""}>
                   <label>
                     <input type="checkbox" checked={si} disabled={!hechas} onChange={(e) => cambiar(dia, t.k, e.target.checked)} />
-                    <span className="ent-ico" aria-hidden>{a.ico}</span>
+                    <span className="ent-ico" aria-hidden>{t.area === "soporte" ? <IconoWhatsapp size={22} /> : a.ico}</span>
                     <span className="ent-t"><b>{t.t}</b>{t.d && <small>{t.d}</small>}{p && <em>{p}</em>}</span>
                   </label>
                   {a.ruta && <Link className="btn" href={a.ruta} aria-label={`${t.t}: abrir ${a.abrir}`}>{a.abrir}</Link>}

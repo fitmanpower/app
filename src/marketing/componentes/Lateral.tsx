@@ -11,6 +11,7 @@ import { leerDatosPM } from "@/configuracion/VistaPuestaEnMarcha";
 import { resumen } from "@/configuracion/pasos";
 import { apartadoDeRuta, CRM_APARTADOS, inicioDe } from "@/configuracion/permisos";
 import { IconoComunidad } from "@/comunidades/Icono";
+import { IconoWhatsapp } from "@/crm/IconoWhatsapp";
 import { sinVer } from "@/pantallas/datos";
 import { avisoRevisiones } from "@/closer/datos";
 
@@ -154,7 +155,7 @@ export function Lateral() {
 
           {(ve("/entrenador") || ve("/clientes") || ve("/servicio/soporte")) && <div className="lat-sec">Servicio</div>}
           {item("/entrenador", "Inicio del entrenador", ruta.startsWith("/entrenador"), <span className="lat-ico" aria-hidden>☀️</span>)}
-          {item("/servicio/soporte", "Soporte", ruta.startsWith("/servicio/soporte"), <span className="lat-ico" aria-hidden>🛟</span>)}
+          {item("/servicio/soporte", "Soporte", ruta.startsWith("/servicio/soporte"), <span className="lat-ico" aria-hidden><IconoWhatsapp size={17} /></span>)}
           {item("/clientes", "Planificador clientes", ruta.startsWith("/clientes"), <span className="lat-ico" aria-hidden>🏋️</span>)}
 
           {(ve("/ventas/mi-agenda") || ve("/ventas/calendario")) && <div className="lat-sec">Ventas</div>}
