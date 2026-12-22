@@ -16,7 +16,7 @@ import { enviarPorGestores, GESTORES_EMAIL } from "./envio-email.ts";
 import { enviarPixeles } from "./pixeles.ts";
 import { motorFlujos } from "./flujos.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { MENSAJE_GRACIAS, TITULO_GRACIAS, paginaFin, type ResultadoReserva, porcentajesCierre, modoDe, PASOS_DEFECTO, pasosDe, type Prellamada, ACTIVAS, POR_REAGENDAR, aplica, enSilencio, envioRecordatorio, estadoDe, calcularHuecos, revisarHuecos, coachEnEquipo, conEnlace, conTelefono, elegirCloser, formPublico, motivosNoCualifica, notificacionesDe, origenDe, rellenar, textoDefecto, tituloAviso, tituloEvento, type AdjuntoFlujo, type Agenda, type Formulario, type Momento, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
+import { MENSAJE_GRACIAS, TITULO_GRACIAS, paginaFin, type ResultadoReserva, CON_RESULTADO, porcentajesCierre, modoDe, PASOS_DEFECTO, pasosDe, type Prellamada, ACTIVAS, POR_REAGENDAR, aplica, enSilencio, envioRecordatorio, estadoDe, calcularHuecos, revisarHuecos, coachEnEquipo, conEnlace, conTelefono, elegirCloser, formPublico, motivosNoCualifica, notificacionesDe, origenDe, rellenar, textoDefecto, tituloAviso, tituloEvento, type AdjuntoFlujo, type Agenda, type Formulario, type Momento, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
 import { activarMeet, apuntarGrabacion, codigoMeet, crearZoom, proveedorDe } from "./video.ts";
 import { atribuir, reglasCompletas, type MensajeAtrib } from "./atribucion.ts";
 
