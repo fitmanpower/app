@@ -1,9 +1,9 @@
 "use client";
 // Sala pública de una clase (/clase/<slug>): entrada directa o con nombre según configuración, vídeo/directo y chat en tiempo real.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { botonActivo, cuandoPedirNombre, encuestaActiva, enPantalla, faseDe, intervaloParticipantes, lineasChat, nombreEquipo, qaPendientes, type Cue, type Linea, type Mensaje, type SesionPublica } from "../modelo";
+import { botonActivo, cuandoPedirNombre, encuestaActiva, enPantalla, faseDe, intervaloParticipantes, lineasChat, nombreEquipo, qaPendientes, replayDisponible, type Cue, type Linea, type Mensaje, type SesionPublica } from "../modelo";
 import { clicBoton, entrar, escribir, escuchar, identificar, latido, pulsoParticipantesIA, resolverQaServidor, responderComoClienta, responderConIA, verSala, votar, type Ver, type Votos } from "../datos";
-import { Escenario } from "../Escenario";
+import { Escenario, VideoReplay } from "../Escenario";
 
 const guardado = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const guardar = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* sin almacenamiento */ } };
@@ -86,7 +86,7 @@ function Entrada({ s, t, nombre, alEntrar }: { s: SesionPublica; t: number; nomb
   const [va, setVa] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const f = faseDe(s, t);
-  if (f === "fin") return <div className="sala-aviso"><Fin s={s} /></div>;
+  if (f === "fin") return <FinVista s={s} t={t} />;
   const ir = async (e: React.FormEvent) => {
     e.preventDefault(); setVa(true); setError(null);
     try { const id = await entrar(s.id, n, em); guardar("fmpSalaNombre", n.trim()); alEntrar(id); }
@@ -116,6 +116,26 @@ function Fin({ s, onClic }: { s: SesionPublica; onClic?: () => void }) {
     <p>{a.fin_texto || "Gracias por venir."}</p>
     {a.fin_boton && /^https?:\/\//.test(a.fin_url ?? "") && <a className="sala-cta" href={a.fin_url} target="_blank" rel="noopener" onClick={onClic}>{a.fin_boton}</a>}
   </>;
+}
+
+function FinVista({ s, t, onClic }: { s: SesionPublica; t: number; onClic?: () => void }) {
+  const rep = replayDisponible(s, t);
+  const a = s.ajustes;
+  if (!rep) return <div className="sala-aviso"><Fin s={s} onClic={onClic} /></div>;
+  return (
+    <div className="sala-replay">
+      <div className="sala-replay-cab">
+        <span className="sala-replay-badge">🎬 Grabación (replay)</span>
+        {rep.hasta && <span className="sala-peq">Disponible hasta el {fechaLocal(rep.hasta)}</span>}
+      </div>
+      <h1>{a.titulo || s.nombre}</h1>
+      <VideoReplay url={rep.url} />
+      {a.fin_texto && <p className="sala-replay-txt">{a.fin_texto}</p>}
+      {a.fin_boton && /^https?:\/\//.test(a.fin_url ?? "") && (
+        <a className="sala-cta sala-replay-cta" href={a.fin_url} target="_blank" rel="noopener" onClick={onClic}>{a.fin_boton}</a>
+      )}
+    </div>
+  );
 }
 
 function Dentro({ visita, inicial, nombreInicial, poner, ya, t, fuera }: {
@@ -238,6 +258,10 @@ function Dentro({ visita, inicial, nombreInicial, poner, ya, t, fuera }: {
       }, 7500 + Math.floor(Math.random() * 5500));
     }
   };
+
+  if (fase === "fin" && replayDisponible(s, t)) {
+    return <FinVista s={s} t={t} onClic={() => clic("fin")} />;
+  }
 
   return (
     <div className="sala">

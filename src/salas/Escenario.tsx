@@ -150,3 +150,25 @@ export function Escenario({ fase, video, directo, seg, destacado, equipo, sinSon
     </div>
   );
 }
+
+/** Reproductor de grabación (replay) con controles normales: pausa, barra de tiempo, volumen y pantalla completa. */
+export function VideoReplay({ url }: { url: string }) {
+  const f = fuenteDe(url);
+  if (!f) return <div className="sala-esc replay"><div className="sala-msg"><p>El enlace de la grabación no es válido.</p></div></div>;
+  return (
+    <div className="sala-esc replay">
+      <div className="sala-video">
+        {f.tipo === "youtube" ? (
+          <iframe
+            src={`https://www.youtube-nocookie.com/embed/${f.id}?rel=0&playsinline=1&controls=1&fs=1`}
+            title="Grabación de la clase"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+            allowFullScreen
+          />
+        ) : (
+          <video src={f.url} controls playsInline preload="metadata" />
+        )}
+      </div>
+    </div>
+  );
+}

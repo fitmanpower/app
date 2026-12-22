@@ -42,6 +42,14 @@ export type AjustesParticipantesIA = {
   nombres?: string[];
 };
 
+export type AjustesReplay = {
+  activo?: boolean;
+  /** Fecha límite ISO opcional; si se deja vacío, disponible sin límite. */
+  hasta?: string;
+  /** Enlace opcional de la grabación; si se deja vacío, usa sala.video o sesion.directo. */
+  video?: string;
+};
+
 export type Ajustes = {
   titulo?: string; bienvenida?: string; equipo?: string;
   /** Cuándo pedir el nombre a la oyente: al escribir su primer mensaje en el chat o al entrar a la sala. */
@@ -50,6 +58,7 @@ export type Ajustes = {
   fin_texto?: string; fin_boton?: string; fin_url?: string;
   ia_carlos?: AjustesIA;
   ia_participantes?: AjustesParticipantesIA;
+  replay?: AjustesReplay;
 };
 
 export type QaResuelto = {
@@ -409,4 +418,21 @@ export function curva(vs: Visita[]): number[] {
   const con = vs.filter((v) => v.s_entra != null && v.s_ult != null);
   const n = Math.ceil((Math.max(0, ...con.map((v) => v.s_ult!)) + 1) / 60);
   return con.length ? Array.from({ length: n }, (_, i) => con.filter((v) => v.s_entra! < (i + 1) * 60 && v.s_ult! >= i * 60).length) : [];
+}
+
+/** Devuelve el vídeo del replay si está activo, no ha caducado y tiene un enlace válido. */
+export function replayDisponible(
+  s: Pick<SesionPublica, "ajustes" | "video" | "directo">,
+  ahora: number,
+): { url: string; hasta: string | null } | null {
+  const r = s.ajustes?.replay;
+  if (!r?.activo) return null;
+  const hasta = r.hasta?.trim() || null;
+  if (hasta) {
+    const limite = Date.parse(hasta);
+    if (Number.isFinite(limite) && ahora >= limite) return null;
+  }
+  const url = r.video?.trim() || s.video?.trim() || s.directo?.trim() || "";
+  if (!fuenteDe(url)) return null;
+  return { url, hasta };
 }
