@@ -5,10 +5,11 @@ import { useState } from "react";
 import { TEMPERATURA } from "@/crm/grabaciones";
 import type { FivoCita, LlamadaCloser, Oferta } from "./datos";
 import { estadoDe } from "@/ventas/logica";
+import { BloqueRevision, llamadaHecha } from "./Revision";
 import { checksAlta, CHECKS_ALTA, esCierre, euros, fechaCorta, fechaHora, FRENOS, resultadoDe } from "./logica";
 
-export function FichaLlamada({ l, origen, closer, oferta, fivo, onCerrar, onGuardar, onEditarResultado, onWhatsApp }: {
-  l: LlamadaCloser; origen: string; closer: string; oferta: Oferta | null; fivo: FivoCita | null;
+export function FichaLlamada({ l, origen, closer, oferta, fivo, onRevision, onCerrar, onGuardar, onEditarResultado, onWhatsApp }: {
+  l: LlamadaCloser; origen: string; closer: string; oferta: Oferta | null; fivo: FivoCita | null; onRevision?: () => void;
   onCerrar: () => void; onGuardar: (cambios: Record<string, unknown>) => Promise<void>; onEditarResultado: () => void; onWhatsApp: () => void;
 }) {
   const [nota, setNota] = useState("");
@@ -31,9 +32,9 @@ export function FichaLlamada({ l, origen, closer, oferta, fivo, onCerrar, onGuar
       onKeyDown={(e) => { if (e.key === "Escape") onCerrar(); }}>
       <aside className="frm-panel-lat cl-ficha" role="dialog" aria-label="Llamada">
         <div className="bar">
-          <h1>{l.nombre || l.email || "Sin nombre"}</h1><span className="sp" />
+          <h1>{l.persona_id ? <Link href={`/crm/persona/${l.persona_id}`} target="_blank" className="cl-lead-nombre" title="Ficha completa">{l.nombre || l.email || "Sin nombre"}</Link> : l.nombre || l.email || "Sin nombre"}</h1><span className="sp" />
           {l.telefono && <button type="button" className="btn mini frm-wa" onClick={onWhatsApp}>WhatsApp</button>}
-          {l.persona_id && <Link href={`/crm/persona/${l.persona_id}`} className="btn mini" target="_blank">Ficha CRM ↗</Link>}
+          {l.persona_id && <Link href={`/crm/persona/${l.persona_id}`} className="btn mini" target="_blank">Ficha completa ↗</Link>}
           <button type="button" className="btn ghost mini" onClick={onCerrar} aria-label="Cerrar">✕</button>
         </div>
         <p className="cl-sub">{[l.telefono, l.email, l.instagram && "@" + l.instagram.replace(/^@/, "")].filter(Boolean).join(" · ")}</p>
@@ -65,6 +66,8 @@ export function FichaLlamada({ l, origen, closer, oferta, fivo, onCerrar, onGuar
           <small className="mut">El semáforo se marca solo: pago completo, fecha de inicio, coach y grupo creado por el alta automática.</small>
           <button type="button" className="btn mini" onClick={onEditarResultado}>Editar datos del cierre</button>
         </section>}
+
+        <BloqueRevision citaId={l.id} hecha={llamadaHecha(l.estado)} grabacionId={fivo?.id ?? null} nombre={l.nombre || l.email || "Sin nombre"} onCambio={onRevision} />
 
         <section className="cl-bloque">
           <h2>Freno real</h2>

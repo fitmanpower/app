@@ -98,3 +98,40 @@ export async function inicioWebinar(eid: string): Promise<{ desde: string; nombr
 }
 
 export type { Agenda, Persona };
+
+// ── Pedir revisión de una llamada hecha (le llega al head closer; si no hay, al primer administrador) ──
+export type Revision = {
+  id: string; empresa_id: string; cita_id: string; grabacion_id: string | null; equipo_id: string | null;
+  pedido_por: string | null; pedido_nombre: string | null; motivo: string;
+  para_user_id: string | null; para_email: string | null; para_nombre: string | null;
+  estado: "pendiente" | "respondida"; respuesta: string | null; respuesta_pantalla_id: string | null;
+  respondido_por: string | null; respondido_at: string | null; visto_at: string | null; created_at: string;
+};
+/** Revisiones de estas llamadas (la más reciente primero). */
+export async function leerRevisiones(citaIds: string[]): Promise<Revision[]> {
+  if (!citaIds.length) return [];
+  const out: Revision[] = [];
+  for (let i = 0; i < citaIds.length; i += 200) {
+    const { data, error } = await supabase().from("mkt_revisiones").select("*").in("cita_id", citaIds.slice(i, i + 200)).order("created_at", { ascending: false });
+    fallo(error);
+    out.push(...((data ?? []) as Revision[]));
+  }
+  return out;
+}
+export async function pedirRevision(citaId: string, motivo: string): Promise<Revision> {
+  const { data, error } = await supabase().rpc("mkt_pedir_revision", { p_cita: citaId, p_motivo: motivo });
+  fallo(error);
+  return data as Revision;
+}
+export async function responderRevision(id: string, respuesta: string): Promise<Revision> {
+  const { data, error } = await supabase().rpc("mkt_responder_revision", { p_id: id, p_respuesta: respuesta });
+  fallo(error);
+  return data as Revision;
+}
+export async function revisionVista(id: string) { await supabase().rpc("mkt_revision_vista", { p_id: id }); }
+/** Para el menú: revisiones que me toca hacer y respuestas a las mías sin ver. */
+export async function avisoRevisiones(eid: string): Promise<{ por_revisar: number; respuestas: number }> {
+  const { data } = await supabase().rpc("mkt_revisiones_aviso", { eid });
+  const d = (data ?? {}) as { por_revisar?: number; respuestas?: number };
+  return { por_revisar: Number(d.por_revisar ?? 0), respuestas: Number(d.respuestas ?? 0) };
+}
