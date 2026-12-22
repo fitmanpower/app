@@ -6,7 +6,7 @@ import { plantillaWebinar } from "./piezas";
 
 export type TipoPaso =
   | "anuncios" | "organico" | "landing" | "formulario" | "gracias" | "whatsapp" | "email"
-  | "directo" | "vsl" | "llamada" | "venta" | "espera" | "condicion" | "otro";
+  | "directo" | "vsl" | "llamada" | "venta" | "repesca" | "espera" | "condicion" | "otro";
 
 /** Cuándo pasa un paso, contado desde la fecha clave de cada edición o desde el paso anterior. */
 export type Cuando = {
@@ -38,6 +38,7 @@ export const TIPOS: Record<TipoPaso, { t: string; ico: string; color: string; su
   vsl: { t: "Vídeo de ventas", ico: "▶️", color: "var(--i9)", sub: "VSL o vídeo grabado", grupo: "Calentar" },
   llamada: { t: "Llamadas de venta", ico: "📞", color: "var(--i8)", sub: "Calendario de la app", grupo: "Vender" },
   venta: { t: "Venta", ico: "💶", color: "var(--g)", sub: "Pago o contrato", grupo: "Vender" },
+  repesca: { t: "Repesca", ico: "🎣", color: "var(--i5)", sub: "Leads que no cerraron, por tipo de lead", grupo: "Atraer" },
   espera: { t: "Esperar", ico: "⏳", color: "var(--gr)", sub: "Horas o días", grupo: "Lógica" },
   condicion: { t: "Condición", ico: "🔀", color: "var(--a)", sub: "Si pasa algo → un camino; si no → otro", grupo: "Lógica" },
   otro: { t: "Otro paso", ico: "⭐", color: "var(--gr)", sub: "Lo que quieras", grupo: "Lógica" },

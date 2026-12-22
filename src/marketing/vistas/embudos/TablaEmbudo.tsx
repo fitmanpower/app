@@ -23,7 +23,7 @@ type Props = {
 type Calc = Map<string, Valor>;
 
 const fCorta = (d: string | null) => (d ? new Date(d + "T12:00").toLocaleDateString("es-ES", { day: "numeric", month: "short", year: "2-digit" }) : "sin fecha");
-const HERR: Record<string, string> = { meta: "Meta Ads", ghl: "GoHighLevel", sendflow: "Sendflow", youtube: "YouTube", gemini: "IA", calendario: "Calendario de la app", contador: "Contador de la página" };
+const HERR: Record<string, string> = { meta: "Meta Ads", ghl: "GoHighLevel", sendflow: "Sendflow", youtube: "YouTube", gemini: "IA", calendario: "Calendario de la app", contador: "Contador de la página", repesca: "Repescas de los closers" };
 
 /** «leads / visitas_landing» → «Registros ÷ Visitas a la página». */
 function formulaLegible(f: string, ms: Metrica[]) {

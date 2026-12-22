@@ -85,3 +85,4 @@
 .emb-piezas{display:flex;flex-wrap:wrap;gap:4px;margin-top:auto;padding-top:6px;font-size:15px}
 .emb-piezas span{width:26px;height:26px;display:grid;place-items:center;border-radius:7px;background:var(--soft)}
 .mp-salida input[type=number],.mp-salida input[type=time]{flex:none}
+.mp-repesca{display:flex;flex-direction:column;gap:6px}.mp-lbl{font-size:12.5px;font-weight:700}

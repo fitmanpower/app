@@ -10,6 +10,8 @@ import {
   CONDICIONES, DIAS, PLATAFORMAS, TIPOS, type Cuando, type Envio, type Flujo, type Paso, type Repite, type TipoPaso,
 } from "../../embudos/flujo";
 import { CON_RANGO, destinoPaso, diasClases, diasDe, metricasPiezas, ordenPasos, type Destino } from "../../embudos/piezas";
+import { leerRepescaCfg, type RepescaCfg } from "@/closer/datos";
+import "@/closer/closer.css";
 import "./mapa.css";
 
 const W = 250, H = 158, GX = 36, GY = 64, PAD = 24;
@@ -402,6 +404,7 @@ function PanelPaso({ p, f, emb, onCambio, onQuitar, onCerrar }: { p: Paso; f: Fl
       {p.tipo === "whatsapp" && <Envios titulo="Mensajes programados en el grupo" que="Mensaje" l={p.cfg.mensajes} fecha={emb.fecha_clave_nombre} onCambio={(v) => set("mensajes", v)} />}
       {p.tipo === "directo" && <DiasClases p={p} fecha={emb.fecha_clave_nombre} onCambio={(v) => set("dias", v)} />}
       {CON_RANGO.includes(p.tipo) && <RangoDias p={p} fecha={emb.fecha_clave_nombre} onCambio={(desde, hasta) => onCambio({ ...p, cfg: { ...p.cfg, desde, hasta } })} />}
+      {p.tipo === "repesca" && <TiposRepesca empresaId={emb.empresa_id} valor={txt("tipos")} onCambio={(v) => set("tipos", v || undefined)} />}
       {p.tipo === "venta" && (
         <div className="formrow">
           <label>Oferta<input type="text" value={txt("oferta")} onChange={(e) => set("oferta", e.target.value)} placeholder="Adelgaza Sin Ansiedad" /></label>
@@ -611,6 +614,25 @@ function PorDias({ f, emb, ed, sel, onElegir }: { f: Flujo; emb: Embudo; ed: Edi
           </div>
         );
       })}
+    </div>
+  );
+}
+
+/** Tipos de lead a los que va esta repesca (los de Prellamadas › Ofertas y equipo). Se guardan como «a|b». */
+function TiposRepesca({ empresaId, valor, onCambio }: { empresaId: string; valor: string; onCambio: (v: string) => void }) {
+  const [cfg, setCfg] = useState<RepescaCfg | null>(null);
+  useEffect(() => { let vivo = true; leerRepescaCfg(empresaId).then((c) => { if (vivo) setCfg(c); }, () => {}); return () => { vivo = false; }; }, [empresaId]);
+  const sel = valor ? valor.split("|") : [];
+  const tipos = [...new Set([...(cfg?.tipos ?? []).filter((t) => !/^no repescar/i.test(t)), ...sel])];
+  return (
+    <div className="mp-repesca">
+      <span className="mp-lbl">Tipo de lead al que va</span>
+      <div className="rp-chips">
+        {tipos.map((t) => <button key={t} type="button" aria-pressed={sel.includes(t)} onClick={() => onCambio((sel.includes(t) ? sel.filter((x) => x !== t) : [...sel, t]).join("|"))}>
+          {t}{cfg?.lanzamientos[t] ? <small> → {cfg.lanzamientos[t]}</small> : null}</button>)}
+        {cfg && !tipos.length && <span className="meta">Aún no hay tipos de lead (se ponen en Prellamadas › Ofertas y equipo).</span>}
+      </div>
+      <small className="meta">Los closers eligen este embudo y la fecha de la edición al crear la repesca; sus métricas salen aquí solas.</small>
     </div>
   );
 }
