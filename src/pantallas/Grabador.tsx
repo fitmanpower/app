@@ -81,7 +81,28 @@ export function GrabadorProvider({ children }: { children: React.ReactNode }) {
   const [progreso, setProgreso] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [camStream, setCamStream] = useState<MediaStream | null>(null);
-  const [camFuera, setCamFuera] = useState(false);
+  // Ventanita flotante con la cámara, encima de todas las ventanas y programas (Chrome/Edge: Document Picture-in-Picture).
+  // Así la cara sale en la grabación aunque cambies a otra app: la burbuja de dentro de la página solo se ve con la app delante.
+  const [flotante, setFlotante] = useState<Window | null>(null);
+  const camFuera = !!flotante;
+  const abrirFlotante = useCallback(() => {
+    const dpip = (window as unknown as { documentPictureInPicture?: { window: Window | null; requestWindow: (o: { width: number; height: number }) => Promise<Window> } }).documentPictureInPicture;
+    if (!dpip || dpip.window) return;
+    // Tiene que llamarse justo tras un clic (o justo después de que el navegador acepte lo que se comparte, que cuenta como clic).
+    dpip.requestWindow({ width: 220, height: 220 }).then((w) => {
+      w.document.body.style.cssText = "margin:0;background:#000;overflow:hidden";
+      const v = w.document.createElement("video");
+      v.id = "cam"; v.muted = true; v.playsInline = true; v.autoplay = true;
+      v.style.cssText = "width:100vw;height:100vh;object-fit:cover;transform:scaleX(-1)";
+      w.document.body.appendChild(v);
+      w.addEventListener("pagehide", () => setFlotante(null));
+      setFlotante(w);
+    }, () => {});
+  }, []);
+  const cerrarFlotante = useCallback(() => {
+    (window as unknown as { documentPictureInPicture?: { window: Window | null } }).documentPictureInPicture?.window?.close();
+    setFlotante((w) => { w?.close(); return null; });
+  }, []);
 
   const puede = sesion.apartados.includes("pantallas") && typeof navigator !== "undefined" && !!navigator.mediaDevices?.getDisplayMedia && typeof MediaRecorder !== "undefined";
 
@@ -122,6 +143,14 @@ export function GrabadorProvider({ children }: { children: React.ReactNode }) {
     return () => { vivo = false; s?.getTracks().forEach((k) => k.stop()); setCamStream(null); };
   }, [cam, camActiva]);
 
+  // La cámara en la ventanita flotante (llega después de abrirla) y cerrarla al dejar de usar la cámara.
+  useEffect(() => {
+    if (!flotante) return;
+    if (!camStream) return; // se abre con el clic, antes de que llegue la cámara; se cierra al terminar o cancelar
+    const v = flotante.document.getElementById("cam") as HTMLVideoElement | null;
+    if (v && v.srcObject !== camStream) { v.srcObject = camStream; void v.play().catch(() => {}); }
+  }, [flotante, camStream]);
+
   // Reloj.
   useEffect(() => {
     if (fase !== "grabando" || pausa) return;
@@ -149,6 +178,9 @@ export function GrabadorProvider({ children }: { children: React.ReactNode }) {
   /** Empieza a grabar. Con «rapido» usa lo de la última vez sin enseñar las opciones (un clic en ⏺ y elegir en el navegador). */
   const empezar = async (rapido?: { tipo: TipoPantalla; titulo: string; op: OpcionesGrabar }) => {
     const tipo = rapido?.tipo ?? tipoSel, titulo = rapido?.titulo ?? tituloSel, op = rapido?.op ?? opSel;
+    // La ventanita flotante con la cámara se abre YA, con el propio clic (Chrome solo deja abrirla justo tras un clic;
+    // después de elegir qué compartir ya no lo deja). Queda encima de todas las ventanas: la cara sale aunque cambies de ventana o de app.
+    if (cam) abrirFlotante();
     setError(null);
     try { localStorage.setItem("fmpPanMic", mic); localStorage.setItem("fmpPanCam", cam); localStorage.setItem("fmpPanPrivado", privado ? "1" : "0"); } catch { /* sin almacenamiento */ }
     const mimeV = elegir(MIME_VIDEO), mimeA = elegir(MIME_AUDIO);
@@ -160,7 +192,7 @@ export function GrabadorProvider({ children }: { children: React.ReactNode }) {
     // Marca de esta pestaña: al terminar de elegir se sabe si se compartió esta misma (Capture Handle de Chrome).
     const marca = crypto.randomUUID();
     try { (navigator.mediaDevices as unknown as { setCaptureHandleConfig?: (c: object) => void }).setCaptureHandleConfig?.({ handle: marca, permittedOrigins: [location.origin] }); } catch { /* otro navegador */ }
-    if (!mimeV) { setError("Este navegador no puede grabar vídeo. Usa Chrome, Edge o Firefox en el ordenador."); return; }
+    if (!mimeV) { cerrarFlotante(); setError("Este navegador no puede grabar vídeo. Usa Chrome, Edge o Firefox en el ordenador."); return; }
     let pantalla: MediaStream, micS: MediaStream | null = null;
     try {
       pantalla = await navigator.mediaDevices.getDisplayMedia({
@@ -172,7 +204,8 @@ export function GrabadorProvider({ children }: { children: React.ReactNode }) {
         ...(superficie ? { video: { frameRate: { ideal: 30, max: 30 }, width: { max: 1920 }, height: { max: 1080 }, displaySurface: superficie } } : {}),
         ...(estaPestana ? { preferCurrentTab: true } : {}),
       } as DisplayMediaStreamOptions);
-    } catch { if (rapido) aviso("No se compartió nada: no se graba"); else setError("No se compartió ninguna pantalla."); return; }
+    } catch { cerrarFlotante(); if (rapido) aviso("No se compartió nada: no se graba"); else setError("No se compartió ninguna pantalla."); return; }
+
     if (mic !== "no") {
       try { micS = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: mic === "def" ? undefined : { exact: mic }, echoCancellation: true, noiseSuppression: true } }); }
       catch { setError("No se pudo usar el micrófono: se graba sin tu voz."); }
@@ -209,7 +242,7 @@ export function GrabadorProvider({ children }: { children: React.ReactNode }) {
       });
     } catch (e) {
       pantalla.getTracks().forEach((k) => k.stop()); micS?.getTracks().forEach((k) => k.stop()); void ctx?.close();
-      setError("No se pudo empezar: " + (e as Error).message); if (rapido) setFase("opciones"); return;
+      cerrarFlotante(); setError("No se pudo empezar: " + (e as Error).message); if (rapido) setFase("opciones"); return;
     }
 
     const stream = new MediaStream([vt, ...(audio ? [audio] : [])]);
@@ -288,7 +321,7 @@ export function GrabadorProvider({ children }: { children: React.ReactNode }) {
     const dur = (x.acumulado + (x.recV.state === "recording" ? Date.now() - x.tramo : 0)) / 1000;
     await Promise.all([parar(x.recV), parar(x.recA)]);
     pararTodo();
-    setFase("subiendo"); setCamFuera(false);
+    setFase("subiendo"); cerrarFlotante();
     const total = () => x.colaV.subido + x.colaV.pendiente + (x.colaA ? x.colaA.subido + x.colaA.pendiente : 0);
     const marcha = setInterval(() => { const tt = total(); setProgreso(tt ? Math.round(((x.colaV.subido + (x.colaA?.subido ?? 0)) / tt) * 100) : 100); }, 300);
     try {
@@ -321,12 +354,11 @@ export function GrabadorProvider({ children }: { children: React.ReactNode }) {
     await Promise.all([parar(x.recV), parar(x.recA)]).catch(() => {});
     pararTodo();
     g.current = null;
-    setFase("cerrado"); setCamFuera(false);
+    setFase("cerrado"); cerrarFlotante();
     await Promise.all([x.colaV.vaciar(), x.colaA?.vaciar()]).catch(() => {});
     await borrarPantalla(x.fila).catch(() => {});
   };
 
-  const meterCam = useCallback(() => setCamFuera(false), []);
   const valor = useMemo(() => ({ abrir, fase, puede }), [abrir, fase, puede]);
   const enMarcha = fase === "cuenta" || fase === "grabando";
 
@@ -346,7 +378,6 @@ export function GrabadorProvider({ children }: { children: React.ReactNode }) {
       )}
       {fase === "cuenta" && <div className="pan-cuenta" aria-live="assertive"><b>{cuenta}</b><button type="button" className="btn" onClick={cancelar}>Cancelar</button></div>}
       {enMarcha && camStream && !camFuera && <Burbuja stream={camStream} />}
-      {camFuera && camStream && <BurbujaFuera stream={camStream} onCerrar={meterCam} />}
       {fase === "grabando" && (
         <div className="pan-barra" role="toolbar" aria-label="Grabación en marcha">
           <span className={"pan-rec" + (pausa ? " pausa" : "")} aria-hidden />
@@ -354,7 +385,7 @@ export function GrabadorProvider({ children }: { children: React.ReactNode }) {
           <button type="button" className="btn mini primary" onClick={() => void terminar(abrirPestana())} title="Terminar y guardar (se abre en otra pestaña)">✓ Terminar</button>
           <button type="button" className="btn mini" onClick={alternarPausa}>{pausa ? "▶ Seguir" : "⏸ Pausa"}</button>
           {conMic && <button type="button" className="btn mini" onClick={alternarMudo} title={mudo ? "Activar micrófono" : "Silenciar micrófono"}>{mudo ? "🔇" : "🎙️"}</button>}
-          {camStream && "documentPictureInPicture" in window && !camFuera && <button type="button" className="btn mini" onClick={() => setCamFuera(true)} title="Sacar la cámara encima de todas las ventanas">📌 Cámara</button>}
+          {camStream && "documentPictureInPicture" in window && !camFuera && <button type="button" className="btn mini" onClick={abrirFlotante} title="Sacar la cámara encima de todas las ventanas">📌 Cámara</button>}
           <button type="button" className="btn mini ghost" onClick={cancelar} title="Borrar la grabación">🗑</button>
         </div>
       )}
@@ -463,26 +494,6 @@ function Burbuja({ stream }: { stream: MediaStream }) {
       <video ref={v} muted playsInline />
     </div>
   );
-}
-
-/** Burbuja de la cámara en una ventanita que queda encima de todo (Chrome y Edge: Document Picture-in-Picture). */
-function BurbujaFuera({ stream, onCerrar }: { stream: MediaStream; onCerrar: () => void }) {
-  useEffect(() => {
-    let w: Window | null = null, vivo = true;
-    const dpip = (window as unknown as { documentPictureInPicture?: { requestWindow: (o: { width: number; height: number }) => Promise<Window> } }).documentPictureInPicture;
-    dpip?.requestWindow({ width: 220, height: 220 }).then((x) => {
-      if (!vivo) { x.close(); return; }
-      w = x;
-      x.document.body.style.cssText = "margin:0;background:#000;overflow:hidden";
-      const v = x.document.createElement("video");
-      v.muted = true; v.playsInline = true; v.autoplay = true; v.srcObject = stream;
-      v.style.cssText = "width:100vw;height:100vh;object-fit:cover;transform:scaleX(-1)";
-      x.document.body.appendChild(v);
-      x.addEventListener("pagehide", () => { if (vivo) onCerrar(); });
-    }, () => onCerrar());
-    return () => { vivo = false; w?.close(); };
-  }, [stream, onCerrar]);
-  return null;
 }
 
 // Para guardar el tipo en el que se exporta (y no importar el archivo entero).
