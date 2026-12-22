@@ -454,6 +454,17 @@ function isSav(meal, items){ return ['comida','cena'].includes(meal) || items.so
 function totals(items){ const t={P:0,C:0,G:0}; items.forEach(([id,r]) => [...byId(id).m].forEach(k => t[k]+=r)); return t; }
 function scaleTo(items, rac){ const t = totals(items); const fac={}; ['P','C','G'].forEach(k => fac[k] = t[k]>0 ? rac[k]/t[k] : 1);
   return items.map(([id,r]) => { const ks=[...byId(id).m]; const f = ks.reduce((a,k)=>a+fac[k],0)/ks.length; return [id, Math.max(.25, rq(r*f))]; }); }
+// «Ajustar»: escala el plato a sus raciones y, si le falta un macro que el plato no tiene (p. ej. proteína en un gazpacho), añade un alimento sencillo.
+const RELLENO = {P:['batido','batidosl','pavol','jamonc'], C:['pani','manzana','tortitas'], G:['nueces','almendras','aceite']};
+function ajustar(items, rac, excl){
+  const a = scaleTo(items, rac); if(fits(a, rac)) return {items:a, added:[]};
+  let b = null; try { b = allocTo(items, rac); } catch(e) { b = null; } if(b && fits(b, rac)) return {items:b, added:[]};
+  const it = a.slice(); const added = []; const t = totals(it);
+  ['P','C','G'].forEach(k => { const falta = rq((rac[k]||0) - t[k]); if(falta < .25) return;
+    const f = RELLENO[k].map(byId).find(x => x && !excluido(x, excl) && !it.some(([id]) => id===x.id));
+    if(f){ it.push([f.id, falta]); added.push(f); } });
+  return {items: it, added};
+}
 function fits(items, rac){ const t = totals(items); return ['P','C','G'].every(k => Math.abs(t[k]-rac[k]) < .26); }
 // ===== Motor automático (el mismo de Recetas FITMANPOWER) =====
 function genRecipe(meal, rac, avoid){ avoid = avoid || []; EXCL = GENEXCL.slice();
@@ -666,5 +677,5 @@ function applyEval(c, racN){ const a = c.eval.a; c.meals = (MEALSBY[a.comidas] |
 function generar(meal, rac, opts){ opts = opts || {}; GENCUCH = !!opts.cuchara; GENEXCL = opts.excl || []; try { return genRecipe(meal, rac, opts.avoid); } finally { GENCUCH = false; GENEXCL = []; } }
 function semana(c, how){ return weekFrom(c, how); }
 function excluido(f, excl){ const prev = EXCL; EXCL = excl || []; try { return isExcl(f); } finally { EXCL = prev; } }
-const M: any = { generar, semana, excluido, F, VEG, SAB, MN, ALLM, DAYS, MK, MKN, MACN, PRESETS, PASOS, TRANCE, MEALSBY, byId, norm, fmt, amt, totals, scaleTo, fits, allocTo, clampRange, classify, dishType, prepFor, renameDish, afterSwap, libAll, fromLib, fromPlantilla, eqList, eqGroup, fitsTope, dishEmoji, dayRac, calc, flags, exclFrom, presetFor, applyEval, cap1 };
+const M: any = { generar, semana, excluido, F, VEG, SAB, MN, ALLM, DAYS, MK, MKN, MACN, PRESETS, PASOS, TRANCE, MEALSBY, byId, norm, fmt, amt, totals, scaleTo, fits, ajustar, allocTo, clampRange, classify, dishType, prepFor, renameDish, afterSwap, libAll, fromLib, fromPlantilla, eqList, eqGroup, fitsTope, dishEmoji, dayRac, calc, flags, exclFrom, presetFor, applyEval, cap1 };
 export default M;
