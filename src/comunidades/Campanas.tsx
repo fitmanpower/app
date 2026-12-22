@@ -1,15 +1,20 @@
 "use client";
-// Pestaña Campañas: tarjetas por tipo (Webinar, Meteórico, Evergreen) y la ficha de cada campaña con sus grupos,
-// enlace único con rotación, enlaces por origen, hitos y variables, acciones masivas, mover grupos y línea de tiempo.
+// Campañas (solo nombre) y la ficha de cada una con 4 pestañas: Grupos (enlace único con rotación, importar o crear grupos,
+// acciones masivas, mover, enlaces por origen), Mensajes, Automatizaciones y Métricas.
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import {
-  TIPOS, borrarEnlace, cambioMasivo, claveDe, crearEnlace, crearGrupos, enlaceCampana, fechaHora, generarSecuencia, guardarCampana, guardarGrupo,
-  leerEmbudo, leerEnlaces, leerMetricas, moverGrupos, num, pct, renovarInvitacion, slugDe, subirArchivo, topeDe, vincularGrupos,
-  type Campana, type Embudo, type Enlace, type Grupo, type Hito, type Metricas, type TipoCampana,
+  borrarEnlace, cambioMasivo, crearEnlace, crearGrupos, duplicarCampana, enlaceCampana, fechaHora, guardarCampana, guardarGrupo,
+  cfgGrupo, leerEmbudo, leerTodosNumeros, leerEnlaces, leerGrupos, leerMetricas, moverGrupos, num, pct, reglasDe, renovarInvitacion, slugDe, subirArchivo, topeDe, vincularGrupos,
+  type Campana, type Embudo, type Enlace, type Grupo, type Metricas as TMetricas, type NumeroTodo,
 } from "./datos";
 import { Modal, type Datos } from "./VistaComunidades";
+import { MensajesCampana } from "./Envios";
+import { ReglasCampana } from "./Automatizaciones";
+import { Metricas } from "./Metricas";
+import { SecuenciaCampana } from "./Secuencia";
+import { AjustesCampana } from "./AjustesCampana";
 
 const copiar = (t: string, aviso: (s: string) => void) => navigator.clipboard.writeText(t).then(() => aviso("Copiado"), () => aviso(t));
 
@@ -26,7 +31,7 @@ function ListaCampanas({ d }: { d: Datos }) {
   const { sesion, aviso } = useMarketing();
   const router = useRouter();
   const ruta = usePathname();
-  const [met, setMet] = useState<Record<string, Metricas>>({});
+  const [met, setMet] = useState<Record<string, TMetricas>>({});
   const [nueva, setNueva] = useState(false);
   const [archivadas, setArchivadas] = useState(false);
   const ids = useMemo(() => d.campanas.map((c) => c.id), [d.campanas]);
@@ -40,35 +45,27 @@ function ListaCampanas({ d }: { d: Datos }) {
         <span className="sp" />
         <label className="com-check"><input type="checkbox" checked={archivadas} onChange={(e) => setArchivadas(e.target.checked)} /> Ver archivadas</label>
       </div>
-      {!visibles.length && <div className="sis-vacio">Aún no hay campañas. Crea la primera y vincula los grupos que ya tienes en WhatsApp.</div>}
-      {TIPOS.map((t) => {
-        const cs = visibles.filter((c) => c.tipo === t.k);
-        if (!cs.length) return null;
-        return (
-          <div key={t.k} className="sis-grupo">
-            <h2>{t.ico} {t.t}</h2>
-            <div className="com-cards">
-              {cs.map((c) => {
-                const m = met[c.id];
-                const gs = d.grupos.filter((g) => g.campana_id === c.id);
-                return (
-                  <div key={c.id} className="com-card" role="link" tabIndex={0} onClick={() => router.push(`${ruta}?t=campanas&c=${c.id}`)} onKeyDown={(e) => { if (e.key === "Enter") router.push(`${ruta}?t=campanas&c=${c.id}`); }}>
-                    <div className="t"><b>{c.nombre}</b><Estado c={c} /></div>
-                    <div className="com-kpis">
-                      <div><b>{num(m?.activos)}</b><small>miembros activos</small></div>
-                      <div><b>{pct(m?.clic_entrada)}</b><small>clic → entrada</small></div>
-                      <div><b>{pct(m?.retencion)}</b><small>retención</small></div>
-                    </div>
-                    <small className="sis-mut">{gs.length} grupo{gs.length === 1 ? "" : "s"} · {num(m?.huecos)} huecos libres{m?.congelada ? " · métricas congeladas" : ""}</small>
-                    <button type="button" className="btn mini" onClick={(e) => { e.stopPropagation(); void copiar(enlaceCampana(c.slug), aviso); }}>🔗 Copiar enlace</button>
-                  </div>
-                );
-              })}
+      {!visibles.length && <div className="sis-vacio">Aún no hay campañas. Crea la primera: solo hace falta el nombre. Dentro importas tus grupos (o creas nuevos), programas los mensajes y las automatizaciones.</div>}
+      <div className="com-cards">
+        {visibles.map((c) => {
+          const m = met[c.id];
+          const gs = d.grupos.filter((g) => g.campana_id === c.id && !g.fuera);
+          const abrir = () => router.push(`${ruta}?c=${c.id}`);
+          return (
+            <div key={c.id} className="com-card" role="link" tabIndex={0} onClick={abrir} onKeyDown={(e) => { if (e.key === "Enter") abrir(); }}>
+              <div className="t"><b>{c.nombre}</b><Estado c={c} /></div>
+              <div className="com-kpis">
+                <div><b>{num(m?.activos)}</b><small>miembros</small></div>
+                <div><b>{gs.length}</b><small>grupos</small></div>
+                <div><b>{num(m?.clics)}</b><small>clics</small></div>
+              </div>
+              <small className="sis-mut">{num(m?.huecos)} huecos libres · {reglasDe(c).filter((r) => r.activa !== false).length} automatizaciones</small>
+              <button type="button" className="btn mini" onClick={(e) => { e.stopPropagation(); void copiar(enlaceCampana(c.slug), aviso); }}>🔗 Copiar enlace</button>
             </div>
-          </div>
-        );
-      })}
-      {nueva && <NuevaCampana d={d} onCerrar={() => setNueva(false)} onCreada={(c) => { setNueva(false); router.push(`${ruta}?t=campanas&c=${c.id}`); }} />}
+          );
+        })}
+      </div>
+      {nueva && <NuevaCampana d={d} onCerrar={() => setNueva(false)} onCreada={(c) => { setNueva(false); router.push(`${ruta}?c=${c.id}`); }} />}
     </section>
   );
 }
@@ -80,25 +77,17 @@ function Estado({ c }: { c: Campana }) {
 
 function NuevaCampana({ d, onCerrar, onCreada }: { d: Datos; onCerrar: () => void; onCreada: (c: Campana) => void }) {
   const { sesion, aviso } = useMarketing();
-  const [tipo, setTipo] = useState<TipoCampana>("webinar");
   const [nombre, setNombre] = useState("");
-  const [plantilla, setPlantilla] = useState("");
   const [guardando, setGuardando] = useState(false);
-  const ps = d.plantillas.filter((p) => p.tipo === tipo);
   const crear = async () => {
     if (!nombre.trim()) return aviso("Pon un nombre");
     setGuardando(true);
     try {
-      const p = d.plantillas.find((x) => x.id === plantilla);
       const usados = new Set(d.campanas.map((c) => c.slug));
       let slug = slugDe(nombre), i = 2;
       while (usados.has(slug)) slug = `${slugDe(nombre)}-${i++}`;
       slug = `${slug}-${Math.random().toString(36).slice(2, 6)}`; // único también entre empresas
-      const c = await guardarCampana({
-        empresa_id: sesion.empresaId, tipo, nombre: nombre.trim(), slug, plantilla_id: p?.id ?? null,
-        hitos: (p?.hitos ?? []).map((h) => ({ k: h.k, nombre: h.nombre, at: null })),
-        variables: Object.fromEntries((p?.variables ?? []).map((v) => [v, ""])),
-      });
+      const c = await guardarCampana({ empresa_id: sesion.empresaId, nombre: nombre.trim(), slug });
       await d.recargar();
       onCreada(c);
     } catch (e) { aviso((e as Error).message); }
@@ -106,22 +95,10 @@ function NuevaCampana({ d, onCerrar, onCreada }: { d: Datos; onCerrar: () => voi
   };
   return (
     <Modal titulo="Nueva campaña" onCerrar={onCerrar}>
-      <div className="sis-ed">
-        <label>Tipo
-          <select value={tipo} onChange={(e) => { setTipo(e.target.value as TipoCampana); setPlantilla(""); }}>
-            {TIPOS.map((t) => <option key={t.k} value={t.k}>{t.ico} {t.t}</option>)}
-          </select>
-        </label>
+      <form className="sis-ed" onSubmit={(e) => { e.preventDefault(); void crear(); }}>
         <label>Nombre<input type="text" value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Webinar enero 2027" autoFocus /></label>
-        <label>Plantilla de secuencia (opcional)
-          <select value={plantilla} onChange={(e) => setPlantilla(e.target.value)}>
-            <option value="">Sin plantilla</option>
-            {ps.map((p) => <option key={p.id} value={p.id}>{p.nombre} ({p.mensajes.length} mensajes)</option>)}
-          </select>
-          <small className="sis-mut">Con plantilla solo tendrás que poner las fechas de los hitos y las variables: la secuencia se genera sola.</small>
-        </label>
-        <div className="com-fila"><button type="button" className="btn primary" disabled={guardando} onClick={crear}>{guardando ? "Creando…" : "Crear campaña"}</button></div>
-      </div>
+        <div className="com-fila"><span className="sp" /><button type="submit" className="btn primary" disabled={guardando}>{guardando ? "Creando…" : "Crear campaña"}</button></div>
+      </form>
     </Modal>
   );
 }
@@ -132,14 +109,18 @@ function FichaCampana({ d, c, sincronizar, sincronizando }: { d: Datos; c: Campa
   const eid = sesion.empresaId;
   const router = useRouter();
   const ruta = usePathname();
+  const params = useSearchParams();
+  const pest = (params.get("p") ?? "grupos") as "grupos" | "secuencia" | "mensajes" | "auto" | "metricas" | "ajustes";
   const gs = useMemo(() => d.grupos.filter((g) => g.campana_id === c.id).sort((a, b) => a.orden - b.orden), [d.grupos, c.id]);
   const tope = topeDe(c, d.ajustes);
   const activo = gs.find((g) => g.invitacion && g.miembros < tope);
   const [emb, setEmb] = useState<Embudo | null>(null);
   const [enlaces, setEnlaces] = useState<Enlace[]>([]);
   const [sel, setSel] = useState<Set<string>>(new Set());
-  const [modal, setModal] = useState<"vincular" | "crear" | "masivo" | "mover" | null>(null);
+  const [modal, setModal] = useState<"vincular" | "crear" | "masivo" | "mover" | "duplicar" | null>(null);
   const [ocupado, setOcupado] = useState<string | null>(null);
+  const [nums, setNums] = useState<NumeroTodo[]>([]);
+  useEffect(() => { leerTodosNumeros(eid).then((n) => setNums(n.filter((x) => x.modo === "evo")), () => {}); }, [eid]);
   const cargar = useCallback(() => {
     leerEmbudo(eid, c.id).then(setEmb, () => {});
     leerEnlaces(c.id).then(setEnlaces, () => {});
@@ -161,12 +142,15 @@ function FichaCampana({ d, c, sincronizar, sincronizando }: { d: Datos; c: Campa
 
   return (
     <section className="com-ficha">
-      <button type="button" className="btn ghost mini" onClick={() => router.push(`${ruta}?t=campanas`)}>← Campañas</button>
+      <button type="button" className="btn ghost mini" onClick={() => router.push(ruta)}>← Campañas</button>
       <div className="com-cab">
         <div>
-          <h2>{TIPOS.find((t) => t.k === c.tipo)?.ico} {c.nombre}</h2>
-          <p className="sis-mut">{TIPOS.find((t) => t.k === c.tipo)?.t}{c.congelada_at ? ` · métricas congeladas el ${fechaHora(c.congelada_at)} (se movieron sus grupos)` : ""}</p>
+          {d.editor
+            ? <input className="com-titulo" defaultValue={c.nombre} aria-label="Nombre de la campaña" onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== c.nombre) void cambiar({ nombre: v }); }} />
+            : <h2>{c.nombre}</h2>}
+          {c.congelada_at && <p className="sis-mut">Métricas congeladas el {fechaHora(c.congelada_at)} (se movieron sus grupos)</p>}
         </div>
+        {d.editor && <button type="button" className="btn" onClick={() => setModal("duplicar")} title="Copia la campaña con su secuencia y automatizaciones, con las fechas movidas">⧉ Duplicar con otras fechas</button>}
         {d.editor && (
           <select value={c.estado} onChange={(e) => cambiar({ estado: e.target.value as Campana["estado"] })} aria-label="Estado">
             <option value="activa">Activa</option><option value="pausada">Pausada</option><option value="cerrada">Cerrada</option><option value="archivada">Archivada</option>
@@ -174,15 +158,22 @@ function FichaCampana({ d, c, sincronizar, sincronizando }: { d: Datos; c: Campa
         )}
       </div>
 
+      <nav className="sis-tabs com-tabs" aria-label="Pestañas de la campaña">
+        {([["grupos", `Grupos (${gs.filter((g) => !g.fuera).length})`], ["secuencia", `Secuencia (${c.secuencia.length})`], ["mensajes", "Mensajes sueltos"], ["auto", `Automatizaciones (${reglasDe(c).length})`], ["metricas", "Métricas"], ["ajustes", "⚙ Ajustes"]] as const).map(([k, t]) => (
+          <button key={k} type="button" className={"sis-tab" + (pest === k ? " on" : "")} onClick={() => router.push(`${ruta}?c=${c.id}&p=${k}`)}>{t}</button>
+        ))}
+      </nav>
+
+      {pest === "secuencia" ? <SecuenciaCampana d={d} c={c} />
+        : pest === "mensajes" ? <MensajesCampana d={d} c={c} />
+        : pest === "auto" ? <ReglasCampana d={d} c={c} />
+        : pest === "metricas" ? <Metricas d={d} c={c} />
+        : pest === "ajustes" ? <AjustesCampana key={c.id} d={d} c={c} />
+        : <>
       <div className="com-enlace">
         <div><small>Enlace único (lleva al grupo activo y rota al llenarse)</small><code>{enlaceCampana(c.slug)}</code>
           <small>Ahora: {activo ? `${activo.nombre ?? activo.jid} (${activo.miembros}/${tope})` : "ningún grupo con hueco y enlace"}</small></div>
         <button type="button" className="btn" onClick={() => copiar(enlaceCampana(c.slug), aviso)}>Copiar</button>
-        {d.editor && (
-          <label className="com-tope">Tope por grupo
-            <input type="number" min={10} max={1024} defaultValue={tope} onBlur={(e) => { const v = Number(e.target.value); if (v && v !== tope) void cambiar({ tope: Math.min(1024, Math.max(10, v)) }); }} />
-          </label>
-        )}
       </div>
 
       {m && (
@@ -201,28 +192,35 @@ function FichaCampana({ d, c, sincronizar, sincronizando }: { d: Datos; c: Campa
       <div className="sis-sec">
         <div className="com-fila"><h3>Grupos</h3><span className="sp" />
           {d.editor && <>
-            <button type="button" className="btn mini" onClick={() => setModal("vincular")}>Vincular grupos existentes</button>
-            <button type="button" className="btn mini" onClick={() => setModal("crear")}>+ Crear grupo</button>
+            <button type="button" className="btn mini" onClick={() => setModal("vincular")}>Importar grupos que ya tengo</button>
+            <button type="button" className="btn mini" onClick={() => setModal("crear")}>+ Crear grupos</button>
             <button type="button" className="btn mini" disabled={!gs.length} onClick={() => setModal("masivo")}>Acciones masivas{sel.size ? ` (${sel.size})` : ""}</button>
             <button type="button" className="btn mini" disabled={!gs.length} onClick={() => setModal("mover")}>Mover{sel.size ? ` (${sel.size})` : " todos"}</button>
           </>}
         </div>
-        {!gs.length ? <div className="sis-vacio">Sin grupos. Vincula los que ya tienes en WhatsApp o crea uno nuevo.</div> : (
+        {!gs.length ? <div className="sis-vacio">Sin grupos. Importa los que ya tienes en WhatsApp o crea grupos nuevos.</div> : (
           <table className="com-tabla">
             <thead><tr>
               <th><input type="checkbox" aria-label="Elegir todos" checked={sel.size === gs.length} onChange={(e) => setSel(e.target.checked ? new Set(gs.map((g) => g.id)) : new Set())} /></th>
-              <th>Grupo</th><th>Llenado</th><th>Estado</th><th>Enlace</th><th />
+              <th>Grupo</th><th>Llenado</th><th>Estado</th>{nums.length > 1 && <th>Envía</th>}<th>Enlace</th><th />
             </tr></thead>
             <tbody>
               {gs.map((g, i) => {
                 const lleno = g.miembros >= tope;
-                const est = !g.admin ? "No somos admin" : !g.invitacion ? "Sin enlace" : lleno ? "Lleno" : g.id === activo?.id ? "Activo (rotador)" : "En espera";
+                const est = g.fuera ? "Ya no estamos en el grupo" : !g.admin ? "No somos admin" : !g.invitacion ? "Sin enlace" : lleno ? "Lleno" : g.id === activo?.id ? "Activo (rotador)" : "En espera";
                 return (
                   <tr key={g.id} className={g.id === activo?.id ? "on" : ""}>
                     <td><input type="checkbox" checked={sel.has(g.id)} onChange={(e) => { const n = new Set(sel); if (e.target.checked) n.add(g.id); else n.delete(g.id); setSel(n); }} aria-label={`Elegir ${g.nombre}`} /></td>
                     <td><b>{g.nombre ?? g.jid}</b><small>{g.origen === "creado" ? "Creado aquí" : "Vinculado"}{g.cerrado ? " · 🔒 solo admins" : ""}</small></td>
                     <td><div className="com-barra-llen" title={`${g.miembros} / ${tope}`}><i style={{ width: `${Math.min(100, (g.miembros / tope) * 100)}%` }} className={lleno ? "r" : g.miembros > tope * 0.9 ? "a" : ""} /></div><small>{num(g.miembros)} / {num(tope)}</small></td>
                     <td><span className={"sis-chip" + (g.id === activo?.id ? " y" : "")}>{est}</span></td>
+                    {nums.length > 1 && <td>
+                      <select value={g.numero ?? ""} disabled={!d.editor} aria-label="Número que manda los mensajes en este grupo" title="Número que manda los mensajes en este grupo (tiene que estar dentro y ser administrador)"
+                        onChange={async (e) => { await guardarGrupo(g.id, { numero: e.target.value || null }).catch((er) => aviso((er as Error).message)); await d.recargar(); }}>
+                        {!g.numero && <option value="">—</option>}
+                        {nums.map((n) => <option key={n.numero} value={n.numero}>{n.nombre}</option>)}
+                      </select>
+                    </td>}
                     <td>{g.invitacion ? <button type="button" className="btn mini" onClick={() => copiar(g.invitacion!, aviso)}>Copiar</button> : "—"}
                       {d.editor && g.admin && <button type="button" className="btn mini ghost" disabled={ocupado === g.id} title="Volver a leer el enlace de WhatsApp"
                         onClick={async () => { setOcupado(g.id); try { await renovarInvitacion(eid, g.id); await d.recargar(); } catch (e) { aviso((e as Error).message); } setOcupado(null); }}>↻</button>}
@@ -241,39 +239,16 @@ function FichaCampana({ d, c, sincronizar, sincronizando }: { d: Datos; c: Campa
       </div>
 
       <EnlacesOrigen c={c} enlaces={enlaces} setEnlaces={setEnlaces} editor={d.editor} origenes={emb?.origenes ?? []} />
-      <HitosVariables key={JSON.stringify([c.hitos, c.variables, c.plantilla_id])} d={d} c={c} onSecuencia={cargar} />
-
-      {/* Línea de tiempo */}
-      <div className="sis-sec">
-        <h3>Línea de tiempo de envíos</h3>
-        {!emb?.envios.length ? <p className="sis-mut">Aún no hay envíos para esta campaña.</p> : (
-          <ul className="com-timeline">
-            {emb.envios.map((v) => (
-              <li key={v.id} className={v.estado}>
-                <span className="cuando">{fechaHora(v.programado_at)}</span>
-                <div className="que"><b>{v.tipo === "audio" ? "🎤 Nota de voz" : v.tipo === "imagen" ? "📷 Imagen" : v.tipo === "video" ? "🎥 Vídeo" : "💬 Texto"}</b>
-                  {v.motivo === "secuencia" ? " · secuencia" : v.motivo === "transicion" ? " · transición" : ""} · {estadoEnvio(v.estado)}
-                  <p>{v.texto}</p></div>
-                <div className="nums">
-                  <span title="Grupos entregados">✓ {v.entregados}</span>
-                  {v.fallidos > 0 && <span className="r" title="Grupos con fallo">✕ {v.fallidos}</span>}
-                  <span title="Clics en sus enlaces">👆 {v.clics}</span>
-                  <span className={v.bajas ? "r" : ""} title="Bajas en las 2 h siguientes">🚪 {v.bajas}</span>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+      </>}
 
       {modal === "vincular" && <Vincular d={d} c={c} onCerrar={() => setModal(null)} sincronizar={sincronizar} sincronizando={sincronizando} />}
+      {modal === "duplicar" && <Duplicar d={d} c={c} onCerrar={() => setModal(null)} onHecho={(id) => { setModal(null); router.push(`${ruta}?c=${id}&p=secuencia`); }} />}
       {modal === "crear" && <CrearGrupo d={d} c={c} onCerrar={() => setModal(null)} />}
       {modal === "masivo" && <Masivo d={d} ids={elegidos} onCerrar={() => setModal(null)} />}
       {modal === "mover" && <Mover d={d} c={c} ids={elegidos} onCerrar={() => { setModal(null); setSel(new Set()); }} />}
     </section>
   );
 }
-export const estadoEnvio = (e: string) => ({ borrador: "Borrador", programado: "Programado", enviando: "Enviando…", enviado: "Enviado", con_fallos: "Con fallos", cancelado: "Cancelado" } as Record<string, string>)[e] ?? e;
 
 function EnlacesOrigen({ c, enlaces, setEnlaces, editor, origenes }: { c: Campana; enlaces: Enlace[]; setEnlaces: (e: Enlace[]) => void; editor: boolean; origenes: Embudo["origenes"] }) {
   const { sesion, aviso } = useMarketing();
@@ -307,131 +282,88 @@ function EnlacesOrigen({ c, enlaces, setEnlaces, editor, origenes }: { c: Campan
   );
 }
 
-/** Fechas hito, variables y plantilla de la campaña. */
-function HitosVariables({ d, c, onSecuencia }: { d: Datos; c: Campana; onSecuencia: () => void }) {
-  const { sesion, aviso } = useMarketing();
-  const [hitos, setHitos] = useState<Hito[]>(c.hitos);
-  const [vars, setVars] = useState<[string, string][]>(Object.entries(c.variables));
-  const [plantilla, setPlantilla] = useState(c.plantilla_id ?? "");
-  const [guardando, setGuardando] = useState(false);
-  const local = (s?: string | null) => { if (!s) return ""; const x = new Date(s); return new Date(x.getTime() - x.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
-  const guardar = async (generar: boolean) => {
-    setGuardando(true);
-    try {
-      await guardarCampana({ id: c.id, empresa_id: sesion.empresaId, hitos: hitos.filter((h) => h.nombre.trim()), variables: Object.fromEntries(vars.filter(([k]) => k.trim()).map(([k, v]) => [claveDe(k), v])), plantilla_id: plantilla || null });
-      if (generar) { const n = await generarSecuencia(sesion.empresaId, c.id); aviso(`Secuencia generada: ${n} mensajes programados`); }
-      else aviso("Guardado");
-      await d.recargar(); onSecuencia();
-    } catch (e) { aviso((e as Error).message); }
-    setGuardando(false);
-  };
-  const p = d.plantillas.find((x) => x.id === plantilla);
-  const cambiarPlantilla = (id: string) => {
-    setPlantilla(id);
-    const np = d.plantillas.find((x) => x.id === id);
-    if (!np) return;
-    // Se añaden los hitos y variables de la plantilla que falten (sin borrar fechas ya puestas).
-    setHitos((hs) => [...hs, ...np.hitos.filter((h) => !hs.some((x) => x.k === h.k)).map((h) => ({ k: h.k, nombre: h.nombre, at: null }))]);
-    setVars((vs) => [...vs, ...np.variables.filter((v) => !vs.some(([k]) => k === v)).map((v) => [v, ""] as [string, string])]);
-  };
-  return (
-    <div className="sis-sec">
-      <h3>Fechas hito y variables</h3>
-      <p className="sis-mut">Al llegar cada hito se guarda una foto de las métricas (activos, entradas, bajas, retención). Los mensajes de la plantilla se programan respecto a estos hitos y se recolocan solos si cambias una fecha.</p>
-      <div className="com-dos">
-        <div>
-          <h4>Hitos</h4>
-          {hitos.map((h, i) => (
-            <div key={i} className="com-fila">
-              <input value={h.nombre} disabled={!d.editor} onChange={(e) => setHitos(hitos.map((x, j) => j === i ? { ...x, nombre: e.target.value, k: x.k || claveDe(e.target.value) } : x))} placeholder="Clase 1" />
-              <input type="datetime-local" disabled={!d.editor} value={local(h.at)} onChange={(e) => setHitos(hitos.map((x, j) => j === i ? { ...x, at: e.target.value ? new Date(e.target.value).toISOString() : null } : x))} />
-              {d.editor && <button type="button" className="btn mini ghost" onClick={() => setHitos(hitos.filter((_, j) => j !== i))} aria-label="Quitar hito">✕</button>}
-            </div>
-          ))}
-          {d.editor && <button type="button" className="btn mini" onClick={() => setHitos([...hitos, { k: "", nombre: "", at: null }])}>+ Hito</button>}
-        </div>
-        <div>
-          <h4>Variables</h4>
-          {vars.map(([k, v], i) => (
-            <div key={i} className="com-fila">
-              <input value={k} disabled={!d.editor} onChange={(e) => setVars(vars.map((x, j) => j === i ? [e.target.value, x[1]] : x))} placeholder="link_clase_1" className="mono" />
-              <input value={v} disabled={!d.editor} onChange={(e) => setVars(vars.map((x, j) => j === i ? [x[0], e.target.value] : x))} placeholder="https://…" />
-              {d.editor && <button type="button" className="btn mini ghost" onClick={() => setVars(vars.filter((_, j) => j !== i))} aria-label="Quitar variable">✕</button>}
-            </div>
-          ))}
-          {d.editor && <button type="button" className="btn mini" onClick={() => setVars([...vars, ["", ""]])}>+ Variable</button>}
-          <small className="sis-mut">En los mensajes se escriben como {"{{link_clase_1}}"}.</small>
-        </div>
-      </div>
-      {d.editor && (
-        <div className="com-fila">
-          <label>Plantilla
-            <select value={plantilla} onChange={(e) => cambiarPlantilla(e.target.value)}>
-              <option value="">Sin plantilla</option>
-              {d.plantillas.map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}
-            </select>
-          </label>
-          <span className="sp" />
-          <button type="button" className="btn" disabled={guardando} onClick={() => guardar(false)}>Guardar</button>
-          {p && <button type="button" className="btn primary" disabled={guardando} onClick={() => { if (confirm("Se rehace la secuencia pendiente de esta campaña con la plantilla. ¿Seguir?")) void guardar(true); }}>Guardar y generar secuencia ({p.mensajes.length})</button>}
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ─────────────────────────────── modales de grupos
 function Vincular({ d, c, onCerrar, sincronizar, sincronizando }: { d: Datos; c: Campana; onCerrar: () => void; sincronizar: () => Promise<void>; sincronizando: boolean }) {
   const { sesion, aviso } = useMarketing();
   const [q, setQ] = useState("");
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [ocupado, setOcupado] = useState(false);
-  const disp = d.grupos.filter((g) => g.campana_id !== c.id && (!q || (g.nombre ?? "").toLowerCase().includes(q.toLowerCase())))
-    .sort((a, b) => Number(!!a.campana_id) - Number(!!b.campana_id) || b.miembros - a.miembros);
+  const [hechos, setHechos] = useState(0);
+  const [grupos, setGrupos] = useState<Grupo[]>(d.grupos);
+  const pendientes = grupos.filter((g) => !g.fuera && !g.info_at).length;
+  // Al abrir: si aún no hay grupos leídos, se sincroniza solo. Mientras quedan grupos por leer, la lista se refresca cada 5 s.
+  const arrancado = useRef(false);
+  useEffect(() => {
+    if (arrancado.current) return;
+    arrancado.current = true;
+    if (!d.grupos.some((g) => !g.fuera)) void sincronizar().then(() => leerGrupos(sesion.empresaId)).then(setGrupos, () => {});
+  }, [d.grupos, sincronizar, sesion.empresaId]);
+  useEffect(() => {
+    if (!pendientes && !sincronizando) return;
+    const t = setInterval(() => { leerGrupos(sesion.empresaId).then(setGrupos, () => {}); }, 5000);
+    return () => clearInterval(t);
+  }, [pendientes, sincronizando, sesion.empresaId]);
+  const disp = grupos.filter((g) => !g.fuera && g.campana_id !== c.id && (!q || (g.nombre ?? "").toLowerCase().includes(q.toLowerCase())))
+    .sort((a, b) => Number(!!a.campana_id) - Number(!!b.campana_id) || Number(!a.info_at) - Number(!b.info_at) || Number(b.admin) - Number(a.admin) || b.miembros - a.miembros);
   const nombreCamp = (id: string | null) => d.campanas.find((x) => x.id === id)?.nombre;
   const vincular = async () => {
     setOcupado(true);
     try {
-      const r = await vincularGrupos(sesion.empresaId, c.id, [...sel]);
+      setHechos(0);
+      const r = await vincularGrupos(sesion.empresaId, c.id, [...sel], setHechos);
       const mal = r.filter((x) => !x.ok);
-      aviso(mal.length ? `${r.length - mal.length} vinculados; ${mal.length} sin enlace (${mal[0].error})` : `${r.length} grupos vinculados`);
+      aviso(mal.length ? `${r.length - mal.length} importados; ${mal.length} sin enlace (${mal[0].error})` : `${r.length} grupos importados`);
       await d.recargar(); onCerrar();
     } catch (e) { aviso((e as Error).message); }
     setOcupado(false);
   };
   return (
-    <Modal titulo={`Vincular grupos a «${c.nombre}»`} ancho onCerrar={onCerrar}>
+    <Modal titulo={`Importar grupos a «${c.nombre}»`} ancho onCerrar={() => { void d.recargar(); onCerrar(); }}>
       <div className="com-fila">
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar grupo…" />
-        <button type="button" className="btn mini" disabled={sincronizando} onClick={sincronizar}>{sincronizando ? "Sincronizando…" : "↻ Sincronizar grupos"}</button>
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar grupo…" style={{ flex: 1 }} />
+        <button type="button" className="btn mini" disabled={sincronizando} onClick={() => sincronizar().then(() => leerGrupos(sesion.empresaId)).then(setGrupos, () => {})}>{sincronizando ? "Buscando grupos…" : "↻ Volver a buscar"}</button>
       </div>
-      <p className="sis-mut">Grupos que ya existen en tus números. Al vincularlos se importa su enlace de invitación y sus miembros actuales (no cuentan como entradas nuevas). Para el enlace, nuestro número tiene que ser administrador.</p>
+      <p className="sis-mut">
+        Los grupos en los que están tus números de WhatsApp. Al importarlos se guarda su enlace de invitación y los miembros que ya tienen (no cuentan como entradas nuevas). Para el enlace, tu número tiene que ser administrador.
+        {pendientes > 0 && <b> Leyendo los datos de {pendientes} grupos (miembros y si eres admin)…</b>}
+      </p>
+      {disp.length > 0 && (() => {
+        const todos = disp.every((g) => sel.has(g.id));
+        return (
+          <label className="com-check com-todos">
+            <input type="checkbox" checked={todos} onChange={() => { const n = new Set(sel); for (const g of disp) { if (todos) n.delete(g.id); else n.add(g.id); } setSel(n); }} />
+            {todos ? "Quitar todos" : `Seleccionar todos${q ? " los encontrados" : ""} (${disp.length})`}
+            {!todos && disp.some((g) => g.info_at && !g.admin) && <small className="sis-mut"> · los que no eres admin entran sin enlace de invitación</small>}
+          </label>
+        );
+      })()}
       <div className="com-lista-sel">
         {disp.map((g) => (
           <label key={g.id} className={"com-sel" + (sel.has(g.id) ? " on" : "")}>
             <input type="checkbox" checked={sel.has(g.id)} onChange={(e) => { const n = new Set(sel); if (e.target.checked) n.add(g.id); else n.delete(g.id); setSel(n); }} />
-            <span className="t"><b>{g.nombre ?? g.jid}</b><small>{num(g.miembros)} miembros · {g.admin ? "somos admin" : "⚠ no somos admin"}{g.campana_id ? ` · ahora en «${nombreCamp(g.campana_id)}»` : ""}</small></span>
+            {g.foto ? <img src={g.foto} alt="" className="com-foto" referrerPolicy="no-referrer" onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} /> : <span className="com-foto" aria-hidden />}
+            <span className="t"><b>{g.nombre ?? "Grupo sin nombre"}</b><small>{!g.info_at ? "leyendo…" : `${num(g.miembros)} miembros · ${g.admin ? "eres admin" : "⚠ no eres admin"}`}{g.campana_id ? ` · ahora en «${nombreCamp(g.campana_id)}»` : ""}</small></span>
           </label>
         ))}
-        {!disp.length && <div className="sis-vacio">No hay grupos. Pulsa «Sincronizar grupos» para leerlos de WhatsApp.</div>}
+        {!disp.length && <div className="sis-vacio">{sincronizando ? "Buscando tus grupos en WhatsApp…" : "No hay grupos. Pulsa «Volver a buscar»."}</div>}
       </div>
-      <div className="com-fila"><span className="sp" /><button type="button" className="btn primary" disabled={!sel.size || ocupado} onClick={vincular}>{ocupado ? "Vinculando…" : `Vincular ${sel.size || ""}`}</button></div>
+      <div className="com-fila"><small className="sis-mut">{sel.size ? `${sel.size} elegidos` : ""}</small><span className="sp" /><button type="button" className="btn primary" disabled={!sel.size || ocupado} onClick={vincular}>{ocupado ? `Importando… ${hechos}/${sel.size}` : `Importar ${sel.size || ""}`}</button></div>
     </Modal>
   );
 }
 
 function CrearGrupo({ d, c, onCerrar }: { d: Datos; c: Campana; onCerrar: () => void }) {
   const { sesion, aviso } = useMarketing();
-  const [nombre, setNombre] = useState(`${c.nombre} {n}`);
-  const [desc, setDesc] = useState("");
-  const [cant, setCant] = useState(1);
-  const [cerrar, setCerrar] = useState(true);
-  const [bloquear, setBloquear] = useState(true);
+  const cfg = cfgGrupo(c);
+  const [nombre, setNombre] = useState(cfg.nombre?.trim() || `{{campana}} {n}`);
+  const [desc, setDesc] = useState(cfg.descripcion ?? "");
+  const [cant, setCant] = useState(cfg.cantidad ?? 1);
+  const [cerrar, setCerrar] = useState(cfg.cerrar !== false);
+  const [bloquear, setBloquear] = useState(cfg.bloquear !== false);
   const [ocupado, setOcupado] = useState(false);
   return (
     <Modal titulo="Crear grupos nuevos" onCerrar={onCerrar}>
       <div className="sis-ed">
-        <label>Nombre<input type="text" value={nombre} onChange={(e) => setNombre(e.target.value)} /><small className="sis-mut">{"{n}"} = número del grupo en la campaña.</small></label>
+        <label>Nombre<input type="text" value={nombre} onChange={(e) => setNombre(e.target.value)} /><small className="sis-mut">{"{n}"} = número del grupo en la campaña. Lo de aquí sale de ⚙ Ajustes de la campaña{cfg.foto ? " (también la foto)" : ""}.</small></label>
         <label>Descripción<textarea rows={3} value={desc} onChange={(e) => setDesc(e.target.value)} /></label>
         <label>Cuántos<input type="number" min={1} max={10} value={cant} onChange={(e) => setCant(Number(e.target.value) || 1)} /></label>
         <label className="com-check"><input type="checkbox" checked={cerrar} onChange={(e) => setCerrar(e.target.checked)} /> Solo los administradores pueden escribir</label>
@@ -491,7 +423,7 @@ function Masivo({ d, ids, onCerrar }: { d: Datos; ids: string[]; onCerrar: () =>
 
 function Mover({ d, c, ids, onCerrar }: { d: Datos; c: Campana; ids: string[]; onCerrar: () => void }) {
   const { sesion, aviso } = useMarketing();
-  const [destino, setDestino] = useState(d.campanas.find((x) => x.id !== c.id && x.tipo === "evergreen")?.id ?? "");
+  const [destino, setDestino] = useState("");
   const [congelar, setCongelar] = useState(d.ajustes?.auto.mover.congelar ?? true);
   const [nombre, setNombre] = useState("");
   const [desc, setDesc] = useState("");
@@ -503,7 +435,7 @@ function Mover({ d, c, ids, onCerrar }: { d: Datos; c: Campana; ids: string[]; o
         <label>A la campaña
           <select value={destino} onChange={(e) => setDestino(e.target.value)}>
             <option value="">Elige…</option>
-            {d.campanas.filter((x) => x.id !== c.id && x.estado !== "archivada").map((x) => <option key={x.id} value={x.id}>{TIPOS.find((t) => t.k === x.tipo)?.ico} {x.nombre}</option>)}
+            {d.campanas.filter((x) => x.id !== c.id && x.estado !== "archivada").map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}
           </select>
         </label>
         <label className="com-check"><input type="checkbox" checked={congelar} onChange={(e) => setCongelar(e.target.checked)} /> Congelar las métricas de «{c.nombre}» (recomendado: no se contaminan los datos de esa edición)</label>
@@ -517,6 +449,28 @@ function Mover({ d, c, ids, onCerrar }: { d: Datos; c: Campana; ids: string[]; o
           catch (e) { aviso((e as Error).message); }
           setOcupado(false);
         }}>{ocupado ? "Moviendo…" : "Mover"}</button></div>
+      </div>
+    </Modal>
+  );
+}
+
+function Duplicar({ d, c, onCerrar, onHecho }: { d: Datos; c: Campana; onCerrar: () => void; onHecho: (id: string) => void }) {
+  const { sesion, aviso } = useMarketing();
+  const [dias, setDias] = useState(7);
+  const [nombre, setNombre] = useState("");
+  const [ocupado, setOcupado] = useState(false);
+  return (
+    <Modal titulo={`Duplicar «${c.nombre}»`} onCerrar={onCerrar}>
+      <div className="sis-ed">
+        <label>Nombre de la nueva<input value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder={`${c.nombre} (siguiente)`} /></label>
+        <label>Mover todas las fechas<span className="com-fila"><input type="number" min={1} max={365} value={dias} style={{ width: 80 }} onChange={(e) => setDias(Number(e.target.value) || 7)} /> días</span></label>
+        <p className="sis-mut">Se copian las fechas clave, la secuencia, las automatizaciones, el tope, el número y la serie. Los grupos no: créalos o impórtalos en la nueva.</p>
+        <div className="com-fila"><span className="sp" /><button type="button" className="btn primary" disabled={ocupado} onClick={async () => {
+          setOcupado(true);
+          try { const id = await duplicarCampana(sesion.empresaId, c.id, dias, nombre.trim()); await d.recargar(); aviso("Campaña duplicada"); onHecho(id); }
+          catch (e) { aviso((e as Error).message); }
+          setOcupado(false);
+        }}>{ocupado ? "Duplicando…" : "Duplicar"}</button></div>
       </div>
     </Modal>
   );

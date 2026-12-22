@@ -152,10 +152,10 @@ export type Agenda = {
 // ───── Automatizaciones de prellamada ─────
 // Un flujo empieza con un disparador (reserva, cambio, cancelación, no se presenta) y sigue sus pasos en orden:
 // mensajes (fijos o escritos por la IA, con archivos), esperas, ramas «si… / si no…», cambiar el estado o una nota interna.
-export type DisparadorFlujo = "reservada" | "reagendada" | "cancelada" | "no_asiste";
+export type DisparadorFlujo = "reservada" | "confirmada" | "reagendada" | "cancelada" | "no_asiste";
 export const DISPARADORES: { k: DisparadorFlujo; t: string }[] = [
-  { k: "reservada", t: "Cuando reserva una llamada" }, { k: "reagendada", t: "Cuando cambia la hora" },
-  { k: "cancelada", t: "Cuando se cancela" }, { k: "no_asiste", t: "Cuando no se presenta" },
+  { k: "reservada", t: "Cuando reserva una llamada" }, { k: "confirmada", t: "Cuando el setter la confirma (pendiente de setteo → confirmada)" },
+  { k: "reagendada", t: "Cuando cambia la hora" }, { k: "cancelada", t: "Cuando se cancela" }, { k: "no_asiste", t: "Cuando no se presenta" },
 ];
 export type AdjuntoFlujo = { url: string; tipo: "imagen" | "video" | "documento"; nombre?: string };
 /** Condición de una rama. «ia» = la IA lee la conversación con el lead y responde sí o no a la pregunta. */
@@ -166,22 +166,31 @@ export type CondFlujo =
   | { k: "ia"; pregunta: string };
 export type PasoFlujo =
   | { id: string; tipo: "mensaje"; canal: "whatsapp" | "email" | "conversacion"; para: "lead" | "closer" | "setter";
-      /** WhatsApp: «closer», «empresa» o el id de un número (wa_…). */ desde?: string;
+      /** WhatsApp: «closer», «setter» (el número del setter de la llamada), «empresa» o el id de un número (wa_…). */ desde?: string;
+      /** Con IA: en nombre de quién escribe (el setter presenta al closer, el closer da los datos…). */ como?: "equipo" | "setter" | "closer";
       /** Email: «admin» (Gmail de Conexiones), «closer», un Gmail del equipo, «gestor» (el gestor de envíos conectado) o uno concreto (resend, brevo…). */ desde_email?: string;
       modo?: "fijo" | "ia"; texto: string; asunto?: string; ia?: { instrucciones?: string; conversacion?: boolean }; adjuntos?: AdjuntoFlujo[] }
-  | { id: string; tipo: "esperar"; modo: "tiempo" | "antes"; minutos: number }
+  | { id: string; tipo: "esperar"; /** «respuesta» = hasta que el lead conteste, como mucho «minutos». «hora» = hasta la hora «hora» del día «dia» (días antes de la llamada; 0 = el mismo día), en la hora del lead. */
+      modo: "tiempo" | "antes" | "respuesta" | "hora"; minutos: number; dia?: number; hora?: string }
+  /** Cada día a la hora «hora» (la del lead) hasta la llamada: hace sus pasos (mensajes, notas, «Si…»). */
+  | { id: string; tipo: "cada_dia"; hora: string; pasos: PasoFlujo[] }
   | { id: string; tipo: "si"; cond: CondFlujo; si: PasoFlujo[]; no: PasoFlujo[] }
   | { id: string; tipo: "estado"; estado: string }
   | { id: string; tipo: "nota"; texto: string };
-export type Flujo = { id: string; nombre?: string; activo?: boolean; disparador: DisparadorFlujo; pasos: PasoFlujo[] };
+export type Flujo = { id: string; nombre?: string; activo?: boolean; disparador: DisparadorFlujo; pasos: PasoFlujo[];
+  /** Receta de una pestaña de «Automatizar prellamada»: solo arranca con ese resultado de la agenda. Sin él, con todos. */
+  resultado?: Resultado };
+/** Id de la receta de una pestaña y un momento. */
+export const idReceta = (r: Resultado, d: DisparadorFlujo) => `rec-${r}-${d}`;
 
 /** Ruta de un paso dentro del flujo: índices y ramas, p. ej. [2, "si", 0] = primer paso del «sí» del tercer paso. */
-export type RutaFlujo = (number | "si" | "no")[];
+export type RutaFlujo = (number | "si" | "no" | "cada")[];
 export function pasoEn(pasos: PasoFlujo[], ruta: RutaFlujo): PasoFlujo | null {
   let lista = pasos, p: PasoFlujo | null = null;
   for (let i = 0; i < ruta.length; i++) {
     const r = ruta[i];
     if (typeof r === "number") { p = lista[r] ?? null; if (!p) return null; }
+    else if (r === "cada") { if (!p || p.tipo !== "cada_dia") return null; lista = p.pasos; }
     else { if (!p || p.tipo !== "si") return null; lista = p[r]; }
   }
   return p;
@@ -190,18 +199,38 @@ export function pasoEn(pasos: PasoFlujo[], ruta: RutaFlujo): PasoFlujo | null {
 function listaEn(pasos: PasoFlujo[], prefijo: RutaFlujo): PasoFlujo[] {
   if (!prefijo.length) return pasos;
   const p = pasoEn(pasos, prefijo.slice(0, -1));
-  return p && p.tipo === "si" ? p[prefijo[prefijo.length - 1] as "si" | "no"] : [];
+  const k = prefijo[prefijo.length - 1];
+  if (p && p.tipo === "cada_dia" && k === "cada") return p.pasos;
+  return p && p.tipo === "si" && (k === "si" || k === "no") ? p[k] : [];
 }
-/** Siguiente paso tras el de la ruta (sin entrar en sus ramas): el de después en su lista o, al acabar una rama, el que sigue al «si». */
+/**
+ * Siguiente paso tras el de la ruta (sin entrar en sus ramas): el de después en su lista o, al acabar una rama, el que sigue al «si».
+ * Al acabar los pasos de un «cada día» vuelve a ese paso (que espera al día siguiente o, si ya no toca, sigue).
+ */
 export function siguienteRuta(pasos: PasoFlujo[], ruta: RutaFlujo): RutaFlujo | null {
   let r = [...ruta];
   while (r.length) {
     const i = r[r.length - 1] as number;
     if (i + 1 < listaEn(pasos, r.slice(0, -1)).length) return [...r.slice(0, -1), i + 1];
     if (r.length === 1) return null;
+    const rama = r[r.length - 2];
     r = r.slice(0, -2);
+    if (rama === "cada") return r;
   }
   return null;
+}
+/** Zona del lead para los pasos «a una hora» (si no se sabe, la de España). */
+export const ZONA_FLUJOS = "Europe/Madrid";
+/** «Esperar hasta» la hora «hora» de «dia» días antes del día de la llamada (en la zona del lead). */
+export function momentoHora(inicioLlamada: string, dia: number, hora: string, zona: string = ZONA_FLUJOS): Date {
+  const f = fechaEn(new Date(inicioLlamada), zona);
+  return aUtc(sumarDias(f, -Math.max(0, Math.round(dia || 0))), hora || "10:00", zona);
+}
+/** Próxima vez (después de «desde») que en la zona del lead son las «hora». */
+export function proximaHora(desde: Date, hora: string, zona: string = ZONA_FLUJOS): Date {
+  const hoy = fechaEn(desde, zona);
+  const t = aUtc(hoy, hora || "10:00", zona);
+  return t.getTime() > desde.getTime() ? t : aUtc(sumarDias(hoy, 1), hora || "10:00", zona);
 }
 /** Flujo de partida recomendado (prellamada): bienvenida, vídeo, confirmación el día antes y aviso al setter si no confirma. */
 export function flujoRecomendado(nid: () => string): Flujo {
@@ -226,6 +255,49 @@ export function flujoRecomendado(nid: () => string): Flujo {
       ] },
     ],
   };
+}
+
+/** Pasos del closer antes de la llamada (se usan en «Cualifica» al reservar y en «Setteo» cuando el setter la confirma). */
+function pasosCloser(nid: () => string): PasoFlujo[] {
+  return [
+    { id: nid(), tipo: "esperar", modo: "tiempo", minutos: 2 },
+    { id: nid(), tipo: "mensaje", canal: "whatsapp", para: "lead", desde: "closer", modo: "fijo",
+      texto: "Hola {nombre}, soy {closer} 👋 Te escribo para confirmarte nuestra llamada del {cuando}.\n\nEnlace: {meet}\n\nSi te surge algo, puedes cambiarla aquí: {enlace}" },
+    { id: nid(), tipo: "estado", estado: "contactada" },
+  ];
+}
+/** Receta sugerida de cada pestaña y momento (se crea apagada). */
+export function recetaSugerida(r: Resultado, d: DisparadorFlujo, nid: () => string): PasoFlujo[] {
+  const setterIA = (instrucciones: string): PasoFlujo => ({ id: nid(), tipo: "mensaje", canal: "conversacion", para: "lead", como: "setter", modo: "ia", texto: "", ia: { instrucciones, conversacion: true } });
+  if (d === "reservada" && r === "cualifica") return [
+    { id: nid(), tipo: "esperar", modo: "tiempo", minutos: 5 },
+    setterIA("Felicítale por reservar su llamada ({cuando}) y preséntale a {closer}, que será quien le atienda y le escribirá ahora por WhatsApp. Corto y cercano, siguiendo la conversación."),
+    ...pasosCloser(nid),
+  ];
+  if (d === "reservada" && r === "setteo") return [
+    { id: nid(), tipo: "estado", estado: "pendiente_setteo" },
+    { id: nid(), tipo: "esperar", modo: "tiempo", minutos: 5 },
+    setterIA("Ha reservado su llamada ({cuando}), pero antes queremos conocerle mejor. Hazle 1 o 2 preguntas para entender su situación y su objetivo, siguiendo la conversación."),
+    { id: nid(), tipo: "esperar", modo: "respuesta", minutos: 24 * 60 },
+    { id: nid(), tipo: "si", cond: { k: "respondio" }, si: [], no: [
+      { id: nid(), tipo: "mensaje", canal: "whatsapp", para: "setter", modo: "fijo", texto: "⚠️ {nombre_completo} (pendiente de setteo, llamada {cuando}) no ha contestado en 24 h. Escríbele: {telefono}" },
+    ] },
+  ];
+  if (d === "confirmada") return pasosCloser(nid);
+  if (d === "reservada" && r === "no_cualifica") return [
+    { id: nid(), tipo: "estado", estado: "no_cualifica_pre" },
+    { id: nid(), tipo: "nota", texto: "❌ No cualifica para la llamada: {no_cualifica}" },
+    { id: nid(), tipo: "mensaje", canal: "whatsapp", para: "setter", modo: "fijo", texto: "❌ {nombre_completo} ha reservado pero no cualifica ({no_cualifica}). Llamada {cuando} anulada." },
+    { id: nid(), tipo: "esperar", modo: "tiempo", minutos: 5 },
+    setterIA("Explícale con cariño que, por lo que nos ha contado, ahora mismo la llamada no es para él/ella y por qué ({no_cualifica}). Dale una alternativa útil y déjale la puerta abierta: si cree que es un error, que nos lo diga."),
+    { id: nid(), tipo: "esperar", modo: "respuesta", minutos: 3 * 1440 },
+    { id: nid(), tipo: "si", cond: { k: "ia", pregunta: "¿Dice que ha sido un error y que sí encaja (o aporta datos que cambian el motivo)?" }, si: [
+      { id: nid(), tipo: "estado", estado: "agendada" },
+      { id: nid(), tipo: "nota", texto: "🔄 Llamada reactivada: el lead dice que fue un error. Revisa la conversación." },
+      { id: nid(), tipo: "mensaje", canal: "whatsapp", para: "setter", modo: "fijo", texto: "🔄 {nombre_completo} dice que fue un error: su llamada del {cuando} vuelve a estar activa. Revísalo: {telefono}" },
+    ], no: [] },
+  ];
+  return [];
 }
 
 /** Un envío a un píxel. Meta: API de conversiones (servidor a servidor, con email y teléfono cifrados para que Meta lo empareje).
@@ -795,7 +867,65 @@ export type CanalAviso = "email" | "whatsapp" | "slack";
 export type Notificacion = {
   id: string; activo: boolean; momento: Momento; antes_min?: number; canal: CanalAviso; para: "lead" | "closer" | "setter";
   desde?: string; asunto?: string; texto?: string; enlaces?: boolean; solo?: "todas" | "cualifica" | "no_cualifica";
+  /** Texto fijo (con variables) o escrito por la IA para esa persona (lee sus respuestas y, si se marca, su conversación). */
+  modo?: "fijo" | "ia"; ia?: { instrucciones?: string; conversacion?: boolean };
+  /** Horas en las que no se escribe (hora de quien lo recibe), p. ej. 22:00 → 09:00. Si toca dentro, se manda al acabar;
+   *  y si al acabar ya habría pasado la llamada, justo antes de que empiecen. */
+  silencio?: { desde: string; hasta: string } | null;
+  /** Resultado de la agenda al que va (vacío = a todos). Sustituye a «solo». */
+  resultado?: Resultado[];
+  /** Momentos que no son recordatorio: minutos después de que pase (0 = al momento). */
+  despues_min?: number;
+  /** Solo si el lead no nos ha escrito desde que reservó. */
+  sin_respuesta?: boolean;
 };
+/** Resultado de la agenda (lo que decide el formulario). */
+export type Resultado = "cualifica" | "setteo" | "no_cualifica";
+export const RESULTADOS: { k: Resultado; t: string; i: string }[] = [
+  { k: "cualifica", t: "Cualifica", i: "✅" }, { k: "setteo", t: "Requiere setteo", i: "🟠" }, { k: "no_cualifica", t: "No cualifica", i: "❌" },
+];
+/** Resultado de una llamada. Sin formulario (o sin respuesta) cuenta como «cualifica». */
+export function resultadoCita(c: { cualifica?: boolean | null; cualificacion?: string | null; estado?: string | null }): Resultado {
+  if (c.cualificacion === "cualifica" || c.cualificacion === "setteo" || c.cualificacion === "no_cualifica") return c.cualificacion;
+  if (c.cualifica === false) return "no_cualifica";
+  if (c.estado === "pendiente_setteo") return "setteo";
+  return "cualifica";
+}
+/** Resultados a los que va un aviso (los antiguos usaban «solo»). */
+export function resultadosDe(n: Pick<Notificacion, "resultado" | "solo">): Resultado[] {
+  if (n.resultado?.length) return n.resultado;
+  if (n.solo === "cualifica") return ["cualifica", "setteo"];
+  if (n.solo === "no_cualifica") return ["no_cualifica"];
+  return ["cualifica", "setteo", "no_cualifica"];
+}
+
+// ───── Horas en las que no se escribe ─────
+const minDe = (hhmm: string) => { const [h, m] = String(hhmm || "").split(":").map(Number); return ((h || 0) * 60 + (m || 0)) % 1440; };
+/** Minuto del día (0-1439) de un instante en una zona horaria. */
+export function minutoLocal(ms: number, zona: string): number {
+  const p = new Intl.DateTimeFormat("en-GB", { timeZone: zona, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(ms));
+  const v = (t: string) => Number(p.find((x) => x.type === t)?.value ?? 0);
+  return (v("hour") % 24) * 60 + v("minute");
+}
+/** ¿Cae este instante en las horas en que no se escribe? */
+export function enSilencio(ms: number, s: Notificacion["silencio"], zona: string): boolean {
+  if (!s?.desde || !s?.hasta) return false;
+  const a = minDe(s.desde), b = minDe(s.hasta), m = minutoLocal(ms, zona);
+  if (a === b) return false;
+  return a < b ? m >= a && m < b : m >= a || m < b;
+}
+/** Margen con el que se adelanta un recordatorio que no puede esperar al final del silencio (el cron pasa cada 5 min). */
+export const ADELANTO_SILENCIO_MIN = 30;
+/** Cuándo se manda un recordatorio: «antes_min» antes de la llamada, salvo que caiga en horas de silencio
+ *  (entonces al acabar el silencio o, si para entonces ya habría empezado la llamada, un poco antes de que empiece). */
+export function envioRecordatorio(n: Pick<Notificacion, "antes_min" | "silencio">, inicioMs: number, zona: string): number {
+  const t = inicioMs - (n.antes_min ?? 0) * 60e3;
+  if (!enSilencio(t, n.silencio, zona)) return t;
+  const m = minutoLocal(t, zona), a = minDe(n.silencio!.desde), b = minDe(n.silencio!.hasta);
+  const fin = t + ((b - m + 1440) % 1440) * 60e3;
+  if (fin < inicioMs) return fin;
+  return t - ((m - a + 1440) % 1440) * 60e3 - ADELANTO_SILENCIO_MIN * 60e3;
+}
 export const MOMENTOS: { k: Momento; t: string }[] = [
   { k: "reservada", t: "Al reservar" },
   { k: "recordatorio", t: "Recordatorio antes de la llamada" },
@@ -863,8 +993,8 @@ export function notificacionesDe(a: Pick<Agenda, "notificaciones" | "recordatori
   ];
 }
 /** ¿Aplica este aviso a esta llamada? */
-export const aplica = (n: Notificacion, cualifica: boolean | null) =>
-  n.activo && (!n.solo || n.solo === "todas" || (n.solo === "cualifica" ? cualifica !== false : cualifica === false));
+export const aplica = (n: Notificacion, c: { cualifica?: boolean | null; cualificacion?: string | null; estado?: string | null }) =>
+  n.activo && resultadosDe(n).includes(resultadoCita(c));
 /** Sustituye {variables} del texto. Las que no existen se quedan vacías. */
 export const rellenar = (t: string, v: Record<string, string | null | undefined>) =>
   t.replace(/\{([a-z_]+)\}/g, (m, k: string) => (k in v ? (v[k] ?? "") : m)).replace(/\n{3,}/g, "\n\n").trim();

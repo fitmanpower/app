@@ -11,12 +11,12 @@
 //   POST ?accion=panel_crear {empresa, equipo_id | slug (setter: closer por reparto), inicio, duracion_min, agenda?, enlace?, tipo?, nombre?, email?, telefono?, instagram?, persona_id?, nota?, avisar?}
 //        (JWT; admin/editor para cualquiera, «solo ver» solo para sí) añadir una llamada a mano: evento en su Google con Meet/Zoom y grabación automática.
 // Despliegue con verify_jwt = false (es pública). Escribe con service role.
-import { notaLead } from "./actividad.ts";
+import { notaLead, personaDe } from "./actividad.ts";
 import { enviarPorGestores, GESTORES_EMAIL } from "./envio-email.ts";
 import { enviarPixeles } from "./pixeles.ts";
 import { motorFlujos } from "./flujos.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { MENSAJE_GRACIAS, TITULO_GRACIAS, paginaFin, type ResultadoReserva, porcentajesCierre, modoDe, PASOS_DEFECTO, pasosDe, type Prellamada, ACTIVAS, POR_REAGENDAR, aplica, estadoDe, calcularHuecos, revisarHuecos, coachEnEquipo, conEnlace, conTelefono, elegirCloser, formPublico, motivosNoCualifica, notificacionesDe, origenDe, rellenar, textoDefecto, tituloAviso, tituloEvento, type AdjuntoFlujo, type Agenda, type Formulario, type Momento, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
+import { MENSAJE_GRACIAS, TITULO_GRACIAS, paginaFin, type ResultadoReserva, porcentajesCierre, modoDe, PASOS_DEFECTO, pasosDe, type Prellamada, ACTIVAS, POR_REAGENDAR, aplica, enSilencio, envioRecordatorio, estadoDe, calcularHuecos, revisarHuecos, coachEnEquipo, conEnlace, conTelefono, elegirCloser, formPublico, motivosNoCualifica, notificacionesDe, origenDe, rellenar, textoDefecto, tituloAviso, tituloEvento, type AdjuntoFlujo, type Agenda, type Formulario, type Momento, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
 import { activarMeet, apuntarGrabacion, codigoMeet, crearZoom, proveedorDe } from "./video.ts";
 import { atribuir, reglasCompletas, type MensajeAtrib } from "./atribucion.ts";
 
@@ -521,6 +521,7 @@ type CitaFila = {
   motivos: string[] | null; nombre: string | null; email: string | null; telefono: string | null; instagram: string | null;
   respuestas: { id: string; titulo: string; valor: string | string[] }[] | null; atribucion: Record<string, string> | null; setter: string | null; enlace: string | null;
   meet_url: string | null; avisos: Record<string, unknown> | null; token: string; zona: string | null; google_event_id: string | null;
+  persona_id?: string | null; created_at?: string | null; cualificacion?: string | null;
 };
 /** Todo lo que necesita un aviso: la llamada, su calendario, el closer y el formulario. */
 async function contextoCita(citaId: string) {
@@ -613,7 +614,26 @@ async function avisar(momento: Momento, citaId: string, extra: { antes?: string;
   const ctx = await contextoCita(citaId);
   if (!ctx?.agenda) return {} as Record<string, boolean>;
   const { cita, agenda, closer, preguntas } = ctx;
-  const reglas = notificacionesDe(agenda).filter((n) => n.momento === momento && aplica(n, cita.cualifica) && (!soloIds || soloIds.includes(n.id)));
+  const todas = notificacionesDe(agenda).filter((n) => n.momento === momento && aplica(n, cita) && (!soloIds || soloIds.includes(n.id)));
+  // Los que van «X después» se dejan apuntados en la llamada (avisos.pend) y los manda el cron cuando toque.
+  const tarde = soloIds || momento === "recordatorio" ? [] : todas.filter((n) => (n.despues_min ?? 0) > 0);
+  if (tarde.length) {
+    const { data: ya } = await db.from("mkt_citas").select("avisos").eq("id", citaId).single();
+    const av = (ya?.avisos ?? {}) as Record<string, any>;
+    const pend = { ...(av.pend ?? {}) };
+    for (const n of tarde) pend[n.id] = { at: new Date(Date.now() + n.despues_min! * 60e3).toISOString(), m: momento };
+    await db.from("mkt_citas").update({ avisos: { ...av, pend } }).eq("id", citaId);
+  }
+  const reglas = todas.filter((n) => !tarde.includes(n));
+  // «Solo si no ha contestado»: ¿nos ha escrito el lead desde que reservó?
+  let contesto: boolean | null = null;
+  const haContestado = async () => {
+    if (contesto != null) return contesto;
+    const pid = cita.persona_id ?? await personaDe(db, cita.empresa_id, { email: cita.email, telefono: cita.telefono }, false).catch(() => null);
+    if (!pid) return (contesto = false);
+    const { data } = await db.from("mkt_mensajes").select("mid").eq("persona_id", pid).eq("nos", false).neq("canal", "NOTA").gte("at", cita.created_at ?? cita.inicio).limit(1);
+    return (contesto = !!data?.length);
+  };
   const zl = cita.zona || ZONA, ini = new Date(cita.inicio);
   const gestionar = ACTIVAS.includes(cita.estado) ? `${APP_URL}/c/${cita.token}` : null;
   const base = {
@@ -633,9 +653,17 @@ async function avisar(momento: Momento, citaId: string, extra: { antes?: string;
   for (const n of reglas) {
     const def = textoDefecto(n);
     const aLead = n.para === "lead";
+    if (n.sin_respuesta && aLead && n.canal !== "slack" && await haContestado()) { out[n.id] = true; continue; }
     const eq = n.para === "setter" ? setter : closer;
     const v = vars(aLead ? zl : ZONA);
-    const texto = rellenar(n.texto?.trim() || def.texto, v);
+    let texto = rellenar(n.texto?.trim() || def.texto, v);
+    // Escrito por la IA para esta persona (lee sus respuestas y su conversación). Si falla, sale el texto fijo.
+    if (n.modo === "ia" && aLead && n.canal !== "slack") {
+      try {
+        texto = await flujos.textoIA({ tipo: "mensaje", para: "lead", canal: n.canal, modo: "ia", texto: n.texto?.trim() || def.texto,
+          ia: { conversacion: n.ia?.conversacion !== false, instrucciones: n.ia?.instrucciones?.trim() || (momento === "recordatorio" ? "Recuérdale su llamada del {cuando} para que se conecte puntual." : "") } } as never, cita, v, n.canal);
+      } catch (e) { console.error("aviso ia", n.id, e); }
+    }
     const asunto = rellenar(n.asunto?.trim() || def.asunto, v).replace(/\*/g, "");
     let ok = false;
     try {
@@ -689,7 +717,7 @@ function lanzarFlujos(citaId: string, disparador: "reservada" | "reagendada" | "
 
 async function enviarRecordatorios() {
   const ahora = Date.now();
-  const { data: citas } = await db.from("mkt_citas").select("id,agenda_id,inicio,avisos,cualifica")
+  const { data: citas } = await db.from("mkt_citas").select("id,agenda_id,inicio,avisos,cualifica,cualificacion,estado,zona")
     .in("estado", ACTIVAS).gt("inicio", new Date(ahora).toISOString()).lt("inicio", new Date(ahora + 8 * 864e5).toISOString());
   if (!citas?.length) return { enviados: 0 };
   const ids = [...new Set(citas.map((c) => c.agenda_id).filter(Boolean))];
@@ -700,7 +728,10 @@ async function enviarRecordatorios() {
     if (!ag) continue;
     const avisos = (c.avisos ?? {}) as Record<string, unknown>;
     const inicio = Date.parse(c.inicio);
-    const toca = notificacionesDe(ag as Agenda).filter((n) => n.momento === "recordatorio" && aplica(n, c.cualifica) && ahora >= inicio - (n.antes_min ?? 0) * 60e3 && !avisos[`n_${n.id}`] && !avisos[`email_${n.antes_min}`]);
+    // Cada uno en su hora, salvo en las horas en que no se escribe (hora de quien lo recibe).
+    const zonaDe = (n: { para: string; canal: string }) => (n.para === "lead" && n.canal !== "slack" ? c.zona || ZONA : ZONA);
+    const toca = notificacionesDe(ag as Agenda).filter((n) => n.momento === "recordatorio" && aplica(n, c) && !avisos[`n_${n.id}`] && !avisos[`email_${n.antes_min}`]
+      && ahora >= envioRecordatorio(n, inicio, zonaDe(n)) && !enSilencio(ahora, n.silencio, zonaDe(n)));
     if (!toca.length) continue;
     const grupos = new Map<string, typeof toca>();
     for (const n of toca) grupos.set(`${n.canal}|${n.para}`, [...(grupos.get(`${n.canal}|${n.para}`) ?? []), n]);
@@ -716,6 +747,32 @@ async function enviarRecordatorios() {
   return { enviados };
 }
 
+/** Avisos «X después» (de reservar, cambiar, cancelar o no presentarse) que ya tocan. Si la llamada ya no está en ese punto, no se mandan. */
+async function enviarPendientes() {
+  const ahora = Date.now();
+  const { data: citas } = await db.from("mkt_citas").select("id,estado,inicio,avisos").not("avisos->pend", "is", null).limit(300);
+  let enviados = 0;
+  for (const c of citas ?? []) {
+    const av = (c.avisos ?? {}) as Record<string, any>;
+    const pend = { ...(av.pend ?? {}) } as Record<string, { at: string; m: Momento }>;
+    const tocan = Object.entries(pend).filter(([, x]) => Date.parse(x.at) <= ahora);
+    if (!tocan.length) continue;
+    for (const [id] of tocan) delete pend[id];
+    const resto = Object.keys(pend).length ? pend : undefined;
+    const { pend: _p, ...sin } = av;
+    await db.from("mkt_citas").update({ avisos: resto ? { ...sin, pend: resto } : sin }).eq("id", c.id);
+    const sigue = (m: Momento) => m === "no_asiste" ? c.estado === "no_asiste" : m === "cancelada" ? c.estado === "cancelada"
+      : ACTIVAS.includes(c.estado) && Date.parse(c.inicio) > ahora;
+    const porMomento = new Map<Momento, string[]>();
+    for (const [id, x] of tocan) if (sigue(x.m)) porMomento.set(x.m, [...(porMomento.get(x.m) ?? []), id]);
+    for (const [m, ids] of porMomento) {
+      const r = await avisar(m, c.id, {}, ids).catch((e) => { console.error("pendientes", e); return {} as Record<string, boolean>; });
+      enviados += Object.values(r).filter(Boolean).length;
+    }
+  }
+  return enviados;
+}
+
 /** Avisos por cambios (cancelada, reagendada, no se presenta) que dejó el disparador de mkt_citas. */
 async function procesarCola() {
   const { data: cola } = await db.from("mkt_avisos_cola").select("*").is("procesado_at", null).order("created_at").limit(30);
@@ -724,8 +781,8 @@ async function procesarCola() {
     // Se reclama la fila (si otra ejecución ya la cogió, no se repite).
     const { data: mia } = await db.from("mkt_avisos_cola").update({ procesado_at: new Date().toISOString() }).eq("id", x.id).is("procesado_at", null).select("id");
     if (!mia?.length) continue;
-    const r = await avisar(x.momento as Momento, x.cita_id, x.datos ?? {});
-    if (["reagendada", "cancelada", "no_asiste"].includes(x.momento)) await flujos.iniciar(x.cita_id, x.momento as "reagendada").catch((e) => console.error("flujos", e));
+    const r = x.momento === "confirmada" ? {} as Record<string, boolean> : await avisar(x.momento as Momento, x.cita_id, x.datos ?? {});
+    if (["reagendada", "cancelada", "no_asiste", "confirmada"].includes(x.momento)) await flujos.iniciar(x.cita_id, x.momento as "reagendada").catch((e) => console.error("flujos", e));
     const { data: c } = await db.from("mkt_citas").select("avisos,agenda_id,inicio").eq("id", x.cita_id).maybeSingle();
     if (c) {
       let avisos = { ...(c.avisos ?? {}) } as Record<string, unknown>;
@@ -763,7 +820,8 @@ Deno.serve(async (req) => {
       if (!k?.valor || req.headers.get("x-sync-key") !== k.valor) return json({ error: "No autorizado" }, 401);
       const cola = await procesarCola();
       const pasos = await flujos.procesar().catch((e) => { console.error("flujos", e); return 0; });
-      return json({ ...(await enviarRecordatorios()), ...cola, flujos: pasos });
+      const despues = await enviarPendientes().catch((e) => { console.error("pendientes", e); return 0; });
+      return json({ ...(await enviarRecordatorios()), ...cola, flujos: pasos, despues });
     }
     // La llamada ha cambiado de estado (lo avisa un trigger de la base de datos): envíos a píxeles configurados para ese estado.
     if (accion === "pixel") {

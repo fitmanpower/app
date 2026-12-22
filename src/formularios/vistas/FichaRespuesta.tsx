@@ -18,6 +18,7 @@ import { guardarEvaluacion, leerEvaluacion, type EvalHumana } from "@/sistemas/d
 import { supabase } from "@/lib/supabase";
 import { Enlazado, EnlacesDe } from "./Enlazado";
 import { Rico } from "../rico";
+import { GrabacionesCandidato } from "./GrabacionesCandidato";
 
 const num = (n: number) => (Math.round(n * 10) / 10).toLocaleString("es-ES");
 const fecha = (d: string) => new Date(d).toLocaleString("es-ES", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
@@ -242,6 +243,8 @@ export function FichaRespuesta({ id, rid, lateral, onCerrar, onCambio }: Props) 
         </div>
       )}
       {r.fase === "completa" && f.tipo === "contratacion" && <BloqueLlamada key={r.id + ":llamada"} r={r} cita={citaDe(citas, r)} editor={editor} guardar={guardar} />}
+      {r.fase === "completa" && f.tipo === "contratacion" && <GrabacionesCandidato key={r.id + ":grab"} respuestaId={r.id} citaId={citaDe(citas, r)?.id ?? null} editor={editor}
+        onEvaluada={(e) => guardar({ llamada: { ...(r.llamada ?? {}), puntos: e.total, ...(e.nota ? { nota: e.nota } : {}) } })} />}
 
       <div className="frm-ficha-cols" key={r.id}>
         <section>

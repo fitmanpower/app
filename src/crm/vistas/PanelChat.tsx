@@ -1,5 +1,6 @@
 "use client";
 // Panel derecho de Conversaciones: quién es, etiquetas y notas del equipo (de la persona o del grupo de WhatsApp).
+import { VideosCliente } from "@/pantallas/VideosCliente";
 import Link from "next/link";
 import { useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
@@ -139,6 +140,8 @@ export function PanelChat({ persona, grupo, todas, alCambiar }: {
           <p className="cv-sub">{persona.fuente_manual ? "Marcado a mano: cuenta así en el CRM y en las métricas." : "Si no se ha detectado bien, elige el correcto."}{persona.palabra ? ` Palabra: ${persona.palabra}.` : ""}</p>
         </section>
       )}
+
+      <section className="cv-sec cv-videos"><VideosCliente key={clave} personaId={persona?.id} grupoJid={persona ? undefined : grupo?.jid} compacto /></section>
 
       <section className="cv-sec">
         <h3>Notas del equipo <small>{estado}</small></h3>

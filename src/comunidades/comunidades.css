@@ -112,3 +112,43 @@
   .com-embudo .paso{grid-template-columns:1fr 60px;}.com-embudo .barra,.com-embudo small{display:none}
   .com-timeline li{grid-template-columns:1fr}.com-kpis{grid-template-columns:repeat(3,1fr)}
 }
+
+/* versión sencilla: foto de grupo, nombre editable, automatizaciones de la campaña */
+.com-foto{width:32px;height:32px;border-radius:50%;background:var(--soft);flex:none;object-fit:cover}
+.com-titulo{font-size:20px;font-weight:700;border:1px solid transparent;border-radius:6px;padding:2px 6px;margin-left:-6px;background:transparent;min-width:280px}
+.com-titulo:hover,.com-titulo:focus{border-color:var(--line);background:var(--bg,#fff)}
+.com-reglas{list-style:none;padding:0;margin:12px 0;display:flex;flex-direction:column;gap:8px}
+.com-reglas li{display:flex;align-items:center;gap:12px;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.com-reglas li.off{opacity:.55}
+.com-reglas .ico{font-size:20px}
+.com-reglas .t{flex:1;display:flex;flex-direction:column}
+.com-reglas .t small{color:var(--mut);font-size:12px}
+.com-regla-ed{border:1px solid var(--ink);border-radius:10px;padding:12px}
+
+/* secuencia */
+.com-pasos{list-style:none;margin:8px 0;padding:0;display:flex;flex-direction:column;gap:8px}
+.com-pasos li{display:grid;grid-template-columns:150px 1fr auto;gap:12px;align-items:start;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.com-pasos li.off{opacity:.55}
+.com-pasos li.hecho{background:var(--soft)}
+.com-pasos li.error{border-color:var(--r)}
+.com-pasos li.saltado{opacity:.6}
+.com-pasos .cuando{font-size:12.5px;font-weight:700;color:var(--a)}
+.com-pasos li.hecho .cuando{color:var(--mut)}
+.com-pasos .t{display:flex;flex-direction:column;gap:3px}
+.com-pasos .t small{font-size:12px;color:var(--mut)}.com-pasos .t small.r{color:var(--r)}
+.com-pasos .acc{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12.5px}
+.com-pasos .bts{display:flex;gap:4px}
+.com-accion{border:1px solid var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.com-cuando select,.com-cuando input{width:auto}
+@media (max-width:700px){.com-pasos li{grid-template-columns:1fr}}
+
+/* Ajustes de la campaña y variables de texto */
+.com-ajustes .sis-ed { max-width: 640px; }
+.com-vars { display: flex; flex-wrap: wrap; gap: 6px; }
+.com-var { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px; max-width: 280px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); cursor: pointer; text-align: left; font: inherit; }
+.com-var:hover { border-color: var(--ink); }
+.com-var code { font-size: 12px; }
+.com-var span { font-size: 12px; color: var(--mut); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.com-var.auto code { opacity: .8; }
+.com-todos { margin: 4px 0; font-weight: 600; }
+.com-lbl { display: block; font-size: 13px; margin-bottom: 4px; }

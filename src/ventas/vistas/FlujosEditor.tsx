@@ -7,19 +7,26 @@ import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useNumerosWa } from "@/formularios/vistas/RecordatoriosEditor";
 import { SelectEnvioEmail } from "@/formularios/vistas/EnvioEmail";
-import { DISPARADORES, ESTADOS_ELEGIBLES, flujoRecomendado, type AdjuntoFlujo, type Agenda, type CondFlujo, type Flujo, type PasoFlujo } from "../logica";
+import { DISPARADORES, RESULTADOS, ESTADOS_ELEGIBLES, flujoRecomendado, idReceta, recetaSugerida, type AdjuntoFlujo, type Agenda, type CondFlujo, type DisparadorFlujo, type Flujo, type PasoFlujo, type Resultado } from "../logica";
 
 const nid = () => "f" + Math.random().toString(36).slice(2, 9);
-const VARS = ["nombre", "nombre_completo", "cuando", "fecha", "hora", "closer", "setter", "meet", "enlace", "calendario", "telefono", "email", "ficha"];
+const VARS = ["nombre", "nombre_completo", "cuando", "fecha", "hora", "closer", "setter", "meet", "enlace", "calendario", "telefono", "email", "no_cualifica", "ficha"];
 const TIEMPOS: [number, string][] = [[5, "5 minutos"], [15, "15 minutos"], [30, "30 minutos"], [60, "1 hora"], [120, "2 horas"], [180, "3 horas"], [360, "6 horas"], [720, "12 horas"], [1440, "1 día"], [2880, "2 días"], [4320, "3 días"]];
 const tiempoTxt = (m: number) => TIEMPOS.find(([k]) => k === m)?.[1] ?? (m % 1440 === 0 ? `${m / 1440} días` : m % 60 === 0 ? `${m / 60} h` : `${m} min`);
 const CONDS: { k: CondFlujo["k"]; t: string }[] = [
   { k: "cualifica", t: "Cualifica (formulario)" }, { k: "setteo", t: "Requiere setteo" }, { k: "no_cualifica", t: "No cualifica" },
-  { k: "respondio", t: "Ha contestado desde que empezó" }, { k: "estado", t: "La llamada está en un estado" }, { k: "ia", t: "La IA revisa la conversación…" },
+  { k: "respondio", t: "Ha contestado (desde la última espera a que conteste)" }, { k: "estado", t: "La llamada está en un estado" }, { k: "ia", t: "La IA revisa la conversación…" },
 ];
 const ESTADO_T = (k: string) => ESTADOS_ELEGIBLES.find((e) => e.k === k)?.t ?? k;
 
-function nuevoPaso(tipo: PasoFlujo["tipo"]): PasoFlujo {
+type TipoNuevo = PasoFlujo["tipo"] | "respuesta" | "aviso" | "hora";
+const diaTxt = (d: number) => (d === 0 ? "el día de la llamada" : d === 1 ? "el día antes" : `${d} días antes`);
+function nuevoPaso(tipo: TipoNuevo): PasoFlujo {
+  if (tipo === "hora") return { id: nid(), tipo: "esperar", modo: "hora", minutos: 0, dia: 1, hora: "10:00" };
+  if (tipo === "cada_dia") return { id: nid(), tipo, hora: "10:00", pasos: [{ id: nid(), tipo: "mensaje", canal: "conversacion", para: "lead", modo: "ia", texto: "",
+    ia: { instrucciones: "Escríbele un mensaje corto para mantener el contacto hasta la llamada ({cuando}): sigue la conversación, resuelve dudas y aporta algo útil. No repitas lo de días anteriores.", conversacion: true } }] };
+  if (tipo === "respuesta") return { id: nid(), tipo: "esperar", modo: "respuesta", minutos: 1440 };
+  if (tipo === "aviso") return { id: nid(), tipo: "mensaje", canal: "whatsapp", para: "setter", modo: "fijo", texto: "🔔 {nombre_completo} · llamada {cuando} · {telefono}" };
   if (tipo === "mensaje") return { id: nid(), tipo, canal: "whatsapp", para: "lead", modo: "fijo", texto: "Hola {nombre}, " };
   if (tipo === "esperar") return { id: nid(), tipo, modo: "tiempo", minutos: 60 };
   if (tipo === "si") return { id: nid(), tipo, cond: { k: "cualifica" }, si: [], no: [] };
@@ -40,10 +47,14 @@ function resumenPaso(p: PasoFlujo): { i: string; t: string } {
   if (p.tipo === "mensaje") {
     const por = p.canal === "email" ? "Email" : p.canal === "conversacion" ? "Mensaje por donde estabais hablando" : "WhatsApp";
     const a = p.para === "lead" ? "al lead" : p.para === "closer" ? "al closer" : "al setter";
+    if (p.para !== "lead") return { i: "🔔", t: `Avisar ${a} por ${p.canal === "email" ? "email" : "WhatsApp"} · «${(p.texto || "").slice(0, 60)}${(p.texto || "").length > 60 ? "…" : ""}»` };
+    const de = p.desde === "setter" ? " desde el setter" : p.desde === "closer" ? " desde el closer" : p.como === "setter" ? " (como el setter)" : p.como === "closer" ? " (como el closer)" : "";
     const txt = p.modo === "ia" ? "✨ lo escribe la IA" : `«${(p.texto || "").slice(0, 70)}${(p.texto || "").length > 70 ? "…" : ""}»`;
-    return { i: p.canal === "email" ? "✉️" : p.canal === "conversacion" ? "🔁" : "💬", t: `${por} ${a} · ${txt}${p.adjuntos?.length ? ` · 📎 ${p.adjuntos.length}` : ""}` };
+    return { i: p.canal === "email" ? "✉️" : p.canal === "conversacion" ? "🔁" : "💬", t: `${por} ${a}${de} · ${txt}${p.adjuntos?.length ? ` · 📎 ${p.adjuntos.length}` : ""}` };
   }
-  if (p.tipo === "esperar") return { i: "⏳", t: p.modo === "antes" ? `Esperar hasta ${tiempoTxt(p.minutos)} antes de la llamada` : `Esperar ${tiempoTxt(p.minutos)}` };
+  if (p.tipo === "cada_dia") return { i: "🔁", t: `Cada día a las ${p.hora || "10:00"} hasta la llamada (${p.pasos.length} paso${p.pasos.length === 1 ? "" : "s"})` };
+  if (p.tipo === "esperar" && p.modo === "hora") return { i: "🕘", t: `Esperar hasta las ${p.hora || "10:00"} de ${diaTxt(p.dia ?? 1)}` };
+  if (p.tipo === "esperar") return { i: p.modo === "respuesta" ? "💭" : "⏳", t: p.modo === "antes" ? `Esperar hasta ${tiempoTxt(p.minutos)} antes de la llamada` : p.modo === "respuesta" ? `Esperar a que conteste (como mucho ${tiempoTxt(p.minutos)})` : `Esperar ${tiempoTxt(p.minutos)}` };
   if (p.tipo === "si") return { i: "🔀", t: resumenCond(p.cond) };
   if (p.tipo === "estado") return { i: "🏷", t: `Cambiar el estado a «${ESTADO_T(p.estado)}»` };
   return { i: "📝", t: `Nota interna: ${p.texto ? p.texto.slice(0, 80) : "(vacía)"}` };
@@ -52,11 +63,13 @@ function resumenPaso(p: PasoFlujo): { i: string; t: string } {
 type Ctx = { editor: boolean; empresa: string; numeros: { id: string; nombre: string }[]; abierto: string | null; abrir: (id: string | null) => void };
 
 export function FlujosEditor({ x, set, editor, aviso }: { x: Agenda; set: <K extends keyof Agenda>(k: K, v: Agenda[K]) => void; editor: boolean; aviso: (t: string) => void }) {
-  const flujos = x.flujos ?? [];
+  // Aquí solo las libres: las recetas de cada pestaña se editan en «Automatizar prellamada».
+  const recetas = (x.flujos ?? []).filter((f) => f.resultado);
+  const flujos = (x.flujos ?? []).filter((f) => !f.resultado);
   const numeros = useNumerosWa(x.empresa_id);
   const [sel, setSel] = useState<string | null>(flujos[0]?.id ?? null);
   const [abierto, setAbierto] = useState<string | null>(null);
-  const poner = (l: Flujo[]) => set("flujos", l);
+  const poner = (l: Flujo[]) => set("flujos", [...recetas, ...l]);
   const cambiar = (id: string, c: Partial<Flujo>) => poner(flujos.map((f) => (f.id === id ? { ...f, ...c } : f)));
   const f = flujos.find((y) => y.id === sel) ?? null;
   const anadir = (nuevo: Flujo) => { poner([...flujos, nuevo]); setSel(nuevo.id); };
@@ -101,8 +114,83 @@ export function FlujosEditor({ x, set, editor, aviso }: { x: Agenda; set: <K ext
   );
 }
 
+/** Momentos de cada pestaña de «Automatizar prellamada». «Cuando el setter la confirma» solo tiene sentido si pasa por el setter. */
+const MOMENTOS_RECETA = (r: Resultado): { k: DisparadorFlujo; t: string; ayuda: string }[] => [
+  { k: "reservada", t: "Al reservar", ayuda: "Empieza en cuanto reserva." },
+  ...(r !== "cualifica" ? [{ k: "confirmada" as const, t: "Cuando el setter la confirma", ayuda: "Empieza cuando la llamada pasa de «Pendiente de setteo» a «Confirmada por setter»: aquí va la prellamada del closer." }] : []),
+  { k: "no_asiste", t: "Si no se presenta", ayuda: "Empieza cuando la llamada se marca como «No se presentó»." },
+  { k: "reagendada", t: "Si cambia la hora", ayuda: "Empieza cuando cambia la hora (lo cambie el lead o el equipo)." },
+  { k: "cancelada", t: "Si cancela", ayuda: "Empieza cuando se cancela; las de «al reservar» se paran solas." },
+];
+
+/** Recetas de una pestaña (cualifica, setteo o no cualifica): una por momento, pasos en orden con esperas y «Si…». */
+export function RecetasPrellamada({ x, set, editor, aviso, resultado }: { x: Agenda; set: <K extends keyof Agenda>(k: K, v: Agenda[K]) => void; editor: boolean; aviso: (t: string) => void; resultado: Resultado }) {
+  const todas = x.flujos ?? [];
+  const numeros = useNumerosWa(x.empresa_id);
+  const [abierto, setAbierto] = useState<string | null>(null);
+  const ctx: Ctx = { editor, empresa: x.empresa_id, numeros, abierto, abrir: setAbierto };
+  const receta = (d: DisparadorFlujo) => todas.find((f) => f.id === idReceta(resultado, d));
+  const guardar = (d: DisparadorFlujo, c: Partial<Flujo> | null) => {
+    const id = idReceta(resultado, d), ya = receta(d);
+    if (!c) return set("flujos", todas.filter((f) => f.id !== id));
+    set("flujos", ya ? todas.map((f) => (f.id === id ? { ...f, ...c } : f)) : [...todas, { id, resultado, disparador: d, activo: false, nombre: "", pasos: [], ...c }]);
+  };
+  // Usar otra pestaña como base: copia sus recetas (con pasos nuevos, apagadas) en los momentos que aquí están vacíos.
+  const momentos = MOMENTOS_RECETA(resultado);
+  const recetasDe = (r: Resultado) => momentos.map((m) => todas.find((f) => f.id === idReceta(r, m.k))).filter((f): f is Flujo => !!f && f.pasos.length > 0);
+  const copiarDe = (r: Resultado) => {
+    const vacios = momentos.filter((m) => !(receta(m.k)?.pasos.length));
+    const nuevas = recetasDe(r).filter((f) => vacios.some((m) => m.k === f.disparador))
+      .map((f) => ({ ...f, id: idReceta(resultado, f.disparador), resultado, activo: false, pasos: conIdsNuevos(f.pasos) }));
+    if (!nuevas.length) { aviso("Aquí ya hay pasos en esos momentos: bórralos primero si quieres copiar los de la otra pestaña."); return; }
+    const ids = new Set(nuevas.map((f) => f.id));
+    set("flujos", [...todas.filter((f) => !ids.has(f.id)), ...nuevas]);
+    const saltados = recetasDe(r).length - nuevas.length;
+    aviso(`Copiado: ${nuevas.length} momento${nuevas.length === 1 ? "" : "s"}, apagado${nuevas.length === 1 ? "" : "s"}${saltados ? ` (${saltados} no, porque aquí ya tenían pasos)` : ""}. Cámbialo a tu gusto y pulsa «Guardar cambios».`);
+  };
+  const otras = RESULTADOS.filter((r) => r.k !== resultado && recetasDe(r.k).length > 0);
+  return (
+    <div className="flu rec">
+      {editor && otras.length > 0 && <div className="av-copiar">
+        {otras.map((r) => <button key={r.k} type="button" className="ge-mas" onClick={() => copiarDe(r.k)}>⧉ Usar de base las recetas de «{r.t}» ({recetasDe(r.k).length})</button>)}
+      </div>}
+      {momentos.map((m) => {
+        const f = receta(m.k);
+        const sugerida = recetaSugerida(resultado, m.k, nid);
+        const n = f?.pasos.length ?? 0;
+        return (
+          <details key={m.k} className="rec-mom" open={m.k === "reservada" || (!!f && n > 0)}>
+            <summary>
+              <b>{m.t}</b>
+              <span className={"rec-est" + (f && f.activo !== false && n ? " on" : "")}>{!f || !n ? "Sin pasos" : f.activo === false ? `Apagada · ${n} pasos` : `Encendida · ${n} pasos`}</span>
+            </summary>
+            <p className="flu-ayuda">{m.ayuda}</p>
+            {(!f || !n) && editor && <div className="rec-empezar">
+              {sugerida.length > 0 && <button type="button" className="btn mini" onClick={() => guardar(m.k, { pasos: sugerida, activo: false })}>✨ Usar la receta sugerida</button>}
+              <button type="button" className="btn mini" onClick={() => guardar(m.k, { pasos: [nuevoPaso("esperar")], activo: false })}>Empezar vacía</button>
+            </div>}
+            {f && n > 0 && <>
+              <div className="flu-cab">
+                <label className="frm-check"><input type="checkbox" checked={f.activo !== false} disabled={!editor} onChange={(e) => guardar(m.k, { activo: e.target.checked })} /> Encendida</label>
+                {editor && <button type="button" className="btn mini danger" onClick={() => { if (confirm("¿Borrar todos los pasos de este momento?")) guardar(m.k, null); }}>Borrar pasos</button>}
+              </div>
+              <div className="flu-linea">
+                <div className="flu-disp"><span>⚡</span> {m.t}</div>
+                <Pasos pasos={f.pasos} poner={(pasos) => guardar(m.k, { pasos })} ctx={ctx} />
+                <div className="flu-fin">🏁 Fin</div>
+              </div>
+              <Ejecuciones agenda={x.id} flujo={f.id} aviso={aviso} editor={editor} />
+            </>}
+          </details>
+        );
+      })}
+      <p className="flu-ayuda">Todo lo que se haga queda como nota en la conversación del lead. Los mensajes pueden usar {VARS.map((v) => `{${v}}`).join(" ")}. Se crean apagadas: enciéndelas cuando estén a tu gusto.</p>
+    </div>
+  );
+}
+
 function Pasos({ pasos, poner, ctx }: { pasos: PasoFlujo[]; poner: (p: PasoFlujo[]) => void; ctx: Ctx }) {
-  const meter = (i: number, tipo: PasoFlujo["tipo"]) => { const p = nuevoPaso(tipo); poner([...pasos.slice(0, i), p, ...pasos.slice(i)]); ctx.abrir(p.id); };
+  const meter = (i: number, tipo: TipoNuevo) => { const p = nuevoPaso(tipo); poner([...pasos.slice(0, i), p, ...pasos.slice(i)]); ctx.abrir(p.id); };
   return <>
     <Mas ctx={ctx} onElegir={(t) => meter(0, t)} />
     {pasos.map((p, i) => (
@@ -117,14 +205,14 @@ function Pasos({ pasos, poner, ctx }: { pasos: PasoFlujo[]; poner: (p: PasoFlujo
   </>;
 }
 
-function Mas({ ctx, onElegir }: { ctx: Ctx; onElegir: (t: PasoFlujo["tipo"]) => void }) {
+function Mas({ ctx, onElegir }: { ctx: Ctx; onElegir: (t: TipoNuevo) => void }) {
   const [abierto, setAbierto] = useState(false);
   if (!ctx.editor) return <div className="flu-conector" />;
   return (
     <div className="flu-conector">
       <button type="button" className="flu-mas" onClick={() => setAbierto(!abierto)} title="Añadir un paso">+</button>
       {abierto && <div className="flu-menu" onMouseLeave={() => setAbierto(false)}>
-        {([["mensaje", "💬 Mensaje"], ["esperar", "⏳ Esperar"], ["si", "🔀 Si… / si no…"], ["nota", "📝 Nota interna"], ["estado", "🏷 Cambiar estado"]] as const).map(([k, t]) => (
+        {([["esperar", "⏳ Esperar"], ["hora", "🕘 Esperar hasta una hora"], ["respuesta", "💭 Esperar a que conteste"], ["cada_dia", "🔁 Cada día hasta la llamada"], ["mensaje", "💬 Mensaje al lead"], ["estado", "🏷 Cambiar estado"], ["nota", "📝 Nota en su ficha"], ["aviso", "🔔 Avisar al equipo"], ["si", "❓ Si…"]] as const).map(([k, t]) => (
           <button key={k} type="button" onClick={() => { onElegir(k); setAbierto(false); }}>{t}</button>
         ))}
       </div>}
@@ -147,18 +235,31 @@ function Paso({ p, ctx, cambiar, quitar, mover }: { p: PasoFlujo; ctx: Ctx; camb
       {abierto && <div className="flu-paso-cuerpo">
         {p.tipo === "mensaje" && <EdMensaje p={p} ctx={ctx} cambiar={cambiar} />}
         {p.tipo === "esperar" && <div className="frm-fila">
-          <label>Cómo<select value={p.modo} disabled={!ctx.editor} onChange={(e) => cambiar({ modo: e.target.value as "tiempo" | "antes" })}>
-            <option value="tiempo">Esperar un tiempo</option><option value="antes">Hasta un tiempo antes de la llamada</option></select></label>
-          <label>{p.modo === "antes" ? "Cuánto antes" : "Cuánto"}<select value={TIEMPOS.some(([k]) => k === p.minutos) ? p.minutos : "x"} disabled={!ctx.editor} onChange={(e) => e.target.value !== "x" && cambiar({ minutos: Number(e.target.value) })}>
+          <label>Cómo<select value={p.modo} disabled={!ctx.editor} onChange={(e) => { const modo = e.target.value as "tiempo" | "antes" | "respuesta" | "hora"; cambiar(modo === "hora" ? { modo, dia: p.dia ?? 1, hora: p.hora || "10:00" } : { modo, minutos: p.minutos || 60 }); }}>
+            <option value="tiempo">Esperar un tiempo</option><option value="antes">Hasta un tiempo antes de la llamada</option><option value="hora">Hasta una hora (el día antes, el mismo día…)</option><option value="respuesta">Hasta que conteste (como mucho…)</option></select></label>
+          {p.modo === "hora" ? <>
+            <label>Qué día<select value={p.dia ?? 1} disabled={!ctx.editor} onChange={(e) => cambiar({ dia: Number(e.target.value) })}>
+              {[0, 1, 2, 3, 5, 7].map((d) => <option key={d} value={d}>{diaTxt(d)[0].toUpperCase() + diaTxt(d).slice(1)}</option>)}</select></label>
+            <label>A las<input type="time" value={p.hora || "10:00"} disabled={!ctx.editor} onChange={(e) => cambiar({ hora: e.target.value || "10:00" })} /></label>
+            <small>En la hora del lead. Si ya ha pasado (reserva para dentro de poco), sigue sin esperar.</small>
+          </> : <><label>{p.modo === "antes" ? "Cuánto antes" : p.modo === "respuesta" ? "Como mucho" : "Cuánto"}<select value={TIEMPOS.some(([k]) => k === p.minutos) ? p.minutos : "x"} disabled={!ctx.editor} onChange={(e) => e.target.value !== "x" && cambiar({ minutos: Number(e.target.value) })}>
             {TIEMPOS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}{!TIEMPOS.some(([k]) => k === p.minutos) && <option value="x">{tiempoTxt(p.minutos)}</option>}</select></label>
-          <label>o minutos exactos<input type="number" min={1} value={p.minutos} disabled={!ctx.editor} onChange={(e) => cambiar({ minutos: Math.max(1, Number(e.target.value) || 1) })} /></label>
+          <label>o minutos exactos<input type="number" min={1} value={p.minutos} disabled={!ctx.editor} onChange={(e) => cambiar({ minutos: Math.max(1, Number(e.target.value) || 1) })} /></label></>}
           {p.modo === "antes" && <small>Si ya ha pasado ese momento (reserva para dentro de poco), sigue sin esperar.</small>}
+          {p.modo === "respuesta" && <small>Sigue en cuanto el lead escriba (WhatsApp, Instagram o email) o al acabarse el tiempo. Después, con «Si… ha contestado» o «Si… la IA ve que…» decides qué hacer.</small>}
+        </div>}
+        {p.tipo === "cada_dia" && <div className="frm-fila">
+          <label>Cada día a las<input type="time" value={p.hora || "10:00"} disabled={!ctx.editor} onChange={(e) => cambiar({ hora: e.target.value || "10:00" })} /></label>
+          <small>En la hora del lead, desde la próxima vez que sean esas horas y hasta la llamada (si ese día la llamada es antes de esa hora, ese día no). Debajo pones lo que se hace cada día: un mensaje (con IA que lee la conversación o texto fijo, por el chat que quieras), una nota o un «Si…» (por ejemplo, solo si no ha contestado).</small>
         </div>}
         {p.tipo === "si" && <EdCond c={p.cond} editor={ctx.editor} cambiar={(cond) => cambiar({ cond })} />}
         {p.tipo === "estado" && <label className="ge-campo">Nuevo estado<select value={p.estado} disabled={!ctx.editor} onChange={(e) => cambiar({ estado: e.target.value })}>
           {ESTADOS_ELEGIBLES.map((e) => <option key={e.k} value={e.k}>{e.t}</option>)}</select></label>}
         {p.tipo === "nota" && <label className="ge-campo">Texto de la nota (la ve el setter en la conversación del lead)
           <textarea rows={2} value={p.texto} disabled={!ctx.editor} onChange={(e) => cambiar({ texto: e.target.value })} /></label>}
+      </div>}
+      {p.tipo === "cada_dia" && <div className="flu-ramas una">
+        <div className="flu-rama si"><div className="flu-rama-t">🔁 Cada día</div><Pasos pasos={p.pasos} poner={(pasos) => cambiar({ pasos })} ctx={ctx} /></div>
       </div>}
       {p.tipo === "si" && <div className="flu-ramas">
         <div className="flu-rama si"><div className="flu-rama-t">✅ Sí</div><Pasos pasos={p.si} poner={(si) => cambiar({ si })} ctx={ctx} /></div>
@@ -193,7 +294,7 @@ function EdMensaje({ p, ctx, cambiar }: { p: Extract<PasoFlujo, { tipo: "mensaje
         {p.para === "lead" && <option value="conversacion">Por donde estabais hablando</option>}
         <option value="whatsapp">WhatsApp</option><option value="email">Email</option></select></label>
       {p.canal !== "email" && <label>Desde<select value={p.desde ?? ""} disabled={!editor} onChange={(e) => cambiar({ desde: e.target.value || undefined })}>
-        <option value="">El número principal</option><option value="closer">El WhatsApp del closer</option>
+        <option value="">El número principal</option><option value="closer">El WhatsApp del closer</option><option value="setter">El WhatsApp del setter</option>
         {ctx.numeros.map((n) => <option key={n.id} value={n.id}>{n.nombre}</option>)}</select></label>}
       {(p.canal === "email" || p.canal === "conversacion") && <SelectEnvioEmail titulo={p.canal === "email" ? "Enviar por" : "Si va por email, por"} valor={p.desde_email} editor={editor} onCambio={(v) => cambiar({ desde_email: v })} />}
       <label>Texto<select value={p.modo ?? "fijo"} disabled={!editor} onChange={(e) => cambiar({ modo: e.target.value as "fijo" | "ia" })}>
@@ -201,6 +302,8 @@ function EdMensaje({ p, ctx, cambiar }: { p: Extract<PasoFlujo, { tipo: "mensaje
     </div>
     {p.canal === "conversacion" && <small>Instagram si escribió en las últimas 24 h; si no, WhatsApp desde el mismo número por el que hablabais; si no tiene teléfono, email.</small>}
     {(p.canal === "email" || p.canal === "conversacion") && <label className="ge-campo">Asunto (si sale por email)<input type="text" value={p.asunto ?? ""} disabled={!editor} placeholder="FitManPower · {calendario}" onChange={(e) => cambiar({ asunto: e.target.value })} /></label>}
+    {ia && p.para === "lead" && <label className="ge-campo">Escribe como<select value={p.como ?? "equipo"} disabled={!editor} onChange={(e) => cambiar({ como: e.target.value as "equipo" })}>
+      <option value="equipo">El equipo</option><option value="setter">El setter (en primera persona)</option><option value="closer">El closer (en primera persona)</option></select></label>}
     {ia ? <>
       <label className="ge-campo">Qué tiene que escribir la IA<textarea rows={3} value={p.ia?.instrucciones ?? ""} disabled={!editor}
         placeholder="Dale la bienvenida, recuérdale la hora ({cuando}) y que vea el vídeo antes de la llamada. Corto y cercano."

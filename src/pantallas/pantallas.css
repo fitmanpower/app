@@ -1,0 +1,199 @@
+/* Grabaciones de pantalla (nuestro «Loom»): pestaña del lateral, grabador, reproductor, lista y página de cada grabación. */
+.pan-pestana{position:fixed;right:0;top:calc(50% + 46px);z-index:25;border:1px solid var(--line);border-right:0;background:#d93025;color:#fff;
+  border-radius:10px 0 0 10px;padding:10px 6px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;font:800 12px/1 Montserrat,system-ui,sans-serif;box-shadow:0 4px 18px #0003}
+.pan-pestana span{font-size:10.5px;letter-spacing:.04em}
+.pan-pestana{box-sizing:border-box;width:52px;min-height:50px;justify-content:center}
+.pan-pestana:hover{width:58px}
+:root.asis-abierto .pan-pestana,:root.asis-abierto .pan-pestana-opc{display:none}
+.pan-pestana-opc{position:fixed;right:0;top:calc(50% + 100px);z-index:25;box-sizing:border-box;width:52px;height:28px;border:1px solid var(--line);border-right:0;
+  border-radius:10px 0 0 10px;background:var(--bg);color:var(--ink);cursor:pointer;font-size:14px;line-height:1;box-shadow:0 4px 18px #0002}
+.pan-pestana-opc:hover{width:58px}
+@media(max-width:600px){.pan-pestana,.pan-pestana-opc{display:none}}
+
+.pan-velo{position:fixed;inset:0;z-index:60;background:#0006;display:flex;align-items:center;justify-content:center;padding:16px}
+.pan-opc{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:14px;width:520px;max-width:100%;max-height:calc(100vh - 32px);overflow:auto;padding:16px;box-shadow:0 20px 60px #0005}
+.pan-opc-top{display:flex;align-items:center;gap:8px;margin-bottom:12px;font-size:16px}
+.sp{flex:1}
+.pan-tipos{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-bottom:12px}
+.pan-tipo{border:1.5px solid var(--line);background:var(--bg);color:var(--ink);border-radius:10px;padding:10px;text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:3px}
+.pan-tipo>span{font-size:20px}
+.pan-tipo small{color:var(--mut);font-size:11.5px;line-height:1.35}
+.pan-tipo.on{border-color:var(--y);background:var(--ab)}
+.pan-nota{background:var(--soft);border-radius:8px;padding:8px 10px;font-size:13px;margin:0 0 12px}
+.pan-campo{display:flex;flex-direction:column;gap:4px;font-weight:700;font-size:13px;margin-bottom:10px;min-width:0}
+.pan-campo input,.pan-campo select,.pan-campo textarea{font:inherit;font-weight:500;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.pan-fila{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pan-fila>.pan-campo{flex:1;min-width:180px}
+.pan-ayuda{font-size:12px;margin:4px 0 10px}
+.pan-ck{display:flex;gap:6px;align-items:flex-start;font-size:13px;cursor:pointer}
+.pan-priv{background:var(--soft);border-radius:8px;padding:8px 10px;margin-bottom:10px;line-height:1.4}
+.pan-priv kbd{border:1px solid var(--line);border-radius:4px;padding:0 4px;font-size:11px}
+.pan-error{color:var(--r);font-weight:700;font-size:13px}
+.pan-opc-pie{display:flex;justify-content:flex-end;gap:8px}
+
+.pan-cuenta{position:fixed;inset:0;z-index:70;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;background:#0007;pointer-events:auto}
+.pan-cuenta b{font:900 120px/1 Montserrat,system-ui,sans-serif;color:#fff;text-shadow:0 6px 30px #0008}
+.pan-barra{position:fixed;left:50%;transform:translateX(-50%);bottom:16px;z-index:65;display:flex;align-items:center;gap:6px;background:#111;color:#fff;border-radius:999px;padding:6px 8px 6px 12px;box-shadow:0 8px 30px #0006;font-size:13px}
+.pan-barra .btn{background:#222;color:#fff;border-color:#333}
+.pan-barra .btn.primary{background:var(--y);color:#111;border-color:var(--y)}
+.pan-barra .btn.ghost{background:transparent;border-color:transparent}
+.pan-t{font-variant-numeric:tabular-nums;min-width:44px}
+.pan-rec{width:10px;height:10px;border-radius:50%;background:#ff3b30;animation:pan-lat 1.2s infinite}
+.pan-rec.pausa{background:#f9b900;animation:none}
+@keyframes pan-lat{50%{opacity:.25}}
+.pan-cargando{display:inline-block;width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:pan-gira .8s linear infinite;vertical-align:-2px}
+@keyframes pan-gira{to{transform:rotate(360deg)}}
+.pan-burbuja{position:fixed;left:16px;bottom:72px;z-index:64;width:180px;height:180px;border-radius:50%;overflow:hidden;border:3px solid var(--line);box-shadow:0 8px 30px #0006;cursor:grab;touch-action:none;background:#000}
+.pan-burbuja.grande{width:300px;height:300px}
+.pan-burbuja video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1);pointer-events:none}
+/* Cajas que difuminan lo privado mientras se graba (las pone privado.ts). */
+.pan-privado-capa{position:fixed;inset:0;z-index:62;pointer-events:none}
+.pan-privado-capa>div{position:fixed;border-radius:5px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);background:linear-gradient(90deg,#b9b9b9f0,#d4d4d4f0,#b9b9b9f0)}
+
+/* Reproductor */
+.pan-video{position:relative;background:#000;border-radius:12px;overflow:hidden;aspect-ratio:16/9}
+.pan-video video{width:100%;height:100%;display:block;object-fit:contain;background:#000}
+.pan-video.vacio{display:flex;align-items:center;justify-content:center;color:#ccc}
+.pan-video.compacto{border-radius:8px}
+.pan-carga{position:absolute;inset:auto 0 0 0;padding:10px;background:#000a;color:#fff;font-size:13px;display:flex;gap:8px;align-items:center}
+.pan-carga.err{background:#a00a}
+.pan-vel{position:absolute;top:8px;right:8px;display:flex;gap:2px;opacity:0;transition:opacity .2s}
+.pan-video:hover .pan-vel{opacity:1}
+.pan-vel button{border:0;background:#000a;color:#fff;border-radius:6px;padding:3px 7px;font-size:12px;font-weight:700;cursor:pointer}
+.pan-vel button.on{background:var(--y);color:#111}
+
+/* Lista */
+.pan-pag{padding:20px 24px 60px;max-width:1400px}
+.pan-cab{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.pan-filtros{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:14px 0}
+.pan-filtros input{flex:1;min-width:220px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}
+.pan-rejilla{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+.pan-tarjeta{border:1px solid var(--line);border-radius:12px;overflow:hidden;text-decoration:none;color:var(--ink);background:var(--bg);display:flex;flex-direction:column;transition:box-shadow .15s}
+.pan-tarjeta:hover{box-shadow:0 6px 20px #0002}
+.pan-tarjeta.nuevo{border-color:var(--y);box-shadow:0 0 0 2px var(--y)}
+.pan-mini{position:relative;aspect-ratio:16/9;background:var(--soft);display:flex;align-items:center;justify-content:center;font-size:40px}
+.pan-mini img{width:100%;height:100%;object-fit:cover}
+.pan-dur{position:absolute;right:6px;bottom:6px;background:#000c;color:#fff;font-size:11.5px;font-weight:700;border-radius:5px;padding:2px 6px}
+.pan-est{position:absolute;left:6px;bottom:6px;background:#000c;color:#fff;font-size:11.5px;border-radius:5px;padding:2px 6px}
+.pan-nuevo{position:absolute;left:6px;top:6px;background:var(--y);color:#111;font-size:11px;font-weight:800;border-radius:5px;padding:2px 6px}
+.pan-info{padding:10px 12px;display:flex;flex-direction:column;gap:3px;font-size:13px}
+.pan-info b{font-size:14px;line-height:1.3}
+.pan-trozo{color:var(--mut);font-size:12px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pan-vacio{border:1.5px dashed var(--line);border-radius:12px;padding:30px;text-align:center}
+
+/* Página de una grabación */
+.pan-chip{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:700;border-radius:999px;padding:3px 10px;background:var(--soft)}
+.pan-chip.am{background:var(--ab);color:var(--a)}
+.pan-chip.rj{background:var(--rb);color:var(--r)}
+.pan-chip.gris{color:var(--mut);font-weight:500;max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pan-titulo{font-size:24px;margin:8px 0 2px;cursor:text}
+.pan-lapiz{color:var(--mut);font-size:16px;opacity:0}
+.pan-titulo:hover .pan-lapiz{opacity:1}
+.pan-titulo-in{font:800 24px/1.2 Montserrat,system-ui,sans-serif;width:100%;margin:8px 0 2px;padding:4px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.pan-meta{margin:0 0 12px}
+.pan-feed{background:var(--soft);border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:14px}
+.pan-feed.nuevo{background:var(--ab)}
+.pan-cols{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(320px,1fr);gap:20px;align-items:start}
+@media(max-width:1000px){.pan-cols{grid-template-columns:1fr}}
+.pan-caps{list-style:none;padding:0;margin:12px 0;display:flex;flex-direction:column;gap:2px}
+.pan-caps button{border:0;background:none;color:var(--ink);text-align:left;cursor:pointer;padding:5px 8px;border-radius:6px;width:100%;font:inherit;font-size:13.5px}
+.pan-caps button:hover,.pan-caps button.on{background:var(--soft)}
+.pan-caps b{font-variant-numeric:tabular-nums;color:var(--mut);margin-right:6px}
+.pan-desc{margin:10px 0}
+.pan-desc textarea{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.pan-acc{display:flex;gap:6px;align-items:center;margin-top:8px}
+.pan-acc.wrap{flex-wrap:wrap}
+.pan-acc.pegado{position:sticky;bottom:0;background:var(--bg);padding:8px 0}
+.pan-res{font-size:14px;line-height:1.5}
+.pan-res h3{font-size:14px;margin:14px 0 4px}
+.pan-res ul{margin:0;padding-left:18px}
+.pan-res textarea{width:100%}
+.pan-der .gr-trans{max-height:calc(100vh - 300px)}
+.pan-trans-ed{display:flex;flex-direction:column;gap:6px;max-height:calc(100vh - 260px);overflow:auto}
+.pan-ed-linea{display:flex;gap:8px;align-items:flex-start}
+.pan-ed-linea textarea{flex:1;font:inherit;font-size:13.5px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+.pan-recortes{font-size:14px}
+.pan-barra-rec{position:relative;height:14px;background:var(--soft);border-radius:7px;margin:14px 0 6px;overflow:hidden}
+.pan-barra-rec .quitado{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(45deg,#d93025aa 0 6px,#d9302566 6px 12px)}
+.pan-barra-rec .cursor{position:absolute;top:0;bottom:0;width:2px;background:var(--ink)}
+.pan-barra-rec .marca{position:absolute;top:0;bottom:0;width:3px;background:var(--y)}
+.pan-ahora{margin:0 0 6px}
+.pan-lista-rec{list-style:none;padding:0;margin:0}
+.pan-lista-rec li{display:flex;align-items:center;gap:6px;padding:4px 0;border-bottom:1px solid var(--line)}
+.pan-coms{display:flex;flex-direction:column;gap:8px;font-size:14px}
+.pan-com{border-bottom:1px solid var(--line);padding-bottom:6px}
+.pan-com p{margin:4px 0 0}
+.pan-ts{border:0;background:var(--soft);color:var(--ink);border-radius:5px;font-size:11.5px;font-weight:700;padding:1px 6px;margin:0 6px;cursor:pointer}
+.pan-coms textarea{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.pan-comp{position:relative}
+.pan-comp-caja{position:absolute;right:0;top:calc(100% + 6px);z-index:20;width:340px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px;box-shadow:0 10px 30px #0003;display:flex;flex-direction:column;gap:8px;font-size:13px}
+.pan-comp-caja hr{border:0;border-top:1px solid var(--line);margin:2px 0}
+.pan-enlace{display:flex;gap:6px}
+.pan-enlace input{flex:1;min-width:0;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--soft);color:var(--ink);font-size:12px}
+.pan-sop{display:flex;gap:10px;align-items:center;flex-wrap:wrap;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:12px;font-size:13.5px}
+.pan-sop.destacado{border-color:var(--y);background:var(--ab)}
+.pan-sop.hecho{background:var(--gb);border-color:transparent}
+.pan-sop>span{flex:1;min-width:200px}
+.pan-sop .pan-campo{margin:0}
+
+/* Feedback en la página de la llamada grabada */
+.pan-feedbacks{display:flex;flex-direction:column;gap:6px}
+.pan-feedbacks a{display:flex;gap:8px;align-items:center;text-decoration:none;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:13px}
+.pan-feedbacks a:hover{border-color:var(--ink)}
+
+/* Vídeo dentro de un documento de Sistemas */
+.pan-en-doc{margin:10px 0}
+.pan-en-doc .pan-pie{display:flex;justify-content:space-between;gap:8px;font-size:12.5px;margin-top:4px}
+
+/* Página pública */
+.pan-publica{max-width:1000px;margin:0 auto;padding:24px 16px 60px;font-family:Montserrat,system-ui,sans-serif}
+.pan-der .gr-tabs{flex-wrap:nowrap;overflow-x:auto}
+.pan-der .gr-tabs .crm-tab{padding:8px 11px}
+/* Carpetas */
+.pan-con-carpetas{display:grid;grid-template-columns:220px minmax(0,1fr);gap:20px;align-items:start;margin-top:10px}
+@media(max-width:800px){.pan-con-carpetas{grid-template-columns:1fr}}
+.pan-carpetas{display:flex;flex-direction:column;gap:2px;position:sticky;top:12px}
+.pan-carp{border:0;background:none;color:var(--ink);text-align:left;font:inherit;font-size:13.5px;font-weight:600;padding:7px 10px;border-radius:8px;cursor:pointer;width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pan-carp:hover{background:var(--soft)}
+.pan-carp.on{background:var(--ink);color:var(--bg)}
+.pan-carp.sobre{outline:2px dashed var(--y);background:var(--ab)}
+.pan-carp.nueva{color:var(--mut)}
+.pan-carp-in{font:inherit;font-size:13.5px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.pan-carp-acc{display:flex;gap:10px;padding:4px 10px}
+.pan-carp-ayuda{font-size:11.5px;padding:6px 10px}
+.pan-cliente{font-size:12px;font-weight:700;color:var(--g)}
+.pan-sel-carpeta{font:inherit;font-size:12.5px;font-weight:700;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);max-width:200px}
+.pan-hall{list-style:none;padding:0;margin:0 0 10px;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.pan-hall button{border:0;background:none;width:100%;text-align:left;padding:8px 10px;cursor:pointer;font:inherit;color:var(--ink)}
+.pan-hall button:hover{background:var(--soft)}
+.pan-destinos{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:0 0 10px;display:flex;flex-direction:column;gap:6px}
+.pan-destinos legend{font-weight:700;font-size:13px;padding:0 4px}
+/* Reproductor insertado (/e/<token>) dentro de un iframe: ocupa todo el marco, sin bordes. */
+html:has(.pan-incrustado),body:has(.pan-incrustado){margin:0;height:100%;background:#000;overflow:hidden}
+.pan-incrustado{position:fixed;inset:0;background:#000}
+.pan-incrustado.msg{display:flex;align-items:center;justify-content:center;color:#ccc;font:14px/1.4 system-ui,sans-serif;padding:16px;text-align:center}
+.pan-video.lleno{border-radius:0;aspect-ratio:auto;width:100%;height:100%}
+/* Página del enlace público: vídeo a la izquierda y pestañas (resumen, transcripción, comentarios) a la derecha, como en la app. */
+.pan-publica{max-width:1300px}
+.pan-publica .pan-cols{margin-top:12px}
+.pan-desc-pub{white-space:pre-wrap;font-size:14.5px;line-height:1.5;margin:12px 0 0}
+.pan-res h4{margin:14px 0 4px;font-size:13.5px}
+.pan-res ul{margin:0;padding-left:18px}
+.pan-nombre-pub{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+/* Copiar el enlace desde la tarjeta de la lista (aparece al pasar el ratón; en el móvil, siempre). */
+.pan-copiar{position:absolute;top:8px;right:8px;border:0;border-radius:8px;background:#000000b3;color:#fff;font-family:inherit;font-size:12px;font-weight:600;line-height:1;padding:7px 9px;cursor:pointer;opacity:0;transition:opacity .15s}
+.pan-tarjeta:hover .pan-copiar,.pan-copiar:focus-visible{opacity:1}
+.pan-copiar:hover{background:#000}
+@media(hover:none){.pan-copiar{opacity:1}}
+/* Reacciones con emoji (bajo el vídeo) */
+.pan-reac{margin-top:10px;display:flex;flex-direction:column;gap:6px}
+.pan-reac-fila{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.pan-reac-btns{display:inline-flex;gap:2px;background:var(--soft);border-radius:999px;padding:3px 6px}
+.pan-reac-btns button{border:0;background:none;font-size:19px;line-height:1;padding:5px;border-radius:999px;cursor:pointer;transition:transform .12s}
+.pan-reac-btns button:hover{transform:scale(1.25);background:var(--bg)}
+.pan-reac-btns button:disabled{opacity:.5}
+.pan-reac-cuenta{display:inline-flex;gap:10px;font-size:13.5px;color:var(--mut)}
+.pan-reac-linea{position:relative;height:24px;border-top:2px solid var(--line);margin:4px 10px 0}
+.pan-reac-linea button{position:absolute;top:-12px;transform:translateX(-50%);border:0;background:none;font-size:16px;padding:0;cursor:pointer;line-height:1}
+.pan-reac-linea button:hover{transform:translateX(-50%) scale(1.3)}
+.pan-com .pan-emoji{font-size:18px}

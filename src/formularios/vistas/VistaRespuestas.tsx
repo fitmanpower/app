@@ -3,6 +3,7 @@
 // Al pulsar una fila se abre la ficha en un panel lateral. En contratación salen además comentarios, WhatsApp y la llamada.
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { leerLlamadasCandidatos, type LlamadaCandidato } from "./GrabacionesCandidato";
 import { useMarketing } from "@/marketing/Contexto";
 import {
   citaDe, ESTADOS_LLAMADA, evaluarIA, RECOMENDACION, guardarRevision, leerCitas, leerConversacionesTel, leerFormulario, leerRespuestas, situacionLlamada, tel9De,
@@ -124,6 +125,15 @@ export function VistaRespuestas({ id }: { id: string }) {
   const idsClave = useMemo(() => (conIA ? (rs ?? []).filter((r) => r.fase === "completa").map((r) => r.id).join(",") : ""), [rs, conIA]);
   useEffect(() => { if (idsClave) leerEvaluaciones("formulario", idsClave.split(",")).then(setHumanas, () => {}); }, [idsClave, abierta]);
   const sit = useMemo(() => new Map((rs ?? []).map((r) => [r.id, situacionLlamada(r, citaDe(citas, r))])), [rs, citas]);
+  // Llamada grabada de cada candidato: nota de la IA con la scorecard, tu evaluación y el resumen (columnas de la llamada).
+  const [grabs, setGrabs] = useState<Map<string, LlamadaCandidato>>(new Map());
+  const idsLlamada = useMemo(() => (f?.tipo === "contratacion" ? (rs ?? []).filter((r) => r.fase === "completa").map((r) => r.id).join(",") : ""), [rs, f?.tipo]);
+  useEffect(() => {
+    if (!idsLlamada) return;
+    const ids = new Set(idsLlamada.split(","));
+    leerLlamadasCandidatos((rs ?? []).filter((r) => ids.has(r.id)), citas).then(setGrabs, () => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [idsLlamada, citas, abierta]);
   const lista = useMemo(() => {
     if (!rs || !c) return [];
     const t = q.trim().toLowerCase();
@@ -146,12 +156,12 @@ export function VistaRespuestas({ id }: { id: string }) {
         case "com": return (r.nota ?? "").trim() ? 1 : 0;
         case "wa": { const w = convs.get(tel9De(r.telefono) ?? ""); return (w?.sin_leer ?? 0) * 1e13 + (w?.msg_at ? new Date(w.msg_at).getTime() : 0); }
         case "llamada": { const x = sit.get(r.id); return posLlamada(x?.estado) * 1e13 + (x?.fecha ? new Date(x.fecha).getTime() : 0); }
-        case "lpuntos": return r.llamada?.puntos ?? -1e9;
+        case "lpuntos": { const a = grabs.get(r.id)?.grab.analisis; return r.llamada?.puntos ?? (a?.max ? a.total : -1e9); }
         default: return new Date(r.completada_at ?? r.created_at).getTime();
       }
     };
     return [...l].sort((a, b) => { const x = val(a), y = val(b); const d = x < y ? -1 : x > y ? 1 : 0; return orden.asc ? d : -d; });
-  }, [rs, c, f, q, estado, fase, pruebas, fLlamada, fCom, fWa, fIA, convs, minPuntos, orden, sit, contratacion, umbralIA, cb, porPreguntas]);
+  }, [rs, c, f, q, estado, fase, pruebas, fLlamada, fCom, fWa, fIA, convs, minPuntos, orden, sit, contratacion, umbralIA, cb, porPreguntas, grabs]);
   const cuentasWa = useMemo(() => {
     const m: Record<string, number> = {};
     for (const r of rs ?? []) if (r.fase === fase && (pruebas || !r.params?.prueba)) for (const x of FILTROS_WA) if (cumpleWa(x.k, convs.get(tel9De(r.telefono) ?? ""))) m[x.k] = (m[x.k] ?? 0) + 1;
@@ -317,8 +327,21 @@ export function VistaRespuestas({ id }: { id: string }) {
                         {ESTADOS_LLAMADA.map((x) => <option key={x.k} value={x.k}>{x.t}</option>)}
                       </select>
                     : <span className={"est ll-" + ll.color}>{ll.t}</span>}{s?.fecha && s.estado !== "sin_agendar" && <small className="frm-ll-fecha">{corta(s.fecha)}{s.deCalendario ? " · Calendarios" : ""}</small>}</> : <span className="mut">—</span>}</td>}
-                  {contratacion && <td className="n">{r.llamada?.puntos != null ? <b>{num(r.llamada.puntos)}</b> : <span className="mut">—</span>}</td>}
-                  {contratacion && <td className="frm-celda-txt" title={r.llamada?.nota || ""}>{r.llamada?.nota?.trim() ? <Enlazado texto={r.llamada.nota} /> : <span className="mut">—</span>}</td>}
+                  {contratacion && (() => {
+                    const gl = grabs.get(r.id), a = gl?.grab.analisis, h = gl?.humana;
+                    const tu = r.llamada?.puntos ?? h?.total ?? null;
+                    return <td className="n">
+                      {tu != null ? <div title="Tu nota"><b>{num(tu)}</b>{h?.max ? <small className="mut">/{num(h.max)}</small> : null}</div> : null}
+                      {a?.max ? <div className="mut" title="Nota de la IA con la scorecard">🧠 {num(a.total)}/{num(a.max)}</div> : null}
+                      {tu == null && !a?.max && <span className="mut">—</span>}
+                    </td>;
+                  })()}
+                  {contratacion && (() => {
+                    const gl = grabs.get(r.id);
+                    const t = r.llamada?.nota?.trim() || gl?.humana?.nota?.trim() || "";
+                    const ia = gl?.grab.resumen?.resumen?.trim() || "";
+                    return <td className="frm-celda-txt" title={t || ia}>{t ? <Enlazado texto={t} /> : ia ? <span className="mut">🧠 {ia}</span> : <span className="mut">—</span>}</td>;
+                  })()}
                   {!contratacion && conOcultos.slice(0, 2).map((o) => <td key={o.id} className="mut">{r.ocultos?.[o.nombre] || "—"}</td>)}
                   <td className="mut">{fecha(r.completada_at ?? r.created_at)}</td>
                 </tr>

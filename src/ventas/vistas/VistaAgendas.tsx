@@ -11,13 +11,14 @@ import { FormularioCalendario, FormularioEnlace, SiNoCualifica } from "./Formula
 import { MetricasCalendario } from "./MetricasCalendario";
 import { EditorConfirmacion } from "./EditorConfirmacion";
 import { origenesActuales, sistemaDe, sistemasDe, TIPOS_CALENDARIO } from "@/marketing/logica/origenes";
-import { MIN_LLAMADAS_CIERRE, MODOS_AGENDA, MOMENTOS_EMBUDO, modoDe, notificacionesDe, porcentajesCierre, PREGUNTA_TELEFONO, slugDe, TITULO_EVENTO, type Agenda, type CondicionExtra, condicionesExtra, type DiaExtra, type Enlace, type Formulario, type Franja, type Horario, type Persona, type Recordatorio } from "../logica";
+import { RESULTADOS, MIN_LLAMADAS_CIERRE, MODOS_AGENDA, MOMENTOS_EMBUDO, modoDe, notificacionesDe, porcentajesCierre, PREGUNTA_TELEFONO, slugDe, TITULO_EVENTO, type Agenda, type CondicionExtra, condicionesExtra, type DiaExtra, type Enlace, type Formulario, type Franja, type Horario, type Persona, type Recordatorio } from "../logica";
 import { Franjas } from "./VistaEquipo";
 import { RevisarCalendario } from "./RevisarCalendario";
-import { EditorAvisos } from "./EditorAvisos";
+import { EditorAvisos, type PestanaAvisos } from "./EditorAvisos";
 import { EditorPixeles } from "./EditorPixeles";
-import { FlujosEditor } from "./FlujosEditor";
+import { FlujosEditor, RecetasPrellamada } from "./FlujosEditor";
 import { EditorDescripcion } from "./EditorDescripcion";
+import { CopiarDeOtro, copiarDe, sePuedeCopiar } from "./CopiarCalendario";
 import { ReglasAtribucion } from "./ReglasAtribucion";
 import { leerTipos, type TipoLlamada } from "@/crm/grabaciones";
 import { leerFormularios as leerFrm, type Formulario as Frm } from "@/formularios/datos";
@@ -129,7 +130,7 @@ export function VistaAgendas() {
 
   if (!agendas) return <div className="empty">Cargando calendarios…</div>;
   const a = agendas.find((x) => x.id === abierta?.id);
-  if (a) return <Editor key={a.id} a={a} equipo={equipo} forms={forms} editor={editor} aviso={aviso} onCerrar={() => { setAbierta(null); leer(); }} copiar={copiar} onFormNuevo={leer} seccion={abierta?.sec} enlace={abierta?.enlace} />;
+  if (a) return <Editor key={a.id} a={a} equipo={equipo} forms={forms} editor={editor} aviso={aviso} onCerrar={() => { setAbierta(null); leer(); }} copiar={copiar} onFormNuevo={leer} seccion={abierta?.sec} enlace={abierta?.enlace} otras={agendas.filter((o) => o.id !== a.id)} />;
 
   const origenes = [...new Map(agendas.map((x) => [claveOrigen(x), origenDe(x)])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
   const filas = agendas.filter((x) => (!origen || claveOrigen(x) === origen) && (estado === "todo" || (estado === "activo") === x.activo) && (!busca || x.nombre.toLowerCase().includes(busca.toLowerCase())));
@@ -217,13 +218,22 @@ const SECCIONES: { k: Seccion; t: string; avanzada?: boolean; consejo: string }[
   { k: "disponibilidad", t: "Disponibilidad", consejo: "El horario de cada closer se cambia en Configuración › Disponibilidad. Su Google Calendar oculta las horas ocupadas." },
   { k: "reglas", t: "Reglas de reserva", consejo: "Aumentar el aviso mínimo de programación evita reservas de última hora." },
   { k: "formulario", t: "Página de confirmación", avanzada: true, consejo: "Lo que ve el lead después de reservar." },
-  { k: "notificaciones", t: "Notificaciones y prellamada", consejo: "Avisos sueltos y automatizaciones de prellamada paso a paso. Cada aviso se puede activar o desactivar, cambiar de canal, de cuenta y de texto. Las {variables} se rellenan solas." },
+  { k: "notificaciones", t: "Automatizar prellamada", consejo: "Mensajes y estado de la llamada según el resultado (cualifica, requiere setteo, no cualifica): pasos en orden con esperas y «Si…». Y los avisos al equipo." },
   { k: "pixeles", t: "Enviar a píxeles", avanzada: true, consejo: "Manda a Meta (o a cualquier otra herramienta) solo los leads buenos: los que cualifican, los que hacen la llamada o los que compran. Así las campañas buscan más gente como ellos." },
   { k: "enlaces", t: "Enlaces de reserva", avanzada: true, consejo: "Un calendario por origen; cada enlace es una variante con sus closers, setter, horario o reglas. Lo que dejes igual sigue al calendario: si cambias los closers del calendario, cambian en todos los enlaces que no tengan los suyos." },
 ];
 
-function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, seccion, enlace }: { a: Agenda; equipo: Persona[]; forms: Formulario[]; editor: boolean; aviso: (t: string) => void; onCerrar: () => void; copiar: (s: string) => void; onFormNuevo: () => Promise<unknown>; seccion?: Seccion; enlace?: string }) {
+function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, seccion, enlace, otras }: { a: Agenda; equipo: Persona[]; forms: Formulario[]; editor: boolean; aviso: (t: string) => void; onCerrar: () => void; copiar: (s: string) => void; onFormNuevo: () => Promise<unknown>; seccion?: Seccion; enlace?: string; otras: Agenda[] }) {
   const [x, setX] = useState<Agenda>(a);
+  // «Copiar de otro calendario»: ver = vuelve a montar el apartado (editores que leen el valor al abrir); antes = para deshacer.
+  const [ver, setVer] = useState(0);
+  const [copiado, setCopiado] = useState<{ antes: Agenda; de: string; nota: string } | null>(null);
+  const copiarDeOtro = async (de: Agenda, todo: boolean) => {
+    try {
+      const r = await copiarDe(x, de, todo ? "todo" : sec);
+      setCopiado({ antes: x, de: de.nombre, nota: r.nota }); setX(r.x); setVer((v) => v + 1);
+    } catch (e) { aviso("No se pudo copiar: " + (e as Error).message); }
+  };
   const [sec, setSec] = useState<Seccion>(seccion ?? "basicos");
   const [avanzada, setAvanzada] = useState(!!SECCIONES.find((s) => s.k === seccion)?.avanzada);
   const [seguro, setSeguro] = useState(false);
@@ -262,7 +272,7 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, seccion, en
       const { id, empresa_id, ...resto } = x;
       delete (resto as { updated_at?: string }).updated_at;
       await guardarAgenda({ id, empresa_id, ...resto, slug, nombre: x.nombre.trim() || a.nombre });
-      aviso("Cambios guardados");
+      aviso("Cambios guardados"); setCopiado(null);
     } catch (e) { aviso((e as Error).message.includes("duplicate") ? "Esa URL ya la usa otro calendario" : "No se pudo guardar: " + (e as Error).message); }
   };
   const info = SECCIONES.find((s) => s.k === sec)!;
@@ -287,7 +297,12 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, seccion, en
           <div className="ge-consejo"><b>💡 Consejo rápido</b><p>{info.consejo}</p></div>
         </nav>
 
-        <section className="ge-card">
+        <section className="ge-card" key={sec + ver}>
+          {editor && sePuedeCopiar(sec) && (copiado
+            ? <div className="cp-hecho"><span>⧉ Copiado de <b>{copiado.de}</b>.{copiado.nota} Revísalo y pulsa «Guardar cambios».</span>
+                <button type="button" className="btn ghost" onClick={() => { setX(copiado.antes); setCopiado(null); setVer((v) => v + 1); }}>Deshacer</button>
+                <button type="button" className="btn ghost" aria-label="Cerrar" onClick={() => setCopiado(null)}>×</button></div>
+            : <CopiarDeOtro key={sec} sec={sec} otras={otras} onCopiar={copiarDeOtro} />)}
           {sec === "basicos" && <>
             <h3>Detalles básicos</h3><p className="ge-sub-t">Información básica para identificar este calendario.</p>
             <label className="ge-campo">Nombre del calendario<input type="text" value={x.nombre} disabled={!editor} onChange={(e) => set("nombre", e.target.value)} />
@@ -424,10 +439,12 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, seccion, en
           </>}
 
           {sec === "notificaciones" && <>
-            <h3>Notificaciones</h3><p className="ge-sub-t">Qué avisos salen, cuándo, a quién, desde qué cuenta y con qué texto. Los emails al lead pueden llevar enlaces para cambiar la hora o cancelar (siempre con motivo); si el lead o el equipo cambian o cancelan una llamada, salen los avisos de «Al cambiar la hora» o «Al cancelarse».</p>
-            <EditorAvisos lista={notificacionesDe(x)} onChange={(l) => set("notificaciones", l)} equipo={equipo} editor={editor} />
-            <h3 className="flu-h">Automatizaciones de prellamada</h3><p className="ge-sub-t">Lo que pasa paso a paso desde que reserva (o cambia, cancela o no se presenta): mensajes fijos o escritos por la IA leyendo la conversación, fotos y vídeos por WhatsApp, esperas, ramas según si cualifica, si ha contestado o lo que diga la IA, y notas para el setter.</p>
-            <FlujosEditor x={x} set={set} editor={editor} aviso={aviso} />
+            <h3>Automatizar prellamada <small className="ge-sub-t">(mensajes y estado)</small></h3>
+            <PrellamadaPorResultado x={x} set={set} editor={editor} aviso={aviso} equipo={equipo} />
+            {(x.flujos ?? []).some((f) => !f.resultado) && <details className="flu-avanzadas">
+              <summary>Otras automatizaciones (antiguas, para todos los resultados)</summary>
+              <FlujosEditor x={x} set={set} editor={editor} aviso={aviso} />
+            </details>}
           </>}
 
           {editor && sec === "basicos" && (
@@ -800,5 +817,32 @@ function SelectTipoLlamada({ empresa, valor, editor, onCambio, igual }: { empres
       </select>
       <small>Al grabarse, la llamada se analiza con lo que tenga configurado ese tipo en Llamadas › Tipos de llamada (instrucciones, puntuación, métricas…).</small>
     </label>
+  );
+}
+
+/** «Automatizar prellamada»: una pestaña por resultado (receta de pasos + mensajes automáticos) y otra para los avisos del equipo. */
+function PrellamadaPorResultado({ x, set, editor, aviso, equipo }: { x: Agenda; set: <K extends keyof Agenda>(k: K, v: Agenda[K]) => void; editor: boolean; aviso: (t: string) => void; equipo: Persona[] }) {
+  const [tab, setTab] = useState<PestanaAvisos>("cualifica");
+  const pestanas: { k: PestanaAvisos; t: string }[] = [...RESULTADOS.map((r) => ({ k: r.k as PestanaAvisos, t: `${r.i} ${r.t}` })), { k: "equipo", t: "👥 Avisos al equipo" }];
+  const ayuda: Record<PestanaAvisos, string> = {
+    cualifica: "El formulario dice que cualifica (o el calendario no tiene formulario).",
+    setteo: "El formulario dice que necesita hablar antes con el setter. Cuando el setter la confirme, arranca la prellamada del closer.",
+    no_cualifica: "El formulario dice que no cualifica. Solo pasa si en «Página de confirmación › Si no cualifica» la llamada se crea (avisar); si se cancela o se bloquea, no hay llamada.",
+    equipo: "Avisos al closer, al setter o a Slack: a quién, por dónde (email, WhatsApp, Slack), desde qué cuenta y con qué texto.",
+  };
+  return (
+    <div className="pre">
+      <div className="av-tabs" role="tablist">
+        {pestanas.map((p) => (
+          <button key={p.k} type="button" role="tab" aria-selected={tab === p.k} className={"av-tab" + (tab === p.k ? " on" : "")} onClick={() => setTab(p.k)}>{p.t}</button>
+        ))}
+      </div>
+      <p className="av-tab-ayuda">{ayuda[tab]}</p>
+      {tab !== "equipo" && <>
+        <RecetasPrellamada x={x} set={set} editor={editor} aviso={aviso} resultado={tab} />
+        <h4 className="pre-h">Mensajes y avisos automáticos (al lead, al closer, al setter o a Slack: confirmación, recordatorios…)</h4>
+      </>}
+      <EditorAvisos lista={notificacionesDe(x)} onChange={(l) => set("notificaciones", l)} equipo={equipo} editor={editor} pestana={tab} sinPestanas />
+    </div>
   );
 }

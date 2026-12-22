@@ -3,7 +3,7 @@ import { leerNumerosUso } from "@/crm/datos";
 // Conexiones › WhatsApp: varios números, cada uno conectado por la API oficial de Meta, vinculado por QR (Whapi.Cloud)
 // o vinculado por QR en nuestro propio servidor Evolution API (credencial «evolution»: dirección + API key).
 // Cada número es una credencial «wa_xxxxxxxx»; lo visible (nombre, número, modo, de quién…) queda en mkt_conexiones.cfg.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { fallo } from "../../datos/sesion";
 import { leerEquipo } from "@/ventas/datos";
@@ -25,14 +25,15 @@ async function llamar(accion: string, h: string, empresa: string, extra: Record<
     try { const j = await (error as { context?: Response }).context?.json(); if (j?.error) msg = j.error; } catch { /* sin cuerpo */ }
     throw new Error(msg);
   }
-  return data as { ok?: boolean; detalle?: string; qr?: string | boolean; ya?: boolean };
+  return data as { ok?: boolean; detalle?: string; qr?: string | boolean | null; ya?: boolean; h?: string };
 }
 
-export function WhatsappNumeros({ empresa, admin, onCambio }: { empresa: string; admin: boolean; onCambio: () => void }) {
+export function WhatsappNumeros({ empresa, admin, onCambio, extra }: { empresa: string; admin: boolean; onCambio: () => void; extra?: (id: string, conectado: boolean) => React.ReactNode }) {
   const [lista, setLista] = useState<Numero[] | null>(null);
   const [equipo, setEquipo] = useState<Persona[]>([]);
   const [editando, setEditando] = useState<Numero | null>(null);
   const [servidor, setServidor] = useState<Servidor>(null);
+  const [qrDe, setQrDe] = useState<string | null>(null); // número (nuevo o existente) del que se está enseñando el QR
   const leerServidor = useCallback(() => supabase().from("mkt_conexiones").select("estado,detalle,cfg").eq("empresa_id", empresa).eq("herramienta", "evolution").maybeSingle()
     .then(({ data }) => setServidor(data && data.estado !== "pendiente" ? { estado: data.estado, detalle: data.detalle, url: data.cfg?.url ?? "", instancias: data.cfg?.instancias ?? [], webhook_global: data.cfg?.webhook_global } : null)), [empresa]);
 
@@ -54,17 +55,34 @@ export function WhatsappNumeros({ empresa, admin, onCambio }: { empresa: string;
   const usadas = new Set(lista.filter((n) => n.cfg.modo === "evo").map((n) => n.cfg.instancia));
   const libres = (servidor?.instancias ?? []).filter((i) => !usadas.has(i.nombre));
   const quien = (n: Numero) => (n.cfg.equipo_id ? equipo.find((p) => p.id === n.cfg.equipo_id)?.nombre ?? "Persona del equipo" : "Empresa");
+  const conectado = (n: Numero) => n.estado === "ok";
+  const estadoTxt = (n: Numero) => conectado(n) ? "Conectado" : n.cfg.modo === "api" ? "Con error" : /QR/i.test(n.detalle) ? "Falta escanear el QR" : "Desconectado";
+  const servidorOk = servidor?.estado === "ok";
+  const orden = [...lista].sort((a, b) => Number(conectado(b)) - Number(conectado(a)) || (a.cfg.nombre ?? "").localeCompare(b.cfg.nombre ?? ""));
   return (
     <div className="wa">
-      <p className="meta" style={{ margin: 0 }}>Cada persona del equipo puede conectar su propio número desde Mi agenda; se usa según su puesto y sus permisos. Los avisos de los calendarios salen desde estos números. Elige «Número del closer» en un aviso y saldrá desde el número de cada closer.</p>
+      {admin && (
+        <div className="wa-anadir">
+          <button type="button" className="btn primary" disabled={!servidorOk || qrDe === "nuevo"} onClick={() => setQrDe("nuevo")}>📱 + Añadir número (escanear QR)</button>
+          <small className="meta">{servidorOk ? "Pulsas, sale un QR y lo escaneas desde el móvil (WhatsApp › Dispositivos vinculados). Vale para chats y grupos. Puedes añadir todos los que quieras." : "Primero conecta el servidor propio (abajo)."}</small>
+        </div>
+      )}
+      {qrDe && <PanelQr empresa={empresa} h={qrDe === "nuevo" ? null : qrDe} onCerrar={() => { setQrDe(null); cargar(); }} onConectado={cargar} />}
+      <div className="wa-resumen meta">{lista.filter(conectado).length} conectados · {lista.filter((n) => !conectado(n)).length} sin conectar</div>
       {!lista.length && <p className="meta">Todavía no hay ningún número.</p>}
-      {lista.map((n) => (
-        <button key={n.id} type="button" className="wa-num" onClick={() => admin && setEditando(n)}>
-          <span className={"wa-punto " + (n.estado === "ok" ? "ok" : "mal")} />
-          <span className="wa-txt"><b>{n.cfg.nombre || n.cfg.numero || "Número"}</b>
-            <small>{n.cfg.numero} · {quien(n)}{n.cfg.principal ? " · principal" : ""}{n.cfg.uso === "closer" ? " · closer" : n.cfg.uso === "soporte" ? " · soporte" : " · setting"} · {n.cfg.modo === "api" ? "API oficial" : n.cfg.modo === "evo" ? "Servidor propio" : "QR (Whapi)"}</small>
-            <small>{n.detalle}</small></span>
-        </button>
+      {orden.map((n) => (
+        <div key={n.id} className="wa-fila">
+          <button type="button" className="wa-num" onClick={() => admin && setEditando(n)} title={admin ? "Editar" : ""}>
+            <span className={"wa-punto " + (conectado(n) ? "ok" : "mal")} />
+            <span className="wa-txt"><b>{n.cfg.nombre || n.cfg.numero || "Número sin nombre"} <em className={"wa-est " + (conectado(n) ? "ok" : "mal")}>{estadoTxt(n)}</em></b>
+              <small>{n.cfg.numero || "sin teléfono aún"} · {quien(n)}{n.cfg.principal ? " · principal" : ""} · {n.cfg.modo === "api" ? "API oficial: solo chats" : n.cfg.modo === "evo" ? "QR servidor propio: chats y grupos" : "QR Whapi (antiguo)"}</small>
+              {!conectado(n) && n.detalle && <small>{n.detalle}</small>}</span>
+          </button>
+          <div className="wa-acc">
+            {admin && n.cfg.modo === "evo" && !conectado(n) && <button type="button" className="btn mini primary" onClick={() => setQrDe(n.id)}>Escanear QR</button>}
+            {extra?.(n.id, conectado(n))}
+          </div>
+        </div>
       ))}
       {admin && libres.length > 0 && (
         <div className="wa-libres">
@@ -77,8 +95,67 @@ export function WhatsappNumeros({ empresa, admin, onCambio }: { empresa: string;
           ))}
         </div>
       )}
-      {admin && <button type="button" className="btn primary" onClick={() => setEditando({ id: nuevoId(), estado: "nuevo", detalle: "", cfg: { modo: servidor?.estado === "ok" ? "evo" : "qr", principal: !lista.length, idioma: "es" } })}>+ Añadir número</button>}
+      {admin && <button type="button" className="btn ghost" onClick={() => setEditando({ id: nuevoId(), estado: "nuevo", detalle: "", cfg: { modo: "api", principal: !lista.length, idioma: "es" } })}>+ Añadir número por API oficial de Meta (solo chats, no grupos)</button>}
+      <p className="meta" style={{ margin: 0 }}>Pulsa un número para cambiar su nombre, de quién es o para qué se usa. Cada persona del equipo también puede conectar el suyo desde Mi agenda.</p>
       {admin && <ServidorEvolution empresa={empresa} servidor={servidor} onCambio={leerServidor} />}
+    </div>
+  );
+}
+
+/** QR para vincular un número del servidor propio. Sin número (h = null) crea uno nuevo al abrirse. Renueva el QR cada 30 s
+ *  y comprueba cada 4 s si ya se escaneó. */
+function PanelQr({ empresa, h: inicial, onCerrar, onConectado }: { empresa: string; h: string | null; onCerrar: () => void; onConectado: () => void }) {
+  const [h, setH] = useState<string | null>(inicial);
+  const [qr, setQr] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
+  const [nombre, setNombre] = useState("");
+  const arrancado = useRef(false);
+  const pedirQr = useCallback(async (id: string) => {
+    try {
+      const r = await llamar("wa_qr", id, empresa);
+      if (r.ya) { const p = await llamar("probar", id, empresa); setQr(null); setMsg({ ok: !!p.ok, t: p.detalle ?? "Conectado" }); if (p.ok) onConectado(); return; }
+      if (typeof r.qr === "string") setQr(r.qr);
+    } catch (e) { setMsg({ ok: false, t: (e as Error).message }); }
+  }, [empresa, onConectado]);
+  useEffect(() => {
+    if (arrancado.current) return;
+    arrancado.current = true;
+    if (inicial) { void Promise.resolve(inicial).then(pedirQr); return; }
+    llamar("wa_nuevo", "nuevo", empresa).then((r) => {
+      if (!r.h) throw new Error("No se pudo crear el número");
+      setH(r.h); onConectado();
+      if (typeof r.qr === "string") setQr(r.qr); else void pedirQr(r.h);
+    }).catch((e) => setMsg({ ok: false, t: (e as Error).message }));
+  }, [inicial, empresa, pedirQr, onConectado]);
+  // ¿Ya se escaneó? Y QR nuevo cada 30 s (caducan).
+  useEffect(() => {
+    if (!h || !qr) return;
+    const t = setInterval(async () => {
+      try { const r = await llamar("probar", h, empresa); if (r.ok) { setQr(null); setMsg({ ok: true, t: r.detalle ?? "Conectado" }); onConectado(); } } catch { /* sigue */ }
+    }, 4000);
+    const q = setInterval(() => { void pedirQr(h); }, 30000);
+    return () => { clearInterval(t); clearInterval(q); };
+  }, [h, qr, empresa, pedirQr, onConectado]);
+  const guardarNombre = async () => {
+    if (!h || !nombre.trim()) return;
+    try {
+      await llamar("wa_renombrar", h, empresa, { nombre: nombre.trim() });
+      setMsg({ ok: true, t: "Nombre guardado" }); onConectado();
+    } catch (e) { setMsg({ ok: false, t: (e as Error).message }); }
+  };
+  const listo = msg?.ok && !qr;
+  return (
+    <div className="wa-qr">
+      {!qr && !msg && <p className="meta">Preparando el QR…</p>}
+      {qr && <><img src={qr} alt="Código QR para vincular WhatsApp" />
+        <p className="meta">En el móvil de ese número: WhatsApp › <b>Dispositivos vinculados</b> › Vincular un dispositivo, y escanéalo. Se comprueba solo.</p></>}
+      {msg && <p className={msg.ok ? "con-ok" : "con-mal"}>{msg.ok ? "✓ " : ""}{msg.t}</p>}
+      {h && (
+        <div className="wa-2" style={{ width: "100%" }}>
+          <label>Nombre (opcional)<input type="text" value={nombre} placeholder="Ej.: Grupos 2 o WhatsApp de Ana" onChange={(e) => setNombre(e.target.value)} onBlur={guardarNombre} /></label>
+        </div>
+      )}
+      <button type="button" className="btn" onClick={onCerrar}>{listo ? "Hecho" : "Cerrar"}</button>
     </div>
   );
 }
@@ -213,9 +290,9 @@ function EditarNumero({ n, empresa, equipo, servidor, onVolver }: { n: Numero; e
     <form className="con-pasos" autoComplete="off" onSubmit={(e) => { e.preventDefault(); void guardar(); }}>
       <h3 style={{ margin: 0 }}>{nuevo ? "Añadir número" : c.nombre || "Número"} <button type="button" className="btn ghost" onClick={onVolver}>Volver</button></h3>
       <div className="wa-modos">
-        <label className={evo ? "on" : ""}><input type="radio" checked={evo} disabled={servidor?.estado !== "ok"} onChange={() => setC({ ...c, modo: "evo" })} /><b>QR en nuestro servidor</b><small>{servidor?.estado === "ok" ? "Como el QR de abajo, pero en nuestro servidor Evolution: sin pagar por número, también grupos." : "Conecta antes el servidor propio (Evolution) en la lista de números."}</small></label>
-        <label className={!api && !evo ? "on" : ""}><input type="radio" checked={!api && !evo} onChange={() => setC({ ...c, modo: "qr" })} /><b>Vincular por QR (Whapi)</b><small>Cualquier número, también el del closer. Escribes lo que quieras. No es oficial: con envíos masivos Meta puede bloquear el número.</small></label>
-        <label className={api ? "on" : ""}><input type="radio" checked={api} onChange={() => setC({ ...c, modo: "api" })} /><b>API oficial de Meta</b><small>Sin riesgo de bloqueo. Fuera de una conversación abierta solo deja mandar plantillas aprobadas. Se paga por mensaje.</small></label>
+        <label className={evo ? "on" : ""}><input type="radio" checked={evo} disabled={servidor?.estado !== "ok"} onChange={() => setC({ ...c, modo: "evo" })} /><b>📱 QR con nuestro servidor</b><small>{servidor?.estado === "ok" ? "Escaneas un QR con el móvil y listo. Vale para todo: chats, grupos y Comunidades. Sin pagar por número." : "Conecta antes el servidor propio (Evolution), abajo en la lista de números."}</small></label>
+        <label className={api ? "on" : ""}><input type="radio" checked={api} onChange={() => setC({ ...c, modo: "api" })} /><b>✅ API oficial de Meta</b><small>Para setting y avisos: sin riesgo de bloqueo. No vale para grupos. Para escribir primero pide una plantilla aprobada. Se paga por mensaje.</small></label>
+        {c.modo === "qr" && <label className="on"><input type="radio" checked readOnly /><b>QR por Whapi (antiguo)</b><small>Este número va por Whapi. Para pasarlo a nuestro servidor, elige «QR con nuestro servidor».</small></label>}
       </div>
       <div className="wa-2">
         <label>Nombre<input type="text" value={c.nombre ?? ""} placeholder="Ej.: WhatsApp de Carlos" onChange={(e) => setC({ ...c, nombre: e.target.value })} /></label>
@@ -271,7 +348,7 @@ function EditarNumero({ n, empresa, equipo, servidor, onVolver }: { n: Numero; e
       {qr && <div className="wa-qr"><img src={qr} alt="Código QR para vincular WhatsApp" /><p className="meta">Escanéalo desde WhatsApp › Dispositivos vinculados. Se comprueba solo cada pocos segundos. <button type="button" className="btn ghost" onClick={verQr}>Nuevo QR</button></p></div>}
       {msg && <p className={msg.ok ? "con-ok" : "con-mal"}>{msg.ok ? "✓ " : ""}{msg.t}</p>}
       <div className="acciones">
-        <button className="btn primary" type="submit" disabled={ocupado || !c.numero?.trim() || (api && !c.phone_number_id?.trim())}>{ocupado ? "Guardando…" : "Guardar"}</button>
+        <button className="btn primary" type="submit" disabled={ocupado || (!evo && !c.numero?.trim()) || (api && !c.phone_number_id?.trim())}>{ocupado ? "Guardando…" : "Guardar"}</button>
         {!nuevo && !api && <button className="btn ghost" type="button" onClick={verQr}>Mostrar QR</button>}
         {!nuevo && <button className="btn ghost danger" type="button" disabled={ocupado} onClick={quitar}>Quitar número</button>}
       </div>

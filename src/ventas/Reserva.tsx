@@ -253,6 +253,13 @@ export function Reserva({ slug }: { slug: string }) {
         setBi(k); setPaso(pasoDe(ord[k], true));
         return;
       }
+      // Ya sabemos quién es (enlace personal o datos en la dirección) aunque falte algún dato:
+      // se guarda al abrir, para que «Si lo deja a medias» le avise aunque no rellene nada.
+      if (j.frm && (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ya.email) || ya.telefono.replace(/\D/g, "").length >= 8)) {
+        llamar("paso", { slug, token: null, contacto: ya, params: Object.fromEntries(q.entries()) })
+          .then((r: { token?: string }) => { if (r.token && !tokenRef.current) { tokenRef.current = r.token; setToken(r.token); } })
+          .catch(() => { /* se guardará al dejar sus datos */ });
+      }
       if (j.frm && juntosEn(ord, j.apariencia?.diseno_form) && (ord[0] === "contacto" || ord[0] === "preguntas")) {
         setBi(Math.max(ord.indexOf("contacto"), ord.indexOf("preguntas"))); setPaso({ t: "frm" }); return;
       }

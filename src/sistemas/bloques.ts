@@ -30,7 +30,7 @@ export const TIPOS_BLOQUE: { t: TipoBloque; nombre: string; ico: string; d: stri
   { t: "codigo", nombre: "Código / texto fijo", ico: "</>", d: "Texto tal cual (plantillas, mensajes)", claves: "codigo plantilla mensaje" },
   { t: "sep", nombre: "Separador", ico: "—", d: "Línea", claves: "separador linea divisor" },
   { t: "img", nombre: "Imagen", ico: "🖼", d: "Subir o pegar una imagen", claves: "imagen foto captura" },
-  { t: "video", nombre: "Vídeo", ico: "▶", d: "YouTube, Loom, Vimeo o Drive", claves: "video loom youtube" },
+  { t: "video", nombre: "Vídeo", ico: "▶", d: "YouTube, Loom, Vimeo, Drive o una grabación de pantalla", claves: "video loom youtube" },
   { t: "enlace", nombre: "Enlace", ico: "🔗", d: "Tarjeta con un enlace", claves: "enlace link web" },
   { t: "doc", nombre: "Otro documento", ico: "📄", d: "Enlace a un documento de Sistemas", claves: "documento enlace sistema pagina" },
 ];

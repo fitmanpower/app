@@ -11,6 +11,7 @@ import { leerDatosPM } from "@/configuracion/VistaPuestaEnMarcha";
 import { resumen } from "@/configuracion/pasos";
 import { apartadoDeRuta, CRM_APARTADOS, inicioDe } from "@/configuracion/permisos";
 import { IconoComunidad } from "@/comunidades/Icono";
+import { sinVer } from "@/pantallas/datos";
 
 /** Avisa al menú de que la lista de embudos ha cambiado (crear, renombrar, archivar, borrar). */
 export const avisarEmbudos = () => window.dispatchEvent(new Event("fmp-embudos"));
@@ -39,7 +40,10 @@ const LogoIg = () => <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden
 /** Logo de FitManPower (copiado de su web a nuestro almacenamiento público). */
 const LOGO = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/mkt-portadas/marca/logo.webp`;
 
-const IG = ["/marketing/hoy", "/marketing/planificar", "/marketing/perfil", "/marketing/contenidos", "/marketing/stories"];
+const IG = ["/marketing/instagram", "/marketing/hoy", "/marketing/planificar", "/marketing/perfil", "/marketing/contenidos", "/marketing/stories"];
+
+/** Paneles de Métricas, en el orden en que se busca el primero que puede ver cada persona. */
+const METRICAS = ["/metricas", "/metricas/finanzas", "/metricas/marketing", "/metricas/setting", "/metricas/closing", "/metricas/servicio"];
 
 export function Lateral() {
   const ruta = usePathname();
@@ -56,6 +60,17 @@ export function Lateral() {
   // Contador de «Puesta en marcha» (solo administradores).
   const [pm, setPm] = useState<{ hechos: number; total: number } | null>(null);
   useEffect(() => { if (admin) leerDatosPM(sesion.empresaId).then((d) => setPm(resumen(d)), () => {}); }, [admin, sesion.empresaId, ruta]);
+
+  // Feedback en vídeo que me han mandado y aún no he visto.
+  const [nuevos, setNuevos] = useState(0);
+  const vePantallas = sesion.apartados.includes("pantallas");
+  useEffect(() => {
+    if (!vePantallas) return;
+    const leer = () => sinVer(sesion.empresaId).then(setNuevos, () => {});
+    void leer();
+    const i = setInterval(leer, 120000);
+    return () => clearInterval(i);
+  }, [vePantallas, sesion.empresaId, ruta]);
 
   useEffect(() => {
     const leer = () => leerEmbudos(sesion.empresaId).then((e) => setEmbudos(e.filter((x) => !x.archivado)), () => {});
@@ -76,7 +91,7 @@ export function Lateral() {
   };
   useEffect(() => { if (!ve(ruta) || (ruta.startsWith("/configuracion/") && ruta !== "/configuracion/conexiones" && !admin)) window.location.replace(inicioDe(sesion.apartados)); });
   const item = (href: string, t: string, activo: boolean, extra?: React.ReactNode, fin?: React.ReactNode) => !ve(href) ? null : (
-    <Link href={href} className="lat-i" aria-current={activo ? "page" : undefined}>{extra}{t}{fin}</Link>
+    <Link key={href} href={href} className="lat-i" aria-current={activo ? "page" : undefined}>{extra}{t}{fin}</Link>
   );
 
   return (
@@ -90,11 +105,23 @@ export function Lateral() {
           <button type="button" className="lat-ocultar" onClick={cambiarOculto} title="Ocultar el menú" aria-label="Ocultar el menú">«</button>
         </div>
         <nav>
-          {(ve("/marketing/hoy") || ve("/marketing/embudos") || ve("/comunidades")) && <div className="lat-sec">Marketing</div>}
-          {item("/marketing/hoy", "Instagram", IG.includes(ruta), <span className="lat-ico" aria-hidden><LogoIg /></span>)}
+          {/* Un solo apartado en el menú: los paneles (CEO, Finanzas…) son pestañas arriba. Abre el primero que puede ver. */}
+          {(() => { const m = METRICAS.find((x) => ve(x)); return m ? <>
+            <div className="lat-sec">Métricas</div>
+            {item(m, "Métricas", ruta.startsWith("/metricas"), <span className="lat-ico" aria-hidden>📊</span>)}
+          </> : null; })()}
+
+          {(ve("/marketing/hoy") || ve("/comunidades") || ve("/emails")) && <div className="lat-sec">Marketing</div>}
+          {item("/marketing/instagram", "Instagram", IG.includes(ruta), <span className="lat-ico" aria-hidden><LogoIg /></span>)}
+          {item("/comunidades", "Comunidades de WhatsApp", ruta.startsWith("/comunidades"), <span className="lat-ico" aria-hidden><IconoComunidad size={16} /></span>)}
+          {item("/emails", "Emails", ruta.startsWith("/emails"), <span className="lat-ico" aria-hidden>✉️</span>)}
+
+          {ve("/marketing/embudos") && <div className="lat-sec">Embudos</div>}
           {ve("/marketing/embudos") && embudos.map((e) => item(`/marketing/embudos/${e.id}`, e.nombre, ruta === `/marketing/embudos/${e.id}`, <span className="lat-ico" aria-hidden>{iconoEmbudo(e.nombre)}</span>))}
           {ve("/marketing/embudos") && item("/marketing/embudos", "Todos los embudos", ruta === "/marketing/embudos", <span className="lat-ico" aria-hidden>➕</span>)}
-          {item("/comunidades", "Comunidades de WhatsApp", ruta.startsWith("/comunidades"), <span className="lat-ico" aria-hidden><IconoComunidad size={16} /></span>)}
+
+          {ve("/marketing/anuncios") && <div className="lat-sec">Anuncios</div>}
+          {item("/marketing/anuncios", "Meta Ads", ruta.startsWith("/marketing/anuncios"), <span className="lat-ico" aria-hidden>📣</span>)}
 
           {ve("/conversaciones") && <div className="lat-sec">Setting</div>}
           {item("/conversaciones", "Conversaciones", ruta.startsWith("/conversaciones"), <span className="lat-ico" aria-hidden>💬</span>)}
@@ -105,8 +132,10 @@ export function Lateral() {
           {ve("/crm") && <div className="lat-sec">CRM</div>}
           {item("/crm", "Personas", ruta.startsWith("/crm"), <span className="lat-ico" aria-hidden>🗂️</span>)}
 
-          {ve("/llamadas") && <div className="lat-sec">Grabaciones</div>}
+          {(ve("/llamadas") || ve("/grabaciones-pantalla")) && <div className="lat-sec">Grabaciones</div>}
           {item("/llamadas", "Llamadas grabadas", ruta.startsWith("/llamadas"), <span className="lat-ico" aria-hidden>🎥</span>)}
+          {item("/grabaciones-pantalla", "Grabaciones de pantalla", ruta.startsWith("/grabaciones-pantalla"), <span className="lat-ico" aria-hidden>🎬</span>,
+            nuevos ? <span className="lat-cont" title="Feedback sin ver">{nuevos}</span> : undefined)}
 
           {(ve("/clientes") || ve("/servicio/soporte")) && <div className="lat-sec">Servicio</div>}
           {item("/servicio/soporte", "Soporte", ruta.startsWith("/servicio/soporte"), <span className="lat-ico" aria-hidden>🛟</span>)}
@@ -119,8 +148,9 @@ export function Lateral() {
           {ve("/sistemas") && <div className="lat-sec">Sistemas</div>}
           {item("/sistemas", "SOPs, playbooks y scorecards", ruta.startsWith("/sistemas"), <span className="lat-ico" aria-hidden>🧭</span>)}
 
-          {ve("/formularios") && <div className="lat-sec">Herramientas</div>}
+          {(ve("/formularios") || ve("/landings")) && <div className="lat-sec">Herramientas</div>}
           {item("/formularios", "Formularios", ruta.startsWith("/formularios"), <span className="lat-ico" aria-hidden>📝</span>)}
+          {item("/landings", "Landings", ruta.startsWith("/landings"), <span className="lat-ico" aria-hidden>🧱</span>)}
         </nav>
         <div className="lat-pie">
           {(admin || ve("/configuracion/conexiones")) && (

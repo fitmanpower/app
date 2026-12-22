@@ -2,6 +2,7 @@
 //   POST ?accion=probar&h=<herramienta>   (JWT del usuario) comprueba la credencial guardada y actualiza mkt_conexiones
 //   POST ?accion=oauth&h=meta|youtube     (JWT de admin, body {vuelta}) devuelve la URL de inicio de sesión de Meta/Google
 //   POST ?accion=wa_qr&h=wa_…  QR para vincular un número · POST ?accion=evo_crear {instancia} crea instancia en Evolution
+//   POST ?accion=wa_nuevo {nombre?, uso?, equipo_id?} añade un número por QR en un paso (instancia + credencial + QR)
 //   GET  /callback                        vuelta de Meta/Google: guarda el token y redirige a la app
 // Las credenciales viven en mkt_credenciales (solo service role). Despliegue con verify_jwt = false: la función valida el JWT.
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -13,6 +14,11 @@ const G = "https://graph.facebook.com/v23.0";
 const META_APP_ID = "27329286640103038"; // app «GROK BOT» del Business de FitMan Power (se puede cambiar en la app)
 const META_SCOPES = ["ads_read", "business_management", "pages_show_list", "pages_read_engagement", "instagram_basic", "instagram_manage_insights", "instagram_manage_comments", "instagram_manage_messages", "pages_manage_metadata"];
 const GOOGLE_SCOPES = ["https://www.googleapis.com/auth/youtube.readonly", "https://www.googleapis.com/auth/yt-analytics.readonly"];
+// Google Sheets: solo leer los Sheets de métricas (apartado Métricas, función mkt-metricas). Nunca se escribe en ellos.
+const SHEETS_SCOPES = ["https://www.googleapis.com/auth/spreadsheets.readonly"];
+const LIBROS_FMP: Record<string, string> = {
+  ceo: "1X5BdV6V7XdGbJXBEY3Hh51n1-UIEcOzfjseKB_ZcQR0", finanzas: "11aIVCmq-SYWeAN4YGfLB9QY3DqXH8ERiLSNgneRvqhI", ventas: "15uDoW6IdBB2nb8GmxsJawlLh5AcRYqXdCtFG4RnnDYs",
+};
 // calendarlist.readonly: ver sus calendarios para elegir dónde salen las llamadas y cuáles cuentan como ocupado.
 // calendar.app.created: crear un calendario propio para la agenda (p. ej. una cuenta compartida por varios closers).
 const GCAL_SCOPES = ["openid", "email", "https://www.googleapis.com/auth/calendar.events", "https://www.googleapis.com/auth/calendar.freebusy",
@@ -345,13 +351,19 @@ async function evoInstancias(eid: string) {
 /** Datos visibles en la app (sin el token): se copian a mkt_conexiones.cfg. */
 const waPublico = (d: Record<string, any>) => ({ nombre: d.nombre ?? "", numero: d.numero ?? "", modo: d.modo === "api" || d.modo === "evo" ? d.modo : "qr", instancia: d.instancia ?? "", equipo_id: d.equipo_id || null,
   principal: !!d.principal, phone_number_id: d.phone_number_id ?? "", plantilla: d.plantilla ?? "", idioma: d.idioma ?? "es" });
-async function probarWhatsapp(eid: string, c: { secreto: string; datos: Record<string, any> }) {
+async function probarWhatsapp(eid: string, c: { secreto: string; datos: Record<string, any>; herramienta?: string }) {
   const d = c.datos ?? {};
   if (d.modo === "evo") {
     if (!d.instancia) throw new Error("Falta elegir la instancia del servidor");
     const i = (await evoInstancias(eid)).find((x) => x.nombre === d.instancia);
     if (!i) throw new Error(`La instancia «${d.instancia}» ya no existe en el servidor`);
     if (i.estado !== "open") return { detalle: "Falta escanear el código QR con el WhatsApp de ese número", cfg: { ...waPublico(d), conectado: false, qr: true } };
+    // Recién vinculado: el teléfono (y el nombre, si no tenía) salen del propio WhatsApp.
+    if ((!d.numero && i.numero) || ((!d.nombre || d.nombre_auto) && i.perfil)) {
+      if (!d.numero && i.numero) d.numero = "+" + i.numero;
+      if ((!d.nombre || d.nombre_auto) && i.perfil) { d.nombre = i.perfil; delete d.nombre_auto; }
+      await db.from("mkt_credenciales").update({ datos: d, updated_at: new Date().toISOString() }).eq("empresa_id", eid).eq("herramienta", c.herramienta ?? "").then(() => {}, () => {});
+    }
     const w = await evoWebhook(eid, i.nombre).catch((e) => ({ ok: false, motivo: String((e as Error).message ?? e) }));
     return { detalle: `Servidor propio · ${i.numero ? "+" + i.numero : i.nombre}${i.perfil ? ` (${i.perfil})` : ""}${w.ok ? " · mensajes en Conversaciones" : (w as { global?: boolean }).global ? " · mensajes por el webhook global" : ` · sin mensajes en la app: ${w.motivo}`}`, cfg: { ...waPublico(d), conectado: true, bandeja: w.ok } };
   }
@@ -384,6 +396,28 @@ const PROBAR: Record<string, (eid: string, c: { secreto: string; datos: Record<s
     await getJ(`${G}/oauth/access_token?client_id=${encodeURIComponent(c.datos.app_id)}&client_secret=${encodeURIComponent(c.secreto)}&grant_type=client_credentials`);
     return { detalle: `App de Meta ${c.datos.app_id} lista para iniciar sesión` };
   },
+  async sheets(eid, c) {
+    const app = await cred(eid, "google_app");
+    if (!app) throw new Error("Falta la app de Google");
+    const tk = await getJ("https://oauth2.googleapis.com/token", {
+      method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ client_id: app.datos.client_id, client_secret: app.secreto, refresh_token: c.secreto, grant_type: "refresh_token" }),
+    });
+    const { data: cx } = await db.from("mkt_conexiones").select("cfg").eq("empresa_id", eid).eq("herramienta", "sheets").maybeSingle();
+    const libros = { ...LIBROS_FMP, ...((cx?.cfg as any)?.libros ?? {}) } as Record<string, string>;
+    const nombres: string[] = [];
+    for (const id of Object.values(libros)) {
+      const j = await getJ(`https://sheets.googleapis.com/v4/spreadsheets/${id}?fields=properties.title`, { headers: { authorization: `Bearer ${tk.access_token}` } });
+      nombres.push(j.properties?.title ?? id);
+    }
+    // Primera lectura de las métricas al momento (luego, cada hora).
+    const k = (await db.from("mkt_config").select("valor").eq("clave", "sync_key").maybeSingle()).data?.valor;
+    if (k) {
+      const p = fetch(Deno.env.get("SUPABASE_URL")! + `/functions/v1/mkt-metricas?accion=sync&empresa=${eid}`, { method: "POST", headers: { "x-sync-key": k } }).catch(() => {});
+      (globalThis as any).EdgeRuntime?.waitUntil?.(p);
+    }
+    return { detalle: `Lee ${nombres.join(" · ")} (solo lectura, cada hora)`, cfg: { ...((cx?.cfg as object) ?? {}), libros } };
+  },
   async google_app(_eid, c) { return { detalle: `App de Google ${String(c.datos.client_id).slice(0, 14)}… guardada` }; },
   async youtube(eid) {
     const t = await tokenGoogle(eid);
@@ -392,13 +426,26 @@ const PROBAR: Record<string, (eid: string, c: { secreto: string; datos: Record<s
     if (!ch) throw new Error("La cuenta de Google no tiene canal de YouTube");
     return { detalle: `Canal ${ch.snippet.title} · ${Number(ch.statistics.subscriberCount).toLocaleString("es-ES")} suscriptores`, cfg: { canal: ch.id } };
   },
+  // Las IAs se comprueban con una petición mínima de verdad: una clave puede ser válida y no tener saldo o cupo.
   async gemini(_eid, c) {
-    const j = await getJ(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(c.secreto)}`);
+    const H = { "x-goog-api-key": c.secreto, "content-type": "application/json" };
+    const j = await getJ("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", { headers: H });
+    const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent", { method: "POST", headers: H,
+      body: JSON.stringify({ contents: [{ parts: [{ text: "Responde: ok" }] }], generationConfig: { maxOutputTokens: 200 } }) });
+    const t = r.ok ? "" : await r.text();
+    if (r.status === 429) throw new Error(/free.?tier/i.test(t) ? "La clave vale, pero está en el plan gratuito y ha gastado su cupo. Activa la facturación en Google AI Studio." : "La clave vale, pero ha llegado a su límite de uso. Prueba en un rato.");
     return { detalle: `Clave válida · ${j.models?.length ?? 0} modelos disponibles` };
   },
   async anthropic(_eid, c) {
-    const j = await getJ("https://api.anthropic.com/v1/models", { headers: { "x-api-key": c.secreto, "anthropic-version": "2023-06-01" } });
-    return { detalle: `Clave válida · ${j.data?.length ?? 0} modelos disponibles` };
+    await getJ("https://api.anthropic.com/v1/messages", { method: "POST", headers: { "x-api-key": c.secreto, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+      body: JSON.stringify({ model: "claude-haiku-5-5", max_tokens: 300, output_config: { effort: "low" }, messages: [{ role: "user", content: "Responde: ok" }] }) })
+      .catch((e) => { throw /credit balance/i.test(e.message) ? new Error("La clave vale, pero la cuenta no tiene saldo. Añádelo en la consola de Claude › Billing.") : e; });
+    return { detalle: "Clave válida y con saldo" };
+  },
+  async groq(_eid, c) {
+    const j = await getJ("https://api.groq.com/openai/v1/models", { headers: { authorization: `Bearer ${c.secreto}` } });
+    if (!(j.data ?? []).some((m: any) => /^whisper-large-v3/.test(m.id))) throw new Error("La clave vale, pero no tiene activados los modelos de voz (whisper-large-v3).");
+    return { detalle: `Clave válida · ${j.data.length} modelos disponibles` };
   },
   async sendflow(_eid, c) {
     const r = await fetch("https://sendflow.pro/sendapi/releases", { headers: { Authorization: `Bearer ${c.secreto}`, Accept: "application/json" } });
@@ -500,7 +547,8 @@ Deno.serve(async (req) => {
           body: new URLSearchParams({ client_id: app.datos.client_id, client_secret: app.secreto, code, redirect_uri: CALLBACK, grant_type: "authorization_code" }),
         });
         if (!j.refresh_token) throw new Error("Google no devolvió permiso permanente: quita el acceso de la app en tu cuenta de Google y vuelve a conectar");
-        await db.from("mkt_credenciales").upsert({ empresa_id: e.empresa_id, herramienta: "youtube", secreto: j.refresh_token, datos: { por: e.user_id }, updated_at: new Date().toISOString() });
+        if (e.herramienta === "sheets" && !String(j.scope ?? "").includes("spreadsheets")) throw new Error("Hay que marcar la casilla de permiso para ver tus hojas de cálculo");
+        await db.from("mkt_credenciales").upsert({ empresa_id: e.empresa_id, herramienta: e.herramienta === "sheets" ? "sheets" : "youtube", secreto: j.refresh_token, datos: { por: e.user_id }, updated_at: new Date().toISOString() });
       }
       const c = (await cred(e.empresa_id, e.herramienta))!;
       const r = await PROBAR[e.herramienta](e.empresa_id, c);
@@ -727,13 +775,13 @@ Deno.serve(async (req) => {
         u.searchParams.set("state", st); u.searchParams.set("scope", META_SCOPES.join(",")); u.searchParams.set("response_type", "code");
         return json({ url: u.toString() });
       }
-      if (h === "youtube") {
+      if (h === "youtube" || h === "sheets") {
         const app = await cred(eid, "google_app");
         if (!app) return json({ falta_app: true, redirect_uri: CALLBACK });
-        await db.from("mkt_oauth_estados").insert({ estado: st, empresa_id: eid, herramienta: "youtube", user_id: uid, vuelta });
+        await db.from("mkt_oauth_estados").insert({ estado: st, empresa_id: eid, herramienta: h, user_id: uid, vuelta });
         const u = new URL("https://accounts.google.com/o/oauth2/v2/auth");
         u.searchParams.set("client_id", app.datos.client_id); u.searchParams.set("redirect_uri", CALLBACK);
-        u.searchParams.set("state", st); u.searchParams.set("scope", GOOGLE_SCOPES.join(" ")); u.searchParams.set("response_type", "code");
+        u.searchParams.set("state", st); u.searchParams.set("scope", (h === "sheets" ? SHEETS_SCOPES : GOOGLE_SCOPES).join(" ")); u.searchParams.set("response_type", "code");
         u.searchParams.set("access_type", "offline"); u.searchParams.set("prompt", "consent");
         return json({ url: u.toString() });
       }
@@ -762,6 +810,41 @@ Deno.serve(async (req) => {
       if (!b) return json({ error: j?.error?.message ?? j?.message ?? `Whapi respondió ${r.status}` }, 400);
       return json({ qr: b.startsWith("data:") ? b : `data:image/png;base64,${b}`, expira: j.expire ?? 20 });
     }
+    // Añadir un número en un paso: crea la instancia en el servidor propio, la guarda como número de la app y devuelve el QR.
+    if (accion === "wa_nuevo") {
+      await usuario(req, eid, true);
+      if (!(await cred(eid, "evolution"))) return json({ error: "Conecta antes el servidor propio (Evolution)" }, 400);
+      const { data: ya } = await db.from("mkt_credenciales").select("herramienta").eq("empresa_id", eid).like("herramienta", "wa\\_%");
+      const id = "wa_" + Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => "abcdefghijkmnpqrstuvwxyz23456789"[b % 32]).join("");
+      const nombre = String(body.nombre ?? "").trim().slice(0, 60) || `Número ${(ya?.length ?? 0) + 1}`;
+      const instancia = (nombre.normalize("NFD").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase().slice(0, 28) || "numero") + "-" + id.slice(3, 7);
+      const cr = await evo(eid, "/instance/create", { method: "POST", body: JSON.stringify({ instanceName: instancia, integration: "WHATSAPP-BAILEYS", qrcode: true }) });
+      const datos = { modo: "evo", instancia, nombre, nombre_auto: !String(body.nombre ?? "").trim(), numero: "", principal: ya?.length ? "" : "1", idioma: "es",
+        uso: ["setting", "closer", "soporte"].includes(String(body.uso)) ? String(body.uso) : "setting", equipo_id: String(body.equipo_id ?? "") };
+      const { error } = await db.from("mkt_credenciales").insert({ empresa_id: eid, herramienta: id, secreto: "evolution", datos });
+      if (error) return json({ error: error.message }, 400);
+      await estado(eid, id, "comprobando", "Esperando a que escanees el QR", { ...waPublico(datos), conectado: false, qr: true });
+      let b = String(cr?.qrcode?.base64 ?? "");
+      if (!b) {
+        await new Promise((r) => setTimeout(r, 1500));
+        const j = await evo(eid, `/instance/connect/${encodeURIComponent(instancia)}`).catch(() => null);
+        b = String(j?.base64 ?? j?.qrcode?.base64 ?? "");
+      }
+      return json({ ok: true, h: id, qr: b ? (b.startsWith("data:") ? b : `data:image/png;base64,${b}`) : null });
+    }
+    // Cambiar solo el nombre de un número (sin tocar el resto de sus datos).
+    if (accion === "wa_renombrar") {
+      await usuario(req, eid, true);
+      if (!/^wa_[a-z0-9]{4,20}$/.test(h)) return json({ error: "Número no válido" }, 400);
+      const c = await cred(eid, h);
+      if (!c) return json({ error: "Ese número no existe" }, 400);
+      const datos: Record<string, any> = { ...(c.datos ?? {}), nombre: String(body.nombre ?? "").trim().slice(0, 60) };
+      delete datos.nombre_auto;
+      await db.from("mkt_credenciales").update({ datos, updated_at: new Date().toISOString() }).eq("empresa_id", eid).eq("herramienta", h);
+      const { data: con } = await db.from("mkt_conexiones").select("cfg").eq("empresa_id", eid).eq("herramienta", h).maybeSingle();
+      if (con) await db.from("mkt_conexiones").update({ cfg: { ...(con.cfg ?? {}), nombre: datos.nombre } }).eq("empresa_id", eid).eq("herramienta", h);
+      return json({ ok: true });
+    }
     // Servidor propio (Evolution): crear una instancia nueva para un número que aún no está vinculado.
     if (accion === "evo_crear") {
       await usuario(req, eid, true);
@@ -774,13 +857,13 @@ Deno.serve(async (req) => {
     if (accion === "probar") {
       await usuario(req, eid, false);
       // Claves que ya estaban como secretos del servidor antes de existir esta pantalla.
-      const env = ({ meta: "META_IG_TOKEN", gemini: "GEMINI_API_KEY" } as Record<string, string>)[h];
+      const env = ({ meta: "META_IG_TOKEN", gemini: "GEMINI_API_KEY", anthropic: "ANTHROPIC_API_KEY", groq: "GROQ_API_KEY" } as Record<string, string>)[h];
       const delServidor = env ? Deno.env.get(env) : undefined;
       const c = (await cred(eid, h)) ?? (delServidor ? { secreto: delServidor, datos: { servidor: true } } : null);
       if (!c) { await estado(eid, h, "pendiente", "Sin conectar"); return json({ ok: false, detalle: "Sin conectar" }); }
       if (/^wa_[a-z0-9]{4,20}$/.test(h)) {
         try {
-          const r = await probarWhatsapp(eid, c);
+          const r = await probarWhatsapp(eid, { ...c, herramienta: h });
           const ok = (r.cfg as any).conectado;
           await estado(eid, h, ok ? "ok" : "error", r.detalle, r.cfg);
           return json({ ok, detalle: r.detalle, qr: !ok });
@@ -790,6 +873,8 @@ Deno.serve(async (req) => {
           return json({ ok: false, detalle: d });
         }
       }
+      // Al comprobar una IA se le quita la pausa: si acaban de ponerle saldo, la app vuelve a usarla ya.
+      if (["gemini", "anthropic", "groq"].includes(h)) await db.from("mkt_ia_pausas").delete().eq("empresa_id", eid).like("clave", (h === "anthropic" ? "claude" : h) + "%");
       const p = PROBAR[h];
       if (!p) { await estado(eid, h, "ok", "Clave guardada. Se usará cuando la app lea datos de esta herramienta."); return json({ ok: true }); }
       try {

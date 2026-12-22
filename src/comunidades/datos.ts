@@ -13,12 +13,91 @@ export type Campana = {
   id: string; empresa_id: string; tipo: TipoCampana; nombre: string; slug: string; estado: "activa" | "pausada" | "cerrada" | "archivada";
   tope: number | null; numero: string | null; plantilla_id: string | null; hitos: Hito[]; variables: Record<string, string>;
   auto: Record<string, unknown>; congelada_at: string | null; created_at: string;
+  secuencia: Paso[]; serie_id: string | null; capta_desde: string | null; capta_hasta: string | null; origen_id: string | null;
 };
+/** Acción de un paso de la secuencia. */
+export type AccionPaso = {
+  id: string; tipo: "mensaje" | "descripcion" | "foto" | "nombre" | "cerrar" | "abrir" | "mover" | "crear_grupo" | "siguiente";
+  valor?: string; ruta?: string; destino?: string; dias?: number; nombre?: string; descripcion?: string; crear_grupos?: boolean;
+  envio?: { tipo: TipoEnvio; texto?: string; media_ruta?: string | null; mime?: string | null };
+};
+/** Paso de la secuencia: «5 días antes de Clase 1 a las 10:00», con repetición opcional. */
+export type Paso = {
+  id: string; nombre?: string; ancla: string; cuanto: number; unidad: "min" | "h" | "d"; antes: boolean; hora?: string;
+  repetir?: { cada: number; unidad: "h" | "d" | "sem"; veces: number } | null; activo?: boolean; acciones: AccionPaso[];
+};
+export type Serie = { id: string; empresa_id: string; nombre: string; slug: string };
+export type PasoHecho = { paso_id: string; n: number; at: string; estado: "enmarcha" | "hecho" | "error" | "omitido"; hecho_at: string; error: string | null };
+
+/** Instante UTC de una fecha (YYYY-MM-DD) y hora (HH:MM) de Madrid. */
+function madrid(fecha: string, hora: string) {
+  const [y, m, d] = fecha.split("-").map(Number), [h, mi] = hora.split(":").map(Number);
+  const guess = Date.UTC(y, m - 1, d, h, mi);
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Madrid", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+    .formatToParts(new Date(guess)).map((x) => [x.type, x.value]));
+  const pared = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute);
+  return guess - (pared - guess);
+}
+/** Hora de un paso (repetición n), igual que mkt_com_paso_at en SQL. */
+export function pasoAt(hitos: Hito[], p: Paso, n = 0): Date | null {
+  const h = hitos.find((x) => x.k === p.ancla);
+  if (!h?.at) return null;
+  const u = { min: 60000, h: 3600000, d: 86400000 }[p.unidad ?? "d"];
+  let t = Date.parse(h.at) + (p.antes ? -1 : 1) * (p.cuanto || 0) * u;
+  if (p.unidad === "d" && /^\d{1,2}:\d{2}$/.test(p.hora ?? "")) {
+    const f = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Madrid", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(t));
+    t = madrid(f, p.hora!);
+  }
+  if (n > 0 && p.repetir) t += n * Math.max(1, p.repetir.cada || 1) * { h: 3600000, d: 86400000, sem: 604800000 }[p.repetir.unidad ?? "d"];
+  return new Date(t);
+}
+export async function leerPasosHechos(cid: string): Promise<PasoHecho[]> {
+  const { data, error } = await supabase().from("mkt_com_pasos").select("paso_id,n,at,estado,hecho_at,error").eq("campana_id", cid).order("at");
+  fallo(error);
+  return (data ?? []) as PasoHecho[];
+}
+export async function leerSeries(eid: string): Promise<Serie[]> {
+  const { data, error } = await supabase().from("mkt_com_series").select("*").eq("empresa_id", eid).order("nombre");
+  fallo(error);
+  return (data ?? []) as Serie[];
+}
+export async function crearSerie(eid: string, nombre: string): Promise<Serie> {
+  const slug = `${slugDe(nombre)}-${Math.random().toString(36).slice(2, 6)}`;
+  const { data, error } = await supabase().from("mkt_com_series").insert({ empresa_id: eid, nombre: nombre.trim(), slug }).select("*").single();
+  fallo(error);
+  return data as Serie;
+}
+export async function duplicarCampana(eid: string, cid: string, dias: number, nombre: string): Promise<string> {
+  const { data, error } = await supabase().rpc("mkt_com_duplicar", { eid, cid, dias, nuevo_nombre: nombre || null });
+  fallo(error);
+  return String(data);
+}
 export type Grupo = {
   id: string; empresa_id: string; campana_id: string | null; jid: string; numero: string | null; nombre: string | null; descripcion: string | null;
   invitacion: string | null; miembros: number; admin: boolean; cerrado: boolean; orden: number; origen: "vinculado" | "creado";
   lleno_at: string | null; vinculado_at: string | null; sincronizado_at: string | null;
+  foto: string | null; info_at: string | null; fuera: boolean;
 };
+/** Automatización de una campaña (mkt_com_campanas.auto.reglas). */
+export type Regla = {
+  id: string; cuando: "entra" | "sale" | "lleno" | "fecha";
+  accion: "etiqueta" | "webhook" | "privado" | "crear_grupo" | "cerrar" | "abrir" | "nombre" | "descripcion" | "foto";
+  valor?: string; at?: string | null; activa?: boolean; hecho_at?: string | null;
+  margen?: number; descripcion?: string; cerrar?: boolean; bloquear?: boolean; foto?: string;
+  // privado al entrar
+  via?: "cola" | "api"; numero?: string; espera_min?: number; por_hora?: number; por_dia?: number; horario?: boolean; plantilla?: string;
+};
+export type NumeroTodo = { numero: string; nombre: string; modo: string; plantilla: string };
+export const leerTodosNumeros = (eid: string) => accion<{ numeros: NumeroTodo[] }>("numeros", { empresa: eid }).then((r) => r.numeros);
+/** Privados de una campaña por regla y estado. */
+export async function leerPrivados(cid: string): Promise<Record<string, Record<string, number>>> {
+  const { data, error } = await supabase().from("mkt_com_privados").select("regla_id,estado").eq("campana_id", cid).limit(5000);
+  fallo(error);
+  const r: Record<string, Record<string, number>> = {};
+  for (const x of data ?? []) { r[x.regla_id] ??= {}; r[x.regla_id][x.estado] = (r[x.regla_id][x.estado] ?? 0) + 1; }
+  return r;
+}
+export const reglasDe = (c: Campana): Regla[] => (Array.isArray((c.auto as { reglas?: unknown })?.reglas) ? (c.auto as { reglas: Regla[] }).reglas : []);
 export type Enlace = { id: string; campana_id: string; origen: string; slug: string; created_at: string };
 export type MsgPlantilla = { id: string; hito: string; offset_min: number; tipo: TipoEnvio; texto: string; media_ruta?: string | null; mime?: string | null };
 export type Plantilla = { id: string; empresa_id: string; nombre: string; tipo: TipoCampana; hitos: Hito[]; variables: string[]; mensajes: MsgPlantilla[] };
@@ -75,7 +154,7 @@ async function accion<T>(a: string, body: Record<string, unknown>): Promise<T> {
 export async function leerCampanas(eid: string): Promise<Campana[]> {
   const { data, error } = await supabase().from("mkt_com_campanas").select("*").eq("empresa_id", eid).order("created_at", { ascending: false });
   fallo(error);
-  return (data ?? []).map((c) => ({ ...c, hitos: Array.isArray(c.hitos) ? c.hitos : [], variables: c.variables ?? {} })) as Campana[];
+  return (data ?? []).map((c) => ({ ...c, hitos: Array.isArray(c.hitos) ? c.hitos : [], variables: c.variables ?? {}, secuencia: Array.isArray(c.secuencia) ? c.secuencia : [] })) as Campana[];
 }
 export async function leerGrupos(eid: string): Promise<Grupo[]> {
   const { data, error } = await supabase().from("mkt_com_grupos").select("*").eq("empresa_id", eid).order("orden").order("nombre").limit(2000);
@@ -92,8 +171,10 @@ export async function leerPlantillas(eid: string): Promise<Plantilla[]> {
   fallo(error);
   return (data ?? []).map((p) => ({ ...p, hitos: p.hitos ?? [], variables: p.variables ?? [], mensajes: p.mensajes ?? [] })) as Plantilla[];
 }
-export async function leerEnvios(eid: string, limite = 200): Promise<Envio[]> {
-  const { data, error } = await supabase().from("mkt_com_envios").select("*").eq("empresa_id", eid).order("programado_at", { ascending: false, nullsFirst: true }).limit(limite);
+export async function leerEnvios(eid: string, limite = 200, campana?: string): Promise<Envio[]> {
+  let q = supabase().from("mkt_com_envios").select("*").eq("empresa_id", eid);
+  if (campana) q = q.contains("campanas", [campana]);
+  const { data, error } = await q.order("programado_at", { ascending: false, nullsFirst: true }).limit(limite);
   fallo(error);
   return (data ?? []) as Envio[];
 }
@@ -148,7 +229,7 @@ export async function borrarCampana(id: string) {
   const { error } = await supabase().from("mkt_com_campanas").delete().eq("id", id);
   fallo(error);
 }
-export async function guardarGrupo(id: string, cambios: Partial<Pick<Grupo, "campana_id" | "orden">>) {
+export async function guardarGrupo(id: string, cambios: Partial<Pick<Grupo, "campana_id" | "orden" | "numero">>) {
   const { error } = await supabase().from("mkt_com_grupos").update(cambios).eq("id", id);
   fallo(error);
 }
@@ -200,13 +281,49 @@ export async function generarSecuencia(eid: string, cid: string): Promise<number
 
 // ─────────────────────────────── WhatsApp (función)
 export const estadoNumeros = (eid: string) => accion<{ numeros: NumeroWA[] }>("estado", { empresa: eid }).then((r) => r.numeros);
-export const sincronizarGrupos = (eid: string, numero?: string) => accion<{ grupos: number }>("sincronizar", { empresa: eid, numero });
+export const sincronizarGrupos = (eid: string, numero?: string) =>
+  accion<{ grupos: number; nuevos: number; pendientes: number; errores: string[] }>("sincronizar", { empresa: eid, numero });
 type Res = { resultado: { id: string; ok: boolean; error?: string }[] };
-export const vincularGrupos = (eid: string, campana: string, grupos: string[]) => accion<Res>("vincular", { empresa: eid, campana, grupos }).then((r) => r.resultado);
-export const crearGrupos = (eid: string, campana: string, nombre: string, descripcion: string, cantidad: number, ajustes: { cerrar?: boolean; bloquear?: boolean } = {}) =>
+/** Importa grupos a una campaña de 15 en 15 (cada grupo pide su enlace y sus miembros a WhatsApp, con pausas). */
+export async function vincularGrupos(eid: string, campana: string, grupos: string[], progreso?: (hechos: number) => void) {
+  const out: Res["resultado"] = [];
+  for (let i = 0; i < grupos.length; i += 15) {
+    out.push(...(await accion<Res>("vincular", { empresa: eid, campana, grupos: grupos.slice(i, i + 15) })).resultado);
+    progreso?.(out.length);
+  }
+  return out;
+}
+export const crearGrupos = (eid: string, campana: string, nombre: string, descripcion: string, cantidad: number, ajustes: { cerrar?: boolean; bloquear?: boolean; foto?: string } = {}) =>
   accion<{ creados: string[] }>("crear_grupo", { empresa: eid, campana, nombre, descripcion, cantidad, ...ajustes }).then((r) => r.creados);
-export const cambioMasivo = (eid: string, grupos: string[], cambios: { nombre?: string; descripcion?: string; foto?: string; cerrar?: boolean; bloquear?: boolean }) =>
-  accion<Res>("masivo", { empresa: eid, grupos, ...cambios }).then((r) => r.resultado);
+/** Cambia varios grupos a la vez, de 25 en 25 (con pausas entre grupo y grupo para no bloquear el número). */
+export async function cambioMasivo(eid: string, grupos: string[], cambios: { nombre?: string; descripcion?: string; foto?: string; cerrar?: boolean; bloquear?: boolean }, progreso?: (hechos: number) => void) {
+  const out: Res["resultado"] = [];
+  for (let i = 0; i < grupos.length; i += 25) {
+    out.push(...(await accion<Res>("masivo", { empresa: eid, grupos: grupos.slice(i, i + 25), ...cambios })).resultado);
+    progreso?.(out.length);
+  }
+  return out;
+}
+
+/** Ajustes de los grupos de una campaña (se guardan en campana.auto.grupo). */
+export type CfgGrupo = { nombre?: string; descripcion?: string; foto?: string | null; cerrar?: boolean; bloquear?: boolean; auto_crear?: boolean; margen?: number; cantidad?: number;
+  reserva?: number; creador?: string | null; emisores?: string[] };
+/** Crea ya los grupos que falten para tener el que se llena + los de reserva. */
+export const reponerGrupos = (eid: string, campana: string) => accion<{ creados: string[] }>("reponer", { empresa: eid, campana }).then((r) => r.creados);
+export const cfgGrupo = (c: Campana): CfgGrupo => (c.auto?.grupo && typeof c.auto.grupo === "object" ? c.auto.grupo : {}) as CfgGrupo;
+
+/** Variables que se pueden usar en mensajes, nombres y descripciones: {{campana}}, {{fecha_…}}/{{hora_…}} de cada fecha clave y las propias. */
+export function varsCampana(c: Campana): { k: string; v: string; auto: boolean }[] {
+  const out: { k: string; v: string; auto: boolean }[] = [{ k: "campana", v: c.nombre, auto: true }];
+  for (const h of c.hitos ?? []) {
+    if (!h.k || !h.at || isNaN(Date.parse(h.at))) continue;
+    const p = Object.fromEntries(new Intl.DateTimeFormat("es-ES", { timeZone: "Europe/Madrid", weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+      .formatToParts(new Date(h.at)).map((x) => [x.type, x.value]));
+    out.push({ k: `fecha_${h.k}`, v: `${p.weekday} ${p.day} de ${p.month}`, auto: true }, { k: `hora_${h.k}`, v: `${p.hour}:${p.minute}`, auto: true });
+  }
+  for (const [k, v] of Object.entries(c.variables ?? {})) out.push({ k, v: String(v), auto: false });
+  return out;
+}
 export const renovarInvitacion = (eid: string, grupo: string, nueva = false) => accion<{ invitacion: string | null }>("invitacion", { empresa: eid, grupo, nueva });
 export const moverGrupos = (eid: string, grupos: string[], destino: string, congelar: boolean, transicion: { nombre?: string; descripcion?: string; mensaje?: string }) =>
   accion<{ movidos: number }>("mover", { empresa: eid, grupos, destino, congelar, transicion });

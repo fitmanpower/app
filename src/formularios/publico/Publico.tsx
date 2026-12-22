@@ -43,6 +43,11 @@ export type EnCalendario = {
 
 /** `marco` (diseño simple dentro de la reserva): las preguntas van en la tarjeta de la página de reserva, como el formulario
  *  de siempre (desplegables y casillas); `marco` pone esa tarjeta alrededor. */
+/** Dentro de una landing (iframe): avisa a la página para que cuente la conversión (test A/B y evento Lead del píxel). */
+function avisarEnviado() {
+  try { if (window.parent !== window) window.parent.postMessage({ fmpEnviado: 1 }, location.origin); } catch { /* */ }
+}
+
 export function Publico({ slug, prueba, contenido: local, nombre, inicio, enCalendario, marco, arriba }: { slug?: string; prueba?: boolean; contenido?: Contenido; nombre?: string; inicio?: string | null; enCalendario?: EnCalendario; marco?: (cuerpo: ReactNode) => ReactNode; arriba?: ReactNode }) {
   const esLocal = !!local;
   const [remoto, setC] = useState<Contenido | null>(null);
@@ -190,6 +195,7 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio, enCale
       const t = await asegurarToken();
       const j = await llamar<{ final: Final }>("enviar", { token: t, respuestas: resp, final: finalForzado.current, ...conSenales() }, !!prueba);
       try { localStorage.removeItem(clave(slug!)); } catch { /* */ }
+      avisarEnviado();
       if (enCalendario) { enCalendario.alTerminar(t); return; }
       setFase({ t: "final", f: j.final });
     } catch (e) {
@@ -213,7 +219,7 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio, enCale
       try {
         const t = await asegurarToken();
         const j = await llamar<{ ok: boolean; final?: Final }>("guardar", { token: t, respuestas: resp, ...conSenales() }, !!prueba);
-        if (j.final) { try { localStorage.removeItem(clave(slug!)); } catch { /* */ } if (enCalendario) { enCalendario.alTerminar(t); return; } setFase({ t: "final", f: j.final }); return; }
+        if (j.final) { try { localStorage.removeItem(clave(slug!)); } catch { /* */ } avisarEnviado(); if (enCalendario) { enCalendario.alTerminar(t); return; } setFase({ t: "final", f: j.final }); return; }
       } catch { /* si falla, sigue: al enviar se vuelve a comprobar */ }
       setFase({ t: "preguntas" });
     } else if (!esLocal) {

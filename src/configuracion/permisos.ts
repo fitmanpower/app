@@ -5,10 +5,13 @@ import { supabase } from "@/lib/supabase";
 
 export type Apartado = { k: string; t: string; rutas: string[] };
 export const APARTADOS: Apartado[] = [
-  { k: "instagram", t: "Instagram", rutas: ["/marketing/hoy", "/marketing/planificar", "/marketing/perfil", "/marketing/contenidos", "/marketing/stories"] },
+  { k: "instagram", t: "Instagram", rutas: ["/marketing/instagram", "/marketing/hoy", "/marketing/planificar", "/marketing/perfil", "/marketing/contenidos", "/marketing/stories"] },
   { k: "embudos", t: "Embudos (webinar…)", rutas: ["/marketing/embudos"] },
+  { k: "anuncios", t: "Anuncios (Meta Ads)", rutas: ["/marketing/anuncios"] },
   { k: "comunidades", t: "Comunidades de WhatsApp", rutas: ["/comunidades"] },
+  { k: "emails", t: "Emails (campañas masivas)", rutas: ["/emails"] },
   { k: "formularios", t: "Formularios (selección, tests…)", rutas: ["/formularios"] },
+  { k: "landings", t: "Landings (páginas de captación)", rutas: ["/landings"] },
   { k: "mi_agenda", t: "Mi agenda", rutas: ["/ventas/mi-agenda"] },
   { k: "calendarios", t: "Calendarios", rutas: ["/ventas"] },
   { k: "conexiones", t: "Conexiones", rutas: ["/configuracion/conexiones"] },
@@ -24,8 +27,17 @@ export const APARTADOS: Apartado[] = [
   { k: "crm_clientes", t: "CRM · Clientes (coach)", rutas: ["/crm/clientes"] },
   // Llamadas grabadas (venta, follow up, onboarding, seguimiento…), con su propio apartado en el menú; la clave sigue siendo la de antes.
   { k: "crm_grabaciones", t: "Grabaciones", rutas: ["/llamadas", "/crm/grabaciones", "/crm/grabacion"] },
+  // Grabaciones de pantalla (nuestro «Loom»): grabar, ver, SOPs grabados y feedback de llamadas. De partida, todos los puestos.
+  { k: "pantallas", t: "Grabaciones de pantalla", rutas: ["/grabaciones-pantalla"] },
   // Sistemas del negocio: SOPs, playbooks y scorecards (cada documento puede ser solo para algunos puestos).
   { k: "sistemas", t: "Sistemas (SOPs, playbooks, scorecards)", rutas: ["/sistemas"] },
+  // Métricas: un panel por área. CEO y Finanzas, de partida solo administradores; setters y closers ven solo sus números.
+  { k: "metricas_ceo", t: "Métricas · CEO (resumen de todo)", rutas: ["/metricas"] },
+  { k: "metricas_finanzas", t: "Métricas · Finanzas", rutas: ["/metricas/finanzas"] },
+  { k: "metricas_marketing", t: "Métricas · Marketing", rutas: ["/metricas/marketing"] },
+  { k: "metricas_setting", t: "Métricas · Setting", rutas: ["/metricas/setting"] },
+  { k: "metricas_closing", t: "Métricas · Closing", rutas: ["/metricas/closing"] },
+  { k: "metricas_servicio", t: "Métricas · Servicio", rutas: ["/metricas/servicio"] },
 ];
 export const CRM_APARTADOS = ["crm_todos", "crm_setting", "crm_llamadas", "crm_clientes"];
 export type Nivel = "admin" | "editor" | "lector";
@@ -37,10 +49,10 @@ export const NIVELES: { k: Nivel; t: string; d: string }[] = [
 export type Puesto = { k: string; t: string; nivel: Nivel; apartados: string[]; id?: string; orden?: number };
 export const PUESTOS: Puesto[] = [
   { k: "admin", t: "Administrador", nivel: "admin", apartados: APARTADOS.map((a) => a.k) },
-  { k: "closer", t: "Closer", nivel: "lector", apartados: ["mi_agenda", "conv_closer", "crm_llamadas", "crm_grabaciones"] },
-  { k: "setter", t: "Setter", nivel: "editor", apartados: ["calendarios", "mi_agenda", "conversaciones", "crm_setting"] },
-  { k: "marketing", t: "Marketing", nivel: "editor", apartados: ["instagram", "embudos", "comunidades", "formularios"] },
-  { k: "coach", t: "Coach", nivel: "lector", apartados: ["mi_agenda", "soporte", "clientes", "crm_clientes", "crm_grabaciones"] },
+  { k: "closer", t: "Closer", nivel: "lector", apartados: ["mi_agenda", "conv_closer", "crm_llamadas", "crm_grabaciones", "pantallas", "metricas_closing"] },
+  { k: "setter", t: "Setter", nivel: "editor", apartados: ["calendarios", "mi_agenda", "conversaciones", "crm_setting", "pantallas", "metricas_setting"] },
+  { k: "marketing", t: "Marketing", nivel: "editor", apartados: ["instagram", "embudos", "anuncios", "comunidades", "emails", "formularios", "landings", "pantallas", "metricas_marketing"] },
+  { k: "coach", t: "Coach", nivel: "lector", apartados: ["mi_agenda", "soporte", "clientes", "crm_clientes", "crm_grabaciones", "pantallas", "metricas_servicio"] },
 ];
 
 /** Apartados que ve una persona: los de su puesto (puestos = los de la empresa); si no tiene puesto (usuarios antiguos), todos salvo los de solo ver (Mi agenda). */

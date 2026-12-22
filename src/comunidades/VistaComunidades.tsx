@@ -1,8 +1,6 @@
 "use client";
-// Comunidades de WhatsApp (nuestro «Sendflow»): barra fija con el semáforo de los números, alertas y «+ Nuevo envío»,
-// y 4 pestañas: Campañas, Envíos y plantillas, Automatizaciones, Métricas y embudo.
-import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+// Comunidades de WhatsApp (nuestro «Sendflow»): barra fija con el semáforo de los números, alertas y ajustes.
+// Debajo, las campañas (solo nombre). Dentro de cada campaña: Grupos, Mensajes, Automatizaciones y Métricas.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { supabase } from "@/lib/supabase";
@@ -11,22 +9,14 @@ import {
   type Ajustes, type Alerta, type Campana, type Grupo, type NumeroWA, type Plantilla,
 } from "./datos";
 import { Campanas } from "./Campanas";
-import { Envios, Compositor } from "./Envios";
-import { Automatizaciones } from "./Automatizaciones";
-import { Metricas } from "./Metricas";
+import { Ajustes as AjustesGlobales } from "./Automatizaciones";
 import { IconoComunidad } from "./Icono";
+import { WhatsappNumeros } from "@/marketing/vistas/configuracion/WhatsappNumeros";
 
 export type Datos = {
   campanas: Campana[]; grupos: Grupo[]; plantillas: Plantilla[]; ajustes: Ajustes | null;
   recargar: () => Promise<void>; editor: boolean;
 };
-
-const PESTANAS = [
-  { k: "campanas", t: "Campañas" },
-  { k: "envios", t: "Envíos y plantillas" },
-  { k: "auto", t: "Automatizaciones" },
-  { k: "metricas", t: "Métricas y embudo" },
-] as const;
 
 /** <dialog> modal que se abre al montarse y avisa al cerrarse (Esc o botón). */
 export function Modal({ onCerrar, titulo, children, ancho }: { onCerrar: () => void; titulo: string; children: React.ReactNode; ancho?: boolean }) {
@@ -41,13 +31,8 @@ export function Modal({ onCerrar, titulo, children, ancho }: { onCerrar: () => v
 }
 
 export function VistaComunidades() {
-  const { sesion, editor, aviso } = useMarketing();
+  const { sesion, editor, admin, aviso } = useMarketing();
   const eid = sesion.empresaId;
-  const router = useRouter();
-  const ruta = usePathname();
-  const params = useSearchParams();
-  const tab = (params.get("t") ?? "campanas") as (typeof PESTANAS)[number]["k"];
-  const ir = (t: string, extra = "") => router.push(`${ruta}?t=${t}${extra}`);
 
   const [campanas, setCampanas] = useState<Campana[]>([]);
   const [grupos, setGrupos] = useState<Grupo[]>([]);
@@ -85,7 +70,7 @@ export function VistaComunidades() {
 
   const [verNumeros, setVerNumeros] = useState(false);
   const [verAlertas, setVerAlertas] = useState(false);
-  const [nuevoEnvio, setNuevoEnvio] = useState(false);
+  const [verAjustes, setVerAjustes] = useState(false);
   const [sinc, setSinc] = useState(false);
 
   const conectados = numeros?.filter((n) => n.estado === "conectado").length ?? 0;
@@ -96,7 +81,11 @@ export function VistaComunidades() {
 
   const sincronizar = async (numero?: string) => {
     setSinc(true);
-    try { const r = await sincronizarGrupos(eid, numero); aviso(`${r.grupos} grupos encontrados`); await recargar(); }
+    try {
+      const r = await sincronizarGrupos(eid, numero);
+      aviso(`${r.grupos} grupos encontrados${r.pendientes ? ` · leyendo los datos de ${r.pendientes} más en segundo plano` : ""}${r.errores?.length ? ` · ${r.errores.join(" · ")}` : ""}`);
+      await recargar();
+    }
     catch (e) { aviso((e as Error).message); }
     setSinc(false);
   };
@@ -116,34 +105,19 @@ export function VistaComunidades() {
           </button>
         )}
         <span className="sp" />
-        {editor && <button type="button" className="btn primary" onClick={() => setNuevoEnvio(true)}>+ Nuevo envío</button>}
+        <button type="button" className="btn ghost" onClick={() => setVerAjustes(true)} title="Anti-bloqueo, alertas y registro">⚙ Ajustes</button>
       </div>
-      <nav className="sis-tabs com-tabs" aria-label="Pestañas">
-        {PESTANAS.map((p) => <button key={p.k} type="button" className={"sis-tab" + (tab === p.k ? " on" : "")} onClick={() => ir(p.k)}>{p.t}</button>)}
-      </nav>
 
-      {!cargado ? <p className="sis-mut">Cargando…</p>
-        : tab === "campanas" ? <Campanas d={d} sincronizar={sincronizar} sincronizando={sinc} />
-        : tab === "envios" ? <Envios d={d} />
-        : tab === "auto" ? <Automatizaciones key={JSON.stringify(ajustes)} d={d} />
-        : <Metricas d={d} />}
+      {!cargado ? <p className="sis-mut">Cargando…</p> : <Campanas d={d} sincronizar={sincronizar} sincronizando={sinc} />}
 
       {verNumeros && (
-        <Modal titulo="Números de WhatsApp" onCerrar={() => setVerNumeros(false)}>
-          <p className="sis-mut">Los números son los de Configuración › Conexiones › WhatsApp (servidor propio, sesión por QR). Se comprueban solos cada 5 minutos y, si uno se desconecta, salta una alerta aquí y en el aviso externo.</p>
-          <div className="com-nums">
-            {(numeros ?? []).map((n) => (
-              <div key={n.numero} className="com-num">
-                <span className={`com-punto ${n.estado === "conectado" ? "g" : "r"}`} aria-hidden />
-                <div className="t"><b>{n.nombre ?? n.numero}{n.principal ? " · principal" : ""}</b><small>{n.telefono ?? ""} {n.error ? `· ${n.error}` : ""}</small><small>Comprobado {fechaHora(n.comprobado_at)}</small></div>
-                {editor && <button type="button" className="btn mini" disabled={sinc} onClick={() => sincronizar(n.numero)}>{sinc ? "…" : "Sincronizar grupos"}</button>}
-              </div>
-            ))}
-            {numeros?.length === 0 && <p className="sis-vacio">No hay números de WhatsApp en el servidor propio.</p>}
-          </div>
+        <Modal titulo="Números de WhatsApp" ancho onCerrar={() => { setVerNumeros(false); void comprobar(); }}>
+          <WhatsappNumeros empresa={eid} admin={admin} onCambio={() => { void comprobar(); }}
+            extra={(id, ok) => editor && ok && (numeros ?? []).some((n) => n.numero === id)
+              ? <button type="button" className="btn mini" disabled={sinc} onClick={() => sincronizar(id)}>{sinc ? "…" : "Sincronizar grupos"}</button> : null} />
           <div className="com-fila">
-            <button type="button" className="btn" disabled={comprobando} onClick={comprobar}>{comprobando ? "Comprobando…" : "↻ Comprobar ahora"}</button>
-            <Link className="btn" href="/configuracion/conexiones?h=whatsapp">Gestionar números / reconectar (QR)</Link>
+            <button type="button" className="btn ghost" disabled={comprobando} onClick={comprobar}>{comprobando ? "Comprobando…" : "↻ Comprobar ahora"}</button>
+            <small className="sis-mut">Se comprueban solos cada 5 minutos; si uno se desconecta, salta una alerta.{ultima ? ` Última: ${fechaHora(ultima)}.` : ""}</small>
           </div>
         </Modal>
       )}
@@ -154,13 +128,13 @@ export function VistaComunidades() {
           </ul>
           <div className="com-fila">
             <button type="button" className="btn" onClick={async () => { await marcarVistas(alertas.map((a) => a.id)).catch(() => {}); setAlertas([]); setVerAlertas(false); }}>Marcar todas como vistas</button>
-            <button type="button" className="btn ghost" onClick={() => { setVerAlertas(false); ir("auto", "#registro"); }}>Ver el registro completo</button>
+            <button type="button" className="btn ghost" onClick={() => { setVerAlertas(false); setVerAjustes(true); }}>Ver el registro completo</button>
           </div>
         </Modal>
       )}
-      {nuevoEnvio && (
-        <Modal titulo="Nuevo envío" ancho onCerrar={() => setNuevoEnvio(false)}>
-          <Compositor d={d} onHecho={() => { setNuevoEnvio(false); if (tab !== "envios") ir("envios"); }} />
+      {verAjustes && (
+        <Modal titulo="Ajustes de Comunidades" ancho onCerrar={() => setVerAjustes(false)}>
+          <AjustesGlobales key={JSON.stringify(ajustes)} d={d} />
         </Modal>
       )}
     </main>
