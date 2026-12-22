@@ -14,6 +14,7 @@ export type Campana = {
   tope: number | null; numero: string | null; plantilla_id: string | null; hitos: Hito[]; variables: Record<string, string>;
   auto: Record<string, unknown>; congelada_at: string | null; created_at: string;
   secuencia: Paso[]; serie_id: string | null; capta_desde: string | null; capta_hasta: string | null; origen_id: string | null;
+  deep_linking_enabled?: boolean;
 };
 /** Acción de un paso de la secuencia. */
 export type AccionPaso = {
