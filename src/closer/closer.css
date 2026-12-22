@@ -24,28 +24,28 @@ main.cl-main{max-width:none}
 .cl-mini-link{display:block;font-size:11.5px;color:var(--mut);margin-top:3px;white-space:nowrap}
 .cl-pill-sel{font:inherit;font-size:12.5px;font-weight:700;border:1px solid var(--line);border-radius:999px;padding:4px 8px;background:var(--soft);color:var(--ink)}
 .cl-pill{display:inline-block;font-size:12px;font-weight:700;border-radius:999px;padding:2px 9px;background:var(--soft)}
-.r-sin_cerrar{background:#f1f1ec;color:#555}
-.r-en_fup{background:#fff4d1;color:#7a5a00}
-.r-reserva{background:#e5efff;color:#1d4ed8}
-.r-cerrada{background:#e5f5ea;color:#1c6b37}
-.r-no_entra{background:#fde8e6;color:#a1261b}
-.ll-amarillo{background:#fff4d1;color:#7a5a00}
-.ll-morado{background:#f0e9fb;color:#5b2f99}
+.r-sin_cerrar{background:var(--soft);color:var(--mut)}
+.r-en_fup{background:light-dark(#fff4d1,#352c0d);color:light-dark(#7a5a00,#ffda70)}
+.r-reserva{background:light-dark(#e5efff,#0d1d35);color:#1d4ed8}
+.r-cerrada{background:light-dark(#e5f5ea,#12301c);color:light-dark(#1c6b37,#8ee1aa)}
+.r-no_entra{background:light-dark(#fde8e6,#35110d);color:light-dark(#a1261b,#ea8d85)}
+.ll-amarillo{background:light-dark(#fff4d1,#352c0d);color:light-dark(#7a5a00,#ffda70)}
+.ll-morado{background:light-dark(#f0e9fb,#1d0d35);color:light-dark(#5b2f99,#b192dd)}
 .cl-importe{display:block;font-size:12px;color:var(--mut);margin-top:3px;white-space:nowrap}
 .cl-fup{font:inherit;font-size:12.5px;border:1px solid var(--line);border-radius:8px;padding:3px 6px;background:var(--bg);color:var(--ink);max-width:190px}
-.cl-fup.vencido{border-color:#dc2626;background:#fde8e6;color:#a1261b;font-weight:700}
-.cl-fup.hoy{border-color:#f97316;background:#ffedd5;color:#9a3412;font-weight:700}
+.cl-fup.vencido{border-color:#dc2626;background:light-dark(#fde8e6,#35110d);color:light-dark(#a1261b,#ea8d85);font-weight:700}
+.cl-fup.hoy{border-color:#f97316;background:light-dark(#ffedd5,#35240d);color:light-dark(#9a3412,#f09b7f);font-weight:700}
 .cl-semaforo{display:grid;grid-template-columns:repeat(2,auto);gap:3px;justify-content:start}
 .cl-semaforo button,.cl-semaforo span{border:0;border-radius:6px;padding:2px 6px;font:inherit;font-size:11.5px;font-weight:700;cursor:pointer;white-space:nowrap;text-align:left}
-.cl-semaforo .ok{background:#e5f5ea;color:#1c6b37}
-.cl-semaforo .no{background:#fde8e6;color:#a1261b}
+.cl-semaforo .ok{background:light-dark(#e5f5ea,#12301c);color:light-dark(#1c6b37,#8ee1aa)}
+.cl-semaforo .no{background:light-dark(#fde8e6,#35110d);color:light-dark(#a1261b,#ea8d85)}
 .cl-semaforo.grande{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
 .cl-semaforo.grande span{font-size:13px;padding:4px 10px;cursor:default}
 .cl-notas-celda{max-width:260px}
 .cl-previa{display:flex;gap:6px;align-items:flex-start;text-decoration:none;text-align:left}
 .cl-previa>span:first-child{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:12.5px}
 .cl-fivo{flex:none;font-size:10.5px;font-weight:800;border-radius:6px;padding:1px 6px;background:var(--soft);color:var(--mut)}
-.cl-fivo.ok{background:#ede9fe;color:#5b21b6}
+.cl-fivo.ok{background:light-dark(#ede9fe,#150d35);color:#5b21b6}
 /* Modal */
 .cl-modal{position:fixed;inset:0;background:rgba(0,0,0,.35);display:flex;align-items:flex-start;justify-content:center;z-index:180;padding:6vh 16px 16px;overflow:auto}
 .cl-modal-c{background:var(--bg);color:var(--ink);border-radius:14px;padding:18px 20px;width:min(620px,100%);box-shadow:0 20px 60px rgba(0,0,0,.25);display:flex;flex-direction:column;gap:12px}
@@ -58,10 +58,10 @@ main.cl-main{max-width:none}
 .cl-opcion{border:2px solid var(--line);border-radius:12px;padding:10px;background:var(--bg);color:var(--ink);font:inherit;cursor:pointer;display:flex;flex-direction:column;gap:2px;text-align:left}
 .cl-opcion small{color:var(--mut);font-size:11.5px}
 .cl-opcion[aria-checked=true]{border-color:currentColor}
-.cl-opcion.r-cerrada[aria-checked=true]{background:#e5f5ea;color:#1c6b37}
-.cl-opcion.r-reserva[aria-checked=true]{background:#e5efff;color:#1d4ed8}
-.cl-opcion.r-en_fup[aria-checked=true]{background:#fff4d1;color:#7a5a00}
-.cl-opcion.r-no_entra[aria-checked=true]{background:#fde8e6;color:#a1261b}
+.cl-opcion.r-cerrada[aria-checked=true]{background:light-dark(#e5f5ea,#12301c);color:light-dark(#1c6b37,#8ee1aa)}
+.cl-opcion.r-reserva[aria-checked=true]{background:light-dark(#e5efff,#0d1d35);color:#1d4ed8}
+.cl-opcion.r-en_fup[aria-checked=true]{background:light-dark(#fff4d1,#352c0d);color:light-dark(#7a5a00,#ffda70)}
+.cl-opcion.r-no_entra[aria-checked=true]{background:light-dark(#fde8e6,#35110d);color:light-dark(#a1261b,#ea8d85)}
 .cl-opcion.r-cerrada,.cl-opcion.r-reserva,.cl-opcion.r-en_fup,.cl-opcion.r-no_entra{background:var(--bg);color:var(--ink)}
 .cl-campos{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .cl-campos label,.cl-nota{display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-weight:700;color:var(--mut)}
@@ -71,8 +71,8 @@ main.cl-main{max-width:none}
 .cl-ancho{grid-column:1/-1}
 .cl-num{max-width:110px;text-align:right}
 .cl-comision{grid-column:1/-1;margin:0;font-size:13.5px}
-.cl-aviso{color:#9a3412;font-weight:600}
-.cl-error{margin:0;color:#a1261b;font-weight:700;font-size:13px}
+.cl-aviso{color:light-dark(#9a3412,#f09b7f);font-weight:600}
+.cl-error{margin:0;color:light-dark(#a1261b,#ea8d85);font-weight:700;font-size:13px}
 .cl-modal-pie{display:flex;justify-content:flex-end;gap:8px}
 /* Ficha lateral */
 .cl-ficha h1{margin:0;font-size:22px}
@@ -107,10 +107,10 @@ main.cl-main{max-width:none}
 .cl-semaforo{min-width:170px}
 .cl-notas-celda{min-width:200px}
 .cl-fup{width:180px}
-.cl-sin-res{display:block;font-size:11.5px;font-weight:700;color:#a1261b;margin-top:2px}
+.cl-sin-res{display:block;font-size:11.5px;font-weight:700;color:light-dark(#a1261b,#ea8d85);margin-top:2px}
 .cl-datos b{align-self:flex-start}
 .cl-datos .cl-pill{text-transform:none;letter-spacing:0;font-size:12px}
-.cl-datos .r-cerrada{color:#1c6b37}.cl-datos .r-reserva{color:#1d4ed8}.cl-datos .r-en_fup{color:#7a5a00}.cl-datos .r-no_entra{color:#a1261b}.cl-datos .r-sin_cerrar{color:#555}
+.cl-datos .r-cerrada{color:light-dark(#1c6b37,#8ee1aa)}.cl-datos .r-reserva{color:#1d4ed8}.cl-datos .r-en_fup{color:light-dark(#7a5a00,#ffda70)}.cl-datos .r-no_entra{color:light-dark(#a1261b,#ea8d85)}.cl-datos .r-sin_cerrar{color:var(--mut)}
 .cl-auto{margin:0;font-size:12.5px;color:var(--mut);background:var(--soft);border-radius:8px;padding:8px 10px}
 .cl-semaforo span{cursor:default}
 .cl-estado-sel{font-weight:700;max-width:190px}

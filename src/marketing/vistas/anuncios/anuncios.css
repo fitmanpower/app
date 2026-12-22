@@ -22,7 +22,7 @@
 .an-t{min-width:0}
 .an-pleg{border:0;background:none;width:18px;cursor:pointer;color:var(--mut);font-size:13px;padding:0;flex:none}
 .an-int{flex:none;width:34px;height:20px;border-radius:999px;border:0;background:var(--line);position:relative;cursor:pointer;padding:0}
-.an-int span{position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgb(0 0 0/.25);transition:left .15s}
+.an-int span{position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--bg);box-shadow:0 1px 2px rgb(0 0 0/.25);transition:left .15s}
 .an-int.on{background:var(--g)}.an-int.on span{left:16px}
 .an-punto{flex:none;width:8px;height:8px;border-radius:50%;background:var(--gr)}.an-punto.on{background:var(--g)}
 .an-mini{flex:none;width:34px;height:34px;border-radius:6px;object-fit:cover;background:var(--soft)}
