@@ -8,7 +8,7 @@ import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useMarketing } from "@/marketing/Contexto";
-import { BUCKET, borrarPantalla, crearPantalla, fnPan, guardarPantalla, mmss, rutaParte, TIPOS_PANTALLA, yo, type Pantalla, type TipoPantalla } from "./datos";
+import { BUCKET, borrarPantalla, subirMiniatura, crearPantalla, fnPan, guardarPantalla, mmss, rutaParte, TIPOS_PANTALLA, yo, type Pantalla, type TipoPantalla } from "./datos";
 import { activarPrivado, desactivarPrivado } from "./privado";
 import "./pantallas.css";
 
@@ -273,24 +273,21 @@ export function GrabadorProvider({ children }: { children: React.ReactNode }) {
     void miniatura(fila, vt);
   };
 
-  /** Miniatura: un fotograma del principio. */
+  /** Miniatura: un fotograma del principio. Con ImageCapture (Chrome) aunque la pestaña esté detrás; si no, con un <video>. */
   const miniatura = async (fila: Pantalla, vt: MediaStreamTrack) => {
     try {
       await new Promise((r) => setTimeout(r, 1200));
+      const IC = (window as unknown as { ImageCapture?: new (t: MediaStreamTrack) => { grabFrame: () => Promise<ImageBitmap> } }).ImageCapture;
+      if (IC) {
+        const bmp = await new IC(vt).grabFrame().catch(() => null);
+        if (bmp && await subirMiniatura(fila, bmp, bmp.width, bmp.height)) return;
+      }
       const v = document.createElement("video");
       v.muted = true; v.srcObject = new MediaStream([vt]);
       await v.play();
-      const c = document.createElement("canvas");
-      const k = Math.min(1, 640 / (v.videoWidth || 640));
-      c.width = Math.round((v.videoWidth || 640) * k); c.height = Math.round((v.videoHeight || 360) * k);
-      c.getContext("2d")!.drawImage(v, 0, 0, c.width, c.height);
+      await subirMiniatura(fila, v, v.videoWidth, v.videoHeight);
       v.pause(); v.srcObject = null;
-      const b = await new Promise<Blob | null>((r) => c.toBlob(r, "image/jpeg", 0.75));
-      if (!b) return;
-      const r = `${fila.empresa_id}/${fila.id}/poster.jpg`;
-      const { error } = await supabase().storage.from(BUCKET).upload(r, b, { contentType: "image/jpeg", upsert: true });
-      if (!error) await guardarPantalla(fila.id, { poster: r });
-    } catch { /* sin miniatura */ }
+    } catch { /* sin miniatura: se saca al abrir la grabación */ }
   };
 
   const alternarPausa = () => {

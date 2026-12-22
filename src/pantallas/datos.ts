@@ -201,3 +201,19 @@ export function codigoInsertar(p: Pick<Pantalla, "token" | "titulo">) {
   const t = p.titulo.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
   return `<div style="position:relative;width:100%;aspect-ratio:16/9"><iframe src="${window.location.origin}/e/${p.token}" title="${t}" style="position:absolute;inset:0;width:100%;height:100%;border:0;border-radius:12px" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen loading="lazy"></iframe></div>`;
 }
+
+/** Guarda la miniatura (fotograma, 1200 px de ancho como mucho): es la imagen de la lista y de la vista previa del enlace al compartirlo. */
+export async function subirMiniatura(p: Pick<Pantalla, "id" | "empresa_id">, img: CanvasImageSource, ancho: number, alto: number): Promise<string | null> {
+  if (!ancho || !alto) return null;
+  const c = document.createElement("canvas");
+  const k = Math.min(1, 1200 / ancho);
+  c.width = Math.round(ancho * k); c.height = Math.round(alto * k);
+  c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
+  const b = await new Promise<Blob | null>((r) => c.toBlob(r, "image/jpeg", 0.8));
+  if (!b) return null;
+  const ruta = `${p.empresa_id}/${p.id}/poster.jpg`;
+  const { error } = await supabase().storage.from(BUCKET).upload(ruta, b, { contentType: "image/jpeg", upsert: true });
+  if (error) return null;
+  await guardarPantalla(p.id, { poster: ruta });
+  return ruta;
+}
