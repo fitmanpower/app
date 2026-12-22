@@ -240,7 +240,13 @@ export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
                 <button className="btn sm" type="button" onClick={() => setModal({ t: "pick", d: dia, m })}>Cambiar plato</button>
                 {r && <button className="btn sm" type="button" onClick={() => setModal({ t: "edit", d: dia, m })}>✎ Editar</button>}
                 <button className="btn sm" type="button" onClick={() => { const x = M.generar(m, n.rac[m], { excl: n.excl }); if (x) setPlato(dia, m, x); }}>✨ Otro automático</button>
-                {r && !ok && <button className="btn sm" type="button" onClick={() => setPlato(dia, m, { ...r, items: M.scaleTo(r.items, n.rac[m]) })}>Ajustar</button>}
+                {r && !ok && <button className="btn sm" type="button" onClick={() => {
+                  const x = M.ajustar(r.items, n.rac[m], n.excl);
+                  const name = x.added.length ? r.name + " con " + x.added.map((f: any) => f.t).join(" y ") : r.name;
+                  setPlato(dia, m, { ...r, name, items: x.items });
+                  if (!M.fits(x.items, n.rac[m])) k.toast("No cuadra del todo: retócalo con «Editar» o pulsa «Otro automático»");
+                  else if (x.added.length) k.toast("Ajustado: añadido " + x.added.map((f: any) => f.t).join(" y "));
+                }}>Ajustar</button>}
               </div>
             </article>);
         })}</div>
