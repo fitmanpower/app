@@ -3,11 +3,12 @@
 // Desde el aviso de llamadas sin resultado también: No asiste, Realizada no cualifica o Pendiente de reagenda.
 // En Cerrada y Reserva se piden en el mismo paso los datos del alta: oferta, pago, inicio, coach, grupo de WhatsApp y notas para el coach.
 import { useMemo, useState } from "react";
-import type { LlamadaCloser, Oferta, Resultado } from "./datos";
+import type { LlamadaCloser, Oferta, RepescaCfg, Resultado } from "./datos";
 import { aDia, deDia, euros, FRENOS, METODOS_PAGO, MOTIVOS_NO_ENTRA, OTROS_FINALES, RESULTADOS } from "./logica";
 
-export function ModalResultado({ llamada: l, ofertas, coaches, inicial, titulo, otros, onCerrar, onGuardar }: {
+export function ModalResultado({ llamada: l, ofertas, coaches, inicial, titulo, otros, cfg, onCerrar, onGuardar }: {
   llamada: LlamadaCloser; ofertas: Oferta[]; coaches: string[]; inicial?: Resultado | null; titulo?: string; otros?: boolean;
+  /** Motivos de no cierre y tipos de lead configurados (repesca). */ cfg?: RepescaCfg;
   onCerrar: () => void; onGuardar: (cambios: Record<string, unknown>) => Promise<void>;
 }) {
   const [res, setRes] = useState<Resultado | null>(inicial ?? null);
@@ -22,6 +23,9 @@ export function ModalResultado({ llamada: l, ofertas, coaches, inicial, titulo, 
   const [coach, setCoach] = useState(l.coach ?? "");
   const [notasCoach, setNotasCoach] = useState(l.notas_coach ?? "");
   const [nota, setNota] = useState("");
+  const [tipo, setTipo] = useState(l.tipo_lead ?? "");
+  const motivos = cfg?.motivos.length ? [...cfg.motivos, ...(l.resultado_motivo && !cfg.motivos.includes(l.resultado_motivo) ? [l.resultado_motivo] : [])] : null;
+  const tipos = cfg?.tipos.length ? [...cfg.tipos, ...(l.tipo_lead && !cfg.tipos.includes(l.tipo_lead) ? [l.tipo_lead] : [])] : null;
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -49,6 +53,7 @@ export function ModalResultado({ llamada: l, ofertas, coaches, inicial, titulo, 
     if (!res) return setError("Elige qué ha pasado en la llamada.");
     if (res === "en_fup" && !fup) return setError("Pon el día del follow-up.");
     if (res === "no_cerrada" && !motivo.trim()) return setError("Pon el motivo por el que no compra.");
+    if (res === "no_cerrada" && tipos && !tipo) return setError("Elige el tipo de lead: sirve para repescarle más adelante.");
     if (cierre && !oferta) return setError("Elige la oferta.");
     if (cierre && !metodo) return setError("Elige el método de pago.");
     const n = (s: string) => (s.trim() === "" ? "" : String(Number(s.replace(",", "."))));
@@ -61,6 +66,7 @@ export function ModalResultado({ llamada: l, ofertas, coaches, inicial, titulo, 
       inicio_programa: inicio, coach: coach.trim(), notas_coach: notasCoach.trim(),
     });
     if (nota.trim()) cambios.nota_nueva = nota.trim();
+    if (tipos && tipo !== (l.tipo_lead ?? "")) cambios.tipo_lead = tipo;
     setGuardando(true);
     try { await onGuardar(cambios); } catch (e) { setError((e as Error).message); setGuardando(false); }
   };
@@ -89,7 +95,9 @@ export function ModalResultado({ llamada: l, ofertas, coaches, inicial, titulo, 
           <label>Freno real<input list="cl-frenos" value={freno} onChange={(e) => setFreno(e.target.value)} placeholder="Dinero, pareja, tiempo…" /></label>
         </div>}
         {res === "no_cerrada" && <div className="cl-campos">
-          <label>Motivo *<input list="cl-motivos" value={motivo} onChange={(e) => setMotivo(e.target.value)} autoFocus /></label>
+          <label>Motivo *{motivos
+            ? <select value={motivo} onChange={(e) => setMotivo(e.target.value)} autoFocus><option value="">— Elige —</option>{motivos.map((m) => <option key={m}>{m}</option>)}</select>
+            : <input list="cl-motivos" value={motivo} onChange={(e) => setMotivo(e.target.value)} autoFocus />}</label>
           <label>Freno real<input list="cl-frenos" value={freno} onChange={(e) => setFreno(e.target.value)} /></label>
         </div>}
         {cierre && <div className="cl-campos">
@@ -107,6 +115,9 @@ export function ModalResultado({ llamada: l, ofertas, coaches, inicial, titulo, 
           <label className="cl-ancho">Notas para el coach<textarea rows={3} value={notasCoach} onChange={(e) => setNotasCoach(e.target.value)} placeholder="Qué le preocupa, objetivos, horarios…" /></label>
           {comision != null && <p className="cl-comision">Comisión estimada: <b>{euros(comision)}</b> ({of?.comision_pct} % de lo contratado)</p>}
         </div>}
+        {res && tipos && <div className="cl-campos"><label>Tipo de lead{res === "no_cerrada" ? " *" : ""}
+          <select value={tipo} onChange={(e) => setTipo(e.target.value)}><option value="">— Elige —</option>{tipos.map((t) => <option key={t}>{t}</option>)}</select>
+          <small className="mut">Se etiqueta a la persona para invitarla a la repesca o lanzamiento que le toque.</small></label></div>}
         {res && <label className="cl-ancho cl-nota">Nota de la llamada (opcional)<textarea rows={2} value={nota} onChange={(e) => setNota(e.target.value)} /></label>}
 
         {error && <p className="cl-error">{error}</p>}

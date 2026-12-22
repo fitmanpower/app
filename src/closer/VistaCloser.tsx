@@ -10,7 +10,7 @@ import { leerNumerosUso, type FiltroNumeros, type NumeroUso } from "@/crm/datos"
 import { Avatar } from "@/crm/vistas/PanelChat";
 import ChatWhatsApp from "@/formularios/vistas/ChatWhatsApp";
 import { leerConversacionesTel, tel9De, type ConvTel } from "@/formularios/datos";
-import { guardarLlamada, inicioWebinar, leerFivo, leerLlamadasCloser, leerOfertas, leerVisibles, type Agenda, type FivoCita, type LlamadaCloser, type Oferta, type Persona, type Resultado, type Visibles } from "./datos";
+import { guardarLlamada, inicioWebinar, leerFivo, leerLlamadasCloser, leerOfertas, leerRepescaCfg, leerVisibles, type RepescaCfg, type Agenda, type FivoCita, type LlamadaCloser, type Oferta, type Persona, type Resultado, type Visibles } from "./datos";
 import {
   aDia, CHIPS, checksAlta, CHECKS_ALTA, CON_PASO, cumpleChip, deDia, esCierre, esHoy, esPendiente, euros, faltaResultado, faltas, fechaHora, fupAbierto, fupEstado,
   metricas, pct, PERIODOS, rangoPeriodo, sinConfirmar, type Chip, type CheckAlta, type Periodo,
@@ -18,6 +18,7 @@ import {
 import { ModalResultado } from "./ModalResultado";
 import { FichaCita } from "@/ventas/vistas/FichaCita";
 import { Ajustes } from "./Ajustes";
+import { Repescas } from "./Repescas";
 import { EtiquetaRevision, llamadaHecha, ModalPedirRevision, useEsRevisor } from "./Revision";
 import { leerRevisiones, type Revision } from "./datos";
 
@@ -32,6 +33,8 @@ export function VistaCloser() {
   const [agendas, setAgendas] = useState<Agenda[]>([]);
   const [equipo, setEquipo] = useState<(Persona & { responsable_id?: string | null })[]>([]);
   const [ofertas, setOfertas] = useState<Oferta[]>([]);
+  const [cfg, setCfg] = useState<RepescaCfg>({ motivos: [], tipos: [] });
+  const [vista, setVista] = useState<"llamadas" | "repescas">("llamadas");
   const [webinar, setWebinar] = useState<{ desde: string; nombre: string } | null>(null);
   const [numeros, setNumeros] = useState<NumeroUso[]>([]);
   const [ls, setLs] = useState<LlamadaCloser[] | null>(null);
@@ -61,6 +64,7 @@ export function VistaCloser() {
   const leerBase = useCallback(() => {
     Promise.all([leerVisibles(eid), leerAgendas(eid), leerEquipo(eid), leerOfertas(eid).catch(() => []), inicioWebinar(eid).catch(() => null), leerNumerosUso(eid).catch(() => [])])
       .then(([v, a, e, o, w, n]) => { setVis(v); setAgendas(a); setEquipo(e); setOfertas(o); setWebinar(w); setNumeros(n); }, (e) => setError(String(e.message ?? e)));
+    leerRepescaCfg(eid).then(setCfg, () => {});
   }, [eid]);
   useEffect(() => { leerBase(); }, [leerBase]);
 
@@ -196,16 +200,21 @@ export function VistaCloser() {
     <>
       <div className="bar">
         <h1>Prellamadas</h1>
-        <div className="frm-seg" role="tablist" aria-label="Periodo">
+        <div className="frm-seg cl-vista" role="tablist" aria-label="Vista">
+          <button type="button" role="tab" aria-selected={vista === "llamadas"} onClick={() => setVista("llamadas")}>Llamadas</button>
+          <button type="button" role="tab" aria-selected={vista === "repescas"} onClick={() => setVista("repescas")}>Repescas</button>
+        </div>
+        {vista === "llamadas" && <div className="frm-seg" role="tablist" aria-label="Periodo">
           {PERIODOS.map((p) => <button key={p.k} type="button" role="tab" aria-selected={periodo === p.k} onClick={() => setPeriodo(p.k)}
             title={p.k === "webinar" ? (webinar ? `Desde el ${new Date(webinar.desde).toLocaleDateString("es-ES")} (${webinar.nombre})` : "No hay edición del webinar en Embudos: se usa este mes") : undefined}>{p.t}</button>)}
-        </div>
+        </div>}
         <span className="sp" />
         <Link href="/closer/chats" className="btn mini">Bandeja de WhatsApp</Link>
         {vis.admin && <button type="button" className="btn mini" onClick={() => setAjustes(true)}>Ofertas y equipo</button>}
         <button type="button" className="btn mini" onClick={() => { leer(); leerWa(); }}>Actualizar</button>
       </div>
 
+      {vista === "repescas" ? <Repescas eid={eid} vis={vis} agendas={agendas} ventas={ventas} equipo={equipo} cfg={cfg} numeros={numeros} /> : <>
       <div className="cl-kpis">
         <div className="cl-kpi"><span>Agendadas</span><b>{m.agendadas}</b></div>
         <div className="cl-kpi"><span>Realizadas</span><b>{m.realizadas}</b><small>{pct(m.asistencia)} asistencia · {m.vencidas} vencidas</small></div>
@@ -291,7 +300,8 @@ export function VistaCloser() {
                       {(ESTADOS_ELEGIBLES.some((x) => x.k === l.estado) ? ESTADOS_ELEGIBLES : [...ESTADOS_ELEGIBLES, est]).map((x) => <option key={x.k} value={x.k}>{x.t}</option>)}
                     </select>
                       {esCierre(l) && (l.contratado != null || l.recolectado != null) && <small className="cl-importe">{euros(l.recolectado)}{l.contratado != null && l.contratado !== l.recolectado ? ` de ${euros(l.contratado)}` : ""}</small>}
-                      {l.estado === "no_cerrada" && l.resultado_motivo && <small className="cl-importe">{l.resultado_motivo}</small>}</td>
+                      {l.estado === "no_cerrada" && l.resultado_motivo && <small className="cl-importe">{l.resultado_motivo}</small>}
+                      {l.tipo_lead && <small className="cl-importe">Tipo: {l.tipo_lead}</small>}</td>
                     <td><input type="date" className={"cl-fup" + (fupAbierto(l) && fe ? " " + fe : "") + (l.fup_at ? "" : " vacio")} value={aDia(l.fup_at)} onChange={(e) => cambiarFup(l, e.target.value)} title={fe === "vencido" ? "Follow-up vencido" : fe === "hoy" ? "Follow-up hoy" : "Fecha del follow-up"} /></td>
                     <td>{esCierre(l) ? <div className="cl-semaforo">{CHECKS_ALTA.map((c) => {
                       const t = c.t + (ch[c.k] ? ": hecho" : ": falta") + " · " + c.auto + (vis.admin && (c.k === "pago" || c.k === "grupo") ? ". Como admin puedes marcarlo a mano." : "");
@@ -316,7 +326,9 @@ export function VistaCloser() {
         </div>
       )}
 
-      {enModal && modal && <ModalResultado llamada={enModal} ofertas={ofertas} coaches={coaches} inicial={modal.inicial} titulo={modal.titulo} otros={modal.otros}
+      </>}
+
+      {enModal && modal && <ModalResultado llamada={enModal} ofertas={ofertas} coaches={coaches} cfg={cfg} inicial={modal.inicial} titulo={modal.titulo} otros={modal.otros}
         onCerrar={() => setModal(null)}
         onGuardar={async (c) => { await guardar(enModal, c); setModal(null); }} />}
       {!modal && pendientes.length > 0 && <div className="cl-modal" role="presentation">
@@ -335,7 +347,7 @@ export function VistaCloser() {
         uso="closer" filtroNum={filtroNumDe(chat)} verSetter onCerrar={() => { setChat(null); leerWa(); }} />}
       {pedirRev && <ModalPedirRevision citaId={pedirRev.id} nombre={pedirRev.nombre || pedirRev.email || "Sin nombre"} onCerrar={() => setPedirRev(null)}
         onListo={() => { setPedirRev(null); leerRevs(); aviso("Revisión pedida: le llegará a tu head closer"); }} />}
-      {ajustes && <Ajustes eid={eid} ofertas={ofertas} equipo={equipo} onCerrar={() => setAjustes(false)} onCambio={leerBase} />}
+      {ajustes && <Ajustes eid={eid} ofertas={ofertas} equipo={equipo} cfg={cfg} onCerrar={() => setAjustes(false)} onCambio={leerBase} />}
     </>
   );
 }

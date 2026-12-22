@@ -14,7 +14,7 @@ import { TEMPERATURA } from "@/crm/grabaciones";
 import { leerNumerosUso, type NumeroUso } from "@/crm/datos";
 import ChatWhatsApp from "@/formularios/vistas/ChatWhatsApp";
 import { leerConversacionesTel, tel9De, type ConvTel } from "@/formularios/datos";
-import { guardarLlamada, leerFivo, leerOfertas, leerVisibles, type FivoCita, type LlamadaCloser, type Oferta, type Resultado, type Visibles } from "@/closer/datos";
+import { guardarLlamada, leerFivo, leerOfertas, leerRepescaCfg, leerVisibles, type FivoCita, type LlamadaCloser, type Oferta, type RepescaCfg, type Resultado, type Visibles } from "@/closer/datos";
 import { aDia, checksAlta, CHECKS_ALTA, CON_PASO, deDia, esCierre, euros, faltas, fechaCorta, FRENOS, sinConfirmar, sinResultado, type CheckAlta } from "@/closer/logica";
 import { ModalResultado } from "@/closer/ModalResultado";
 import { BloqueRevision, llamadaHecha } from "@/closer/Revision";
@@ -60,6 +60,7 @@ export function FichaCita({ cita, agendas, equipo, onCerrar, onCambio }: {
   const [listo, setListo] = useState(false);
   const [vis, setVis] = useState<Visibles | null>(null);
   const [ofertas, setOfertas] = useState<Oferta[]>([]);
+  const [cfg, setCfg] = useState<RepescaCfg>({ motivos: [], tipos: [] });
   const [fivo, setFivo] = useState<FivoCita | null>(null);
   const [grabExtra, setGrabExtra] = useState<{ activacion: { ok?: boolean; motivo?: string } | null } | null>(null);
   const [pend, setPend] = useState<Pendiente | null>(null);
@@ -86,6 +87,7 @@ export function FichaCita({ cita, agendas, equipo, onCerrar, onCambio }: {
     leerLlamada(inicial.id).then((x) => { setC(x); setFreno(x.freno ?? ""); setListo(true); }, (e) => { aviso("No se pudo leer la llamada: " + e.message); setListo(true); });
     leerVisibles(eid).then(setVis, () => setVis({ admin: false, yo: [], ids: [] }));
     leerOfertas(eid).then(setOfertas, () => {});
+    leerRepescaCfg(eid).then(setCfg, () => {});
     leerFivo([inicial.id]).then((m) => setFivo(m.get(inicial.id) ?? null), () => {});
     supabase().from("mkt_grabaciones").select("activacion").eq("cita_id", inicial.id).maybeSingle().then(({ data }) => setGrabExtra(data as typeof grabExtra), () => {});
   }, [inicial.id, eid, aviso]);
@@ -292,7 +294,13 @@ export function FichaCita({ cita, agendas, equipo, onCerrar, onCambio }: {
             ) : <p className="meta">{est.t}{est.ayuda ? ` · ${est.ayuda}` : ""}</p>}
             {c.estado === "en_fup" && <label className="vl-fila">Día del follow-up
               <input type="date" className="cl-input" value={aDia(c.fup_at)} disabled={!puede} onChange={(e) => guardar({ fup_at: deDia(e.target.value) }).catch(() => {})} /></label>}
-            {c.estado === "no_cerrada" && c.resultado_motivo && <p className="cl-linea">No compra: <b>{c.resultado_motivo}</b></p>}
+            {c.estado === "no_cerrada" && c.resultado_motivo && <p className="cl-linea">No compra: <b>{c.resultado_motivo}</b>
+              {puede && <button type="button" className="fc-link vl-cambiar" onClick={() => setPaso({ inicial: "no_cerrada" })}>Cambiar</button>}</p>}
+            {(cfg.tipos.length > 0 || c.tipo_lead) && <label className="vl-fila">Tipo de lead
+              <select className="cl-input vl-tipo" value={c.tipo_lead ?? ""} disabled={!puede} onChange={(e) => guardar({ tipo_lead: e.target.value }).catch(() => {})}>
+                <option value="">— Sin tipo —</option>
+                {[...cfg.tipos, ...(c.tipo_lead && !cfg.tipos.includes(c.tipo_lead) ? [c.tipo_lead] : [])].map((t) => <option key={t}>{t}</option>)}
+              </select></label>}
             {puede && sinResultado(c.estado) && new Date(c.inicio) < new Date() && <button type="button" className="btn mini primary vl-res" onClick={() => setPaso({ inicial: null })}>Poner cómo fue la llamada</button>}
           </section>
 
@@ -414,7 +422,7 @@ export function FichaCita({ cita, agendas, equipo, onCerrar, onCambio }: {
         </div>
       </div>
 
-      {paso && <ModalResultado llamada={c} ofertas={ofertas} coaches={coaches} inicial={paso.inicial} otros={sinResultado(c.estado) || !paso.inicial}
+      {paso && <ModalResultado llamada={c} ofertas={ofertas} coaches={coaches} cfg={cfg} inicial={paso.inicial} otros={sinResultado(c.estado) || !paso.inicial}
         titulo={paso.inicial ? undefined : "¿Cómo fue la llamada?"} onCerrar={() => setPaso(null)}
         onGuardar={async (cambios) => { await guardar(cambios); setPaso(null); }} />}
       {chat && c.telefono && <ChatWhatsApp empresa={eid} telefono={c.telefono} nombre={c.nombre} conv={conv} uso="closer" filtroNum={numeros.length ? filtroNum : undefined} verSetter onCerrar={() => setChat(false)} />}
