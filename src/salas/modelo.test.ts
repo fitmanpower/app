@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   aSegundos, botonActivo, buscarPreguntaParecida, cuandoPedirNombre, curva, enPantalla, etiqueta,
   etiquetaPanel, faseDe, fuenteDe, hms, lineasChat, nombreParticipanteIA, qaPendientes,
-  elegirParticipanteParaMensaje, elegirParticipanteParaQa, elencoParticipantes, esElegibleRespuestaParticipante, intervaloParticipantes, parsearNombres, replayDisponible, resolverQa, similitudPregunta, type Cue, type Mensaje, type Visita,
+  debeDispararMomentoAhora, elegirParticipanteParaMensaje, elegirParticipanteParaQa, elencoParticipantes, esElegibleRespuestaParticipante, finMomento, intervaloParticipantes, momentoActivoEn, momentosPendientes, parsearNombres, reglaReactiva, replayDisponible, resolverQa, similitudPregunta, type AjustesParticipantesIA, type Cue, type Mensaje, type Visita,
 } from "./modelo.ts";
 
 const T0 = Date.parse("2026-12-20T18:00:00Z");
@@ -170,11 +170,11 @@ test("vídeo y curva", () => {
   assert.deepEqual(curva([v(0, 130), v(70, 100)]), [1, 2, 1]);
 });
 
-test("participantes IA: ritmos, elenco editable y rotación sin repetir seguidas", () => {
-  assert.equal(intervaloParticipantes("suave"), 180);
-  assert.equal(intervaloParticipantes("medio"), 90);
-  assert.equal(intervaloParticipantes("animado"), 45);
-  assert.equal(intervaloParticipantes(undefined), 90);
+test("participantes IA: reglas reactivas, elenco editable y rotación sin repetir seguidas", () => {
+  assert.deepEqual(reglaReactiva("suave"), { prob: 25, cooldown_s: 90 });
+  assert.deepEqual(reglaReactiva("medio"), { prob: 45, cooldown_s: 45 });
+  assert.deepEqual(reglaReactiva("animado"), { prob: 70, cooldown_s: 25 });
+  assert.equal(intervaloParticipantes(undefined), 45);
 
   assert.deepEqual(parsearNombres("Carmen, Laura, carmen, , A, Elena\nSofía"), ["Carmen", "Laura", "Elena", "Sofía"]);
   assert.deepEqual(elencoParticipantes({ nombres: ["Maribel", "Conchi"] }), ["Maribel", "Conchi"]);
@@ -183,6 +183,39 @@ test("participantes IA: ritmos, elenco editable y rotación sin repetir seguidas
   const elenco = ["Carmen", "Laura", "Elena", "Patricia"];
   const elegida = elegirParticipanteParaMensaje(elenco, ["Carmen", "Laura", "Elena"], "sesion-1-min-12");
   assert.equal(elegida, "Patricia");
+});
+
+test("participantes IA: sin mensajes reales ni momentos puntuales, no lanza comentarios constantes", () => {
+  const soloReactivo: AjustesParticipantesIA = { activa: true, ritmo: "medio", responder_oyentes: true };
+  assert.deepEqual(momentosPendientes(soloReactivo, 0), []);
+  assert.deepEqual(momentosPendientes(soloReactivo, 300), []);
+  assert.deepEqual(momentosPendientes(soloReactivo, 1800), []);
+
+  // Un momento con cantidad = 0 solo guía respuestas reactivas, nunca dispara en solitario.
+  const soloGuia: AjustesParticipantesIA = {
+    activa: true,
+    momentos: [{ id: "m1", desde_s: 60, hasta_s: 240, indicacion: "Saludar y decir ciudad", cantidad: 0 }],
+  };
+  assert.equal(momentoActivoEn(soloGuia, 120)?.id, "m1");
+  assert.equal(momentoActivoEn(soloGuia, 300), null);
+  assert.deepEqual(momentosPendientes(soloGuia, 120), []);
+});
+
+test("participantes IA: momentos con mensajes puntuales se evalúan y reparten por minuto", () => {
+  const m = { id: "m2", desde_s: 600, hasta_s: 780, indicacion: "Comentar efecto rebote", cantidad: 3 };
+  assert.equal(finMomento({ desde_s: 600 }), 780);
+  assert.equal(debeDispararMomentoAhora(m, 599, 0), false);
+  assert.equal(debeDispararMomentoAhora(m, 600, 0), true);
+  assert.equal(debeDispararMomentoAhora(m, 630, 1), false);
+  assert.equal(debeDispararMomentoAhora(m, 660, 1), true);
+  assert.equal(debeDispararMomentoAhora(m, 720, 2), true);
+  assert.equal(debeDispararMomentoAhora(m, 750, 3), false);
+  assert.equal(debeDispararMomentoAhora(m, 781, 0), false);
+
+  const cfg: AjustesParticipantesIA = { activa: true, momentos: [m] };
+  assert.equal(momentosPendientes(cfg, 660, { m2: 1 }).length, 1);
+  assert.equal(momentosPendientes(cfg, 660, { m2: 2 }).length, 0);
+  assert.equal(momentosPendientes({ ...cfg, activa: false }, 660, {}).length, 0);
 });
 
 test("participantes IA: Q&A prioriza a una usuaria del elenco que ya habló en la sesión", () => {
@@ -197,7 +230,8 @@ test("participantes IA: protección anti-bucle (solo responde a oyentes reales c
   assert.equal(esElegibleRespuestaParticipante({ e: false, visita_id: null, t: "A mí me cuesta mucho cenar ligero" }), false);
   assert.equal(esElegibleRespuestaParticipante({ e: true, visita_id: null, t: "Bienvenidas a todas" }), false);
   assert.equal(esElegibleRespuestaParticipante({ e: false, o: true, visita_id: "v-1", t: "Mensaje oculto largo" }), false);
-  assert.equal(esElegibleRespuestaParticipante({ e: false, visita_id: "v-1", t: "hola!" }), false);
+  assert.equal(esElegibleRespuestaParticipante({ e: false, visita_id: "v-1", t: "ok" }), false);
+  assert.equal(esElegibleRespuestaParticipante({ e: false, visita_id: "v-1", t: "Hola desde Madrid!" }), true);
 });
 
 test("modo replay: activo/inactivo, caducidad y resolución de enlace de vídeo", () => {

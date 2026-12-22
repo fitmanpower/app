@@ -78,3 +78,9 @@ button.sl-cue{cursor:pointer}button.sl-cue:hover{background:var(--soft)}
 .sl-seg button[aria-pressed=true]{border-color:var(--y);background:color-mix(in srgb,var(--y) 12%,var(--bg))}
 .sl-seg button:disabled{opacity:.5;cursor:default}
 .sl-seg span{font-size:12.5px;color:var(--mut)}
+
+/* Momentos y tipo de mensajes en Participantes IA */
+.sl-moms{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.sl-mom{display:grid;grid-template-columns:76px 76px minmax(180px,1fr) 170px auto;gap:8px;align-items:end;width:100%;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--soft)}
+.sl-mom select{width:100%;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);padding:8px 10px;min-height:40px;font-size:13.5px;font-weight:500}
+@media (max-width:860px){.sl-mom{grid-template-columns:1fr 1fr}.sl-mom-ind{grid-column:1/-1}}

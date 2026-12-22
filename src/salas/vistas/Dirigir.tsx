@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { anadirAlGuion, bloquear, escribirEquipo, escuchar, guardarSesion, leerDentro, leerMensajes, leerSala, ocultarMensaje, pulsoParticipantesIA, resolverQaServidor, responderConIA, type Dentro, type MensajePanel, type Sala, type SesionFila } from "../datos";
-import { botonActivo, cuando, encuestaActiva, enPantalla, falta, hms, intervaloParticipantes, lineasChat, nombreEquipo, nuevaCue, qaPendientes, type Cue, type EnPantalla } from "../modelo";
+import { botonActivo, cuando, encuestaActiva, enPantalla, falta, hms, lineasChat, momentosPendientes, nombreEquipo, nuevaCue, qaPendientes, type Cue, type EnPantalla } from "../modelo";
 import { Escenario } from "../Escenario";
 import { Encuesta, LineaChat } from "../publico/Sala";
 import { faseSesion, fechaCorta } from "./VistaSalas";
@@ -35,6 +35,7 @@ function Mesa({ sala, inicial, leer, alGuion }: { sala: Sala; inicial: SesionFil
   const [yo, setYo] = useState(() => { try { return localStorage.getItem("fmpSalaEquipo") ?? ""; } catch { return ""; } });
   const dif = useRef(0), caja = useRef<HTMLDivElement>(null), abajo = useRef(true);
   const qaDisparados = useRef(new Set<string>());
+  const momentosDisparados = useRef<Record<string, number>>({});
   const ya = useCallback(() => Date.now() + dif.current, []);
 
   const traer = useCallback(async () => {
@@ -83,16 +84,16 @@ function Mesa({ sala, inicial, leer, alGuion }: { sala: Sala; inicial: SesionFil
     }
   }, [pendientesKey, s.id]);
 
-  const partActiva = editor && vivo && !!sala.ajustes.ia_participantes?.activa && !s.ia_pausada;
-  const partRitmo = sala.ajustes.ia_participantes?.ritmo;
+  const partCfg = sala.ajustes.ia_participantes;
+  const partActiva = editor && vivo && !!partCfg?.activa && !s.ia_pausada && (partCfg.momentos?.some((m) => (m.cantidad ?? 0) > 0) ?? false);
   useEffect(() => {
     if (!partActiva) return;
-    const msPaso = Math.max(25_000, Math.round((intervaloParticipantes(partRitmo) * 1000) / 2));
-    const id = window.setInterval(() => {
-      void pulsoParticipantesIA({ sesionId: s.id, conAuth: true }).catch(() => {});
-    }, msPaso);
-    return () => window.clearInterval(id);
-  }, [partActiva, partRitmo, s.id]);
+    const pendientes = momentosPendientes(partCfg, seg, momentosDisparados.current);
+    for (const m of pendientes) {
+      momentosDisparados.current[m.id] = (momentosDisparados.current[m.id] ?? 0) + 1;
+      void pulsoParticipantesIA({ sesionId: s.id, momentoId: m.id, conAuth: true }).catch(() => {});
+    }
+  }, [partActiva, partCfg, seg, s.id]);
 
   if (!t) return <div className="center">Cargando…</div>;
 
@@ -148,7 +149,7 @@ function Mesa({ sala, inicial, leer, alGuion }: { sala: Sala; inicial: SesionFil
         <i className={"pill" + (vivo ? " good" : "")}>{fase === "antes" ? `Empieza en ${hms(-seg)}` : fase === "fin" ? "Terminada" : `${fase === "video" ? "🎬 Vídeo como directo" : fase === "directo" ? "🔴 En directo" : "Esperando el directo"} · ${hms(seg)}`}</i>
         {d && <span><b>{d.dentro}</b> dentro · <b>{d.han_entrado}</b> en total · <b>{d.clics}</b> clics</span>}
         {sala.ajustes.ia_carlos?.activa && <span className="pill">{sala.ajustes.ia_carlos.auto !== false ? "🤖 IA Carlos: auto" : "🤖 IA Carlos: sugerir"}</span>}
-        {sala.ajustes.ia_participantes?.activa && <span className="pill">{s.ia_pausada ? "💬 Chat IA: pausado" : `💬 Chat IA: ${sala.ajustes.ia_participantes.ritmo ?? "medio"}`}</span>}
+        {sala.ajustes.ia_participantes?.activa && <span className="pill">{s.ia_pausada ? "💬 Chat IA: pausado" : `💬 Chat IA: reactivo (${sala.ajustes.ia_participantes.ritmo === "animado" ? "activo" : sala.ajustes.ia_participantes.ritmo ?? "medio"})`}</span>}
         <span className="sp" />
         {editor && vivo && sala.ajustes.ia_participantes?.activa && <>
           <button type="button" className="btn mini" onClick={() => hacer(() => pulsoParticipantesIA({ sesionId: s.id, forzar: true, conAuth: true }), "Comentario IA publicado")}>💬 Comentario IA</button>

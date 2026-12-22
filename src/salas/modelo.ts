@@ -32,12 +32,28 @@ export type AjustesIA = {
 
 export type RitmoParticipantes = "suave" | "medio" | "animado";
 
+export type MomentoParticipantesIA = {
+  id: string;
+  /** Segundo de inicio del tramo (p. ej. 0 = min 0). */
+  desde_s: number;
+  /** Segundo de fin del tramo (opcional; si falta o <= desde_s, dura 3 min). */
+  hasta_s?: number;
+  /** Qué tipo de mensajes poner en este tramo (p. ej. "Saludar y decir desde qué ciudad se conectan"). */
+  indicacion: string;
+  /** Mensajes puntuales a lanzar en este tramo (0 = solo guiar respuestas cuando escriba gente real; 1-5 = lanzar esa cantidad). */
+  cantidad?: number;
+};
+
 export type AjustesParticipantesIA = {
   activa?: boolean;
-  /** Ritmo de comentarios espontáneos durante la clase. */
+  /** Intensidad reactiva cuando escriben oyentes reales: suave, medio o animado (activo). */
   ritmo?: RitmoParticipantes;
-  /** Si true, responde ocasionalmente a oyentes reales como otra clienta más. */
+  /** Si true (por defecto), participa y responde de forma natural cuando escriben oyentes reales. */
   responder_oyentes?: boolean;
+  /** Indicación general opcional sobre el tipo de mensajes al participar con la gente real. */
+  indicacion?: string;
+  /** Momentos concretos (minuto/tramo + qué tipo de mensajes poner + mensajes puntuales opcionales). */
+  momentos?: MomentoParticipantesIA[];
   /** Lista opcional de nombres realistas; si está vacía usa NOMBRES_IA. */
   nombres?: string[];
 };
@@ -97,14 +113,52 @@ export const NOMBRES_IA = [
   "Beatriz", "Raquel", "Silvia", "Nuria", "Cristina", "Alicia", "Mónica", "Rosa",
 ];
 
-export const INTERVALO_RITMO: Record<RitmoParticipantes, number> = {
-  suave: 180,
-  medio: 90,
-  animado: 45,
+export const REGLAS_REACTIVAS: Record<RitmoParticipantes, { prob: number; cooldown_s: number }> = {
+  suave: { prob: 25, cooldown_s: 90 },
+  medio: { prob: 45, cooldown_s: 45 },
+  animado: { prob: 70, cooldown_s: 25 },
 };
 
+export function reglaReactiva(ritmo?: RitmoParticipantes): { prob: number; cooldown_s: number } {
+  return REGLAS_REACTIVAS[ritmo ?? "medio"] ?? REGLAS_REACTIVAS.medio;
+}
+
+/** Compatibilidad: devuelve el enfriamiento en segundos entre intervenciones reactivas. */
 export function intervaloParticipantes(ritmo?: RitmoParticipantes): number {
-  return INTERVALO_RITMO[ritmo ?? "medio"] ?? 90;
+  return reglaReactiva(ritmo).cooldown_s;
+}
+
+/** Segundo final efectivo de un momento configurado (por defecto 3 minutos si no se indica hasta_s). */
+export function finMomento(m: Pick<MomentoParticipantesIA, "desde_s" | "hasta_s">): number {
+  return m.hasta_s !== undefined && m.hasta_s > m.desde_s ? m.hasta_s : m.desde_s + 180;
+}
+
+/** Devuelve el momento configurado activo en el segundo «seg», si hay alguno con indicación. */
+export function momentoActivoEn(cfg: AjustesParticipantesIA | undefined, seg: number): MomentoParticipantesIA | null {
+  const lista = (cfg?.momentos ?? []).filter((m) => m.indicacion?.trim() && seg >= m.desde_s && seg <= finMomento(m));
+  if (!lista.length) return null;
+  return lista.sort((a, b) => b.desde_s - a.desde_s)[0];
+}
+
+/** Decide si toca disparar un mensaje puntual de un momento concreto (repartiendo los mensajes a lo largo del tramo). */
+export function debeDispararMomentoAhora(m: MomentoParticipantesIA, seg: number, yaPublicados: number): boolean {
+  const total = Math.min(5, Math.max(0, Math.round(m.cantidad ?? 0)));
+  if (!total || yaPublicados >= total || !m.indicacion?.trim()) return false;
+  const fin = finMomento(m);
+  if (seg < m.desde_s || seg > fin) return false;
+  const dur = Math.max(30, fin - m.desde_s);
+  const paso = Math.floor(dur / total);
+  return seg >= m.desde_s + yaPublicados * paso;
+}
+
+/** Momentos con mensajes puntuales (cantidad > 0) que toca disparar en este segundo. Sin ellos, devuelve [] (cero temporizador constante). */
+export function momentosPendientes(
+  cfg: AjustesParticipantesIA | undefined,
+  seg: number,
+  publicadosPorMomento: Record<string, number> = {},
+): MomentoParticipantesIA[] {
+  if (!cfg?.activa) return [];
+  return (cfg.momentos ?? []).filter((m) => debeDispararMomentoAhora(m, seg, publicadosPorMomento[m.id] ?? 0));
 }
 
 /** Convierte una lista separada por comas o saltos de línea en nombres limpios y únicos. */
@@ -164,7 +218,7 @@ export function elegirParticipanteParaQa(c: { id?: string; nombre?: string }, el
 
 /** Protección anti-bucle: solo mensajes reales de asistentes (con visita_id y sin ser equipo ni ocultos) pueden recibir respuesta de otra participante IA. */
 export function esElegibleRespuestaParticipante(m: { e: boolean; o?: boolean; visita_id?: string | null; t: string }): boolean {
-  return !m.e && !m.o && !!m.visita_id && m.t.trim().length >= 8;
+  return !m.e && !m.o && !!m.visita_id && m.t.trim().length >= 4;
 }
 
 /** Cuándo pedir el nombre: si se pide email siempre es en la entrada; por defecto al escribir en el chat. */
