@@ -123,7 +123,7 @@ const limpiarLineas = (s: string) => s.split("\n").map((l) => limpiar(l)).join("
 /** Fallos y consejos antes de enviar. «mal» impide programarlo; «ojo» solo avisa. sec = email de una secuencia (puede usar la fecha);
  *  vars = variables del lanzamiento, si la secuencia va con un embudo. */
 export function revisar(orig: Contenido, sec = false, vars: Record<string, string> = {}): { nivel: "mal" | "ojo"; t: string }[] {
-  const c = sec ? conEvento(orig, { at: "", enlace: "https://ejemplo.com/enlace", vars }) : orig;
+  const c = sec || Object.keys(vars).length ? conEvento(orig, { at: "", enlace: "https://ejemplo.com/enlace", vars }) : orig;
   const out: { nivel: "mal" | "ojo"; t: string }[] = [];
   const mal = (t: string) => out.push({ nivel: "mal", t }), ojo = (t: string) => out.push({ nivel: "ojo", t });
   const texto = c.bloques.map((b) => ("texto" in b ? b.texto : "")).join(" ");

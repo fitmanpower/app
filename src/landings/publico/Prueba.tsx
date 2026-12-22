@@ -3,7 +3,8 @@
 // Se pinta igual que la pública y carga el mismo lp-1.js, pero sin contar visitas ni disparar el píxel.
 import { use, useEffect, useState } from "react";
 import { leerPaginaPorSlug } from "../datos";
-import { normalizar, type Landing } from "../modelo";
+import { datosLanz } from "@/marketing/embudos/lanzamientos";
+import { conLanzamiento, normalizar, type Landing } from "../modelo";
 import { Render, urlFuente } from "../Render";
 
 const JS = "/lp/lp-1.js";
@@ -14,11 +15,12 @@ export function Prueba({ params }: { params: Promise<{ slug: string }> }) {
   const [v, setV] = useState<string | null>(null);
   useEffect(() => {
     const vid = new URLSearchParams(window.location.search).get("v");
-    leerPaginaPorSlug(slug).then((p) => {
+    leerPaginaPorSlug(slug).then(async (p) => {
       if (!p) { setL(false); return; }
       const va = vid && vid !== "a" ? p.ab?.variantes.find((x) => x.id === vid) : null;
       setV(va ? va.id : null);
-      setL(va ? normalizar(va.borrador) : p.borrador);
+      const b = va ? normalizar(va.borrador) : p.borrador;
+      setL(b.ajustes.embudo ? conLanzamiento(b, await datosLanz(b.ajustes.embudo, b.ajustes.lanz), true) : b);
     }, () => setL(false));
   }, [slug]);
   useEffect(() => {

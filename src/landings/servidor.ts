@@ -4,7 +4,7 @@ import { cacheLife, cacheTag } from "next/cache";
 import { createClient } from "@supabase/supabase-js";
 import { createElement } from "react";
 import { aHtml } from "./html";
-import { normalizar, varianteDe, type ABPublico, type Landing } from "./modelo";
+import { conLanzamiento, normalizar, varianteDe, type ABPublico, type DatosLanz, type Landing } from "./modelo";
 import { Render, fondoDe, optim, urlFuente } from "./Render";
 import { CSS_LANDING } from "./estilos";
 
@@ -24,6 +24,18 @@ export async function leerPublica(slug: string): Promise<Publica | null> {
   if (error) throw new Error(error.message); // no guardar en caché un fallo pasajero
   return data && typeof data === "object" ? (data as Publica) : null;
 }
+
+/** Fechas y variables del lanzamiento que toca, para las landings unidas a un embudo. Se renueva cada minuto: así, al empezar una clase, pasa sola al siguiente. */
+async function leerLanz(slug: string, v: string | null): Promise<DatosLanz | null> {
+  "use cache";
+  cacheTag(tagLanding(slug));
+  cacheLife("minutes");
+  const sb = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, { auth: { persistSession: false } });
+  const { data, error } = await sb.rpc("mkt_lan_vars", { s: slug, v });
+  if (error) throw new Error(error.message);
+  return data as DatosLanz | null;
+}
+export const ponerLanz = async (slug: string, v: string | null, l: Landing) => l.ajustes.embudo ? conLanzamiento(l, await leerLanz(slug, v), true) : l;
 
 const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 /** JSON dentro de <script>: sin «</script>» ni comentarios HTML. */

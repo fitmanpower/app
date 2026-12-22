@@ -60,12 +60,15 @@ Motor común (tipos, condiciones, recorrido, puntuación) en `src/formularios/mo
 después de cambiarlo, `npm run copiar-motor-formularios`. Tablas `mkt_frm_*` y bucket privado `mkt-formularios`
 (migración `20261216_mkt_frm_formularios.sql`). Independiente de los formularios de las agendas (`mkt_formularios`).
 
-## Lanzamientos (fechas y variables de un embudo)
+## Recurrencia: lanzamientos (fechas y variables de un embudo)
 
-En cada embudo, pestaña **🚀 Lanzamientos**. Un lanzamiento es una fila de `mkt_embudo_ediciones` con `fechas` (clases en directo, grabadas u otras) y `variables`; las comunes a todos están en `mkt_embudos.variables`. El cálculo vive en SQL (`20270102_mkt_lanzamientos.sql`):
+En cada embudo, pestaña **🔁 Recurrencia** (`?ver=recurrencia`). Un lanzamiento es una fila de `mkt_embudo_ediciones` con `fechas` (clases en directo, grabadas u otras) y `variables`; las comunes a todos están en `mkt_embudos.variables`. El cálculo vive en SQL (`20270102_mkt_lanzamientos.sql` y `20270105_mkt_recurrencia.sql`):
 
-- `mkt_lanz_vars(edición)` da todas las variables: `{{fecha_clase_1}}`, `{{dia_…}}`, `{{hora_…}}`, `{{enlace_…}}` (entrar), `{{evento_…}}` (añadir al calendario) y las propias. Gana la del lanzamiento; después, la del embudo.
+- `mkt_lanz_vars(edición)` da todas las variables: `{{fecha_clase_1}}`, `{{dia_…}}`, `{{num_…}}` (14), `{{mes_…}}`, `{{corta_…}}` (14/01), `{{hora_…}}`, `{{enlace_…}}` (entrar), `{{evento_…}}` (añadir al calendario) y las propias. Gana la del lanzamiento; después, la del embudo.
 - Se usan en comunidades (`mkt_com_campanas.edicion_id`; se copian a la campaña, y lo que allí tenga otro valor se respeta), secuencias de email (`mkt_em_secuencias.embudo_id`) y calendarios (`mkt_agendas.embudo_id`).
+- Cada variable es 📌 igual en todos (`mkt_embudos.variables`) o 🔁 distinta en cada lanzamiento (`mkt_embudo_ediciones.variables`, con sus fechas escritas movidas). Las cambia `mkt_lanz_var`; los lanzamientos terminados conservan el valor que tenían.
+- `<ConVariables>` (`src/marketing/vistas/embudos/Variables.tsx`) envuelve cualquier editor de texto y le pone la barra «🔤 Variables»: escribe donde está el cursor y deja crear y cambiar variables ahí mismo. Un campo con `data-sinvar` no la usa. Si se añade un sitio nuevo donde se escriben textos para leads, envolverlo con ella.
+- Landings: `ajustes.embudo` y `ajustes.lanz` («capta» = el próximo; «clases» = el que ya ha empezado). La página publicada pide `mkt_lan_vars`, que solo devuelve las variables y fechas que usa, y se renueva cada minuto. La cuenta atrás tiene el modo «lanzamiento» (hasta una clase). Newsletters: `mkt_em_campanas.embudo_id`, con el próximo lanzamiento al enviarse.
 - `mkt_lanz_mover` y `mkt_lanz_crear` mueven o copian todo. `mkt_fecha_mover` cambia las fechas escritas en un texto con el mismo formato.
 - `/d/<código>/<clase>` lleva siempre a la clase que toca y `/d/<código>/<clase>/evento` la añade al calendario. Los directos se crean en StreamYard y la función `mkt-lanzamientos` los encuentra en YouTube por su hora.
 - El cron `mkt-lanzamientos` (cada 10 min) busca los directos, crea los siguientes lanzamientos si está activado y avisa si faltan menos de 24 h y no hay directo.

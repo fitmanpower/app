@@ -18,14 +18,14 @@ import { metricasDeFlujo, metricasPiezas } from "../../embudos/piezas";
 import { avisarEmbudos } from "../../componentes/Lateral";
 import { supabase } from "@/lib/supabase";
 
-type Ver = "mapa" | "lanzamientos" | "resultados" | "cuellos" | "metricas" | "ajustes";
-const TXT: Record<Ver, string> = { mapa: "🗺️ Mapa", lanzamientos: "🚀 Lanzamientos", resultados: "Resultados", cuellos: "🚦 Cuellos de botella", metricas: "Métricas", ajustes: "Ajustes" };
+type Ver = "mapa" | "recurrencia" | "resultados" | "cuellos" | "metricas" | "ajustes";
+const TXT: Record<Ver, string> = { mapa: "🗺️ Mapa", recurrencia: "🔁 Recurrencia", resultados: "Resultados", cuellos: "🚦 Cuellos de botella", metricas: "Métricas", ajustes: "Ajustes" };
 
 export function VistaEmbudo({ id }: { id: string }) {
   const { editor, aviso, sesion } = useMarketing();
   const router = useRouter();
   const qs = useSearchParams();
-  const [ver, setVer] = useState<Ver>((qs.get("ver") as Ver) || "mapa");
+  const [ver, setVer] = useState<Ver>(() => { const v = qs.get("ver"); return v === "lanzamientos" ? "recurrencia" : (v as Ver) || "mapa"; });
   const [emb, setEmb] = useState<Embudo | null>(null);
   const [eds, setEds] = useState<Edicion[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -103,7 +103,7 @@ export function VistaEmbudo({ id }: { id: string }) {
         <h1>{emb.nombre}</h1>
         <span className="sp" />
         <div className="seg" role="group" aria-label="Vista">
-          {(["mapa", "lanzamientos", "resultados", "cuellos", "metricas", "ajustes"] as Ver[]).map((v) => (
+          {(["mapa", "recurrencia", "resultados", "cuellos", "metricas", "ajustes"] as Ver[]).map((v) => (
             <button key={v} type="button" aria-pressed={ver === v} onClick={() => setVer(v)}>{TXT[v]}</button>
           ))}
         </div>
@@ -111,7 +111,7 @@ export function VistaEmbudo({ id }: { id: string }) {
       {emb.descripcion && <p className="sub">{emb.descripcion}</p>}
 
       {ver === "mapa" && <Mapa emb={emb} eds={eds} editor={editor} onGuardar={guardarMapa} irATabla={() => setVer("resultados")} empezarEditando={qs.get("editar") === "1"} />}
-      {ver === "lanzamientos" && <Lanzamientos emb={emb} eds={eds} recargar={cargar} />}
+      {ver === "recurrencia" && <Lanzamientos emb={emb} eds={eds} recargar={cargar} />}
       {ver === "resultados" && (
         <TablaEmbudo emb={emb} eds={eds} editor={editor} onCambiar={cambiarEdicion} onNueva={nuevaEdicion} onBorrar={quitarEdicion} onRefrescar={refrescar}
           irAMetricas={() => setVer("metricas")} onCuellos={verCuellos}

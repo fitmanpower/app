@@ -5,7 +5,7 @@ import type { Bloque } from "./email";
 
 export type EstadoCampana = "borrador" | "programada" | "enviando" | "pausada" | "enviada" | "cancelada";
 export type Campana = {
-  id: string; empresa_id: string; nombre: string; asunto: string; previo: string; bloques: Bloque[]; listas: string[]; segmento: "todos" | "activos"; segmento_id: string | null; secuencia_id: string | null;
+  id: string; empresa_id: string; nombre: string; asunto: string; previo: string; bloques: Bloque[]; listas: string[]; segmento: "todos" | "activos"; segmento_id: string | null; secuencia_id: string | null; /** Newsletter: embudo del que salen las fechas y variables. */ embudo_id?: string | null;
   estado: EstadoCampana; programada_at: string | null; enlaces: string[] | null; created_at: string; terminada_at: string | null;
   total: number; enviados: number; entregados: number; abiertos: number; clics: number; rebotes: number; quejas: number; bajas: number; fallidos: number; whatsapps: number;
 };
@@ -55,7 +55,7 @@ export async function crearCampana(eid: string, c: Partial<Pick<Campana, "nombre
   const { data, error } = await sb().from("mkt_em_campanas").insert({ empresa_id: eid, ...c }).select("id").single();
   fallo(error); return (data as { id: string }).id;
 }
-export async function guardarCampana(id: string, c: Partial<Pick<Campana, "nombre" | "asunto" | "previo" | "bloques" | "listas" | "segmento" | "segmento_id">>) {
+export async function guardarCampana(id: string, c: Partial<Pick<Campana, "nombre" | "asunto" | "previo" | "bloques" | "listas" | "segmento" | "segmento_id" | "embudo_id">>) {
   const { data, error } = await sb().from("mkt_em_campanas").update({ ...c, updated_at: new Date().toISOString() }).eq("id", id).select("id");
   fallo(error);
   if (!data?.length) throw new Error("Este email ya no se puede editar (está en marcha o no tienes permiso).");

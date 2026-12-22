@@ -15,6 +15,7 @@ import { CON_RESULTADO, RESULTADOS, MIN_LLAMADAS_CIERRE, MODOS_AGENDA, MOMENTOS_
 import { Franjas } from "./VistaEquipo";
 import { RevisarCalendario } from "./RevisarCalendario";
 import { lanzActual, leerEmbudosLanz } from "@/marketing/embudos/lanzamientos";
+import { ConVariables } from "@/marketing/vistas/embudos/Variables";
 import { EditorAvisos, type PestanaAvisos } from "./EditorAvisos";
 import { EditorPixeles } from "./EditorPixeles";
 import { FlujosEditor, RecetasPrellamada } from "./FlujosEditor";
@@ -308,8 +309,10 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, seccion, en
             <h3>Detalles básicos</h3><p className="ge-sub-t">Información básica para identificar este calendario.</p>
             <label className="ge-campo">Nombre del calendario<input type="text" value={x.nombre} disabled={!editor} onChange={(e) => set("nombre", e.target.value)} />
               <small>Nombre interno: el lead no lo ve en la página de reserva. Solo le llega si lo pones con {"{calendario}"} en el nombre del evento o en un aviso.</small></label>
+            <ConVariables embudo={x.embudo_id} alElegir={(id) => set("embudo_id", id)}>
             <EditorDescripcion valor={x.descripcion ?? ""} onCambio={(h) => set("descripcion", h)} apariencia={x.apariencia ?? {}} onApariencia={(v) => set("apariencia", v)}
               editor={editor} duracion={x.duracion_min} slug={a.slug} empresa={a.empresa_id} agenda={a.id} />
+            </ConVariables>
             <label className="ge-campo">URL personalizada<div className="ge-url"><span>/r/</span><input type="text" value={x.slug} disabled={!editor} onChange={(e) => set("slug", e.target.value)} /></div></label>
             <div className="ge-2">
               <label className="ge-campo">Tipo de calendario<select value={x.tipo ?? "leads"} disabled={!editor} onChange={(e) => set("tipo", e.target.value)}>{TIPOS_CALENDARIO.map((t) => <option key={t.k} value={t.k}>{t.t}</option>)}</select>
@@ -430,9 +433,11 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, seccion, en
 
           {sec === "formulario" && <>
             <h3>Página de confirmación</h3><p className="ge-sub-t">Lo que ve el lead nada más reservar. Puedes tener una distinta según el resultado del formulario: cualifica, requiere setteo o no cualifica. Monta cada una con bloques y mira el resultado a la derecha.</p>
+            <ConVariables embudo={x.embudo_id} alElegir={(id) => set("embudo_id", id)}>
             <EditorConfirmacion x={x} set={set} editor={editor} />
             <p className="ge-lbl gfc-tit">Si no cualifica</p>
             <SiNoCualifica x={x} set={set} editor={editor} />
+            </ConVariables>
           </>}
 
           {sec === "pixeles" && <>
@@ -442,11 +447,13 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, seccion, en
 
           {sec === "notificaciones" && <>
             <h3>Automatizar prellamada <small className="ge-sub-t">(mensajes y estado)</small></h3>
+            <ConVariables embudo={x.embudo_id} alElegir={(id) => set("embudo_id", id)}>
             <PrellamadaPorResultado x={x} set={set} editor={editor} aviso={aviso} equipo={equipo} />
             {(x.flujos ?? []).some((f) => !f.resultado) && <details className="flu-avanzadas">
               <summary>Otras automatizaciones (antiguas, para todos los resultados)</summary>
               <FlujosEditor x={x} set={set} editor={editor} aviso={aviso} />
             </details>}
+            </ConVariables>
           </>}
 
           {editor && sec === "basicos" && (

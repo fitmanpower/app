@@ -1,5 +1,5 @@
 // Lanzamientos: cada edición de un embudo con sus fechas (clases, cierre…) y sus variables.
-// El cálculo está en SQL (20270102_mkt_lanzamientos.sql) y de ahí llega a comunidades, emails y calendarios.
+// El cálculo está en SQL (20270102_mkt_lanzamientos.sql y 20270105_mkt_recurrencia.sql) y de ahí llega a comunidades, emails y calendarios.
 import { supabase } from "@/lib/supabase";
 import { fallo } from "../datos/sesion";
 import type { Edicion, Embudo } from "./logica";
@@ -53,11 +53,11 @@ export function clasesNuevas(primera: string, n: number): FechaLanz[] {
 /** Registro: los 7 días anteriores a la primera clase, hasta que empieza. */
 export function captacion(primera: string, dias = 7) { const [d, h] = primera.split("T"); return { inicio: sumarDias(d, -dias), fin: d, inicio_hora: h, fin_hora: h }; }
 
-/** ¿Lleva escrita una fecha? Se nota porque al moverla una semana cambia. Se usa para avisar de las fechas en variables iguales para todos. */
-export async function llevaFecha(t: string): Promise<boolean> {
-  if (!/\d/.test(t)) return false;
-  const { data } = await sb().rpc("mkt_lanz_probar", { t, dias: 7, ref: aMadrid(new Date().toISOString()).slice(0, 10) });
-  return typeof data === "string" && data !== t;
+/** Cómo queda un texto con fechas escritas al llevarlo «dias» días más tarde. */
+export async function moverTexto(t: string, dias: number, ref: string): Promise<string> {
+  if (!/\d/.test(t)) return t;
+  const { data } = await sb().rpc("mkt_lanz_probar", { t, dias, ref });
+  return typeof data === "string" ? data : t;
 }
 export async function crearLanzamiento(b: EmbudoLanz, e: { nombre: string; fechas: FechaLanz[]; inicio: string; fin: string; inicio_hora: string; fin_hora: string }) {
   const { error } = await sb().from("mkt_embudo_ediciones").insert({ embudo_id: b.id, empresa_id: b.empresa_id, ...e }); fallo(error);
@@ -103,17 +103,74 @@ export async function leerEmbudosLanz(eid: string): Promise<{ id: string; nombre
   const { data, error } = await sb().from("mkt_embudos").select("id,nombre").eq("empresa_id", eid).eq("archivado", false).order("orden"); fallo(error);
   return (data ?? []) as { id: string; nombre: string }[];
 }
-/** Fechas y variables del lanzamiento que toca ahora (el próximo; si no hay, el último). */
-export async function lanzActual(embudo: string): Promise<{ id: string; nombre: string; fechas: FechaLanz[]; vars: Record<string, string> } | null> {
+/** Lanzamientos de cualquier embudo que aún no han acabado, para unir una comunidad. */
+export async function leerLanzProximos(eid: string): Promise<{ id: string; nombre: string; embudo: string; primera: string }[]> {
+  const [b, e] = await Promise.all([sb().from("mkt_embudos").select("id,nombre").eq("empresa_id", eid).eq("archivado", false), sb().from("mkt_embudo_ediciones").select("*").eq("empresa_id", eid)]);
+  fallo(b.error); fallo(e.error);
+  const ahora = Date.now();
+  return ((e.data ?? []) as Lanzamiento[]).filter(conFechas).flatMap((x) => { const r = rango(x), emb = (b.data ?? []).find((y) => y.id === x.embudo_id); return r && emb && estadoLanz(x, ahora) !== "terminado" ? [{ id: x.id, nombre: x.nombre, embudo: emb.nombre as string, primera: new Date(r.desde).toISOString() }] : []; })
+    .sort((x, y) => x.primera.localeCompare(y.primera));
+}
+export type LanzDe = "capta" | "clases";
+/** El lanzamiento que toca ahora: «capta» = el próximo; «clases» = el que ya ha empezado (hasta 30 días después). Si no hay, el más cercano. Igual que mkt_lanz_landing. */
+export function elegirLanz<T extends { fechas: FechaLanz[] }>(xs: T[], modo: LanzDe, ahora: number): T | null {
+  const l = xs.filter((e) => conFechas(e as Partial<Lanzamiento>)).map((e) => ({ e, p: rango(e as unknown as Lanzamiento)?.desde ?? 0 })).sort((a, b) => a.p - b.p);
+  const prox = l.find((y) => y.p > ahora), ult = l.filter((y) => y.p <= ahora).at(-1);
+  return (modo === "clases" && ult && ult.p > ahora - 30 * 864e5 ? ult : prox ?? ult)?.e ?? null;
+}
+/** Fechas y variables del lanzamiento que toca ahora. */
+export async function lanzActual(embudo: string, modo: LanzDe = "capta"): Promise<{ id: string; nombre: string; fechas: FechaLanz[]; vars: Record<string, string> } | null> {
   const { data, error } = await sb().from("mkt_embudo_ediciones").select("id,nombre,fechas").eq("embudo_id", embudo); fallo(error);
-  const ahora = Date.now(), l = ((data ?? []) as Lanzamiento[]).filter(conFechas).map((e) => ({ e, p: rango(e)?.desde ?? 0 })).sort((a, b) => a.p - b.p);
-  const x = (l.find((y) => y.p > ahora) ?? l.at(-1))?.e;
+  const x = elegirLanz((data ?? []) as Lanzamiento[], modo, Date.now());
   return x ? { id: x.id, nombre: x.nombre, fechas: x.fechas, vars: await varsDe(x.id) } : null;
 }
 
+/** Lo mismo en el formato que usan las landings (conLanzamiento). */
+export async function datosLanz(embudo: string, modo?: LanzDe) {
+  const l = await lanzActual(embudo, modo), r = l && rango(l as unknown as Lanzamiento);
+  return l ? { vars: l.vars, fechas: Object.fromEntries(l.fechas.map((f) => [f.k, f.at])), primera: r ? new Date(r.desde).toISOString() : null, lista: l.fechas, nombre: l.nombre } : null;
+}
+
+// ── Variables desde cualquier editor ────────────────────────────────────────────────────────────────────────────────
+/** todos = igual en todos los lanzamientos · cada = este y los siguientes, moviendo sus fechas · este = solo este · borrar. */
+export type Alcance = "todos" | "cada" | "este" | "borrar";
+export type VarLanz = { k: string; /** Lo escrito (puede llevar otras variables dentro). */ v: string; /** Cómo se lee. */ ve: string; alcance: "todos" | "cada" };
+/** Todo lo que hace falta para poner y cambiar variables de un lanzamiento. */
+export type Entorno = { ed: string; nombre: string; embudo: string; embudoNombre: string; fechas: FechaLanz[]; vars: Record<string, string>; propias: VarLanz[]; /** Lanzamientos posteriores ya creados. */ siguientes: { id: string; dias: number }[] };
+export async function leerEntorno(de: { edicion?: string | null; embudo?: string | null; modo?: LanzDe }): Promise<Entorno | null> {
+  let emb = de.embudo;
+  if (de.edicion) { const { data, error } = await sb().from("mkt_embudo_ediciones").select("embudo_id").eq("id", de.edicion).maybeSingle(); fallo(error); emb = data?.embudo_id; }
+  if (!emb) return null;
+  const [b, es] = await Promise.all([sb().from("mkt_embudos").select("id,nombre,variables").eq("id", emb).maybeSingle(), sb().from("mkt_embudo_ediciones").select("id,nombre,fechas,variables").eq("embudo_id", emb)]);
+  fallo(b.error); fallo(es.error);
+  const xs = (es.data ?? []) as Lanzamiento[], e = de.edicion ? xs.find((x) => x.id === de.edicion) : elegirLanz(xs, de.modo ?? "capta", Date.now());
+  if (!b.data || !e) return null;
+  return entornoDe({ id: b.data.id, nombre: b.data.nombre, variables: b.data.variables ?? {} }, e, xs, await varsDe(e.id));
+}
+export function entornoDe(b: Pick<EmbudoLanz, "id" | "nombre" | "variables">, e: Lanzamiento, todos: Lanzamiento[], vars: Record<string, string>): Entorno {
+  const dia = (x: Lanzamiento) => { const r = conFechas(x) ? rango(x) : null; return r ? Date.parse(aMadrid(new Date(r.desde).toISOString()).slice(0, 10)) : NaN; }, d0 = dia(e);
+  const todas = { ...b.variables, ...e.variables };
+  return { ed: e.id, nombre: e.nombre, embudo: b.id, embudoNombre: b.nombre, fechas: [...(e.fechas ?? [])].sort((x, y) => Date.parse(x.at) - Date.parse(y.at)), vars,
+    propias: Object.entries(todas).map(([k, v]) => ({ k, v: String(v), ve: vars[k] ?? String(v), alcance: k in e.variables ? "cada" as const : "todos" as const })).sort((x, y) => x.k.localeCompare(y.k)),
+    siguientes: todos.filter((x) => x.id !== e.id && dia(x) > d0).map((x) => ({ id: x.id, dias: Math.round((dia(x) - d0) / 864e5) })).sort((x, y) => x.dias - y.dias) };
+}
+export async function guardarVar(ed: string, clave: string, valor: string, alcance: Alcance) { const { error } = await sb().rpc("mkt_lanz_var", { ed, clave, valor, alcance }); fallo(error); }
+
+/** Formas de decir una fecha. Se insertan como variables, así que al mover la clase cambian solas. */
+export function formasFecha(k: string, vars: Record<string, string>): { t: string; ve: string; q: string }[] {
+  const f = [
+    { t: `{{fecha_${k}}}`, q: "Día y mes" }, { t: `{{dia_${k}}} {{num_${k}}}`, q: "Día" }, { t: `{{num_${k}}} de {{mes_${k}}}`, q: "Sin día de la semana" }, { t: `{{corta_${k}}}`, q: "Corta" },
+    { t: `{{dia_${k}}}`, q: "Solo el día de la semana" }, { t: `{{hora_${k}}}`, q: "Hora" }, { t: `{{enlace_${k}}}`, q: "Enlace de la clase" }, { t: `{{evento_${k}}}`, q: "Añadir al calendario" },
+  ];
+  return f.filter((x) => [...x.t.matchAll(/\{\{(\w+)\}\}/g)].every((m) => m[1] in vars)).map((x) => ({ ...x, ve: /^\{\{enlace_/.test(x.t) ? "▶️ enlace" : /^\{\{evento_/.test(x.t) ? "📅 al calendario" : verTexto(x.t, vars) }));
+}
+export const verTexto = (t: string, vars: Record<string, string>) => t.replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi, (m, k: string) => vars[k.toLowerCase()] ?? m);
+/** ¿Esa clave ya la pone sola el lanzamiento? */
+export const esAutomatica = (k: string, fechas: { k: string }[]) => ["lanzamiento", "campana", "n", "nombre", "email"].includes(k) || fechas.some((f) => ["fecha_", "dia_", "num_", "mes_", "corta_", "hora_", "evento_"].some((p) => p + f.k === k));
+
 /** Los datos de cada directo, listos para pegárselos a quien (o al agente que) los crea en StreamYard. */
 export function textoAgente(b: EmbudoLanz, e: Lanzamiento, vars: Record<string, string>): string {
-  const x = (t: string) => t.replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi, (m, k: string) => vars[k.toLowerCase()] ?? m);
+  const x = (t: string) => verTexto(t, vars);
   const d = e.fechas.filter((f) => f.tipo === "directo").sort((p, q) => Date.parse(p.at) - Date.parse(q.at));
   return [`Crea en StreamYard estos ${d.length} directos programados, con destino nuestro canal de YouTube.`, "Hora de España (Europe/Madrid). Visibilidad: oculto (no listado). No cambies la fecha ni la hora: la app encuentra cada directo por su hora.", "",
     ...d.flatMap((f, i) => [`${i + 1}. ${f.nombre}`, `   Título: ${x(f.titulo?.trim() || `${f.nombre} · ${b.nombre}`)}`, `   Fecha y hora: ${new Date(f.at).toLocaleString("es-ES", { timeZone: "Europe/Madrid", weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" })} (${aMadrid(f.at)})`,

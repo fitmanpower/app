@@ -2,6 +2,7 @@
 // Mensajes de una campaña: compositor (texto, imagen/vídeo, nota de voz real, ahora o programado) y la lista de mensajes
 // programados y enviados, con su resultado por grupo (entregados, clics y bajas después).
 import { useCallback, useEffect, useRef, useState } from "react";
+import { VarsCampana } from "./VarsCampana";
 import { useMarketing } from "@/marketing/Contexto";
 import {
   cancelarEnvio, fechaHora, guardarEnvio, leerCola, leerEmbudo, leerEnvios, reintentar, subirArchivo, verMedia,
@@ -75,7 +76,7 @@ export function Compositor({ d, c, onHecho, editar }: { d: Datos; c: Campana; on
   };
 
   return (
-    <div className="sis-ed com-comp">
+    <VarsCampana d={d} c={c}><div className="sis-ed com-comp">
       <small className="sis-mut">Se envía a los {grupos} grupos de «{c.nombre}» · unos {minutos} min con pausas de {a?.pausa_min ?? 5}–{a?.pausa_max ?? 15} s entre grupos.</small>
       <div className="com-chips">
         {TIPOS_ENVIO.map((t) => <button key={t.k} type="button" className={"com-chip" + (tipo === t.k ? " on" : "")} onClick={() => { setTipo(t.k); setArchivo(null); }}>{t.t}</button>)}
@@ -101,7 +102,7 @@ export function Compositor({ d, c, onHecho, editar }: { d: Datos; c: Campana; on
         <span className="sp" />
         <button type="button" className="btn primary" disabled={ocupado} onClick={enviar}>{ocupado ? "Guardando…" : cuando === "ahora" ? "Enviar" : "Programar"}</button>
       </div>
-    </div>
+    </div></VarsCampana>
   );
 }
 

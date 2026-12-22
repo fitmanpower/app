@@ -4,6 +4,7 @@
 // mensaje (texto, foto, vídeo, archivo o nota de voz), descripción, foto, nombre, cerrar/abrir el chat, pasar los grupos
 // a otra campaña, crear un grupo o crear la siguiente campaña (copia con las fechas movidas). Lo ejecuta mkt-comunidades.
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { VarsCampana } from "./VarsCampana";
 import { useMarketing } from "@/marketing/Contexto";
 import {
   claveDe, crearSerie, enlaceCampana, fechaHora, guardarCampana, leerPasosHechos, leerSeries, pasoAt, subirArchivo,
@@ -62,7 +63,7 @@ export function SecuenciaCampana({ d, c }: { d: Datos; c: Campana }) {
       <div className="sis-sec">
         <div className="com-fila"><h3>📅 Fechas clave</h3><span className="sp" />
           {d.editor && <button type="button" className="btn mini" onClick={() => setVerFechas(true)}>{c.hitos.length ? "Editar fechas" : "+ Poner fechas"}</button>}</div>
-        {c.edicion_id && <p className="sis-mut">🚀 Las fechas de las clases vienen del lanzamiento del embudo: si las mueves allí, se mueven aquí con todos sus pasos.</p>}
+        {c.edicion_id && <p className="sis-mut">🔁 Las fechas de las clases vienen del lanzamiento del embudo: si las mueves allí, se mueven aquí con todos sus pasos.</p>}
         {!c.hitos.length ? <p className="sis-mut">Pon las fechas importantes de esta campaña (Clase 1, Clase 2, Clase 3, cierre de carrito…). Los pasos de abajo se colocan solos respecto a ellas, y al llegar cada una se guarda una foto de las métricas.</p> : (
           <div className="com-chips">{fechasOrden.map((h) => <span key={h.k} className="com-chip">{h.nombre}: <b>{dia(new Date(h.at!))}</b></span>)}
             {c.hitos.filter((h) => !h.at).map((h) => <span key={h.k} className="com-chip">{h.nombre}: <i>sin fecha</i></span>)}</div>
@@ -190,8 +191,9 @@ function EditorPaso({ d, c, p: inicial, onCerrar, onGuardar }: { d: Datos; c: Ca
   const otras = d.campanas.filter((x) => x.id !== c.id && x.estado !== "archivada");
   return (
     <Modal titulo="Paso de la secuencia" ancho onCerrar={onCerrar}>
-      <div className="sis-ed">
-        <label>Nombre (opcional)<input value={p.nombre ?? ""} onChange={(e) => set({ nombre: e.target.value })} placeholder="Calentamiento día 1" /></label>
+<VarsCampana d={d} c={c}>
+<div className="sis-ed">
+        <label>Nombre (opcional)<input data-sinvar value={p.nombre ?? ""} onChange={(e) => set({ nombre: e.target.value })} placeholder="Calentamiento día 1" /></label>
         <div className="com-fila com-cuando">
           <input type="number" min={0} max={999} value={p.cuanto} onChange={(e) => set({ cuanto: Math.max(0, Number(e.target.value) || 0) })} aria-label="Cuánto" style={{ width: 70 }} />
           <select value={p.unidad} onChange={(e) => set({ unidad: e.target.value as Paso["unidad"] })} aria-label="Unidad"><option value="min">minutos</option><option value="h">horas</option><option value="d">días</option></select>
@@ -249,6 +251,7 @@ function EditorPaso({ d, c, p: inicial, onCerrar, onGuardar }: { d: Datos; c: Ca
           <button type="button" className="btn primary" disabled={ocupado} onClick={listo}>{ocupado ? "Guardando…" : "Guardar paso"}</button>
         </div>
       </div>
+</VarsCampana>
     </Modal>
   );
 }

@@ -221,7 +221,7 @@ function Aviso({ n, vars, tab, equipo, editor, abierta, onAbrir, onCambio, onQui
             <small>*negrita* y _cursiva_. Pulsa una variable para meterla donde está el cursor.</small></label>
           {editor && <div className="av-vars">{VARIABLES_AVISO.filter((v) => n.para === "lead" && n.canal !== "slack" ? !["ficha", "titulo", "no_cualifica", "setter"].includes(v.k) : true)
             .map((v) => <button key={v.k} type="button" title={v.t} onClick={() => insertar(v.k)}>{`{${v.k}}`}</button>)}
-            {Object.entries(vars ?? {}).filter(([k]) => !VARIABLES_AVISO.some((v) => v.k === k)).map(([k, v]) => <button key={k} type="button" title={`Del lanzamiento: ${v}`} onClick={() => insertar(k)}>{`🚀 {${k}}`}</button>)}</div>}
+            {Object.entries(vars ?? {}).filter(([k]) => !VARIABLES_AVISO.some((v) => v.k === k)).map(([k, v]) => <button key={k} type="button" title={`Del lanzamiento: ${v}`} onClick={() => insertar(k)}>{`🔁 {${k}}`}</button>)}</div>}
           {(n.texto != null || n.asunto != null) && editor && <button type="button" className="ge-mas" onClick={() => onCambio({ texto: undefined, asunto: undefined })}>Volver al texto por defecto</button>}
           {n.para === "lead" && n.canal !== "slack" && n.momento !== "cancelada" && n.momento !== "no_asiste" && (
             <label className="av-check"><input type="checkbox" checked={!!n.enlaces} disabled={!editor} onChange={(e) => onCambio({ enlaces: e.target.checked })} />
