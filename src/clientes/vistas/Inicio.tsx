@@ -8,6 +8,7 @@ import { sessionForm } from "./Agenda";
 import Link from "next/link";
 import { addD, DIA, fd, ini, MESL, mon, today, TT, daysBetween } from "../base";
 import { clientForm } from "../acciones";
+import { faltaProgramar, sinCompletar } from "../avisos";
 import { parts } from "../dominio";
 import { R, useKit, type Kit } from "../kit";
 import { Pagina } from "../Marco";
@@ -35,15 +36,6 @@ export function SesionFila({ k, s }: { k: Kit; s: any }) {
   );
 }
 
-/** Tipos que hace la clienta en la app (los mensajes programados y recordatorios no cuentan como «sin completar»). */
-const DE_CLIENTA = new Set(["workout", "cardio", "habito", "metricas", "foto", "formulario", "video", "documento"]);
-/** Lo que se suele programar cada semana: entreno, pasos y fotos de comida. */
-const BLOQUES: [string, (x: any) => boolean][] = [
-  ["entreno", (x) => x.type === "workout" || x.type === "cardio"],
-  ["pasos", (x) => /paso/i.test(x.title || "")],
-  ["fotos de comida", (x) => /comida|plato/i.test(x.title || "")],
-];
-
 export default function Inicio() {
   const k = useKit();
   const { d } = k;
@@ -56,18 +48,9 @@ export default function Inicio() {
     ["bowl", "Crea un plan nutricional", () => nuevoPlan(k, "diario")],
     ["cal", "Agenda una sesión", () => sessionForm(k)],
   ];
-  // Tareas de hace 2 días o más (hasta 2 semanas atrás) sin completar, por clienta.
-  const hace2 = addD(t, -2), hace14 = addD(t, -14);
-  const sinHacer = act.map((c) => ({ c, xs: d.tasksOf(c.id).filter((x: any) => !x.done && DE_CLIENTA.has(x.type) && x.date <= hace2 && x.date >= hace14)
-    .sort((a: any, b: any) => (a.date < b.date ? -1 : 1)) })).filter((x) => x.xs.length).sort((a, b) => b.xs.length - a.xs.length);
-  // La semana que viene: qué le falta por programar (entreno siempre; pasos y fotos de comida si los ha tenido el último mes).
-  const nw = addD(mon(t), 7), nw2 = addD(nw, 7), mes = addD(mon(t), -28);
-  const falta = act.map((c) => {
-    const ts = d.tasksOf(c.id);
-    const sig = ts.filter((x: any) => x.date >= nw && x.date < nw2), antes = ts.filter((x: any) => x.date >= mes && x.date < nw);
-    const f = BLOQUES.filter(([n, es]) => !sig.some(es) && (n === "entreno" || antes.some(es))).map(([n]) => n);
-    return { c, f, nada: !sig.length };
-  }).filter((x) => x.f.length);
+  const sinHacer = act.map((c) => ({ c, xs: sinCompletar(d.tasksOf(c.id) as any[], t) })).filter((x) => x.xs.length).sort((a, b) => b.xs.length - a.xs.length);
+  const nw = addD(mon(t), 7);
+  const falta = act.map((c) => ({ c, ...faltaProgramar(d.tasksOf(c.id) as any[], t) })).filter((x) => x.f.length);
   const comp = act.map((c) => d.compliance(c.id)).filter((x) => x != null) as number[];
   const now = new Date();
   return (
