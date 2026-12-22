@@ -6,13 +6,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { borrarCampana, crearCampana, fecha, guardarCampana, isoAMadrid, leerAjustes, madridAIso, nf, POR_PAGINA, type Ajustes, type Campana } from "./datos";
 import {
-  emailsDe, estadoSecuencia, guardarEventos, guardarSecuencia, leerCatalogo, leerCuentas, leerInscritos, leerSecuencia, meter, sacar,
+  emailsDe, estadoSecuencia, guardarEventos, guardarSecuencia, unirEmbudo, leerCatalogo, leerCuentas, leerInscritos, leerSecuencia, meter, sacar,
   type Cuentas, type Disparador, type Editable, type Inscrito, type Paso, type Secuencia as TSecuencia,
 } from "./datosSecuencias";
 import { EditorReglas, Elegir } from "./EditorReglas";
 import { Flujo, type Mandos } from "./Flujo";
 import { nuevoId } from "./plantillas";
 import { urlOk, type Evento } from "./email";
+import { lanzActual, leerEmbudosLanz } from "@/marketing/embudos/lanzamientos";
 import type { Catalogo } from "./reglas";
 import { ACCIONES, cambiarPaso, describirPaso, DISPARADORES, emailsEn, insertar, mover, revisarSecuencia, todos } from "./pasos";
 import { ESTADOS_SEC } from "./Secuencias";
@@ -59,6 +60,9 @@ function Editor({ d, releer }: { d: Todo; releer: () => Promise<void> }) {
     setVisto(d); setEmails((m) => new Map([...m, ...d.emails.map((e) => [e.id, e] as const)]));
     if (guardado === "si") setC(editable(s));
   }
+  const [lanz, setLanz] = useState<Awaited<ReturnType<typeof lanzActual>>>(null);
+  const enLanz = JSON.stringify(s.eventos);
+  useEffect(() => { let vivo = true; if (s.embudo_id) lanzActual(s.embudo_id).then((x) => { if (vivo) setLanz(x); }, (e) => aviso((e as Error).message)); return () => { vivo = false; }; }, [s.embudo_id, enLanz, aviso]);
   const [abierto, setAbierto] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const cambiar = useCallback((x: Partial<Editable> | ((c: Editable) => Partial<Editable>)) => { setC((y) => ({ ...y, ...(typeof x === "function" ? x(y) : x) })); setGuardado("no"); }, []);
@@ -84,7 +88,7 @@ function Editor({ d, releer }: { d: Todo; releer: () => Promise<void> }) {
   useEffect(() => { const f = (e: BeforeUnloadEvent) => { if (guardado !== "si") e.preventDefault(); }; window.addEventListener("beforeunload", f); return () => window.removeEventListener("beforeunload", f); }, [guardado]);
 
   // Los emails de esta secuencia también se pueden elegir en las condiciones («abrió el email…»).
-  const catT = useMemo<Catalogo>(() => ({ ...cat, emails: [...emailsEn(c.pasos).flatMap((x) => { const e = emails.get(x); return e ? [{ v: x, t: e.nombre }] : []; }), ...cat.emails] }), [cat, c.pasos, emails]);
+  const catT = useMemo<Catalogo>(() => ({ ...cat, ...(s.embudo_id ? { fechas: lanz?.fechas.map((f) => ({ v: f.k, t: f.nombre })) ?? [], vars: lanz?.vars ?? {} } : {}), emails: [...emailsEn(c.pasos).flatMap((x) => { const e = emails.get(x); return e ? [{ v: x, t: e.nombre }] : []; }), ...cat.emails] }), [cat, c.pasos, emails, s.embudo_id, lanz]);
   const lista = useMemo(() => todos(c.pasos), [c.pasos]);
   const num = useMemo(() => new Map(lista.map((p, i) => [p.id, i + 1])), [lista]);
   const fallos = useMemo(() => revisarSecuencia(c, s.eventos, catT, emails), [c, s.eventos, catT, emails]);
@@ -148,7 +152,7 @@ function Editor({ d, releer }: { d: Todo; releer: () => Promise<void> }) {
       <button type="button" className="btn mini ghost" onClick={() => { if (!window.confirm("¿Descartar los cambios?")) return; try { localStorage.removeItem(claveLocal(s.id)); } catch { /* sin almacenamiento */ } setC(editable(s)); setGuardado("si"); }}>Descartar</button></div>}
     {!aj?.listo && <div className="em-alerta">Puedes montarla ya, pero para activarla falta terminar la conexión con Amazon. <Link className="btn mini" href="/emails?v=ajustes">Ver qué falta</Link></div>}
     <nav className="tabs em-tabs" aria-label="Partes de la secuencia">{PARTES.map((x) => <Link key={x.k} replace scroll={false} href={`/emails/secuencias/${s.id}?p=${x.k}`} aria-current={parte === x.k ? "page" : undefined}>{x.t}</Link>)}</nav>
-    {parte === "fechas" ? <Fechas key={JSON.stringify(s.eventos)} s={s} releer={releer} /> : parte === "opciones" ? <Opciones c={c} cambiar={cambiar} cat={catT} /> : parte === "personas" ? <Personas s={s} cat={cat} num={num} releer={releer} /> : <>
+    {parte === "fechas" ? <><DeEmbudo s={s} eid={eid} releer={releer} />{!s.embudo_id && <Fechas key={JSON.stringify(s.eventos)} s={s} releer={releer} />}</> : parte === "opciones" ? <Opciones c={c} cambiar={cambiar} cat={catT} /> : parte === "personas" ? <Personas s={s} cat={cat} num={num} releer={releer} /> : <>
       {fallos.length > 0 && c.pasos.length > 0 && <details className="em-caja em-revisar"><summary>{mal.length ? `🔴 ${mal.length === 1 ? "Falta una cosa" : `Faltan ${mal.length} cosas`} para ${activa ? "aplicar los cambios" : "activarla"}` : "🟡 Para tener en cuenta"}</summary>
         <ul className="em-fallos">{fallos.map((f, i) => <li key={i}>{f.nivel === "mal" ? "🔴" : "🟡"} {f.id ? <button type="button" className="em-enlace" onClick={() => { setAbierto(f.id!); document.getElementById("paso-" + f.id)?.scrollIntoView({ block: "center", behavior: "smooth" }); }}>{f.t}</button> : f.t}</li>)}</ul></details>}
       <div className="em-lienzo">
@@ -183,6 +187,20 @@ function Opciones({ c, cambiar, cat }: { c: Editable; cambiar: Cambiar; cat: Cat
       <label><select aria-label="Si vuelve a entrar" value={c.reentrada} onChange={(e) => cambiar({ reentrada: e.target.value as Editable["reentrada"] })}><option value="una">No entra otra vez</option><option value="evento">Entra una vez por cada fecha del evento (webinars)</option><option value="siempre">Entra cada vez, si ya había terminado</option></select></label>
       <label className="em-check"><input type="checkbox" checked={c.horario} onChange={(e) => cambiar({ horario: e.target.checked })} />Enviar solo en tu horario de envío (el de Ajustes). En cada email puedes saltártelo.</label></div>
   </fieldset>;
+}
+
+/** Las fechas pueden salir de los lanzamientos de un embudo: entonces no se escriben aquí. */
+function DeEmbudo({ s, eid, releer }: { s: TSecuencia; eid: string; releer: () => Promise<void> }) {
+  const { editor, aviso } = useMarketing();
+  const [ops, setOps] = useState<{ v: string; t: string }[] | null>(null), [ocupado, setOcupado] = useState(false);
+  useEffect(() => { leerEmbudosLanz(eid).then((l) => setOps(l.map((x) => ({ v: x.id, t: x.nombre }))), () => setOps([])); }, [eid]);
+  const elegir = async (v: string) => {
+    if (!window.confirm(v ? "Las fechas y las variables saldrán de los lanzamientos de ese embudo, en lugar de las escritas aquí. Cada persona irá con el lanzamiento que esté captando cuando entre. ¿Seguimos?" : "Se quedan las fechas de ahora, pero dejarán de moverse con el embudo y sus variables quedarán vacías. ¿Seguimos?")) return;
+    setOcupado(true); try { await unirEmbudo(s.id, v || null); await releer(); aviso(v ? "Unida al embudo" : "Separada del embudo"); } catch (e) { aviso((e as Error).message); } setOcupado(false);
+  };
+  return <div className="em-caja"><label>🚀 Embudo del que salen las fechas y las variables<select value={s.embudo_id ?? ""} disabled={!editor || !ops || ocupado} onChange={(e) => void elegir(e.target.value)}><option value="">Ninguno: escribo las fechas aquí</option>{ops?.map((o) => <option key={o.v} value={o.v}>{o.t}</option>)}</select></label>
+    {s.embudo_id && <><ul>{s.eventos.map((e) => <li key={e.at}><b>{e.nombre}</b>: primera clase el {fecha(e.at)}</li>)}</ul>{!s.eventos.length && <p className="em-mut">Ese embudo aún no tiene ningún lanzamiento con fechas.</p>}
+      <p className="em-mut">Para cambiarlas, hazlo en el embudo y se mueven aquí solas. <Link href={`/marketing/embudos/${s.embudo_id}?ver=lanzamientos`}>Abrir sus lanzamientos</Link></p></>}</div>;
 }
 
 function Fechas({ s, releer }: { s: TSecuencia; releer: () => Promise<void> }) {

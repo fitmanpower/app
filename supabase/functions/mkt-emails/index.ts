@@ -156,7 +156,7 @@ async function prepararAmazon(eid: string, z: Aws, dominio: string) {
 
 // ─────────────────────────────── envío
 
-type Fila = { id: number; campana_id: string; token: string; email: string; nombre: string | null; baja: string; intentos: number; evento_at: string | null; evento_enlace: string | null };
+type Fila = { id: number; campana_id: string; token: string; email: string; nombre: string | null; baja: string; intentos: number; evento_at: string | null; evento_enlace: string | null; edicion_id?: string | null; vars?: Record<string, string> | null };
 type Campana = Contenido & { id: string; empresa_id: string; bloques: Contenido["bloques"]; secuencia_id: string | null };
 
 function mensaje(a: Ajustes, c: Campana, f: { email: string; nombre: string | null; token?: string; baja: string; id?: number; evento?: Evento | null }, prueba = false, posiciones?: number[]) {
@@ -243,8 +243,8 @@ async function enviarCola(eid: string, fin: number): Promise<number> {
   let quedan = Math.floor(s.Max24HourSend - s.SentLast24Hours);           // límite de Amazon en 24 horas
   const ritmo = Math.max(1, Math.min(20, Math.floor(s.MaxSendRate * 0.8)));   // por segundo, con margen
   const campanas = new Map<string, Campana>(), numeros = new Map<string, number[]>();
-  const evento = (f: Fila): Evento | null => f.evento_at ? { at: f.evento_at, enlace: f.evento_enlace } : null;
-  const clave = (f: Fila) => `${f.campana_id}|${f.evento_enlace ?? ""}`;
+  const evento = (f: Fila): Evento | null => f.evento_at ? { at: f.evento_at, enlace: f.evento_enlace, vars: f.vars } : null;
+  const clave = (f: Fila) => `${f.campana_id}|${f.edicion_id ?? ""}|${f.evento_enlace ?? ""}`;
   let hechos = 0;
   while (Date.now() < fin && quedan > 0) {
     const { data, error } = await db.rpc("mkt_em_tomar", { eid, n: Math.min(ritmo * 5, quedan) });
@@ -399,6 +399,7 @@ Deno.serve(async (req) => {
         const { data: s } = await db.from("mkt_em_secuencias").select("eventos").eq("id", c.secuencia_id).maybeSingle();
         const es = ((s?.eventos ?? []) as Evento[]).sort((x, y) => Date.parse(x.at) - Date.parse(y.at));
         ev = es.find((x) => Date.parse(x.at) > Date.now()) ?? es.at(-1) ?? { at: new Date(Date.now() + 3 * 86400000).toISOString(), enlace: a.base_url };
+        if (ev?.edicion) { const { data: vs } = await db.rpc("mkt_lanz_vars", { ed: ev.edicion }); ev = { ...ev, vars: vs }; }
       }
       try { await z.ses("POST", "/outbound-emails", mensaje(a, conEvento(c as Campana, ev), { email: para, nombre: null, evento: ev, baja: "00000000-0000-0000-0000-000000000000" }, true)); }
       catch (e) {

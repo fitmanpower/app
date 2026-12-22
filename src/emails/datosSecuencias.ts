@@ -22,7 +22,7 @@ export type Paso = { id: string } & (
   | { t: "espera"; modo: "tiempo"; n: number; u: "m" | "h" | "d" }
   | { t: "espera"; modo: "hora"; dias: number[]; hora: string }
   | { t: "espera"; modo: "fecha"; at: string }
-  | { t: "espera"; modo: "evento"; min?: number; d?: number; hora?: string }
+  | { t: "espera"; modo: "evento"; min?: number; d?: number; hora?: string; /** Otra fecha del lanzamiento (clase_2, cierre…); sin ella, la primera clase. */ k?: string }
   | { t: "espera"; modo: "condicion"; reglas: Reglas; n: number; u: "m" | "h" | "d" }
   | { t: "si"; reglas: Reglas; si: Paso[]; no: Paso[] }
   | { t: "ab"; pct: number; si: Paso[]; no: Paso[] }
@@ -36,9 +36,9 @@ export type Paso = { id: string } & (
 );
 export type Disparador = { t: "lista" | "etiqueta" | "formulario" | "cita" | "clic" | "abre" | "whatsapp" | "segmento"; v: string };
 export type EstadoSecuencia = "borrador" | "activa" | "pausada" | "archivada";
-export type Secuencia = { id: string; nombre: string; estado: EstadoSecuencia; disparadores: Disparador[]; reentrada: "una" | "evento" | "siempre"; salida: Reglas; eventos: Evento[]; horario: boolean; pasos: Paso[]; created_at: string };
+export type Secuencia = { id: string; nombre: string; estado: EstadoSecuencia; disparadores: Disparador[]; reentrada: "una" | "evento" | "siempre"; salida: Reglas; eventos: Evento[]; horario: boolean; pasos: Paso[]; created_at: string; /** Embudo del que salen las fechas y variables. */ embudo_id?: string | null };
 export type Editable = Pick<Secuencia, "nombre" | "disparadores" | "reentrada" | "salida" | "horario" | "pasos">;
-const CAMPOS = "id,nombre,estado,disparadores,reentrada,salida,eventos,horario,pasos,created_at";
+const CAMPOS = "*";
 export async function leerSecuencias(eid: string): Promise<Secuencia[]> { const { data, error } = await sb().from("mkt_em_secuencias").select(CAMPOS).eq("empresa_id", eid).neq("estado", "archivada").order("created_at", { ascending: false }); fallo(error); return (data ?? []) as Secuencia[]; }
 export async function leerSecuencia(id: string): Promise<Secuencia | null> { const { data, error } = await sb().from("mkt_em_secuencias").select(CAMPOS).eq("id", id).maybeSingle(); fallo(error); return data as Secuencia | null; }
 export async function crearSecuencia(eid: string, nombre: string): Promise<string> { const { data, error } = await sb().from("mkt_em_secuencias").insert({ empresa_id: eid, nombre }).select("id").single(); fallo(error); return (data as { id: string }).id; }
@@ -48,6 +48,7 @@ export async function guardarSecuencia(id: string, s: Partial<Editable>) {
 }
 export async function estadoSecuencia(sid: string, nuevo: "activa" | "pausada" | "archivada") { const { error } = await sb().rpc("mkt_em_sec_estado", { sid, nuevo }); fallo(error); }
 export async function guardarEventos(sid: string, lista: Evento[], cambios: { de: string; a: string }[]) { const { error } = await sb().rpc("mkt_em_sec_eventos", { sid, lista, cambios }); fallo(error); }
+export async function unirEmbudo(sid: string, embudo_id: string | null) { const { data, error } = await sb().from("mkt_em_secuencias").update({ embudo_id }).eq("id", sid).select("id"); fallo(error); if (!data?.length) throw new Error("No tienes permiso para cambiar esta secuencia."); }
 export async function meter(sid: string, ls: string[], sg: string | null): Promise<number> { const { data, error } = await sb().rpc("mkt_em_meter", { sid, ls, sg }); fallo(error); return Number(data ?? 0); }
 export async function sacar(sid: string, ids: number[]) { const { error } = await sb().rpc("mkt_em_sacar", { sid, ids }); fallo(error); }
 export type Cuentas = { estados: Record<string, number>; pasos: Record<string, number> };
