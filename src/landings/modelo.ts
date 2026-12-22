@@ -61,6 +61,21 @@ export type Ajustes = {
 };
 export type Landing = { version: 1; ajustes: Ajustes; secciones: Seccion[] };
 
+/** Test A/B: la versión A es la propia página; cada variante tiene su borrador y lo publicado. pesos = % de visitas de cada una (suman 100). */
+export type Variante = { id: string; nombre: string; borrador: Landing; publicado?: Landing | null };
+export type TestAB = { activo: boolean; desde?: string; pesos: Record<string, number>; variantes: Variante[] };
+/** Lo que la página pública sabe del test: solo las versiones publicadas y el reparto. */
+export type ABPublico = { pesos: Record<string, number>; variantes: { id: string; contenido: unknown }[] } | null;
+
+/** Versión que le toca a una visita según su «cubo» (0-9, fijo para cada navegador) y el reparto en %. */
+export function varianteDe(ids: string[], pesos: Record<string, number>, cubo: number): string {
+  const total = ids.reduce((s, id) => s + Math.max(0, pesos[id] ?? 0), 0);
+  if (!total) return ids[0] ?? "a";
+  let acum = 0; const punto = ((cubo % 10) + 0.5) / 10 * total;
+  for (const id of ids) { acum += Math.max(0, pesos[id] ?? 0); if (punto < acum) return id; }
+  return ids[ids.length - 1];
+}
+
 /** Un formulario o calendario «de fuera» (p. ej. un formulario de GHL) se guarda como su enlace completo en vez del slug. */
 export const esDeFuera = (slug: string) => /^https:\/\/\S+$/i.test(slug.trim());
 /** Dirección del marco de un formulario/calendario: de la app (/f, /r con ?incrustado=1) o el enlace de fuera, con los utm de la visita. */
