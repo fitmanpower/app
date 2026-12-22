@@ -151,7 +151,7 @@ export type Repesca = {
   id: string; empresa_id: string; nombre: string; objetivo: string | null; mensaje: string | null;
   estados: string[]; motivos: string[]; tipos: string[]; meses_min: number; activa: boolean; created_at: string;
 };
-export type MarcaRepesca = { repesca_id: string; cita_id: string; estado: "escrito" | "interesada" | "no_interesada" | "descartada"; nota: string | null; por_nombre: string | null; at: string };
+export type MarcaRepesca = { repesca_id: string; cita_id: string; estado: "escrito" | "respondio" | "interesada" | "no_interesada" | "se_une" | "descartada"; nota: string | null; por_nombre: string | null; at: string };
 
 /** Motivos de no cierre y tipos de lead de la empresa (vacíos si aún no se han configurado). */
 export async function leerRepescaCfg(eid: string): Promise<RepescaCfg> {
@@ -187,4 +187,14 @@ export async function leerMarcas(repesca: string): Promise<MarcaRepesca[]> {
 export async function marcarRepesca(repesca: string, cita: string, estado: MarcaRepesca["estado"] | "", nota?: string) {
   const { error } = await supabase().rpc("mkt_repesca_marcar", { p_repesca: repesca, p_cita: cita, p_estado: estado, p_nota: nota ?? null });
   fallo(error);
+}
+/** Primer mensaje nuestro a cada persona desde que se creó la repesca y su primera respuesta después. */
+export async function leerMensajesRepesca(repesca: string, personas: string[]): Promise<Map<string, { escrito_at: string; respuesta_at: string | null }>> {
+  const m = new Map<string, { escrito_at: string; respuesta_at: string | null }>();
+  for (let i = 0; i < personas.length; i += 300) {
+    const { data, error } = await supabase().rpc("mkt_repesca_mensajes", { p_repesca: repesca, p_personas: personas.slice(i, i + 300) });
+    if (error) return m; // Aún sin la función: se usa el último mensaje de la conversación.
+    for (const x of (data ?? []) as { persona_id: string; escrito_at: string; respuesta_at: string | null }[]) m.set(x.persona_id, x);
+  }
+  return m;
 }
