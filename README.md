@@ -41,7 +41,14 @@ npm run dev
 
 ## Base de datos
 
-Las migraciones están en `supabase/migrations/`.
+Las migraciones están en `supabase/migrations/`. Al fusionar en `main`, GitHub aplica solo las que faltan
+(`.github/workflows/migraciones.yml` → `scripts/migrar.mjs`) y las apunta en el historial de Supabase. Las de
+`supabase/migraciones-anteriores.txt` son anteriores a este sistema y no se ejecutan nunca.
+
+- Un archivo por cambio, `AAAAMMDD_mkt_algo.sql`, con un nombre que no se haya usado antes.
+- No edites una migración ya aplicada: no se vuelve a ejecutar. Crea otra.
+- Si falla, la marca «Aplicar migraciones» del commit sale en rojo y no se sigue con las demás.
+- Necesita el secreto `SUPABASE_ACCESS_TOKEN` en GitHub (*Settings → Secrets and variables → Actions*).
 
 ## Puesta en marcha (regla para funciones nuevas)
 Todo lo que una función necesite conectar o configurar (claves, conexiones, datos del equipo, DNS…) se añade como paso en
