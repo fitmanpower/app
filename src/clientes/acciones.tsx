@@ -1,6 +1,7 @@
 "use client";
 // Acciones del módulo Clientes que crean o cambian datos: clientas, tareas, programas, medidas y check-ins.
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { CADA_OPC, recordatoriosSeguimiento } from "./seguimiento";
 import { useState } from "react";
 import { addD, daysBetween, fd, fdy, MESL, nowStamp, num, today, TT } from "./base";
 import { uid } from "./datos";
@@ -125,6 +126,7 @@ export function clientForm(k: Kit, c0?: any) {
           <Sel n="status" l="Estado" v={c.status || "activo"} opts={[["activo", "Activo"], ["pausado", "Pausado"], ["archivado", "Archivado"]]} />
           <Sel n="coachId" l="Profesional" v={c.coachId || ""} opts={[["", "Yo"], ...k.d.arr("team").map((t) => [t.id, t.name] as [string, string])]} />
           <Fld n="fee" l="Cuota mensual (€)" v={c.fee} t="number" x={{ min: 0, step: 0.01 }} />
+          <Sel n="seguimientoCada" l="Llamada de seguimiento" v={String(c.seguimientoCada || "")} opts={CADA_OPC} />
         </div>
         <Fld n="tags" l={<>Etiquetas <small>separadas por comas</small></>} v={(c.tags || []).join(", ")} />
         <div className="f2"><Ta n="allergies" l="Alergias e intolerancias" v={c.allergies} /><Ta n="clinical" l="Lesiones y datos clínicos" v={c.clinical} /></div>
@@ -136,6 +138,7 @@ export function clientForm(k: Kit, c0?: any) {
       const n = { ...c, ...f, name: f.name.trim(), age: num(f.age), height: num(f.height), fee: num(f.fee), tags: f.tags.split(",").map((s: string) => s.trim()).filter(Boolean) };
       if (n.birth && !n.age) n.age = Math.floor(daysBetween(n.birth, today()) / 365.25);
       k.put("clients", n);
+      if (String(n.seguimientoCada || "") !== String(c.seguimientoCada || "") || (n.seguimientoCada && n.start !== c.start)) recordatoriosSeguimiento(k, n);
       const added = n.tags.filter((x: string) => !(c.tags || []).includes(x));
       if (added.length) runTagAuto(k, n, added);
       if (isNew) k.go(R.ficha(n.id));
