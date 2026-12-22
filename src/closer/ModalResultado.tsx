@@ -4,7 +4,7 @@
 // En Cerrada y Reserva se piden en el mismo paso los datos del alta: oferta, pago, inicio, coach, grupo de WhatsApp y notas para el coach.
 import { useMemo, useState } from "react";
 import type { LlamadaCloser, Oferta, RepescaCfg, Resultado } from "./datos";
-import { aDia, deDia, euros, FRENOS, METODOS_PAGO, MOTIVOS_NO_ENTRA, OTROS_FINALES, RESULTADOS } from "./logica";
+import { aDia, deDia, esCierre, euros, FRENOS, METODOS_PAGO, MOTIVOS_NO_ENTRA, OTROS_FINALES, RESULTADOS, SIN_CIERRE } from "./logica";
 
 export function ModalResultado({ llamada: l, ofertas, coaches, inicial, titulo, otros, cfg, onCerrar, onGuardar }: {
   llamada: LlamadaCloser; ofertas: Oferta[]; coaches: string[]; inicial?: Resultado | null; titulo?: string; otros?: boolean;
@@ -32,6 +32,10 @@ export function ModalResultado({ llamada: l, ofertas, coaches, inicial, titulo, 
   const activas = ofertas.filter((o) => o.activa || o.id === l.oferta_id);
   const of = ofertas.find((o) => o.id === oferta) ?? null;
   const cierre = res === "cerrada" || res === "reserva";
+  const sinCierre = !!res && SIN_CIERRE.includes(res);
+  // Los finales de «O bien» salen en el aviso de sin resultado o si se eligió uno de ellos; la devolución, solo si ya fue venta.
+  const verOtros = otros || OTROS_FINALES.some((o) => o.k === inicial);
+  const otrosVisibles = OTROS_FINALES.filter((o) => o.k !== "devolucion" || esCierre(l) || l.estado === "devolucion" || inicial === "devolucion");
   const comision = useMemo(() => {
     const c = Number(contratado.replace(",", "."));
     return of && !isNaN(c) && contratado ? Math.round(c * of.comision_pct) / 100 : null;
@@ -52,15 +56,15 @@ export function ModalResultado({ llamada: l, ofertas, coaches, inicial, titulo, 
     setError(null);
     if (!res) return setError("Elige qué ha pasado en la llamada.");
     if (res === "en_fup" && !fup) return setError("Pon el día del follow-up.");
-    if (res === "no_cerrada" && !motivo.trim()) return setError("Pon el motivo por el que no compra.");
-    if (res === "no_cerrada" && tipos && !tipo) return setError("Elige el tipo de lead: sirve para repescarle más adelante.");
+    if (sinCierre && !motivo.trim()) return setError(res === "no_cerrada" ? "Pon el motivo por el que no compra." : "Pon el motivo.");
+    if (sinCierre && tipos && !tipo) return setError("Elige el tipo de lead: dice en qué lanzamiento repescarle.");
     if (cierre && !oferta) return setError("Elige la oferta.");
     if (cierre && !metodo) return setError("Elige el método de pago.");
     const n = (s: string) => (s.trim() === "" ? "" : String(Number(s.replace(",", "."))));
     const cambios: Record<string, unknown> = { estado: res, freno };
     if (res === "en_fup") cambios.fup_at = deDia(fup);
     else cambios.fup_at = "";
-    if (res === "no_cerrada") cambios.resultado_motivo = motivo.trim();
+    if (sinCierre) cambios.resultado_motivo = motivo.trim();
     if (cierre) Object.assign(cambios, {
       oferta_id: oferta, pago_metodo: metodo, contratado: n(contratado), recolectado: n(recolectado), comision: comision == null ? "" : String(comision),
       inicio_programa: inicio, coach: coach.trim(), notas_coach: notasCoach.trim(),
@@ -85,20 +89,22 @@ export function ModalResultado({ llamada: l, ofertas, coaches, inicial, titulo, 
             </button>
           ))}
         </div>
-        {otros && <div className="cl-otros" role="radiogroup" aria-label="Otros">
+        {verOtros && <div className="cl-otros" role="radiogroup" aria-label="Otros">
           <span>O bien:</span>
-          {OTROS_FINALES.map((o) => <button key={o.k} type="button" role="radio" aria-checked={res === o.k} onClick={() => elegir(o.k)}>{o.t}</button>)}
+          {otrosVisibles.map((o) => <button key={o.k} type="button" role="radio" aria-checked={res === o.k} onClick={() => elegir(o.k)}>{o.t}</button>)}
         </div>}
 
         {res === "en_fup" && <div className="cl-campos">
           <label>Día del follow-up *<input type="date" value={fup} onChange={(e) => setFup(e.target.value)} autoFocus /></label>
-          <label>Freno real<input list="cl-frenos" value={freno} onChange={(e) => setFreno(e.target.value)} placeholder="Dinero, pareja, tiempo…" /></label>
         </div>}
-        {res === "no_cerrada" && <div className="cl-campos">
-          <label>Motivo *{motivos
-            ? <select value={motivo} onChange={(e) => setMotivo(e.target.value)} autoFocus><option value="">— Elige —</option>{motivos.map((m) => <option key={m}>{m}</option>)}</select>
-            : <input list="cl-motivos" value={motivo} onChange={(e) => setMotivo(e.target.value)} autoFocus />}</label>
-          <label>Freno real<input list="cl-frenos" value={freno} onChange={(e) => setFreno(e.target.value)} /></label>
+        {sinCierre && <div className="cl-campos">
+          <label>{res === "no_cerrada" ? "Motivo por el que no compra *" : res === "no_asiste" ? "Motivo (por qué no vino) *" : "Motivo *"}{motivos
+            ? <select value={motivo} onChange={(e) => setMotivo(e.target.value)}><option value="">— Elige —</option>{motivos.map((m) => <option key={m}>{m}</option>)}</select>
+            : <input list="cl-motivos" value={motivo} onChange={(e) => setMotivo(e.target.value)} />}</label>
+          {tipos && <label>Tipo de lead *
+            <select value={tipo} onChange={(e) => setTipo(e.target.value)}><option value="">— Elige —</option>{tipos.map((t) => <option key={t}>{t}</option>)}</select></label>}
+          {tipos && tipo && cfg?.lanzamientos[tipo] && <p className="cl-ancho cl-lanz">Se le repescará en: <b>{cfg.lanzamientos[tipo]}</b></p>}
+          <label className="cl-ancho">Freno real<input list="cl-frenos" value={freno} onChange={(e) => setFreno(e.target.value)} placeholder="Lo que de verdad le frena (no lo que dice)" /></label>
         </div>}
         {cierre && <div className="cl-campos">
           <label>Oferta *<select value={oferta} onChange={(e) => elegirOferta(e.target.value)}>
@@ -115,9 +121,6 @@ export function ModalResultado({ llamada: l, ofertas, coaches, inicial, titulo, 
           <label className="cl-ancho">Notas para el coach<textarea rows={3} value={notasCoach} onChange={(e) => setNotasCoach(e.target.value)} placeholder="Qué le preocupa, objetivos, horarios…" /></label>
           {comision != null && <p className="cl-comision">Comisión estimada: <b>{euros(comision)}</b> ({of?.comision_pct} % de lo contratado)</p>}
         </div>}
-        {res && tipos && <div className="cl-campos"><label>Tipo de lead{res === "no_cerrada" ? " *" : ""}
-          <select value={tipo} onChange={(e) => setTipo(e.target.value)}><option value="">— Elige —</option>{tipos.map((t) => <option key={t}>{t}</option>)}</select>
-          <small className="mut">Se etiqueta a la persona para invitarla a la repesca o lanzamiento que le toque.</small></label></div>}
         {res && <label className="cl-ancho cl-nota">Nota de la llamada (opcional)<textarea rows={2} value={nota} onChange={(e) => setNota(e.target.value)} /></label>}
 
         {error && <p className="cl-error">{error}</p>}

@@ -237,3 +237,7 @@ tr.cl-con-falta>td:first-child{box-shadow:inset 3px 0 0 light-dark(#d92d20,#f970
 .rp-preview{margin:0;font-size:13.5px;background:var(--soft);border-radius:8px;padding:8px 10px}
 .cl-modal-pie .sp{flex:1}
 @media (max-width:640px){.rp-card{flex-basis:200px}.rp-msg{flex-direction:column}}
+.cl-lanz{margin:0;font-size:13px;background:light-dark(#eef6ff,#10233d);border-radius:8px;padding:7px 10px}
+.rp-desde{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12.5px;font-weight:700;color:var(--mut)}
+.rp-desde button{display:flex;flex-direction:column;align-items:flex-start;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);border-radius:10px;padding:5px 10px;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.rp-desde button small{font-weight:500;color:var(--mut);font-size:11px}
