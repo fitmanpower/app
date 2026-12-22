@@ -108,8 +108,10 @@ export async function buscarPersonas(eid: string, q: string) {
 }
 /** Grabación de una llamada del calendario (si la hay). */
 export async function grabacionDeCita(cita: string) {
-  const { data } = await supabase().from("mkt_grabaciones").select("id,estado,activacion,motivo").eq("cita_id", cita).maybeSingle();
-  return data as { id: string; estado: string; activacion: { ok?: boolean; motivo?: string } | null; motivo: string | null } | null;
+  const { data } = await supabase().from("mkt_grabaciones").select("id,estado,activacion,motivo,resumen,analisis,duracion_s").eq("cita_id", cita).maybeSingle();
+  return data as { id: string; estado: string; activacion: { ok?: boolean; motivo?: string } | null; motivo: string | null; duracion_s: number | null;
+    /** Lo que sacó la IA de la grabación. */ resumen: { resumen?: string; resultado?: string; temperatura?: string; objeciones?: string[]; siguientes?: string[]; nota?: string; error?: string } | null;
+    analisis: { total?: number; max?: number } | null } | null;
 }
 export type Revision = {
   dias: { fecha: string; horas: import("./logica").HuecoRevisado[] }[]; closers: { id: string; nombre: string }[]; avisos: string[]; zona: string;

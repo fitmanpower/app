@@ -2,14 +2,15 @@
 // Guarda la propuesta en mkt_ig_media.ia_*; con aplicar=1 la copia a la ficha (mkt_piezas.tema/estilo) solo si está vacía.
 // Parámetros: ?n=3 (reels por llamada), ?ids=a,b (reels concretos), ?aplicar=1, ?modelo=...
 // ?modo=duracion: solo apunta la duración de los reels que no la tienen (de la cabecera del vídeo; Instagram no la da por API).
-// Protegida con la cabecera x-sync-key. Clave de Gemini en el secreto GEMINI_API_KEY.
+// Protegida con la cabecera x-sync-key. Clave de Gemini: Conexiones o el secreto GEMINI_API_KEY.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { modelosGemini, olvidarSiRetirado } from "./gemini-modelos.ts";
+import { apuntar, claves } from "./ia.ts";
 
 const G = "https://graph.facebook.com/v23.0";
 const GM = "https://generativelanguage.googleapis.com";
 const TOKEN = Deno.env.get("META_IG_TOKEN")!;
-const KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
+let KEY = ""; // la de la empresa de cada reel (Conexiones) o la del servidor
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
 const IDEAS_DEF = ["Relación con la comida", "Comer más", "Fuerza", "Mentalidad", "Casos de éxito"];
@@ -134,13 +135,10 @@ const cerca = (v: string, lista: string[]) => {
 Deno.serve(async (req) => {
   const { data: cfg } = await db.from("mkt_config").select("valor").eq("clave", "sync_key").maybeSingle();
   if (!cfg?.valor || req.headers.get("x-sync-key") !== cfg.valor) return new Response("no autorizado", { status: 401 });
-  if (!KEY) return Response.json({ error: "falta el secreto GEMINI_API_KEY" }, { status: 400 });
   const q = new URL(req.url).searchParams;
   if (q.get("modo") === "duracion") return Response.json(await syncDuraciones());
   const n = Math.min(Number(q.get("n") || 3), 10), aplicar = q.get("aplicar") === "1";
   const ids = (q.get("ids") || "").split(",").map((x) => x.trim()).filter(Boolean);
-  // Primero Flash-Lite: más cuota gratuita y en las pruebas clasificó igual de bien.
-  const modelos = q.get("modelo") ? [q.get("modelo")!] : await modelosGemini(KEY, "ligero");
 
   let sel = db.from("mkt_ig_media").select("ig_media_id,empresa_id,pieza_id,caption,permalink,duracion_s").eq("tipo", "REELS");
   sel = ids.length ? sel.in("ig_media_id", ids) : sel.is("ia_at", null).is("ia_error", null).order("publicado", { ascending: false }).limit(n);
@@ -150,6 +148,11 @@ Deno.serve(async (req) => {
   const t0 = Date.now(), res: any[] = [], agotados = new Set<string>();
   for (const m of ms ?? []) {
     if (Date.now() - t0 > 100_000) break;
+    // Solo Gemini ve vídeos: con la clave de la empresa y, si no tiene, con la del servidor.
+    KEY = (await claves(db, m.empresa_id)).gemini[0]?.k ?? "";
+    if (!KEY) { res.push({ reel: m.permalink, parado: "Falta conectar Gemini" }); continue; }
+    // Primero Flash-Lite: más barato y en las pruebas clasificó igual de bien.
+    const modelos = q.get("modelo") ? [q.get("modelo")!] : await modelosGemini(KEY, "ligero");
     // Vídeos largos (directos guardados como reel) no caben en la función: se marcan y se saltan.
     if (Number(m.duracion_s) > MAX_S) {
       await db.from("mkt_ig_media").update({ ia_error: `vídeo demasiado largo (${Math.round(Number(m.duracion_s) / 60)} min)` }).eq("ig_media_id", m.ig_media_id);
@@ -175,10 +178,11 @@ Deno.serve(async (req) => {
       // Cada modelo tiene su propia cuota gratuita: si uno está agotado o saturado, se prueba el siguiente.
       let out: any = null, modelo = "", ultimo: any = null, cuotas = 0;
       for (const mo of modelos) {
-        if (agotados.has(mo)) { cuotas++; continue; }
-        try { out = await clasificar(file, mime, prompt(ideas, estilos, m.caption || ""), mo); modelo = mo; break; }
+        if (agotados.has(KEY + mo)) { cuotas++; continue; }
+        try { out = await clasificar(file, mime, prompt(ideas, estilos, m.caption || ""), mo); modelo = mo; apuntar(db, { empresa_id: m.empresa_id, tarea: "video", proveedor: "gemini", modelo: mo, ok: true }); break; }
         catch (e: any) {
-          if (e instanceof Cuota) { agotados.add(mo); cuotas++; ultimo = e; continue; }
+          apuntar(db, { empresa_id: m.empresa_id, tarea: "video", proveedor: "gemini", modelo: mo, ok: false, error: String(e.message ?? e).slice(0, 300) });
+          if (e instanceof Cuota) { agotados.add(KEY + mo); cuotas++; ultimo = e; continue; }
           // Modelo retirado, inexistente o caído: el siguiente. Otro fallo (vídeo no válido…) se apunta en el reel.
           if (!(e.status >= 500 || e.status === 404 || /no longer available|not found|deprecated/i.test(String(e.message)))) throw e;
           ultimo = e;

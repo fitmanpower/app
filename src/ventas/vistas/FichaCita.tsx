@@ -142,6 +142,22 @@ export function FichaCita({ cita: inicial, agendas, equipo, onCerrar, onCambio }
           </section>
         )}
 
+        {grab?.estado === "lista" && grab.resumen && !grab.resumen.error && (
+          <section className="fc-sec">
+            <h4>Lo que pasó en la llamada <small className="meta">(de la grabación)</small></h4>
+            <dl className="fc-dl">
+              {grab.resumen.resultado && <div><dt>Resultado</dt><dd><b>{grab.resumen.resultado}</b></dd></div>}
+              {grab.resumen.temperatura && <div><dt>Temperatura</dt><dd>{grab.resumen.temperatura}</dd></div>}
+              {grab.analisis?.max ? <div><dt>Puntuación</dt><dd>{Math.round(grab.analisis.total ?? 0)}/{grab.analisis.max}</dd></div> : null}
+              {grab.duracion_s ? <div><dt>Duración</dt><dd>{Math.round(grab.duracion_s / 60)} min</dd></div> : null}
+              {grab.resumen.resumen && <div><dt>Resumen</dt><dd>{grab.resumen.resumen}</dd></div>}
+              {!!grab.resumen.objeciones?.length && <div><dt>Objeciones</dt><dd>{grab.resumen.objeciones.map((o) => <div key={o}>• {o}</div>)}</dd></div>}
+              {!!grab.resumen.siguientes?.length && <div><dt>Siguientes pasos</dt><dd>{grab.resumen.siguientes.map((o) => <div key={o}>• {o}</div>)}</dd></div>}
+            </dl>
+            <Link href={`/llamadas/grabacion/${grab.id}`}>🎥 Ver vídeo, transcripción y análisis completo ›</Link>
+          </section>
+        )}
+
         <section className="fc-sec">
           <h4>Llamada</h4>
           <dl className="fc-dl">

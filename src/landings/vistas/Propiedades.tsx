@@ -113,7 +113,9 @@ export function PropsBloque({ b, on, eid, destinos, secciones, l, nuevoForm }: {
       {est}
     </>;
     case "galeria": return <>
-      <Campo t="Columnas"><Opciones v={String(b.columnas)} on={(x) => on({ columnas: Number(x) })} ops={[["2", "2"], ["3", "3"], ["4", "4"], ["5", "5"]]} /></Campo>
+      <Campo t="Columnas en ordenador"><Opciones v={String(b.columnas)} on={(x) => on({ columnas: Number(x) })} ops={[["2", "2"], ["3", "3"], ["4", "4"], ["5", "5"]]} /></Campo>
+      <Campo t="Columnas en móvil"><Opciones v={String(b.columnasMovil || 1)} on={(x) => on({ columnasMovil: Number(x) })} ops={[["1", "1"], ["2", "2"], ["3", "3"]]} /></Campo>
+      <Campo t="Imágenes" ayuda="«Enteras» respeta el alto de cada una (capturas, testimonios)"><Opciones v={b.formato ?? "cuadrado"} on={(x) => on({ formato: x as "cuadrado" | "original" })} ops={[["cuadrado", "Cuadradas"], ["original", "Enteras"]]} /></Campo>
       <Lista t="Añadir imagen" items={b.urls} on={(urls) => on({ urls })} nuevo={() => ""} pinta={(u, c) => <Imagen v={u} on={c} eid={eid} />} />
       {est}
     </>;

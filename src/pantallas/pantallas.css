@@ -2,7 +2,8 @@
 .pan-pestana{position:fixed;right:0;top:calc(50% + 46px);z-index:25;border:1px solid var(--line);border-right:0;background:#d93025;color:#fff;
   border-radius:10px 0 0 10px;padding:10px 6px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;font:800 12px/1 Montserrat,system-ui,sans-serif;box-shadow:0 4px 18px #0003}
 .pan-pestana span{font-size:10.5px;letter-spacing:.04em}
-.pan-pestana:hover{padding-right:10px}
+.pan-pestana{box-sizing:border-box;width:52px;min-height:50px;justify-content:center}
+.pan-pestana:hover{width:58px}
 :root.asis-abierto .pan-pestana{display:none}
 @media(max-width:600px){.pan-pestana{display:none}}
 

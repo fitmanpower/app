@@ -426,13 +426,26 @@ const PROBAR: Record<string, (eid: string, c: { secreto: string; datos: Record<s
     if (!ch) throw new Error("La cuenta de Google no tiene canal de YouTube");
     return { detalle: `Canal ${ch.snippet.title} · ${Number(ch.statistics.subscriberCount).toLocaleString("es-ES")} suscriptores`, cfg: { canal: ch.id } };
   },
+  // Las IAs se comprueban con una petición mínima de verdad: una clave puede ser válida y no tener saldo o cupo.
   async gemini(_eid, c) {
-    const j = await getJ(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(c.secreto)}`);
+    const H = { "x-goog-api-key": c.secreto, "content-type": "application/json" };
+    const j = await getJ("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", { headers: H });
+    const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent", { method: "POST", headers: H,
+      body: JSON.stringify({ contents: [{ parts: [{ text: "Responde: ok" }] }], generationConfig: { maxOutputTokens: 200 } }) });
+    const t = r.ok ? "" : await r.text();
+    if (r.status === 429) throw new Error(/free.?tier/i.test(t) ? "La clave vale, pero está en el plan gratuito y ha gastado su cupo. Activa la facturación en Google AI Studio." : "La clave vale, pero ha llegado a su límite de uso. Prueba en un rato.");
     return { detalle: `Clave válida · ${j.models?.length ?? 0} modelos disponibles` };
   },
   async anthropic(_eid, c) {
-    const j = await getJ("https://api.anthropic.com/v1/models", { headers: { "x-api-key": c.secreto, "anthropic-version": "2023-06-01" } });
-    return { detalle: `Clave válida · ${j.data?.length ?? 0} modelos disponibles` };
+    await getJ("https://api.anthropic.com/v1/messages", { method: "POST", headers: { "x-api-key": c.secreto, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+      body: JSON.stringify({ model: "claude-haiku-5-5", max_tokens: 300, output_config: { effort: "low" }, messages: [{ role: "user", content: "Responde: ok" }] }) })
+      .catch((e) => { throw /credit balance/i.test(e.message) ? new Error("La clave vale, pero la cuenta no tiene saldo. Añádelo en la consola de Claude › Billing.") : e; });
+    return { detalle: "Clave válida y con saldo" };
+  },
+  async groq(_eid, c) {
+    const j = await getJ("https://api.groq.com/openai/v1/models", { headers: { authorization: `Bearer ${c.secreto}` } });
+    if (!(j.data ?? []).some((m: any) => /^whisper-large-v3/.test(m.id))) throw new Error("La clave vale, pero no tiene activados los modelos de voz (whisper-large-v3).");
+    return { detalle: `Clave válida · ${j.data.length} modelos disponibles` };
   },
   async sendflow(_eid, c) {
     const r = await fetch("https://sendflow.pro/sendapi/releases", { headers: { Authorization: `Bearer ${c.secreto}`, Accept: "application/json" } });
@@ -844,7 +857,7 @@ Deno.serve(async (req) => {
     if (accion === "probar") {
       await usuario(req, eid, false);
       // Claves que ya estaban como secretos del servidor antes de existir esta pantalla.
-      const env = ({ meta: "META_IG_TOKEN", gemini: "GEMINI_API_KEY" } as Record<string, string>)[h];
+      const env = ({ meta: "META_IG_TOKEN", gemini: "GEMINI_API_KEY", anthropic: "ANTHROPIC_API_KEY", groq: "GROQ_API_KEY" } as Record<string, string>)[h];
       const delServidor = env ? Deno.env.get(env) : undefined;
       const c = (await cred(eid, h)) ?? (delServidor ? { secreto: delServidor, datos: { servidor: true } } : null);
       if (!c) { await estado(eid, h, "pendiente", "Sin conectar"); return json({ ok: false, detalle: "Sin conectar" }); }
@@ -860,6 +873,8 @@ Deno.serve(async (req) => {
           return json({ ok: false, detalle: d });
         }
       }
+      // Al comprobar una IA se le quita la pausa: si acaban de ponerle saldo, la app vuelve a usarla ya.
+      if (["gemini", "anthropic", "groq"].includes(h)) await db.from("mkt_ia_pausas").delete().eq("empresa_id", eid).like("clave", (h === "anthropic" ? "claude" : h) + "%");
       const p = PROBAR[h];
       if (!p) { await estado(eid, h, "ok", "Clave guardada. Se usará cuando la app lea datos de esta herramienta."); return json({ ok: true }); }
       try {

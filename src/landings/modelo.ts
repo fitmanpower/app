@@ -25,7 +25,7 @@ export type Bloque =
   | { id: string; tipo: "texto"; variante: "titular" | "subtitulo" | "parrafo" | "pretitular"; texto: string; estilo: Estilo }
   | { id: string; tipo: "lista"; items: string[]; icono: "check" | "punto" | "numero" | "flecha" | "cruz"; estilo: Estilo }
   | { id: string; tipo: "imagen"; url: string; alt: string; enlace?: string; radio?: number; estilo: Estilo }
-  | { id: string; tipo: "galeria"; urls: string[]; columnas: number; radio?: number; estilo: Estilo }
+  | { id: string; tipo: "galeria"; urls: string[]; columnas: number; /** En móvil (por defecto 1). */ columnasMovil?: number; /** «original» = sin recortar (cada imagen con su alto); por defecto cuadradas. */ formato?: "cuadrado" | "original"; radio?: number; estilo: Estilo }
   | { id: string; tipo: "video"; url: string; auto?: boolean; radio?: number; hitos?: Hito[]; estilo: Estilo }
   | { id: string; tipo: "boton"; texto: string; subtexto?: string; accion: AccionBoton; destino: string; completo?: boolean; colorBoton?: string; colorTexto?: string; pixel?: EventoPixel; estilo: Estilo }
   | { id: string; tipo: "formulario"; slug: string; alto?: number; estilo: Estilo }
@@ -60,6 +60,21 @@ export type Ajustes = {
   indexar?: boolean;
 };
 export type Landing = { version: 1; ajustes: Ajustes; secciones: Seccion[] };
+
+/** Test A/B: la versión A es la propia página; cada variante tiene su borrador y lo publicado. pesos = % de visitas de cada una (suman 100). */
+export type Variante = { id: string; nombre: string; borrador: Landing; publicado?: Landing | null };
+export type TestAB = { activo: boolean; desde?: string; pesos: Record<string, number>; variantes: Variante[] };
+/** Lo que la página pública sabe del test: solo las versiones publicadas y el reparto. */
+export type ABPublico = { pesos: Record<string, number>; variantes: { id: string; contenido: unknown }[] } | null;
+
+/** Versión que le toca a una visita según su «cubo» (0-9, fijo para cada navegador) y el reparto en %. */
+export function varianteDe(ids: string[], pesos: Record<string, number>, cubo: number): string {
+  const total = ids.reduce((s, id) => s + Math.max(0, pesos[id] ?? 0), 0);
+  if (!total) return ids[0] ?? "a";
+  let acum = 0; const punto = ((cubo % 10) + 0.5) / 10 * total;
+  for (const id of ids) { acum += Math.max(0, pesos[id] ?? 0); if (punto < acum) return id; }
+  return ids[ids.length - 1];
+}
 
 /** Un formulario o calendario «de fuera» (p. ej. un formulario de GHL) se guarda como su enlace completo en vez del slug. */
 export const esDeFuera = (slug: string) => /^https:\/\/\S+$/i.test(slug.trim());

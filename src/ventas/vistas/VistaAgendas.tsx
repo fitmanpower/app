@@ -840,7 +840,7 @@ function PrellamadaPorResultado({ x, set, editor, aviso, equipo }: { x: Agenda; 
       <p className="av-tab-ayuda">{ayuda[tab]}</p>
       {tab !== "equipo" && <>
         <RecetasPrellamada x={x} set={set} editor={editor} aviso={aviso} resultado={tab} />
-        <h4 className="pre-h">Mensajes automáticos (confirmación y recordatorios antes de la llamada)</h4>
+        <h4 className="pre-h">Mensajes y avisos automáticos (al lead, al closer, al setter o a Slack: confirmación, recordatorios…)</h4>
       </>}
       <EditorAvisos lista={notificacionesDe(x)} onChange={(l) => set("notificaciones", l)} equipo={equipo} editor={editor} pestana={tab} sinPestanas />
     </div>

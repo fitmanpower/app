@@ -110,7 +110,7 @@ export function DetallePantalla({ id }: { id: string }) {
           const c = codigoInsertar(p);
           try { await navigator.clipboard.writeText(c); aviso("Código copiado: pégalo en la página donde quieras el vídeo"); } catch { window.prompt("Copia el código:", c); }
         }}>&lt;/&gt; Insertar</button>}
-        {!!partes?.length && <button className="btn mini" title="Descargar el vídeo (.webm; se abre con Chrome, VLC o se sube a YouTube/Drive tal cual)" onClick={async () => {
+        {!!partes?.length && <button className="btn mini" title="Descargar el vídeo (MP4, o WebM en las grabaciones antiguas)" onClick={async () => {
           aviso("Preparando la descarga…");
           try {
             const u = await videoEntero(partes, p.video?.mime, p.duracion_s);

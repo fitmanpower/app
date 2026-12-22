@@ -1,4 +1,6 @@
-/* Landing: lo que ve la gente (y el lienzo del editor). Todo va dentro de .lp para no mezclarse con el panel.
+// Estilos de las landings (página pública y lienzo del editor). Van dentro del HTML de la página pública
+// para que se pinte sin esperar a ningún archivo más.
+export const CSS_LANDING = `/* Landing: lo que ve la gente (y el lienzo del editor). Todo va dentro de .lp para no mezclarse con el panel.
    Se adapta al ancho de su caja (container queries), así el editor puede enseñar la vista de móvil sin cambiar la ventana. */
 .lp{container-type:inline-size;font-family:var(--lp-fuente);color:var(--lp-texto);background:var(--lp-fondo);line-height:1.5;-webkit-font-smoothing:antialiased;min-height:100%;color-scheme:light}
 .lp *{box-sizing:border-box}
@@ -28,6 +30,8 @@
 .lp-img[style*="text-align: right"] img{margin-right:0}
 .lp-galeria{display:grid;grid-template-columns:repeat(var(--cols),minmax(0,1fr));gap:10px}
 .lp-galeria img{width:100%;aspect-ratio:1;object-fit:cover}
+.lp-galeria-orig{align-items:start}
+.lp-galeria-orig img{aspect-ratio:auto;height:auto}
 .lp-video{position:relative;aspect-ratio:16/9;overflow:hidden;background:#000;box-shadow:0 10px 30px rgb(0 0 0/.15)}
 .lp-video iframe,.lp-video video{position:absolute;inset:0;width:100%;height:100%;border:0}
 
@@ -81,7 +85,7 @@
   .lp-titular{font-size:calc(var(--t) * .74px)}
   .lp-subtitulo{font-size:calc(var(--t) * .86px)}
   .lp-boton{padding:14px 18px;font-size:calc(var(--t) * .9px)}
-  .lp-galeria{grid-template-columns:repeat(min(var(--cols),2),minmax(0,1fr))}
+  .lp-galeria{grid-template-columns:repeat(var(--cols-m,1),minmax(0,1fr))}
   .lp-cuenta div{min-width:58px}
   .lp-cuenta b{font-size:24px}
 }
@@ -98,4 +102,4 @@ html.incrustado,html.incrustado body{background:transparent !important;min-heigh
 .lp-revelar.lp-visto{animation:lp-aparece .5s ease-out}
 @keyframes lp-aparece{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 .lp-ed .lp-revelar{opacity:.85;outline:1px dashed #f59e0b;outline-offset:2px}
-.lp-revelar-marca{display:inline-block;margin-bottom:4px;background:#fef3c7;color:#92400e;font:600 11px system-ui,sans-serif;padding:3px 7px;border-radius:5px}
+.lp-revelar-marca{display:inline-block;margin-bottom:4px;background:#fef3c7;color:#92400e;font:600 11px system-ui,sans-serif;padding:3px 7px;border-radius:5px}`;

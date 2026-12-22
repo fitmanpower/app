@@ -1,17 +1,27 @@
 // Lectura y guardado de las landings desde el panel (Supabase, protegido por RLS).
 import { supabase } from "@/lib/supabase";
 import { fallo } from "@/marketing/datos/sesion";
-import { normalizar, type Landing } from "./modelo";
+import { normalizar, type Landing, type TestAB } from "./modelo";
+import { refrescarLanding } from "./acciones";
 import { crearFormulario, guardarFormulario, leerFormulario, publicar } from "@/formularios/datos";
 import { REGISTRO } from "@/formularios/plantillas-categorias";
 
 export type Pagina = {
   id: string; empresa_id: string; nombre: string; grupo: string; slug: string; activo: boolean;
   borrador: Landing; publicado: Landing | null; publicado_at: string | null;
-  visitas: number; clics: number; created_at: string; updated_at: string;
+  visitas: number; clics: number; conversiones?: number; ab: TestAB | null; created_at: string; updated_at: string;
 };
 const sb = () => supabase();
-const fila = (p: Pagina): Pagina => ({ ...p, borrador: normalizar(p.borrador), publicado: p.publicado ? normalizar(p.publicado) : null });
+const fila = (p: Pagina): Pagina => ({
+  ...p, borrador: normalizar(p.borrador), publicado: p.publicado ? normalizar(p.publicado) : null,
+  ab: p.ab ? { ...p.ab, pesos: p.ab.pesos ?? {}, variantes: (p.ab.variantes ?? []).map((v) => ({ ...v, borrador: normalizar(v.borrador), publicado: v.publicado ? normalizar(v.publicado) : null })) } : null,
+});
+/** La página pública se guarda en caché: tras cambiar algo que se ve fuera, se borra esa copia (tarda menos de 1 minuto en verse). */
+const refrescar = (...slugs: (string | null | undefined)[]) => refrescarLanding(slugs.filter((s): s is string => !!s)).catch(() => {});
+async function slugActual(id: string) {
+  const { data } = await sb().from("mkt_lan_paginas").select("slug").eq("id", id).maybeSingle();
+  return (data as { slug: string } | null)?.slug ?? null;
+}
 
 export const slugDe = (t: string) => t.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "pagina";
 export const slugValido = (s: string) => /^[a-z0-9]+(-[a-z0-9]+)*$/.test(s) && s.length >= 2 && s.length <= 80;
@@ -55,21 +65,51 @@ export async function guardarPagina(id: string, cambios: Partial<Pick<Pagina, "n
     const libre = await slugLibre(cambios.slug, id);
     if (libre !== cambios.slug) throw new Error(`La dirección «${cambios.slug}» ya la usa otra página o formulario. Prueba con «${libre}».`);
   }
+  const fuera = cambios.slug !== undefined || cambios.activo !== undefined;
+  const antes = fuera ? await slugActual(id) : null;
   const { error } = await sb().from("mkt_lan_paginas").update(cambios).eq("id", id);
   fallo(error);
+  if (fuera) await refrescar(antes, cambios.slug);
 }
-export async function publicarPagina(id: string, contenido: Landing) {
-  const { error } = await sb().from("mkt_lan_paginas").update({ publicado: contenido, publicado_at: new Date().toISOString(), activo: true }).eq("id", id);
+/** Publica la versión A y, si hay test A/B, todas sus versiones a la vez. */
+export async function publicarPagina(id: string, contenido: Landing, ab?: TestAB | null) {
+  const cambios: Record<string, unknown> = { publicado: contenido, publicado_at: new Date().toISOString(), activo: true };
+  if (ab) cambios.ab = { ...ab, variantes: ab.variantes.map((v) => ({ ...v, publicado: v.borrador })) };
+  const { error } = await sb().from("mkt_lan_paginas").update(cambios).eq("id", id);
   fallo(error);
+  await refrescar(await slugActual(id));
+}
+/** Guarda el test A/B (versiones en borrador, reparto, activo). Si cambia lo que ve el público, se refresca la página. */
+export async function guardarAB(id: string, ab: TestAB | null, refrescarFuera = false) {
+  const { error } = await sb().from("mkt_lan_paginas").update({ ab }).eq("id", id);
+  fallo(error);
+  if (refrescarFuera) await refrescar(await slugActual(id));
+}
+/** Termina el test quedándose con una versión: pasa a ser la página (borrador y publicada) y se quitan las demás. */
+export async function quedarseCon(id: string, contenido: Landing) {
+  const { error } = await sb().from("mkt_lan_paginas").update({ borrador: contenido, publicado: contenido, publicado_at: new Date().toISOString(), ab: null }).eq("id", id);
+  fallo(error);
+  await refrescar(await slugActual(id));
+}
+export type DiaAB = { variante: string; dia: string; visitas: number; clics: number; conversiones: number };
+/** Resultados del test por versión y día. */
+export async function leerResultadosAB(pid: string, desde?: string): Promise<DiaAB[]> {
+  let q = sb().from("mkt_lan_ab_dias").select("variante,dia,visitas,clics,conversiones").eq("pagina_id", pid);
+  if (desde) q = q.gte("dia", desde.slice(0, 10));
+  const { data, error } = await q;
+  fallo(error);
+  return (data ?? []) as DiaAB[];
 }
 export async function duplicarPagina(p: Pagina): Promise<string> {
   return crearPagina(p.empresa_id, { nombre: `${p.nombre} (copia)`, grupo: p.grupo, contenido: p.borrador, slug: `${p.slug}-copia` });
 }
 export async function borrarPagina(id: string) {
+  const antes = await slugActual(id);
   const { error } = await sb().from("mkt_lan_paginas").delete().eq("id", id);
   fallo(error);
+  await refrescar(antes);
 }
-export type Dia = { pagina_id: string; dia: string; visitas: number; clics: number };
+export type Dia = { pagina_id: string; dia: string; visitas: number; clics: number; conversiones?: number };
 export async function leerDias(desde: string): Promise<Dia[]> {
   const { data } = await sb().from("mkt_lan_dias").select("*").gte("dia", desde);
   return (data ?? []) as Dia[];
@@ -96,12 +136,12 @@ export async function leerDestinos(eid: string): Promise<Destinos> {
   return { formularios: (f.data ?? []) as Destinos["formularios"], calendarios: ((c.data ?? []) as { slug: string | null; nombre: string }[]).filter((x) => x.slug) as { slug: string; nombre: string }[] };
 }
 
-export type Evento = { tipo: "clic" | "scroll" | "video"; bloque: string | null; x: number | null; y: number | null; valor: number | null; extra: number | null; movil: boolean; visita: string; created_at: string };
+export type Evento = { tipo: "clic" | "scroll" | "video"; bloque: string | null; x: number | null; y: number | null; valor: number | null; extra: number | null; movil: boolean; visita: string; created_at: string; variante?: string | null };
 /** Clics, scroll y vídeo de una landing desde una fecha (para el mapa de calor y la retención). */
 export async function leerEventos(pid: string, desde: string): Promise<Evento[]> {
   const out: Evento[] = [];
   for (let i = 0; i < 10; i++) {
-    const { data, error } = await sb().from("mkt_lan_eventos").select("tipo,bloque,x,y,valor,extra,movil,visita,created_at")
+    const { data, error } = await sb().from("mkt_lan_eventos").select("tipo,bloque,x,y,valor,extra,movil,visita,created_at,variante")
       .eq("pagina_id", pid).gte("created_at", desde).order("id").range(i * 1000, i * 1000 + 999);
     fallo(error);
     out.push(...((data ?? []) as Evento[]));
