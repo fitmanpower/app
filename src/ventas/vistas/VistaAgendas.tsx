@@ -14,6 +14,7 @@ import { origenesActuales, sistemaDe, sistemasDe, TIPOS_CALENDARIO } from "@/mar
 import { CON_RESULTADO, RESULTADOS, MIN_LLAMADAS_CIERRE, MODOS_AGENDA, MOMENTOS_EMBUDO, modoDe, notificacionesDe, porcentajesCierre, PREGUNTA_TELEFONO, slugDe, TITULO_EVENTO, type Agenda, type CondicionExtra, condicionesExtra, type DiaExtra, type Enlace, type Formulario, type Franja, type Horario, type Persona, type Recordatorio } from "../logica";
 import { Franjas } from "./VistaEquipo";
 import { RevisarCalendario } from "./RevisarCalendario";
+import { lanzActual, leerEmbudosLanz } from "@/marketing/embudos/lanzamientos";
 import { EditorAvisos, type PestanaAvisos } from "./EditorAvisos";
 import { EditorPixeles } from "./EditorPixeles";
 import { FlujosEditor, RecetasPrellamada } from "./FlujosEditor";
@@ -323,6 +324,7 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, seccion, en
             <div className="ge-2">
               <label className="ge-campo">Setter de este calendario<SelectSetter valor={x.setter ?? null} setters={setters} editor={editor} onCambio={(v) => set("setter", v ?? null)} /></label>
               <SelectTipoLlamada empresa={x.empresa_id} valor={x.tipo_llamada ?? null} editor={editor} onCambio={(v) => set("tipo_llamada", v)} />
+              <SelectEmbudo empresa={x.empresa_id} valor={x.embudo_id ?? null} editor={editor} onCambio={(v) => set("embudo_id", v)} />
             </div>
             {x.setter === SETTER_AUTO && <ReglasAtribucion empresa={x.empresa_id} valor={x.atribucion_id} onCambio={(v) => set("atribucion_id", v)} editor={editor} setters={setters} aviso={aviso} />}
             <label className="ge-switch"><input type="checkbox" checked={x.activo} disabled={!editor} onChange={(e) => set("activo", e.target.checked)} /><span />Calendario activo</label>
@@ -800,6 +802,22 @@ function FormPreseleccion({ eid, valor, onCambio, editor, igual }: { eid: string
     <small>{igual !== undefined ? "Haz un enlace por formulario (puesto): todos en el mismo calendario de contratación." : "Al reservar, la llamada se une a la respuesta del candidato en ese formulario (mismo email o teléfono). Si tienes varios formularios, cámbialo en cada enlace de reserva."}</small></label>;
 }
 
+/** Detalles básicos › Embudo: sus lanzamientos dan las variables ({{fecha_clase_1}}, {{enlace_clase_1}}, las propias…) a los textos del calendario. */
+function SelectEmbudo({ empresa, valor, editor, onCambio }: { empresa: string; valor: string | null; editor: boolean; onCambio: (v: string | null) => void }) {
+  const [ops, setOps] = useState<{ id: string; nombre: string }[] | null>(null);
+  useEffect(() => { leerEmbudosLanz(empresa).then(setOps, () => setOps([])); }, [empresa]);
+  if (ops && !ops.length && !valor) return null;
+  return (
+    <label className="ge-campo">Embudo del que salen las variables
+      <select value={valor ?? ""} disabled={!editor || !ops} onChange={(e) => onCambio(e.target.value || null)}>
+        <option value="">— Ninguno —</option>
+        {(ops ?? []).map((o) => <option key={o.id} value={o.id}>{o.nombre}</option>)}
+      </select>
+      <small>Podrás usar en la descripción, la confirmación y los avisos las fechas y variables de sus lanzamientos, como {"{{fecha_clase_1}}"}. Cada lead ve las de su lanzamiento.</small>
+    </label>
+  );
+}
+
 /** Detalles básicos › Tipo de llamada (los de Grabaciones › Tipos de llamada): al grabarse, la llamada se analiza como ese tipo. */
 /** igual = en un enlace: «Igual que el calendario» (valor vacío) con el tipo del calendario. */
 function SelectTipoLlamada({ empresa, valor, editor, onCambio, igual }: { empresa: string; valor: string | null; editor: boolean; onCambio: (v: string) => void; igual?: string | null }) {
@@ -824,6 +842,8 @@ function SelectTipoLlamada({ empresa, valor, editor, onCambio, igual }: { empres
 function PrellamadaPorResultado({ x, set, editor, aviso, equipo }: { x: Agenda; set: <K extends keyof Agenda>(k: K, v: Agenda[K]) => void; editor: boolean; aviso: (t: string) => void; equipo: Persona[] }) {
   const [tab, setTab] = useState<PestanaAvisos>("cualifica");
   const pestanas: { k: PestanaAvisos; t: string }[] = [...RESULTADOS.map((r) => ({ k: r.k as PestanaAvisos, t: `${r.i} ${r.t}` })), { k: "equipo", t: "👥 Avisos al equipo" }];
+  const [vars, setVars] = useState<Record<string, string>>();
+  useEffect(() => { let vivo = true; if (x.embudo_id) lanzActual(x.embudo_id).then((l) => { if (vivo) setVars(l?.vars); }, () => undefined); return () => { vivo = false; }; }, [x.embudo_id]);
   const ayuda: Record<PestanaAvisos, string> = {
     cualifica: "El formulario dice que cualifica (o el calendario no tiene formulario).",
     setteo: "El formulario dice que necesita hablar antes con el setter. Cuando el setter la confirme, arranca la prellamada del closer.",
@@ -842,7 +862,7 @@ function PrellamadaPorResultado({ x, set, editor, aviso, equipo }: { x: Agenda; 
         <RecetasPrellamada x={x} set={set} editor={editor} aviso={aviso} resultado={tab} />
         <h4 className="pre-h">Mensajes y avisos automáticos (al lead, al closer, al setter o a Slack: confirmación, recordatorios…)</h4>
       </>}
-      <EditorAvisos lista={notificacionesDe(x)} onChange={(l) => set("notificaciones", l)} equipo={equipo} editor={editor} pestana={tab} sinPestanas />
+      <EditorAvisos lista={notificacionesDe(x)} onChange={(l) => set("notificaciones", l)} equipo={equipo} editor={editor} pestana={tab} sinPestanas vars={x.embudo_id ? vars : undefined} />
     </div>
   );
 }

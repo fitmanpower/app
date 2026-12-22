@@ -45,8 +45,9 @@ function resumen(n: Notificacion, equipo: Persona[]) {
 }
 
 export type PestanaAvisos = Pestana;
-export function EditorAvisos({ lista, onChange, equipo, editor, pestana, sinPestanas }: { lista: Notificacion[]; onChange: (l: Notificacion[]) => void; equipo: Persona[]; editor: boolean;
-  /** Pestaña elegida desde fuera (Automatizar prellamada); con sinPestanas no se pinta la barra de pestañas. */ pestana?: Pestana; sinPestanas?: boolean }) {
+export function EditorAvisos({ lista, onChange, equipo, editor, pestana, sinPestanas, vars }: { lista: Notificacion[]; onChange: (l: Notificacion[]) => void; equipo: Persona[]; editor: boolean;
+  /** Pestaña elegida desde fuera (Automatizar prellamada); con sinPestanas no se pinta la barra de pestañas. */ pestana?: Pestana; sinPestanas?: boolean;
+  /** Variables del lanzamiento, si el calendario va con un embudo. */ vars?: Record<string, string> }) {
   const [tabPropia, setTab] = useState<Pestana>("cualifica");
   const tab = pestana ?? tabPropia;
   const [abierta, setAbierta] = useState<string | null>(null);
@@ -115,7 +116,7 @@ export function EditorAvisos({ lista, onChange, equipo, editor, pestana, sinPest
               <div className="av-grupo-t">{m.t}</div>
               {!de.length && <p className="av-vacio">Nada.</p>}
               {de.map((n) => (
-                <Aviso key={n.id} n={n} tab={tab} equipo={equipo} editor={editor} abierta={abierta === n.id} onAbrir={() => setAbierta(abierta === n.id ? null : n.id)}
+                <Aviso key={n.id} vars={vars} n={n} tab={tab} equipo={equipo} editor={editor} abierta={abierta === n.id} onAbrir={() => setAbierta(abierta === n.id ? null : n.id)}
                   onCambio={(c) => cambiar(n.id, c)} onQuitar={() => onChange(lista.filter((x) => x.id !== n.id))} onSeparar={() => separar(n)} />
               ))}
               {editor && <button type="button" className="ge-mas" onClick={() => anadir(m.k)}>+ Añadir mensaje</button>}
@@ -129,7 +130,7 @@ export function EditorAvisos({ lista, onChange, equipo, editor, pestana, sinPest
 
 const cuandoTxt = (n: Notificacion) => n.momento === "recordatorio" ? `${antesTxt(n.antes_min)} antes` : (n.despues_min ?? 0) > 0 ? `a ${antesTxt(n.despues_min)}` : "al momento";
 
-function Aviso({ n, tab, equipo, editor, abierta, onAbrir, onCambio, onQuitar, onSeparar }: { n: Notificacion; tab: Pestana; equipo: Persona[]; editor: boolean; abierta: boolean; onAbrir: () => void; onCambio: (c: Partial<Notificacion>) => void; onQuitar: () => void; onSeparar: () => void }) {
+function Aviso({ n, vars, tab, equipo, editor, abierta, onAbrir, onCambio, onQuitar, onSeparar }: { n: Notificacion; vars?: Record<string, string>; tab: Pestana; equipo: Persona[]; editor: boolean; abierta: boolean; onAbrir: () => void; onCambio: (c: Partial<Notificacion>) => void; onQuitar: () => void; onSeparar: () => void }) {
   const equipoTab = tab === "equipo";
   const res = resultadosDe(n);
   const compartido = !equipoTab && res.length > 1;
@@ -219,7 +220,8 @@ function Aviso({ n, tab, equipo, editor, abierta, onAbrir, onCambio, onQuitar, o
           <label className="ge-campo">{n.modo === "ia" && n.para === "lead" && n.canal !== "slack" ? "Texto de ejemplo (y de reserva)" : "Texto"}<textarea ref={texto} rows={6} value={n.texto ?? def.texto} disabled={!editor} onChange={(e) => onCambio({ texto: e.target.value })} />
             <small>*negrita* y _cursiva_. Pulsa una variable para meterla donde está el cursor.</small></label>
           {editor && <div className="av-vars">{VARIABLES_AVISO.filter((v) => n.para === "lead" && n.canal !== "slack" ? !["ficha", "titulo", "no_cualifica", "setter"].includes(v.k) : true)
-            .map((v) => <button key={v.k} type="button" title={v.t} onClick={() => insertar(v.k)}>{`{${v.k}}`}</button>)}</div>}
+            .map((v) => <button key={v.k} type="button" title={v.t} onClick={() => insertar(v.k)}>{`{${v.k}}`}</button>)}
+            {Object.entries(vars ?? {}).filter(([k]) => !VARIABLES_AVISO.some((v) => v.k === k)).map(([k, v]) => <button key={k} type="button" title={`Del lanzamiento: ${v}`} onClick={() => insertar(k)}>{`🚀 {${k}}`}</button>)}</div>}
           {(n.texto != null || n.asunto != null) && editor && <button type="button" className="ge-mas" onClick={() => onCambio({ texto: undefined, asunto: undefined })}>Volver al texto por defecto</button>}
           {n.para === "lead" && n.canal !== "slack" && n.momento !== "cancelada" && n.momento !== "no_asiste" && (
             <label className="av-check"><input type="checkbox" checked={!!n.enlaces} disabled={!editor} onChange={(e) => onCambio({ enlaces: e.target.checked })} />

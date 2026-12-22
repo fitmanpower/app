@@ -43,11 +43,11 @@ function Espera({ p, cambiar, cat }: { p: P<"espera">; cambiar: (p: Paso) => voi
   if (p.modo === "fecha") return <label>Día y hora (hora de España)<input type="datetime-local" value={p.at ? isoAMadrid(p.at) : ""} onChange={(e) => cambiar({ ...p, at: e.target.value ? madridAIso(e.target.value) : "" })} /><small>Quien llegue a este paso cuando la fecha ya ha pasado salta hasta la siguiente espera.</small></label>;
   if (p.modo === "condicion") return <><EditorReglas rs={p.reglas} cambiar={(reglas) => cambiar({ ...p, reglas })} cat={cat} />
     <div className="em-regla"><span>Si no lo hace, sigue después de</span><input type="number" aria-label="Cuánto" min={1} max={999} value={p.n} onChange={(e) => cambiar({ ...p, n: entero(e.target.value, 1, 999) })} /><Unidad u={p.u} cambiar={(u) => cambiar({ ...p, u })} /></div></>;
-  return <EsperaEvento p={p} cambiar={cambiar} />;
+  return <EsperaEvento p={p} cambiar={cambiar} fechas={cat.fechas} />;
 }
 
-function EsperaEvento({ p, cambiar }: { p: Extract<Paso, { t: "espera"; modo: "evento" }>; cambiar: (p: Paso) => void }) {
-  const ini = partirMin(p.min ?? 0), base = { id: p.id, t: "espera", modo: "evento" } as const;
+function EsperaEvento({ p, cambiar, fechas }: { p: Extract<Paso, { t: "espera"; modo: "evento" }>; cambiar: (p: Paso) => void; fechas?: { v: string; t: string }[] }) {
+  const ini = partirMin(p.min ?? 0), base = { id: p.id, t: "espera" as const, modo: "evento" as const, ...(p.k ? { k: p.k } : {}) };
   // El signo y la unidad se guardan aparte: con 0 no hay signo, y 60 minutos no debe convertirse en 1 hora mientras se escribe.
   const [u, setU] = useState<U>(ini.u), [antes, setAntes] = useState((p.min ?? p.d ?? -1) <= 0);
   const porDia = p.d !== undefined, n = porDia ? Math.abs(p.d!) : Math.round(Math.abs(p.min ?? 0) / POR[u]);
@@ -59,6 +59,7 @@ function EsperaEvento({ p, cambiar }: { p: Extract<Paso, { t: "espera"; modo: "e
       <input type="number" aria-label="Cuánto" min={0} max={999} value={n} onChange={(e) => poner(entero(e.target.value, 0, 999), u, antes)} />
       {porDia ? <span>días</span> : <Unidad u={u} cambiar={(x) => poner(n, x, antes)} />}
       <select aria-label="Antes o después" value={antes ? "a" : "d"} onChange={(e) => poner(n, u, e.target.value === "a")}><option value="a">antes</option><option value="d">después</option></select>
+      {(fechas || p.k) && <select aria-label="De qué fecha" value={p.k ?? ""} onChange={(e) => cambiar({ ...p, k: e.target.value || undefined })}><option value="">de la primera clase</option>{p.k && !fechas?.some((f) => f.v === p.k) && <option value={p.k}>de {p.k} (ya no está)</option>}{fechas?.map((f) => <option key={f.v} value={f.v}>de {f.t}</option>)}</select>}
     </div>
     <small className="em-mut">{porDia ? "0 días = el mismo día del evento." : "0 = justo cuando empieza."} Quien se apunta tarde no recibe de golpe lo que ya pasó: salta hasta la siguiente espera.</small></>;
 }
