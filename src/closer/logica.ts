@@ -70,6 +70,26 @@ export function fupEstado(s: string | null | undefined): "vencido" | "hoy" | "fu
 }
 export const fupAbierto = (l: LlamadaCloser) => l.estado === "en_fup" && !!l.fup_at;
 
+// ───── Lo importante que falta (sale en rojo) ─────
+type ParaFaltas = Pick<LlamadaCloser, "estado" | "inicio" | "fup_at" | "resultado_motivo" | "contratado" | "recolectado" | "pago_ok" | "inicio_programa" | "coach" | "grupo_wa"> & { fin?: string | null };
+/** Solo lo que ya toca: resultado de una llamada que ya pasó, alta incompleta de una venta (y qué falta),
+ *  follow-up sin día o vencido y el motivo de una «No cerrada». Una llamada futura no tiene nada que falte. */
+export function faltas(l: Partial<ParaFaltas> & Pick<ParaFaltas, "estado" | "inicio">): { k: string; t: string }[] {
+  const out: { k: string; t: string }[] = [];
+  if (sinResultado(l.estado) && new Date(l.fin || l.inicio) < new Date()) out.push({ k: "resultado", t: "Falta resultado" });
+  if (VENTAS.includes(l.estado)) {
+    const ch = checksAlta(l as LlamadaCloser);
+    const no = CHECKS_ALTA.filter((c) => !ch[c.k]).map((c) => c.t);
+    if (no.length) out.push({ k: "alta", t: "Falta alta: " + no.join(", ") });
+  }
+  if (l.estado === "en_fup") {
+    if (!l.fup_at) out.push({ k: "fup", t: "Falta día de follow-up" });
+    else if (fupEstado(l.fup_at) === "vencido") out.push({ k: "fup", t: "Follow-up vencido" });
+  }
+  if (l.estado === "no_cerrada" && !l.resultado_motivo?.trim()) out.push({ k: "motivo", t: "Falta motivo de no compra" });
+  return out;
+}
+
 // ───── Periodos ─────
 export type Periodo = "hoy" | "semana" | "webinar" | "mes";
 export const PERIODOS: { k: Periodo; t: string }[] = [

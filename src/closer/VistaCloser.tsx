@@ -12,11 +12,11 @@ import ChatWhatsApp from "@/formularios/vistas/ChatWhatsApp";
 import { leerConversacionesTel, tel9De, type ConvTel } from "@/formularios/datos";
 import { guardarLlamada, inicioWebinar, leerFivo, leerLlamadasCloser, leerOfertas, leerVisibles, type Agenda, type FivoCita, type LlamadaCloser, type Oferta, type Persona, type Resultado, type Visibles } from "./datos";
 import {
-  aDia, CHIPS, checksAlta, CHECKS_ALTA, CON_PASO, cumpleChip, deDia, esCierre, esHoy, esPendiente, euros, faltaResultado, fechaHora, fupAbierto, fupEstado,
-  metricas, pct, PERIODOS, rangoPeriodo, RESULTADOS, sinConfirmar, sinResultado, type Chip, type CheckAlta, type Periodo,
+  aDia, CHIPS, checksAlta, CHECKS_ALTA, CON_PASO, cumpleChip, deDia, esCierre, esHoy, esPendiente, euros, faltaResultado, faltas, fechaHora, fupAbierto, fupEstado,
+  metricas, pct, PERIODOS, rangoPeriodo, sinConfirmar, type Chip, type CheckAlta, type Periodo,
 } from "./logica";
 import { ModalResultado } from "./ModalResultado";
-import { FichaLlamada } from "./FichaLlamada";
+import { FichaCita } from "@/ventas/vistas/FichaCita";
 import { Ajustes } from "./Ajustes";
 import { EtiquetaRevision, llamadaHecha, ModalPedirRevision, useEsRevisor } from "./Revision";
 import { leerRevisiones, type Revision } from "./datos";
@@ -269,13 +269,12 @@ export function VistaCloser() {
                 const fv = fivo.get(l.id);
                 const ch = checksAlta(l);
                 const rv = revs.get(l.id);
+                const fl = faltas(l);
                 return (
-                  <tr key={l.id} className={(ficha === l.id ? "sel" : "") + (["cancelada", "pendiente_reagenda", "reagendada"].includes(l.estado) ? " elim" : "")}
+                  <tr key={l.id} className={(ficha === l.id ? "sel" : "") + (["cancelada", "pendiente_reagenda", "reagendada"].includes(l.estado) ? " elim" : "") + (fl.length ? " cl-con-falta" : "")}
                     onClick={(e) => { if ((e.target as HTMLElement).closest("a,button,select,input,label")) return; setFicha(l.id); }}>
                     <td><button type="button" className="cl-lead" onClick={() => setFicha(l.id)}>
-                      {l.persona_id
-                        ? <Link href={`/crm/persona/${l.persona_id}`} target="_blank" className="cl-lead-nombre" title="Abrir su ficha completa: formulario, conversaciones, llamadas e historial">{l.nombre || l.email || "Sin nombre"} ↗</Link>
-                        : <b>{l.nombre || l.email || "Sin nombre"}</b>}
+                      <b className="cl-lead-nombre" title="Abrir la llamada con toda la información del lead">{l.nombre || l.email || "Sin nombre"}</b>
                       <span>{[l.telefono, l.email].filter(Boolean).join(" · ")}</span>
                       <span className="cl-chips-lead"><span className="cl-origen" title={l.enlace ? "Enlace: " + l.enlace : undefined}>{origenDe(l)}</span>{l.setter && <span className="cl-setter">Setter: {l.setter}</span>}{verCloser && !fCloser && <span className="cl-setter">Closer: {nombreCloser(l.equipo_id)}</span>}</span>
                     </button></td>
@@ -285,10 +284,10 @@ export function VistaCloser() {
                         {n > 0 ? <span className="frm-wa-bola" aria-label={tituloWa}>{n > 99 ? "99+" : n}</span> : sinToque ? <span className="frm-wa-bola punto" aria-label={tituloWa} /> : null}
                       </button>) : <span className="mut">—</span>}</td>
                     <td className="cl-fecha"><b className={esHoy(l.inicio) ? "cl-hoy-txt" : ""}>{fechaHora(l.inicio)}</b>
-                      {pasada && sinResultado(l.estado) && <span className="cl-sin-res">Sin resultado</span>}
+                      {!!fl.length && <span className="cl-faltas">{fl.map((f) => <span key={f.k} className="cl-falta">{f.t}</span>)}</span>}
                       {sinConfirmar(l) && <span className="cl-sin-conf" title="El setter aún no ha confirmado esta llamada">Sin confirmar por el setter</span>}
                       {l.persona_id && <Link href={`/conversaciones?p=${l.persona_id}`} target="_blank" className="cl-mini-link" title="Conversación del setter con este lead">Conversación del setter ↗</Link>}</td>
-                    <td><select className="frm-ll-sel cl-estado-sel" style={{ background: est.color + "22", color: est.color, borderColor: est.color + "55" }} value={l.estado} onChange={(e) => cambiarEstado(l, e.target.value)} title={est.ayuda}>
+                    <td><select className={"frm-ll-sel cl-estado-sel" + (fl.some((f) => f.k === "resultado") ? " falta" : "")} style={{ background: est.color + "22", color: est.color, borderColor: est.color + "55" }} value={l.estado} onChange={(e) => cambiarEstado(l, e.target.value)} title={est.ayuda}>
                       {(ESTADOS_ELEGIBLES.some((x) => x.k === l.estado) ? ESTADOS_ELEGIBLES : [...ESTADOS_ELEGIBLES, est]).map((x) => <option key={x.k} value={x.k}>{x.t}</option>)}
                     </select>
                       {esCierre(l) && (l.contratado != null || l.recolectado != null) && <small className="cl-importe">{euros(l.recolectado)}{l.contratado != null && l.contratado !== l.recolectado ? ` de ${euros(l.contratado)}` : ""}</small>}
@@ -330,9 +329,8 @@ export function VistaCloser() {
           ))}</ul>
         </div>
       </div>}
-      {enFicha && <FichaLlamada l={enFicha} origen={origenDe(enFicha)} closer={nombreCloser(enFicha.equipo_id)} oferta={ofertas.find((o) => o.id === enFicha.oferta_id) ?? null}
-        fivo={fivo.get(enFicha.id) ?? null} onRevision={leerRevs} onCerrar={() => setFicha(null)} onGuardar={(c) => guardar(enFicha, c)}
-        onEditarResultado={() => setModal({ id: enFicha.id, inicial: RESULTADOS.some((r) => r.k === enFicha.estado) ? enFicha.estado as Resultado : null, otros: true })} onWhatsApp={() => setChat(enFicha)} />}
+      {enFicha && <FichaCita key={enFicha.id} cita={enFicha} agendas={agendas} equipo={equipo} onCerrar={() => { setFicha(null); leerRevs(); leerWa(); }}
+        onCambio={(n) => actualizar(n)} />}
       {chat?.telefono && <ChatWhatsApp empresa={eid} telefono={chat.telefono} nombre={chat.nombre} conv={convs.get(tel9De(chat.telefono) ?? "") ?? null}
         uso="closer" filtroNum={filtroNumDe(chat)} verSetter onCerrar={() => { setChat(null); leerWa(); }} />}
       {pedirRev && <ModalPedirRevision citaId={pedirRev.id} nombre={pedirRev.nombre || pedirRev.email || "Sin nombre"} onCerrar={() => setPedirRev(null)}
