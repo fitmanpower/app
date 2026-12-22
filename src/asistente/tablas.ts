@@ -8,7 +8,7 @@ export const PROHIBIDAS = ["mkt_credenciales", "mkt_api_claves", "mkt_api_regist
 /** Columnas que no se enseñan nunca (tokens y configuraciones con secretos). */
 export const OCULTAS: Record<string, string[]> = {
   mkt_equipo: ["google", "token_google"], mkt_citas: ["token"], mkt_conexiones: ["cfg"], mkt_frm_respuestas: ["token"],
-  mkt_cl_clientes: ["token"], mkt_grabaciones: ["token"],
+  mkt_cl_clientes: ["token"], mkt_grabaciones: ["token"], mkt_em_contactos: ["token"], mkt_em_cola: ["token", "codigo"],
 };
 
 /** Apartados (permisos del puesto) que dan acceso a cada tabla. Sin entrada = solo administradores. */
@@ -16,6 +16,7 @@ const POR_TABLA: [RegExp, string[]][] = [
   [/^mkt_(ig_|piezas$|leads$|conv_msgs$|peticiones_t$|lead_magnets$|toques$|excluidos$|enlaces$|clics$|pagina_eventos$|fp_docs$)/, ["instagram", "embudos"]],
   [/^mkt_(embudo|wa_dia$|wa_grupos$|sendflow_fotos$|ghl_envios$)/, ["embudos"]],
   [/^mkt_frm_/, ["formularios"]],
+  [/^mkt_em_/, ["emails"]],
   [/^mkt_(agendas|citas|formularios|equipo|grupos_equipo)$/, ["calendarios", "mi_agenda"]],
   [/^mkt_cl_/, ["clientes"]],
   [/^mkt_(personas|mensajes|crm_llamadas|wa_numeros_hist)$/, ["crm_todos", "crm_setting", "crm_llamadas", "crm_clientes", "conversaciones", "conv_closer", "soporte"]],

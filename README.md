@@ -52,3 +52,8 @@ muestra cuántos faltan.
 Motor común (tipos, condiciones, recorrido, puntuación) en `src/formularios/motor.ts`. La función `mkt-formularios` lleva una copia:
 después de cambiarlo, `npm run copiar-motor-formularios`. Tablas `mkt_frm_*` y bucket privado `mkt-formularios`
 (migración `20261216_mkt_frm_formularios.sql`). Independiente de los formularios de las agendas (`mkt_formularios`).
+
+## Emails masivos (Amazon SES)
+Pantalla `/emails` (código en `src/emails`), tablas `mkt_em_*` (migración `20261226_mkt_emails.sql`) y función `mkt-emails`
+(desplegar con `verify_jwt = false`). El HTML lo genera `src/emails/email.ts`; después de cambiarlo, `npm run copiar-emails`.
+El cupo diario, las bajas y el freno por rebotes o quejas están en SQL. Direcciones públicas: `/ec` clic, `/eo` apertura, `/eb` baja.

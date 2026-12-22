@@ -111,9 +111,10 @@ export function Lateral() {
             {item(m, "Métricas", ruta.startsWith("/metricas"), <span className="lat-ico" aria-hidden>📊</span>)}
           </> : null; })()}
 
-          {(ve("/marketing/hoy") || ve("/comunidades")) && <div className="lat-sec">Marketing</div>}
+          {(ve("/marketing/hoy") || ve("/comunidades") || ve("/emails")) && <div className="lat-sec">Marketing</div>}
           {item("/marketing/instagram", "Instagram", IG.includes(ruta), <span className="lat-ico" aria-hidden><LogoIg /></span>)}
           {item("/comunidades", "Comunidades de WhatsApp", ruta.startsWith("/comunidades"), <span className="lat-ico" aria-hidden><IconoComunidad size={16} /></span>)}
+          {item("/emails", "Emails", ruta.startsWith("/emails"), <span className="lat-ico" aria-hidden>✉️</span>)}
 
           {ve("/marketing/embudos") && <div className="lat-sec">Embudos</div>}
           {ve("/marketing/embudos") && embudos.map((e) => item(`/marketing/embudos/${e.id}`, e.nombre, ruta === `/marketing/embudos/${e.id}`, <span className="lat-ico" aria-hidden>{iconoEmbudo(e.nombre)}</span>))}
