@@ -4,8 +4,11 @@
 .pan-pestana span{font-size:10.5px;letter-spacing:.04em}
 .pan-pestana{box-sizing:border-box;width:52px;min-height:50px;justify-content:center}
 .pan-pestana:hover{width:58px}
-:root.asis-abierto .pan-pestana{display:none}
-@media(max-width:600px){.pan-pestana{display:none}}
+:root.asis-abierto .pan-pestana,:root.asis-abierto .pan-pestana-opc{display:none}
+.pan-pestana-opc{position:fixed;right:0;top:calc(50% + 100px);z-index:25;box-sizing:border-box;width:52px;height:28px;border:1px solid var(--line);border-right:0;
+  border-radius:10px 0 0 10px;background:var(--bg);color:var(--ink);cursor:pointer;font-size:14px;line-height:1;box-shadow:0 4px 18px #0002}
+.pan-pestana-opc:hover{width:58px}
+@media(max-width:600px){.pan-pestana,.pan-pestana-opc{display:none}}
 
 .pan-velo{position:fixed;inset:0;z-index:60;background:#0006;display:flex;align-items:center;justify-content:center;padding:16px}
 .pan-opc{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:14px;width:520px;max-width:100%;max-height:calc(100vh - 32px);overflow:auto;padding:16px;box-shadow:0 20px 60px #0005}

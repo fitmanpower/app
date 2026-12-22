@@ -25,6 +25,7 @@ export const useGrabador = () => useContext(C);
 const MIME_VIDEO = ["video/mp4;codecs=avc1,mp4a.40.2", "video/mp4;codecs=avc1.42E01E,mp4a.40.2", "video/mp4;codecs=avc1,opus", "video/mp4",
   "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"];
 const MIME_AUDIO = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"];
+const guardado = (k: string) => { try { return typeof localStorage === "undefined" ? null : localStorage.getItem(k); } catch { return null; } };
 const elegir = (l: string[]) => (typeof MediaRecorder === "undefined" ? "" : l.find((m) => MediaRecorder.isTypeSupported(m)) ?? "");
 const ahoraMs = () => Date.now();
 /** Pestaña nueva para la grabación, abierta en el mismo clic (si se abre después, el navegador la bloquea). */
@@ -66,6 +67,7 @@ export function GrabadorProvider({ children }: { children: React.ReactNode }) {
   const [op, setOp] = useState<OpcionesGrabar>({});
   const [tipo, setTipo] = useState<TipoPantalla>("normal");
   const [titulo, setTitulo] = useState("");
+  const tipoSel = tipo, tituloSel = titulo, opSel = op;
   const [mics, setMics] = useState<MediaDeviceInfo[]>([]);
   const [cams, setCams] = useState<MediaDeviceInfo[]>([]);
   const [mic, setMic] = useState<string>(() => { try { return localStorage.getItem("fmpPanMic") ?? "def"; } catch { return "def"; } });
@@ -91,6 +93,14 @@ export function GrabadorProvider({ children }: { children: React.ReactNode }) {
 
   // Grabación de un feedback desde la página de una llamada grabada (si se abre el grabador ahí sin opciones).
   const llamadaEnRuta = /^\/llamadas\/grabacion\/([0-9a-f-]{36})/.exec(ruta)?.[1] ?? null;
+
+  /** Un clic en ⏺: si ya ha grabado antes, empieza directamente con lo de la última vez (micro, cámara, difuminar, pantalla/ventana/pestaña). */
+  const rapido = () => {
+    if (g.current) { aviso("Ya estás grabando"); return; }
+    const t = guardado("fmpPanTipo");
+    void empezar({ tipo: t === "sop" ? "sop" : "normal", titulo: "", op: {} });
+  };
+  const yaGrabo = guardado("fmpPanYa") === "1";
 
   const abrir = useCallback((o: OpcionesGrabar = {}) => {
     if (g.current) { aviso("Ya estás grabando"); return; }
@@ -137,20 +147,25 @@ export function GrabadorProvider({ children }: { children: React.ReactNode }) {
     void x.ctx?.close().catch(() => {});
   };
 
-  const empezar = async () => {
+  /** Empieza a grabar. Con «rapido» usa lo de la última vez sin enseñar las opciones (un clic en ⏺ y elegir en el navegador). */
+  const empezar = async (rapido?: { tipo: TipoPantalla; titulo: string; op: OpcionesGrabar }) => {
+    const tipo = rapido?.tipo ?? tipoSel, titulo = rapido?.titulo ?? tituloSel, op = rapido?.op ?? opSel;
     setError(null);
     try { localStorage.setItem("fmpPanMic", mic); localStorage.setItem("fmpPanCam", cam); localStorage.setItem("fmpPanPrivado", privado ? "1" : "0"); } catch { /* sin almacenamiento */ }
     const mimeV = elegir(MIME_VIDEO), mimeA = elegir(MIME_AUDIO);
+    const superficie = guardado("fmpPanSuperficie");
     if (!mimeV) { setError("Este navegador no puede grabar vídeo. Usa Chrome, Edge o Firefox en el ordenador."); return; }
     let pantalla: MediaStream, micS: MediaStream | null = null;
     try {
       pantalla = await navigator.mediaDevices.getDisplayMedia({
         video: { frameRate: { ideal: 30, max: 30 }, width: { max: 1920 }, height: { max: 1080 } },
         audio: { echoCancellation: false, noiseSuppression: false } as MediaTrackConstraints,
-        // Opciones de Chrome: dejar elegir también esta pestaña y el sonido del sistema.
-        selfBrowserSurface: "include", systemAudio: "include", surfaceSwitching: "include",
+        // Opciones de Chrome: dejar elegir también esta pestaña y el sonido del sistema, y abrir la ventana del navegador
+        // en lo que se eligió la última vez (pantalla entera, ventana o pestaña). Elegir y compartir lo tiene que hacer la persona: el navegador no deja saltarlo.
+        selfBrowserSurface: "include", systemAudio: "include", surfaceSwitching: "include", monitorTypeSurfaces: "include",
+        ...(superficie ? { video: { frameRate: { ideal: 30, max: 30 }, width: { max: 1920 }, height: { max: 1080 }, displaySurface: superficie } } : {}),
       } as DisplayMediaStreamOptions);
-    } catch { setError("No se compartió ninguna pantalla."); return; }
+    } catch { if (rapido) aviso("No se compartió nada: no se graba"); else setError("No se compartió ninguna pantalla."); return; }
     if (mic !== "no") {
       try { micS = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: mic === "def" ? undefined : { exact: mic }, echoCancellation: true, noiseSuppression: true } }); }
       catch { setError("No se pudo usar el micrófono: se graba sin tu voz."); }
@@ -166,6 +181,12 @@ export function GrabadorProvider({ children }: { children: React.ReactNode }) {
     }
     const vt = pantalla.getVideoTracks()[0];
     const ajustes = vt.getSettings();
+    const elegida = (ajustes as { displaySurface?: string }).displaySurface;
+    try {
+      if (elegida) localStorage.setItem("fmpPanSuperficie", elegida);
+      localStorage.setItem("fmpPanTipo", tipo === "feedback" ? "normal" : tipo);
+      localStorage.setItem("fmpPanYa", "1");
+    } catch { /* sin almacenamiento */ }
     let fila: Pantalla;
     try {
       const y = await yo(sesion.empresaId);
@@ -181,7 +202,7 @@ export function GrabadorProvider({ children }: { children: React.ReactNode }) {
       });
     } catch (e) {
       pantalla.getTracks().forEach((k) => k.stop()); micS?.getTracks().forEach((k) => k.stop()); void ctx?.close();
-      setError("No se pudo empezar: " + (e as Error).message); return;
+      setError("No se pudo empezar: " + (e as Error).message); if (rapido) setFase("opciones"); return;
     }
 
     const stream = new MediaStream([vt, ...(audio ? [audio] : [])]);
@@ -306,12 +327,15 @@ export function GrabadorProvider({ children }: { children: React.ReactNode }) {
     <C.Provider value={valor}>
       {children}
       {puede && fase === "cerrado" && (
-        <button type="button" className="pan-pestana" onClick={() => abrir(llamadaEnRuta ? { tipo: "feedback", grabacionId: llamadaEnRuta } : {})}
-          title="Grabar la pantalla (vídeo con transcripción y resumen)" aria-label="Grabar la pantalla">⏺<span>Grabar</span></button>
+        <div className="pan-pestanas">
+          <button type="button" className="pan-pestana" onClick={(e) => (llamadaEnRuta || !yaGrabo || e.shiftKey ? abrir(llamadaEnRuta ? { tipo: "feedback", grabacionId: llamadaEnRuta } : {}) : rapido())}
+            title={yaGrabo && !llamadaEnRuta ? "Grabar ya, como la última vez (⚙ debajo para cambiar micro, cámara…)" : "Grabar la pantalla (vídeo con transcripción y resumen)"} aria-label="Grabar la pantalla">⏺<span>Grabar</span></button>
+          {yaGrabo && !llamadaEnRuta && <button type="button" className="pan-pestana-opc" onClick={() => abrir({})} title="Opciones de grabación (micro, cámara, tipo, título…)" aria-label="Opciones de grabación">⚙</button>}
+        </div>
       )}
       {fase === "opciones" && (
         <Opciones op={op} tipo={tipo} setTipo={setTipo} titulo={titulo} setTitulo={setTitulo} mics={mics} cams={cams} mic={mic} setMic={setMic} cam={cam} setCam={setCam}
-          privado={privado} setPrivado={setPrivado} error={error} llamadaEnRuta={llamadaEnRuta} setOp={setOp} onCerrar={() => setFase("cerrado")} onEmpezar={empezar} />
+          privado={privado} setPrivado={setPrivado} error={error} llamadaEnRuta={llamadaEnRuta} setOp={setOp} onCerrar={() => setFase("cerrado")} onEmpezar={() => void empezar()} />
       )}
       {fase === "cuenta" && <div className="pan-cuenta" aria-live="assertive"><b>{cuenta}</b><button type="button" className="btn" onClick={cancelar}>Cancelar</button></div>}
       {enMarcha && camStream && !camFuera && <Burbuja stream={camStream} />}
