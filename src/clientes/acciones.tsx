@@ -30,7 +30,8 @@ export function placeProgram(k: Kit, p: any, cid: string, start: string, depth =
   let firstPlan: string | null = null;
   W.forEach((w, wi) => w.days.forEach((d: any[], di: number) => d.forEach((t: any) => {
     const date = addD(start, wi * 7 + di);
-    const o: any = { id: uid(), clientId: cid, type: t.type, date, title: ptLabel(k, t), programId: p.id, programName: p.name + " · semana " + (wi + 1) };
+    // Se copian todos los datos de la tarea del programa (vídeo, documento, formulario, texto…).
+    const o: any = { ...JSON.parse(JSON.stringify(t)), id: uid(), clientId: cid, type: t.type, date, title: ptLabel(k, t), programId: p.id, programName: p.name + " · semana " + (wi + 1) };
     if (t.type === "workout") { o.items = JSON.parse(JSON.stringify(t.items || [])); o.wtype = t.wtype || "standard"; o.text = t.text || ""; o.wid = t.wid || ""; }
     if (t.type === "habito") o.habId = t.habId;
     if (t.type === "mensaje") o.msg = t.msg;
