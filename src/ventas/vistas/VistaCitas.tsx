@@ -3,8 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { leerAgendas, leerCitas, leerEquipo } from "../datos";
-import { ESTADOS_ELEGIBLES, estadoDe, type Agenda, type Cita, type Persona } from "../logica";
-import { FichaCita, tinte } from "./FichaCita";
+import { ESTADOS_VISIBLES, estadoDe, type Agenda, type Cita, type Persona } from "../logica";
+import { FichaCita, faltasLlamada, tinte } from "./FichaCita";
 import { Filtros, pasaFiltros, useFiltros } from "./Filtros";
 
 const diaTxt = (d: string) => new Date(d).toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long" });
@@ -47,7 +47,7 @@ export function VistaCitas() {
         <Filtros f={f} setF={setF} agendas={agendas} equipo={equipo} />
       </div>
       <div className="gc-ley">
-        {ESTADOS_ELEGIBLES.map((e) => <span key={e.k} style={{ textDecoration: e.k === "cancelada" ? "line-through" : undefined }}><i style={{ background: e.color }} />{e.t}</span>)}
+        {ESTADOS_VISIBLES.map((e) => <span key={e.k} style={{ textDecoration: e.k === "cancelada" ? "line-through" : undefined }}><i style={{ background: e.color }} />{e.t}</span>)}
       </div>
       {!citas ? <div className="empty">Cargando citas…</div> : !porDia.length ? <div className="empty">No hay citas {vista === "proximas" ? "próximas" : "en los últimos 30 días"}{f.origen.length + f.quien.length + f.estado.length ? " con estos filtros" : ""}.</div> : (
         porDia.map((dia) => (
@@ -55,14 +55,16 @@ export function VistaCitas() {
             <h3>{diaTxt(dia[0].inicio)} <span className="meta">· {dia.length} {dia.length === 1 ? "llamada" : "llamadas"}</span></h3>
             {dia.map((c) => {
               const e = estadoDe(c.estado);
+              const fl = faltasLlamada(c, agendas);
               return (
-                <div key={c.id} className={"ven-cita" + (c.cualifica === false ? " no" : "") + (c.estado === "cancelada" ? " tachada" : "")}
+                <div key={c.id} className={"ven-cita" + (fl.length ? " con-falta" : "") + (c.cualifica === false ? " no" : "") + (c.estado === "cancelada" ? " tachada" : "")}
                   style={{ borderLeftColor: e.color, background: tinte(e.color, 0.07) }}>
                   <button type="button" className="ven-cita-fila" onClick={() => setAbierta(c.id)}>
                     <b className="ven-hora">{horaTxt(c.inicio)}</b>
                     <span className="ven-quien"><b>{c.nombre ?? "Sin nombre"}</b><span className="meta">{agendas.find((a) => a.id === c.agenda_id)?.nombre ?? "—"}{c.setter ? ` · setter ${c.setter}` : ""}</span></span>
                     <span className="ven-closer">{equipo.find((p) => p.id === c.equipo_id)?.nombre ?? "Sin closer"}</span>
                     {c.cualifica === false && <span className="pill warn" title={c.motivos.join("\n")}>No cualifica</span>}
+                    {fl.map((f) => <span key={f.k} className="cl-falta">{f.t}</span>)}
                     <span className="pill" style={{ color: e.color, background: tinte(e.color), borderColor: e.color, textDecoration: c.estado === "cancelada" ? "line-through" : undefined }}>{e.t}</span>
                   </button>
                 </div>

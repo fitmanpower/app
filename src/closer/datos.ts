@@ -5,7 +5,8 @@ import { fallo } from "@/marketing/datos/sesion";
 import type { Agenda, Persona } from "@/ventas/logica";
 import type { Resumen, Analisis } from "@/crm/grabaciones";
 
-export type Resultado = "sin_cerrar" | "en_fup" | "reserva" | "cerrada" | "no_entra";
+/** Estados que cierran la llamada (se eligen en el paso guiado o en el aviso de llamadas sin resultado). */
+export type Resultado = "cerrada" | "reserva" | "en_fup" | "no_cerrada" | "no_asiste" | "realizada_no_cualifica" | "pendiente_reagenda";
 export type NotaCloser = { t: string; quien?: string | null; texto: string };
 export type LlamadaCloser = {
   id: string; empresa_id: string; agenda_id: string | null; equipo_id: string | null; persona_id: string | null;
@@ -15,6 +16,7 @@ export type LlamadaCloser = {
   resultado: Resultado | null; resultado_motivo: string | null; resultado_at: string | null; fup_at: string | null; freno: string | null;
   notas_closer: NotaCloser[]; oferta_id: string | null; pago_metodo: string | null; contratado: number | null; recolectado: number | null;
   comision: number | null; inicio_programa: string | null; coach: string | null; pago_ok: boolean; grupo_wa: boolean; notas_coach: string | null;
+  /** Tipo de lead (lista configurable): para elegir a quién invitar en cada repesca o lanzamiento. */ tipo_lead?: string | null;
 };
 export type Oferta = { id: string; empresa_id: string; nombre: string; precio: number | null; comision_pct: number; activa: boolean; orden: number };
 export type FivoCita = { id: string; cita_id: string; estado: string; resumen: Resumen | null; analisis: Analisis | null; inicio: string | null; duracion_s: number | null };
@@ -22,6 +24,8 @@ export type Visibles = { admin: boolean; yo: string[]; ids: string[] };
 
 const CAMPOS = "id,empresa_id,agenda_id,equipo_id,persona_id,inicio,fin,estado,created_at,nombre,email,telefono,instagram,setter,enlace,meet_url,atribucion," +
   "resultado,resultado_motivo,resultado_at,fup_at,freno,notas_closer,oferta_id,pago_metodo,contratado,recolectado,comision,inicio_programa,coach,pago_ok,grupo_wa,notas_coach";
+/** Con el tipo de lead (si la base de datos aún no lo tiene, se lee sin él). */
+let conTipo = true, tipoProbado = false;
 
 /** Qué closers ve quien ha entrado: los suyos y los de su gente a cargo (admin: todos). */
 export async function leerVisibles(eid: string): Promise<Visibles> {
@@ -35,11 +39,15 @@ export async function leerVisibles(eid: string): Promise<Visibles> {
 export async function leerLlamadasCloser(eid: string, agendasVenta: string[], desde: string | null): Promise<LlamadaCloser[]> {
   if (!agendasVenta.length) return [];
   const sb = supabase();
-  const base = () => sb.from("mkt_citas").select(CAMPOS).eq("empresa_id", eid).in("agenda_id", agendasVenta);
+  const base = () => sb.from("mkt_citas").select(conTipo ? CAMPOS + ",tipo_lead" : CAMPOS).eq("empresa_id", eid).in("agenda_id", agendasVenta);
+  if (!tipoProbado) {
+    const { error } = await sb.from("mkt_citas").select("tipo_lead").limit(1);
+    conTipo = !error; tipoProbado = !error;
+  }
   const [a, b] = await Promise.all([
     (desde ? base().gte("inicio", desde) : base()).order("inicio", { ascending: false }).limit(5000),
     // Follow-ups y reservas siguen vivos aunque la llamada sea antigua.
-    desde ? base().lt("inicio", desde).or("resultado.in.(en_fup,reserva),and(resultado.eq.cerrada,pago_ok.eq.false)").limit(2000) : Promise.resolve({ data: [], error: null }),
+    desde ? base().lt("inicio", desde).or("estado.in.(en_fup,reserva),and(estado.eq.cerrada,pago_ok.eq.false)").limit(2000) : Promise.resolve({ data: [], error: null }),
   ]);
   fallo(a.error); fallo(b.error);
   const m = new Map<string, LlamadaCloser>();
@@ -134,4 +142,47 @@ export async function avisoRevisiones(eid: string): Promise<{ por_revisar: numbe
   const { data } = await supabase().rpc("mkt_revisiones_aviso", { eid });
   const d = (data ?? {}) as { por_revisar?: number; respuestas?: number };
   return { por_revisar: Number(d.por_revisar ?? 0), respuestas: Number(d.respuestas ?? 0) };
+}
+
+// ── Repesca: volver a escribir a quien no cerró (p. ej. para invitarle a un lanzamiento según su tipo de lead) ──
+export type RepescaCfg = { motivos: string[]; tipos: string[] };
+export type Repesca = {
+  id: string; empresa_id: string; nombre: string; objetivo: string | null; mensaje: string | null;
+  estados: string[]; motivos: string[]; tipos: string[]; meses_min: number; activa: boolean; created_at: string;
+};
+export type MarcaRepesca = { repesca_id: string; cita_id: string; estado: "escrito" | "interesada" | "no_interesada" | "descartada"; nota: string | null; por_nombre: string | null; at: string };
+
+/** Motivos de no cierre y tipos de lead de la empresa (vacíos si aún no se han configurado). */
+export async function leerRepescaCfg(eid: string): Promise<RepescaCfg> {
+  const { data, error } = await supabase().from("mkt_empresas").select("repesca_cfg").eq("id", eid).maybeSingle();
+  const c = (error ? null : (data as { repesca_cfg?: Partial<RepescaCfg> } | null)?.repesca_cfg) ?? {};
+  return { motivos: Array.isArray(c.motivos) ? c.motivos : [], tipos: Array.isArray(c.tipos) ? c.tipos : [] };
+}
+export async function guardarRepescaCfg(eid: string, cfg: RepescaCfg) {
+  const { error } = await supabase().rpc("mkt_repesca_cfg_guardar", { eid, cfg });
+  fallo(error);
+}
+export async function leerRepescas(eid: string): Promise<Repesca[]> {
+  const { data, error } = await supabase().from("mkt_repescas").select("*").eq("empresa_id", eid).order("created_at", { ascending: false });
+  if (error) return [];
+  return (data ?? []) as Repesca[];
+}
+export async function guardarRepesca(r: Partial<Repesca> & { empresa_id: string }): Promise<Repesca> {
+  const q = r.id ? supabase().from("mkt_repescas").update(r).eq("id", r.id) : supabase().from("mkt_repescas").insert(r);
+  const { data, error } = await q.select("*").single();
+  fallo(error);
+  return data as Repesca;
+}
+export async function borrarRepesca(id: string) {
+  const { error } = await supabase().from("mkt_repescas").delete().eq("id", id);
+  fallo(error);
+}
+export async function leerMarcas(repesca: string): Promise<MarcaRepesca[]> {
+  const { data, error } = await supabase().from("mkt_repesca_marcas").select("*").eq("repesca_id", repesca);
+  fallo(error);
+  return (data ?? []) as MarcaRepesca[];
+}
+export async function marcarRepesca(repesca: string, cita: string, estado: MarcaRepesca["estado"] | "", nota?: string) {
+  const { error } = await supabase().rpc("mkt_repesca_marcar", { p_repesca: repesca, p_cita: cita, p_estado: estado, p_nota: nota ?? null });
+  fallo(error);
 }

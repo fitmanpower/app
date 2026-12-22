@@ -16,7 +16,7 @@ import { enviarPorGestores, GESTORES_EMAIL } from "./envio-email.ts";
 import { enviarPixeles } from "./pixeles.ts";
 import { motorFlujos } from "./flujos.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { MENSAJE_GRACIAS, TITULO_GRACIAS, paginaFin, type ResultadoReserva, porcentajesCierre, modoDe, PASOS_DEFECTO, pasosDe, type Prellamada, ACTIVAS, POR_REAGENDAR, aplica, enSilencio, envioRecordatorio, estadoDe, calcularHuecos, revisarHuecos, coachEnEquipo, conEnlace, conTelefono, elegirCloser, formPublico, motivosNoCualifica, notificacionesDe, origenDe, rellenar, textoDefecto, tituloAviso, tituloEvento, type AdjuntoFlujo, type Agenda, type Formulario, type Momento, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
+import { MENSAJE_GRACIAS, TITULO_GRACIAS, paginaFin, type ResultadoReserva, CON_RESULTADO, porcentajesCierre, modoDe, PASOS_DEFECTO, pasosDe, type Prellamada, ACTIVAS, POR_REAGENDAR, aplica, enSilencio, envioRecordatorio, estadoDe, calcularHuecos, revisarHuecos, coachEnEquipo, conEnlace, conTelefono, elegirCloser, formPublico, motivosNoCualifica, notificacionesDe, origenDe, rellenar, textoDefecto, tituloAviso, tituloEvento, type AdjuntoFlujo, type Agenda, type Formulario, type Momento, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
 import { activarMeet, apuntarGrabacion, codigoMeet, crearZoom, proveedorDe } from "./video.ts";
 import { atribuir, reglasCompletas, type MensajeAtrib } from "./atribucion.ts";
 
@@ -1212,7 +1212,7 @@ Deno.serve(async (req) => {
       // Reparto por cualificación: % de cierre de cada persona (cerradas ÷ cerradas + no cerradas) en los últimos N días.
       let cierre: Record<string, { pct: number; n: number }> | undefined;
       if (a.reparto === "cualificacion" && a.reparto_cfg?.modo !== "manual" && h.libres.length > 1) {
-        const { data: hechas } = await db.from("mkt_citas").select("equipo_id,estado").in("equipo_id", a.miembros.map((m) => m.equipo_id)).in("estado", ["cerrada", "no_cerrada"]).gte("inicio", new Date(Date.now() - (a.reparto_cfg?.dias || 90) * 864e5).toISOString());
+        const { data: hechas } = await db.from("mkt_citas").select("equipo_id,estado").in("equipo_id", a.miembros.map((m) => m.equipo_id)).in("estado", CON_RESULTADO).gte("inicio", new Date(Date.now() - (a.reparto_cfg?.dias || 90) * 864e5).toISOString());
         cierre = porcentajesCierre(hechas ?? []);
       }
       let leadCualifica: boolean | null = q ? q.c === "cualifica" : (frm || f) ? !noCualifica : null;

@@ -5,9 +5,9 @@ import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useMarketing } from "@/marketing/Contexto";
 import { leerAgendas, leerCitas, leerEquipo, revisarCalendario, type Revision } from "../datos";
-import { ESTADOS_ELEGIBLES, aUtc, estadoDe, franjasDia, type Agenda, type Cita, type HuecoRevisado, type Persona } from "../logica";
+import { ESTADOS_VISIBLES, aUtc, estadoDe, franjasDia, type Agenda, type Cita, type HuecoRevisado, type Persona } from "../logica";
 import { Filtros, pasaFiltros, useFiltros, verBloqueos } from "./Filtros";
-import { FichaCita } from "./FichaCita";
+import { FichaCita, faltasLlamada } from "./FichaCita";
 import { NuevaLlamada } from "./NuevaLlamada";
 
 /** Bloqueo: hora ocupada en el Google Calendar de un closer, o día que ha cerrado. */
@@ -117,10 +117,12 @@ export function VistaSemana() {
   // Cada llamada se pinta con el color de su estado y lleva su etiqueta; la raya de la izquierda es el color del calendario.
   const evento = (c: Cita, estilo: React.CSSProperties, compacto = false) => {
     const e = est(c.estado);
+    const fl = faltasLlamada(c, agendas);
     return (
-      <button type="button" key={c.id} className={"gc-ev" + (compacto ? " mini" : "") + (c.estado === "cancelada" ? " tachada" : "")}
+      <button type="button" key={c.id} className={"gc-ev" + (compacto ? " mini" : "") + (c.estado === "cancelada" ? " tachada" : "") + (fl.length ? " con-falta" : "")}
         style={{ ...estilo, background: e.color, color: claro(e.color) ? "#1d1d1d" : "#fff", borderLeft: compacto ? undefined : `4px solid ${color(c.agenda_id)}` }} onClick={(ev) => { ev.stopPropagation(); setSel(c); }}
-        title={`${e.t} · ${c.nombre ?? "Sin nombre"} · ${horaTxt(c.inicio)}`}>
+        title={`${e.t} · ${c.nombre ?? "Sin nombre"} · ${horaTxt(c.inicio)}${fl.length ? " · ⚠ " + fl.map((f) => f.t).join(" · ") : ""}`}>
+        {fl.length > 0 && <span className="gc-falta" aria-label={fl.map((f) => f.t).join(", ")}>!</span>}
         {compacto ? <><i style={{ background: e.color }} />{horaTxt(c.inicio)} <b>{c.nombre ?? "Sin nombre"}</b><em className="gc-tag" style={{ color: e.color }}>{e.t}</em></>
           : <><em className="gc-tag">{e.t}</em><b>{c.nombre ?? "Sin nombre"}</b><span>, {horaTxt(c.inicio)} – {horaTxt(c.fin)}</span></>}
       </button>
@@ -174,7 +176,7 @@ export function VistaSemana() {
       </div>
 
       <div className="gc-ley">
-        {ESTADOS_ELEGIBLES.map((e) => <span key={e.k} style={{ textDecoration: e.k === "cancelada" ? "line-through" : undefined }}><i style={{ background: e.color }} />{e.t}</span>)}
+        {ESTADOS_VISIBLES.map((e) => <span key={e.k} style={{ textDecoration: e.k === "cancelada" ? "line-through" : undefined }}><i style={{ background: e.color }} />{e.t}</span>)}
         <span><i className="gc-ley-bloq" />Bloqueo (ocupado en Google o día cerrado)</span>
         {verDisp && <span><i className="gc-ley-disp" />Disponible (horario de cada closer)</span>}
         {verHuecos && <span className="gc-ley-hu">

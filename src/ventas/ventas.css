@@ -887,3 +887,10 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 .ven-subtabs{overflow-x:auto}
 /* La vista previa del formulario enseña lo que ve el lead: siempre en claro */
 .frm-movil{color-scheme:light;color:#1d2433}
+/* Lo importante que falta en una llamada (resultado, alta, follow-up, motivo): en rojo */
+.gc-ev.con-falta{box-shadow:0 0 0 2px light-dark(#d92d20,#f97066)}
+.gc-falta{position:absolute;top:2px;right:2px;width:16px;height:16px;border-radius:50%;background:light-dark(#d92d20,#f04438);color:#fff;font-size:11px;font-weight:900;line-height:16px;text-align:center;z-index:2;box-shadow:0 0 0 1.5px #fff;opacity:1!important}
+.gc-ev.mini.con-falta{position:relative;padding-right:18px}
+.gc-ev.mini .gc-falta{top:50%;margin-top:-6.5px;right:3px;width:13px;height:13px;line-height:13px;font-size:9px}
+.ven-cita.con-falta{box-shadow:inset 0 0 0 1px light-dark(#fda29b,#7a271a)}
+.cl-falta{display:inline-block;font-size:11px;font-weight:800;font-style:normal;color:light-dark(#b42318,#fda29b);background:light-dark(#fee4e2,#3d1210);border:1px solid light-dark(#fda29b,#7a271a);border-radius:6px;padding:1px 6px;line-height:1.35}

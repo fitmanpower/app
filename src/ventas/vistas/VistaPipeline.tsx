@@ -6,12 +6,12 @@ import { useMarketing } from "@/marketing/Contexto";
 import { cambiarCita, leerAgendas, leerCitas, leerEquipo } from "../datos";
 import { estadoDe, type Agenda, type Cita, type Persona } from "../logica";
 import { Filtros, pasaFiltros, useFiltros } from "./Filtros";
-import { FichaCita, tinte } from "./FichaCita";
+import { FichaCita, faltasLlamada, tinte } from "./FichaCita";
 
 /** Orden de las columnas: primero lo que está en marcha, luego los resultados. */
-const COLUMNAS = ["agendada", "pendiente_setteo", "confirmada", "contactada", "pendiente_reagenda", "realizada", "cerrada", "no_cerrada", "realizada_no_cualifica", "no_cualifica_pre", "no_asiste", "cancelada"];
+const COLUMNAS = ["agendada", "pendiente_setteo", "confirmada", "contactada", "pendiente_reagenda", "realizada", "en_fup", "reserva", "cerrada", "no_cerrada", "devolucion", "realizada_no_cualifica", "no_cualifica_pre", "no_asiste", "cancelada"];
 /** Estados en los que ya no hay nada que hacer: se ocultan pasados DIAS_VISIBLE días desde la llamada. */
-const FINALES = ["cerrada", "no_cerrada", "realizada_no_cualifica", "no_cualifica_pre", "no_asiste", "cancelada"];
+const FINALES = ["cerrada", "no_cerrada", "devolucion", "realizada_no_cualifica", "no_cualifica_pre", "no_asiste", "cancelada"];
 const DIAS_VISIBLE = 7;
 const cuando = (d: string) => new Date(d).toLocaleString("es-ES", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).replace(/\./g, "");
 
@@ -89,6 +89,7 @@ export function VistaPipeline() {
                       <span>{cuando(c.inicio)}</span>
                       <span className="meta">{agendas.find((a) => a.id === c.agenda_id)?.nombre ?? "—"} · {equipo.find((p) => p.id === c.equipo_id)?.nombre.split(" ")[0] ?? "sin closer"}</span>
                       {c.cualifica === false && <em className="pill warn">No cualifica</em>}
+                      {faltasLlamada(c, agendas).map((f) => <em key={f.k} className="cl-falta">{f.t}</em>)}
                     </button>
                   ))}
                   {!lista.length && <p className="pl-vacia">—</p>}

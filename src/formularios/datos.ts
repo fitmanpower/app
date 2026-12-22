@@ -60,7 +60,7 @@ export function situacionLlamada(r: RespuestaFila, cita: CitaPersona | null): { 
   if (l.estado) return { estado: l.estado, fecha: l.fecha ?? cita?.inicio ?? null, deCalendario: false };
   if (cita) {
     const e: EstadoLlamada = ["cancelada", "pendiente_reagenda", "no_cualifica_pre"].includes(cita.estado) ? "cancelada"
-      : cita.estado === "no_asiste" ? "no_vino" : ["realizada", "realizada_no_cualifica", "cerrada", "no_cerrada"].includes(cita.estado) ? "hecha" : "agendada";
+      : cita.estado === "no_asiste" ? "no_vino" : ["realizada", "en_fup", "reserva", "cerrada", "no_cerrada", "devolucion", "realizada_no_cualifica"].includes(cita.estado) ? "hecha" : "agendada";
     return { estado: e, fecha: l.fecha ?? cita.inicio, deCalendario: true };
   }
   return { estado: "sin_agendar", fecha: l.fecha ?? null, deCalendario: false };
