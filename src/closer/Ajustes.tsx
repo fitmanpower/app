@@ -1,10 +1,27 @@
 "use client";
 // Ajustes del panel (solo admin): lista cerrada de ofertas con precio base y % de comisión, y quién tiene a quién a su cargo.
 import { useState } from "react";
-import { borrarOferta, guardarOferta, guardarResponsable, type Oferta, type Persona } from "./datos";
+import { borrarOferta, guardarOferta, guardarRepescaCfg, guardarResponsable, type Oferta, type Persona, type RepescaCfg } from "./datos";
 
-export function Ajustes({ eid, ofertas, equipo, onCerrar, onCambio }: {
-  eid: string; ofertas: Oferta[]; equipo: (Persona & { responsable_id?: string | null })[]; onCerrar: () => void; onCambio: () => void;
+/** Lista editable de textos (añadir, quitar, subir). */
+function Lista({ items, placeholder, onCambio }: { items: string[]; placeholder: string; onCambio: (x: string[]) => void }) {
+  const [nuevo, setNuevo] = useState("");
+  const anadir = () => { const t = nuevo.trim(); if (t && !items.includes(t)) onCambio([...items, t]); setNuevo(""); };
+  return (
+    <div className="cl-lista-ed">
+      {items.map((t, i) => (
+        <span key={t} className="cl-lista-it">{t}
+          {i > 0 && <button type="button" aria-label={"Subir " + t} onClick={() => onCambio([...items.slice(0, i - 1), t, items[i - 1], ...items.slice(i + 1)])}>↑</button>}
+          <button type="button" aria-label={"Quitar " + t} onClick={() => onCambio(items.filter((x) => x !== t))}>✕</button></span>
+      ))}
+      <span className="cl-lista-nuevo"><input className="cl-input" value={nuevo} placeholder={placeholder} onChange={(e) => setNuevo(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") anadir(); }} />
+        <button type="button" className="btn mini" disabled={!nuevo.trim()} onClick={anadir}>Añadir</button></span>
+    </div>
+  );
+}
+
+export function Ajustes({ eid, ofertas, equipo, cfg, onCerrar, onCambio }: {
+  eid: string; ofertas: Oferta[]; equipo: (Persona & { responsable_id?: string | null })[]; cfg: RepescaCfg; onCerrar: () => void; onCambio: () => void;
 }) {
   const [nueva, setNueva] = useState({ nombre: "", precio: "", comision_pct: "10" });
   const [error, setError] = useState<string | null>(null);
@@ -40,6 +57,13 @@ export function Ajustes({ eid, ofertas, equipo, onCerrar, onCambio }: {
             </tr>
           </tbody>
         </table>
+
+        <h3>Repesca: motivos de no cierre y tipos de lead</h3>
+        <p className="mut">Al poner «No cerrada» el closer elige un motivo y un tipo de lead de estas listas, y la persona queda etiquetada («No cierre: …», «Tipo: …»). Con ellas eliges a quién repescar en cada lanzamiento.</p>
+        <label className="cl-lista-l">Motivos de no cierre</label>
+        <Lista items={cfg.motivos} placeholder="Nuevo motivo (p. ej. Dinero)" onCambio={(motivos) => hacer(() => guardarRepescaCfg(eid, { ...cfg, motivos }))} />
+        <label className="cl-lista-l">Tipos de lead</label>
+        <Lista items={cfg.tipos} placeholder="Nuevo tipo (p. ej. Diabetes, Mamá, +50…)" onCambio={(tipos) => hacer(() => guardarRepescaCfg(eid, { ...cfg, tipos }))} />
 
         <h3>Gente a cargo</h3>
         <p className="mut">Quien tiene gente a su cargo ve en el panel y en la bandeja también las llamadas de esas personas. Los admins lo ven todo.</p>
