@@ -62,6 +62,7 @@ export function SecuenciaCampana({ d, c }: { d: Datos; c: Campana }) {
       <div className="sis-sec">
         <div className="com-fila"><h3>📅 Fechas clave</h3><span className="sp" />
           {d.editor && <button type="button" className="btn mini" onClick={() => setVerFechas(true)}>{c.hitos.length ? "Editar fechas" : "+ Poner fechas"}</button>}</div>
+        {c.edicion_id && <p className="sis-mut">🚀 Las fechas de las clases vienen del lanzamiento del embudo: si las mueves allí, se mueven aquí con todos sus pasos.</p>}
         {!c.hitos.length ? <p className="sis-mut">Pon las fechas importantes de esta campaña (Clase 1, Clase 2, Clase 3, cierre de carrito…). Los pasos de abajo se colocan solos respecto a ellas, y al llegar cada una se guarda una foto de las métricas.</p> : (
           <div className="com-chips">{fechasOrden.map((h) => <span key={h.k} className="com-chip">{h.nombre}: <b>{dia(new Date(h.at!))}</b></span>)}
             {c.hitos.filter((h) => !h.at).map((h) => <span key={h.k} className="com-chip">{h.nombre}: <i>sin fecha</i></span>)}</div>
@@ -131,9 +132,9 @@ function EditorFechas({ c, onCerrar, onGuardar }: { c: Campana; onCerrar: () => 
       <div className="sis-ed">
         {hitos.map((h, i) => (
           <div key={i} className="com-fila">
-            <input value={h.nombre} onChange={(e) => setHitos(hitos.map((x, j) => j === i ? { ...x, nombre: e.target.value } : x))} placeholder="Clase 1" />
-            <input type="datetime-local" value={local(h.at)} onChange={(e) => setHitos(hitos.map((x, j) => j === i ? { ...x, at: e.target.value ? new Date(e.target.value).toISOString() : null } : x))} />
-            <button type="button" className="btn mini ghost" aria-label="Quitar fecha" onClick={() => {
+            <input value={h.nombre} disabled={h.l} title={h.l ? "Viene del lanzamiento: cámbiala en el embudo" : undefined} onChange={(e) => setHitos(hitos.map((x, j) => j === i ? { ...x, nombre: e.target.value } : x))} placeholder="Clase 1" />
+            <input type="datetime-local" value={local(h.at)} disabled={h.l} onChange={(e) => setHitos(hitos.map((x, j) => j === i ? { ...x, at: e.target.value ? new Date(e.target.value).toISOString() : null } : x))} />
+            <button type="button" className="btn mini ghost" aria-label="Quitar fecha" disabled={h.l} onClick={() => {
               if (h.k && usados.includes(h.k) && !confirm("Hay pasos colocados respecto a esta fecha; se quedarán sin fecha. ¿Quitarla?")) return;
               setHitos(hitos.filter((_, j) => j !== i));
             }}>✕</button>

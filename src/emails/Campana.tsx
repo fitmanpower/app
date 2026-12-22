@@ -12,6 +12,7 @@ import {
 import { leerSecuencia, leerSegmentos, type Secuencia, type Segmento } from "./datosSecuencias";
 import { conEvento, enlaceWa, leerWa, renderizar, revisar, variables, VARIABLES_EVENTO, type Bloque, type Evento } from "./email";
 import { nuevoId } from "./plantillas";
+import { lanzActual } from "@/marketing/embudos/lanzamientos";
 import { ESTADOS } from "./VistaEmails";
 
 export function Campana({ id }: { id: string }) {
@@ -22,9 +23,10 @@ export function Campana({ id }: { id: string }) {
   const [listas, setListas] = useState<Lista[]>([]);
   const [segs, setSegs] = useState<Segmento[]>([]);
   const [sec, setSec] = useState<Secuencia | null>(null);
+  const [vars, setVars] = useState<Record<string, string> | undefined>();   // las del lanzamiento, si la secuencia va con un embudo
   const [res, setRes] = useState<Resumen | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const leer = useCallback(() => leerCampana(id).then(async (x) => { if (x?.secuencia_id) setSec(await leerSecuencia(x.secuencia_id)); setC(x ?? "no"); }, (e) => setError((e as Error).message)), [id]);
+  const leer = useCallback(() => leerCampana(id).then(async (x) => { if (x?.secuencia_id) { const s = await leerSecuencia(x.secuencia_id); if (s?.embudo_id) setVars((await lanzActual(s.embudo_id))?.vars ?? {}); setSec(s); } setC(x ?? "no"); }, (e) => setError((e as Error).message)), [id]);
   useEffect(() => {
     void leer();
     Promise.all([leerAjustes(eid), leerListas(eid), leerResumen(eid)]).then(([a, l, r]) => { setAj(a); setListas(l); setRes(r); }, (e) => setError((e as Error).message));
@@ -36,7 +38,7 @@ export function Campana({ id }: { id: string }) {
   if (!c) return <div className="center">Cargando…</div>;
   if (c === "no") return <main className="em"><p>Este email no existe. <Link href="/emails">Volver</Link></p></main>;
   return <main className="em">{!sec && <p className="em-volver"><Link href="/emails">← Newsletters</Link></p>}
-    {c.estado === "borrador" && editor ? <Editor key={c.id} c={c} aj={aj} listas={listas} segs={segs} sec={sec} res={res} releer={leer} /> : <>{sec && <VolverSec sec={sec} />}<Resultados c={c} aj={aj} listas={listas} segs={segs} releer={leer} /></>}
+    {c.estado === "borrador" && editor ? <Editor key={c.id} c={c} aj={aj} listas={listas} segs={segs} sec={sec} vars={vars} res={res} releer={leer} /> : <>{sec && <VolverSec sec={sec} />}<Resultados c={c} aj={aj} listas={listas} segs={segs} releer={leer} /></>}
   </main>;
 }
 
@@ -61,11 +63,11 @@ function Previa({ c, aj, evento = null }: { c: Pick<TCampana, "nombre" | "asunto
   </div>;
 }
 
-function Editor({ c: ini, aj, listas, segs, sec, res, releer }: { c: TCampana; aj: Ajustes | null; listas: Lista[]; segs: Segmento[]; sec: Secuencia | null; res: Resumen | null; releer: () => Promise<void> }) {
+function Editor({ c: ini, aj, listas, segs, sec, vars, res, releer }: { c: TCampana; aj: Ajustes | null; listas: Lista[]; segs: Segmento[]; sec: Secuencia | null; vars?: Record<string, string>; res: Resumen | null; releer: () => Promise<void> }) {
   const { sesion, aviso } = useMarketing();
   const router = useRouter();
   const [c, setC] = useState(() => ({ nombre: ini.nombre, asunto: ini.asunto, previo: ini.previo, bloques: ini.bloques, listas: ini.listas, segmento: ini.segmento, segmento_id: ini.segmento_id }));
-  const [evento] = useState(() => eventoDe(sec, Date.now()));
+  const [evento] = useState<Evento | null>(() => { const e = eventoDe(sec, Date.now()); return e && vars ? { ...e, vars } : e; });
   const [guardado, setGuardado] = useState<"si" | "no" | "error">("si");
   const [n, setN] = useState<number | null>(null);
   const [cuando, setCuando] = useState("");
@@ -91,7 +93,7 @@ function Editor({ c: ini, aj, listas, segs, sec, res, releer }: { c: TCampana; a
   const claveListas = c.listas.join();
   useEffect(() => { if (sec) return; let vivo = true; contar(sesion.empresaId, claveListas ? claveListas.split(",") : [], c.segmento, c.segmento_id).then((x) => { if (vivo) setN(x); }, () => { if (vivo) setN(null); }); return () => { vivo = false; }; }, [sesion.empresaId, claveListas, c.segmento, c.segmento_id, sec]);
 
-  const fallos = revisar(c, !!sec), mal = fallos.some((f) => f.nivel === "mal");
+  const fallos = revisar(c, !!sec, vars), mal = fallos.some((f) => f.nivel === "mal");
   const dias = n && res && aj ? diasPara(n + res.pendientes, res.hueco, res.cupo, aj.objetivo, aj.calentar) : 1;
   const probar = async () => {
     setOcupado(true);
@@ -125,13 +127,15 @@ function Editor({ c: ini, aj, listas, segs, sec, res, releer }: { c: TCampana; a
           {b.t === "titulo" && <input aria-label="Título" value={b.texto} onChange={(e) => bloque(i, { texto: e.target.value })} />}
           {b.t === "texto" && <><textarea aria-label="Texto" rows={Math.min(14, Math.max(4, b.texto.split("\n").length + 1))} value={b.texto} onChange={(e) => bloque(i, { texto: e.target.value })} />
             <small className="em-mut">**negrita** · *cursiva* · [texto](https://enlace) · «- » para listas · {"{{nombre|amiga}}"}{sec && VARIABLES_EVENTO.map((v) => ` · {{${v.k}}}`).join("")}</small></>}
-          {b.t === "boton" && <Boton b={b} evento={!!sec} cambiar={(x) => bloque(i, x)} />}
+          {b.t === "boton" && <Boton b={b} evento={!!sec} vars={vars} cambiar={(x) => bloque(i, x)} />}
           {b.t === "imagen" && <>
             {b.url && <img src={b.url} alt="" />}
             <input type="file" aria-label="Subir imagen" accept="image/png,image/jpeg,image/gif" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; if (f.size > 2 * 1024 * 1024) { aviso("Usa una imagen de menos de 2 MB para que el email cargue rápido."); return; } const bid = b.id; try { const url = await subirImagen(sesion.empresaId, f); setC((x) => ({ ...x, bloques: x.bloques.map((y) => (y.id === bid ? { ...y, url } as Bloque : y)) })); setGuardado("no"); } catch (x) { aviso((x as Error).message); } }} />
             <input aria-label="Descripción" placeholder="Qué se ve en la imagen" value={b.alt} onChange={(e) => bloque(i, { alt: e.target.value })} />
             <input aria-label="Enlace" placeholder="Enlace al pulsarla (opcional)" value={b.enlace ?? ""} onChange={(e) => bloque(i, { enlace: e.target.value })} /></>}
         </div>)}
+        {vars && <details className="em-caja"><summary>🔤 Variables del lanzamiento</summary><p className="em-mut">Pulsa una para copiarla. Cada persona recibe las de su lanzamiento.</p>
+          <div className="em-fila">{Object.entries(vars).map(([k, v]) => <button key={k} type="button" className="btn mini" title={v} onClick={() => navigator.clipboard.writeText(`{{${k}}}`).then(() => aviso(`{{${k}}} copiado`), () => aviso(`{{${k}}}`))}>{`{{${k}}}`}</button>)}</div></details>}
         <div className="em-fila">{TIPOS.map((t) => <button key={t.t} type="button" className="btn mini" onClick={() => cambiar({ bloques: [...c.bloques, vacio(t.t)] })}>+ {t.n}</button>)}</div>
 
         {!sec && <div className="em-caja"><h2>A quién</h2>
@@ -156,12 +160,13 @@ function Editor({ c: ini, aj, listas, segs, sec, res, releer }: { c: TCampana; a
 }
 
 const ENLACE_EVENTO = "{{enlace_evento}}";
-function Boton({ b, evento, cambiar }: { b: Extract<Bloque, { t: "boton" }>; evento: boolean; cambiar: (x: object) => void }) {
+function Boton({ b, evento, vars, cambiar }: { b: Extract<Bloque, { t: "boton" }>; evento: boolean; vars?: Record<string, string>; cambiar: (x: object) => void }) {
   const wa = leerWa(b.url);
   return <>
     <input aria-label="Texto del botón" placeholder="Texto del botón" value={b.texto} onChange={(e) => cambiar({ texto: e.target.value })} />
     <select aria-label="A dónde lleva" value={wa ? "wa" : "web"} onChange={(e) => cambiar({ url: e.target.value === "wa" ? "https://wa.me/" : "" })}><option value="web">Lleva a una página</option><option value="wa">Abre WhatsApp</option></select>
     {evento && !wa && b.url !== ENLACE_EVENTO && <button type="button" className="btn mini" onClick={() => cambiar({ url: ENLACE_EVENTO })}>Usar el enlace del evento</button>}
+    {vars && !wa && <select aria-label="Enlace del lanzamiento" value="" onChange={(e) => { if (e.target.value) cambiar({ url: `{{${e.target.value}}}` }); }}><option value="">Usar un enlace del lanzamiento…</option>{Object.entries(vars).filter(([, v]) => /^https:\/\//.test(v)).map(([k]) => <option key={k} value={k}>{k.startsWith("evento_") ? "📅 Añadir al calendario: " : k.startsWith("enlace_") ? "▶️ Entrar: " : "🔗 "}{k.replace(/^(evento|enlace)_/, "").replace(/_/g, " ")}</option>)}</select>}
     {!wa ? <input aria-label="Enlace del botón" placeholder="https://…" value={b.url} onChange={(e) => cambiar({ url: e.target.value })} /> : <>
       <input aria-label="Número de WhatsApp" inputMode="tel" placeholder="Número con prefijo: 34600111222" value={wa.num} onChange={(e) => cambiar({ url: enlaceWa(e.target.value, wa.texto) })} />
       <WaTexto num={wa.num} ini={wa.texto} cambiar={cambiar} />

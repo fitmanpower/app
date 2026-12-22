@@ -524,6 +524,20 @@ type CitaFila = {
   persona_id?: string | null; created_at?: string | null; cualificacion?: string | null;
 };
 /** Todo lo que necesita un aviso: la llamada, su calendario, el closer y el formulario. */
+/** Variables del lanzamiento al que pertenece quien reservó en ese momento, si el calendario va con un embudo. */
+async function varsLanz(a: Agenda | null, cuando?: string | null): Promise<Record<string, string>> {
+  if (!a?.embudo_id) return {};
+  const { data, error } = await db.rpc("mkt_lanz_vars_cita", { aid: a.id, cuando: cuando ?? new Date().toISOString() });
+  if (error) console.error("variables del lanzamiento", error.message);
+  return (data ?? {}) as Record<string, string>;
+}
+/** Pone las variables en todos los textos de lo que ve el lead (sin tocar las que la página rellena: {nombre}, {fecha}…). */
+function conVars<T>(x: T, v: Record<string, string>): T {
+  if (!Object.keys(v).length) return x;
+  if (typeof x === "string") return rellenar(x, v) as T;
+  if (Array.isArray(x)) return x.map((y) => conVars(y, v)) as T;
+  return x && typeof x === "object" ? Object.fromEntries(Object.entries(x).map(([k, y]) => [k, conVars(y, v)])) as T : x;
+}
 async function contextoCita(citaId: string) {
   const { data: c } = await db.from("mkt_citas").select("*").eq("id", citaId).maybeSingle();
   if (!c) return null;
@@ -637,6 +651,7 @@ async function avisar(momento: Momento, citaId: string, extra: { antes?: string;
   const zl = cita.zona || ZONA, ini = new Date(cita.inicio);
   const gestionar = ACTIVAS.includes(cita.estado) ? `${APP_URL}/c/${cita.token}` : null;
   const base = {
+    ...await varsLanz(agenda, cita.created_at),
     nombre: (cita.nombre ?? "").split(" ")[0] || "", nombre_completo: cita.nombre ?? "Lead", calendario: agenda.nombre, closer: closer?.nombre ?? "",
     meet: cita.meet_url ?? "", enlace: gestionar ?? "", motivo: extra.motivo || "—", telefono: cita.telefono ?? "", email: cita.email ?? "", setter: cita.setter ?? "",
     no_cualifica: (cita.motivos ?? []).join(" · "), titulo: tituloAviso(momento, cita.cualifica), ficha: fichaDe(cita, agenda, closer, preguntas),
@@ -693,6 +708,7 @@ async function variablesCita(citaId: string): Promise<Record<string, string>> {
   const zona = cita.zona || ZONA, ini = new Date(cita.inicio);
   const gestionar = ACTIVAS.includes(cita.estado) ? `${APP_URL}/c/${cita.token}` : "";
   return {
+    ...await varsLanz(agenda, cita.created_at),
     nombre: (cita.nombre ?? "").split(" ")[0] || "", nombre_completo: cita.nombre ?? "Lead", calendario: agenda?.nombre ?? "", closer: closer?.nombre ?? "",
     meet: cita.meet_url ?? "", enlace: gestionar, telefono: cita.telefono ?? "", email: cita.email ?? "", setter: cita.setter ?? "",
     no_cualifica: (cita.motivos ?? []).join(" · "), ficha: fichaDe(cita, agenda, closer, preguntas), motivo: "—", antes: "",
@@ -1106,7 +1122,7 @@ Deno.serve(async (req) => {
         const ct = { nombre: limpio(qn.nombre) ?? rs?.nombre, email: limpio(qn.email) ?? rs?.email, telefono: limpio(qn.telefono, 40) ?? rs?.telefono, instagram: limpio(qn.instagram, 80) };
         if (ct.email || ct.telefono || ct.instagram) await notaLead(db, a.empresa_id, ct, `👀 Ha abierto el enlace para reservar «${a.nombre}»${rs ? " (desde el recordatorio, para seguir donde lo dejó)" : ""}.`, { minutos: 60, crear: false });
       }
-      return json({ nombre: a.nombre, descripcion: a.descripcion, duracion_min: a.duracion_min, zona: ZONA, formulario: f ? formPublico(f) : null, apariencia: a.apariencia ?? null,
+      return json({ nombre: a.nombre, descripcion: conVars(a.descripcion, await varsLanz(a)), duracion_min: a.duracion_min, zona: ZONA, formulario: f ? formPublico(f) : null, apariencia: a.apariencia ?? null,
         // Formulario nuevo: la página carga sus preguntas de mkt-formularios con este slug. pasos = orden de la reserva.
         frm: frm ? { slug: frm.slug } : null, pasos: frm ? pasosDe(a) : PASOS_DEFECTO, whatsapp: frm ? pre.whatsapp ?? null : f?.ajustes?.whatsapp ?? null,
         quien: el ? el.p : null, por_coach: a.tipo === "clientes" && !!a.reparto_cfg?.solo_coach });
@@ -1297,8 +1313,8 @@ Deno.serve(async (req) => {
 
       const msg = a.gracias?.mensaje || MENSAJE_GRACIAS;
       const res: ResultadoReserva = q ? q.c : noCualifica ? "no_cualifica" : "cualifica";
-      const pf = paginaFin(a.gracias, res);
-      return json({ ok: true, cita: cita.id, titulo: a.gracias?.titulo || TITULO_GRACIAS, mensaje: msg, url: pf.url, bloques: pf.bloques, resultado: res, nombre: fijos.nombre ?? null, meet_url: meet,
+      const pf = paginaFin(a.gracias, res), vl = await varsLanz(a);
+      return json({ ok: true, cita: cita.id, titulo: conVars(a.gracias?.titulo || TITULO_GRACIAS, vl), mensaje: conVars(msg, vl), url: pf.url && conVars(pf.url, vl), bloques: conVars(pf.bloques, vl), resultado: res, nombre: fijos.nombre ?? null, meet_url: meet,
         inicio: inicio.toISOString(), fin: fin.toISOString(), calendario: a.nombre, closer: closer.nombre.split(" ")[0], whatsapp: (frm ? pre.whatsapp : f?.ajustes?.whatsapp) ?? null });
     }
     return json({ error: "Acción no válida" }, 400);

@@ -137,6 +137,8 @@ export type Agenda = {
   limite_horario?: Horario | null;
   /** Formulario del apartado Formularios (mkt_frm_formularios) que rellena el lead. Si está, manda sobre formulario_id (el antiguo). */
   frm_id?: string | null;
+  /** Embudo del que salen las fechas y variables de sus textos (lanzamientos). */
+  embudo_id?: string | null;
   /** Contratación: formulario de preselección del candidato (mkt_frm_formularios). */
   frm_preseleccion_id?: string | null;
   /** Orden de los pasos de la reserva. */
@@ -1008,6 +1010,6 @@ export function notificacionesDe(a: Pick<Agenda, "notificaciones" | "recordatori
 /** ¿Aplica este aviso a esta llamada? */
 export const aplica = (n: Notificacion, c: { cualifica?: boolean | null; cualificacion?: string | null; estado?: string | null }) =>
   n.activo && resultadosDe(n).includes(resultadoCita(c));
-/** Sustituye {variables} del texto. Las que no existen se quedan vacías. */
+/** Sustituye {variables} del texto (con una llave o con dos, como en los lanzamientos). Las que no existen se dejan como están. */
 export const rellenar = (t: string, v: Record<string, string | null | undefined>) =>
-  t.replace(/\{([a-z_]+)\}/g, (m, k: string) => (k in v ? (v[k] ?? "") : m)).replace(/\n{3,}/g, "\n\n").trim();
+  t.replace(/\{\{\s*([a-z0-9_]+)\s*\}\}|\{([a-z0-9_]+)\}/g, (m, a?: string, b?: string) => { const k = (a ?? b)!; return k in v ? (v[k] ?? "") : m; }).replace(/\n{3,}/g, "\n\n").trim();

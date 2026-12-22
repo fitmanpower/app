@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import {
-  cambioMasivo, cfgGrupo, claveDe, crearGrupos, guardarCampana, leerTodosNumeros, reponerGrupos, subirArchivo, topeDe, varsCampana,
+  cambioMasivo, cfgGrupo, claveDe, crearGrupos, heredada, guardarCampana, leerTodosNumeros, reponerGrupos, subirArchivo, topeDe, varsCampana,
   type Campana, type CfgGrupo, type NumeroTodo,
 } from "./datos";
 import { Modal, type Datos } from "./VistaComunidades";
@@ -194,12 +194,13 @@ export function VariablesCampana({ d, c }: { d: Datos; c: Campana }) {
   return (
     <div className="sis-sec">
       <div className="com-fila"><h3>🔤 Variables de texto</h3><span className="sp" />
-        {d.editor && <button type="button" className="btn mini" onClick={() => setEd(true)}>{Object.keys(c.variables ?? {}).length ? "Editar variables" : "+ Añadir variables"}</button>}</div>
+        {d.editor && <button type="button" className="btn mini" onClick={() => setEd(true)}>{Object.keys(c.variables ?? {}).some((k) => !heredada(c, k)) ? "Editar variables" : "+ Añadir variables"}</button>}</div>
       <p className="sis-mut">Escríbelas entre dobles llaves en mensajes, nombres y descripciones, y se cambian solas por su valor. Al duplicar la campaña se copian; cambia los enlaces en la nueva y todos sus mensajes quedan al día. Pulsa una para copiarla.</p>
+      {c.edicion_id && <p className="sis-mut">🚀 Las marcadas vienen del lanzamiento del embudo y se cambian allí. Si aquí pones otro valor con el mismo nombre, en esta campaña manda el tuyo.</p>}
       <div className="com-vars">
         {vs.map((v) => (
-          <button key={v.k} type="button" className={"com-var" + (v.auto ? " auto" : "")} onClick={() => copiar(v.k)} title={v.auto ? "Automática (sale del nombre o de las fechas clave)" : "Tuya"}>
-            <code>{`{{${v.k}}}`}</code><span>{v.v || <i>vacía</i>}</span>
+          <button key={v.k} type="button" className={"com-var" + (v.auto ? " auto" : "")} onClick={() => copiar(v.k)} title={v.embudo ? "Del lanzamiento del embudo" : v.auto ? "Automática (sale del nombre o de las fechas clave)" : "Propia de esta campaña"}>
+            <code>{v.embudo ? "🚀 " : ""}{`{{${v.k}}}`}</code><span>{v.v || <i>vacía</i>}</span>
           </button>
         ))}
       </div>
@@ -213,10 +214,10 @@ export function VariablesCampana({ d, c }: { d: Datos; c: Campana }) {
 
 function EditorVariables({ c, onCerrar, onGuardar }: { c: Campana; onCerrar: () => void; onGuardar: (v: Record<string, string>) => Promise<void> }) {
   const [filas, setFilas] = useState<{ k: string; v: string }[]>(() => {
-    const f = Object.entries(c.variables ?? {}).map(([k, v]) => ({ k, v: String(v) }));
-    return f.length ? f : [{ k: "enlace_clase_1", v: "" }];
+    const f = Object.entries(c.variables ?? {}).filter(([k]) => !heredada(c, k)).map(([k, v]) => ({ k, v: String(v) }));
+    return f.length ? f : [{ k: c.edicion_id ? "" : "enlace_clase_1", v: "" }];
   });
-  const reservadas = new Set(varsCampana({ ...c, variables: {} }).map((x) => x.k));
+  const reservadas = new Set(c.edicion_id ? ["campana"] : varsCampana({ ...c, variables: {} }).map((x) => x.k));
   return (
     <Modal titulo="Variables de texto" onCerrar={onCerrar}>
       <div className="sis-ed">
@@ -237,7 +238,8 @@ function EditorVariables({ c, onCerrar, onGuardar }: { c: Campana; onCerrar: () 
             if (reservadas.has(k)) { alert(`«${k}» ya es una variable automática; ponle otro nombre.`); return; }
             out[k] = f.v;
           }
-          void onGuardar(out);
+          // Las del embudo se quedan como estaban, salvo las que aquí tienen un valor propio.
+          void onGuardar({ ...Object.fromEntries(Object.entries(c.vars_embudo ?? {})), ...out });
         }}>Guardar</button></div>
       </div>
     </Modal>

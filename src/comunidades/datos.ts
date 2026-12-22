@@ -8,14 +8,19 @@ export const TIPOS: { k: TipoCampana; t: string; ico: string }[] = [
   { k: "meteorico", t: "Meteórico", ico: "☄️" },
   { k: "evergreen", t: "Comunidad Evergreen", ico: "🌲" },
 ];
-export type Hito = { k: string; nombre: string; at?: string | null };
+/** l = viene del lanzamiento del embudo (se cambia allí). */
+export type Hito = { k: string; nombre: string; at?: string | null; l?: boolean };
 export type Campana = {
   id: string; empresa_id: string; tipo: TipoCampana; nombre: string; slug: string; estado: "activa" | "pausada" | "cerrada" | "archivada";
   tope: number | null; numero: string | null; plantilla_id: string | null; hitos: Hito[]; variables: Record<string, string>;
   auto: Record<string, unknown>; congelada_at: string | null; created_at: string;
   secuencia: Paso[]; serie_id: string | null; capta_desde: string | null; capta_hasta: string | null; origen_id: string | null;
   deep_linking_enabled?: boolean;
+  /** Lanzamiento del embudo al que va unida y las variables que le llegan de él. */
+  edicion_id?: string | null; vars_embudo?: Record<string, string>;
 };
+/** ¿Esta variable viene del embudo sin cambios? */
+export const heredada = (c: Campana, k: string) => !!c.vars_embudo && k in c.vars_embudo && c.vars_embudo[k] === c.variables?.[k];
 /** Acción de un paso de la secuencia. */
 export type AccionPaso = {
   id: string; tipo: "mensaje" | "descripcion" | "foto" | "nombre" | "cerrar" | "abrir" | "mover" | "crear_grupo" | "siguiente";
@@ -314,15 +319,18 @@ export const reponerGrupos = (eid: string, campana: string) => accion<{ creados:
 export const cfgGrupo = (c: Campana): CfgGrupo => (c.auto?.grupo && typeof c.auto.grupo === "object" ? c.auto.grupo : {}) as CfgGrupo;
 
 /** Variables que se pueden usar en mensajes, nombres y descripciones: {{campana}}, {{fecha_…}}/{{hora_…}} de cada fecha clave y las propias. */
-export function varsCampana(c: Campana): { k: string; v: string; auto: boolean }[] {
-  const out: { k: string; v: string; auto: boolean }[] = [{ k: "campana", v: c.nombre, auto: true }];
+export function varsCampana(c: Campana): { k: string; v: string; auto: boolean; embudo?: boolean }[] {
+  const out: { k: string; v: string; auto: boolean; embudo?: boolean }[] = [{ k: "campana", v: c.nombre, auto: true }];
   for (const h of c.hitos ?? []) {
     if (!h.k || !h.at || isNaN(Date.parse(h.at))) continue;
     const p = Object.fromEntries(new Intl.DateTimeFormat("es-ES", { timeZone: "Europe/Madrid", weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
       .formatToParts(new Date(h.at)).map((x) => [x.type, x.value]));
     out.push({ k: `fecha_${h.k}`, v: `${p.weekday} ${p.day} de ${p.month}`, auto: true }, { k: `hora_${h.k}`, v: `${p.hour}:${p.minute}`, auto: true });
   }
-  for (const [k, v] of Object.entries(c.variables ?? {})) out.push({ k, v: String(v), auto: false });
+  for (const [k, v] of Object.entries(c.variables ?? {})) {
+    const i = out.findIndex((x) => x.k === k), x = { k, v: String(v), auto: false, embudo: heredada(c, k) };
+    if (i < 0) out.push(x); else out[i] = x;
+  }
   return out;
 }
 export const renovarInvitacion = (eid: string, grupo: string, nueva = false) => accion<{ invitacion: string | null }>("invitacion", { empresa: eid, grupo, nueva });
