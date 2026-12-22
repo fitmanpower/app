@@ -29,12 +29,19 @@ function adivinar(grupo: string, l: Cl[]): Cl | null {
 /** Para seguimiento.ts, que lee la clienta con las claves del Planificador. */
 const comoFicha = (c: Cl) => ({ start: c.alta, seguimientoCada: c.extra?.seguimientoCada });
 
-export type DatosSeguimiento = { cls: Cl[] | null; ag: Ag | null | undefined; sel: Cl | null; elegir: (c: Cl) => void; prox: { semana: number; lunes: string } | null; reservada: boolean | null };
+export type DatosSeguimiento = { cls: Cl[] | null; ag: Ag | null | undefined; agIni: Ag | null; sel: Cl | null; elegir: (c: Cl) => void; prox: { semana: number; lunes: string } | null; reservada: boolean | null; nueva: boolean };
+type Tipo = "inicio" | "seguimiento";
+/** Clienta nueva: dada de alta hace menos de 5 semanas (o sin fecha). */
+const esReciente = (c: Cl) => !c.alta || Date.now() - Date.parse(c.alta + "T00:00:00") < 35 * 864e5;
+/** Citas que no cuentan como reservadas. */
+const FUERA = "(cancelada,cancelado,no_show,no_asiste,pendiente_reagenda)";
 
 /** Clientas, calendario de seguimiento y la clienta de este grupo (la elegida a mano o la que encaja con el nombre). */
 export function useSeguimientoGrupo(empresa: string, grupo: { jid: string; nombre: string } | undefined): DatosSeguimiento {
   const [cls, setCls] = useState<Cl[] | null>(null);
   const [ag, setAg] = useState<Ag | null | undefined>(undefined);
+  const [agIni, setAgIni] = useState<Ag | null>(null);
+  const [conInicio, setConInicio] = useState<boolean | null>(null);
   const [sel, setSel] = useState<Cl | null>(null);
   const [reservada, setReservada] = useState<boolean | null>(null);
   const jid = grupo?.jid, gnombre = grupo?.nombre ?? "";
@@ -50,7 +57,9 @@ export function useSeguimientoGrupo(empresa: string, grupo: { jid: string; nombr
       const l = ((c.data ?? []) as Cl[]).filter((x) => x.extra?.archivada !== true);
       setCls(l);
       // El de seguimiento es el corto (30 min); el de 1 h es el de inicio del programa.
-      setAg(((a.data ?? []) as Ag[]).find((x) => (x.duracion_min ?? 30) < 60) ?? null);
+      const ags = (a.data ?? []) as Ag[];
+      setAg(ags.find((x) => (x.duracion_min ?? 30) < 60) ?? null);
+      setAgIni(ags.find((x) => (x.duracion_min ?? 0) >= 60) ?? null);
       let guardada: string | null = null;
       try { guardada = localStorage.getItem(clave(jid)); } catch { /* */ }
       setSel(l.find((x) => x.id === guardada) ?? adivinar(gnombre, l));
@@ -60,13 +69,25 @@ export function useSeguimientoGrupo(empresa: string, grupo: { jid: string; nombr
 
   const prox = sel ? proximaLlamada(comoFicha(sel)) : null;
 
+  // Clienta nueva: ¿tiene ya (o tuvo) su llamada de valoración inicial?
+  useEffect(() => {
+    if (!sel || !agIni || !esReciente(sel)) return;
+    let vivo = true;
+    const sb = supabase();
+    const base = () => sb.from("mkt_citas").select("id").eq("agenda_id", agIni.id).not("estado", "in", FUERA).limit(1);
+    const tel9 = (sel.telefono ?? "").replace(/\D/g, "").slice(-9);
+    Promise.all([sel.email ? base().ilike("email", sel.email) : Promise.resolve({ data: [] }), tel9.length === 9 ? base().ilike("telefono", `%${tel9}`) : Promise.resolve({ data: [] })])
+      .then(([a, b]) => { if (vivo) setConInicio(!!(a.data?.length || b.data?.length)); }, () => { if (vivo) setConInicio(true); });
+    return () => { vivo = false; };
+  }, [sel, agIni]);
+
   // ¿Ya tiene reservada la llamada de esa semana (o después)?
   useEffect(() => {
     if (!sel || !ag || !prox) return;
     let vivo = true;
     const sb = supabase();
     const desde = new Date(prox.lunes + "T00:00:00").toISOString();
-    const base = () => sb.from("mkt_citas").select("id").eq("agenda_id", ag.id).gte("inicio", desde).not("estado", "in", "(cancelada,cancelado,no_show)").limit(1);
+    const base = () => sb.from("mkt_citas").select("id").eq("agenda_id", ag.id).gte("inicio", desde).not("estado", "in", FUERA).limit(1);
     const tel9 = (sel.telefono ?? "").replace(/\D/g, "").slice(-9);
     Promise.all([sel.email ? base().ilike("email", sel.email) : Promise.resolve({ data: [] }), tel9.length === 9 ? base().ilike("telefono", `%${tel9}`) : Promise.resolve({ data: [] })])
       .then(([a, b]) => { if (vivo) setReservada(!!(a.data?.length || b.data?.length)); }, () => { if (vivo) setReservada(false); });
@@ -74,16 +95,17 @@ export function useSeguimientoGrupo(empresa: string, grupo: { jid: string; nombr
   }, [sel, ag, prox?.lunes]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const elegir = (c: Cl) => {
-    setSel(c); setReservada(null);
+    setSel(c); setReservada(null); setConInicio(null);
     try { if (jid) localStorage.setItem(clave(jid), c.id); } catch { /* */ }
   };
-  return { cls, ag, sel, elegir, prox, reservada };
+  const nueva = !!sel && !!agIni && esReciente(sel) && conInicio === false;
+  return { cls, ag, agIni, sel, elegir, prox, reservada, nueva };
 }
 
 const claveAviso = (jid: string, lunes: string) => `fmp-aviso-seg-${jid}-${lunes}`;
 
-/** Texto del mensaje con su enlace personal al calendario de seguimiento, en la semana que le toca. */
-async function mensajeSeguimiento(empresa: string, sel: Cl, ag: Ag, prox: DatosSeguimiento["prox"]): Promise<string> {
+/** Texto del mensaje con su enlace personal: valoración inicial (1 h) o seguimiento en la semana que le toca. */
+async function mensajeLlamada(empresa: string, sel: Cl, ag: Ag, prox: DatosSeguimiento["prox"], tipo: Tipo): Promise<string> {
   const sb = supabase();
   // Enlace personal (?l=) si está en el CRM: así no escribe sus datos y la reserva queda en su ficha.
   const tel9 = (sel.telefono ?? "").replace(/\D/g, "").slice(-9);
@@ -102,9 +124,10 @@ async function mensajeSeguimiento(empresa: string, sel: Cl, ag: Ag, prox: DatosS
     if (sel.email) q.set("email", sel.email);
     if (sel.telefono) q.set("telefono", sel.telefono);
   }
-  if (prox) q.set("semana", prox.lunes);
+  if (prox && tipo === "seguimiento") q.set("semana", prox.lunes);
   const url = `${window.location.origin}/r/${ag.slug}?${q.toString()}`;
   const nombre = (sel.nombre ?? "").split(" ")[0];
+  if (tipo === "inicio") return `¡Hola ${nombre}! 😊 Para arrancar tu programa vamos a hacer una llamada de valoración inicial de 1 hora para conocerte bien y marcar tus objetivos. Elige el hueco que mejor te venga aquí 👇\n${url}`;
   const cuando = prox ? ` Te toca la semana del ${fd(prox.lunes)} al ${fd(addD(prox.lunes, 6))}: elige el hueco que mejor te venga aquí 👇` : " Elige el hueco que mejor te venga aquí 👇";
   return `¡Hola ${nombre}! 😊 Me gustaría agendar una llamadita de seguimiento contigo para hablar de tu progreso y ponernos nuevas metas.${cuando}\n${url}`;
 }
@@ -114,24 +137,28 @@ export function AvisoSeguimiento({ empresa, grupo, d, alCrear }: { empresa: stri
   const [quitado, setQuitado] = useState<string | null>(null);
   const [creando, setCreando] = useState(false);
   const [error, setError] = useState("");
-  const { sel, ag, prox, reservada } = d;
-  if (!sel || !ag || !prox || reservada !== false) return null;
+  const { sel, ag, agIni, prox, reservada, nueva } = d;
+  if (!sel) return null;
+  const tipo: Tipo = nueva ? "inicio" : "seguimiento";
+  const cal = nueva ? agIni : ag;
   const hoy = semanaDe(comoFicha(sel), today());
-  if (hoy == null || hoy < prox.semana - 1) return null;
-  const k = claveAviso(grupo.jid, prox.lunes);
+  if (!cal) return null;
+  if (!nueva && (!prox || reservada !== false || hoy == null || hoy < prox.semana - 1)) return null;
+  const k = nueva ? claveAviso(grupo.jid, "inicio-" + sel.id) : claveAviso(grupo.jid, prox!.lunes);
   let hecho = quitado === k;
   try { hecho = hecho || !!localStorage.getItem(k); } catch { /* */ }
   if (hecho) return null;
   const quitar = () => { try { localStorage.setItem(k, "1"); } catch { /* */ } setQuitado(k); };
   const poner = async () => {
     setCreando(true); setError("");
-    try { alCrear(await mensajeSeguimiento(empresa, sel, ag, prox)); quitar(); } catch (e) { setError("No se pudo crear el enlace: " + (e as Error).message); }
+    try { alCrear(await mensajeLlamada(empresa, sel, cal, prox, tipo)); quitar(); } catch (e) { setError("No se pudo crear el enlace: " + (e as Error).message); }
     setCreando(false);
   };
   return (
     <div className="seg-aviso">
-      <span>📅 <b>{hoy < prox.semana ? "La semana que viene" : "Esta semana"}</b> le toca a {sel.nombre.split(" ")[0]} su llamada de seguimiento (semana {prox.semana}) y aún no la ha reservado.</span>
-      <button type="button" className="btn mini primario" disabled={creando} onClick={() => void poner()}>{creando ? "Creando…" : "Poner el mensaje con el enlace"}</button>
+      {nueva ? <span>👋 <b>{sel.nombre.split(" ")[0]} es nueva</b> y aún no ha reservado su llamada de valoración inicial (1 h).</span>
+        : <span>📅 <b>{hoy! < prox!.semana ? "La semana que viene" : "Esta semana"}</b> le toca a {sel.nombre.split(" ")[0]} su llamada de seguimiento (semana {prox!.semana}) y aún no la ha reservado.</span>}
+      <button type="button" className="btn mini primary" disabled={creando} onClick={() => void poner()}>{creando ? "Creando…" : "Poner el mensaje con el enlace"}</button>
       <button type="button" className="btn mini" onClick={quitar} title="No volver a avisar de esta llamada">Ya está</button>
       {error && <small className="err">{error}</small>}
     </div>
@@ -146,7 +173,7 @@ export function BotonSeguimiento({ empresa, d, alCrear, disabled }: { empresa: s
   const [creando, setCreando] = useState(false);
   const [error, setError] = useState("");
   const caja = useRef<HTMLDivElement>(null);
-  const { cls, ag, sel, prox } = d;
+  const { cls, ag, agIni, sel, prox, nueva } = d;
 
   useEffect(() => {
     if (!abierto) return;
@@ -156,10 +183,11 @@ export function BotonSeguimiento({ empresa, d, alCrear, disabled }: { empresa: s
   }, [abierto]);
 
   const elegir = (c: Cl) => { d.elegir(c); setCambiar(false); setBuscar(""); };
-  const crear = async () => {
-    if (!sel || !ag) return;
+  const crear = async (tipo: Tipo) => {
+    const cal = tipo === "inicio" ? agIni : ag;
+    if (!sel || !cal) return;
     setCreando(true); setError("");
-    try { alCrear(await mensajeSeguimiento(empresa, sel, ag, prox)); setAbierto(false); } catch (e) { setError("No se pudo crear el enlace: " + (e as Error).message); }
+    try { alCrear(await mensajeLlamada(empresa, sel, cal, prox, tipo)); setAbierto(false); } catch (e) { setError("No se pudo crear el enlace: " + (e as Error).message); }
     setCreando(false);
   };
 
@@ -175,9 +203,9 @@ export function BotonSeguimiento({ empresa, d, alCrear, disabled }: { empresa: s
       </button>
       {abierto && (
         <div className="crm-enl-pop">
-          <b>Llamada de seguimiento</b>
-          {!cls || ag === undefined ? <small>Cargando…</small> : ag === null ? (
-            <small>Aún no hay calendario de seguimiento: crea en Calendarios uno de tipo «Clientes» de 30 min con «solo su coach».</small>
+          <b>Enlace para reservar llamada</b>
+          {!cls || ag === undefined ? <small>Cargando…</small> : !ag && !agIni ? (
+            <small>Aún no hay calendarios de clientas: crea en Calendarios uno de tipo «Clientes» con «solo su coach» de 30 min (seguimiento) y otro de 1 h (valoración inicial).</small>
           ) : !sel || cambiar ? <>
             <input type="search" autoFocus value={buscar} placeholder="Busca la clienta de este grupo" onChange={(e) => setBuscar(e.target.value)} />
             <div className="crm-enl-lista">
@@ -187,12 +215,14 @@ export function BotonSeguimiento({ empresa, d, alCrear, disabled }: { empresa: s
           </> : <>
             <div className="crm-ag-cita">
               <b>{sel.nombre}</b>
-              <small>{prox ? `Próxima llamada: semana ${prox.semana}, del ${fd(prox.lunes)} al ${fd(addD(prox.lunes, 6))}`
+              <small>{nueva ? "Clienta nueva: aún no tiene su valoración inicial."
+                : prox ? `Próxima llamada: semana ${prox.semana}, del ${fd(prox.lunes)} al ${fd(addD(prox.lunes, 6))}`
                 : "Sin frecuencia de seguimiento en su ficha: verá todos los huecos de su coach."}</small>
               <button type="button" className="btn mini" onClick={() => setCambiar(true)}>No es ella</button>
             </div>
-            <button type="button" className="btn mini primario" disabled={creando} onClick={() => void crear()}>{creando ? "Creando…" : "Poner el mensaje con su enlace"}</button>
-            <small>El mensaje queda en la caja para que lo revises antes de enviarlo. En el enlace verá el mes con los huecos de su coach esa semana.</small>
+            {agIni && <button type="button" className={"btn mini" + (nueva ? " primary" : "")} disabled={creando} onClick={() => void crear("inicio")}>Valoración inicial (1 h)</button>}
+            {ag && <button type="button" className={"btn mini" + (nueva ? "" : " primary")} disabled={creando} onClick={() => void crear("seguimiento")}>Seguimiento (30 min)</button>}
+            <small>{creando ? "Creando…" : "El mensaje queda en la caja para que lo revises antes de enviarlo. En el enlace verá el mes con los huecos de su coach (en el seguimiento, solo la semana que le toca)."}</small>
           </>}
           {error && <small className="err">{error}</small>}
         </div>
