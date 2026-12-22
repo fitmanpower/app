@@ -58,11 +58,12 @@ function Seccion({ id, abierta, setAbierta, extra, children }: { id: string; abi
   );
 }
 
-export function NuevaTarea({ k, cid, fecha }: { k: Kit; cid: string; fecha: string }) {
+/** programa: dentro del editor de programas (sin fecha; se repite por días de la semana y semanas del programa). */
+export function NuevaTarea({ k, cid, fecha, programa }: { k: Kit; cid: string; fecha: string; programa?: { dia: number } }) {
   const [abierta, setAbierta] = useState("");
   const [rep, setRep] = useState(false);
   const [date, setDate] = useState(fecha);
-  const [dias, setDias] = useState<number[]>(() => [(pd(fecha).getDay() + 6) % 7]);
+  const [dias, setDias] = useState<number[]>(() => [programa ? programa.dia : (pd(fecha).getDay() + 6) % 7]);
   const [fin, setFin] = useState("durante");
   const ir = (h: string) => { k.cerrarForm(); k.go(h); };
   const nuevo = (h: string) => <button type="button" className="s" onClick={() => ir(h)}><Icono k="plus" />Nuevo</button>;
@@ -80,7 +81,7 @@ export function NuevaTarea({ k, cid, fecha }: { k: Kit; cid: string; fecha: stri
   return (
     <div className="nt">
       <input type="hidden" name="sec" value={abierta} />
-      <label className="nt-fecha">Fecha<input type="date" name="date" value={date} onChange={(e) => setDate(e.target.value)} required /></label>
+      {!programa && <label className="nt-fecha">Fecha<input type="date" name="date" value={date} onChange={(e) => setDate(e.target.value)} required /></label>}
       <div className="nt-rep">
         <span>¿Quieres repetir esta tarea?</span>
         <label><input type="radio" name="rep" value="si" checked={rep} onChange={() => setRep(true)} />Sí</label>
@@ -90,18 +91,19 @@ export function NuevaTarea({ k, cid, fecha }: { k: Kit; cid: string; fecha: stri
         <span className="muted">Repetir los días:</span>
         <div className="nt-dias">{DIAS.map((d, i) => (
           <label key={i} className={dias.includes(i) ? "on" : ""}><input type="checkbox" name="dias" value={i} checked={dias.includes(i)} onChange={() => setDias(dias.includes(i) ? dias.filter((x) => x !== i) : [...dias, i])} />{d}</label>))}</div>
+        {programa ? <label className="nt-num">Durante<input type="number" name="semanas" min={1} max={104} defaultValue={1} />semanas del programa (desde esta)</label> : <>
         <label className="nt-num">Cada cuántas semanas<input type="number" name="cada" min={1} max={12} defaultValue={1} /></label>
         <div className="nt-fin">
           <label><input type="radio" name="fin" value="durante" checked={fin === "durante"} onChange={() => setFin("durante")} />Durante<input type="number" name="semanas" min={1} max={104} defaultValue={4} disabled={fin !== "durante"} />semanas</label>
           <label><input type="radio" name="fin" value="hasta" checked={fin === "hasta"} onChange={() => setFin("hasta")} />Hasta el día<input type="date" name="hasta" min={date} disabled={fin !== "hasta"} /></label>
-        </div>
+        </div></>}
       </div>}
 
       <div className="nt-secs">
         {sp("workout", <>
           <div className="nt-fila"><b>Selecciona el workout</b>{nuevo(R.libreria("workouts"))}</div>
           <Lista items={k.d.arr("workouts").map((w) => ({ id: w.id, name: w.name, sub: (w.items || []).length ? (w.items || []).filter((x: any) => !x.kind || x.kind === "ex").length + " ejercicios" : "" }))} vacio="Aún no tienes workouts." />
-        </>, <button type="button" onClick={modificar}><Icono k="edit" />Modificar y añadir</button>)}
+        </>, programa ? undefined : <button type="button" onClick={modificar}><Icono k="edit" />Modificar y añadir</button>)}
         {sp("cardio", <div className="nt-2">
           <div><div className="nt-fila"><b>Selecciona un cardio</b>{nuevo(R.libreria("habitos"))}</div>
             <Lista items={[{ id: "__libre", name: "Cardio libre (distancia y tiempo)" }, ...k.d.allHab().map((h) => ({ id: h.id, name: h.name }))]} vacio="" /></div>
@@ -124,9 +126,9 @@ export function NuevaTarea({ k, cid, fecha }: { k: Kit; cid: string; fecha: stri
           <label><input type="checkbox" name="medidas" defaultChecked />Registrar medidas</label>
           <label><input type="checkbox" name="fotos" defaultChecked />Añadir fotos</label>
         </div>)}
-        {sp("sesion", <div className="nt-fila"><span className="muted">Las sesiones presenciales u online se reservan en la agenda, con su hora y tipo de sesión.</span>
+        {!programa && sp("sesion", <div className="nt-fila"><span className="muted">Las sesiones presenciales u online se reservan en la agenda, con su hora y tipo de sesión.</span>
           <button type="button" onClick={() => ir(R.agenda("sesiones"))}><Icono k="cal" />Ir a la agenda</button></div>)}
-        {sp("programa", <Lista items={k.d.arr("programs").map((p) => ({ id: p.id, name: p.name, sub: p.weeks ? p.weeks + " semanas" : "" }))} vacio="Crea antes un programa en Librería." />)}
+        {!programa && sp("programa", <Lista items={k.d.arr("programs").map((p) => ({ id: p.id, name: p.name, sub: p.weeks ? p.weeks + " semanas" : "" }))} vacio="Crea antes un programa en Librería." />)}
         {sp("mensaje", <>
           <label className="nt-num">Hora<input type="time" name="hora" defaultValue="09:00" /></label>
           <label>Mensaje para tu cliente<textarea name="msg" rows={3} required /></label>
@@ -153,7 +155,19 @@ export function guardarNuevaTarea(k: Kit, clientId: string, f: Record<string, an
     k.pintar(); k.toast(n + " tareas asignadas");
     return;
   }
-  const base = (type: string, title: string, o: Record<string, any> = {}) => ({ clientId, type, title, ...o });
+  const plantillas = plantillasTarea(k, f, { clientId });
+  if (!plantillas) return false;
+  const tot = fechas.length * plantillas.length;
+  let n = 0;
+  for (const d of fechas) for (const p of plantillas) { n++; k.put("tasks", { ...JSON.parse(JSON.stringify(p)), id: uid(), date: d }, n < tot); }
+  k.toast(tot > 1 ? tot + " tareas creadas" : "Tarea guardada");
+}
+
+/** Tareas que salen de lo elegido en el panel (sin fecha). false si falta algo. Lo usan el planificador y los programas. */
+export function plantillasTarea(k: Kit, f: Record<string, any>, comun: Record<string, any> = {}): any[] | false {
+  const sec = f.sec;
+  if (!sec) { k.toast("Despliega el tipo de tarea que quieres añadir"); return false; }
+  const base = (type: string, title: string, o: Record<string, any> = {}) => ({ ...comun, type, title, ...o });
   let plantillas: any[] = [];
   if (sec === "workout") {
     const w = k.S.workouts[f.ref];
@@ -181,8 +195,5 @@ export function guardarNuevaTarea(k: Kit, clientId: string, f: Record<string, an
     const fm = k.S.forms[f.ref]; if (!fm) { k.toast("Elige un formulario"); return false; }
     plantillas = [base("formulario", fm.name, { formId: fm.id })];
   }
-  const tot = fechas.length * plantillas.length;
-  let n = 0;
-  for (const d of fechas) for (const p of plantillas) { n++; k.put("tasks", { ...JSON.parse(JSON.stringify(p)), id: uid(), date: d }, n < tot); }
-  k.toast(tot > 1 ? tot + " tareas creadas" : "Tarea guardada");
+  return plantillas;
 }

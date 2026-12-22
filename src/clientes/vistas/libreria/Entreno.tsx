@@ -7,6 +7,7 @@ import { fd, TT, today } from "../../base";
 import { uid } from "../../datos";
 import { exCount, isEx } from "../../dominio";
 import { progTasks, progWeeks, ptLabel } from "../../acciones";
+import { NuevaTarea, plantillasTarea } from "../../NuevaTarea";
 import { R, useKit, type Kit } from "../../kit";
 import { Pagina } from "../../Marco";
 import { Check, Fld, Icono, Sel, Ta, Tabla } from "../../ui";
@@ -172,7 +173,29 @@ export function EditorPrograma({ id }: { id: string }) {
 
   const tareaForm = (wi: number, di: number, ti?: number) => {
     const isNew = ti == null;
-    const t = isNew ? { id: uid(), type: "workout" } : p.plan[wi].days[di][ti];
+    if (isNew) {
+      // El mismo panel que al añadir una tarea a una clienta en el planificador.
+      k.form({
+        titulo: `Añadir nueva tarea · Semana ${wi + 1}, día ${wi * 7 + di + 1}`, ancho: true,
+        cuerpo: <NuevaTarea k={k} cid="" fecha={today()} programa={{ dia: di }} />,
+        guardar: (f) => {
+          const ps = plantillasTarea(k, f);
+          if (!ps) return false;
+          const dias = f.rep === "si" ? ([] as string[]).concat(f.dias || []).map(Number).filter((n) => n >= 0 && n < 7) : [di];
+          const semanas = f.rep === "si" ? Math.max(1, Math.min(104, Number(f.semanas) || 1)) : 1;
+          let n = 0;
+          cambiar((x) => {
+            for (let w = wi; w < wi + semanas; w++) {
+              while (x.plan.length <= w) x.plan.push({ days: [[], [], [], [], [], [], []] });
+              for (const d of (dias.length ? dias : [di]).sort()) for (const pl of ps) { x.plan[w].days[d].push({ ...clon(pl), id: uid() }); n++; }
+            }
+          });
+          k.toast(n > 1 ? n + " tareas añadidas al programa" : "Tarea añadida al programa");
+        },
+      });
+      return;
+    }
+    const t = p.plan[wi].days[di][ti];
     k.form({
       titulo: isNew ? `Nueva tarea · Semana ${wi + 1}, día ${wi * 7 + di + 1}` : "Editar tarea del programa",
       cuerpo: <CamposTareaPrograma k={k} t={t} />,
