@@ -172,6 +172,14 @@ export function metricasPiezas(f: Flujo): Metrica[] {
         ctx.ventas ??= v;
         break;
       }
+      case "repesca": {
+        const ayuda = "Sale solo de las repescas que los closers asocian a esta edición en Prellamadas › Repescas.";
+        const t = add(k("repesca_repescables"), "Repescables", { fuente: "repesca.total", ayuda: "Leads que no cerraron y entran en esta repesca. " + ayuda });
+        const e = add(k("repesca_escritos"), "Les ha escrito el closer", { fuente: "repesca.escritos", rel: [{ k: t, t: "de los repescables" }], color: "pct", mejor: "alto", ayuda });
+        const r = add(k("repesca_responden"), "Responden", { fuente: "repesca.responden", rel: [{ k: e, t: "de los escritos" }], color: "pct", mejor: "alto", ayuda });
+        add(k("repesca_se_unen"), "Se unen", { fuente: "repesca.se_unen", rel: [{ k: t, t: "de los repescables" }, { k: r, t: "de quien responde" }], color: "pct", mejor: "alto", ayuda: "Compran o se marcan «Se une» después de crear la repesca. " + ayuda });
+        break;
+      }
       case "condicion": {
         add(k("si"), `Van por «${p.sal[0]?.t || "Sí"}»`, { mejor: "alto" });
         break;
@@ -245,6 +253,7 @@ export function destinoPaso(p: Paso, embudoId: string): Destino | null {
     case "directo": return url ? { href: url, t: "Abrir el directo", fuera: true } : null;
     case "llamada": return { href: p.cfg.agenda ? `/ventas/agendas?c=${p.cfg.agenda}` : "/ventas/agendas", t: "Abrir el calendario" };
     case "venta": return { href: "/crm/clientes", t: "Ver los clientes" };
+    case "repesca": return { href: "/closer?vista=repescas", t: "Ver las repescas" };
     default: return url ? { href: url, t: "Abrir", fuera: true } : null;
   }
 }
@@ -311,3 +320,10 @@ export const PLANTILLAS_MAPA: { k: string; t: string; ico: string; sub: string; 
   },
   { k: "vacio", t: "En blanco", ico: "✏️", sub: "Empiezas con un paso y montas el resto pieza a pieza", edicion: "Edición", fecha: "Fecha", crear: () => ({ pasos: [crearPaso("anuncios")] }) },
 ];
+
+/** Claves de las métricas de una pieza de repesca en las ediciones: {total: "repesca_repescables", escritos: …}. */
+export function clavesRepesca(f: Flujo, pasoId: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const m of metricasPiezas(f)) if (m.paso === pasoId && m.fuente?.startsWith("repesca.")) out[m.fuente.slice(8)] = m.k;
+  return out;
+}

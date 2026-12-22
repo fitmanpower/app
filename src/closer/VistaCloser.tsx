@@ -1,6 +1,7 @@
 "use client";
 // Prellamadas: panel de los closers con sus llamadas de venta (calendarios de leads), con el mismo diseño de tabla, filtros y panel lateral
 // que Respuestas de los formularios de contratación. Cada closer ve las suyas y las de su gente a cargo; los admins, todas.
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
@@ -34,7 +35,7 @@ export function VistaCloser() {
   const [equipo, setEquipo] = useState<(Persona & { responsable_id?: string | null })[]>([]);
   const [ofertas, setOfertas] = useState<Oferta[]>([]);
   const [cfg, setCfg] = useState<RepescaCfg>({ motivos: [], tipos: [], lanzamientos: {} });
-  const [vista, setVista] = useState<"llamadas" | "repescas">("llamadas");
+  const [vista, setVista] = useState<"llamadas" | "repescas">(useSearchParams().get("vista") === "repescas" ? "repescas" : "llamadas");
   const [webinar, setWebinar] = useState<{ desde: string; nombre: string } | null>(null);
   const [numeros, setNumeros] = useState<NumeroUso[]>([]);
   const [ls, setLs] = useState<LlamadaCloser[] | null>(null);

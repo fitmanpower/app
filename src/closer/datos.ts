@@ -150,6 +150,8 @@ export type RepescaCfg = { motivos: string[]; tipos: string[]; lanzamientos: Rec
 export type Repesca = {
   id: string; empresa_id: string; nombre: string; objetivo: string | null; mensaje: string | null;
   estados: string[]; motivos: string[]; tipos: string[]; meses_min: number; activa: boolean; created_at: string;
+  embudo_id?: string | null; edicion_id?: string | null; paso_id?: string | null;
+  metricas?: { total: number; escritos: number; responden: number; se_unen: number } | null;
 };
 export type MarcaRepesca = { repesca_id: string; cita_id: string; estado: "escrito" | "respondio" | "interesada" | "no_interesada" | "se_une" | "descartada"; nota: string | null; por_nombre: string | null; at: string };
 
@@ -197,4 +199,29 @@ export async function leerMensajesRepesca(repesca: string, personas: string[]): 
     for (const x of (data ?? []) as { persona_id: string; escrito_at: string; respuesta_at: string | null }[]) m.set(x.persona_id, x);
   }
   return m;
+}
+
+/** Embudos con sus ediciones, para asociar una repesca a un lanzamiento (embudo + fecha). */
+export type EmbudoRep = { id: string; nombre: string; flujo: import("@/marketing/embudos/flujo").Flujo | null; ediciones: { id: string; nombre: string; fecha_clave: string | null }[] };
+export async function leerEmbudosRepesca(eid: string): Promise<EmbudoRep[]> {
+  const sb = supabase();
+  const [{ data: es, error }, { data: ds }] = await Promise.all([
+    sb.from("mkt_embudos").select("id,nombre,cfg,archivado").eq("empresa_id", eid).order("orden").order("created_at"),
+    sb.from("mkt_embudo_ediciones").select("id,embudo_id,nombre,fecha_clave").eq("empresa_id", eid).order("fecha_clave", { ascending: false, nullsFirst: true }),
+  ]);
+  if (error) return [];
+  return ((es ?? []) as { id: string; nombre: string; cfg: { flujo?: EmbudoRep["flujo"] } | null; archivado?: boolean | null }[])
+    .filter((e) => !e.archivado)
+    .map((e) => ({ id: e.id, nombre: e.nombre, flujo: e.cfg?.flujo ?? null,
+      ediciones: ((ds ?? []) as { id: string; embudo_id: string; nombre: string; fecha_clave: string | null }[]).filter((d) => d.embudo_id === e.id) }));
+}
+export async function crearEdicionRepesca(eid: string, embudo: string, nombre: string, fecha: string) {
+  const { data, error } = await supabase().from("mkt_embudo_ediciones").insert({ empresa_id: eid, embudo_id: embudo, nombre, fecha_clave: fecha || null }).select("id,nombre,fecha_clave").single();
+  fallo(error);
+  return data as { id: string; nombre: string; fecha_clave: string | null };
+}
+/** Guarda las métricas de la repesca y las suma en la edición del embudo (en las métricas de su pieza). */
+export async function guardarMetricasRepesca(repesca: string, m: { total: number; escritos: number; responden: number; se_unen: number }, claves: Record<string, string>) {
+  const { error } = await supabase().rpc("mkt_repesca_metricas_guardar", { p_repesca: repesca, p_metricas: m, p_claves: claves });
+  if (error && !/function|schema cache/i.test(error.message)) throw new Error(error.message);
 }
