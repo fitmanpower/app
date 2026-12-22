@@ -177,7 +177,8 @@ export function metricasPiezas(f: Flujo): Metrica[] {
         const t = add(k("repesca_repescables"), "Repescables", { fuente: "repesca.total", ayuda: "Leads que no cerraron y entran en esta repesca. " + ayuda });
         const e = add(k("repesca_escritos"), "Les ha escrito el closer", { fuente: "repesca.escritos", rel: [{ k: t, t: "de los repescables" }], color: "pct", mejor: "alto", ayuda });
         const r = add(k("repesca_responden"), "Responden", { fuente: "repesca.responden", rel: [{ k: e, t: "de los escritos" }], color: "pct", mejor: "alto", ayuda });
-        add(k("repesca_se_unen"), "Se unen", { fuente: "repesca.se_unen", rel: [{ k: t, t: "de los repescables" }, { k: r, t: "de quien responde" }], color: "pct", mejor: "alto", ayuda: "Compran o se marcan «Se une» después de crear la repesca. " + ayuda });
+        add(k("repesca_se_unen"), "Se unen al lanzamiento", { fuente: "repesca.se_unen", rel: [{ k: t, t: "de los repescables" }, { k: r, t: "de quien responde" }], color: "pct", mejor: "alto", ayuda: "Entran en la comunidad de WhatsApp de esta edición después de crear la repesca (sin contar a quien ya estaba), o los marca el closer. " + ayuda });
+        add(k("repesca_compran"), "Compran", { fuente: "repesca.compran", rel: [{ k: t, t: "de los repescables" }], color: "pct", mejor: "alto", ayuda: "Compran después de crear la repesca (o los marca el closer si la venta no consta en la app). " + ayuda });
         break;
       }
       case "condicion": {

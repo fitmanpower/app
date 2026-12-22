@@ -11,8 +11,8 @@ import ChatWhatsApp from "@/formularios/vistas/ChatWhatsApp";
 import { leerConversacionesTel, tel9De, type ConvTel } from "@/formularios/datos";
 import { FichaCita } from "@/ventas/vistas/FichaCita";
 import {
-  borrarRepesca, crearEdicionRepesca, guardarMetricasRepesca, guardarRepesca, leerEmbudosRepesca, leerLlamadasCloser, leerMarcas, leerMensajesRepesca, leerRepescas, marcarRepesca,
-  type Agenda, type EmbudoRep, type LlamadaCloser, type MarcaRepesca, type Persona, type Repesca, type RepescaCfg, type Visibles,
+  borrarRepesca, crearEdicionRepesca, guardarMetricasRepesca, guardarRepesca, leerEmbudosRepesca, leerLlamadasCloser, leerMarcas, leerMensajesRepesca, leerRepescas, leerUnidosRepesca, marcarRepesca,
+  type Agenda, type EmbudoRep, type Unidos, type LlamadaCloser, type MarcaRepesca, type Persona, type Repesca, type RepescaCfg, type Visibles,
 } from "./datos";
 import { fechaCorta } from "./logica";
 import { clavesRepesca } from "@/marketing/embudos/piezas";
@@ -27,7 +27,7 @@ function lanzamientoDe(r: Repesca, embs: EmbudoRep[]): { emb: EmbudoRep; ed: Emb
   const emb = embs.find((e) => e.id === r.embudo_id);
   return emb ? { emb, ed: emb.ediciones.find((d) => d.id === r.edicion_id) ?? null } : null;
 }
-type EstadoRep = "pendiente" | "escrito" | "te_escribio" | MarcaRepesca["estado"];
+type EstadoRep = "pendiente" | "escrito" | "te_escribio" | "ya_dentro" | MarcaRepesca["estado"];
 const ESTADO_REP: Record<EstadoRep, { t: string; c: string }> = {
   pendiente: { t: "Pendiente", c: "#b42318" },
   escrito: { t: "Escrito", c: "#2563eb" },
@@ -36,14 +36,17 @@ const ESTADO_REP: Record<EstadoRep, { t: string; c: string }> = {
   interesada: { t: "Interesada", c: "#15803d" },
   no_interesada: { t: "No interesada", c: "#6b7280" },
   se_une: { t: "Se une al lanzamiento", c: "#047857" },
+  ya_dentro: { t: "Ya estaba en la comunidad", c: "#0e7490" },
+  compra: { t: "Compra", c: "#15803d" },
   descartada: { t: "Descartada", c: "#6b7280" },
 };
-const MARCAS: MarcaRepesca["estado"][] = ["escrito", "respondio", "interesada", "no_interesada", "se_une", "descartada"];
-const RESPONDE: string[] = ["respondio", "interesada", "no_interesada", "se_une"];
+const MARCAS: MarcaRepesca["estado"][] = ["escrito", "respondio", "interesada", "no_interesada", "se_une", "compra", "descartada"];
+const RESPONDE: string[] = ["respondio", "interesada", "no_interesada", "se_une", "compra"];
 type Msgs = Map<string, { escrito_at: string; respuesta_at: string | null }>;
+const SIN_UNIDOS: Unidos = { comunidad: false, porPersona: new Map(), porTel: new Map() };
 
-type Lead = { l: LlamadaCloser; estado: EstadoRep; marca: MarcaRepesca | null; conv: ConvTel | null; escrito: boolean; responde: boolean; seUne: boolean };
-export type MetricasRep = { total: number; escritos: number; responden: number; seUnen: number };
+type Lead = { l: LlamadaCloser; estado: EstadoRep; marca: MarcaRepesca | null; conv: ConvTel | null; escrito: boolean; responde: boolean; seUne: boolean; yaDentro: boolean; compra: boolean };
+export type MetricasRep = { total: number; escritos: number; responden: number; seUnen: number; compran: number };
 const clave = (l: LlamadaCloser) => l.persona_id || tel9De(l.telefono) || l.email || l.id;
 const haceMeses = (n: number) => { const d = new Date(); d.setMonth(d.getMonth() - n); return d; };
 
@@ -65,8 +68,9 @@ export function leadsDe(r: Pick<Repesca, "estados" | "motivos" | "tipos" | "mese
     && (!r.tipos.length || r.tipos.includes(l.tipo_lead ?? ""))
     && new Date(l.inicio) <= limite);
 }
-/** Estado de cada lead: marcas a mano, mensajes desde que se creó la repesca y compras después (= se une). */
-function estadoLeads(r: Repesca, ls: LlamadaCloser[], marcas: MarcaRepesca[], msgs: Msgs, convs: Map<string, ConvTel>): Lead[] {
+/** Estado de cada lead: marcas a mano, mensajes desde que se creó la repesca, entrada en la comunidad de esa edición
+ *  del embudo (= se une; quien ya estaba dentro antes de la repesca no cuenta) y compras después (= compra). */
+function estadoLeads(r: Repesca, ls: LlamadaCloser[], marcas: MarcaRepesca[], msgs: Msgs, convs: Map<string, ConvTel>, unidos: Unidos = SIN_UNIDOS): Lead[] {
   const desde = new Date(r.created_at).getTime();
   const compraTras = new Set(ls.filter((l) => VENTAS.includes(l.estado) && ventaAt(l) >= desde).map(clave));
   return leadsDe(r, ls).map((l) => {
@@ -75,26 +79,32 @@ function estadoLeads(r: Repesca, ls: LlamadaCloser[], marcas: MarcaRepesca[], ms
     const msg = l.persona_id ? msgs.get(l.persona_id) : undefined;
     // Sin persona (o sin la función), lo último de la conversación.
     const ultTras = !msg && !!conv?.msg_at && new Date(conv.msg_at).getTime() >= desde;
-    const seUne = compraTras.has(clave(l)) || marca?.estado === "se_une";
-    const responde = seUne || !!msg?.respuesta_at || (ultTras && conv!.msg_nos === false) || (!!marca && RESPONDE.includes(marca.estado));
+    const u = (l.persona_id ? unidos.porPersona.get(l.persona_id) : undefined) ?? unidos.porTel.get(tel9De(l.telefono) ?? "");
+    const compra = compraTras.has(clave(l)) || marca?.estado === "compra";
+    const yaDentro = !!u?.ya_estaba;
+    const seUne = (!!u && !u.ya_estaba) || marca?.estado === "se_une";
+    const responde = seUne || compra || !!msg?.respuesta_at || (ultTras && conv!.msg_nos === false) || (!!marca && RESPONDE.includes(marca.estado));
     const escrito = responde || !!msg || ultTras || !!marca;
-    const estado: EstadoRep = seUne ? "se_une" : marca ? marca.estado : responde ? (msg?.respuesta_at ? "respondio" : "te_escribio") : escrito ? "escrito" : "pendiente";
-    return { l, estado, marca, conv, escrito, responde, seUne };
+    const estado: EstadoRep = compra ? "compra" : seUne ? "se_une" : marca ? marca.estado : yaDentro ? "ya_dentro" : responde ? (msg?.respuesta_at ? "respondio" : "te_escribio") : escrito ? "escrito" : "pendiente";
+    return { l, estado, marca, conv, escrito, responde, seUne, yaDentro, compra };
   });
 }
 export const metricas = (xs: Lead[]): MetricasRep => ({
   total: xs.length, escritos: xs.filter((x) => x.escrito).length, responden: xs.filter((x) => x.responde).length, seUnen: xs.filter((x) => x.seUne).length,
+  compran: xs.filter((x) => x.compra).length,
 });
 const pctDe = (a: number, b: number) => (b ? Math.round((a / b) * 100) + " %" : "—");
 
 /** Fila de métricas: repescables, escritos, responden y se unen, con su %. */
-function Kpis({ m }: { m: MetricasRep }) {
+function Kpis({ m, comunidad }: { m: MetricasRep; comunidad: boolean }) {
   return (
     <div className="rp-kpis">
       <div><span>Repescables</span><b>{m.total}</b></div>
       <div><span>Les ha escrito el closer</span><b>{m.escritos}</b><small>{pctDe(m.escritos, m.total)} de los repescables</small></div>
       <div><span>Responden</span><b>{m.responden}</b><small>{pctDe(m.responden, m.escritos)} de los escritos</small></div>
-      <div><span>Se unen al lanzamiento</span><b>{m.seUnen}</b><small>{pctDe(m.seUnen, m.total)} de los repescables · {pctDe(m.seUnen, m.responden)} de quien responde</small></div>
+      <div><span>Se unen al lanzamiento</span><b>{m.seUnen}</b><small>{pctDe(m.seUnen, m.total)} de los repescables · {pctDe(m.seUnen, m.responden)} de quien responde</small>
+        <small className="rp-como">{comunidad ? "Entran en la comunidad de WhatsApp del lanzamiento (sale solo)" : "Sin comunidad en esta edición: lo marca el closer"}</small></div>
+      <div><span>Compran</span><b>{m.compran}</b><small>{pctDe(m.compran, m.total)} de los repescables</small><small className="rp-como">Compras después de la repesca (o las marca el closer)</small></div>
     </div>
   );
 }
@@ -110,6 +120,7 @@ export function Repescas({ eid, vis, agendas, ventas, equipo, cfg, numeros }: {
   const [sel, setSel] = useState<string | null>(null);
   const [marcas, setMarcas] = useState<MarcaRepesca[]>([]);
   const [msgs, setMsgs] = useState<Msgs>(new Map());
+  const [unidos, setUnidos] = useState<Unidos>(SIN_UNIDOS);
   const [todas, setTodas] = useState<Map<string, MetricasRep>>(new Map());
   const [convs, setConvs] = useState<Map<string, ConvTel>>(new Map());
   const [editando, setEditando] = useState<Partial<Repesca> | null>(null);
@@ -140,29 +151,40 @@ export function Repescas({ eid, vis, agendas, ventas, equipo, cfg, numeros }: {
   const personasClave = useMemo(() => [...new Set(candidatos.map((l) => l.persona_id).filter(Boolean))].sort().join(","), [candidatos]);
   const leerMsgs = useCallback(() => { leerMensajesRepesca(sel ?? "", sel && personasClave ? personasClave.split(",") : []).then((x) => { setMsgs(x); setListos((l) => ({ ...l, msgs: sel + "|" + personasClave })); }, () => {}); }, [sel, personasClave]);
   useEffect(() => { leerMsgs(); }, [leerMsgs]);
-  const leads: Lead[] = useMemo(() => (rep && ls ? estadoLeads(rep, ls, marcas, msgs, convs) : []), [rep, ls, marcas, msgs, convs]);
+  // Quién ha entrado en la comunidad de la edición del embudo.
+  const unidosClave = (rep?.id ?? "") + "|" + (rep?.edicion_id ?? "") + "|" + personasClave + "|" + telsClave;
+  const [unidosDe, setUnidosDe] = useState("");
+  const leerUnidos = useCallback(() => {
+    if (!rep) return;
+    leerUnidosRepesca(rep, personasClave ? personasClave.split(",") : [], telsClave ? telsClave.split(",") : [])
+      .then((u) => { setUnidos(u); setUnidosDe(unidosClave); }, () => setUnidosDe(unidosClave));
+  }, [unidosClave]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { leerUnidos(); }, [leerUnidos]);
+  const leads: Lead[] = useMemo(() => (rep && ls ? estadoLeads(rep, ls, marcas, msgs, convs, unidosDe === unidosClave ? unidos : SIN_UNIDOS) : []), [rep, ls, marcas, msgs, convs, unidos, unidosDe, unidosClave]);
   const m = useMemo(() => metricas(leads), [leads]);
   // Las métricas se guardan en la repesca y se suman en la edición del embudo (pieza Repesca de su mapa).
   const guardarMt = useCallback((r: Repesca, v: MetricasRep) => {
-    const nv = { total: v.total, escritos: v.escritos, responden: v.responden, se_unen: v.seUnen };
+    const nv = { total: v.total, escritos: v.escritos, responden: v.responden, se_unen: v.seUnen, compran: v.compran };
     const a = r.metricas;
-    if (a && a.total === nv.total && a.escritos === nv.escritos && a.responden === nv.responden && a.se_unen === nv.se_unen) return;
+    if (a && a.total === nv.total && a.escritos === nv.escritos && a.responden === nv.responden && a.se_unen === nv.se_unen && a.compran === nv.compran) return;
     const emb = embs.find((e) => e.id === r.embudo_id);
     const claves = emb?.flujo && r.paso_id ? clavesRepesca(emb.flujo, r.paso_id) : {};
     if (r.embudo_id && !emb) return; // aún cargando los embudos
     r.metricas = nv;
     guardarMetricasRepesca(r.id, nv, claves).catch(() => { r.metricas = a; });
   }, [embs]);
-  const cargada = !!rep && listos.marcas === rep.id && listos.msgs === rep.id + "|" + personasClave && (!telsClave || convsDe === telsClave);
+  const cargada = !!rep && listos.marcas === rep.id && listos.msgs === rep.id + "|" + personasClave && (!telsClave || convsDe === telsClave) && unidosDe === unidosClave;
   useEffect(() => { if (rep && ls && cargada && leads.length + (rep.metricas?.total ?? 0) > 0) guardarMt(rep, m); }, [rep, ls, cargada, leads, m, guardarMt]);
   // Métricas de todas las repescas para compararlas.
   useEffect(() => {
     if (!reps?.length || !ls) return;
     let vivo = true;
     Promise.all(reps.map(async (r) => {
-      const ps = [...new Set(leadsDe(r, ls).map((l) => l.persona_id).filter((x): x is string => !!x))];
-      const [mk, ms] = await Promise.all([leerMarcas(r.id).catch(() => []), leerMensajesRepesca(r.id, ps)]);
-      return [r.id, metricas(estadoLeads(r, ls, mk, ms, new Map()))] as const;
+      const cand = leadsDe(r, ls);
+      const ps = [...new Set(cand.map((l) => l.persona_id).filter((x): x is string => !!x))];
+      const ts = [...new Set(cand.map((l) => tel9De(l.telefono)).filter((x): x is string => !!x))];
+      const [mk, ms, un] = await Promise.all([leerMarcas(r.id).catch(() => []), leerMensajesRepesca(r.id, ps), leerUnidosRepesca(r, ps, ts).catch(() => SIN_UNIDOS)]);
+      return [r.id, metricas(estadoLeads(r, ls, mk, ms, new Map(), un))] as const;
     })).then((xs) => {
       if (!vivo) return;
       setTodas(new Map(xs));
@@ -182,7 +204,7 @@ export function Repescas({ eid, vis, agendas, ventas, equipo, cfg, numeros }: {
 
   const marcar = async (x: Lead, e: EstadoRep) => {
     if (!rep) return;
-    try { await marcarRepesca(rep.id, x.l.id, e === "pendiente" || e === "te_escribio" ? "" : e); leerMs(); leerMsgs(); }
+    try { await marcarRepesca(rep.id, x.l.id, e === "pendiente" || e === "te_escribio" || e === "ya_dentro" ? "" : e); leerMs(); leerMsgs(); }
     catch (err) { aviso("No se pudo marcar: " + (err as Error).message); }
   };
   const filtroNum = (l: LlamadaCloser) => {
@@ -204,7 +226,7 @@ export function Repescas({ eid, vis, agendas, ventas, equipo, cfg, numeros }: {
             <button key={r.id} type="button" className={"rp-card" + (r.id === sel ? " on" : "") + (r.activa ? "" : " archivada")} onClick={() => { setSel(r.id); setFiltro("pendientes"); }}>
               <b>{r.nombre}</b>
               {(() => { const l = lanzamientoDe(r, embs); return l ? <small className="rp-lanz">🎯 {r.nombre.startsWith(l.emb.nombre) ? "" : `${l.emb.nombre} · `}{l.ed ? fechaEd(l.ed.fecha_clave) : "sin edición"}</small> : r.objetivo ? <small>{r.objetivo}</small> : null; })()}
-              <span className="rp-num">{h != null ? `${h} de ${n} escritos` : `${n} ${n === 1 ? "lead" : "leads"}`}{mt && mt.seUnen > 0 && ` · ${mt.seUnen} se unen`}{!r.activa && " · archivada"}</span>
+              <span className="rp-num">{h != null ? `${h} de ${n} escritos` : `${n} ${n === 1 ? "lead" : "leads"}`}{mt && mt.seUnen > 0 && ` · ${mt.seUnen} se unen`}{mt && mt.compran > 0 && ` · ${mt.compran} compran`}{!r.activa && " · archivada"}</span>
               {h != null && n > 0 && <span className="rp-barra"><i style={{ width: `${Math.round((h / n) * 100)}%` }} /></span>}
             </button>
           );
@@ -215,13 +237,13 @@ export function Repescas({ eid, vis, agendas, ventas, equipo, cfg, numeros }: {
       {reps.length > 1 && <details className="rp-comparar">
         <summary>Comparar todas las repescas</summary>
         <div className="rp-scroll"><table className="frm-tabla">
-          <thead><tr><th>Repesca</th><th>Embudo y fecha</th><th className="n">Repescables</th><th className="n">Escritos</th><th className="n">Responden</th><th className="n">Se unen</th></tr></thead>
+          <thead><tr><th>Repesca</th><th>Embudo y fecha</th><th className="n">Repescables</th><th className="n">Escritos</th><th className="n">Responden</th><th className="n">Se unen</th><th className="n">Compran</th></tr></thead>
           <tbody>{reps.map((r) => { const v = r.id === sel ? m : todas.get(r.id); return (
             <tr key={r.id} className={r.id === sel ? "sel" : ""} onClick={() => setSel(r.id)}>
               <td><b>{r.nombre}</b>{r.tipos.length ? <small className="mut"> · {r.tipos.join(", ")}</small> : null}</td><td>{(() => { const l = lanzamientoDe(r, embs); return l ? `${l.emb.nombre}${l.ed ? ` · ${fechaEd(l.ed.fecha_clave)}` : ""}` : `desde ${fechaCorta(r.created_at)}`; })()}</td>
               {v ? <><td className="n">{v.total}</td><td className="n">{v.escritos} <small>{pctDe(v.escritos, v.total)}</small></td>
-                <td className="n">{v.responden} <small>{pctDe(v.responden, v.escritos)}</small></td><td className="n">{v.seUnen} <small>{pctDe(v.seUnen, v.total)}</small></td></>
-                : <td colSpan={4} className="mut">Calculando…</td>}
+                <td className="n">{v.responden} <small>{pctDe(v.responden, v.escritos)}</small></td><td className="n">{v.seUnen} <small>{pctDe(v.seUnen, v.total)}</small></td><td className="n">{v.compran} <small>{pctDe(v.compran, v.total)}</small></td></>
+                : <td colSpan={5} className="mut">Calculando…</td>}
             </tr>); })}</tbody>
         </table></div>
       </details>}
@@ -239,18 +261,19 @@ export function Repescas({ eid, vis, agendas, ventas, equipo, cfg, numeros }: {
             {puedeCrear && <button type="button" className="btn mini" onClick={() => setEditando(rep)}>Editar</button>}
           </div>
           {rep.mensaje && <div className="rp-msg"><p>{rep.mensaje}</p><button type="button" className="btn mini" onClick={() => copiar(rep.mensaje!)}>Copiar mensaje</button></div>}
-          <Kpis m={m} />
+          <Kpis m={m} comunidad={unidos.comunidad && unidosDe === unidosClave} />
           <div className="rp-progreso">
             <div className="rp-total"><b>{hechos}</b> de <b>{leads.length}</b> escritos{leads.length > hechos ? <> · <span className="rp-faltan">faltan {leads.length - hechos}</span></> : leads.length ? " · ✓ todos" : ""}
               {leads.length > 0 && <span className="rp-barra grande"><i style={{ width: `${Math.round((hechos / leads.length) * 100)}%` }} /></span>}</div>
             {porCloser.length > 0 && <div className="rp-scroll"><table className="frm-tabla rp-tabla-closers">
-              <thead><tr><th>Closer</th><th className="n">Repescables</th><th className="n">Escritos</th><th className="n">Responden</th><th className="n">Se unen</th><th /></tr></thead>
+              <thead><tr><th>Closer</th><th className="n">Repescables</th><th className="n">Escritos</th><th className="n">Responden</th><th className="n">Se unen</th><th className="n">Compran</th><th /></tr></thead>
               <tbody>{porCloser.map(([k, v]) => (
                 <tr key={k} className={fCloser === k ? "sel" : ""}>
                   <td>{nombreCloser(k || null)}</td><td className="n">{v.total}</td>
                   <td className={"n" + (v.escritos < v.total ? " rp-rojo" : " rp-verde")}>{v.escritos} <small>{pctDe(v.escritos, v.total)}</small></td>
                   <td className="n">{v.responden} <small>{pctDe(v.responden, v.escritos)}</small></td>
                   <td className="n">{v.seUnen} <small>{pctDe(v.seUnen, v.total)}</small></td>
+                  <td className="n">{v.compran} <small>{pctDe(v.compran, v.total)}</small></td>
                   <td><button type="button" className="btn mini ghost" onClick={() => setFCloser((x) => (x === k ? "" : k))}>{fCloser === k ? "Ver todos" : "Ver sus leads"}</button></td>
                 </tr>
               ))}</tbody>
