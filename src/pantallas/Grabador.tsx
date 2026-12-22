@@ -100,7 +100,6 @@ export function GrabadorProvider({ children }: { children: React.ReactNode }) {
     const t = guardado("fmpPanTipo");
     void empezar({ tipo: t === "sop" ? "sop" : "normal", titulo: "", op: {} });
   };
-  const yaGrabo = guardado("fmpPanYa") === "1";
 
   const abrir = useCallback((o: OpcionesGrabar = {}) => {
     if (g.current) { aviso("Ya estás grabando"); return; }
@@ -153,7 +152,14 @@ export function GrabadorProvider({ children }: { children: React.ReactNode }) {
     setError(null);
     try { localStorage.setItem("fmpPanMic", mic); localStorage.setItem("fmpPanCam", cam); localStorage.setItem("fmpPanPrivado", privado ? "1" : "0"); } catch { /* sin almacenamiento */ }
     const mimeV = elegir(MIME_VIDEO), mimeA = elegir(MIME_AUDIO);
-    const superficie = guardado("fmpPanSuperficie");
+    // Lo elegido la última vez: «esta» = esta misma pestaña (entonces Chrome solo pregunta «¿Compartir esta pestaña?»: un clic).
+    // Desde ⚙ (sin «rapido») se enseña siempre el selector entero para poder cambiarlo.
+    const ultima = guardado("fmpPanSuperficie");
+    const estaPestana = !!rapido && ultima === "esta";
+    const superficie = ultima === "esta" ? "browser" : ultima;
+    // Marca de esta pestaña: al terminar de elegir se sabe si se compartió esta misma (Capture Handle de Chrome).
+    const marca = crypto.randomUUID();
+    try { (navigator.mediaDevices as unknown as { setCaptureHandleConfig?: (c: object) => void }).setCaptureHandleConfig?.({ handle: marca, permittedOrigins: [location.origin] }); } catch { /* otro navegador */ }
     if (!mimeV) { setError("Este navegador no puede grabar vídeo. Usa Chrome, Edge o Firefox en el ordenador."); return; }
     let pantalla: MediaStream, micS: MediaStream | null = null;
     try {
@@ -164,6 +170,7 @@ export function GrabadorProvider({ children }: { children: React.ReactNode }) {
         // en lo que se eligió la última vez (pantalla entera, ventana o pestaña). Elegir y compartir lo tiene que hacer la persona: el navegador no deja saltarlo.
         selfBrowserSurface: "include", systemAudio: "include", surfaceSwitching: "include", monitorTypeSurfaces: "include",
         ...(superficie ? { video: { frameRate: { ideal: 30, max: 30 }, width: { max: 1920 }, height: { max: 1080 }, displaySurface: superficie } } : {}),
+        ...(estaPestana ? { preferCurrentTab: true } : {}),
       } as DisplayMediaStreamOptions);
     } catch { if (rapido) aviso("No se compartió nada: no se graba"); else setError("No se compartió ninguna pantalla."); return; }
     if (mic !== "no") {
@@ -183,9 +190,9 @@ export function GrabadorProvider({ children }: { children: React.ReactNode }) {
     const ajustes = vt.getSettings();
     const elegida = (ajustes as { displaySurface?: string }).displaySurface;
     try {
-      if (elegida) localStorage.setItem("fmpPanSuperficie", elegida);
+      const misma = (vt as unknown as { getCaptureHandle?: () => { handle?: string } | null }).getCaptureHandle?.()?.handle === marca;
+      if (elegida) localStorage.setItem("fmpPanSuperficie", elegida === "browser" && misma ? "esta" : elegida);
       localStorage.setItem("fmpPanTipo", tipo === "feedback" ? "normal" : tipo);
-      localStorage.setItem("fmpPanYa", "1");
     } catch { /* sin almacenamiento */ }
     let fila: Pantalla;
     try {
@@ -328,9 +335,9 @@ export function GrabadorProvider({ children }: { children: React.ReactNode }) {
       {children}
       {puede && fase === "cerrado" && (
         <div className="pan-pestanas">
-          <button type="button" className="pan-pestana" onClick={(e) => (llamadaEnRuta || !yaGrabo || e.shiftKey ? abrir(llamadaEnRuta ? { tipo: "feedback", grabacionId: llamadaEnRuta } : {}) : rapido())}
-            title={yaGrabo && !llamadaEnRuta ? "Grabar ya, como la última vez (⚙ debajo para cambiar micro, cámara…)" : "Grabar la pantalla (vídeo con transcripción y resumen)"} aria-label="Grabar la pantalla">⏺<span>Grabar</span></button>
-          {yaGrabo && !llamadaEnRuta && <button type="button" className="pan-pestana-opc" onClick={() => abrir({})} title="Opciones de grabación (micro, cámara, tipo, título…)" aria-label="Opciones de grabación">⚙</button>}
+          <button type="button" className="pan-pestana" onClick={(e) => (llamadaEnRuta || e.shiftKey ? abrir(llamadaEnRuta ? { tipo: "feedback", grabacionId: llamadaEnRuta } : {}) : rapido())}
+            title={!llamadaEnRuta ? "Grabar ya, como la última vez (⚙ debajo para cambiar qué se graba, micro, cámara…)" : "Grabar la pantalla (vídeo con transcripción y resumen)"} aria-label="Grabar la pantalla">⏺<span>Grabar</span></button>
+          {!llamadaEnRuta && <button type="button" className="pan-pestana-opc" onClick={() => abrir({})} title="Opciones: qué grabar (pantalla, ventana o pestaña), micro, cámara, tipo, título…" aria-label="Opciones de grabación">⚙</button>}
         </div>
       )}
       {fase === "opciones" && (
