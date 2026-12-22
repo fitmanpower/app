@@ -99,7 +99,10 @@ export function GrabadorProvider({ children }: { children: React.ReactNode }) {
       setFlotante(w);
     }, () => {});
   }, []);
-  const cerrarFlotante = useCallback(() => { setFlotante((w) => { w?.close(); return null; }); }, []);
+  const cerrarFlotante = useCallback(() => {
+    (window as unknown as { documentPictureInPicture?: { window: Window | null } }).documentPictureInPicture?.window?.close();
+    setFlotante((w) => { w?.close(); return null; });
+  }, []);
 
   const puede = sesion.apartados.includes("pantallas") && typeof navigator !== "undefined" && !!navigator.mediaDevices?.getDisplayMedia && typeof MediaRecorder !== "undefined";
 
@@ -143,10 +146,10 @@ export function GrabadorProvider({ children }: { children: React.ReactNode }) {
   // La cámara en la ventanita flotante (llega después de abrirla) y cerrarla al dejar de usar la cámara.
   useEffect(() => {
     if (!flotante) return;
-    if (!camStream) { if (!camActiva) flotante.close(); return; } // al cerrarse avisa (pagehide) y se quita
+    if (!camStream) return; // se abre con el clic, antes de que llegue la cámara; se cierra al terminar o cancelar
     const v = flotante.document.getElementById("cam") as HTMLVideoElement | null;
     if (v && v.srcObject !== camStream) { v.srcObject = camStream; void v.play().catch(() => {}); }
-  }, [flotante, camStream, camActiva]);
+  }, [flotante, camStream]);
 
   // Reloj.
   useEffect(() => {
@@ -175,6 +178,9 @@ export function GrabadorProvider({ children }: { children: React.ReactNode }) {
   /** Empieza a grabar. Con «rapido» usa lo de la última vez sin enseñar las opciones (un clic en ⏺ y elegir en el navegador). */
   const empezar = async (rapido?: { tipo: TipoPantalla; titulo: string; op: OpcionesGrabar }) => {
     const tipo = rapido?.tipo ?? tipoSel, titulo = rapido?.titulo ?? tituloSel, op = rapido?.op ?? opSel;
+    // La ventanita flotante con la cámara se abre YA, con el propio clic (Chrome solo deja abrirla justo tras un clic;
+    // después de elegir qué compartir ya no lo deja). Queda encima de todas las ventanas: la cara sale aunque cambies de ventana o de app.
+    if (cam) abrirFlotante();
     setError(null);
     try { localStorage.setItem("fmpPanMic", mic); localStorage.setItem("fmpPanCam", cam); localStorage.setItem("fmpPanPrivado", privado ? "1" : "0"); } catch { /* sin almacenamiento */ }
     const mimeV = elegir(MIME_VIDEO), mimeA = elegir(MIME_AUDIO);
@@ -186,7 +192,7 @@ export function GrabadorProvider({ children }: { children: React.ReactNode }) {
     // Marca de esta pestaña: al terminar de elegir se sabe si se compartió esta misma (Capture Handle de Chrome).
     const marca = crypto.randomUUID();
     try { (navigator.mediaDevices as unknown as { setCaptureHandleConfig?: (c: object) => void }).setCaptureHandleConfig?.({ handle: marca, permittedOrigins: [location.origin] }); } catch { /* otro navegador */ }
-    if (!mimeV) { setError("Este navegador no puede grabar vídeo. Usa Chrome, Edge o Firefox en el ordenador."); return; }
+    if (!mimeV) { cerrarFlotante(); setError("Este navegador no puede grabar vídeo. Usa Chrome, Edge o Firefox en el ordenador."); return; }
     let pantalla: MediaStream, micS: MediaStream | null = null;
     try {
       pantalla = await navigator.mediaDevices.getDisplayMedia({
@@ -198,9 +204,8 @@ export function GrabadorProvider({ children }: { children: React.ReactNode }) {
         ...(superficie ? { video: { frameRate: { ideal: 30, max: 30 }, width: { max: 1920 }, height: { max: 1080 }, displaySurface: superficie } } : {}),
         ...(estaPestana ? { preferCurrentTab: true } : {}),
       } as DisplayMediaStreamOptions);
-    } catch { if (rapido) aviso("No se compartió nada: no se graba"); else setError("No se compartió ninguna pantalla."); return; }
-    // Aceptar lo que se comparte cuenta como clic: es el momento de sacar la cámara a la ventanita flotante (si se graba con cámara).
-    if (cam) abrirFlotante();
+    } catch { cerrarFlotante(); if (rapido) aviso("No se compartió nada: no se graba"); else setError("No se compartió ninguna pantalla."); return; }
+
     if (mic !== "no") {
       try { micS = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: mic === "def" ? undefined : { exact: mic }, echoCancellation: true, noiseSuppression: true } }); }
       catch { setError("No se pudo usar el micrófono: se graba sin tu voz."); }
@@ -237,7 +242,7 @@ export function GrabadorProvider({ children }: { children: React.ReactNode }) {
       });
     } catch (e) {
       pantalla.getTracks().forEach((k) => k.stop()); micS?.getTracks().forEach((k) => k.stop()); void ctx?.close();
-      setError("No se pudo empezar: " + (e as Error).message); if (rapido) setFase("opciones"); return;
+      cerrarFlotante(); setError("No se pudo empezar: " + (e as Error).message); if (rapido) setFase("opciones"); return;
     }
 
     const stream = new MediaStream([vt, ...(audio ? [audio] : [])]);
