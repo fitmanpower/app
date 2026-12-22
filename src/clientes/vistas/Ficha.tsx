@@ -9,6 +9,7 @@ import { R, useKit, type Kit } from "../kit";
 import { ACAT, logros, Pregunta } from "../logros";
 import { Pagina } from "../Marco";
 import { FichaNutricion } from "../nutri/Ficha";
+import { FotosProgreso } from "./FotosProgreso";
 import { sellForm, payForm, TablaPagos, TarjetaBono } from "../negocio";
 import { Icono, Pestanas, Sel, Who } from "../ui";
 import { VideosCliente } from "@/pantallas/VideosCliente";
@@ -263,15 +264,7 @@ function Evolucion({ k, c }: { k: Kit; c: any }) {
           <td><button className="s g" onClick={() => delMetric(k, id, m.date)}>Borrar</button></td></tr>)}</tbody></table></div>}
     </>;
   }
-  if (t === "fotos") {
-    const ph = (c.photos || []).slice().reverse();
-    return <>{tabs}{ph.length ? <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fill,minmax(160px,1fr))", gap: 12 }}>{ph.map((x: any, i: number) => (
-      <figure key={i} style={{ margin: 0 }}><a href={x.src} target="_blank" rel="noopener noreferrer">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={x.src} alt={"Foto de progreso del " + fd(x.date)} style={{ width: "100%", aspectRatio: "3/4", objectFit: "cover", borderRadius: 12, display: "block" }} /></a>
-        <figcaption className="muted" style={{ fontSize: 13 }}>{fdy(x.date)}</figcaption></figure>))}</div>
-      : <p className="muted">Tu cliente aún no ha subido fotos. Programa una tarea de «Foto de progreso» para pedírselas.</p>}</>;
-  }
+  if (t === "fotos") return <>{tabs}<FotosProgreso k={k} c={c} /></>;
   if (t === "cumplimiento") {
     const wk = [...Array(8)].map((_, i) => {
       const s = addD(mon(today()), -7 * (7 - i)), e = addD(s, 6);
