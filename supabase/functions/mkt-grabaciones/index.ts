@@ -395,6 +395,30 @@ async function etiquetar(g: Grab, eq: Persona[]) {
 }
 
 // ───── Análisis con IA según el tipo de llamada ─────
+/** Segundo de un momento que señala la IA: «m:ss» o «h:mm:ss» copiado de la transcripción (o un número de segundos).
+ *  Se pega a la línea de la transcripción más cercana y nunca pasa del final; si no encaja, null. */
+export function segundoDe(v: unknown, lineas: { s: number }[], dur: number): number | null {
+  if (v === null || v === undefined || v === "") return null;
+  let n: number;
+  const t = String(v).trim().replace(/^\[|\]$/g, "");
+  if (/^\d+(:\d{1,2}){1,2}$/.test(t)) n = t.split(":").map(Number).reduce((a, b) => a * 60 + b, 0);
+  else { n = Number(t); if (!Number.isFinite(n)) return null; }
+  if (n < 0 || n > dur + 5) return null;
+  if (!lineas.length) return Math.round(n);
+  // La línea que empieza justo en ese momento o la anterior más cercana.
+  let mejor = lineas[0].s;
+  for (const l of lineas) { if (l.s <= n + 1) mejor = l.s; else break; }
+  return Math.round(mejor);
+}
+
+/** Si la IA dio los momentos como números sueltos que solo caben como minutos (llamada larga y todos por debajo de su duración en minutos), se pasan a «m:00». */
+function aMinutos(ms: any[], dur: number): any[] {
+  const v = ms.map((m) => m?.en ?? m?.s);
+  const nums = v.filter((x) => typeof x === "number" || (typeof x === "string" && /^\d+$/.test(x.trim()))).map(Number);
+  if (dur < 1200 || nums.length < 3 || nums.length !== v.length || Math.max(...nums) > dur / 60) return ms;
+  return ms.map((m) => ({ ...m, en: `${Number(m?.en ?? m?.s)}:00` }));
+}
+
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 const str = (v: unknown, n = 2000) => (typeof v === "string" ? v.trim().slice(0, n) : "");
 const lista = (v: unknown, n = 8) => (Array.isArray(v) ? v.map((x) => str(x, 300)).filter(Boolean).slice(0, n) : []);
@@ -427,7 +451,7 @@ async function analizar(g: Grab, tipos: Tipo[], eq: Persona[], ctx: Awaited<Retu
   const sistema = [
     "Eres analista de llamadas de FitManPower (programa de coaching de salud y pérdida de peso). Analizas la transcripción de una llamada grabada.",
     "Escribe en español de España, claro y sin relleno. Usa solo lo que se dice en la transcripción: si algo no aparece, dilo o deja el campo vacío/null. No inventes cifras.",
-    "Los segundos («s») son los de la marca [m:ss] de la línea donde ocurre.",
+    "Para señalar un momento («en») copia tal cual la marca [m:ss] de la línea donde ocurre (p. ej. «57:03» es el minuto 57; nunca pongas solo «57»).",
     tipo ? `Tipo de llamada: ${tipo.nombre}. ${tipo.descripcion ?? ""}` : "",
     tipo?.analisis ? `Qué analizar: ${tipo.analisis}` : "",
   ].filter(Boolean).join("\n");
@@ -437,9 +461,9 @@ async function analizar(g: Grab, tipos: Tipo[], eq: Persona[], ctx: Awaited<Retu
     resultado: "una línea: cómo acabó (p. ej. «Cerrada: 1597 €», «No cerrada: lo consulta con su pareja», «Follow up el jueves»)",
     temperatura: "caliente | templado | frio | null (interés de la otra persona)",
     nota: "nota de 2-4 frases para el CRM, para que cualquiera del equipo sepa qué pasó",
-    momentos: [{ s: 0, t: "capítulo: de qué se habla desde ese segundo (5-10 en total)" }],
+    momentos: [{ en: "m:ss (la marca de la línea donde empieza)", t: "capítulo: de qué se habla desde ahí (5-10 en total, en orden)" }],
     ...(tipo?.criterios.length ? { criterios: tipo.criterios.map((k) => ({ id: k.id, puntos: `0-${k.max}`, porque: "1-2 frases" })) } : {}),
-    ...(tipo?.comprobar.length ? { comprobar: tipo.comprobar.map((k) => ({ id: k.id, ok: "true | false", s: "segundo donde se ve, o null", evidencia: "frase corta" })) } : {}),
+    ...(tipo?.comprobar.length ? { comprobar: tipo.comprobar.map((k) => ({ id: k.id, ok: "true | false", en: "m:ss de la línea donde se ve, o null", evidencia: "frase corta" })) } : {}),
     ...(tipo?.metricas.length ? { metricas: Object.fromEntries(tipo.metricas.map((m) => [m.id, m.tipo === "numero" ? "número o null" : m.tipo === "si_no" ? "true | false | null" : m.tipo === "opcion" ? `una de: ${(m.opciones ?? []).join(" / ")} o null` : "texto o null"])) } : {}),
   };
   const guia = [
@@ -451,11 +475,11 @@ async function analizar(g: Grab, tipos: Tipo[], eq: Persona[], ctx: Awaited<Retu
     { json: true, max: 8000, esfuerzo: "medium" });
   const o = jsonIA<Record<string, any>>(r.texto);
   const dur = Math.max(...lineas.map((l) => l.s), 0);
-  const seg = (v: unknown) => { const n = Number(v); return Number.isFinite(n) && n >= 0 ? Math.min(Math.round(n), dur + 60) : null; };
+  const seg = (v: unknown) => segundoDe(v, lineas, dur);
   const resumen = {
     resumen: str(o.resumen, 2000), puntos: lista(o.puntos), objeciones: lista(o.objeciones), siguientes: lista(o.siguientes), resultado: str(o.resultado, 200),
     temperatura: ["caliente", "templado", "frio"].includes(o.temperatura) ? o.temperatura : null, nota: str(o.nota, 1200),
-    momentos: (Array.isArray(o.momentos) ? o.momentos : []).map((m: any) => ({ s: seg(m?.s), t: str(m?.t, 120) })).filter((m: any) => m.s !== null && m.t).slice(0, 14),
+    momentos: (aMinutos(Array.isArray(o.momentos) ? o.momentos : [], dur)).map((m: any) => ({ s: seg(m?.en ?? m?.s), t: str(m?.t, 120) })).filter((m: any) => m.s !== null && m.t).slice(0, 14),
   };
   let analisis: Record<string, any> | null = null;
   if (tipo) {
@@ -466,7 +490,7 @@ async function analizar(g: Grab, tipos: Tipo[], eq: Persona[], ctx: Awaited<Retu
     });
     const comp = tipo.comprobar.map((k) => {
       const e = (Array.isArray(o.comprobar) ? o.comprobar : []).find((x: any) => x?.id === k.id);
-      return { id: k.id, texto: k.texto, ok: e?.ok === true ? true : e?.ok === false ? false : null, s: seg(e?.s), evidencia: str(e?.evidencia, 300) };
+      return { id: k.id, texto: k.texto, ok: e?.ok === true ? true : e?.ok === false ? false : null, s: seg(e?.en ?? e?.s), evidencia: str(e?.evidencia, 300) };
     });
     const met: Record<string, unknown> = {};
     for (const m of tipo.metricas) {
