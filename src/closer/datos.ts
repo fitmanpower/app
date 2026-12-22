@@ -6,7 +6,7 @@ import type { Agenda, Persona } from "@/ventas/logica";
 import type { Resumen, Analisis } from "@/crm/grabaciones";
 
 /** Estados que cierran la llamada (se eligen en el paso guiado o en el aviso de llamadas sin resultado). */
-export type Resultado = "cerrada" | "reserva" | "en_fup" | "no_cerrada" | "no_asiste" | "realizada_no_cualifica" | "pendiente_reagenda";
+export type Resultado = "cerrada" | "reserva" | "en_fup" | "no_cerrada" | "no_asiste" | "realizada_no_cualifica" | "pendiente_reagenda" | "devolucion";
 export type NotaCloser = { t: string; quien?: string | null; texto: string };
 export type LlamadaCloser = {
   id: string; empresa_id: string; agenda_id: string | null; equipo_id: string | null; persona_id: string | null;
@@ -145,7 +145,8 @@ export async function avisoRevisiones(eid: string): Promise<{ por_revisar: numbe
 }
 
 // ── Repesca: volver a escribir a quien no cerró (p. ej. para invitarle a un lanzamiento según su tipo de lead) ──
-export type RepescaCfg = { motivos: string[]; tipos: string[] };
+/** lanzamientos: a qué lanzamiento o repesca va cada tipo de lead (p. ej. «No se ve para comprometerse» → «Programa corto»). */
+export type RepescaCfg = { motivos: string[]; tipos: string[]; lanzamientos: Record<string, string> };
 export type Repesca = {
   id: string; empresa_id: string; nombre: string; objetivo: string | null; mensaje: string | null;
   estados: string[]; motivos: string[]; tipos: string[]; meses_min: number; activa: boolean; created_at: string;
@@ -156,7 +157,8 @@ export type MarcaRepesca = { repesca_id: string; cita_id: string; estado: "escri
 export async function leerRepescaCfg(eid: string): Promise<RepescaCfg> {
   const { data, error } = await supabase().from("mkt_empresas").select("repesca_cfg").eq("id", eid).maybeSingle();
   const c = (error ? null : (data as { repesca_cfg?: Partial<RepescaCfg> } | null)?.repesca_cfg) ?? {};
-  return { motivos: Array.isArray(c.motivos) ? c.motivos : [], tipos: Array.isArray(c.tipos) ? c.tipos : [] };
+  return { motivos: Array.isArray(c.motivos) ? c.motivos : [], tipos: Array.isArray(c.tipos) ? c.tipos : [],
+    lanzamientos: c.lanzamientos && typeof c.lanzamientos === "object" ? c.lanzamientos : {} };
 }
 export async function guardarRepescaCfg(eid: string, cfg: RepescaCfg) {
   const { error } = await supabase().rpc("mkt_repesca_cfg_guardar", { eid, cfg });

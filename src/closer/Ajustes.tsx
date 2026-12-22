@@ -59,11 +59,18 @@ export function Ajustes({ eid, ofertas, equipo, cfg, onCerrar, onCambio }: {
         </table>
 
         <h3>Repesca: motivos de no cierre y tipos de lead</h3>
-        <p className="mut">Al poner «No cerrada» el closer elige un motivo y un tipo de lead de estas listas, y la persona queda etiquetada («No cierre: …», «Tipo: …»). Con ellas eliges a quién repescar en cada lanzamiento.</p>
+        <p className="mut">En cualquier resultado que no sea cierre (no cerrada, follow-up, no asiste, no cualifica, devolución) el closer elige un motivo y un tipo de lead de estas listas, y la persona queda etiquetada («No cierre: …», «Tipo: …»). Con ellas eliges a quién repescar en cada lanzamiento.</p>
         <label className="cl-lista-l">Motivos de no cierre</label>
         <Lista items={cfg.motivos} placeholder="Nuevo motivo (p. ej. Dinero)" onCambio={(motivos) => hacer(() => guardarRepescaCfg(eid, { ...cfg, motivos }))} />
-        <label className="cl-lista-l">Tipos de lead</label>
-        <Lista items={cfg.tipos} placeholder="Nuevo tipo (p. ej. Diabetes, Mamá, +50…)" onCambio={(tipos) => hacer(() => guardarRepescaCfg(eid, { ...cfg, tipos }))} />
+        <label className="cl-lista-l">Tipos de lead (dicen en qué lanzamiento repescarle)</label>
+        <Lista items={cfg.tipos} placeholder="Nuevo tipo (p. ej. No se ve para comprometerse)" onCambio={(tipos) => hacer(() => guardarRepescaCfg(eid, { ...cfg, tipos }))} />
+        {cfg.tipos.length > 0 && <table className="frm-tabla">
+          <thead><tr><th>Tipo de lead</th><th>Se le repesca en</th></tr></thead>
+          <tbody>{cfg.tipos.map((t) => (
+            <tr key={t}><td>{t}</td><td><input className="cl-input" defaultValue={cfg.lanzamientos[t] ?? ""} placeholder="Lanzamiento u oferta (p. ej. Programa corto)"
+              onBlur={(e) => e.target.value.trim() !== (cfg.lanzamientos[t] ?? "") && hacer(() => guardarRepescaCfg(eid, { ...cfg, lanzamientos: { ...cfg.lanzamientos, [t]: e.target.value.trim() } }))} /></td></tr>
+          ))}</tbody>
+        </table>}
 
         <h3>Gente a cargo</h3>
         <p className="mut">Quien tiene gente a su cargo ve en el panel y en la bandeja también las llamadas de esas personas. Los admins lo ven todo.</p>

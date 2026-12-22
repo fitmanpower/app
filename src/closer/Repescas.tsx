@@ -40,6 +40,7 @@ export function leadsDe(r: Pick<Repesca, "estados" | "motivos" | "tipos" | "mese
   for (const l of ls) { const k = clave(l), u = ultima.get(k); if (!u || new Date(l.inicio) > new Date(u.inicio)) ultima.set(k, l); }
   const limite = haceMeses(r.meses_min || 0);
   return [...ultima.values()].filter((l) => !compro.has(clave(l)) && r.estados.includes(l.estado)
+    && (r.tipos.length > 0 || !/^no repescar/i.test(l.tipo_lead ?? ""))
     && (!r.motivos.length || r.motivos.includes(l.resultado_motivo ?? ""))
     && (!r.tipos.length || r.tipos.includes(l.tipo_lead ?? ""))
     && new Date(l.inicio) <= limite);
@@ -158,7 +159,7 @@ export function Repescas({ eid, vis, agendas, ventas, equipo, cfg, numeros }: {
                   return (
                     <tr key={x.l.id} className={x.estado === "pendiente" ? "cl-con-falta" : ""}>
                       <td><button type="button" className="cl-lead" onClick={() => setFicha(x.l)}><b className="cl-lead-nombre">{x.l.nombre || x.l.email || "Sin nombre"}</b><span>{x.l.telefono}</span></button></td>
-                      <td>{x.l.tipo_lead || <span className="mut">—</span>}</td>
+                      <td>{x.l.tipo_lead ? <>{x.l.tipo_lead}{cfg.lanzamientos[x.l.tipo_lead] && <small className="mut rp-por">→ {cfg.lanzamientos[x.l.tipo_lead]}</small>}</> : <span className="mut">—</span>}</td>
                       <td>{x.l.resultado_motivo || <span className="mut">{estadoDe(x.l.estado).t}</span>}</td>
                       <td>{fechaCorta(x.l.inicio)} {new Date(x.l.inicio).getFullYear() !== new Date().getFullYear() ? new Date(x.l.inicio).getFullYear() : ""}<small className="mut"> · {nombreCloser(x.l.equipo_id)}</small></td>
                       <td>{x.l.telefono ? <button type="button" className="btn mini frm-wa" onClick={() => { if (rep.mensaje) copiar(rep.mensaje.replace(/\{nombre\}/gi, (x.l.nombre ?? "").split(" ")[0])); setChat(x.l); }}>💬 WhatsApp</button> : <span className="mut">—</span>}</td>
@@ -213,6 +214,11 @@ function EditarRepesca({ eid, r, cfg, ls, onCerrar, onGuardada }: {
     <div className="cl-modal" role="presentation" onClick={(e) => { if (e.target === e.currentTarget && !guardando) onCerrar(); }}>
       <div className="cl-modal-c" role="dialog" aria-label="Repesca">
         <div className="cl-modal-cab"><h2>{x.id ? "Editar repesca" : "Nueva repesca"}</h2><button type="button" className="btn ghost mini" onClick={onCerrar} aria-label="Cerrar">✕</button></div>
+        {!x.id && cfg.tipos.some((t) => cfg.lanzamientos[t]) && <div className="rp-desde">
+          <span>Empezar desde un lanzamiento:</span>
+          {cfg.tipos.filter((t) => cfg.lanzamientos[t] && !/^no repescar/i.test(t)).map((t) => <button key={t} type="button" onClick={() => setX({ ...x, nombre: cfg.lanzamientos[t], objetivo: `Repescar a «${t}»`, tipos: [t],
+            estados: ["no_cerrada", "en_fup", "no_asiste", "realizada_no_cualifica"] })}>{cfg.lanzamientos[t]}<small>{t}</small></button>)}
+        </div>}
         <div className="cl-campos">
           <label className="cl-ancho">Nombre *<input value={x.nombre ?? ""} onChange={(e) => setX({ ...x, nombre: e.target.value })} placeholder="Lanzamiento febrero" autoFocus /></label>
           <label className="cl-ancho">Para qué<input value={x.objetivo ?? ""} onChange={(e) => setX({ ...x, objetivo: e.target.value })} placeholder="Invitarlas al lanzamiento del programa de diabetes" /></label>

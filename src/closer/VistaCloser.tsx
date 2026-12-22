@@ -33,7 +33,7 @@ export function VistaCloser() {
   const [agendas, setAgendas] = useState<Agenda[]>([]);
   const [equipo, setEquipo] = useState<(Persona & { responsable_id?: string | null })[]>([]);
   const [ofertas, setOfertas] = useState<Oferta[]>([]);
-  const [cfg, setCfg] = useState<RepescaCfg>({ motivos: [], tipos: [] });
+  const [cfg, setCfg] = useState<RepescaCfg>({ motivos: [], tipos: [], lanzamientos: {} });
   const [vista, setVista] = useState<"llamadas" | "repescas">("llamadas");
   const [webinar, setWebinar] = useState<{ desde: string; nombre: string } | null>(null);
   const [numeros, setNumeros] = useState<NumeroUso[]>([]);

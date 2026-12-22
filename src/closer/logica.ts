@@ -16,9 +16,12 @@ export const OTROS_FINALES: { k: Resultado; t: string }[] = [
   { k: "no_asiste", t: "No asiste" },
   { k: "realizada_no_cualifica", t: "No cualifica tras la llamada" },
   { k: "pendiente_reagenda", t: "Pendiente de reagenda" },
+  { k: "devolucion", t: "Devolución" },
 ];
+/** Resultados que no son cierre: piden motivo y tipo de lead (para saber en qué lanzamiento repescarle). */
+export const SIN_CIERRE = ["en_fup", "no_cerrada", "no_asiste", "realizada_no_cualifica", "devolucion"];
 /** Elegir uno de estos en el desplegable abre el paso guiado (piden datos). */
-export const CON_PASO = ["cerrada", "reserva", "en_fup", "no_cerrada"];
+export const CON_PASO = ["cerrada", "reserva", ...SIN_CIERRE];
 export const esPendiente = (e: string) => ACTIVAS.includes(e);
 export const esHecha = (e: string) => HECHAS.includes(e);
 /** Sin resultado: aún «por hacer» o «Falta resultado» (la grabación dice que se hizo). */
@@ -71,7 +74,7 @@ export function fupEstado(s: string | null | undefined): "vencido" | "hoy" | "fu
 export const fupAbierto = (l: LlamadaCloser) => l.estado === "en_fup" && !!l.fup_at;
 
 // ───── Lo importante que falta (sale en rojo) ─────
-type ParaFaltas = Pick<LlamadaCloser, "estado" | "inicio" | "fup_at" | "resultado_motivo" | "contratado" | "recolectado" | "pago_ok" | "inicio_programa" | "coach" | "grupo_wa"> & { fin?: string | null };
+type ParaFaltas = Pick<LlamadaCloser, "estado" | "inicio" | "fup_at" | "resultado_motivo" | "tipo_lead" | "contratado" | "recolectado" | "pago_ok" | "inicio_programa" | "coach" | "grupo_wa"> & { fin?: string | null };
 /** Solo lo que ya toca: resultado de una llamada que ya pasó, alta incompleta de una venta (y qué falta),
  *  follow-up sin día o vencido y el motivo de una «No cerrada». Una llamada futura no tiene nada que falte. */
 export function faltas(l: Partial<ParaFaltas> & Pick<ParaFaltas, "estado" | "inicio">): { k: string; t: string }[] {
@@ -86,7 +89,11 @@ export function faltas(l: Partial<ParaFaltas> & Pick<ParaFaltas, "estado" | "ini
     if (!l.fup_at) out.push({ k: "fup", t: "Falta día de follow-up" });
     else if (fupEstado(l.fup_at) === "vencido") out.push({ k: "fup", t: "Follow-up vencido" });
   }
-  if (l.estado === "no_cerrada" && !l.resultado_motivo?.trim()) out.push({ k: "motivo", t: "Falta motivo de no compra" });
+  // Motivo y tipo de lead en los resultados que no son cierre (solo llamadas del último mes: las antiguas no se rellenaban).
+  if (SIN_CIERRE.includes(l.estado) && new Date(l.inicio).getTime() > Date.now() - 30 * 864e5) {
+    if (!l.resultado_motivo?.trim()) out.push({ k: "motivo", t: l.estado === "no_cerrada" ? "Falta motivo de no compra" : "Falta motivo" });
+    if (!l.tipo_lead?.trim()) out.push({ k: "tipo", t: "Falta tipo de lead" });
+  } else if (l.estado === "no_cerrada" && !l.resultado_motivo?.trim()) out.push({ k: "motivo", t: "Falta motivo de no compra" });
   return out;
 }
 
