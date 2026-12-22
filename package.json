@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test": "node --test 'src/**/*.test.ts'",
     "copiar-logica-agenda": "cp src/ventas/logica.ts supabase/functions/mkt-agenda/logica.ts && cp src/ventas/atribucion.ts supabase/functions/mkt-agenda/atribucion.ts && cp supabase/functions/_compartido/actividad.ts supabase/functions/mkt-agenda/actividad.ts && cp supabase/functions/_compartido/envio-email.ts supabase/functions/mkt-agenda/envio-email.ts && cp supabase/functions/_compartido/envio-email.ts supabase/functions/mkt-formularios/envio-email.ts",
     "copiar-motor-formularios": "cp src/formularios/motor.ts supabase/functions/mkt-formularios/motor.ts && cp supabase/functions/_compartido/actividad.ts supabase/functions/mkt-formularios/actividad.ts",
     "copiar-video": "cp supabase/functions/mkt-grabaciones/video.ts supabase/functions/mkt-agenda/video.ts",

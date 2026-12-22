@@ -137,6 +137,17 @@ export function AjustesCampana({ d, c }: { d: Datos; c: Campana }) {
       </div>
 
       <div className="sis-sec">
+        <h3>🔗 Enlace de la campaña</h3>
+        <label className="com-check">
+          <input type="checkbox" disabled={!editor} checked={c.deep_linking_enabled !== false} onChange={async (e) => {
+            try { await guardarCampana({ id: c.id, empresa_id: eid, deep_linking_enabled: e.target.checked }); await d.recargar(); aviso(e.target.checked ? "El enlace abrirá WhatsApp directamente" : "El enlace irá a la web de WhatsApp"); }
+            catch (er) { aviso((er as Error).message); }
+          }} /> Abrir la app de WhatsApp directamente en el móvil (deep link)
+        </label>
+        <small className="sis-mut">Recomendado: desde Instagram, Facebook o TikTok entra más gente porque se salta la página web de WhatsApp. En el ordenador siempre va a la web.</small>
+      </div>
+
+      <div className="sis-sec">
         <h3>📱 Números</h3>
         {!nums.length ? <p className="sis-mut">Conecta números por QR en Configuración › Conexiones › WhatsApp.</p> : (
           <div className="sis-ed">

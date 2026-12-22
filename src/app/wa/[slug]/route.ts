@@ -1,18 +1,42 @@
 // Enlace único de una campaña de Comunidades de WhatsApp: team.fitmanpower.com/wa/<slug> lleva al grupo activo
-// (rota al siguiente cuando uno llega al tope) y cuenta el clic por origen. No guarda nada de la persona.
+// (rota al siguiente cuando uno llega al tope) y cuenta el clic por origen.
+// Deep linking (campaña con deep_linking_enabled, por defecto activo): en el móvil sirve una página puente que abre la app
+// de WhatsApp directamente (también desde los navegadores internos de Instagram, Facebook y TikTok); en el ordenador, 302.
+// A los bots de vista previa solo se les dan metadatos: ni cuentan como clic ni hacen rotar.
+// Del clic se guarda el user-agent, la plataforma y si venía de un navegador interno; nada más de la persona.
 import { createClient } from "@supabase/supabase-js";
+import { appInterna, decidir, esBot, paginaBot, paginaPuente, plataforma } from "@/comunidades/deeplink";
 
-const BOT = /bot|crawl|spider|preview|facebookexternalhit|facebot|whatsapp\/|telegram|slack|discord|curl|wget|python|headless/i;
+const SIN_CACHE = { "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0", Pragma: "no-cache", "X-Robots-Tag": "noindex" };
+type Info = { url: string | null; nombre?: string | null; deep_linking?: boolean } | null;
 
 export async function GET(request: Request, { params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  if (!/^[a-z0-9-]{1,80}$/.test(slug)) return new Response("Enlace no válido", { status: 404 });
+  if (!/^[a-z0-9-]{1,80}$/.test(slug)) return new Response("Enlace no válido", { status: 404, headers: SIN_CACHE });
   const ua = request.headers.get("user-agent") || "";
-  const contar = !!ua && !BOT.test(ua) && request.headers.get("purpose") !== "prefetch";
+  const bot = esBot(ua);
+  const prefetch = /prefetch|prerender/i.test(request.headers.get("purpose") ?? request.headers.get("sec-purpose") ?? "");
+  const contar = !bot && !prefetch;
+  const p = plataforma(ua), app = appInterna(ua);
   const sb = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, { auth: { persistSession: false } });
-  const { data: destino } = await sb.rpc("mkt_com_rotar", { s: slug, contar });
-  if (typeof destino !== "string" || !destino.startsWith("https://")) {
-    return new Response("Este grupo no está disponible ahora mismo. Inténtalo de nuevo en unos minutos.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
+
+  // El clic se apunta (dentro de la función) antes de responder.
+  let info: Info = null;
+  const r = await sb.rpc("mkt_com_rotar_info", { s: slug, contar, p_ua: contar ? ua.slice(0, 400) : null, p_plataforma: p, p_in_app: !!app, p_app: app });
+  if (!r.error) info = r.data as Info;
+  else {
+    // Mientras no esté la función nueva en la base de datos: el rotador de siempre.
+    const { data } = await sb.rpc("mkt_com_rotar", { s: slug, contar });
+    info = typeof data === "string" ? { url: data, deep_linking: true } : null;
   }
-  return new Response(null, { status: 302, headers: { Location: destino, "Cache-Control": "no-store" } });
+  const destino = info?.url;
+  if (typeof destino !== "string" || !destino.startsWith("https://")) {
+    return new Response("Este grupo no está disponible ahora mismo. Inténtalo de nuevo en unos minutos.", { status: 404, headers: { ...SIN_CACHE, "content-type": "text/plain; charset=utf-8" } });
+  }
+  const titulo = info?.nombre ? `Grupo de WhatsApp · ${info.nombre}` : "Grupo de WhatsApp";
+  if (bot) return new Response(paginaBot(titulo, request.url), { status: 200, headers: { ...SIN_CACHE, "content-type": "text/html; charset=utf-8" } });
+
+  const d = decidir(destino, ua, info?.deep_linking !== false);
+  if (d.tipo === "302") return new Response(null, { status: 302, headers: { ...SIN_CACHE, Location: d.url } });
+  return new Response(paginaPuente(d.plataforma, d.urls, titulo), { status: 200, headers: { ...SIN_CACHE, "content-type": "text/html; charset=utf-8" } });
 }
