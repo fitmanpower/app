@@ -151,6 +151,8 @@ export function aFila(col: Col, empresaId: string, d: Doc): Record<string, unkno
   const m = MAPAS[col];
   const fila: Record<string, unknown> = { empresa_id: empresaId, ...(m.fijo || {}) };
   if (col !== "settings") fila.id = d.id;
+  // «semanas» es obligatoria: el editor de programas solo guarda el plan semana a semana.
+  if (col === "programs") d = { ...d, weeks: Array.isArray(d.plan) && d.plan.length ? d.plan.length : Number(d.weeks) > 0 ? Number(d.weeks) : 1 };
   const usadas = new Set(["id", "metrics", "checkins", "formsReq"]);
   for (const [k, c, t] of m.campos) {
     usadas.add(k);

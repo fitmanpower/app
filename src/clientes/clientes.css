@@ -908,3 +908,10 @@
 .fpm .ini-tipo.habito{color:#8a6d00}
 .fpm .ini-dias{flex:none;white-space:nowrap;padding:2px 8px;border:1px solid #f1b8b4;border-radius:99px;font-size:12px;color:#d6453d;background:color-mix(in srgb,#d6453d 7%,transparent)}
 .fpm .ini-dias.n{border-color:var(--line);color:var(--ink);background:none}
+
+/* Barra del programa asignado en el calendario de la clienta (como Harbiz, gris) */
+.fpm .cal .c{position:relative}
+.fpm .cal .cal-prog,.fpm .cal .cal-prog-h{height:20px;flex:none}
+.fpm .cal .cal-prog{position:relative;z-index:1;width:calc(var(--n) * (100% + 13px) - 13px);display:flex;align-items:center;gap:5px;padding:0 8px;border-radius:5px;background:#6b6b6b;color:#fff;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-decoration:none}
+.fpm .cal .cal-prog svg{width:12px;height:12px;flex:none}
+@media (max-width:700px){.fpm .cal .cal-prog{width:calc(var(--n) * (100% + 7px) - 7px)}}
