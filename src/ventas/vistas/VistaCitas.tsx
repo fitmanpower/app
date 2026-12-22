@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { leerAgendas, leerCitas, leerEquipo } from "../datos";
-import { ESTADOS_ELEGIBLES, estadoDe, type Agenda, type Cita, type Persona } from "../logica";
+import { ESTADOS_VISIBLES, estadoDe, type Agenda, type Cita, type Persona } from "../logica";
 import { FichaCita, tinte } from "./FichaCita";
 import { Filtros, pasaFiltros, useFiltros } from "./Filtros";
 
@@ -47,7 +47,7 @@ export function VistaCitas() {
         <Filtros f={f} setF={setF} agendas={agendas} equipo={equipo} />
       </div>
       <div className="gc-ley">
-        {ESTADOS_ELEGIBLES.map((e) => <span key={e.k} style={{ textDecoration: e.k === "cancelada" ? "line-through" : undefined }}><i style={{ background: e.color }} />{e.t}</span>)}
+        {ESTADOS_VISIBLES.map((e) => <span key={e.k} style={{ textDecoration: e.k === "cancelada" ? "line-through" : undefined }}><i style={{ background: e.color }} />{e.t}</span>)}
       </div>
       {!citas ? <div className="empty">Cargando citas…</div> : !porDia.length ? <div className="empty">No hay citas {vista === "proximas" ? "próximas" : "en los últimos 30 días"}{f.origen.length + f.quien.length + f.estado.length ? " con estos filtros" : ""}.</div> : (
         porDia.map((dia) => (

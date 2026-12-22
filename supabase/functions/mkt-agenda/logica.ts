@@ -67,9 +67,9 @@ export const MIN_LLAMADAS_CIERRE = 5;
 export function porcentajesCierre(citas: { equipo_id: string | null; estado: string }[]): Record<string, { pct: number; n: number }> {
   const t: Record<string, { c: number; n: number }> = {};
   for (const c of citas) {
-    if (!c.equipo_id || (c.estado !== "cerrada" && c.estado !== "no_cerrada")) continue;
+    if (!c.equipo_id || !CON_RESULTADO.includes(c.estado)) continue;
     const x = (t[c.equipo_id] ??= { c: 0, n: 0 });
-    x.n++; if (c.estado === "cerrada") x.c++;
+    x.n++; if (VENTAS.includes(c.estado)) x.c++;
   }
   return Object.fromEntries(Object.entries(t).map(([k, v]) => [k, { pct: v.n ? v.c / v.n : 0, n: v.n }]));
 }
@@ -330,7 +330,7 @@ export const EVENTOS_META: { k: string; t: string }[] = [
 ];
 /** Estados en los que la llamada ya está en manos del closer: si no cualificó por el formulario y llega aquí, es que el
  *  setter la cualificó por chat y se la pasó. */
-export const PASADA_AL_CLOSER = ["confirmada", "contactada", "realizada", "realizada_no_cualifica", "cerrada", "no_cerrada", "no_asiste"];
+export const PASADA_AL_CLOSER = ["confirmada", "contactada", "realizada", "en_fup", "reserva", "cerrada", "no_cerrada", "devolucion", "realizada_no_cualifica", "no_asiste"];
 /** Píxeles que tocan en un momento: al reservar (con su cualificación) o al pasar a un estado. Devuelve también el
  *  momento con el que se apunta: un envío «al reservar» que esperaba al setter se apunta como «reserva» aunque salga
  *  al cambiar de estado, para no mandarlo dos veces. */
@@ -420,19 +420,24 @@ export const FUENTES_AGENDA = [
  * Estados de una llamada, en el orden en que suele avanzar. color = color en la app; google = colorId de Google Calendar.
  * oculto: estados antiguos o internos que ya no se ofrecen para elegir (se siguen pintando si alguna llamada los tiene).
  */
-export const ESTADOS_CITA: { k: string; t: string; color: string; google: string; ayuda: string; oculto?: boolean; metrica?: string }[] = [
+export const ESTADOS_CITA: { k: string; t: string; color: string; google: string; ayuda: string; oculto?: boolean; auto?: boolean; metrica?: string }[] = [
   { k: "agendada", t: "Sin contactar", color: "#3b82f6", google: "9", ayuda: "Reservada; nadie le ha escrito todavía" },
   { k: "pendiente_setteo", t: "Pendiente de setteo", color: "#f97316", google: "6", ayuda: "No cualifica: el setter tiene que hablar con el lead" },
   { k: "confirmada", t: "Confirmada por setter", color: "#eab308", google: "5", ayuda: "El setter le escribió y confirmó la llamada" },
   { k: "contactada", t: "Contactada por closer", color: "#8b5cf6", google: "3", ayuda: "El closer ya le ha contactado" },
   { k: "pendiente_reagenda", t: "Pendiente de reagenda", color: "#06b6d4", google: "7", ayuda: "Hay que buscarle otra hora. Mientras no se reagende, en las métricas cuenta como cancelada", metrica: "cancelada" },
-  { k: "cerrada", t: "Cerrada", color: "#16a34a", google: "10", ayuda: "Llamada hecha y venta cerrada" },
-  { k: "no_cerrada", t: "No cerrada", color: "#dc2626", google: "11", ayuda: "Llamada hecha sin venta" },
-  { k: "realizada", t: "Realizada", color: "#0f766e", google: "7", ayuda: "Llamada hecha, falta saber si cierra" },
-  { k: "realizada_no_cualifica", t: "Realizada, no cualifica", color: "#db2777", google: "4", ayuda: "Llamada hecha, pero no cualificaba" },
-  { k: "no_cualifica_pre", t: "No cualifica (prellamada)", color: "#a16207", google: "1", ayuda: "La cancelamos nosotros antes de la llamada porque no cualifica" },
-  { k: "no_asiste", t: "No asiste", color: "#9ca3af", google: "8", ayuda: "No se presentó y no avisó" },
+  { k: "no_cualifica_pre", t: "No cualifica", color: "#a16207", google: "1", ayuda: "La cancelamos nosotros antes de la llamada porque no cualifica" },
   { k: "cancelada", t: "Cancelada", color: "#9ca3af", google: "8", ayuda: "La canceló el lead (sale tachada)" },
+  // Después de la llamada
+  { k: "no_asiste", t: "No asiste", color: "#9ca3af", google: "8", ayuda: "No se presentó y no avisó" },
+  // «Falta resultado» no se elige a mano: lo pone la grabación cuando la llamada se hizo y aún no tiene resultado.
+  { k: "realizada", t: "Falta resultado", color: "#0f766e", google: "7", ayuda: "La llamada se hizo (lo dice la grabación) y falta poner cómo fue", auto: true },
+  { k: "en_fup", t: "En follow-up", color: "#ca8a04", google: "5", ayuda: "Llamada hecha; hay que volver a hablar en la fecha del follow-up" },
+  { k: "reserva", t: "Reserva", color: "#2563eb", google: "9", ayuda: "Ha pagado la señal; falta el resto del pago" },
+  { k: "cerrada", t: "Cerrada", color: "#16a34a", google: "10", ayuda: "Llamada hecha y venta cerrada (pagada)" },
+  { k: "no_cerrada", t: "No cerrada", color: "#dc2626", google: "11", ayuda: "Llamada hecha sin venta (con el motivo)" },
+  { k: "devolucion", t: "Devolución", color: "#7c2d12", google: "11", ayuda: "Compró y se le devolvió el dinero: no cuenta como venta" },
+  { k: "realizada_no_cualifica", t: "No cualifica tras la llamada", color: "#db2777", google: "4", ayuda: "Llamada hecha, pero no cualificaba" },
   { k: "reagendada", t: "Reagendada", color: "#9ca3af", google: "8", ayuda: "Estado antiguo", oculto: true },
 ];
 export const estadoDe = (k: string) => ESTADOS_CITA.find((e) => e.k === k) ?? { k, t: k, color: "#667085", google: "8", ayuda: "", oculto: true };
@@ -441,7 +446,15 @@ export const estadoMetrica = (k: string) => estadoDe(k).metrica ?? k;
 /** Llamada que hay que volver a agendar: no ocupa la agenda ni recibe recordatorios; al ponerle hora nueva vuelve a «Sin contactar». */
 export const POR_REAGENDAR = "pendiente_reagenda";
 /** Estados que se pueden elegir a mano. */
-export const ESTADOS_ELEGIBLES = ESTADOS_CITA.filter((e) => !e.oculto);
+export const ESTADOS_ELEGIBLES = ESTADOS_CITA.filter((e) => !e.oculto && !e.auto);
+/** Estados que se ven (leyendas, filtros, píxeles): también los que se ponen solos. */
+export const ESTADOS_VISIBLES = ESTADOS_CITA.filter((e) => !e.oculto);
+/** Llamada ya hecha (con o sin resultado). */
+export const HECHAS = ["realizada", "en_fup", "reserva", "cerrada", "no_cerrada", "devolucion", "realizada_no_cualifica"];
+/** Venta: cerrada o reserva (la devolución no cuenta). */
+export const VENTAS = ["cerrada", "reserva"];
+/** Llamada hecha con resultado de venta decidido o en curso (para el % de cierre). */
+export const CON_RESULTADO = ["en_fup", "reserva", "cerrada", "no_cerrada", "devolucion"];
 /** Llamadas que siguen en pie (ocupan la agenda y reciben recordatorios). */
 export const ACTIVAS = ["agendada", "pendiente_setteo", "confirmada", "contactada"];
 

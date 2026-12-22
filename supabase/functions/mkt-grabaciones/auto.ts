@@ -12,7 +12,7 @@ export type Hecho = { id: string; nombre: string; at: string; ok: boolean; cumpl
 
 type G = Record<string, any>;
 const APP = "https://team.fitmanpower.com";
-const ESTADOS_CITA = ["agendada", "pendiente_setteo", "confirmada", "contactada", "realizada", "realizada_no_cualifica", "no_cualifica_pre", "cerrada", "no_cerrada", "no_asiste", "cancelada", "pendiente_reagenda"];
+const ESTADOS_CITA = ["agendada", "pendiente_setteo", "confirmada", "contactada", "realizada", "en_fup", "reserva", "cerrada", "no_cerrada", "devolucion", "realizada_no_cualifica", "no_cualifica_pre", "no_asiste", "cancelada", "pendiente_reagenda"];
 const num = (v: unknown) => { const n = Number(String(v ?? "").replace(",", ".").replace(/[^\d.-]/g, "")); return Number.isFinite(n) ? n : null; };
 const norm = (v: unknown) => String(v ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
 

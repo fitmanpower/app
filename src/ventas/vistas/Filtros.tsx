@@ -3,7 +3,7 @@
 // Vacío = todos. En el calendario el filtro de estado también tiene «Bloqueo» (ocupado en Google o día cerrado).
 import { useState } from "react";
 import { origenesActuales, sistemaDe, TIPOS_CALENDARIO } from "@/marketing/logica/origenes";
-import { ESTADOS_ELEGIBLES, type Agenda, type Cita, type Persona } from "../logica";
+import { ESTADOS_VISIBLES, type Agenda, type Cita, type Persona } from "../logica";
 import { FiltroMulti } from "./FiltroMulti";
 
 export type ValorFiltros = { origen: string[]; quien: string[]; estado: string[] };
@@ -27,7 +27,7 @@ export function Filtros({ f, setF, agendas, equipo, conBloqueo = false, estados 
   f: ValorFiltros; setF: (f: ValorFiltros) => void; agendas: Agenda[]; equipo: Persona[]; conBloqueo?: boolean; estados?: string[];
 }) {
   const opEstados = [
-    ...ESTADOS_ELEGIBLES.filter((e) => !estados || estados.includes(e.k)).map((e) => ({ k: e.k, t: e.t, color: e.color })),
+    ...ESTADOS_VISIBLES.filter((e) => !estados || estados.includes(e.k)).map((e) => ({ k: e.k, t: e.t, color: e.color })),
     ...(conBloqueo ? [{ k: BLOQUEO, t: "Bloqueo", color: "#98a2b3" }] : []),
   ];
   return (

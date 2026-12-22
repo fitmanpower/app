@@ -87,7 +87,7 @@ type PersonaEq = { id: string; empresa_id: string; nombre: string; zona: string;
 /** Color de cada cosa en Google Calendar (colorId de Google, parecido al color de la app). */
 /** Igual que ESTADOS_CITA en src/ventas/logica.ts (campo google). */
 const COLOR_GOOGLE: Record<string, string> = { disponible: "2", agendada: "9", pendiente_setteo: "6", confirmada: "5", contactada: "3", pendiente_reagenda: "7", cerrada: "10", no_cerrada: "11",
-  realizada: "7", realizada_no_cualifica: "4", no_cualifica_pre: "1", no_asiste: "8", cancelada: "8", reagendada: "8" };
+  realizada: "7", en_fup: "5", reserva: "9", devolucion: "11", realizada_no_cualifica: "4", no_cualifica_pre: "1", no_asiste: "8", cancelada: "8", reagendada: "8" };
 const ACTIVAS = ["agendada", "pendiente_setteo", "confirmada", "contactada"];
 /** Las canceladas salen tachadas en Google Calendar. */
 const destachar = (t: string) => t.replace(/\u0336/g, "");
@@ -251,7 +251,7 @@ async function sincronizarCitas(p: PersonaEq, leer: boolean, soloId?: string) {
       }
     }
     const color = COLOR_GOOGLE[estado] ?? COLOR_GOOGLE.agendada;
-    const transp = ACTIVAS.includes(estado) || ["realizada", "realizada_no_cualifica", "cerrada", "no_cerrada"].includes(estado) ? "opaque" : "transparent";
+    const transp = ACTIVAS.includes(estado) || ["realizada", "en_fup", "reserva", "cerrada", "no_cerrada", "devolucion", "realizada_no_cualifica"].includes(estado) ? "opaque" : "transparent";
     const titulo = estado === "cancelada" ? tachar(e.summary ?? "Llamada") : destachar(e.summary ?? "");
     // Cancelada: el dueño del calendario sale como «rechazado» (Google la enseña así, sin borrarla); si se reactiva, vuelve a aceptada.
     const yo = (e.organizer?.email ?? "").toLowerCase();

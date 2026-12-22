@@ -5,7 +5,8 @@ import { fallo } from "@/marketing/datos/sesion";
 import type { Agenda, Persona } from "@/ventas/logica";
 import type { Resumen, Analisis } from "@/crm/grabaciones";
 
-export type Resultado = "sin_cerrar" | "en_fup" | "reserva" | "cerrada" | "no_entra";
+/** Estados que cierran la llamada (se eligen en el paso guiado o en el aviso de llamadas sin resultado). */
+export type Resultado = "cerrada" | "reserva" | "en_fup" | "no_cerrada" | "no_asiste" | "realizada_no_cualifica" | "pendiente_reagenda";
 export type NotaCloser = { t: string; quien?: string | null; texto: string };
 export type LlamadaCloser = {
   id: string; empresa_id: string; agenda_id: string | null; equipo_id: string | null; persona_id: string | null;
@@ -39,7 +40,7 @@ export async function leerLlamadasCloser(eid: string, agendasVenta: string[], de
   const [a, b] = await Promise.all([
     (desde ? base().gte("inicio", desde) : base()).order("inicio", { ascending: false }).limit(5000),
     // Follow-ups y reservas siguen vivos aunque la llamada sea antigua.
-    desde ? base().lt("inicio", desde).or("resultado.in.(en_fup,reserva),and(resultado.eq.cerrada,pago_ok.eq.false)").limit(2000) : Promise.resolve({ data: [], error: null }),
+    desde ? base().lt("inicio", desde).or("estado.in.(en_fup,reserva),and(estado.eq.cerrada,pago_ok.eq.false)").limit(2000) : Promise.resolve({ data: [], error: null }),
   ]);
   fallo(a.error); fallo(b.error);
   const m = new Map<string, LlamadaCloser>();

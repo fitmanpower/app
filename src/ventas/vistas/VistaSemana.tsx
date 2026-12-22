@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useMarketing } from "@/marketing/Contexto";
 import { leerAgendas, leerCitas, leerEquipo, revisarCalendario, type Revision } from "../datos";
-import { ESTADOS_ELEGIBLES, aUtc, estadoDe, franjasDia, type Agenda, type Cita, type HuecoRevisado, type Persona } from "../logica";
+import { ESTADOS_VISIBLES, aUtc, estadoDe, franjasDia, type Agenda, type Cita, type HuecoRevisado, type Persona } from "../logica";
 import { Filtros, pasaFiltros, useFiltros, verBloqueos } from "./Filtros";
 import { FichaCita } from "./FichaCita";
 import { NuevaLlamada } from "./NuevaLlamada";
@@ -174,7 +174,7 @@ export function VistaSemana() {
       </div>
 
       <div className="gc-ley">
-        {ESTADOS_ELEGIBLES.map((e) => <span key={e.k} style={{ textDecoration: e.k === "cancelada" ? "line-through" : undefined }}><i style={{ background: e.color }} />{e.t}</span>)}
+        {ESTADOS_VISIBLES.map((e) => <span key={e.k} style={{ textDecoration: e.k === "cancelada" ? "line-through" : undefined }}><i style={{ background: e.color }} />{e.t}</span>)}
         <span><i className="gc-ley-bloq" />Bloqueo (ocupado en Google o día cerrado)</span>
         {verDisp && <span><i className="gc-ley-disp" />Disponible (horario de cada closer)</span>}
         {verHuecos && <span className="gc-ley-hu">

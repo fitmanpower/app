@@ -6,7 +6,7 @@ import { TEMPERATURA } from "@/crm/grabaciones";
 import type { FivoCita, LlamadaCloser, Oferta } from "./datos";
 import { estadoDe } from "@/ventas/logica";
 import { BloqueRevision, llamadaHecha } from "./Revision";
-import { checksAlta, CHECKS_ALTA, esCierre, euros, fechaCorta, fechaHora, FRENOS, resultadoDe } from "./logica";
+import { checksAlta, CHECKS_ALTA, esCierre, euros, fechaCorta, fechaDia, fechaHora, FRENOS, sinConfirmar, sinResultado } from "./logica";
 
 export function FichaLlamada({ l, origen, closer, oferta, fivo, onRevision, onCerrar, onGuardar, onEditarResultado, onWhatsApp }: {
   l: LlamadaCloser; origen: string; closer: string; oferta: Oferta | null; fivo: FivoCita | null; onRevision?: () => void;
@@ -16,7 +16,6 @@ export function FichaLlamada({ l, origen, closer, oferta, fivo, onRevision, onCe
   const [freno, setFreno] = useState(l.freno ?? "");
   const [guardando, setGuardando] = useState(false);
   const est = estadoDe(l.estado);
-  const res = resultadoDe(l.resultado);
   const ch = checksAlta(l);
   const r = fivo?.resumen;
 
@@ -43,13 +42,13 @@ export function FichaLlamada({ l, origen, closer, oferta, fivo, onRevision, onCe
           <div><span>Origen</span><b>{origen}</b></div>
           <div><span>Setter</span><b>{l.setter || "—"}</b>{l.persona_id && <Link href={`/conversaciones?p=${l.persona_id}`} target="_blank">Conversación del setter ↗</Link>}</div>
           <div><span>Closer</span><b>{closer}</b></div>
-          <div><span>Estado</span><b className="cl-pill" style={{ background: est.color + "22", color: est.color }}>{est.t}</b></div>
-          <div><span>Resultado</span><b>{res ? <span className={"cl-pill r-" + res.k}>{res.t}</span> : "—"}</b>
-            <button type="button" className="frm-link" onClick={onEditarResultado}>{res ? "Cambiar" : "Poner resultado"}</button></div>
+          <div><span>Estado</span><b className="cl-pill" style={{ background: est.color + "22", color: est.color }}>{est.t}</b>
+            {sinConfirmar(l) && <span className="cl-sin-conf">Sin confirmar por el setter</span>}
+            <button type="button" className="frm-link" onClick={onEditarResultado}>{sinResultado(l.estado) ? "Poner resultado" : "Cambiar"}</button></div>
         </div>
 
-        {l.resultado === "en_fup" && l.fup_at && <p className="cl-linea">Follow-up: <b>{fechaHora(l.fup_at)}</b></p>}
-        {l.resultado === "no_entra" && l.resultado_motivo && <p className="cl-linea">No entra: <b>{l.resultado_motivo}</b></p>}
+        {l.estado === "en_fup" && l.fup_at && <p className="cl-linea">Follow-up: <b>{fechaDia(l.fup_at)}</b></p>}
+        {l.estado === "no_cerrada" && l.resultado_motivo && <p className="cl-linea">No compra: <b>{l.resultado_motivo}</b></p>}
         {esCierre(l) && <section className="cl-bloque">
           <h2>Cierre y alta</h2>
           <div className="cl-datos">
