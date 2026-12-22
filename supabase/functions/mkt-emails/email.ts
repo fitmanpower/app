@@ -10,12 +10,22 @@ export type Bloque = { id: string } & (
   | { t: "linea" }
 );
 export type Contenido = { nombre: string; asunto: string; previo: string; bloques: Bloque[] };
-export type Datos = { nombre?: string | null; email?: string | null };
+/** Fecha a la que va apuntada la persona en una secuencia (webinar): da {{fecha_evento}}, {{hora_evento}} y {{enlace_evento}}. */
+export type Evento = { at: string; enlace?: string | null };
+export type Datos = { nombre?: string | null; email?: string | null; evento?: Evento | null };
 export type Marca = { remitente: string; direccion: string };
 /** Direcciones de cada persona: cómo se mide el enlace n, píxel de apertura y baja. Sin ellas (vista previa), enlaces directos. */
 export type Rutas = { clic?: (n: number) => string; pixel?: string; baja: string };
 
 export const VARIABLES = [{ k: "nombre", t: "Nombre de pila" }, { k: "email", t: "Email" }];
+export const VARIABLES_EVENTO = [{ k: "fecha_evento", t: "Día de la fecha" }, { k: "hora_evento", t: "Hora de la fecha" }, { k: "enlace_evento", t: "Enlace de la fecha" }];
+const enMadrid = (at: string, o: Intl.DateTimeFormatOptions) => { try { return new Intl.DateTimeFormat("es-ES", { timeZone: "Europe/Madrid", ...o }).format(new Date(at)); } catch { return ""; } };
+/** Pone el enlace de la fecha en los botones, imágenes y textos. Va antes de enlacesDe para que se mida como los demás. */
+export function conEvento<T extends { bloques: Bloque[] }>(c: T, e: Evento | null | undefined): T {
+  if (!e?.enlace) return c;
+  const x = (s: string) => s.replace(/\{\{\s*enlace_evento\s*\}\}/gi, () => e.enlace!.trim());
+  return { ...c, bloques: c.bloques.map((b) => b.t === "boton" ? { ...b, url: x(b.url) } : b.t === "imagen" ? { ...b, enlace: b.enlace && x(b.enlace) } : "texto" in b ? { ...b, texto: x(b.texto) } : b) };
+}
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 export const urlOk = (u: string) => /^https?:\/\/[^\s"'<>]+\.[^\s"'<>]+$/i.test(u.trim());
@@ -24,8 +34,10 @@ export const urlOk = (u: string) => /^https?:\/\/[^\s"'<>]+\.[^\s"'<>]+$/i.test(
 export function variables(s: string, d: Datos): string {
   const pila = (d.nombre ?? "").trim().split(/\s+/)[0] ?? "";
   const nombre = pila && pila === pila.toUpperCase() || pila === pila.toLowerCase() ? pila.charAt(0).toUpperCase() + pila.slice(1).toLowerCase() : pila;
-  const v: Record<string, string> = { nombre, email: d.email ?? "" };
-  return s.replace(/\{\{\s*([a-z]+)\s*(?:\|([^}]*))?\}\}/gi, (_, k: string, alt?: string) => v[k.toLowerCase()] || (alt ?? "").trim());
+  const v: Record<string, string> = { nombre, email: d.email ?? "",
+    fecha_evento: d.evento ? enMadrid(d.evento.at, { weekday: "long", day: "numeric", month: "long" }).replace(",", "") : "",
+    hora_evento: d.evento ? enMadrid(d.evento.at, { hour: "2-digit", minute: "2-digit" }) : "", enlace_evento: d.evento?.enlace ?? "" };
+  return s.replace(/\{\{\s*([a-z_]+)\s*(?:\|([^}]*))?\}\}/gi, (_, k: string, alt?: string) => v[k.toLowerCase()] || (alt ?? "").trim());
 }
 /** Quita el hueco que deja un nombre vacío: «Hola , ¿…» → «Hola, ¿…». */
 const limpiar = (s: string) => s.replace(/ +([,.!?;:])/g, "$1").replace(/ {2,}/g, " ").trim();
@@ -106,8 +118,9 @@ export function renderizar(c: Contenido, d: Datos, marca: Marca, r: Rutas): { as
 }
 const limpiarLineas = (s: string) => s.split("\n").map((l) => limpiar(l)).join("\n");
 
-/** Fallos y consejos antes de enviar. «mal» impide programarlo; «ojo» solo avisa. */
-export function revisar(c: Contenido): { nivel: "mal" | "ojo"; t: string }[] {
+/** Fallos y consejos antes de enviar. «mal» impide programarlo; «ojo» solo avisa. sec = email de una secuencia (puede usar la fecha). */
+export function revisar(orig: Contenido, sec = false): { nivel: "mal" | "ojo"; t: string }[] {
+  const c = sec ? conEvento(orig, { at: "", enlace: "https://ejemplo.com/enlace" }) : orig;
   const out: { nivel: "mal" | "ojo"; t: string }[] = [];
   const mal = (t: string) => out.push({ nivel: "mal", t }), ojo = (t: string) => out.push({ nivel: "ojo", t });
   const texto = c.bloques.map((b) => ("texto" in b ? b.texto : "")).join(" ");
@@ -138,7 +151,7 @@ export function revisar(c: Contenido): { nivel: "mal" | "ojo"; t: string }[] {
   if (/\{\{\s*nombre\s*\}\}/i.test(c.asunto + texto + c.previo)) ojo("Usa {{nombre|amiga}} o parecido: si no sabemos el nombre, sale lo que pongas detrás de la barra.");
   const hueco = /\[([^\]\n]+)\](?!\()/.exec(`${c.asunto}\n${c.previo}\n${c.bloques.map((b) => ("texto" in b ? b.texto : "")).join("\n")}`);
   if (hueco) mal(`Falta rellenar «[${hueco[1]}]».`);
-  const raras = [...(c.asunto + c.previo + texto).matchAll(/\{\{\s*([^}|]*)/g)].map((m) => m[1].trim().toLowerCase()).filter((k) => !VARIABLES.some((x) => x.k === k));
-  if (raras.length) mal(`No existe la variable {{${raras[0]}}}. Puedes usar {{nombre}} y {{email}}.`);
+  const raras = [...(c.asunto + c.previo + texto).matchAll(/\{\{\s*([^}|]*)/g)].map((m) => m[1].trim().toLowerCase()).filter((k) => ![...VARIABLES, ...(sec ? VARIABLES_EVENTO : [])].some((x) => x.k === k));
+  if (raras.length) mal(VARIABLES_EVENTO.some((x) => x.k === raras[0]) ? `{{${raras[0]}}} solo funciona en los emails de una secuencia con fechas.` : `No existe la variable {{${raras[0]}}}.`);
   return out;
 }

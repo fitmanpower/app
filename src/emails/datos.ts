@@ -5,16 +5,17 @@ import type { Bloque } from "./email";
 
 export type EstadoCampana = "borrador" | "programada" | "enviando" | "pausada" | "enviada" | "cancelada";
 export type Campana = {
-  id: string; empresa_id: string; nombre: string; asunto: string; previo: string; bloques: Bloque[]; listas: string[]; segmento: "todos" | "activos";
+  id: string; empresa_id: string; nombre: string; asunto: string; previo: string; bloques: Bloque[]; listas: string[]; segmento: "todos" | "activos"; segmento_id: string | null; secuencia_id: string | null;
   estado: EstadoCampana; programada_at: string | null; enlaces: string[] | null; created_at: string; terminada_at: string | null;
   total: number; enviados: number; entregados: number; abiertos: number; clics: number; rebotes: number; quejas: number; bajas: number; fallidos: number; whatsapps: number;
 };
 export type Lista = { id: string; nombre: string; formularios: string[]; total: number; activos: number };
-export type Contacto = { id: string; email: string; nombre: string | null; estado: "activo" | "baja" | "rebote" | "queja"; motivo: string | null; listas: string[]; origen: string | null; enviado_at: string | null; abierto_at: string | null; clic_at: string | null; created_at: string };
+export type Contacto = { id: string; email: string; nombre: string | null; estado: "activo" | "baja" | "rebote" | "queja" | "dormido"; motivo: string | null; listas: string[]; etiquetas: string[]; sin_abrir: number; origen: string | null; enviado_at: string | null; abierto_at: string | null; clic_at: string | null; created_at: string };
 export type Ses = { region?: string; produccion?: boolean; envio?: boolean; revision?: string | null; max24?: number; ritmo?: number; plan?: string | null; dominio_ok?: boolean; mailfrom_ok?: boolean; dmarc_ok?: boolean };
 export type Ajustes = {
   dominio: string | null; remitente: string; usuario: string; responder_a: string | null; direccion: string; objetivo: number; calentar: boolean;
   hora_desde: number; hora_hasta: number; listo: boolean; avisos_ok: boolean; ses: Ses; pausado_motivo: string | null;
+  limpieza?: { auto: boolean; n: number; dias: number };
 };
 export type Dns = { tipo: string; nombre: string; valor: string; prioridad?: number; ok: boolean };
 export type Estado = { conectado: boolean; dns: Dns[]; ajustes: Ajustes };
@@ -24,7 +25,14 @@ export type Dia = { dia: string; cupo: number; enviados: number; rebotes: number
 const sb = () => supabase();
 export const nf = (n: number) => n.toLocaleString("es-ES");
 export const pct = (a: number, b: number) => (b ? `${((a / b) * 100).toLocaleString("es-ES", { maximumFractionDigits: a / b < 0.01 ? 2 : 1 })} %` : "–");
-export const fecha = (s: string) => new Date(s).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+export const fecha = (s: string) => new Date(s).toLocaleString("es-ES", { timeZone: "Europe/Madrid", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+/** Las fechas se escriben y se ven siempre en hora de España, esté donde esté quien usa la app. */
+export function isoAMadrid(iso: string): string { return new Date(iso).toLocaleString("sv-SE", { timeZone: "Europe/Madrid", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(" ", "T"); }
+export function madridAIso(local: string): string {
+  const u = Date.parse(`${local}:00Z`), desfase = (t: number) => Date.parse(`${isoAMadrid(new Date(t).toISOString())}:00Z`) - Math.floor(t / 60000) * 60000;
+  return new Date(u - desfase(u - desfase(u))).toISOString();
+}
 
 export async function llamar<T>(accion: string, eid: string, cuerpo: object = {}): Promise<T> {
   const { data, error } = await sb().functions.invoke(`mkt-emails?accion=${accion}`, { body: { empresa: eid, ...cuerpo } });
@@ -34,21 +42,23 @@ export async function llamar<T>(accion: string, eid: string, cuerpo: object = {}
 }
 
 export async function leerCampanas(eid: string): Promise<Campana[]> {
-  const { data, error } = await sb().from("mkt_em_campanas").select("*").eq("empresa_id", eid).order("created_at", { ascending: false }).limit(200);
+  const q = () => sb().from("mkt_em_campanas").select("*").eq("empresa_id", eid).order("created_at", { ascending: false }).limit(200);
+  let { data, error } = await q().is("secuencia_id", null);
+  if (error?.code === "42703") ({ data, error } = await q());   // recién publicada: la web llega un par de minutos antes que la columna
   fallo(error); return (data ?? []) as Campana[];
 }
 export async function leerCampana(id: string): Promise<Campana | null> {
   const { data, error } = await sb().from("mkt_em_campanas").select("*").eq("id", id).maybeSingle();
   fallo(error); return data as Campana | null;
 }
-export async function crearCampana(eid: string, c: Partial<Pick<Campana, "nombre" | "asunto" | "previo" | "bloques" | "listas" | "segmento">> & { nombre: string }): Promise<string> {
+export async function crearCampana(eid: string, c: Partial<Pick<Campana, "nombre" | "asunto" | "previo" | "bloques" | "listas" | "segmento" | "segmento_id" | "secuencia_id">> & { nombre: string }): Promise<string> {
   const { data, error } = await sb().from("mkt_em_campanas").insert({ empresa_id: eid, ...c }).select("id").single();
   fallo(error); return (data as { id: string }).id;
 }
-export async function guardarCampana(id: string, c: Pick<Campana, "nombre" | "asunto" | "previo" | "bloques" | "listas" | "segmento">) {
+export async function guardarCampana(id: string, c: Partial<Pick<Campana, "nombre" | "asunto" | "previo" | "bloques" | "listas" | "segmento" | "segmento_id">>) {
   const { data, error } = await sb().from("mkt_em_campanas").update({ ...c, updated_at: new Date().toISOString() }).eq("id", id).select("id");
   fallo(error);
-  if (!data?.length) throw new Error("Esta campaña ya no se puede editar (está en marcha o no tienes permiso).");
+  if (!data?.length) throw new Error("Este email ya no se puede editar (está en marcha o no tienes permiso).");
 }
 export async function borrarCampana(id: string) { const { error } = await sb().from("mkt_em_campanas").delete().eq("id", id); fallo(error); }
 export async function programar(id: string, cuando?: string) { const { error } = await sb().rpc("mkt_em_programar", { cid: id, ...(cuando ? { cuando } : {}) }); fallo(error); }
@@ -76,9 +86,9 @@ export async function leerPersonas(cid: string, filtro: string, pagina: number):
   const { data, error, count } = await q.order(orden, { ascending: false }).range(pagina * POR_PAGINA, pagina * POR_PAGINA + POR_PAGINA - 1);
   fallo(error); return { filas: (data ?? []) as unknown as Persona[], total: count ?? 0 };
 }
-export async function contar(eid: string, ls: string[], seg: string): Promise<number> {
-  if (!ls.length) return 0;
-  const { data, error } = await sb().rpc("mkt_em_contar", { eid, ls, seg }); fallo(error); return Number(data ?? 0);
+export async function contar(eid: string, ls: string[], seg: string, sg: string | null = null): Promise<number> {
+  if (!ls.length && !sg) return 0;
+  const { data, error } = await sb().rpc("mkt_em_contar_seg", { eid, ls, seg, sg }); fallo(error); return Number(data ?? 0);
 }
 
 export async function leerListas(eid: string): Promise<Lista[]> {
@@ -99,10 +109,11 @@ export async function leerFormularios(eid: string): Promise<{ id: string; nombre
 }
 
 export const POR_PAGINA = 50;
-export async function leerContactos(eid: string, f: { lista?: string; estado?: string; buscar?: string; pagina: number }): Promise<{ filas: Contacto[]; total: number }> {
-  let q = sb().from("mkt_em_contactos").select("id,email,nombre,estado,motivo,listas,origen,enviado_at,abierto_at,clic_at,created_at", { count: "exact" }).eq("empresa_id", eid);
+export async function leerContactos(eid: string, f: { lista?: string; estado?: string; etiqueta?: string; buscar?: string; pagina: number }): Promise<{ filas: Contacto[]; total: number }> {
+  let q = sb().from("mkt_em_contactos").select("id,email,nombre,estado,motivo,listas,etiquetas,sin_abrir,origen,enviado_at,abierto_at,clic_at,created_at", { count: "exact" }).eq("empresa_id", eid);
   if (f.lista) q = q.contains("listas", [f.lista]);
   if (f.estado) q = q.eq("estado", f.estado);
+  if (f.etiqueta) q = q.contains("etiquetas", [f.etiqueta]);
   const b = (f.buscar ?? "").trim().toLowerCase().replace(/[%_\\]/g, "\\$&");
   if (b) q = q.ilike("email", `%${b}%`);
   const { data, error, count } = await q.order("created_at", { ascending: false }).order("id").range(f.pagina * POR_PAGINA, f.pagina * POR_PAGINA + POR_PAGINA - 1);
@@ -111,6 +122,15 @@ export async function leerContactos(eid: string, f: { lista?: string; estado?: s
 export async function accionContacto(eid: string, ids: string[], accion: "quitar_lista" | "baja" | "reactivar", lista?: string) {
   const { error } = await sb().rpc("mkt_em_contacto_accion", { eid, ids, accion, ...(lista ? { lista } : {}) }); fallo(error);
 }
+export async function etiquetar(eid: string, ids: string[], etiqueta: string, poner: boolean) { const { error } = await sb().rpc("mkt_em_etiquetar", { eid, ids, etiqueta, poner }); fallo(error); }
+export async function leerEtiquetas(eid: string): Promise<{ etiqueta: string; n: number }[]> { const { data, error } = await sb().rpc("mkt_em_etiquetas", { eid }); fallo(error); return (data ?? []) as { etiqueta: string; n: number }[]; }
+
+export type Limpieza = { dormibles: number; estados: Partial<Record<Contacto["estado"], number>> };
+export async function leerLimpieza(eid: string, n: number, dias: number): Promise<Limpieza> { const { data, error } = await sb().rpc("mkt_em_limpieza", { eid, n, dias }); fallo(error); return data as Limpieza; }
+export async function limpiar(eid: string, n: number, dias: number): Promise<number> { const { data, error } = await sb().rpc("mkt_em_limpiar", { eid, n, dias }); fallo(error); return Number(data ?? 0); }
+export async function despertar(eid: string): Promise<number> { const { data, error } = await sb().rpc("mkt_em_despertar", { eid }); fallo(error); return Number(data ?? 0); }
+export async function limpiezaAuto(eid: string, activa: boolean, n: number, dias: number) { const { error } = await sb().rpc("mkt_em_limpieza_auto", { eid, activa, n, dias }); fallo(error); }
+
 export type ResultadoImportar = { recibidos: number; validos: number; nuevos: number; excluidos: number };
 export async function importar(eid: string, lista: string, filas: FilaCsv[], origen: string, progreso: (p: number) => void): Promise<ResultadoImportar> {
   const t: ResultadoImportar = { recibidos: 0, validos: 0, nuevos: 0, excluidos: 0 };

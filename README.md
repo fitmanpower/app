@@ -63,4 +63,9 @@ después de cambiarlo, `npm run copiar-motor-formularios`. Tablas `mkt_frm_*` y 
 ## Emails masivos (Amazon SES)
 Pantalla `/emails` (código en `src/emails`), tablas `mkt_em_*` (migración `20261226_mkt_emails.sql`) y función `mkt-emails`
 (desplegar con `verify_jwt = false`). El HTML lo genera `src/emails/email.ts`; después de cambiarlo, `npm run copiar-emails`.
+
+Pestañas: Newsletter, Secuencias, Contactos, Segmentos, Limpieza y Ajustes. El motor de secuencias está en SQL (`20261227_mkt_em_secuencias.sql`, explicado
+en su cabecera): el árbol de pasos se aplana al guardar y `mkt_em_tick` mueve a cada persona cada minuto. Cada email de una secuencia es una fila de
+`mkt_em_campanas` con `secuencia_id`. Los tipos de paso están en `src/emails/pasos.ts` y las condiciones en `src/emails/reglas.ts`; al añadir uno, hay
+que añadirlo también en SQL (`mkt_em_mover` o `mkt_em_regla`).
 El cupo diario, las bajas y el freno por rebotes o quejas están en SQL. Direcciones públicas: `/ec` clic, `/eo` apertura, `/eb` baja.
