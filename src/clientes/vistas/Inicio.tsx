@@ -5,7 +5,7 @@ import { nuevoPrograma, nuevoWorkout } from "./libreria/Entreno";
 import { nuevoPlan } from "./libreria/Nutricion";
 import { sessionForm } from "./Agenda";
 import Link from "next/link";
-import { addD, DIA, eur, fd, MESL, mon, today, TT, daysBetween } from "../base";
+import { addD, DIA, eur, fd, ini, MESL, mon, today, TT, daysBetween } from "../base";
 import { clientForm } from "../acciones";
 import { parts } from "../dominio";
 import { R, useKit, type Kit } from "../kit";
@@ -68,30 +68,32 @@ export default function Inicio() {
         </div>
         <div className="grid g2">
           <div className="card">
-            <div className="row" style={{ justifyContent: "space-between", marginBottom: 6 }}><h2 style={{ margin: 0 }}>Actividad de tus clientes</h2></div>
-            {recent.length ? <ul className="list">{recent.map((x) => (
-              <li key={x.id}><Who c={S.clients[x.clientId]} href={R.ficha(x.clientId)} />
-                <div className="grow"><b style={{ fontWeight: 600 }}>{x.title}</b><div className="muted">{TT[x.type]?.[0] || ""} · {fd(x.doneAt.slice(0, 10))} {x.doneAt.slice(11)}{x.rpe ? " · RPE " + x.rpe : ""}</div></div>
-                <span className="pill ok"><Icono k="check" style={{ width: 14, height: 14 }} />Hecha</span></li>
+            <h2>Actividad reciente <span className="ini-n">{recent.length}</span></h2>
+            {recent.length ? <ul className="ini-l">{recent.map((x) => (
+              <li key={x.id}><Fila c={S.clients[x.clientId]} href={R.ficha(x.clientId)}
+                l1={<><b>{S.clients[x.clientId]?.name || "—"}</b> completó {x.title}</>}
+                l2={<><Tipo t={x.type} /><Cuando f={x.doneAt} />{x.rpe ? <span>RPE {x.rpe}</span> : null}</>} /></li>
             ))}</ul> : <p className="muted">Cuando tus clientes completen tareas aparecerán aquí.</p>}
           </div>
           <div className="card">
             <h2>Hoy en la agenda</h2>
             {todayS.length ? <ul className="list">{todayS.map((s) => <SesionFila key={s.id} k={k} s={s} />)}</ul> : <p className="muted">Sin sesiones hoy.</p>}
-            <h2 style={{ marginTop: 18 }}>Clientes sin tareas futuras</h2>
-            {idle.length ? <ul className="list">{idle.map((x) => (
-              <li key={x.c.id}><Who c={x.c} /><div className="grow muted">{x.l ? "lleva sin tareas desde hace " + daysBetween(x.l, t) + " días" : "nunca ha tenido tareas"}</div>
-                <Link className="s hbtn" href={R.ficha(x.c.id)}>Planificar</Link></li>
+            <h2 style={{ marginTop: 18 }}>Agendar tareas <span className="ini-n">{idle.length}</span></h2>
+            {idle.length ? <ul className="ini-l">{idle.map((x) => (
+              <li key={x.c.id}><Fila c={x.c} href={R.ficha(x.c.id)}
+                l1={<><b>{x.c.name}</b> {x.l ? "lleva sin tareas desde hace" : "aún no tiene tareas"}</>}
+                fin={x.l ? <span className="ini-dias">{daysBetween(x.l, t)} días</span> : <span className="ini-dias n">Planificar</span>} /></li>
             ))}</ul> : <p className="muted">Todos tus clientes activos tienen tareas programadas.</p>}
           </div>
           <div className="card">
             <h2>Próximas tareas</h2>
             {([["Esta semana", up.filter((x) => x.date < nw)], ["La semana que viene", up.filter((x) => x.date >= nw && x.date < nw2)], ["Más adelante", up.filter((x) => x.date >= nw2)]] as [string, any[]][]).map(([l, xs]) => (
               <div key={l}>
-                <h3 style={{ marginTop: 10 }}>{l} <span className="muted">({xs.length})</span></h3>
-                {xs.length ? <ul className="list">{xs.slice(0, 4).map((x) => (
-                  <li key={x.id}><span className={"chip " + x.type} style={{ maxWidth: "46%" }}><Icono k={TT[x.type]?.[1]} />{x.title}</span>
-                    <Link className="grow muted" href={R.ficha(x.clientId)} style={{ textDecoration: "none" }}>{d.cname(x.clientId)}</Link><span className="muted">{fd(x.date)}</span></li>
+                <h3 className="ini-h3">{l} <span className="ini-n">{xs.length}</span></h3>
+                {xs.length ? <ul className="ini-l">{xs.slice(0, 4).map((x) => (
+                  <li key={x.id}><Fila c={S.clients[x.clientId]} href={R.ficha(x.clientId)}
+                    l1={<><b>{d.cname(x.clientId)}</b> · {x.title}</>}
+                    l2={<><Tipo t={x.type} /><Cuando f={x.date} /></>} /></li>
                 ))}</ul> : <p className="muted" style={{ margin: "4px 0" }}>Nada programado.</p>}
               </div>
             ))}
@@ -107,4 +109,26 @@ export default function Inicio() {
       </>}
     </Pagina>
   );
+}
+
+/** Fila de la portada al estilo limpio: avatar, una línea de texto recortada y debajo etiqueta, día y hora. */
+function Fila({ c, href, l1, l2, fin }: { c?: any; href: string; l1: React.ReactNode; l2?: React.ReactNode; fin?: React.ReactNode }) {
+  return (
+    <Link className="ini-f" href={href}>
+      <span className={"av " + (c ? "y" : "")}>{ini(c?.name)}</span>
+      <span className="ini-t"><span className="ini-1">{l1}</span>{l2 && <span className="ini-2">{l2}</span>}</span>
+      {fin}
+    </Link>
+  );
+}
+
+function Tipo({ t }: { t: string }) {
+  return <span className={"ini-tipo " + t}><Icono k={TT[t]?.[1]} />{TT[t]?.[0] || t}</span>;
+}
+
+/** «Hoy», «Ayer», «Mañana» o la fecha corta, y la hora si la hay. */
+function Cuando({ f }: { f: string }) {
+  const dia = f.slice(0, 10), hora = f.slice(11, 16), t = today();
+  const txt = dia === t ? "Hoy" : dia === addD(t, -1) ? "Ayer" : dia === addD(t, 1) ? "Mañana" : fd(dia);
+  return <><span><Icono k="cal" />{txt}</span>{hora && <span><Icono k="clock" />{hora}</span>}</>;
 }

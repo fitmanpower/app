@@ -887,3 +887,24 @@
 /* Logo de marca en la cabecera de la app de la clienta */
 .fpm .ph-hd .lg.logo{width:auto;height:36px;max-width:120px;background:none;border-radius:0}
 .fpm .ph-hd .lg.logo img{height:36px;width:auto;max-width:120px;object-fit:contain;display:block}
+/* Portada limpia (estilo Harbiz con nuestros colores): filas de una línea con avatar, etiqueta, día y hora */
+.fpm .ini-n{display:inline-block;margin-left:6px;padding:1px 8px;border:1px solid var(--line);border-radius:99px;font-size:12px;font-weight:500;color:var(--mut);vertical-align:2px}
+.fpm .ini-h3{margin:14px 0 4px;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--mut)}
+.fpm .ini-l{list-style:none;margin:0;padding:0}
+.fpm .ini-l li{border-bottom:1px solid var(--line)}
+.fpm .ini-l li:last-child{border-bottom:0}
+.fpm a.ini-f{display:flex;flex-direction:row;align-items:center;gap:12px;padding:10px 4px;color:inherit;text-decoration:none;min-width:0;border-radius:10px}
+.fpm a.ini-f:hover{background:var(--soft)}
+.fpm .ini-f .av{width:40px;height:40px;font-size:13px}
+.fpm .ini-t{display:flex;flex-direction:column;gap:4px;flex:1 1 auto;min-width:0}
+.fpm .ini-1{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px;color:var(--mut)}
+.fpm .ini-1 b{font-weight:500;color:var(--ink)}
+.fpm .ini-2{display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;gap:6px 12px;font-size:12.5px;color:var(--mut)}
+.fpm .ini-2>span{display:inline-flex;flex-direction:row;align-items:center;gap:4px;white-space:nowrap}
+.fpm .ini-2 svg{width:13px;height:13px;flex:none}
+.fpm .ini-tipo{padding:1px 8px;border:1px solid currentColor;border-radius:99px;color:var(--mut)}
+.fpm .ini-tipo.workout{color:#b7791f}
+.fpm .ini-tipo.cardio{color:#d6453d}
+.fpm .ini-tipo.habito{color:#8a6d00}
+.fpm .ini-dias{flex:none;white-space:nowrap;padding:2px 8px;border:1px solid #f1b8b4;border-radius:99px;font-size:12px;color:#d6453d;background:color-mix(in srgb,#d6453d 7%,transparent)}
+.fpm .ini-dias.n{border-color:var(--line);color:var(--ink);background:none}
