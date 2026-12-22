@@ -65,5 +65,6 @@ button.sl-cue{cursor:pointer}button.sl-cue:hover{background:var(--soft)}
   .sl-previa{position:static;order:-1}
   .sl-fila{grid-template-columns:minmax(0,1fr) auto}.sl-fila .sl-acc{grid-column:1/-1}
   .sl-fecha>input{grid-column:1/-1}.sl-fecha>span:empty{display:none}
-  .sl-chat{height:70vh}
+  .sl-cols{display:flex;flex-direction:column;align-items:stretch}.sl-col1{display:contents}
+  .sl-col1>*{order:0}.sl-chat{height:70vh;order:1}.sl-col1>.sl-gui{order:2}
 }

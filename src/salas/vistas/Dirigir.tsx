@@ -90,7 +90,7 @@ function Mesa({ sala, inicial, leer, alGuion }: { sala: Sala; inicial: SesionFil
     <div className="sl-mesa">
       <div className="sl-estado">
         <i className={"pill" + (vivo ? " good" : "")}>{fase === "antes" ? `Empieza en ${hms(-seg)}` : fase === "fin" ? "Terminada" : `${fase === "video" ? "🎬 Vídeo" : fase === "directo" ? "🔴 En directo" : "Esperando el directo"} · ${hms(seg)}`}</i>
-        {d && <span><b>{d.dentro}</b> dentro · <b>{d.han_entrado}</b> han entrado · <b>{d.clics}</b> clics</span>}
+        {d && <span><b>{d.dentro}</b> dentro · <b>{d.han_entrado}</b> en total · <b>{d.clics}</b> clics</span>}
         <span className="sp" />
         {editor && fase === "antes" && <button type="button" className="btn primary" onClick={() => window.confirm("¿Empezar la clase ahora mismo?") && cambiar({ empieza: new Date(ya()).toISOString() })}>Empezar ahora</button>}
         {editor && fase === "video" && sala.modo === "mixto" && <button type="button" className="btn primary" onClick={() => cambiar({ directo_desde: new Date(ya()).toISOString() })}>Pasar al directo</button>}
@@ -104,13 +104,13 @@ function Mesa({ sala, inicial, leer, alGuion }: { sala: Sala; inicial: SesionFil
           {editor && s.en_pantalla && <button type="button" className="btn sl-quitar" onClick={() => destacar(null)}>✕ Quitar de la pantalla</button>}
           {bot && <p className="frm-mut">🔗 Botón puesto: <b>{bot.texto}</b></p>}
           {enc && <Encuesta e={enc} votos={d?.votos[enc.id] ?? {}} />}
-          <h2>Guion</h2>
+          <div className="sl-gui"><h2>Guion</h2>
           {!sala.guion.length && <p className="frm-mut">Vacío. Se prepara en «Preparar».</p>}
           <ol className="sl-cues">{sala.guion.filter((c) => c.no_en !== s.id).sort((a, b) => cuando(a, vista.lanzados) - cuando(b, vista.lanzados)).map((c) => {
             const q = cuando(c, vista.lanzados), salio = seg >= q;
             return <li key={c.id} className={"sl-cue" + (salio && vivo ? " salio" : "")}><FilaCue c={c} s={q} equipo={equipo} />
               {editor && vivo && !falta(c) && <button type="button" className="btn mini" onClick={() => lanzar(c)}>{salio ? "Otra vez" : "Lanzar ya"}</button>}</li>;
-          })}</ol>
+          })}</ol></div>
         </div>
         <div className="sl-chat">
           <div className="sala-ls" ref={caja} onScroll={(e) => { const c = e.currentTarget; abajo.current = c.scrollHeight - c.scrollTop - c.clientHeight < 60; }}>
@@ -120,7 +120,7 @@ function Mesa({ sala, inicial, leer, alGuion }: { sala: Sala; inicial: SesionFil
               return <div key={l.k} className={m?.oculto ? "sl-oculto" : ""}><LineaChat l={l}>{m && editor && <span className="sl-acc">
                 {!m.oculto && <button type="button" className={"btn mini" + (on ? " on" : "")} onClick={() => destacar(on ? null : { id: "m" + m.id, tipo: m.equipo ? "equipo" : "chat", nombre: m.nombre, texto: m.texto })}>{on ? "Quitar" : "📺 A pantalla"}</button>}
                 {!m.equipo && !m.oculto && <button type="button" className="btn mini" onClick={() => guardarPregunta(m)} title="Saldrá en este minuto en las próximas fechas, como pregunta de esta edición">⭐ Guardar</button>}
-                <button type="button" className="btn mini ghost" onClick={() => hacer(() => ocultarMensaje(m.id, !m.oculto))}>{m.oculto ? "Mostrar" : "Ocultar"}</button>
+                <button type="button" className="btn mini ghost" onClick={() => { if (on) void destacar(null); void hacer(() => ocultarMensaje(m.id, !m.oculto)); }}>{m.oculto ? "Mostrar" : "Ocultar"}</button>
                 {m.visita_id && <button type="button" className="btn mini ghost" onClick={() => window.confirm(`¿Desactivar los comentarios de ${m.nombre}?`) && hacer(() => bloquear(m.visita_id!, true), "Ya no puede escribir")}>Silenciar</button>}
               </span>}</LineaChat></div>;
             })}

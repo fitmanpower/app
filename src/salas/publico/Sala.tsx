@@ -67,7 +67,7 @@ function Entrada({ s, t, nombre, alEntrar }: { s: SesionPublica; t: number; nomb
   return (
     <div className="sala-aviso">
       <h1>{s.ajustes.titulo || s.nombre}</h1>
-      {f === "antes" ? <><p>Empieza el {fechaLocal(s.empieza)}, hora de tu móvil.</p><CuentaAtras ms={Date.parse(s.empieza) - t} /></>
+      {f === "antes" ? <><p>Empieza el {fechaLocal(s.empieza)}, en tu hora local.</p><CuentaAtras ms={Date.parse(s.empieza) - t} /></>
         : <p>La clase ya ha empezado.</p>}
       {s.modo !== "directo" && f !== "directo" && f !== "esperando" && <p>{s.modo === "mixto" ? "Primero, clase grabada con chat en directo; después, entramos en directo" : AVISO_GRABADA}.</p>}
       {s.ajustes.bienvenida && <p className="sala-bien">{s.ajustes.bienvenida}</p>}
