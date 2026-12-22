@@ -1,0 +1,122 @@
+"use client";
+// Una clase: Preparar (vídeo, textos y guion por minutos), Fechas, Dirigir (en marcha) y Resultados.
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { useMarketing } from "@/marketing/Contexto";
+import { crearSesion, borrarSesion, enlaceClase, guardarSala, guardarSesion, leerSala, type Sala, type SesionFila } from "../datos";
+import { aSegundos, fuenteDe, hms, type Ajustes } from "../modelo";
+import { Dirigir } from "./Dirigir";
+import { Guion } from "./Guion";
+import { Resultados } from "./Resultados";
+import { faseSesion, fechaCorta, MODOS } from "./VistaSalas";
+
+type Pest = "preparar" | "fechas" | "dirigir" | "resultados";
+const PEST: [Pest, string][] = [["preparar", "Preparar"], ["fechas", "Fechas"], ["dirigir", "Dirigir"], ["resultados", "Resultados"]];
+
+export function VistaSala({ id }: { id: string }) {
+  const { editor, aviso } = useMarketing();
+  const [d, setD] = useState<{ sala: Sala; sesiones: SesionFila[] } | null | undefined>(undefined);
+  const [error, setError] = useState<string | null>(null);
+  const [pest, setPest] = useState<Pest>(() => (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("p") === "dirigir" ? "dirigir" : "preparar"));
+  const leer = () => leerSala(id).then(setD, (e) => setError(String(e.message ?? e)));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { leer(); }, [id]);
+  if (error) return <div className="frm-nuevo"><p>No se pudo abrir la clase: {error}</p></div>;
+  if (d === undefined) return <div className="center">Cargando…</div>;
+  if (!d) return <div className="frm-nuevo"><p>Esta clase ya no existe. <Link href="/salas">Ver todas</Link></p></div>;
+  const { sala, sesiones } = d;
+  const guardar = async (c: Partial<Sala>) => {
+    const antes = sala;
+    setD((x) => x && { ...x, sala: { ...x.sala, ...c } });
+    try { await guardarSala(id, c); return true; }
+    catch (e) { setD((x) => x && { ...x, sala: antes }); aviso("No se guardó: " + (e as Error).message); return false; }
+  };
+  const copiar = (u: string) => navigator.clipboard?.writeText(u).then(() => aviso("Enlace copiado"), () => aviso(u));
+  return (
+    <div className="lpl sl">
+      <div className="lpl-cab">
+        <div><Link href="/salas" className="frm-mut">‹ Clases</Link><h1>{sala.nombre}</h1></div>
+        <span className="sp" />
+        <button type="button" className="btn" onClick={() => copiar(enlaceClase(sala.slug))}>🔗 Copiar enlace</button>
+        <a className="btn" href={enlaceClase(sala.slug)} target="_blank" rel="noopener">Abrir la sala</a>
+      </div>
+      <div className="seg3 sl-pest">{PEST.map(([k, t]) => <button key={k} type="button" aria-pressed={pest === k} onClick={() => setPest(k)}>{t}</button>)}</div>
+      {pest === "preparar" && <fieldset disabled={!editor} className="sl-fs"><Preparar sala={sala} guardar={guardar} /><Guion sala={sala} guardar={guardar} /></fieldset>}
+      {pest === "fechas" && <Fechas sala={sala} sesiones={sesiones} leer={leer} copiar={copiar} />}
+      {pest === "dirigir" && <Dirigir sala={sala} sesiones={sesiones} leer={leer} alGuion={(guion) => setD((x) => x && { ...x, sala: { ...x.sala, guion } })} />}
+      {pest === "resultados" && <Resultados sala={sala} sesiones={sesiones} />}
+    </div>
+  );
+}
+
+/** Campo que se guarda al salir de él. */
+export function Campo({ t, v, alCambiar, ph, area, tipo, ayuda }: { t: string; v: string; alCambiar: (v: string) => void; ph?: string; area?: boolean; tipo?: string; ayuda?: string }) {
+  const [x, setX] = useState(v);
+  const [de, setDe] = useState(v);
+  if (de !== v) { setDe(v); setX(v); }
+  const p = { value: x, placeholder: ph, onChange: (e: { target: { value: string } }) => setX(e.target.value), onBlur: () => { if (x !== v) alCambiar(x); } };
+  return <label className="sl-campo">{t}{area ? <textarea rows={3} {...p} /> : <input type={tipo ?? "text"} {...p} />}{ayuda && <small>{ayuda}</small>}</label>;
+}
+
+function Preparar({ sala, guardar }: { sala: Sala; guardar: (c: Partial<Sala>) => Promise<boolean> }) {
+  const { aviso } = useMarketing();
+  const a = sala.ajustes, aj = (c: Partial<Ajustes>) => guardar({ ajustes: { ...a, ...c } });
+  return (
+    <section className="sl-prep">
+      <div className="sl-modos">{MODOS.map((m) => <button key={m.k} type="button" aria-pressed={sala.modo === m.k} onClick={() => guardar({ modo: m.k })}><b>{m.ico} {m.t}</b><span>{m.d}</span></button>)}</div>
+      <div className="sl-campos">
+        {sala.modo !== "directo" && <>
+          <Campo t="Vídeo de la clase" v={sala.video ?? ""} ph="https://youtu.be/…" ayuda={sala.video && !fuenteDe(sala.video) ? "⚠️ Este enlace no vale: tiene que ser de YouTube (oculto sirve) o un .mp4" : "YouTube en «oculto», para que no salga en tu canal."} alCambiar={(v) => guardar({ video: v.trim() || null })} />
+          <Campo t="Cuánto dura" v={sala.duracion_s ? hms(sala.duracion_s) : ""} ph="1:15:00" ayuda={sala.duracion_s ? "Al llegar aquí acaba el vídeo." : "⚠️ Hace falta para saber cuándo termina."} alCambiar={(v) => {
+            const s = v.trim() ? aSegundos(v) : null;
+            if (v.trim() && !s) aviso("Escríbelo como 1:15:00 o 75:00"); else void guardar({ duracion_s: s });
+          }} />
+        </>}
+        <Campo t="Nombre (para vosotros)" v={sala.nombre} alCambiar={(v) => v.trim() && guardar({ nombre: v.trim() })} />
+        <Campo t="Título que ven ellas" v={a.titulo ?? ""} ph={sala.nombre} alCambiar={(v) => aj({ titulo: v })} />
+        <Campo t="Dirección" v={sala.slug} ayuda={`…/clase/${sala.slug}`} alCambiar={(v) => guardar({ slug: v.trim().toLowerCase() })} />
+        <Campo t="Firma del equipo" v={a.equipo ?? ""} ph="Equipo FitManPower" alCambiar={(v) => aj({ equipo: v })} />
+      </div>
+      <details className="sl-mas"><summary>Textos de entrada y de final</summary><div className="sl-campos">
+        <Campo area t="Texto de entrada" v={a.bienvenida ?? ""} ph="Ten a mano papel y boli…" alCambiar={(v) => aj({ bienvenida: v })} />
+        <Campo area t="Texto al terminar" v={a.fin_texto ?? ""} ph="Gracias por venir." alCambiar={(v) => aj({ fin_texto: v })} />
+        <Campo t="Botón al terminar" v={a.fin_boton ?? ""} ph="Agendar mi llamada" alCambiar={(v) => aj({ fin_boton: v })} />
+        <Campo t="Enlace del botón" v={a.fin_url ?? ""} ph="https://…" tipo="url" alCambiar={(v) => aj({ fin_url: v.trim() })} />
+        <label className="ck"><input type="checkbox" checked={!!a.pedir_email} onChange={(e) => aj({ pedir_email: e.target.checked })} /> Pedir también el email al entrar</label>
+      </div></details>
+    </section>
+  );
+}
+
+/** ISO → valor de <input type="datetime-local"> en la hora de este ordenador. */
+const paraInput = (iso: string) => { const d = new Date(iso); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
+
+function Fechas({ sala, sesiones, leer, copiar }: { sala: Sala; sesiones: SesionFila[]; leer: () => Promise<void>; copiar: (u: string) => void }) {
+  const { editor, aviso } = useMarketing();
+  const [cuando, setCuando] = useState("");
+  const [url, setUrl] = useState("");
+  const [ahora] = useState(() => Date.now());
+  const conDirecto = sala.modo !== "video";
+  const hacer = async (f: () => Promise<void>, ok: string) => { try { await f(); aviso(ok); await leer(); return true; } catch (e) { aviso((e as Error).message); return false; } };
+  return (
+    <section>
+      {editor && <form className="sl-nueva" onSubmit={(e) => { e.preventDefault(); void hacer(() => crearSesion(sala, new Date(cuando).toISOString(), url.trim()), "Fecha añadida").then((ok) => { if (ok) { setCuando(""); setUrl(""); } }); }}>
+        <label className="sl-campo">Día y hora<input type="datetime-local" value={cuando} onChange={(e) => setCuando(e.target.value)} required /></label>
+        {conDirecto && <label className="sl-campo">Enlace del directo (YouTube)<input type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Se puede poner después" /></label>}
+        <button className="btn primary" disabled={!cuando}>Añadir fecha</button>
+      </form>}
+      {!sesiones.length && <p className="empty">Aún no hay fechas. Añade la primera: el enlace de la clase es siempre el mismo y abre la fecha que toca.</p>}
+      <div className="sl-lista">{sesiones.map((x) => {
+        const f = faseSesion(sala, x, ahora);
+        return <div key={x.id} className="sl-fila sl-fecha">
+          <span className="sl-nom">{f === "antes" && editor ? <input type="datetime-local" aria-label="Día y hora" defaultValue={paraInput(x.empieza)} key={x.empieza} onBlur={(e) => { const v = e.target.value; if (v && v !== paraInput(x.empieza)) void hacer(() => guardarSesion(x.id, { empieza: new Date(v).toISOString() }), "Fecha cambiada"); }} /> : <b>{fechaCorta(x.empieza)}</b>}</span>
+          {conDirecto && f !== "fin" ? <input type="url" aria-label="Enlace del directo" placeholder="Enlace del directo" defaultValue={x.directo ?? ""} disabled={!editor}
+            onBlur={(e) => { const v = e.target.value.trim(); if (v === (x.directo ?? "")) return; if (v && !fuenteDe(v)) { aviso("Ese enlace no es de YouTube"); return; } void hacer(() => guardarSesion(x.id, { directo: v || null }), "Enlace guardado"); }} /> : <span />}
+          <span><i className={"pill" + (f === "fin" ? "" : f === "antes" ? " warn" : " good")}>{f === "fin" ? "Terminada" : f === "antes" ? "Programada" : "Ahora"}</i></span>
+          <span className="sl-acc"><button type="button" className="btn mini" onClick={() => copiar(enlaceClase(sala.slug, x.id))}>Enlace de esta fecha</button>
+            {editor && <button type="button" className="frm-x" aria-label="Borrar fecha" onClick={() => { if (window.confirm("¿Borrar esta fecha con su chat y su asistencia? No se puede deshacer.")) void hacer(() => borrarSesion(x.id), "Fecha borrada"); }}>✕</button>}</span>
+        </div>;
+      })}</div>
+    </section>
+  );
+}

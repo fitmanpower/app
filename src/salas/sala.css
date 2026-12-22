@@ -1,0 +1,84 @@
+/* Sala de clases. La sala pública va siempre en oscuro (como un cine); el escenario y el chat también se usan en el panel. */
+.sala-main{color-scheme:dark;--bg:#0e0e0e;--ink:#f3f3f3;--mut:#a9a9a9;--line:#2a2a2a;--soft:#191919;--y:#f9b900;--yk:#111;background:var(--bg);color:var(--ink);min-height:100dvh;font:15px/1.45 var(--font-montserrat),Montserrat,system-ui,sans-serif}
+.sala-main *,.sala-esc *,.sala-l *{box-sizing:border-box}
+.sala-main button,.sala-main input{font:inherit;color:inherit}
+.sala-main p,.sala-main h1,.sala-main h2,.sala-esc p,.sala-esc h2,.sala-l p{margin:0}
+
+/* Entrar, avisos y fin */
+.sala-aviso{min-height:100dvh;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:16px;padding:28px 20px;max-width:460px;margin:0 auto}
+.sala-aviso h1{font-size:clamp(24px,6vw,32px);line-height:1.15;font-weight:800;text-wrap:balance}
+.sala-aviso>p{color:var(--mut)}
+.sala-aviso .sala-bien{white-space:pre-line;color:var(--ink)}
+.sala-aviso form{display:flex;flex-direction:column;gap:12px;width:100%;margin-top:6px}
+.sala-aviso label{display:flex;flex-direction:column;gap:5px;text-align:left;font-size:13px;font-weight:700;color:var(--mut)}
+.sala-aviso input{min-height:50px;border:1px solid var(--line);border-radius:10px;background:var(--soft);color:var(--ink);padding:10px 14px;font-size:16px}
+.sala-peq{font-size:12.5px;color:var(--mut)}
+.sala-error{color:#ff8a82;font-size:13.5px;font-weight:600}
+.sala-cta{display:flex;align-items:center;justify-content:center;min-height:52px;padding:12px 22px;border:0;border-radius:10px;background:var(--y);color:var(--yk)!important;font-weight:800!important;font-size:16px!important;text-decoration:none;text-align:center;cursor:pointer}
+.sala-cta:disabled{opacity:.5;cursor:default}
+.sala-cuenta{display:flex;gap:10px;justify-content:center}
+.sala-cuenta span{display:flex;flex-direction:column;align-items:center;font-size:12px;color:#a9a9a9;min-width:46px}
+.sala-cuenta b{font-size:clamp(26px,7vw,38px);line-height:1.1;font-weight:800;color:#fff;font-variant-numeric:tabular-nums}
+
+/* Vídeo + chat: en el móvil, uno encima del otro; en ordenador, al lado */
+.sala{display:flex;flex-direction:column;height:100dvh}
+.sala-izq{flex:none;display:flex;flex-direction:column;max-height:66dvh;overflow-y:auto}
+.sala-grab{flex:none;padding:6px 14px;font-size:12.5px;color:var(--mut)}
+.sala-tit{display:none}
+.sala-chat{flex:1;min-height:0;display:flex;flex-direction:column;border-top:1px solid var(--line)}
+.sala-ls{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:12px 14px;display:flex;flex-direction:column;gap:11px}
+.sala-vacio{color:var(--mut);font-size:14px;text-align:center;padding:14px}
+.sala-chat form{display:flex;flex-wrap:wrap;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+.sala-chat form .sala-error{width:100%}
+.sala-chat form input{flex:1;min-width:0;min-height:46px;border:1px solid var(--line);border-radius:23px;background:var(--soft);padding:8px 16px;font-size:16px}
+.sala-chat form button{width:46px;height:46px;flex:none;border:0;border-radius:50%;background:var(--y);color:var(--yk);cursor:pointer}
+.sala-chat form button:disabled{background:var(--line);color:var(--mut)}
+.sala-l{font-size:14.5px;overflow-wrap:anywhere}
+.sala-l b{font-size:13px;font-weight:700;color:var(--mut)}
+.sala-l.eq b{color:var(--y)}
+.sala-eti{display:inline-block;margin-left:7px;padding:1px 7px;border-radius:5px;background:var(--line);color:var(--ink);font-size:11.5px;font-weight:600}
+.sala-l.eq .sala-eti{background:var(--y);color:var(--yk)}
+.sala-l.prog{border-left:3px solid var(--line);padding-left:9px}
+.sala-oferta{margin:10px 12px;flex:none}
+.sala-enc{margin:10px 12px;padding:12px;border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;gap:7px}
+.sala-enc button{position:relative;display:flex;justify-content:space-between;gap:10px;min-height:42px;align-items:center;padding:7px 12px;border:1px solid var(--line);border-radius:8px;background:none;text-align:left;cursor:pointer;overflow:hidden;color:var(--ink)}
+.sala-enc button:disabled{cursor:default}
+.sala-enc button.mio{border-color:var(--y)}
+.sala-enc i{position:absolute;inset:0 auto 0 0;background:color-mix(in srgb,var(--y) 28%,transparent)}
+.sala-enc span,.sala-enc em{position:relative;font-style:normal}
+.sala-enc small{color:var(--mut)}
+@media (min-width:900px),(orientation:landscape) and (min-width:640px){
+  .sala{flex-direction:row}
+  .sala-izq{flex:1;min-width:0;max-height:none;padding:18px;justify-content:flex-start}
+  .sala-izq .sala-esc{border-radius:12px;max-height:calc(100dvh - 150px)}
+  .sala-grab{padding:8px 2px 0}
+  .sala-tit{display:block;font-size:22px;font-weight:800;padding:14px 2px}
+  .sala-oferta,.sala-enc{margin:14px 0 0}
+  .sala-chat{flex:0 0 clamp(260px,30vw,380px);border-top:0;border-left:1px solid var(--line)}
+}
+
+/* Escenario */
+.sala-esc{position:relative;width:100%;aspect-ratio:16/9;flex:none;background:#000;color:#fff;overflow:hidden;container-type:inline-size}
+.sala-esc.grande{position:fixed;inset:0;z-index:60;aspect-ratio:auto;max-height:none!important;border-radius:0!important}
+.sala-esc:fullscreen{max-height:none!important;border-radius:0!important}
+.sala-video,.sala-tapa{position:absolute;inset:0}
+.sala-video>*{width:100%;height:100%;border:0;display:block}
+.sala-msg{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;padding:16px}
+.sala-msg h2{font-size:clamp(18px,4cqw,30px);font-weight:800;line-height:1.2;text-wrap:balance}
+.sala-msg p{color:#cfcfcf}
+.sala-badge{position:absolute;left:10px;top:10px;padding:4px 10px;border-radius:6px;background:rgb(0 0 0/.72);color:#fff;font-size:12px;font-weight:700}
+.sala-badge.vivo{background:#c81e1e}
+.sala-badge i{display:inline-block;width:7px;height:7px;border-radius:50%;background:#fff;margin-right:4px}
+.sala-bt{position:absolute;top:8px;width:36px;height:36px;border:0;border-radius:8px;background:rgb(0 0 0/.6);color:#fff;font-size:16px;cursor:pointer}
+.sala-bt-f{right:8px}.sala-bt-s{right:50px}
+.sala-sonido{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);border:0;border-radius:999px;background:#fff;color:#111!important;font-weight:800!important;padding:13px 22px;cursor:pointer;white-space:nowrap}
+/* Comentario destacado: letra según el ancho del vídeo, para que se lea igual en el móvil y a pantalla completa */
+.sala-dest{position:absolute;left:3cqw;right:3cqw;bottom:3cqw;display:flex;align-items:center;gap:2.2cqw;padding:1.8cqw 2.4cqw;border-radius:1.6cqw;background:#fff;color:#111;animation:sala-sube .35s ease-out}
+.sala-dest>div{min-width:0}
+.sala-ini{flex:none;width:clamp(26px,6cqw,64px);aspect-ratio:1;border-radius:50%;background:#f9b900;display:grid;place-items:center;font-weight:800;font-size:clamp(13px,3cqw,30px)}
+.sala-dest-q{display:flex;flex-wrap:wrap;gap:0 8px;align-items:baseline;font-size:clamp(11.5px,1.7cqw,19px)}
+.sala-dest-q span{color:#5d5d5d;font-weight:600}
+.sala-dest-t{font-size:clamp(14px,2.6cqw,32px);font-weight:700;line-height:1.25;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.sala-dest.t-aviso{background:#f9b900;justify-content:center;text-align:center}
+@keyframes sala-sube{from{transform:translateY(24px);opacity:0}}
+@media (prefers-reduced-motion:reduce){.sala-dest{animation:none}}
