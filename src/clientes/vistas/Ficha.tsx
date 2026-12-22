@@ -10,6 +10,7 @@ import { ACAT, logros, Pregunta } from "../logros";
 import { Pagina } from "../Marco";
 import { FichaNutricion } from "../nutri/Ficha";
 import { FotosProgreso } from "./FotosProgreso";
+import { semanaDe, semanasLlamada } from "../seguimiento";
 import { sellForm, payForm, TablaPagos, TarjetaBono } from "../negocio";
 import { Icono, Pestanas, Sel, Who } from "../ui";
 import { VideosCliente } from "@/pantallas/VideosCliente";
@@ -79,15 +80,18 @@ function Planificacion({ k, c }: { k: Kit; c: any }) {
     if (t.date < r.a) r.a = t.date;
     if (t.date > r.b) r.b = t.date;
   }
+  const llam = new Set(semanasLlamada(c));
   const barras = (lunes: string) => {
     const dom = addD(lunes, 6);
-    return Object.entries(progs).filter(([, r]) => r.a <= dom && r.b >= lunes).map(([pid, r]) => {
+    const sw = semanaDe(c, lunes);
+    const extra = sw != null && llam.has(sw) ? [{ pid: "llamada", ini0: 0, n: 7, txt: `Semana ${sw} · llamada de seguimiento`, llamada: true }] : [];
+    return [...extra, ...Object.entries(progs).filter(([, r]) => r.a <= dom && r.b >= lunes).map(([pid, r]) => {
       const a = r.a > lunes ? r.a : lunes, b = r.b < dom ? r.b : dom;
       const ini0 = Math.round((pd(a).getTime() - pd(lunes).getTime()) / 864e5);
       const n = Math.round((pd(b).getTime() - pd(a).getTime()) / 864e5) + 1;
       const sem = Math.floor((pd(lunes).getTime() - pd(mon(r.a)).getTime()) / (7 * 864e5)) + 1;
-      return { pid, ini0, n, txt: `${r.name} · semana ${sem}` };
-    });
+      return { pid, ini0, n, txt: `${r.name} · semana ${sem}`, llamada: false };
+    })];
   };
   return <>
     {head}
@@ -100,7 +104,7 @@ function Planificacion({ k, c }: { k: Kit; c: any }) {
           <div key={dd} className={`c ${dd.slice(0, 7) !== first.slice(0, 7) ? "out" : ""} ${dd === today() ? "td" : ""}`} onClick={() => taskForm(k, id, dd)}>
             <div className="n">{pd(dd).getDate()}</div>
             {bs.map((b) => b.ini0 === col
-              ? <Link key={b.pid} href={R.libreria("programas/" + b.pid)} className="cal-prog" style={{ "--n": b.n } as React.CSSProperties} title={b.txt} onClick={(e) => e.stopPropagation()}><Icono k="grid" />{b.txt}</Link>
+              ? b.llamada ? <span key={b.pid} className="cal-prog llamada" style={{ "--n": b.n } as React.CSSProperties} title={b.txt}><Icono k="video" />{b.txt}</span> : <Link key={b.pid} href={R.libreria("programas/" + b.pid)} className="cal-prog" style={{ "--n": b.n } as React.CSSProperties} title={b.txt} onClick={(e) => e.stopPropagation()}><Icono k="grid" />{b.txt}</Link>
               : <span key={b.pid} className="cal-prog-h" aria-hidden />)}
             {l.slice(0, 4).map((t) => chip(t))}
             {l.length > 4 && <span className="muted" style={{ fontSize: 12 }}>+{l.length - 4} más</span>}

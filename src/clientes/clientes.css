@@ -952,3 +952,4 @@
 .fpm .seg-llamada ul{margin:4px 0 0;padding-left:18px}
 .fpm .seg-llamada .seg-et{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)}
 .fpm .seg-llamada details p{margin:6px 0 0;font-size:14px}
+.fpm .cal .cal-prog.llamada{background:var(--y);color:#111}
