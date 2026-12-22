@@ -18,6 +18,8 @@ import {
 import { ModalResultado } from "./ModalResultado";
 import { FichaLlamada } from "./FichaLlamada";
 import { Ajustes } from "./Ajustes";
+import { EtiquetaRevision, llamadaHecha, ModalPedirRevision, useEsRevisor } from "./Revision";
+import { leerRevisiones, type Revision } from "./datos";
 
 type Col = "lead" | "wa" | "fecha" | "estado" | "resultado" | "fup";
 type Modal = { id: string; inicial: Resultado | null; deEstado: boolean; titulo?: string };
@@ -48,6 +50,10 @@ export function VistaCloser() {
   const [ficha, setFicha] = useState<string | null>(null);
   const [chat, setChat] = useState<LlamadaCloser | null>(null);
   const [ajustes, setAjustes] = useState(false);
+  const [revs, setRevs] = useState<Map<string, Revision>>(new Map());
+  const [pedirRev, setPedirRev] = useState<LlamadaCloser | null>(null);
+  const [soloRev, setSoloRev] = useState(false);
+  const esRevisor = useEsRevisor();
 
   const historico = chip === "historico";
   const ventas = useMemo(() => agendas.filter((a) => (a.tipo ?? "leads") === "leads").map((a) => a.id), [agendas]);
@@ -82,6 +88,17 @@ export function VistaCloser() {
   }, [leerWa]);
   const idsClave = useMemo(() => mias.filter((l) => new Date(l.inicio) < new Date()).map((l) => l.id).sort().join(","), [mias]);
   useEffect(() => { if (idsClave) leerFivo(idsClave.split(",")).then(setFivo, () => {}); }, [idsClave]);
+  // Revisiones pedidas (la última de cada llamada). Avisa al menú para que actualice su contador.
+  const leerRevs = useCallback(() => {
+    if (!idsClave) return;
+    leerRevisiones(idsClave.split(",")).then((rs) => {
+      const m = new Map<string, Revision>();
+      for (const r of rs) if (!m.has(r.cita_id)) m.set(r.cita_id, r);
+      setRevs(m);
+      window.dispatchEvent(new Event("fmp-revisiones"));
+    }, () => {});
+  }, [idsClave]);
+  useEffect(() => { leerRevs(); }, [leerRevs]);
 
   const agendaDe = useMemo(() => new Map(agendas.map((a) => [a.id, a])), [agendas]);
   const origenDe = (l: LlamadaCloser) => agendaDe.get(l.agenda_id ?? "")?.nombre ?? "—";
@@ -97,14 +114,17 @@ export function VistaCloser() {
     fupHoy: base.filter((l) => fupAbierto(l) && fupEstado(l.fup_at) === "hoy").length,
     fupVencidos: base.filter((l) => fupAbierto(l) && fupEstado(l.fup_at) === "vencido").length,
     alta: base.filter((l) => cumpleChip("alta", l)).length,
-  }), [base]);
+    porRevisar: base.filter((l) => { const r = revs.get(l.id); return !!r && r.estado === "pendiente" && esRevisor(r); }).length,
+    revisadas: base.filter((l) => { const r = revs.get(l.id); return !!r && r.estado === "respondida" && !r.visto_at && r.pedido_por === sesion.userId; }).length,
+  }), [base, revs, esRevisor, sesion.userId]);
   const cuentasChip = useMemo(() => Object.fromEntries(CHIPS.map((c) => [c.k, base.filter((l) => cumpleChip(c.k, l)).length])) as Record<Chip, number>, [base]);
 
   const lista = useMemo(() => {
     const t = q.trim().toLowerCase();
     const ahora = new Date();
     const hace = new Date(); hace.setDate(hace.getDate() - DIAS_ATRAS);
-    const l = base.filter((x) => cumpleChip(chip, x) && (!fEstado || x.estado === fEstado)
+    const deRev = (x: LlamadaCloser) => { const r = revs.get(x.id); return !!r && (r.estado === "pendiente" ? esRevisor(r) : !r.visto_at && r.pedido_por === sesion.userId); };
+    const l = base.filter((x) => (soloRev ? deRev(x) : cumpleChip(chip, x)) && (!fEstado || x.estado === fEstado)
       && (chip !== null || historico || new Date(x.inicio) >= hace)
       && (!t || [x.nombre, x.email, x.telefono, x.instagram, x.setter, x.freno, ...x.notas_closer.map((n) => n.texto)].some((v) => String(v ?? "").toLowerCase().includes(t))));
     const val = (x: LlamadaCloser, k: Col): number | string => {
@@ -128,7 +148,7 @@ export function VistaCloser() {
       }
       const x = val(a, o.k), y = val(b, o.k); const d = x < y ? -1 : x > y ? 1 : 0; return o.asc ? d : -d;
     });
-  }, [base, chip, fEstado, q, orden, convs, historico]);
+  }, [base, chip, fEstado, q, orden, convs, historico, soloRev, revs, esRevisor, sesion.userId]);
 
   const actualizar = (n: LlamadaCloser) => setLs((x) => x?.map((y) => (y.id === n.id ? n : y)) ?? null);
   const guardar = async (l: LlamadaCloser, cambios: Record<string, unknown>) => {
@@ -204,15 +224,19 @@ export function VistaCloser() {
       </div>
 
       <div className="cl-hoy">
-        <button type="button" onClick={() => setChip("hoy")}><b>{cont.hoy}</b> llamadas hoy</button>
-        <button type="button" onClick={() => setChip("fups")}><b className={cont.fupHoy ? "naranja" : ""}>{cont.fupHoy}</b> FUps hoy · <b className={cont.fupVencidos ? "rojo" : ""}>{cont.fupVencidos}</b> vencidos</button>
-        <button type="button" onClick={() => setChip("alta")}><b className={cont.alta ? "naranja" : ""}>{cont.alta}</b> cierres con datos pendientes</button>
+        <button type="button" onClick={() => { setChip("hoy"); setSoloRev(false); }}><b>{cont.hoy}</b> llamadas hoy</button>
+        <button type="button" onClick={() => { setChip("fups"); setSoloRev(false); }}><b className={cont.fupHoy ? "naranja" : ""}>{cont.fupHoy}</b> FUps hoy · <b className={cont.fupVencidos ? "rojo" : ""}>{cont.fupVencidos}</b> vencidos</button>
+        <button type="button" onClick={() => { setChip("alta"); setSoloRev(false); }}><b className={cont.alta ? "naranja" : ""}>{cont.alta}</b> cierres con datos pendientes</button>
+        {(cont.porRevisar > 0 || cont.revisadas > 0 || soloRev) && <button type="button" aria-pressed={soloRev} onClick={() => setSoloRev((x) => !x)}
+          title="Llamadas que te han pedido revisar y respuestas a tus revisiones que aún no has visto">
+          {cont.porRevisar > 0 && <><b className="naranja">{cont.porRevisar}</b> por revisar</>}{cont.porRevisar > 0 && cont.revisadas > 0 && " · "}
+          {cont.revisadas > 0 && <><b className="naranja">{cont.revisadas}</b> revisadas sin ver</>}{!cont.porRevisar && !cont.revisadas && "Revisiones"}{soloRev && " ✕"}</button>}
       </div>
 
       <div className="frm-filtros">
         <div className="frm-seg cl-chips">
           {CHIPS.map((c) => (
-            <button key={c.k} type="button" aria-pressed={chip === c.k} title={c.ayuda} onClick={() => { setChip((x) => (x === c.k ? null : c.k)); setOrden(null); }}>
+            <button key={c.k} type="button" aria-pressed={chip === c.k} title={c.ayuda} onClick={() => { setChip((x) => (x === c.k ? null : c.k)); setOrden(null); setSoloRev(false); }}>
               {c.t}{c.k === "fups" ? <>{cont.fupVencidos > 0 && <span className="cl-badge rojo">{cont.fupVencidos}</span>}{cont.fupHoy > 0 && <span className="cl-badge naranja">{cont.fupHoy}</span>}{!cont.fupVencidos && !cont.fupHoy && <span>{cuentasChip.fups}</span>}</>
                 : c.k !== "historico" && <span>{cuentasChip[c.k]}</span>}
             </button>
@@ -253,11 +277,14 @@ export function VistaCloser() {
                 const ult = l.notas_closer[l.notas_closer.length - 1];
                 const fv = fivo.get(l.id);
                 const ch = checksAlta(l);
+                const rv = revs.get(l.id);
                 return (
                   <tr key={l.id} className={(ficha === l.id ? "sel" : "") + (["cancelada", "pendiente_reagenda", "reagendada"].includes(l.estado) ? " elim" : "")}
                     onClick={(e) => { if ((e.target as HTMLElement).closest("a,button,select,input,label")) return; setFicha(l.id); }}>
                     <td><button type="button" className="cl-lead" onClick={() => setFicha(l.id)}>
-                      <b>{l.nombre || l.email || "Sin nombre"}</b>
+                      {l.persona_id
+                        ? <Link href={`/crm/persona/${l.persona_id}`} target="_blank" className="cl-lead-nombre" title="Abrir su ficha completa: formulario, conversaciones, llamadas e historial">{l.nombre || l.email || "Sin nombre"} ↗</Link>
+                        : <b>{l.nombre || l.email || "Sin nombre"}</b>}
                       <span>{[l.telefono, l.email].filter(Boolean).join(" · ")}</span>
                       <span className="cl-chips-lead"><span className="cl-origen" title={l.enlace ? "Enlace: " + l.enlace : undefined}>{origenDe(l)}</span>{l.setter && <span className="cl-setter">Setter: {l.setter}</span>}{verCloser && !fCloser && <span className="cl-setter">Closer: {nombreCloser(l.equipo_id)}</span>}</span>
                     </button></td>
@@ -288,7 +315,12 @@ export function VistaCloser() {
                     <td className="cl-notas-celda"><button type="button" className="frm-link cl-previa" onClick={() => setFicha(l.id)}>
                       {ult ? <span>{ult.texto}</span> : l.freno ? <span>Freno: {l.freno}</span> : fv?.resumen?.resumen ? <span>{fv.resumen.resumen}</span> : <span className="mut">Añadir nota</span>}
                       {fv && <span className={"cl-fivo" + (fv.resumen?.resumen ? " ok" : "")} title={fv.resumen?.resumen ? "Tiene resumen de Fivo" : "Grabación sin resumen todavía"}>Fivo</span>}
-                    </button></td>
+                    </button>
+                      {(rv || llamadaHecha(l.estado)) && <div className="cl-rev-celda">
+                        {rv
+                          ? <button type="button" className="frm-link" onClick={() => setFicha(l.id)}><EtiquetaRevision r={rv} yoPido={rv.pedido_por === sesion.userId} /></button>
+                          : <button type="button" className="cl-rev" onClick={() => setPedirRev(l)} title="Pide a tu head closer que escuche esta llamada">🔎 Pedir revisión</button>}
+                      </div>}</td>
                   </tr>
                 );
               })}
@@ -308,10 +340,12 @@ export function VistaCloser() {
           setModal(null);
         }} />}
       {enFicha && <FichaLlamada l={enFicha} origen={origenDe(enFicha)} closer={nombreCloser(enFicha.equipo_id)} oferta={ofertas.find((o) => o.id === enFicha.oferta_id) ?? null}
-        fivo={fivo.get(enFicha.id) ?? null} onCerrar={() => setFicha(null)} onGuardar={(c) => guardar(enFicha, c)}
+        fivo={fivo.get(enFicha.id) ?? null} onRevision={leerRevs} onCerrar={() => setFicha(null)} onGuardar={(c) => guardar(enFicha, c)}
         onEditarResultado={() => setModal({ id: enFicha.id, inicial: enFicha.resultado, deEstado: false })} onWhatsApp={() => setChat(enFicha)} />}
       {chat?.telefono && <ChatWhatsApp empresa={eid} telefono={chat.telefono} nombre={chat.nombre} conv={convs.get(tel9De(chat.telefono) ?? "") ?? null}
         uso="closer" filtroNum={filtroNumDe(chat)} verSetter onCerrar={() => { setChat(null); leerWa(); }} />}
+      {pedirRev && <ModalPedirRevision citaId={pedirRev.id} nombre={pedirRev.nombre || pedirRev.email || "Sin nombre"} onCerrar={() => setPedirRev(null)}
+        onListo={() => { setPedirRev(null); leerRevs(); aviso("Revisión pedida: le llegará a tu head closer"); }} />}
       {ajustes && <Ajustes eid={eid} ofertas={ofertas} equipo={equipo} onCerrar={() => setAjustes(false)} onCambio={leerBase} />}
     </>
   );

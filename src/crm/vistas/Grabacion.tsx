@@ -14,6 +14,7 @@ import { Nota } from "./VistaGrabaciones";
 import { leerSistema, type CriterioSc } from "@/sistemas/datos";
 import { EvaluacionScorecard } from "@/sistemas/Evaluacion";
 import { FeedbackLlamada } from "@/pantallas/FeedbackLlamada";
+import { BloqueRevision } from "@/closer/Revision";
 
 type Pest = "resumen" | "analisis" | "transcripcion";
 
@@ -167,13 +168,16 @@ export function Grabacion({ id }: { id: string }) {
               <dl className="crm-dl">
                 <dt>Tipo</dt><dd>{tipo?.nombre ?? "Sin tipo"}</dd>
                 <dt>Equipo</dt><dd>{(g.equipo_ids?.length ? g.equipo_ids : g.equipo_id ? [g.equipo_id] : []).map(nombreEq).join(", ") || "—"}</dd>
-                <dt>Con</dt><dd>{g.es_equipo ? `Reunión interna del equipo ${grupo?.nombre ?? "(sin elegir: solo la ven admin y quienes estuvieron)"}` : g.mkt_personas?.nombre ?? "Sin enlazar al CRM"}</dd>
+                <dt>Con</dt><dd>{g.es_equipo ? `Reunión interna del equipo ${grupo?.nombre ?? "(sin elegir: solo la ven admin y quienes estuvieron)"}` : g.persona_id && g.mkt_personas?.nombre ? <Link href={`/crm/persona/${g.persona_id}`}>{g.mkt_personas.nombre} · ficha completa ›</Link> : g.mkt_personas?.nombre ?? "Sin enlazar al CRM"}</dd>
                 {g.cliente_id && <><dt>Semana</dt><dd>{g.semana ?? "—"}</dd></>}
                 {!!g.participantes?.length && <><dt>Hablaron</dt><dd>{g.participantes.map((p) => p.nombre).join(", ")}</dd></>}
               </dl>
             )}
             {editor && g.estado === "lista" && !editando && <button className="btn mini" disabled={ocupado} onClick={analizar} style={{ marginTop: 10 }}>{ocupado ? "Analizando…" : "↻ Volver a analizar con IA"}</button>}
           </section>
+
+          {g.cita_id && <BloqueRevision citaId={g.cita_id} hecha={false} grabacionId={g.id} compacto
+            nombre={g.mkt_personas?.nombre ?? g.titulo ?? "llamada"} onCambio={() => window.dispatchEvent(new Event("fmp-revisiones"))} />}
 
           {(() => {
             const e = eq.find((p) => p.id === g.equipo_id);
