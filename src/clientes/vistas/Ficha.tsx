@@ -70,15 +70,37 @@ function Planificacion({ k, c }: { k: Kit; c: any }) {
   const cells = [...Array(42)].map((_, i) => addD(start, i));
   const by: Record<string, any[]> = {};
   ts.forEach((t) => (by[t.date] = by[t.date] || []).push(t));
+  // Barra gris del programa: desde su primera hasta su última tarea, cortada por semanas.
+  const progs: Record<string, { a: string; b: string; name: string }> = {};
+  for (const t of d.tasksOf(id)) {
+    if (!t.programId) continue;
+    const r = progs[t.programId] || (progs[t.programId] = { a: t.date, b: t.date, name: k.S.programs[t.programId]?.name || String(t.programName || "Programa").replace(/ · semana \d+$/, "") });
+    if (t.date < r.a) r.a = t.date;
+    if (t.date > r.b) r.b = t.date;
+  }
+  const barras = (lunes: string) => {
+    const dom = addD(lunes, 6);
+    return Object.entries(progs).filter(([, r]) => r.a <= dom && r.b >= lunes).map(([pid, r]) => {
+      const a = r.a > lunes ? r.a : lunes, b = r.b < dom ? r.b : dom;
+      const ini0 = Math.round((pd(a).getTime() - pd(lunes).getTime()) / 864e5);
+      const n = Math.round((pd(b).getTime() - pd(a).getTime()) / 864e5) + 1;
+      const sem = Math.floor((pd(lunes).getTime() - pd(mon(r.a)).getTime()) / (7 * 864e5)) + 1;
+      return { pid, ini0, n, txt: `${r.name} · semana ${sem}` };
+    });
+  };
   return <>
     {head}
     <div className="cal">
       {DL.map((x) => <div key={x} className="dh">{x}</div>)}
-      {cells.map((dd) => {
+      {cells.map((dd, i) => {
         const l = (by[dd] || []).sort((a, b) => (a.type > b.type ? 1 : -1));
+        const bs = barras(cells[i - (i % 7)]), col = i % 7;
         return (
           <div key={dd} className={`c ${dd.slice(0, 7) !== first.slice(0, 7) ? "out" : ""} ${dd === today() ? "td" : ""}`} onClick={() => taskForm(k, id, dd)}>
             <div className="n">{pd(dd).getDate()}</div>
+            {bs.map((b) => b.ini0 === col
+              ? <Link key={b.pid} href={R.libreria("programas/" + b.pid)} className="cal-prog" style={{ "--n": b.n } as React.CSSProperties} title={b.txt} onClick={(e) => e.stopPropagation()}><Icono k="grid" />{b.txt}</Link>
+              : <span key={b.pid} className="cal-prog-h" aria-hidden />)}
             {l.slice(0, 4).map((t) => chip(t))}
             {l.length > 4 && <span className="muted" style={{ fontSize: 12 }}>+{l.length - 4} más</span>}
           </div>
