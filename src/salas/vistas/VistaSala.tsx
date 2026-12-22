@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { crearSesion, borrarSesion, enlaceClase, guardarSala, guardarSesion, leerSala, type Sala, type SesionFila } from "../datos";
-import { aSegundos, fuenteDe, hms, type Ajustes } from "../modelo";
+import { aSegundos, cuandoPedirNombre, fuenteDe, hms, parsearNombres, type Ajustes, type AjustesIA, type AjustesParticipantesIA, type RitmoParticipantes } from "../modelo";
 import { Dirigir } from "./Dirigir";
 import { Guion } from "./Guion";
 import { Resultados } from "./Resultados";
@@ -61,13 +61,16 @@ export function Campo({ t, v, alCambiar, ph, area, tipo, ayuda }: { t: string; v
 function Preparar({ sala, guardar }: { sala: Sala; guardar: (c: Partial<Sala>) => Promise<boolean> }) {
   const { aviso } = useMarketing();
   const a = sala.ajustes, aj = (c: Partial<Ajustes>) => guardar({ ajustes: { ...a, ...c } });
+  const ia = a.ia_carlos ?? {}, setIa = (c: Partial<AjustesIA>) => aj({ ia_carlos: { ...ia, ...c } });
+  const part = a.ia_participantes ?? {}, setPart = (c: Partial<AjustesParticipantesIA>) => aj({ ia_participantes: { ...part, ...c } });
+  const modoNombre = cuandoPedirNombre(a);
   return (
     <section className="sl-prep">
       <div className="sl-modos">{MODOS.map((m) => <button key={m.k} type="button" aria-pressed={sala.modo === m.k} onClick={() => guardar({ modo: m.k })}><b>{m.ico} {m.t}</b><span>{m.d}</span></button>)}</div>
       <div className="sl-campos">
         {sala.modo !== "directo" && <>
-          <Campo t="Vídeo de la clase" v={sala.video ?? ""} ph="https://youtu.be/…" ayuda={sala.video && !fuenteDe(sala.video) ? "⚠️ Este enlace no vale: tiene que ser de YouTube (oculto sirve) o un .mp4" : "YouTube en «oculto», para que no salga en tu canal."} alCambiar={(v) => guardar({ video: v.trim() || null })} />
-          <Campo t="Cuánto dura" v={sala.duracion_s ? hms(sala.duracion_s) : ""} ph="1:15:00" ayuda={sala.duracion_s ? "Al llegar aquí acaba el vídeo." : "⚠️ Hace falta para saber cuándo termina."} alCambiar={(v) => {
+          <Campo t="Vídeo de la clase" v={sala.video ?? ""} ph="https://youtu.be/…" ayuda={sala.video && !fuenteDe(sala.video) ? "⚠️ Este enlace no vale: tiene que ser de YouTube (oculto sirve) o un .mp4" : "YouTube en «oculto» o archivo .mp4. Sin controles ni barra de tiempo para ellas."} alCambiar={(v) => guardar({ video: v.trim() || null })} />
+          <Campo t="Cuánto dura" v={sala.duracion_s ? hms(sala.duracion_s) : ""} ph="1:15:00" ayuda={sala.duracion_s ? "Al llegar aquí acaba la clase." : "⚠️ Hace falta para saber cuándo termina."} alCambiar={(v) => {
             const s = v.trim() ? aSegundos(v) : null;
             if (v.trim() && !s) aviso("Escríbelo como 1:15:00 o 75:00"); else void guardar({ duracion_s: s });
           }} />
@@ -75,14 +78,90 @@ function Preparar({ sala, guardar }: { sala: Sala; guardar: (c: Partial<Sala>) =
         <Campo t="Nombre (para vosotros)" v={sala.nombre} alCambiar={(v) => v.trim() && guardar({ nombre: v.trim() })} />
         <Campo t="Título que ven ellas" v={a.titulo ?? ""} ph={sala.nombre} alCambiar={(v) => aj({ titulo: v })} />
         <Campo t="Dirección" v={sala.slug} ayuda={`…/clase/${sala.slug}`} alCambiar={(v) => guardar({ slug: v.trim().toLowerCase() })} />
-        <Campo t="Firma del equipo" v={a.equipo ?? ""} ph="Equipo FitManPower" alCambiar={(v) => aj({ equipo: v })} />
+        <Campo t="Firma del equipo" v={a.equipo ?? ""} ph="Carlos" alCambiar={(v) => aj({ equipo: v })} />
       </div>
-      <details className="sl-mas"><summary>Textos de entrada y de final</summary><div className="sl-campos">
-        <Campo area t="Texto de entrada" v={a.bienvenida ?? ""} ph="Ten a mano papel y boli…" alCambiar={(v) => aj({ bienvenida: v })} />
+
+      <div className="sl-box">
+        <div className="sl-box-cab">
+          <b>👤 Cuándo pedir el nombre a la oyente</b>
+          <span className="frm-mut">{a.pedir_email ? "Como pides email, se solicita al entrar." : "Elige entre entrar directo a ver la clase o pedir el nombre antes."}</span>
+        </div>
+        <div className="sl-seg">
+          <button type="button" aria-pressed={modoNombre === "chat"} disabled={!!a.pedir_email} onClick={() => aj({ pedir_nombre: "chat" })}>
+            <b>💬 Al escribir en el chat</b>
+            <span>Entra directa a ver la clase y le pide el nombre al enviar su primer mensaje</span>
+          </button>
+          <button type="button" aria-pressed={modoNombre === "entrada"} onClick={() => aj({ pedir_nombre: "entrada" })}>
+            <b>🚪 Al entrar a la sala</b>
+            <span>Pantalla clásica pidiendo su nombre antes de ver el vídeo</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="sl-box">
+        <label className="ck sl-box-ck">
+          <input type="checkbox" checked={!!ia.activa} onChange={(e) => setIa({ activa: e.target.checked, auto: ia.auto ?? true })} />
+          <b>🤖 IA que responde en el chat en mi nombre</b>
+        </label>
+        {ia.activa && <>
+          <div className="sl-seg">
+            <button type="button" aria-pressed={ia.auto !== false} onClick={() => setIa({ auto: true })}>
+              <b>⚡ Automático</b>
+              <span>Responde sola a dudas y preguntas reales del chat (ignora saludos sueltos)</span>
+            </button>
+            <button type="button" aria-pressed={ia.auto === false} onClick={() => setIa({ auto: false })}>
+              <b>👀 Solo sugerir en Dirigir</b>
+              <span>Pulsa «Responder IA» en cualquier mensaje para revisar antes de enviar</span>
+            </button>
+          </div>
+          <div className="sl-campos">
+            <Campo t="Nombre con el que firma la IA" v={ia.nombre ?? ""} ph={a.equipo || "Carlos"} alCambiar={(v) => setIa({ nombre: v.trim() })} />
+            <Campo t="Tono / reglas rápidas (opcional)" v={ia.tono ?? ""} ph="Cercano, directo, sin dar precio del programa" alCambiar={(v) => setIa({ tono: v })} />
+          </div>
+          <Campo area t="Qué debe saber la IA de esta clase y de FitManPower" v={ia.contexto ?? ""} ph="Resumen de la clase, cómo funciona el programa, dudas frecuentes (menopausia, tiempo, horarios, si hay que ir al gimnasio, cómo agendar llamada…)." alCambiar={(v) => setIa({ contexto: v })} />
+        </>}
+      </div>
+
+      <div className="sl-box">
+        <label className="ck sl-box-ck">
+          <input type="checkbox" checked={!!part.activa} onChange={(e) => setPart({ activa: e.target.checked, ritmo: part.ritmo ?? "medio", responder_oyentes: part.responder_oyentes ?? true })} />
+          <b>💬 Participantes IA en el chat durante toda la clase</b>
+        </label>
+        {part.activa && <>
+          <div className="sl-seg">
+            {([
+              ["suave", "🌿 Suave", "1 comentario cada ~3 min"],
+              ["medio", "💬 Medio", "1 comentario cada ~1,5 min"],
+              ["animado", "🔥 Animado", "1 comentario cada ~45 s"],
+            ] as [RitmoParticipantes, string, string][]).map(([k, t, d]) => (
+              <button key={k} type="button" aria-pressed={(part.ritmo ?? "medio") === k} onClick={() => setPart({ ritmo: k })}>
+                <b>{t}</b><span>{d}</span>
+              </button>
+            ))}
+          </div>
+          <label className="ck">
+            <input type="checkbox" checked={!!part.responder_oyentes} onChange={(e) => setPart({ responder_oyentes: e.target.checked })} />
+            Responder a veces a oyentes reales como otra clienta más (empatizando sin entrar en bucle ni pisar a Carlos)
+          </label>
+          <Campo
+            t="Nombres de participantes IA (opcional, separados por comas)"
+            v={(part.nombres ?? []).join(", ")}
+            ph="Carmen, Laura, Elena, Patricia, Lucía, Sofía…"
+            ayuda="Si lo dejas vacío se usa automáticamente un elenco realista de mujeres 40+. En momentos Q&A prioriza a quien ya haya hablado."
+            alCambiar={(v) => {
+              const lista = parsearNombres(v);
+              void setPart({ nombres: lista.length ? lista : undefined });
+            }}
+          />
+        </>}
+      </div>
+
+      <details className="sl-mas"><summary>Textos de entrada, final y enlace de venta</summary><div className="sl-campos">
+        <Campo area t="Texto de entrada (si pides nombre al entrar)" v={a.bienvenida ?? ""} ph="Ten a mano papel y boli…" alCambiar={(v) => aj({ bienvenida: v })} />
         <Campo area t="Texto al terminar" v={a.fin_texto ?? ""} ph="Gracias por venir." alCambiar={(v) => aj({ fin_texto: v })} />
         <Campo t="Botón al terminar" v={a.fin_boton ?? ""} ph="Agendar mi llamada" alCambiar={(v) => aj({ fin_boton: v })} />
         <Campo t="Enlace del botón" v={a.fin_url ?? ""} ph="https://…" tipo="url" alCambiar={(v) => aj({ fin_url: v.trim() })} />
-        <label className="ck"><input type="checkbox" checked={!!a.pedir_email} onChange={(e) => aj({ pedir_email: e.target.checked })} /> Pedir también el email al entrar</label>
+        <label className="ck"><input type="checkbox" checked={!!a.pedir_email} onChange={(e) => aj({ pedir_email: e.target.checked, ...(e.target.checked ? { pedir_nombre: "entrada" } : {}) })} /> Pedir también el email al entrar</label>
       </div></details>
     </section>
   );

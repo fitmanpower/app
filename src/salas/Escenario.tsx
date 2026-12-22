@@ -1,5 +1,5 @@
 "use client";
-// La pantalla de la clase: vídeo o directo sin controles (todas van por el mismo segundo) y, encima, el comentario destacado.
+// La pantalla de la clase: vídeo sincronizado o directo sin controles y, encima, el comentario destacado.
 // La usan la sala pública, la vista previa y el panel de dirigir.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useEffect, useRef, useState } from "react";
@@ -20,29 +20,61 @@ function cargarApi(): Promise<any> {
   });
   return api;
 }
-async function montarYT(caja: HTMLElement, id: string): Promise<Mando> {
+async function montarYT(caja: HTMLElement, id: string, segIni?: () => number): Promise<Mando> {
   const YT = await cargarApi(), hueco = document.createElement("div");
   caja.appendChild(hueco);
   return new Promise((ok) => {
+    let sincronizado = false;
     const p = new YT.Player(hueco, {
       host: "https://www.youtube-nocookie.com", videoId: id, width: "100%", height: "100%",
-      playerVars: { rel: 0, playsinline: 1, disablekb: 1, controls: 0, fs: 0, iv_load_policy: 3 },
-      events: { onReady: () => ok({
-        play: () => p.playVideo(), silencio: (m) => (m ? p.mute() : (p.unMute(), p.setVolume(100))), t: () => p.getCurrentTime?.() || 0,
-        ir: (s) => p.seekTo(s, true), suena: () => [1, 3].includes(p.getPlayerState?.()), fin: () => p.getPlayerState?.() === 0, quitar: () => p.destroy(),
-      }) },
+      playerVars: { rel: 0, playsinline: 1, disablekb: 1, controls: 0, fs: 0, iv_load_policy: 3, modestbranding: 1 },
+      events: {
+        onReady: () => ok({
+          play: () => p.playVideo(), silencio: (m) => (m ? p.mute() : (p.unMute(), p.setVolume(100))), t: () => p.getCurrentTime?.() || 0,
+          ir: (s) => p.seekTo(s, true), suena: () => [1, 3].includes(p.getPlayerState?.()), fin: () => p.getPlayerState?.() === 0, quitar: () => p.destroy(),
+        }),
+        onStateChange: (ev: { data: number }) => {
+          if (ev.data === 1 && segIni && !sincronizado) {
+            sincronizado = true;
+            const target = Math.max(0, segIni());
+            if (Math.abs((p.getCurrentTime?.() || 0) - target) > 3) p.seekTo(target, true);
+          }
+        },
+      },
     });
   });
 }
 async function montarArchivo(caja: HTMLElement, url: string): Promise<Mando> {
   const v = document.createElement("video");
-  v.src = url; v.playsInline = true; v.preload = "auto";
+  v.src = url;
+  v.playsInline = true;
+  v.preload = "auto";
+  v.disablePictureInPicture = true;
+  v.setAttribute("controlsList", "nodownload noplaybackrate");
+  v.oncontextmenu = (e) => e.preventDefault();
   caja.appendChild(v);
-  return { play: () => void v.play().catch(() => {}), silencio: (m) => { v.muted = m; }, t: () => v.currentTime, ir: (s) => { v.currentTime = s; },
-    suena: () => !v.paused && !v.ended, fin: () => v.ended, quitar: () => { v.pause(); v.removeAttribute("src"); v.load(); v.remove(); } };
+  let pendiente: number | null = null;
+  v.addEventListener("loadedmetadata", () => {
+    if (pendiente !== null) {
+      v.currentTime = Math.min(pendiente, Number.isFinite(v.duration) ? Math.max(0, v.duration - 0.5) : pendiente);
+      pendiente = null;
+    }
+  });
+  return {
+    play: () => void v.play().catch(() => {}),
+    silencio: (m) => { v.muted = m; },
+    t: () => v.currentTime,
+    ir: (s) => {
+      if (v.readyState >= 1) v.currentTime = Math.min(s, Number.isFinite(v.duration) ? Math.max(0, v.duration - 0.5) : s);
+      else pendiente = s;
+    },
+    suena: () => !v.paused && !v.ended,
+    fin: () => v.ended,
+    quitar: () => { v.pause(); v.removeAttribute("src"); v.load(); v.remove(); },
+  };
 }
 
-/** seg = segundo de la clase ahora mismo; solo cuenta en el vídeo grabado (el directo va a su ritmo). */
+/** seg = segundo de la clase ahora mismo; solo cuenta en el vídeo sincronizado (el directo va a su ritmo). */
 function Video({ url, grabado, seg, sinSonido }: { url: string; grabado: boolean; seg: () => number; sinSonido?: boolean }) {
   const caja = useRef<HTMLDivElement>(null), mando = useRef<Mando | null>(null), segRef = useRef(seg);
   const [mudo, setMudo] = useState(!!sinSonido);
@@ -53,7 +85,7 @@ function Video({ url, grabado, seg, sinSonido }: { url: string; grabado: boolean
     if (!f || !c) return;
     let vivo = true, reloj = 0, desde = 0;
     const callar = (m: boolean) => { mudoRef.current = m; setMudo(m); mando.current?.silencio(m); };
-    (f.tipo === "youtube" ? montarYT(c, f.id) : montarArchivo(c, f.url)).then((m) => {
+    (f.tipo === "youtube" ? montarYT(c, f.id, grabado ? () => segRef.current() : undefined) : montarArchivo(c, f.url)).then((m) => {
       if (!vivo) { m.quitar(); return; }
       mando.current = m;
       m.silencio(mudoRef.current);
@@ -69,7 +101,7 @@ function Video({ url, grabado, seg, sinSonido }: { url: string; grabado: boolean
           return;
         }
         // Si se ha quedado atrás (mala conexión, móvil bloqueado), vuelve al segundo que toca.
-        if (grabado && Math.abs(m.t() - segRef.current()) > 5) m.ir(Math.max(0, segRef.current()));
+        if (grabado && Math.abs(m.t() - segRef.current()) > 4) m.ir(Math.max(0, segRef.current()));
       }, 2000);
     });
     return () => { vivo = false; window.clearInterval(reloj); mando.current?.quitar(); mando.current = null; c.replaceChildren(); };
@@ -78,20 +110,17 @@ function Video({ url, grabado, seg, sinSonido }: { url: string; grabado: boolean
   if (!fuenteDe(url)) return <div className="sala-msg">Este enlace de vídeo no vale. Tiene que ser de YouTube o un archivo .mp4.</div>;
   return <>
     <div className="sala-video" ref={caja} />
-    <div className="sala-tapa" />
+    <div className="sala-tapa" onContextMenu={(e) => e.preventDefault()} />
     {mudo && !sinSonido && <button type="button" className="sala-sonido" onClick={sonido}>🔊 Activar el sonido</button>}
     <button type="button" className="sala-bt sala-bt-s" onClick={sonido} aria-label={mudo ? "Activar el sonido" : "Quitar el sonido"}>{mudo ? "🔇" : "🔊"}</button>
   </>;
 }
 
-/** Línea fija bajo el vídeo grabado (también sale en la entrada): el chat es en directo, la clase no. */
-export const AVISO_GRABADA = "Clase grabada con chat en directo";
-
 export function Comentario({ c, equipo }: { c: EnPantalla; equipo: string }) {
   const n = firma(c, equipo), e = etiqueta(c);
   return (
     <div key={c.id} className={`sala-dest t-${c.tipo}`} role="status">
-      {n && c.tipo !== "aviso" && <span className="sala-ini" aria-hidden>{c.tipo === "ia" ? "🤖" : n.slice(0, 1).toUpperCase()}</span>}
+      {n && c.tipo !== "aviso" && <span className="sala-ini" aria-hidden>{n.slice(0, 1).toUpperCase()}</span>}
       <div>{(n || e) && <p className="sala-dest-q">{n && <b>{n}</b>}{e && e !== n && <span>{e}</span>}</p>}<p className="sala-dest-t">{c.texto}</p></div>
     </div>
   );
@@ -105,6 +134,7 @@ export function Escenario({ fase, video, directo, seg, destacado, equipo, sinSon
   const caja = useRef<HTMLDivElement>(null);
   const [grande, setGrande] = useState(false); // iPhone no deja poner a pantalla completa más que el vídeo solo: se hace con CSS
   const url = fase === "video" ? video : fase === "directo" ? directo : null;
+  const enVivo = fase === "directo" || fase === "video";
   const completa = () => {
     const el = caja.current;
     if (document.fullscreenElement) void document.exitFullscreen();
@@ -114,7 +144,7 @@ export function Escenario({ fase, video, directo, seg, destacado, equipo, sinSon
   return (
     <div className={"sala-esc" + (grande ? " grande" : "")} ref={caja}>
       {url ? <Video key={fase + url} url={url} grabado={fase === "video"} seg={seg} sinSonido={sinSonido} /> : <div className="sala-msg">{children}</div>}
-      {fase === "directo" && <span className="sala-badge vivo"><i aria-hidden /> En directo</span>}
+      {enVivo && url && <span className="sala-badge vivo"><i aria-hidden /> En directo</span>}
       {url && <button type="button" className="sala-bt sala-bt-f" onClick={completa} aria-label="Pantalla completa">⛶</button>}
       {destacado && fase !== "fin" && <Comentario key={destacado.id} c={destacado} equipo={equipo} />}
     </div>

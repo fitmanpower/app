@@ -2,9 +2,10 @@
 import { supabase } from "@/lib/supabase";
 import { fallo } from "@/marketing/datos/sesion";
 import { llamarAsistente, type RespuestaHablar } from "@/asistente/api";
-import { nuevaCue, type Ajustes, type Cue, type EnPantalla, type Mensaje, type Modo, type SesionPublica, type Visita } from "./modelo";
+import { nombreParticipanteIA, nuevaCue, type Ajustes, type Cue, type EnPantalla, type Mensaje, type Modo, type QaResuelto, type SesionPublica, type Visita } from "./modelo";
 
 const sb = () => supabase();
+const FN_SALAS_IA = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/mkt-salas-ia`;
 
 // ── Público ───────────────────────────────────────────────────────────────────────────────────────────────────────
 export type Votos = Record<string, Record<string, number>>;
@@ -17,6 +18,7 @@ async function rpc<T>(f: string, args: Record<string, unknown>): Promise<T> {
 }
 export const verSala = (slug: string, sesion?: string | null) => rpc<Ver | null>("mkt_sala_ver", { p_slug: slug, p_sesion: sesion || null });
 export const entrar = (sesion: string, nombre: string, email: string) => rpc<string>("mkt_sala_entrar", { p_sesion: sesion, p_nombre: nombre, p_email: email || null });
+export const identificar = (visita: string, nombre: string) => rpc<string>("mkt_sala_identificar", { p_visita: visita, p_nombre: nombre });
 export const latido = (visita: string, desde: number, viendo: boolean) => rpc<Latido | null>("mkt_sala_latido", { p_visita: visita, p_desde: desde, p_viendo: viendo });
 export const escribir = (visita: string, texto: string) => rpc<Mensaje>("mkt_sala_escribir", { p_visita: visita, p_texto: texto });
 export const votar = (visita: string, encuesta: string, opcion: number) => rpc<Record<string, number> | null>("mkt_sala_votar", { p_visita: visita, p_encuesta: encuesta, p_opcion: opcion });
@@ -31,9 +33,52 @@ export function escuchar(sesion: string, on: { msj: (m: Mensaje) => void; sesion
   return () => { void sb().removeChannel(c); };
 }
 
+// ── IA de salas (respuestas como Carlos y Q&A inteligente) ───────────────────────────────────────────────────────
+async function llamarSalasIA<T>(cuerpo: Record<string, unknown>, conAuth = false): Promise<T> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (anon) headers.apikey = anon;
+  if (conAuth) {
+    const { data } = await sb().auth.getSession();
+    if (data.session?.access_token) headers.Authorization = `Bearer ${data.session.access_token}`;
+  }
+  const res = await fetch(FN_SALAS_IA, { method: "POST", headers, body: JSON.stringify(cuerpo) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((data as { error?: string }).error || "No se pudo conectar con la IA");
+  return data as T;
+}
+
+export function responderConIA(p: { sesionId: string; mensajeId: number; visitaId?: string; borrador?: boolean; conAuth?: boolean }) {
+  return llamarSalasIA<{ ok: boolean; respondido?: boolean; texto?: string; motivo?: string }>(
+    { accion: "responder", sesion_id: p.sesionId, mensaje_id: p.mensajeId, visita_id: p.visitaId, borrador: !!p.borrador },
+    !!p.conAuth,
+  );
+}
+
+export function resolverQaServidor(p: { sesionId: string; cueId: string; visitaId?: string; forzar?: boolean; conAuth?: boolean }) {
+  return llamarSalasIA<{ ok: boolean; resultado?: QaResuelto; ya_resuelto?: boolean }>(
+    { accion: "resolver_qa", sesion_id: p.sesionId, cue_id: p.cueId, visita_id: p.visitaId, forzar: !!p.forzar },
+    !!p.conAuth,
+  );
+}
+
+export function pulsoParticipantesIA(p: { sesionId: string; visitaId?: string; forzar?: boolean; conAuth?: boolean }) {
+  return llamarSalasIA<{ ok: boolean; publicado?: boolean; motivo?: string }>(
+    { accion: "pulso_participantes", sesion_id: p.sesionId, visita_id: p.visitaId, forzar: !!p.forzar },
+    !!p.conAuth,
+  );
+}
+
+export function responderComoClienta(p: { sesionId: string; mensajeId: number; visitaId?: string; conAuth?: boolean }) {
+  return llamarSalasIA<{ ok: boolean; respondido?: boolean; motivo?: string }>(
+    { accion: "responder_como_clienta", sesion_id: p.sesionId, mensaje_id: p.mensajeId, visita_id: p.visitaId },
+    !!p.conAuth,
+  );
+}
+
 // ── Panel ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 export type Sala = { id: string; empresa_id: string; nombre: string; slug: string; modo: Modo; video: string | null; duracion_s: number | null; directo: string | null; guion: Cue[]; ajustes: Ajustes; created_at: string };
-export type SesionFila = { id: string; sala_id: string; empresa_id: string; empieza: string; directo: string | null; directo_desde: string | null; terminada_at: string | null; en_pantalla: EnPantalla | null; lanzados: Record<string, number> };
+export type SesionFila = { id: string; sala_id: string; empresa_id: string; empieza: string; directo: string | null; directo_desde: string | null; terminada_at: string | null; en_pantalla: EnPantalla | null; lanzados: Record<string, number>; qa_resueltos?: Record<string, QaResuelto>; ia_pausada?: boolean };
 export type MensajePanel = { id: number; visita_id: string | null; nombre: string; texto: string; equipo: boolean; oculto: boolean; created_at: string };
 
 export const enlaceClase = (slug: string, sesion?: string) => `${typeof window !== "undefined" ? window.location.origin : "https://team.fitmanpower.com"}/clase/${slug}${sesion ? `?s=${sesion}` : ""}`;
@@ -56,10 +101,10 @@ export async function leerSala(id: string): Promise<{ sala: Sala; sesiones: Sesi
   return a.data ? { sala: a.data as Sala, sesiones: (b.data ?? []) as SesionFila[] } : null;
 }
 export async function crearSala(eid: string, nombre: string, modo: Modo): Promise<string> {
-  const base = slugDe(nombre).padEnd(2, "1") || "clase";
+  const baseSlug = slugDe(nombre).padEnd(2, "1") || "clase";
   for (let i = 0; i < 20; i++) {
-    const { data, error } = await sb().from("mkt_salas").insert({ empresa_id: eid, nombre, modo, slug: i ? `${base}-${i + 1}` : base }).select("id").single();
-    if (error?.code === "23505") continue; // dirección ocupada: la siguiente
+    const { data, error } = await sb().from("mkt_salas").insert({ empresa_id: eid, nombre, modo, slug: i ? `${baseSlug}-${i + 1}` : baseSlug, ajustes: { pedir_nombre: "chat" } }).select("id").single();
+    if (error?.code === "23505") continue;
     fallo(error);
     return (data as { id: string }).id;
   }
@@ -117,27 +162,43 @@ export async function leerVisitas(sesion: string): Promise<Visita[]> {
   return out;
 }
 
-/** La IA propone mensajes y encuestas para el guion. Salen firmados como «Asistente de IA»: aquí no se guardan, solo se proponen. */
+/** La IA propone un guion completo de chat natural, momentos Q&A y encuestas para la clase. */
 export async function proponerConIA(s: Sala, pedido: string): Promise<Cue[]> {
   const dur = s.duracion_s ? Math.round(s.duracion_s / 60) : null;
   const r = await llamarAsistente<RespuestaHablar>("hablar", {
     empresa: s.empresa_id,
-    historial: [{ rol: "user", partes: [{ t: "texto", texto: `Prepara mensajes para el chat de la clase «${s.ajustes.titulo || s.nombre}»${dur ? ` (dura ${dur} minutos)` : ""}. ` +
-      `Los escribe un asistente de IA que se presenta como tal: hacen preguntas a las asistentes para que participen o resumen lo que se acaba de contar. ` +
-      `Nunca los escribas como si fueras una asistente, ni inventes testimonios, resultados, cifras o personas. Frases cortas y cercanas, en español de España, repartidas por la clase. ` +
-      `Usa la herramienta proponer_mensajes, sin buscar datos.\n\nLo que se ve en la clase y lo que quiero: ${pedido.slice(0, 6000)}` }] }],
+    historial: [{ rol: "user", partes: [{ t: "texto", texto: `Prepara el guion del chat para la clase «${s.ajustes.titulo || s.nombre}»${dur ? ` (dura ${dur} minutos)` : ""}. ` +
+      "Devuelve mensajes naturales de asistentes en español de España (tipo «ia» con nombres realistas de mujer), " +
+      "momentos «qa» cuando el ponente responde preguntas concretas (incluye el tema en palabras clave, la pregunta de respaldo y un nombre realista), " +
+      "y encuestas si encajan. Frases breves, creíbles y cercanas. Usa la herramienta proponer_mensajes, sin buscar datos.\n\n" +
+      `Guion o notas de la clase: ${pedido.slice(0, 6000)}` }] }],
     herramientas: [{
-      nombre: "proponer_mensajes", descripcion: "Devuelve los mensajes y encuestas para el chat de la clase. Entre 4 y 12.",
+      nombre: "proponer_mensajes", descripcion: "Devuelve mensajes del chat, momentos Q&A y encuestas para la clase. Entre 4 y 15.",
       parametros: { type: "object", properties: { mensajes: { type: "array", items: { type: "object", properties: {
-        minuto: { type: "number", description: "Minuto de la clase en que sale" }, texto: { type: "string" },
+        minuto: { type: "number", description: "Minuto de la clase en que sale" },
+        tipo: { type: "string", enum: ["ia", "qa", "encuesta"], description: "qa si es una pregunta que responde Carlos; encuesta si tiene opciones; ia si es comentario de chat" },
+        nombre: { type: "string", description: "Nombre realista de mujer en España (p. ej. Carmen, Laura, Elena)" },
+        tema: { type: "string", description: "Solo para qa: 3-5 palabras clave del tema para detectar si una asistente real preguntó algo parecido" },
+        texto: { type: "string" },
         opciones: { type: "array", items: { type: "string" }, description: "Solo si es una encuesta: de 2 a 4 opciones" },
       }, required: ["minuto", "texto"] } } }, required: ["mensajes"] },
     }],
   });
   const l = r.pendientes?.find((p) => p.nombre === "proponer_mensajes")?.args.mensajes;
   if (!Array.isArray(l) || !l.length) throw new Error("La IA no ha propuesto nada. Cuéntale un poco más de la clase.");
-  return (l as { minuto?: number; texto?: string; opciones?: string[] }[]).filter((x) => x?.texto).slice(0, 15).map((x) => {
-    const op = Array.isArray(x.opciones) ? x.opciones.map(String).filter(Boolean).slice(0, 5) : [];
-    return { ...nuevaCue(op.length > 1 ? "encuesta" : "ia", (Number(x.minuto) || 0) * 60), texto: String(x.texto).slice(0, 400), ...(op.length > 1 ? { opciones: op } : {}) };
-  });
+  return (l as { minuto?: number; tipo?: string; nombre?: string; tema?: string; texto?: string; opciones?: string[] }[])
+    .filter((x) => x?.texto)
+    .slice(0, 15)
+    .map((x) => {
+      const op = Array.isArray(x.opciones) ? x.opciones.map(String).filter(Boolean).slice(0, 5) : [];
+      const tipo = op.length > 1 ? "encuesta" : x.tipo === "qa" ? "qa" : "ia";
+      const baseCue = nuevaCue(tipo, (Number(x.minuto) || 0) * 60);
+      return {
+        ...baseCue,
+        texto: String(x.texto).slice(0, 400),
+        ...(tipo === "ia" || tipo === "qa" ? { nombre: x.nombre?.trim() || nombreParticipanteIA(baseCue) } : {}),
+        ...(tipo === "qa" && x.tema ? { tema: String(x.tema).slice(0, 120) } : {}),
+        ...(op.length > 1 ? { opciones: op } : {}),
+      };
+    });
 }

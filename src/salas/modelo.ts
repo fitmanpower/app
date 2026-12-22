@@ -1,55 +1,201 @@
 // Salas de clases: tipos y cálculo de qué se ve en cada segundo (sin React ni base de datos).
-// Regla de la casa: nada de lo programado se hace pasar por alguien que está en la sala. Cada tipo lleva su etiqueta fija,
-// que la pone la app (no se puede quitar), y el vídeo grabado lleva siempre su aviso.
 
 export type Modo = "directo" | "video" | "mixto";
-export type TipoCue = "anterior" | "frecuente" | "equipo" | "ia" | "aviso" | "boton" | "encuesta";
-/** Una cosa programada en el segundo s de la clase. dur = segundos en pantalla (o abierto, en botones y encuestas; 0 = hasta el final). */
+export type PedirNombre = "chat" | "entrada";
+export type TipoCue = "qa" | "ia" | "equipo" | "boton" | "encuesta" | "aviso" | "anterior" | "frecuente";
+
+/** Una acción programada en el segundo s de la clase. dur = segundos en pantalla (o abierto, en botones y encuestas; 0 = hasta el final). */
 export type Cue = {
   id: string; s: number; dur: number; tipo: TipoCue; nombre?: string; texto: string;
+  /** Para «qa»: tema o palabras clave para buscar una pregunta parecida en el chat real. */
+  tema?: string;
+  /** Para «qa»: segundos hacia atrás en los que buscar preguntas reales (por defecto 900 = 15 min). */
+  ventana_s?: number;
   /** Solo «anterior»: de qué edición es la pregunta. */
   origen?: string;
   url?: string; opciones?: string[]; pantalla?: boolean;
   /** Fecha en la que no sale: aquella en la que se hizo la pregunta (allí ya está en el chat). */
   no_en?: string;
 };
-export type Ajustes = { titulo?: string; bienvenida?: string; equipo?: string; pedir_email?: boolean; fin_texto?: string; fin_boton?: string; fin_url?: string };
+
+export type AjustesIA = {
+  activa?: boolean;
+  /** true = responde sola a las preguntas del chat; false = solo sugiere respuestas en el panel Dirigir. */
+  auto?: boolean;
+  /** Nombre con el que firma la IA (por defecto "Carlos"). */
+  nombre?: string;
+  /** Contexto de la clase, programa FitManpower, objeciones y datos clave. */
+  contexto?: string;
+  /** Instrucciones opcionales de tono/estilo. */
+  tono?: string;
+};
+
+export type RitmoParticipantes = "suave" | "medio" | "animado";
+
+export type AjustesParticipantesIA = {
+  activa?: boolean;
+  /** Ritmo de comentarios espontáneos durante la clase. */
+  ritmo?: RitmoParticipantes;
+  /** Si true, responde ocasionalmente a oyentes reales como otra clienta más. */
+  responder_oyentes?: boolean;
+  /** Lista opcional de nombres realistas; si está vacía usa NOMBRES_IA. */
+  nombres?: string[];
+};
+
+export type Ajustes = {
+  titulo?: string; bienvenida?: string; equipo?: string;
+  /** Cuándo pedir el nombre a la oyente: al escribir su primer mensaje en el chat o al entrar a la sala. */
+  pedir_nombre?: PedirNombre;
+  pedir_email?: boolean;
+  fin_texto?: string; fin_boton?: string; fin_url?: string;
+  ia_carlos?: AjustesIA;
+  ia_participantes?: AjustesParticipantesIA;
+};
+
+export type QaResuelto = {
+  modo: "real" | "ia";
+  mensaje_id?: number;
+  nombre: string;
+  texto: string;
+  resuelto_at?: string;
+};
+
 export type EnPantalla = { id: string; tipo: "chat" | TipoCue; nombre?: string; texto: string; origen?: string; desde?: string };
 export type SesionPublica = {
   id: string; nombre: string; modo: Modo; empieza: string; fin: string; directo_desde: string | null; terminada_at: string | null;
   duracion_s: number | null; ajustes: Ajustes; guion: Cue[]; lanzados: Record<string, number>; en_pantalla: EnPantalla | null;
+  qa_resueltos?: Record<string, QaResuelto>;
+  ia_pausada?: boolean;
   video: string | null; directo: string | null;
 };
 export type Mensaje = { id: number; n: string; t: string; e: boolean; o?: boolean; a: string };
 
-export const TIPOS: Record<TipoCue, { ico: string; t: string; d: string }> = {
-  anterior: { ico: "💬", t: "Pregunta de otra edición", d: "Una pregunta real de una clase anterior, con el nombre de quien la hizo" },
-  frecuente: { ico: "📌", t: "Pregunta frecuente", d: "Una duda que os hacen mucho, sin nombre" },
-  equipo: { ico: "👥", t: "Mensaje del equipo", d: "Firmado por alguien de tu equipo" },
-  ia: { ico: "🤖", t: "Asistente de IA", d: "Preguntas para que la gente escriba, firmadas como IA" },
-  aviso: { ico: "📣", t: "Aviso", d: "Un cartel en la pantalla" },
-  boton: { ico: "🔗", t: "Botón", d: "Agendar, comprar, unirse… debajo del vídeo" },
-  encuesta: { ico: "📊", t: "Encuesta", d: "Una pregunta con opciones y resultados reales" },
+export const TIPOS: Record<TipoCue, { ico: string; t: string; d: string; principal?: boolean }> = {
+  qa: { ico: "❓", t: "Pregunta Q&A", d: "Si una asistente preguntó algo parecido, pincha su mensaje; si no, la hace una usuaria IA y la pincha", principal: true },
+  ia: { ico: "💬", t: "Chat IA", d: "Mensaje natural programado en el chat con un nombre realista", principal: true },
+  equipo: { ico: "👥", t: "Equipo / Carlos", d: "Mensaje firmado por ti o tu equipo", principal: true },
+  boton: { ico: "🔗", t: "Botón / CTA", d: "Enlace de venta o agendar debajo del vídeo", principal: true },
+  encuesta: { ico: "📊", t: "Encuesta", d: "Pregunta con opciones y resultados reales", principal: true },
+  aviso: { ico: "📣", t: "Aviso", d: "Cartel destacado encima del vídeo", principal: true },
+  anterior: { ico: "🗂️", t: "Guardada del chat", d: "Pregunta guardada de otra edición" },
+  frecuente: { ico: "📌", t: "Pregunta frecuente", d: "Duda habitual programada" },
 };
 
-/** Etiqueta fija que acompaña a cada cosa que no ha escrito una asistente en este momento. */
+export const TIPOS_PRINCIPALES: TipoCue[] = ["qa", "ia", "equipo", "boton", "encuesta", "aviso"];
+
+export const NOMBRES_IA = [
+  "Carmen", "Laura", "Elena", "Patricia", "Lucía", "Sofía", "Marta", "Isabel",
+  "Beatriz", "Raquel", "Silvia", "Nuria", "Cristina", "Alicia", "Mónica", "Rosa",
+];
+
+export const INTERVALO_RITMO: Record<RitmoParticipantes, number> = {
+  suave: 180,
+  medio: 90,
+  animado: 45,
+};
+
+export function intervaloParticipantes(ritmo?: RitmoParticipantes): number {
+  return INTERVALO_RITMO[ritmo ?? "medio"] ?? 90;
+}
+
+/** Convierte una lista separada por comas o saltos de línea en nombres limpios y únicos. */
+export function parsearNombres(texto: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of texto.split(/[,\n]+/)) {
+    const n = raw.trim().replace(/\s+/g, " ").slice(0, 30);
+    if (n.length < 2) continue;
+    const k = n.toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(n);
+    if (out.length >= 30) break;
+  }
+  return out;
+}
+
+export function elencoParticipantes(cfg?: AjustesParticipantesIA): string[] {
+  const propios = (cfg?.nombres ?? []).map((n) => n.trim()).filter((n) => n.length >= 2);
+  return propios.length ? propios : NOMBRES_IA;
+}
+
+function hashTexto(s: string): number {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return h;
+}
+
+/** Nombre realista determinista para una usuaria de IA cuando el guion no especifica uno. */
+export function nombreParticipanteIA(c: { id?: string; nombre?: string }, elenco: string[] = NOMBRES_IA): string {
+  const n = c.nombre?.trim();
+  if (n) return n;
+  const lista = elenco.length ? elenco : NOMBRES_IA;
+  return lista[hashTexto(c.id ?? "ia") % lista.length];
+}
+
+/** Elige una participante del elenco evitando repetir a las últimas que acaban de hablar. */
+export function elegirParticipanteParaMensaje(elenco: string[], recientes: string[], seed: string): string {
+  const lista = elenco.length ? elenco : NOMBRES_IA;
+  const ultimas = new Set(recientes.slice(-3).map((x) => x.toLowerCase()));
+  const disponibles = lista.filter((n) => !ultimas.has(n.toLowerCase()));
+  const pool = disponibles.length ? disponibles : lista;
+  return pool[hashTexto(seed) % pool.length];
+}
+
+/** Para Q&A de respaldo: si no hay nombre fijo, prioriza a alguien del elenco que ya habló en la sesión. */
+export function elegirParticipanteParaQa(c: { id?: string; nombre?: string }, elenco: string[], yaHablaron: string[]): string {
+  const fijo = c.nombre?.trim();
+  if (fijo) return fijo;
+  const lista = elenco.length ? elenco : NOMBRES_IA;
+  const setElenco = new Set(lista.map((x) => x.toLowerCase()));
+  const activas = [...new Set(yaHablaron.filter((n) => setElenco.has(n.toLowerCase())))];
+  if (activas.length) return activas[hashTexto(c.id ?? "qa") % activas.length];
+  return nombreParticipanteIA(c, lista);
+}
+
+/** Protección anti-bucle: solo mensajes reales de asistentes (con visita_id y sin ser equipo ni ocultos) pueden recibir respuesta de otra participante IA. */
+export function esElegibleRespuestaParticipante(m: { e: boolean; o?: boolean; visita_id?: string | null; t: string }): boolean {
+  return !m.e && !m.o && !!m.visita_id && m.t.trim().length >= 8;
+}
+
+/** Cuándo pedir el nombre: si se pide email siempre es en la entrada; por defecto al escribir en el chat. */
+export function cuandoPedirNombre(a: Ajustes | null | undefined): PedirNombre {
+  if (!a) return "chat";
+  if (a.pedir_email) return "entrada";
+  return a.pedir_nombre === "entrada" ? "entrada" : "chat";
+}
+
+/** Etiqueta visible en la sala pública: solo el equipo lleva distintivo, nada delata el guion ni la IA. */
 export function etiqueta(c: { tipo: EnPantalla["tipo"]; origen?: string }): string | null {
+  return c.tipo === "equipo" ? "Equipo" : null;
+}
+
+/** Etiqueta interna para el panel de preparación y dirección (para distinguir guion, Q&A e IA de un vistazo). */
+export function etiquetaPanel(c: { tipo: EnPantalla["tipo"]; origen?: string }): string {
   switch (c.tipo) {
-    case "anterior": return c.origen?.trim() ? `Pregunta de una edición anterior · ${c.origen.trim()}` : "Pregunta de una edición anterior";
+    case "qa": return "Pregunta Q&A";
+    case "ia": return "Chat IA";
+    case "anterior": return c.origen?.trim() ? `Guardada · ${c.origen.trim()}` : "Guardada";
     case "frecuente": return "Pregunta frecuente";
     case "equipo": return "Equipo";
-    case "ia": return "Asistente de IA";
-    default: return null;
+    case "aviso": return "Aviso";
+    case "boton": return "Botón / CTA";
+    case "encuesta": return "Encuesta";
+    default: return "Chat";
   }
 }
-export const firma = (c: { tipo: EnPantalla["tipo"]; nombre?: string }, equipo: string): string =>
-  c.tipo === "frecuente" || c.tipo === "aviso" ? "" : c.tipo === "ia" ? "Asistente de IA" : c.nombre?.trim() || (c.tipo === "equipo" ? equipo : c.tipo === "anterior" ? "Una asistente" : "");
-export const nombreEquipo = (a: Ajustes) => a.equipo?.trim() || "Equipo FitManPower";
+
+export const firma = (c: { id?: string; tipo: EnPantalla["tipo"]; nombre?: string }, equipo: string): string => {
+  if (c.tipo === "aviso") return "";
+  if (c.tipo === "equipo") return c.nombre?.trim() || equipo;
+  if (c.tipo === "ia" || c.tipo === "qa" || c.tipo === "anterior" || c.tipo === "frecuente") return nombreParticipanteIA(c);
+  return c.nombre?.trim() || "";
+};
+export const nombreEquipo = (a: Ajustes) => a.equipo?.trim() || "Carlos";
 
 /** Lo que le falta a una cosa del guion para poder salir (null = lista). */
 export function falta(c: Cue): string | null {
   if (!c.texto.trim()) return "Falta el texto";
-  if (c.tipo === "anterior" && !c.origen?.trim()) return "Falta de qué edición es";
   if (c.tipo === "boton" && !/^https?:\/\/\S+$/.test(c.url ?? "")) return "Falta el enlace (https://…)";
   if (c.tipo === "encuesta" && (c.opciones ?? []).filter((o) => o.trim()).length < 2) return "Faltan opciones";
   return null;
@@ -57,9 +203,99 @@ export function falta(c: Cue): string | null {
 
 export const nuevoId = () => Math.random().toString(36).slice(2, 10);
 export const nuevaCue = (tipo: TipoCue, s: number): Cue => ({
-  id: nuevoId(), tipo, s: Math.max(0, Math.round(s)), texto: "", dur: tipo === "boton" ? 0 : tipo === "encuesta" ? 180 : 20,
-  pantalla: tipo !== "boton" && tipo !== "encuesta" && tipo !== "ia", ...(tipo === "encuesta" ? { opciones: ["", ""] } : {}),
+  id: nuevoId(), tipo, s: Math.max(0, Math.round(s)), texto: "",
+  dur: tipo === "boton" ? 0 : tipo === "encuesta" ? 180 : tipo === "qa" ? 25 : 20,
+  pantalla: tipo === "qa" || tipo === "aviso" || tipo === "anterior" || tipo === "frecuente",
+  ...(tipo === "encuesta" ? { opciones: ["", ""] } : {}),
+  ...(tipo === "qa" ? { ventana_s: 900 } : {}),
 });
+
+// ── Emparejamiento de preguntas reales (Q&A inteligente) ──────────────────────────────────────────────────────────
+const STOPWORDS = new Set([
+  "que", "como", "cuando", "donde", "quien", "cual", "cuales", "para", "por", "porque", "pero", "con", "sin",
+  "sobre", "entre", "desde", "hasta", "hacia", "una", "uno", "unos", "unas", "los", "las", "del", "al", "este",
+  "esta", "esto", "estos", "estas", "ese", "esa", "eso", "esos", "esas", "aqui", "alli", "muy", "mas", "menos",
+  "tambien", "solo", "todo", "toda", "todos", "todas", "nada", "algo", "mucho", "mucha", "muchos", "muchas",
+  "poco", "poca", "hay", "son", "ser", "estan", "estar", "tiene", "tienen", "tener", "tengo", "hace",
+  "hacer", "hago", "puede", "puedo", "pueden", "quiero", "hola", "carlos", "buenas", "gracias", "porfa", "favor",
+  "pregunta", "duda", "quisiera", "saber", "siempre", "nunca", "ahora", "antes", "despues", "cada", "otra", "otro",
+]);
+
+export function normalizarTexto(t: string): string {
+  return t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+export function palabrasClave(t: string): string[] {
+  const uniq = new Set<string>();
+  for (const w of normalizarTexto(t).split(" ")) {
+    if (w.length >= 3 && !STOPWORDS.has(w)) uniq.add(w);
+  }
+  return [...uniq];
+}
+
+const raiz = (w: string) => (w.length > 5 ? w.slice(0, 5) : w);
+
+/** Devuelve una puntuación 0..1 de parecido entre la pregunta esperada (objetivo) y un mensaje real del chat. */
+export function similitudPregunta(objetivo: string, candidato: string): number {
+  const kObj = palabrasClave(objetivo);
+  const kCan = palabrasClave(candidato);
+  if (!kObj.length || !kCan.length) return 0;
+  const rCan = new Set(kCan.map(raiz));
+  let hits = 0;
+  for (const w of kObj) {
+    if (kCan.includes(w) || rCan.has(raiz(w))) hits++;
+  }
+  if (!hits) return 0;
+  if (kObj.length >= 3 && hits < 2) return 0;
+  const recall = hits / kObj.length;
+  const precision = hits / kCan.length;
+  const esPregunta = /[?¿]/.test(candidato) || /\b(como|que|cuanto|cuando|puedo|sirve|funciona|vale|pasa|si)\b/.test(normalizarTexto(candidato));
+  return Math.min(1, recall * 0.72 + precision * 0.23 + (esPregunta ? 0.08 : 0));
+}
+
+/** Busca el mensaje real de una asistente que mejor encaje con un momento Q&A. */
+export function buscarPreguntaParecida(
+  cue: Pick<Cue, "s" | "texto" | "tema" | "ventana_s">,
+  mensajes: Mensaje[],
+  usados?: Set<number>,
+  empiezaMs?: number,
+): Mensaje | null {
+  const objetivos = [cue.tema?.trim(), cue.texto.trim()].filter((x): x is string => !!x);
+  if (!objetivos.length) return null;
+  const ventana = cue.ventana_s ?? 900;
+  let mejor: { m: Mensaje; score: number } | null = null;
+  for (const m of mensajes) {
+    if (m.e || m.o || usados?.has(m.id)) continue;
+    if (m.t.trim().length < 8) continue;
+    if (empiezaMs !== undefined && ventana > 0) {
+      const mSeg = (Date.parse(m.a) - empiezaMs) / 1000;
+      if (mSeg > cue.s + 15 || mSeg < cue.s - ventana) continue;
+    }
+    const score = Math.max(...objetivos.map((o) => similitudPregunta(o, m.t)));
+    if (score >= 0.35 && (!mejor || score > mejor.score)) mejor = { m, score };
+  }
+  return mejor?.m ?? null;
+}
+
+/** Resuelve un momento Q&A: primero usa el resultado guardado en servidor; si aún no está, empareja en local o usa el usuario IA. */
+export function resolverQa(
+  s: Pick<SesionPublica, "qa_resueltos" | "empieza"> & { lanzados?: Record<string, number> },
+  c: Cue,
+  ms: Mensaje[],
+  usados?: Set<number>,
+): QaResuelto {
+  const guardado = s.qa_resueltos?.[c.id];
+  if (guardado) return guardado;
+  const empiezaMs = s.empieza ? Date.parse(s.empieza) : undefined;
+  const real = buscarPreguntaParecida(
+    { ...c, s: cuando(c, s.lanzados ?? {}) },
+    ms,
+    usados,
+    Number.isFinite(empiezaMs) ? empiezaMs : undefined,
+  );
+  if (real) return { modo: "real", mensaje_id: real.id, nombre: real.n, texto: real.t };
+  return { modo: "ia", nombre: nombreParticipanteIA(c), texto: c.texto };
+}
 
 // ── Tiempo ────────────────────────────────────────────────────────────────────────────────────────────────────────
 /** 3725 → «1:02:05»; negativos → «-0:30». */
@@ -92,7 +328,7 @@ export function faseDe(s: Pick<SesionPublica, "modo" | "empieza" | "fin" | "dire
 }
 
 // ── Qué se ve en el segundo «seg» ─────────────────────────────────────────────────────────────────────────────────
-type ConGuion = Pick<SesionPublica, "guion" | "lanzados" | "en_pantalla"> & { id?: string };
+type ConGuion = Pick<SesionPublica, "guion" | "lanzados" | "en_pantalla"> & { id?: string; qa_resueltos?: Record<string, QaResuelto>; empieza?: string };
 const toca = (s: ConGuion, c: Cue) => !c.no_en || c.no_en !== s.id;
 /** Segundo en que sale: el programado o, si alguien lo lanzó a mano en esta fecha, ese. */
 export const cuando = (c: Cue, lanzados: Record<string, number>) => lanzados[c.id] ?? c.s;
@@ -100,22 +336,60 @@ const vivas = (s: ConGuion, seg: number, vale: (c: Cue) => boolean) => s.guion
   .filter((c) => vale(c) && toca(s, c) && !falta(c)).map((c) => ({ c, s: cuando(c, s.lanzados) }))
   .filter((x) => x.s <= seg && (!x.c.dur || seg < x.s + x.c.dur)).sort((a, b) => b.s - a.s);
 
-/** Comentario encima del vídeo: manda lo destacado a mano; si no, lo último programado. */
-export function enPantalla(s: ConGuion, seg: number): EnPantalla | null {
+/** Comentario encima del vídeo: manda lo destacado a mano; si no, lo último programado (incluyendo Q&A resuelto). */
+export function enPantalla(s: ConGuion, seg: number, ms: Mensaje[] = []): EnPantalla | null {
   if (s.en_pantalla) return s.en_pantalla;
-  const x = vivas(s, seg, (c) => !!c.pantalla && c.tipo !== "boton" && c.tipo !== "encuesta")[0];
-  return x ? { id: x.c.id, tipo: x.c.tipo, nombre: x.c.nombre, texto: x.c.texto, origen: x.c.origen } : null;
+  const x = vivas(s, seg, (c) => (!!c.pantalla || c.tipo === "qa") && c.tipo !== "boton" && c.tipo !== "encuesta")[0];
+  if (!x) return null;
+  if (x.c.tipo === "qa") {
+    const r = resolverQa({ qa_resueltos: s.qa_resueltos, empieza: s.empieza ?? "", lanzados: s.lanzados }, x.c, ms);
+    return { id: x.c.id, tipo: "chat", nombre: r.nombre, texto: r.texto };
+  }
+  return { id: x.c.id, tipo: x.c.tipo, nombre: x.c.nombre, texto: x.c.texto, origen: x.c.origen };
 }
 export const botonActivo = (s: ConGuion, seg: number) => vivas(s, seg, (c) => c.tipo === "boton")[0]?.c ?? null;
 export const encuestaActiva = (s: ConGuion, seg: number) => vivas(s, seg, (c) => c.tipo === "encuesta")[0]?.c ?? null;
 
-export type Linea = { k: string; ms: number; nombre: string; texto: string; eti: string | null; equipo: boolean; tipo: "chat" | TipoCue; mid?: number };
-/** Chat: mensajes reales y lo programado que ya ha salido, por orden. */
-export function lineasChat(s: ConGuion & { empieza: string; ajustes: Ajustes }, mensajes: Mensaje[], seg: number): Linea[] {
+/** Momentos Q&A que toca resolver ahora mismo (3 segundos antes de su minuto hasta que termine su duración). */
+export function qaPendientes(s: ConGuion, seg: number): Cue[] {
+  return s.guion.filter((c) => {
+    if (c.tipo !== "qa" || !toca(s, c) || falta(c)) return false;
+    if (s.qa_resueltos?.[c.id]) return false;
+    const q = cuando(c, s.lanzados);
+    return seg >= q - 3 && (!c.dur || seg < q + c.dur);
+  });
+}
+
+export type Linea = { k: string; mid?: number; ms: number; tipo: "chat" | TipoCue; nombre: string; eti: string | null; texto: string; equipo: boolean; programada?: boolean };
+/** Chat ordenado por momento: mensajes reales + mensajes programados cuya hora ya llegó (sin duplicar Q&A). */
+export function lineasChat(s: ConGuion & Pick<SesionPublica, "empieza" | "ajustes">, ms: Mensaje[], seg: number): Linea[] {
   const ini = Date.parse(s.empieza), eq = nombreEquipo(s.ajustes);
-  const prog = s.guion.filter((c) => c.tipo !== "boton" && c.tipo !== "encuesta" && toca(s, c) && !falta(c) && cuando(c, s.lanzados) <= seg)
-    .map((c): Linea => ({ k: c.id, ms: ini + cuando(c, s.lanzados) * 1000, nombre: firma(c, eq) || (c.tipo === "aviso" ? eq : ""), texto: c.texto, eti: etiqueta(c) ?? "Equipo", equipo: c.tipo === "equipo" || c.tipo === "aviso", tipo: c.tipo }));
-  const chat = mensajes.filter((m) => !m.o).map((m): Linea => ({ k: "m" + m.id, mid: m.id, ms: Date.parse(m.a), nombre: m.n, texto: m.t, eti: m.e ? "Equipo" : null, equipo: m.e, tipo: "chat" }));
+  const idsReales = new Set(ms.filter((m) => !m.o).map((m) => m.id));
+  const usadosQa = new Set<number>();
+  const prog: Linea[] = [];
+  const ordenadas = s.guion
+    .filter((c) => toca(s, c) && !falta(c) && (c.tipo === "anterior" || c.tipo === "frecuente" || c.tipo === "equipo" || c.tipo === "ia" || c.tipo === "qa"))
+    .map((c) => ({ c, q: cuando(c, s.lanzados) }))
+    .filter((x) => x.q <= seg)
+    .sort((a, b) => a.q - b.q);
+
+  for (const { c, q } of ordenadas) {
+    if (c.tipo === "qa") {
+      const r = resolverQa({ qa_resueltos: s.qa_resueltos, empieza: s.empieza, lanzados: s.lanzados }, c, ms, usadosQa);
+      if (r.mensaje_id) usadosQa.add(r.mensaje_id);
+      if (r.modo === "real" || (r.mensaje_id && idsReales.has(r.mensaje_id))) continue;
+      prog.push({ k: "c" + c.id, ms: ini + q * 1000, tipo: "qa", nombre: r.nombre, eti: null, texto: r.texto, equipo: false, programada: true });
+      continue;
+    }
+    prog.push({
+      k: "c" + c.id, ms: ini + q * 1000, tipo: c.tipo,
+      nombre: firma(c, eq), eti: etiqueta(c), texto: c.texto, equipo: c.tipo === "equipo", programada: true,
+    });
+  }
+  const chat: Linea[] = ms.filter((m) => !m.o).map((m) => ({
+    k: "m" + m.id, mid: m.id, ms: Date.parse(m.a), tipo: m.e ? "equipo" : "chat",
+    nombre: m.n, eti: m.e ? "Equipo" : null, texto: m.t, equipo: m.e,
+  }));
   return [...prog, ...chat].sort((a, b) => a.ms - b.ms);
 }
 

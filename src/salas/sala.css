@@ -83,3 +83,10 @@
 .sala-dest.t-aviso{background:#f9b900;justify-content:center;text-align:center}
 @keyframes sala-sube{from{transform:translateY(24px);opacity:0}}
 @media (prefers-reduced-motion:reduce){.sala-dest{animation:none}}
+
+/* Pedir nombre en línea al escribir por primera vez en el chat */
+.sala-pide-nom{display:flex;flex-direction:column;gap:8px;padding:12px;border-top:1px solid var(--line);background:var(--soft)}
+.sala-pide-nom>p{font-size:13px;color:var(--mut);font-weight:600}
+.sala-pide-fila{display:flex;gap:8px;width:100%}
+.sala-pide-fila input{flex:1;min-width:0;min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:8px 12px;font-size:16px}
+.sala-chat form .sala-pide-ok{width:auto;height:auto;min-height:44px;padding:0 16px;border-radius:10px;font-weight:800;font-size:14px}

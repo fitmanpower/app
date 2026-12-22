@@ -8,9 +8,9 @@ import { borrarSala, crearSala, enlaceClase, leerSalas, type Sala, type SesionFi
 import { faseDe, type Modo } from "../modelo";
 
 export const MODOS: { k: Modo; ico: string; t: string; d: string }[] = [
-  { k: "directo", ico: "🔴", t: "Directo", d: "Emites desde StreamYard y se ve dentro de la sala" },
-  { k: "video", ico: "🎬", t: "Vídeo", d: "Una clase grabada que empieza a su hora para todas" },
-  { k: "mixto", ico: "🎬🔴", t: "Vídeo y luego directo", d: "Al acabar el vídeo entras tú en directo" },
+  { k: "directo", ico: "🔴", t: "En directo", d: "Emites en vivo (StreamYard / YouTube Live) dentro de la sala" },
+  { k: "video", ico: "🎬", t: "Vídeo como directo", d: "Clase grabada sincronizada al segundo; se ve igual que un directo" },
+  { k: "mixto", ico: "🎬🔴", t: "Vídeo y luego directo", d: "Empieza con el vídeo sincronizado y pasas a directo al acabar" },
 ];
 export const fechaCorta = (iso: string) => new Date(iso).toLocaleString("es-ES", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 /** Cuándo acaba (igual que mkt_sala_fin en la base de datos). */
