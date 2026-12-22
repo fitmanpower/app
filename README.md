@@ -11,6 +11,7 @@ App interna para gestionar el negocio de FitManpower. Primer módulo: **Marketin
 | --- | --- |
 | `/login` | Entrar o crear cuenta (email y contraseña) |
 | `/marketing/contenido` | Calendario de contenidos: Hoy, Planificar, Resultados y Datos |
+| `/entrenador` | Inicio del entrenador: tareas del día (marco semanal en `src/entrenador/semana.ts`) y avisos de sus clientas |
 | `/salir` | Cerrar sesión |
 | `/formularios` | Formularios propios (selección de personal, clientes, tests): editor, asistente de IA, respuestas con puntuación |
 | `/f/<slug>` | Formulario público (sin iniciar sesión). `?prueba=1` con sesión de editor prueba el borrador |

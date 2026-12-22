@@ -152,7 +152,8 @@ export function Lateral() {
           {item("/grabaciones-pantalla", "Grabaciones de pantalla", ruta.startsWith("/grabaciones-pantalla"), <span className="lat-ico" aria-hidden>🎬</span>,
             nuevos ? <span className="lat-cont" title="Feedback sin ver">{nuevos}</span> : undefined)}
 
-          {(ve("/clientes") || ve("/servicio/soporte")) && <div className="lat-sec">Servicio</div>}
+          {(ve("/entrenador") || ve("/clientes") || ve("/servicio/soporte")) && <div className="lat-sec">Servicio</div>}
+          {item("/entrenador", "Inicio del entrenador", ruta.startsWith("/entrenador"), <span className="lat-ico" aria-hidden>☀️</span>)}
           {item("/servicio/soporte", "Soporte", ruta.startsWith("/servicio/soporte"), <span className="lat-ico" aria-hidden>🛟</span>)}
           {item("/clientes", "Planificador clientes", ruta.startsWith("/clientes"), <span className="lat-ico" aria-hidden>🏋️</span>)}
 
