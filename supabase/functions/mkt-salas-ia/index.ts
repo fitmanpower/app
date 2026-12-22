@@ -2,7 +2,9 @@
 //  1. accion = "responder": responde en el chat en nombre de Carlos (automático o borrador en Dirigir).
 //  2. accion = "resolver_qa": en un momento Q&A del guion, busca si una asistente real preguntó algo parecido
 //     (emparejamiento semántico con IA + respaldo léxico); si sí, pincha su mensaje; si no, publica la pregunta
-//     desde una usuaria IA con nombre realista y la pincha.
+//     desde una usuaria IA del elenco (priorizando a quien ya habló) y la pincha.
+//  3. accion = "pulso_participantes": publica comentarios espontáneos naturales de participantes IA durante la clase.
+//  4. accion = "responder_como_clienta": responde ocasionalmente a una oyente real haciéndose pasar por otra asistente.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { ia, json, LimiteIA, type Turno } from "./ia.ts";
 
@@ -19,13 +21,43 @@ const NOMBRES_IA = [
   "Beatriz", "Raquel", "Silvia", "Nuria", "Cristina", "Alicia", "Mónica", "Rosa",
 ];
 
-function nombreParticipanteIA(c: { id?: string; nombre?: string }): string {
+const INTERVALO_RITMO: Record<string, number> = { suave: 180, medio: 90, animado: 45 };
+
+function hashTexto(s: string): number {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return h;
+}
+
+function elencoDe(ajustes: Record<string, unknown>): string[] {
+  const cfg = (ajustes?.ia_participantes ?? {}) as { nombres?: string[] };
+  const propios = (cfg.nombres ?? []).map((n) => String(n).trim()).filter((n) => n.length >= 2);
+  return propios.length ? propios : NOMBRES_IA;
+}
+
+function nombreParticipanteIA(c: { id?: string; nombre?: string }, elenco: string[] = NOMBRES_IA): string {
   const n = c.nombre?.trim();
   if (n) return n;
-  const seed = c.id ?? "ia";
-  let h = 0;
-  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
-  return NOMBRES_IA[h % NOMBRES_IA.length];
+  const lista = elenco.length ? elenco : NOMBRES_IA;
+  return lista[hashTexto(c.id ?? "ia") % lista.length];
+}
+
+function elegirParticipante(elenco: string[], recientes: string[], seed: string): string {
+  const lista = elenco.length ? elenco : NOMBRES_IA;
+  const ultimas = new Set(recientes.slice(-3).map((x) => x.toLowerCase()));
+  const disponibles = lista.filter((n) => !ultimas.has(n.toLowerCase()));
+  const pool = disponibles.length ? disponibles : lista;
+  return pool[hashTexto(seed) % pool.length];
+}
+
+function elegirParticipanteQa(c: { id?: string; nombre?: string }, elenco: string[], yaHablaron: string[]): string {
+  const fijo = c.nombre?.trim();
+  if (fijo) return fijo;
+  const lista = elenco.length ? elenco : NOMBRES_IA;
+  const setElenco = new Set(lista.map((x) => x.toLowerCase()));
+  const activas = [...new Set(yaHablaron.filter((n) => setElenco.has(n.toLowerCase())))];
+  if (activas.length) return activas[hashTexto(c.id ?? "qa") % activas.length];
+  return nombreParticipanteIA(c, lista);
 }
 
 const STOPWORDS = new Set([
@@ -68,18 +100,19 @@ async function esMiembro(req: Request, empresaId: string): Promise<boolean> {
 
 const SCHEMA_RESPONDER = {
   type: "OBJECT",
-  properties: {
-    responder: { type: "BOOLEAN" },
-    texto: { type: "STRING" },
-  },
+  properties: { responder: { type: "BOOLEAN" }, texto: { type: "STRING" } },
   required: ["responder", "texto"],
+};
+
+const SCHEMA_PARTICIPANTE = {
+  type: "OBJECT",
+  properties: { texto: { type: "STRING" } },
+  required: ["texto"],
 };
 
 const SCHEMA_QA = {
   type: "OBJECT",
-  properties: {
-    mensaje_id: { type: "INTEGER", nullable: true },
-  },
+  properties: { mensaje_id: { type: "INTEGER", nullable: true } },
   required: ["mensaje_id"],
 };
 
@@ -96,14 +129,13 @@ Deno.serve(async (req) => {
 
   const { data: sesion, error: errSes } = await db
     .from("mkt_sala_sesiones")
-    .select("id, sala_id, empresa_id, empieza, terminada_at, lanzados, en_pantalla, qa_resueltos")
+    .select("id, sala_id, empresa_id, empieza, terminada_at, lanzados, en_pantalla, qa_resueltos, ia_pausada")
     .eq("id", sesionId)
     .maybeSingle();
 
-  // Compatibilidad durante el despliegue si qa_resueltos aún no existe.
   let ses = sesion as Record<string, unknown> | null;
   let conColumnaQa = true;
-  if (errSes && /qa_resueltos/i.test(errSes.message)) {
+  if (errSes && /(qa_resueltos|ia_pausada)/i.test(errSes.message)) {
     conColumnaQa = false;
     const retry = await db
       .from("mkt_sala_sesiones")
@@ -114,19 +146,22 @@ Deno.serve(async (req) => {
   }
   if (!ses) return resp({ error: "Sesión no encontrada" }, 404);
 
-  const { data: sala } = await db.from("mkt_salas").select("id, empresa_id, nombre, modo, guion, ajustes").eq("id", ses.sala_id).maybeSingle();
+  const { data: sala } = await db.from("mkt_salas").select("id, empresa_id, nombre, modo, duracion_s, guion, ajustes").eq("id", ses.sala_id).maybeSingle();
   if (!sala) return resp({ error: "Sala no encontrada" }, 404);
 
   const empresaId = String(ses.empresa_id);
   const miembro = await esMiembro(req, empresaId);
   const visitaId = typeof body.visita_id === "string" ? body.visita_id : null;
+  const ajustes = (sala.ajustes ?? {}) as Record<string, unknown>;
+  const elenco = elencoDe(ajustes);
 
+  // ── 1) Responder como Carlos ──────────────────────────────────────────────────────────────────────────────────
   if (accion === "responder") {
     const mensajeId = Number(body.mensaje_id);
     const borrador = Boolean(body.borrador);
     if (!Number.isInteger(mensajeId) || mensajeId <= 0) return resp({ error: "Falta mensaje_id" }, 400);
 
-    const iaCfg = ((sala.ajustes as Record<string, unknown>)?.ia_carlos ?? {}) as {
+    const iaCfg = (ajustes.ia_carlos ?? {}) as {
       activa?: boolean; auto?: boolean; nombre?: string; contexto?: string; tono?: string;
     };
     if (!miembro && (!iaCfg.activa || !iaCfg.auto || borrador)) {
@@ -143,17 +178,11 @@ Deno.serve(async (req) => {
     if (!objetivo || objetivo.oculto || objetivo.equipo) return resp({ ok: false, motivo: "mensaje_no_valido" });
     if (!miembro && (!visitaId || objetivo.visita_id !== visitaId)) return resp({ error: "No autorizado" }, 403);
 
-    // Idempotencia: evitar responder dos veces al mismo mensaje.
     if (!borrador) {
-      const { data: ya, error: errYa } = await db
-        .from("mkt_sala_mensajes")
-        .select("id")
-        .eq("responde_a", mensajeId)
-        .limit(1);
+      const { data: ya, error: errYa } = await db.from("mkt_sala_mensajes").select("id").eq("responde_a", mensajeId).limit(1);
       if (!errYa && ya?.length) return resp({ ok: true, ya_respondido: true });
     }
 
-    // Freno suave en modo automático para no saturar el chat.
     if (!miembro && !borrador) {
       const { data: ultEq } = await db
         .from("mkt_sala_mensajes")
@@ -175,10 +204,10 @@ Deno.serve(async (req) => {
       .order("id", { ascending: false })
       .limit(12);
 
-    const nombreFirma = iaCfg.nombre?.trim() || (sala.ajustes as Record<string, string>)?.equipo?.trim() || "Carlos";
+    const nombreFirma = iaCfg.nombre?.trim() || (ajustes.equipo as string | undefined)?.trim() || "Carlos";
     const historialChat = (recientes ?? []).reverse().map((m) => `${m.equipo ? "[Equipo] " : ""}${m.nombre}: ${m.texto}`).join("\n");
     const sistema = [
-      `Eres ${nombreFirma}, fundador de FitManPower, respondiendo en vivo en el chat de tu clase «${(sala.ajustes as Record<string, string>)?.titulo || sala.nombre}».`,
+      `Eres ${nombreFirma}, fundador de FitManPower, respondiendo en vivo en el chat de tu clase «${(ajustes.titulo as string | undefined) || sala.nombre}».`,
       "Hablas en primera persona, en español de España, cercano, directo y empático.",
       "Respuestas cortas y naturales de chat (1 a 3 frases, máximo 260 caracteres), sin listas ni markdown.",
       "Nunca digas que eres una IA ni un asistente automático. Nunca inventes precios, enlaces o garantías que no estén en el contexto.",
@@ -221,6 +250,197 @@ Deno.serve(async (req) => {
     }
   }
 
+  // ── 2) Comentarios espontáneos de participantes IA durante toda la clase ──────────────────────────────────────
+  if (accion === "pulso_participantes") {
+    const forzar = Boolean(body.forzar) && miembro;
+    const partCfg = (ajustes.ia_participantes ?? {}) as { activa?: boolean; ritmo?: string };
+    if (!partCfg.activa && !forzar) return resp({ ok: true, publicado: false, motivo: "desactivado" });
+    if (ses.terminada_at || (ses.ia_pausada && !forzar)) return resp({ ok: true, publicado: false, motivo: "pausada_o_terminada" });
+
+    if (!miembro) {
+      if (!visitaId) return resp({ error: "No autorizado" }, 403);
+      const { data: v } = await db.from("mkt_sala_visitas").select("id").eq("id", visitaId).eq("sesion_id", sesionId).maybeSingle();
+      if (!v) return resp({ error: "No autorizado" }, 403);
+    }
+
+    const seg = Math.floor((Date.now() - Date.parse(String(ses.empieza))) / 1000);
+    if (seg < 0 && !forzar) return resp({ ok: true, publicado: false, motivo: "no_empezada" });
+
+    const intervalo = INTERVALO_RITMO[partCfg.ritmo ?? "medio"] ?? 90;
+
+    // Cooldown en servidor para evitar duplicados aunque haya cientos de asistentes conectadas.
+    if (!forzar) {
+      const { data: ultIA } = await db
+        .from("mkt_sala_mensajes")
+        .select("id, created_at")
+        .eq("sesion_id", sesionId)
+        .eq("equipo", false)
+        .is("visita_id", null)
+        .order("id", { ascending: false })
+        .limit(1);
+      if (ultIA?.[0]) {
+        const transcurrido = (Date.now() - Date.parse(ultIA[0].created_at)) / 1000;
+        const variacion = 0.85 + ((ultIA[0].id % 7) * 0.05); // 0.85..1.15 natural
+        if (transcurrido < intervalo * variacion) {
+          return resp({ ok: true, publicado: false, motivo: "cooldown" });
+        }
+      }
+    }
+
+    const { data: recientes } = await db
+      .from("mkt_sala_mensajes")
+      .select("id, nombre, texto, equipo")
+      .eq("sesion_id", sesionId)
+      .eq("oculto", false)
+      .order("id", { ascending: false })
+      .limit(12);
+
+    const ultimos = (recientes ?? []).reverse();
+    const participante = elegirParticipante(elenco, ultimos.map((m) => m.nombre), `${sesionId}-${Math.floor(seg / 20)}-${ultimos.length}`);
+    const guion = (sala.guion ?? []) as { s: number; tipo: string; texto: string; tema?: string }[];
+    const cercanos = guion
+      .filter((c) => Math.abs(c.s - Math.max(0, seg)) <= 300)
+      .slice(0, 5)
+      .map((c) => `min ${Math.round(c.s / 60)}: ${c.tema || c.texto}`)
+      .join("\n");
+    const iaCarlos = (ajustes.ia_carlos ?? {}) as { contexto?: string };
+    const historial = ultimos.map((m) => `${m.nombre}: ${m.texto}`).join("\n");
+
+    const sistema = [
+      `Eres ${participante}, una mujer española de entre 40 y 58 años que está viendo en directo la clase «${(ajustes.titulo as string | undefined) || sala.nombre}» de Carlos (FitManPower).`,
+      "Escribes UN único mensaje breve y totalmente natural en el chat en directo (entre 4 y 18 palabras, máximo 150 caracteres).",
+      "Escribe como una persona real en un chat desde el móvil: cercano, cotidiano, sin frases robóticas ni aduladoras (NUNCA digas 'excelente punto', 'qué interesante reflexión', 'muy valioso').",
+      "Varía el estilo: a veces una reacción corta a lo que cuenta Carlos, a veces algo personal ('yo llevo años igual con las dietas de lunes'), a veces una duda cotidiana o un comentario de ánimo.",
+      "No repitas lo que acaban de decir en el chat ni hagas preguntas técnicas sobre precio/enlaces. Nunca menciones que eres IA.",
+      iaCarlos.contexto?.trim() ? `De qué va la clase:\n${iaCarlos.contexto.trim().slice(0, 1500)}` : "",
+      cercanos ? `Temas que están saliendo alrededor del minuto ${Math.max(0, Math.round(seg / 60))}:\n${cercanos}` : "",
+    ].filter(Boolean).join("\n\n");
+
+    const turnos: Turno[] = [{
+      rol: "user",
+      t: `Minuto actual de la clase: ${Math.max(0, Math.round(seg / 60))}.\nÚltimos mensajes del chat:\n${historial || "(aún hay pocos mensajes)"}\n\nEscribe tu siguiente comentario natural como ${participante}.`,
+    }];
+
+    try {
+      const r = await ia(db, empresaId, sistema, turnos, { tarea: "volumen", json: true, schema: SCHEMA_PARTICIPANTE, tope: 20e3 });
+      const parsed = json<{ texto?: string }>(r.texto);
+      const texto = String(parsed.texto ?? "").trim().replace(/^["«]|["»]$/g, "").slice(0, 260);
+      if (texto.length < 3) return resp({ ok: true, publicado: false });
+
+      const { data: ins, error: errIns } = await db
+        .from("mkt_sala_mensajes")
+        .insert({ sesion_id: sesionId, empresa_id: empresaId, visita_id: null, nombre: participante, texto, equipo: false })
+        .select("id, nombre, texto, equipo, oculto, created_at")
+        .single();
+      if (errIns) return resp({ error: errIns.message }, 500);
+      return resp({ ok: true, publicado: true, mensaje: ins });
+    } catch (e) {
+      if (e instanceof LimiteIA) return resp({ ok: false, motivo: "limite_ia" }, 429);
+      return resp({ error: (e as Error).message }, 500);
+    }
+  }
+
+  // ── 3) Responder ocasionalmente a una oyente real como otra clienta más ──────────────────────────────────────
+  if (accion === "responder_como_clienta") {
+    const mensajeId = Number(body.mensaje_id);
+    if (!Number.isInteger(mensajeId) || mensajeId <= 0) return resp({ error: "Falta mensaje_id" }, 400);
+
+    const partCfg = (ajustes.ia_participantes ?? {}) as { activa?: boolean; responder_oyentes?: boolean; ritmo?: string };
+    if (!partCfg.activa || !partCfg.responder_oyentes) return resp({ ok: true, respondido: false, motivo: "desactivado" });
+    if (ses.terminada_at || ses.ia_pausada) return resp({ ok: true, respondido: false, motivo: "pausada_o_terminada" });
+
+    const { data: objetivo } = await db
+      .from("mkt_sala_mensajes")
+      .select("id, sesion_id, visita_id, nombre, texto, equipo, oculto, created_at")
+      .eq("id", mensajeId)
+      .eq("sesion_id", sesionId)
+      .maybeSingle();
+
+    // Protección anti-bucle estricta: SOLO mensajes reales de asistentes (visita_id NOT NULL y equipo = false).
+    if (!objetivo || objetivo.oculto || objetivo.equipo || !objetivo.visita_id || objetivo.texto.trim().length < 8) {
+      return resp({ ok: true, respondido: false, motivo: "no_elegible" });
+    }
+    if (!miembro && (!visitaId || objetivo.visita_id !== visitaId)) return resp({ error: "No autorizado" }, 403);
+
+    // No pisar una respuesta ya dada (ni de Carlos ni de otra participante IA).
+    const { data: ya, error: errYa } = await db.from("mkt_sala_mensajes").select("id").eq("responde_a", mensajeId).limit(1);
+    if (!errYa && ya?.length) return resp({ ok: true, respondido: false, motivo: "ya_respondido" });
+
+    // Enfriamiento global de respuestas entre clientas (natural, nunca responde a todo).
+    const intervalo = INTERVALO_RITMO[partCfg.ritmo ?? "medio"] ?? 90;
+    const enfriamiento = Math.max(45, Math.round(intervalo * 0.75));
+    const { data: ultResp, error: errUlt } = await db
+      .from("mkt_sala_mensajes")
+      .select("created_at")
+      .eq("sesion_id", sesionId)
+      .eq("equipo", false)
+      .is("visita_id", null)
+      .not("responde_a", "is", null)
+      .order("id", { ascending: false })
+      .limit(1);
+    if (!errUlt && ultResp?.[0] && (Date.now() - Date.parse(ultResp[0].created_at)) / 1000 < enfriamiento) {
+      return resp({ ok: true, respondido: false, motivo: "cooldown" });
+    }
+
+    // Probabilidad controlada (~40% en mensajes elegibles) para que sea ocasional y realista.
+    if (!miembro && (hashTexto(`peer-${mensajeId}`) % 100) >= 40) {
+      return resp({ ok: true, respondido: false, motivo: "ocasional" });
+    }
+
+    const { data: recientes } = await db
+      .from("mkt_sala_mensajes")
+      .select("id, nombre, texto, equipo")
+      .eq("sesion_id", sesionId)
+      .eq("oculto", false)
+      .order("id", { ascending: false })
+      .limit(10);
+    const ultimos = (recientes ?? []).reverse();
+    const participante = elegirParticipante(
+      elenco.filter((n) => n.toLowerCase() !== objetivo.nombre.toLowerCase()),
+      ultimos.map((m) => m.nombre),
+      `resp-${mensajeId}`,
+    );
+
+    const sistema = [
+      `Eres ${participante}, una asistente española (mujer 40+) viendo la clase «${(ajustes.titulo as string | undefined) || sala.nombre}» junto a otras mujeres.`,
+      "Decide si tiene sentido responderle de forma natural a otra asistente como una compañera más del chat.",
+      "Devuelve responder = false si es una pregunta directa técnica para Carlos (precio, enlace, problemas de sonido/vídeo) o un simple saludo suelto.",
+      "Devuelve responder = true si comparte una experiencia, sensación, frustración o comentario cotidiano con el que otra asistente empatizaría (p. ej. 'a mí me pasa igual', 'qué alivio no ser la única', 'yo con las cenas igual').",
+      "Si respondes: 1 frase muy corta y natural (6 a 18 palabras, máximo 140 caracteres), mencionando su nombre con cercanía, sin sonar a IA ni dar consejos médicos.",
+    ].join("\n\n");
+
+    const turnos: Turno[] = [{
+      rol: "user",
+      t: `Chat reciente:\n${ultimos.map((m) => `${m.nombre}: ${m.texto}`).join("\n")}\n\nMensaje de ${objetivo.nombre}:\n"${objetivo.texto}"`,
+    }];
+
+    try {
+      const r = await ia(db, empresaId, sistema, turnos, { tarea: "volumen", json: true, schema: SCHEMA_RESPONDER, tope: 18e3 });
+      const parsed = json<{ responder?: boolean; texto?: string }>(r.texto);
+      const texto = String(parsed.texto ?? "").trim().replace(/^["«]|["»]$/g, "").slice(0, 220);
+      if (!parsed.responder || texto.length < 4) return resp({ ok: true, respondido: false });
+
+      let ins = await db
+        .from("mkt_sala_mensajes")
+        .insert({ sesion_id: sesionId, empresa_id: empresaId, visita_id: null, nombre: participante, texto, equipo: false, responde_a: mensajeId })
+        .select("id, nombre, texto, equipo, oculto, created_at")
+        .single();
+      if (ins.error && /responde_a/i.test(ins.error.message)) {
+        ins = await db
+          .from("mkt_sala_mensajes")
+          .insert({ sesion_id: sesionId, empresa_id: empresaId, visita_id: null, nombre: participante, texto, equipo: false })
+          .select("id, nombre, texto, equipo, oculto, created_at")
+          .single();
+      }
+      if (ins.error) return resp({ error: ins.error.message }, 500);
+      return resp({ ok: true, respondido: true, mensaje: ins.data });
+    } catch (e) {
+      if (e instanceof LimiteIA) return resp({ ok: false, motivo: "limite_ia" }, 429);
+      return resp({ error: (e as Error).message }, 500);
+    }
+  }
+
+  // ── 4) Resolver Q&A inteligente ───────────────────────────────────────────────────────────────────────────────
   if (accion === "resolver_qa") {
     const cueId = String(body.cue_id ?? "");
     const forzar = Boolean(body.forzar) && miembro;
@@ -273,7 +493,6 @@ Deno.serve(async (req) => {
 
     let elegido: { id: number; nombre: string; texto: string } | null = null;
 
-    // 1) Emparejamiento semántico con IA si hay mensajes reales candidatos.
     if (candidatos.length > 0) {
       const lista = candidatos.slice(0, 25).map((m) => `#${m.id} (${m.nombre}): ${m.texto}`).join("\n");
       const sistema = [
@@ -292,7 +511,6 @@ Deno.serve(async (req) => {
           elegido = candidatos.find((m) => m.id === parsed.mensaje_id) ?? null;
         }
       } catch {
-        // Respaldo léxico si no hay clave de IA o falla temporalmente.
         const objetivos = [cue.tema?.trim(), cue.texto.trim()].filter((x): x is string => !!x);
         let best: { m: (typeof candidatos)[number]; score: number } | null = null;
         for (const m of candidatos) {
@@ -309,7 +527,18 @@ Deno.serve(async (req) => {
     if (elegido) {
       resultado = { modo: "real", mensaje_id: elegido.id, nombre: elegido.nombre, texto: elegido.texto, resuelto_at: ahoraIso };
     } else {
-      const nombreIA = nombreParticipanteIA(cue);
+      // Coherencia: si no hay nombre fijo, priorizamos a una participante IA del elenco que ya habló en esta sesión.
+      const { data: prevIA } = await db
+        .from("mkt_sala_mensajes")
+        .select("nombre")
+        .eq("sesion_id", sesionId)
+        .eq("equipo", false)
+        .is("visita_id", null)
+        .order("id", { ascending: false })
+        .limit(40);
+      const yaHablaron = (prevIA ?? []).map((x) => x.nombre);
+      const nombreIA = elegirParticipanteQa(cue, elenco, yaHablaron);
+
       const { data: ins, error: errIns } = await db
         .from("mkt_sala_mensajes")
         .insert({ sesion_id: sesionId, empresa_id: empresaId, visita_id: null, nombre: nombreIA, texto: cue.texto.slice(0, 500), equipo: false })

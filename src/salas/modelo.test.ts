@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   aSegundos, botonActivo, buscarPreguntaParecida, cuandoPedirNombre, curva, enPantalla, etiqueta,
   etiquetaPanel, faseDe, fuenteDe, hms, lineasChat, nombreParticipanteIA, qaPendientes,
-  resolverQa, similitudPregunta, type Cue, type Mensaje, type Visita,
+  elegirParticipanteParaMensaje, elegirParticipanteParaQa, elencoParticipantes, esElegibleRespuestaParticipante, intervaloParticipantes, parsearNombres, resolverQa, similitudPregunta, type Cue, type Mensaje, type Visita,
 } from "./modelo.ts";
 
 const T0 = Date.parse("2026-12-20T18:00:00Z");
@@ -168,4 +168,34 @@ test("vídeo y curva", () => {
   assert.equal(fuenteDe("https://loom.com/x"), null);
   const v = (a: number, b: number) => ({ s_entra: a, s_ult: b }) as Visita;
   assert.deepEqual(curva([v(0, 130), v(70, 100)]), [1, 2, 1]);
+});
+
+test("participantes IA: ritmos, elenco editable y rotación sin repetir seguidas", () => {
+  assert.equal(intervaloParticipantes("suave"), 180);
+  assert.equal(intervaloParticipantes("medio"), 90);
+  assert.equal(intervaloParticipantes("animado"), 45);
+  assert.equal(intervaloParticipantes(undefined), 90);
+
+  assert.deepEqual(parsearNombres("Carmen, Laura, carmen, , A, Elena\nSofía"), ["Carmen", "Laura", "Elena", "Sofía"]);
+  assert.deepEqual(elencoParticipantes({ nombres: ["Maribel", "Conchi"] }), ["Maribel", "Conchi"]);
+  assert.ok(elencoParticipantes({}).length >= 10);
+
+  const elenco = ["Carmen", "Laura", "Elena", "Patricia"];
+  const elegida = elegirParticipanteParaMensaje(elenco, ["Carmen", "Laura", "Elena"], "sesion-1-min-12");
+  assert.equal(elegida, "Patricia");
+});
+
+test("participantes IA: Q&A prioriza a una usuaria del elenco que ya habló en la sesión", () => {
+  const elenco = ["Carmen", "Laura", "Elena", "Patricia"];
+  assert.equal(elegirParticipanteParaQa({ id: "qa9" }, elenco, ["Elena"]), "Elena");
+  assert.equal(elegirParticipanteParaQa({ id: "qa9", nombre: "Sofía" }, elenco, ["Elena"]), "Sofía");
+  assert.ok(elenco.includes(elegirParticipanteParaQa({ id: "qa9" }, elenco, [])));
+});
+
+test("participantes IA: protección anti-bucle (solo responde a oyentes reales con visita_id)", () => {
+  assert.equal(esElegibleRespuestaParticipante({ e: false, visita_id: "v-1", t: "A mí me cuesta mucho cenar ligero" }), true);
+  assert.equal(esElegibleRespuestaParticipante({ e: false, visita_id: null, t: "A mí me cuesta mucho cenar ligero" }), false);
+  assert.equal(esElegibleRespuestaParticipante({ e: true, visita_id: null, t: "Bienvenidas a todas" }), false);
+  assert.equal(esElegibleRespuestaParticipante({ e: false, o: true, visita_id: "v-1", t: "Mensaje oculto largo" }), false);
+  assert.equal(esElegibleRespuestaParticipante({ e: false, visita_id: "v-1", t: "hola!" }), false);
 });

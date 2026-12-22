@@ -30,6 +30,18 @@ export type AjustesIA = {
   tono?: string;
 };
 
+export type RitmoParticipantes = "suave" | "medio" | "animado";
+
+export type AjustesParticipantesIA = {
+  activa?: boolean;
+  /** Ritmo de comentarios espontáneos durante la clase. */
+  ritmo?: RitmoParticipantes;
+  /** Si true, responde ocasionalmente a oyentes reales como otra clienta más. */
+  responder_oyentes?: boolean;
+  /** Lista opcional de nombres realistas; si está vacía usa NOMBRES_IA. */
+  nombres?: string[];
+};
+
 export type Ajustes = {
   titulo?: string; bienvenida?: string; equipo?: string;
   /** Cuándo pedir el nombre a la oyente: al escribir su primer mensaje en el chat o al entrar a la sala. */
@@ -37,6 +49,7 @@ export type Ajustes = {
   pedir_email?: boolean;
   fin_texto?: string; fin_boton?: string; fin_url?: string;
   ia_carlos?: AjustesIA;
+  ia_participantes?: AjustesParticipantesIA;
 };
 
 export type QaResuelto = {
@@ -52,6 +65,7 @@ export type SesionPublica = {
   id: string; nombre: string; modo: Modo; empieza: string; fin: string; directo_desde: string | null; terminada_at: string | null;
   duracion_s: number | null; ajustes: Ajustes; guion: Cue[]; lanzados: Record<string, number>; en_pantalla: EnPantalla | null;
   qa_resueltos?: Record<string, QaResuelto>;
+  ia_pausada?: boolean;
   video: string | null; directo: string | null;
 };
 export type Mensaje = { id: number; n: string; t: string; e: boolean; o?: boolean; a: string };
@@ -74,14 +88,74 @@ export const NOMBRES_IA = [
   "Beatriz", "Raquel", "Silvia", "Nuria", "Cristina", "Alicia", "Mónica", "Rosa",
 ];
 
+export const INTERVALO_RITMO: Record<RitmoParticipantes, number> = {
+  suave: 180,
+  medio: 90,
+  animado: 45,
+};
+
+export function intervaloParticipantes(ritmo?: RitmoParticipantes): number {
+  return INTERVALO_RITMO[ritmo ?? "medio"] ?? 90;
+}
+
+/** Convierte una lista separada por comas o saltos de línea en nombres limpios y únicos. */
+export function parsearNombres(texto: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of texto.split(/[,\n]+/)) {
+    const n = raw.trim().replace(/\s+/g, " ").slice(0, 30);
+    if (n.length < 2) continue;
+    const k = n.toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(n);
+    if (out.length >= 30) break;
+  }
+  return out;
+}
+
+export function elencoParticipantes(cfg?: AjustesParticipantesIA): string[] {
+  const propios = (cfg?.nombres ?? []).map((n) => n.trim()).filter((n) => n.length >= 2);
+  return propios.length ? propios : NOMBRES_IA;
+}
+
+function hashTexto(s: string): number {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return h;
+}
+
 /** Nombre realista determinista para una usuaria de IA cuando el guion no especifica uno. */
-export function nombreParticipanteIA(c: { id?: string; nombre?: string }): string {
+export function nombreParticipanteIA(c: { id?: string; nombre?: string }, elenco: string[] = NOMBRES_IA): string {
   const n = c.nombre?.trim();
   if (n) return n;
-  const seed = c.id ?? "ia";
-  let h = 0;
-  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
-  return NOMBRES_IA[h % NOMBRES_IA.length];
+  const lista = elenco.length ? elenco : NOMBRES_IA;
+  return lista[hashTexto(c.id ?? "ia") % lista.length];
+}
+
+/** Elige una participante del elenco evitando repetir a las últimas que acaban de hablar. */
+export function elegirParticipanteParaMensaje(elenco: string[], recientes: string[], seed: string): string {
+  const lista = elenco.length ? elenco : NOMBRES_IA;
+  const ultimas = new Set(recientes.slice(-3).map((x) => x.toLowerCase()));
+  const disponibles = lista.filter((n) => !ultimas.has(n.toLowerCase()));
+  const pool = disponibles.length ? disponibles : lista;
+  return pool[hashTexto(seed) % pool.length];
+}
+
+/** Para Q&A de respaldo: si no hay nombre fijo, prioriza a alguien del elenco que ya habló en la sesión. */
+export function elegirParticipanteParaQa(c: { id?: string; nombre?: string }, elenco: string[], yaHablaron: string[]): string {
+  const fijo = c.nombre?.trim();
+  if (fijo) return fijo;
+  const lista = elenco.length ? elenco : NOMBRES_IA;
+  const setElenco = new Set(lista.map((x) => x.toLowerCase()));
+  const activas = [...new Set(yaHablaron.filter((n) => setElenco.has(n.toLowerCase())))];
+  if (activas.length) return activas[hashTexto(c.id ?? "qa") % activas.length];
+  return nombreParticipanteIA(c, lista);
+}
+
+/** Protección anti-bucle: solo mensajes reales de asistentes (con visita_id y sin ser equipo ni ocultos) pueden recibir respuesta de otra participante IA. */
+export function esElegibleRespuestaParticipante(m: { e: boolean; o?: boolean; visita_id?: string | null; t: string }): boolean {
+  return !m.e && !m.o && !!m.visita_id && m.t.trim().length >= 8;
 }
 
 /** Cuándo pedir el nombre: si se pide email siempre es en la entrada; por defecto al escribir en el chat. */

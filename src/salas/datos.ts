@@ -62,9 +62,23 @@ export function resolverQaServidor(p: { sesionId: string; cueId: string; visitaI
   );
 }
 
+export function pulsoParticipantesIA(p: { sesionId: string; visitaId?: string; forzar?: boolean; conAuth?: boolean }) {
+  return llamarSalasIA<{ ok: boolean; publicado?: boolean; motivo?: string }>(
+    { accion: "pulso_participantes", sesion_id: p.sesionId, visita_id: p.visitaId, forzar: !!p.forzar },
+    !!p.conAuth,
+  );
+}
+
+export function responderComoClienta(p: { sesionId: string; mensajeId: number; visitaId?: string; conAuth?: boolean }) {
+  return llamarSalasIA<{ ok: boolean; respondido?: boolean; motivo?: string }>(
+    { accion: "responder_como_clienta", sesion_id: p.sesionId, mensaje_id: p.mensajeId, visita_id: p.visitaId },
+    !!p.conAuth,
+  );
+}
+
 // ── Panel ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 export type Sala = { id: string; empresa_id: string; nombre: string; slug: string; modo: Modo; video: string | null; duracion_s: number | null; directo: string | null; guion: Cue[]; ajustes: Ajustes; created_at: string };
-export type SesionFila = { id: string; sala_id: string; empresa_id: string; empieza: string; directo: string | null; directo_desde: string | null; terminada_at: string | null; en_pantalla: EnPantalla | null; lanzados: Record<string, number>; qa_resueltos?: Record<string, QaResuelto> };
+export type SesionFila = { id: string; sala_id: string; empresa_id: string; empieza: string; directo: string | null; directo_desde: string | null; terminada_at: string | null; en_pantalla: EnPantalla | null; lanzados: Record<string, number>; qa_resueltos?: Record<string, QaResuelto>; ia_pausada?: boolean };
 export type MensajePanel = { id: number; visita_id: string | null; nombre: string; texto: string; equipo: boolean; oculto: boolean; created_at: string };
 
 export const enlaceClase = (slug: string, sesion?: string) => `${typeof window !== "undefined" ? window.location.origin : "https://team.fitmanpower.com"}/clase/${slug}${sesion ? `?s=${sesion}` : ""}`;

@@ -2,8 +2,8 @@
 // Dirigir la clase mientras se da: destacar comentarios, responder como Carlos (manual o con IA), resolver Q&A y moderar.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
-import { anadirAlGuion, bloquear, escribirEquipo, escuchar, guardarSesion, leerDentro, leerMensajes, leerSala, ocultarMensaje, resolverQaServidor, responderConIA, type Dentro, type MensajePanel, type Sala, type SesionFila } from "../datos";
-import { botonActivo, cuando, encuestaActiva, enPantalla, falta, hms, lineasChat, nombreEquipo, nuevaCue, qaPendientes, type Cue, type EnPantalla } from "../modelo";
+import { anadirAlGuion, bloquear, escribirEquipo, escuchar, guardarSesion, leerDentro, leerMensajes, leerSala, ocultarMensaje, pulsoParticipantesIA, resolverQaServidor, responderConIA, type Dentro, type MensajePanel, type Sala, type SesionFila } from "../datos";
+import { botonActivo, cuando, encuestaActiva, enPantalla, falta, hms, intervaloParticipantes, lineasChat, nombreEquipo, nuevaCue, qaPendientes, type Cue, type EnPantalla } from "../modelo";
 import { Escenario } from "../Escenario";
 import { Encuesta, LineaChat } from "../publico/Sala";
 import { faseSesion, fechaCorta } from "./VistaSalas";
@@ -83,6 +83,17 @@ function Mesa({ sala, inicial, leer, alGuion }: { sala: Sala; inicial: SesionFil
     }
   }, [pendientesKey, s.id]);
 
+  const partActiva = editor && vivo && !!sala.ajustes.ia_participantes?.activa && !s.ia_pausada;
+  const partRitmo = sala.ajustes.ia_participantes?.ritmo;
+  useEffect(() => {
+    if (!partActiva) return;
+    const msPaso = Math.max(25_000, Math.round((intervaloParticipantes(partRitmo) * 1000) / 2));
+    const id = window.setInterval(() => {
+      void pulsoParticipantesIA({ sesionId: s.id, conAuth: true }).catch(() => {});
+    }, msPaso);
+    return () => window.clearInterval(id);
+  }, [partActiva, partRitmo, s.id]);
+
   if (!t) return <div className="center">Cargando…</div>;
 
   const cambiar = async (c: Partial<SesionFila>, ok?: string) => {
@@ -137,7 +148,12 @@ function Mesa({ sala, inicial, leer, alGuion }: { sala: Sala; inicial: SesionFil
         <i className={"pill" + (vivo ? " good" : "")}>{fase === "antes" ? `Empieza en ${hms(-seg)}` : fase === "fin" ? "Terminada" : `${fase === "video" ? "🎬 Vídeo como directo" : fase === "directo" ? "🔴 En directo" : "Esperando el directo"} · ${hms(seg)}`}</i>
         {d && <span><b>{d.dentro}</b> dentro · <b>{d.han_entrado}</b> en total · <b>{d.clics}</b> clics</span>}
         {sala.ajustes.ia_carlos?.activa && <span className="pill">{sala.ajustes.ia_carlos.auto !== false ? "🤖 IA Carlos: auto" : "🤖 IA Carlos: sugerir"}</span>}
+        {sala.ajustes.ia_participantes?.activa && <span className="pill">{s.ia_pausada ? "💬 Chat IA: pausado" : `💬 Chat IA: ${sala.ajustes.ia_participantes.ritmo ?? "medio"}`}</span>}
         <span className="sp" />
+        {editor && vivo && sala.ajustes.ia_participantes?.activa && <>
+          <button type="button" className="btn mini" onClick={() => hacer(() => pulsoParticipantesIA({ sesionId: s.id, forzar: true, conAuth: true }), "Comentario IA publicado")}>💬 Comentario IA</button>
+          <button type="button" className="btn mini" onClick={() => cambiar({ ia_pausada: !s.ia_pausada }, s.ia_pausada ? "Chat IA reanudado" : "Chat IA pausado")}>{s.ia_pausada ? "▶ Reanudar chat IA" : "⏸ Pausar chat IA"}</button>
+        </>}
         {editor && fase === "antes" && <button type="button" className="btn primary" onClick={() => window.confirm("¿Empezar la clase ahora mismo?") && cambiar({ empieza: new Date(ya()).toISOString() })}>Empezar ahora</button>}
         {editor && fase === "video" && sala.modo === "mixto" && <button type="button" className="btn primary" onClick={() => cambiar({ directo_desde: new Date(ya()).toISOString() })}>Pasar al directo</button>}
         {editor && vivo && <button type="button" className="btn danger" onClick={() => window.confirm("¿Terminar la clase? Se cierra el vídeo y el chat para todas.") && cambiar({ terminada_at: new Date(ya()).toISOString() })}>Terminar</button>}

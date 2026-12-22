@@ -2,7 +2,8 @@
 -- Solo añade columnas y funciones nuevas; no borra ni modifica datos existentes.
 
 alter table public.mkt_sala_sesiones
-  add column if not exists qa_resueltos jsonb not null default '{}'::jsonb;
+  add column if not exists qa_resueltos jsonb not null default '{}'::jsonb,
+  add column if not exists ia_pausada boolean not null default false;
 
 alter table public.mkt_sala_mensajes
   add column if not exists responde_a bigint references public.mkt_sala_mensajes(id) on delete set null;
@@ -17,7 +18,8 @@ create or replace function public.mkt_sala_ses(s public.mkt_sala_sesiones) retur
     'terminada_at', s.terminada_at,
     'en_pantalla', s.en_pantalla,
     'lanzados', s.lanzados,
-    'qa_resueltos', coalesce(s.qa_resueltos, '{}'::jsonb)
+    'qa_resueltos', coalesce(s.qa_resueltos, '{}'::jsonb),
+    'ia_pausada', coalesce(s.ia_pausada, false)
   );
 $$;
 

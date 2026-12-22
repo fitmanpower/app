@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { crearSesion, borrarSesion, enlaceClase, guardarSala, guardarSesion, leerSala, type Sala, type SesionFila } from "../datos";
-import { aSegundos, cuandoPedirNombre, fuenteDe, hms, type Ajustes, type AjustesIA } from "../modelo";
+import { aSegundos, cuandoPedirNombre, fuenteDe, hms, parsearNombres, type Ajustes, type AjustesIA, type AjustesParticipantesIA, type RitmoParticipantes } from "../modelo";
 import { Dirigir } from "./Dirigir";
 import { Guion } from "./Guion";
 import { Resultados } from "./Resultados";
@@ -62,6 +62,7 @@ function Preparar({ sala, guardar }: { sala: Sala; guardar: (c: Partial<Sala>) =
   const { aviso } = useMarketing();
   const a = sala.ajustes, aj = (c: Partial<Ajustes>) => guardar({ ajustes: { ...a, ...c } });
   const ia = a.ia_carlos ?? {}, setIa = (c: Partial<AjustesIA>) => aj({ ia_carlos: { ...ia, ...c } });
+  const part = a.ia_participantes ?? {}, setPart = (c: Partial<AjustesParticipantesIA>) => aj({ ia_participantes: { ...part, ...c } });
   const modoNombre = cuandoPedirNombre(a);
   return (
     <section className="sl-prep">
@@ -118,6 +119,40 @@ function Preparar({ sala, guardar }: { sala: Sala; guardar: (c: Partial<Sala>) =
             <Campo t="Tono / reglas rápidas (opcional)" v={ia.tono ?? ""} ph="Cercano, directo, sin dar precio del programa" alCambiar={(v) => setIa({ tono: v })} />
           </div>
           <Campo area t="Qué debe saber la IA de esta clase y de FitManPower" v={ia.contexto ?? ""} ph="Resumen de la clase, cómo funciona el programa, dudas frecuentes (menopausia, tiempo, horarios, si hay que ir al gimnasio, cómo agendar llamada…)." alCambiar={(v) => setIa({ contexto: v })} />
+        </>}
+      </div>
+
+      <div className="sl-box">
+        <label className="ck sl-box-ck">
+          <input type="checkbox" checked={!!part.activa} onChange={(e) => setPart({ activa: e.target.checked, ritmo: part.ritmo ?? "medio", responder_oyentes: part.responder_oyentes ?? true })} />
+          <b>💬 Participantes IA en el chat durante toda la clase</b>
+        </label>
+        {part.activa && <>
+          <div className="sl-seg">
+            {([
+              ["suave", "🌿 Suave", "1 comentario cada ~3 min"],
+              ["medio", "💬 Medio", "1 comentario cada ~1,5 min"],
+              ["animado", "🔥 Animado", "1 comentario cada ~45 s"],
+            ] as [RitmoParticipantes, string, string][]).map(([k, t, d]) => (
+              <button key={k} type="button" aria-pressed={(part.ritmo ?? "medio") === k} onClick={() => setPart({ ritmo: k })}>
+                <b>{t}</b><span>{d}</span>
+              </button>
+            ))}
+          </div>
+          <label className="ck">
+            <input type="checkbox" checked={!!part.responder_oyentes} onChange={(e) => setPart({ responder_oyentes: e.target.checked })} />
+            Responder a veces a oyentes reales como otra clienta más (empatizando sin entrar en bucle ni pisar a Carlos)
+          </label>
+          <Campo
+            t="Nombres de participantes IA (opcional, separados por comas)"
+            v={(part.nombres ?? []).join(", ")}
+            ph="Carmen, Laura, Elena, Patricia, Lucía, Sofía…"
+            ayuda="Si lo dejas vacío se usa automáticamente un elenco realista de mujeres 40+. En momentos Q&A prioriza a quien ya haya hablado."
+            alCambiar={(v) => {
+              const lista = parsearNombres(v);
+              void setPart({ nombres: lista.length ? lista : undefined });
+            }}
+          />
         </>}
       </div>
 

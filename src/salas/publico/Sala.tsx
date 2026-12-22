@@ -1,8 +1,8 @@
 "use client";
 // Sala pública de una clase (/clase/<slug>): entrada directa o con nombre según configuración, vídeo/directo y chat en tiempo real.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { botonActivo, cuandoPedirNombre, encuestaActiva, enPantalla, faseDe, lineasChat, nombreEquipo, qaPendientes, type Cue, type Linea, type Mensaje, type SesionPublica } from "../modelo";
-import { clicBoton, entrar, escribir, escuchar, identificar, latido, resolverQaServidor, responderConIA, verSala, votar, type Ver, type Votos } from "../datos";
+import { botonActivo, cuandoPedirNombre, encuestaActiva, enPantalla, faseDe, intervaloParticipantes, lineasChat, nombreEquipo, qaPendientes, type Cue, type Linea, type Mensaje, type SesionPublica } from "../modelo";
+import { clicBoton, entrar, escribir, escuchar, identificar, latido, pulsoParticipantesIA, resolverQaServidor, responderComoClienta, responderConIA, verSala, votar, type Ver, type Votos } from "../datos";
 import { Escenario } from "../Escenario";
 
 const guardado = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
@@ -196,6 +196,27 @@ function Dentro({ visita, inicial, nombreInicial, poner, ya, t, fuera }: {
     return () => { timers.forEach((id) => window.clearTimeout(id)); };
   }, [pendientesKey, s.id, visita]);
 
+  // Comentarios espontáneos de participantes IA durante toda la clase (el servidor controla el enfriamiento).
+  const partActiva = vivo && !!s.ajustes.ia_participantes?.activa && !s.ia_pausada;
+  const partRitmo = s.ajustes.ia_participantes?.ritmo;
+  useEffect(() => {
+    if (!partActiva) return;
+    let vivoEf = true, tmr = 0;
+    const baseMs = Math.max(25_000, Math.round((intervaloParticipantes(partRitmo) * 1000) / 2));
+    const programar = (inicial: boolean) => {
+      const espera = inicial ? 8000 + Math.floor(Math.random() * 12_000) : baseMs + Math.floor(Math.random() * 15_000);
+      tmr = window.setTimeout(() => {
+        if (!vivoEf) return;
+        if (document.visibilityState === "visible") {
+          void pulsoParticipantesIA({ sesionId: s.id, visitaId: visita }).catch(() => {});
+        }
+        programar(false);
+      }, espera);
+    };
+    programar(true);
+    return () => { vivoEf = false; window.clearTimeout(tmr); };
+  }, [partActiva, partRitmo, s.id, visita]);
+
   const enviarMensaje = async (texto: string, nombreNuevo?: string) => {
     if (nombreNuevo) {
       const limpio = await identificar(visita, nombreNuevo);
@@ -209,6 +230,12 @@ function Dentro({ visita, inicial, nombreInicial, poner, ya, t, fuera }: {
       window.setTimeout(() => {
         void responderConIA({ sesionId: s.id, mensajeId: m.id, visitaId: visita }).catch(() => {});
       }, 3500 + Math.floor(Math.random() * 3500));
+    }
+    // Si están activadas las respuestas ocasionales entre participantes IA, dispara con pausa natural (sin pisar a Carlos).
+    if (s.ajustes.ia_participantes?.activa && s.ajustes.ia_participantes?.responder_oyentes && !s.ia_pausada) {
+      window.setTimeout(() => {
+        void responderComoClienta({ sesionId: s.id, mensajeId: m.id, visitaId: visita }).catch(() => {});
+      }, 7500 + Math.floor(Math.random() * 5500));
     }
   };
 
