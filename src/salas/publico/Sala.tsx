@@ -1,9 +1,9 @@
 "use client";
-// Sala pública de una clase (/clase/<slug>): se entra con el nombre, se espera con cuenta atrás y se ve la clase con el chat al lado.
+// Sala pública de una clase (/clase/<slug>): entrada directa o con nombre según configuración, vídeo/directo y chat en tiempo real.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { botonActivo, encuestaActiva, enPantalla, faseDe, lineasChat, nombreEquipo, type Cue, type Linea, type Mensaje, type SesionPublica } from "../modelo";
-import { clicBoton, entrar, escribir, escuchar, latido, verSala, votar, type Ver, type Votos } from "../datos";
-import { AVISO_GRABADA, Escenario } from "../Escenario";
+import { botonActivo, cuandoPedirNombre, encuestaActiva, enPantalla, faseDe, lineasChat, nombreEquipo, qaPendientes, type Cue, type Linea, type Mensaje, type SesionPublica } from "../modelo";
+import { clicBoton, entrar, escribir, escuchar, identificar, latido, resolverQaServidor, responderConIA, verSala, votar, type Ver, type Votos } from "../datos";
+import { Escenario } from "../Escenario";
 
 const guardado = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const guardar = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* sin almacenamiento */ } };
@@ -31,7 +31,10 @@ export function Sala({ slug, sesion, nombre }: { slug: string; sesion?: string; 
   const [v, setV] = useState<Ver | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [visita, setVisita] = useState<string | null>(null);
+  const [forzarEntrada, setForzarEntrada] = useState(false);
+  const autoEntrandoRef = useRef(false);
   const { t, poner, ya } = useAhora();
+
   useEffect(() => {
     let vivo = true;
     const leer = (n = 0) => { const p = Date.now(); verSala(slug, sesion).then((r) => {
@@ -43,12 +46,37 @@ export function Sala({ slug, sesion, nombre }: { slug: string; sesion?: string; 
     return () => { vivo = false; };
   }, [slug, sesion, poner]);
 
+  // Si la sala pide el nombre al escribir en el chat, entramos directamente sin pantalla de bloqueo.
+  const sesionAct = v?.sesion ?? null;
+  const pideEnChat = sesionAct ? cuandoPedirNombre(sesionAct.ajustes) === "chat" : false;
+  useEffect(() => {
+    if (!sesionAct || visita || !pideEnChat || forzarEntrada || autoEntrandoRef.current) return;
+    if (t && faseDe(sesionAct, t) === "fin") return;
+    let vivo = true;
+    autoEntrandoRef.current = true;
+    const nomInicial = (nombre || guardado("fmpSalaNombre") || "").trim();
+    entrar(sesionAct.id, nomInicial, "")
+      .then((id) => {
+        if (!vivo) return;
+        guardar("fmpSala:" + sesionAct.id, id);
+        if (nomInicial.length >= 2) guardar("fmpSalaNombre", nomInicial);
+        setVisita(id);
+      })
+      .catch(() => {
+        // Respaldo seguro durante despliegue de migraciones: si la BD aún exige nombre al entrar, mostramos Entrada.
+        if (vivo) setForzarEntrada(true);
+      })
+      .finally(() => { autoEntrandoRef.current = false; });
+    return () => { vivo = false; };
+  }, [sesionAct, visita, pideEnChat, forzarEntrada, nombre, t]);
+
   if (error) return <div className="sala-aviso"><h1>No se puede abrir la clase</h1><p>Revisa tu conexión y recarga la página.</p></div>;
   if (v === undefined || !t) return <div className="sala-aviso"><p>Abriendo la clase…</p></div>;
   if (!v) return <div className="sala-aviso"><h1>Esta clase no existe</h1><p>Comprueba que has copiado el enlace entero.</p></div>;
   if (!v.sesion) return <div className="sala-aviso"><h1>{v.ajustes.titulo || v.nombre}</h1><p>Aún no hay fecha para esta clase.</p></div>;
   const s = v.sesion;
-  if (visita) return <Dentro key={visita} visita={visita} inicial={s} poner={poner} ya={ya} t={t} fuera={() => { olvidar("fmpSala:" + s.id); setVisita(null); }} />;
+  if (visita) return <Dentro key={visita} visita={visita} inicial={s} nombreInicial={nombre} poner={poner} ya={ya} t={t} fuera={() => { olvidar("fmpSala:" + s.id); setVisita(null); }} />;
+  if (pideEnChat && !forzarEntrada && faseDe(s, t) !== "fin") return <div className="sala-aviso"><p>Entrando en la clase…</p></div>;
   return <Entrada s={s} t={t} nombre={nombre} alEntrar={(id) => { guardar("fmpSala:" + s.id, id); setVisita(id); }} />;
 }
 
@@ -69,14 +97,13 @@ function Entrada({ s, t, nombre, alEntrar }: { s: SesionPublica; t: number; nomb
       <h1>{s.ajustes.titulo || s.nombre}</h1>
       {f === "antes" ? <><p>Empieza el {fechaLocal(s.empieza)}, en tu hora local.</p><CuentaAtras ms={Date.parse(s.empieza) - t} /></>
         : <p>La clase ya ha empezado.</p>}
-      {s.modo !== "directo" && f !== "directo" && f !== "esperando" && <p>{s.modo === "mixto" ? "Primero, clase grabada con chat en directo; después, entramos en directo" : AVISO_GRABADA}.</p>}
       {s.ajustes.bienvenida && <p className="sala-bien">{s.ajustes.bienvenida}</p>}
       <form onSubmit={ir}>
         <label>Tu nombre<input value={n} onChange={(e) => setN(e.target.value)} maxLength={40} autoComplete="given-name" required /></label>
         {s.ajustes.pedir_email && <label>Tu email<input type="email" value={em} onChange={(e) => setEm(e.target.value)} autoComplete="email" required /></label>}
         {error && <p className="sala-error">{error}</p>}
         <button className="sala-cta" disabled={va || n.trim().length < 2}>{va ? "Entrando…" : "Entrar en la clase"}</button>
-        <p className="sala-peq">Tu nombre se verá en el chat y puede salir en la pantalla de la clase si el equipo destaca tu mensaje.</p>
+        <p className="sala-peq">Tu nombre se verá en el chat y puede salir en la pantalla de la clase si destacamos tu pregunta.</p>
       </form>
     </div>
   );
@@ -91,13 +118,18 @@ function Fin({ s, onClic }: { s: SesionPublica; onClic?: () => void }) {
   </>;
 }
 
-function Dentro({ visita, inicial, poner, ya, t, fuera }: { visita: string; inicial: SesionPublica; poner: (iso: string, p: number) => void; ya: () => number; t: number; fuera: () => void }) {
+function Dentro({ visita, inicial, nombreInicial, poner, ya, t, fuera }: {
+  visita: string; inicial: SesionPublica; nombreInicial?: string;
+  poner: (iso: string, p: number) => void; ya: () => number; t: number; fuera: () => void;
+}) {
   const [s, setS] = useState(inicial);
   const [ms, setMs] = useState<Mensaje[]>([]);
   const [votos, setVotos] = useState<Votos>({});
   const [mios, setMios] = useState<Record<string, number>>({});
   const [callada, setCallada] = useState(false);
+  const [miNombre, setMiNombre] = useState(() => (nombreInicial || guardado("fmpSalaNombre") || "").trim());
   const ultimo = useRef(0), enVivo = useRef(false);
+  const qaDisparados = useRef(new Set<string>());
 
   const juntar = useCallback((nuevos: Mensaje[], ocultos: number[] = []) => setMs((xs) => {
     const m = new Map(xs.map((x) => [x.id, x]));
@@ -112,7 +144,6 @@ function Dentro({ visita, inicial, poner, ya, t, fuera }: { visita: string; inic
       window.clearTimeout(reloj);
       const p = Date.now();
       try {
-        // Se pide desde unos cuantos mensajes atrás: dos que se guardan a la vez pueden llegar en otro orden.
         const r = await latido(visita, Math.max(0, ultimo.current - 20), document.visibilityState === "visible");
         if (!vivo) return;
         if (!r) { fuera(); return; }
@@ -120,7 +151,6 @@ function Dentro({ visita, inicial, poner, ya, t, fuera }: { visita: string; inic
         ultimo.current = Math.max(ultimo.current, ...r.mensajes.map((m) => m.id));
         juntar(r.mensajes, r.ocultos);
       } catch { /* sin conexión: se vuelve a intentar */ }
-      // Con tiempo real basta un repaso cada 20-25 s; sin él, cada 4-5 s. El azar reparte las consultas de toda la sala.
       if (vivo) reloj = window.setTimeout(latir, (enVivo.current ? 20000 : 4000) * (1 + Math.random() / 4));
     };
     void latir();
@@ -143,15 +173,53 @@ function Dentro({ visita, inicial, poner, ya, t, fuera }: { visita: string; inic
   const boton = vivo ? botonActivo(s, seg) : null, encuesta = vivo ? encuestaActiva(s, seg) : null;
   const clic = (id: string) => { void clicBoton(visita, id).catch(() => {}); };
 
+  // Resolución automática en servidor de momentos Q&A (con pequeño desfase aleatorio para repartir peticiones).
+  const pendientesKey = vivo ? qaPendientes(s, seg).map((c) => c.id).join(",") : "";
+  useEffect(() => {
+    if (!pendientesKey) return;
+    const ids = pendientesKey.split(",").filter((id) => !qaDisparados.current.has(id));
+    if (!ids.length) return;
+    const timers: number[] = [];
+    for (const cueId of ids) {
+      qaDisparados.current.add(cueId);
+      const tmr = window.setTimeout(() => {
+        void resolverQaServidor({ sesionId: s.id, cueId, visitaId: visita })
+          .then((r) => {
+            if (r?.resultado) {
+              setS((prev) => ({ ...prev, qa_resueltos: { ...(prev.qa_resueltos ?? {}), [cueId]: r.resultado! } }));
+            }
+          })
+          .catch(() => { /* fallback local en enPantalla/lineasChat sigue activo */ });
+      }, Math.floor(Math.random() * 1400));
+      timers.push(tmr);
+    }
+    return () => { timers.forEach((id) => window.clearTimeout(id)); };
+  }, [pendientesKey, s.id, visita]);
+
+  const enviarMensaje = async (texto: string, nombreNuevo?: string) => {
+    if (nombreNuevo) {
+      const limpio = await identificar(visita, nombreNuevo);
+      guardar("fmpSalaNombre", limpio);
+      setMiNombre(limpio);
+    }
+    const m = await escribir(visita, texto);
+    juntar([m]);
+    // Si está activada la IA automática de Carlos, dispara respuesta en segundo plano con pausa natural.
+    if (s.ajustes.ia_carlos?.activa && s.ajustes.ia_carlos?.auto) {
+      window.setTimeout(() => {
+        void responderConIA({ sesionId: s.id, mensajeId: m.id, visitaId: visita }).catch(() => {});
+      }, 3500 + Math.floor(Math.random() * 3500));
+    }
+  };
+
   return (
     <div className="sala">
       <section className="sala-izq">
-        <Escenario fase={fase} video={s.video} directo={s.directo} seg={segYa} destacado={enPantalla(s, seg)} equipo={equipo}>
+        <Escenario fase={fase} video={s.video} directo={s.directo} seg={segYa} destacado={enPantalla(s, seg, ms)} equipo={equipo}>
           {fase === "antes" ? <><h2>{s.ajustes.titulo || s.nombre}</h2><p>Empieza el {fechaLocal(s.empieza)}</p><CuentaAtras ms={ini - t} /></>
             : fase === "fin" ? <Fin s={s} onClic={() => clic("fin")} />
             : <p>{fase === "esperando" ? "Enseguida entramos en directo…" : "Cargando la clase…"}</p>}
         </Escenario>
-        {fase === "video" && <p className="sala-grab">{AVISO_GRABADA}</p>}
         {boton && <a className="sala-cta sala-oferta" href={boton.url} target="_blank" rel="noopener" onClick={() => clic(boton.id)}>{boton.texto}</a>}
         {encuesta && <Encuesta e={encuesta} votos={votos[encuesta.id] ?? {}} mio={mios[encuesta.id]} votar={async (o) => {
           setMios((x) => ({ ...x, [encuesta.id]: o }));
@@ -159,8 +227,12 @@ function Dentro({ visita, inicial, poner, ya, t, fuera }: { visita: string; inic
         }} />}
         <h1 className="sala-tit">{s.ajustes.titulo || s.nombre}</h1>
       </section>
-      <Chat lineas={lineas} cerrado={fase === "fin" ? "El chat se ha cerrado." : callada ? "El equipo ha desactivado tus comentarios." : null}
-        enviar={async (x) => { juntar([await escribir(visita, x)]); }} />
+      <Chat
+        lineas={lineas}
+        miNombre={miNombre}
+        cerrado={fase === "fin" ? "El chat se ha cerrado." : callada ? "El equipo ha desactivado tus comentarios." : null}
+        enviar={enviarMensaje}
+      />
     </div>
   );
 }
@@ -181,32 +253,72 @@ export function Encuesta({ e, votos, mio, votar: alVotar }: { e: Cue; votos: Rec
   );
 }
 
-export function LineaChat({ l, children }: { l: Linea; children?: React.ReactNode }) {
-  return <div className={"sala-l" + (l.equipo ? " eq" : "") + (l.tipo !== "chat" ? " prog" : "")}>
+export function LineaChat({ l, panel, children }: { l: Linea; panel?: boolean; children?: React.ReactNode }) {
+  return <div className={"sala-l" + (l.equipo ? " eq" : "") + (panel && l.programada ? " prog" : "")}>
     <p><b>{l.nombre || l.eti}</b>{l.nombre && l.eti && l.eti !== l.nombre && <span className="sala-eti">{l.eti}</span>}</p><p>{l.texto}</p>{children}</div>;
 }
 
-function Chat({ lineas, cerrado, enviar }: { lineas: Linea[]; cerrado: string | null; enviar: (t: string) => Promise<void> }) {
+function Chat({ lineas, miNombre, cerrado, enviar }: {
+  lineas: Linea[]; miNombre: string; cerrado: string | null;
+  enviar: (t: string, nombreNuevo?: string) => Promise<void>;
+}) {
   const [x, setX] = useState("");
+  const [pidiendo, setPidiendo] = useState(false);
+  const [nom, setNom] = useState("");
   const [va, setVa] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const caja = useRef<HTMLDivElement>(null), abajo = useRef(true);
   const n = lineas.length;
   useEffect(() => { const c = caja.current; if (c && abajo.current) c.scrollTop = c.scrollHeight; }, [n]);
+
   const mandar = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!x.trim() || va) return;
+    if (miNombre.trim().length < 2) {
+      setPidiendo(true);
+      setError(null);
+      return;
+    }
     setVa(true); setError(null); abajo.current = true;
-    try { await enviar(x.trim()); setX(""); } catch (y) { setError(msg(y)); }
+    try { await enviar(x.trim()); setX(""); }
+    catch (y) {
+      const m = msg(y);
+      if (/tu nombre/i.test(m)) setPidiendo(true);
+      else setError(m);
+    }
     setVa(false);
   };
+
+  const confirmarNombre = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (nom.trim().length < 2 || va) return;
+    setVa(true); setError(null); abajo.current = true;
+    try {
+      await enviar(x.trim(), nom.trim());
+      setX("");
+      setPidiendo(false);
+    } catch (y) {
+      setError(msg(y));
+    }
+    setVa(false);
+  };
+
   return (
     <section className="sala-chat" aria-label="Chat">
       <div className="sala-ls" ref={caja} onScroll={(e) => { const c = e.currentTarget; abajo.current = c.scrollHeight - c.scrollTop - c.clientHeight < 60; }}>
         {!n && <p className="sala-vacio">Escribe el primer mensaje: ¿desde dónde nos ves?</p>}
         {lineas.map((l) => <LineaChat key={l.k} l={l} />)}
       </div>
-      {cerrado ? <p className="sala-vacio">{cerrado}</p> : <form onSubmit={mandar}>
+      {cerrado ? <p className="sala-vacio">{cerrado}</p> : pidiendo ? (
+        <form className="sala-pide-nom" onSubmit={confirmarNombre}>
+          <p>¿Cómo te llamas? Para que salga tu nombre en el chat:</p>
+          {error && <p className="sala-error">{error}</p>}
+          <div className="sala-pide-fila">
+            <input value={nom} onChange={(e) => setNom(e.target.value)} maxLength={40} placeholder="Tu nombre…" aria-label="Tu nombre" autoComplete="given-name" autoFocus />
+            <button type="submit" className="sala-pide-ok" disabled={nom.trim().length < 2 || va}>{va ? "…" : "Enviar"}</button>
+          </div>
+        </form>
+      ) : <form onSubmit={mandar}>
         {error && <p className="sala-error">{error}</p>}
         <input value={x} onChange={(e) => setX(e.target.value)} maxLength={500} placeholder="Escribe un mensaje…" aria-label="Tu mensaje" enterKeyHint="send" />
         <button disabled={!x.trim() || va} aria-label="Enviar">➤</button>
