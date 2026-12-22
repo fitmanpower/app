@@ -15,3 +15,10 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+## Publicar cambios de la base de datos
+
+- No apliques migraciones con el conector de Supabase: al fusionar la PR en `main`, GitHub las aplica solo (detalles en README, «Base de datos»).
+- El OK de Carlos para publicar es el único filtro. Antes de pedírselo, dile si la migración borra o cambia datos ya guardados, o si toca tablas sin prefijo `mkt_` (son de otra app en uso).
+- Vercel publica la web a la vez que se aplica la migración: el código nuevo tiene que aguantar un par de minutos sin ella.
+- Después de fusionar, espera a que la marca «Aplicar migraciones» del commit salga en verde antes de desplegar funciones que dependan del cambio y antes de decir que está publicado.
