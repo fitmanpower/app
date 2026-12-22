@@ -1,5 +1,4 @@
 # Migraciones de antes de la publicación automática (22-dic-2026). GitHub no las ejecuta nunca. No añadas aquí las nuevas.
-# Todas están aplicadas menos 20261216_mkt_embudo_cuellos: sus tablas no existen. Para que GitHub la aplique, quita su línea.
 20261208_mkt_estados_configurables
 20261208_mkt_ig_perfil
 20261208_mkt_instagram_sync
@@ -49,7 +48,6 @@
 20261215_mkt_whatsapp_reacciones_citas
 20261215_mkt_whatsapp_transcripcion
 20261216_mkt_conv_puestos
-20261216_mkt_embudo_cuellos
 20261216_mkt_frm_avisos
 20261216_mkt_frm_carpetas
 20261216_mkt_frm_formularios
