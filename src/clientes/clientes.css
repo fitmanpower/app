@@ -944,3 +944,11 @@
 .fp-par figcaption{font-weight:600}
 .fp-pie{display:flex;justify-content:flex-end;padding:12px 20px;border-top:1px solid var(--line,#eee)}
 .foto-pose{display:flex;flex-direction:column;gap:4px;font-weight:600;font-size:14px}
+
+/* App clienta › Seguimiento */
+.fpm .btn-link{display:inline-flex;align-items:center;gap:6px;justify-content:center;text-decoration:none;border-radius:999px;padding:8px 14px;border:1px solid var(--line);color:inherit;font-weight:600}
+.fpm .btn-link.p{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.fpm .btn-link svg{width:16px;height:16px}
+.fpm .seg-llamada ul{margin:4px 0 0;padding-left:18px}
+.fpm .seg-llamada .seg-et{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)}
+.fpm .seg-llamada details p{margin:6px 0 0;font-size:14px}

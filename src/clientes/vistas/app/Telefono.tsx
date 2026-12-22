@@ -15,7 +15,7 @@ import { FraseAlta, VideoAlta, idYoutube } from "./VideoAlta";
 /** Logo de FitManPower: solo el cerebro (public/logo-cerebro.png). */
 export const LOGO_MARCA = "/logo-cerebro.png";
 
-export const APT: [slug: string, titulo: string, icono: string][] = [["inicio", "Inicio", "home"], ["nutricion", "Nutrición", "bowl"], ["reservas", "Reservas", "cal"], ["evolucion", "Evolución", "chart"], ["mas", "Más", "more"]];
+export const APT: [slug: string, titulo: string, icono: string][] = [["inicio", "Inicio", "home"], ["nutricion", "Nutrición", "bowl"], ["reservas", "Seguimiento", "cal"], ["evolucion", "Evolución", "chart"], ["mas", "Más", "more"]];
 export const RA = {
   sec: (cid: string, s = "inicio") => `/clientes/app/${cid}/${s}`,
   tarea: (cid: string, tid: string) => `/clientes/app/${cid}/tarea/${tid}`,
@@ -67,7 +67,7 @@ export function Telefono({ cid, sec, titulo, atras, children }: { cid: string; s
             <label>Ver como<select value={c.id} onChange={(e) => k.go(RA.sec(e.target.value, sec || "inicio"))}>{cs.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
             <div className="row apx" style={{ marginTop: 12 }}><Link className="hbtn" href={R.ficha(c.id)}><Icono k="users" />Ver su ficha</Link></div>
             <div className="card apx" style={{ marginTop: 16 }}><h3 style={{ marginTop: 0 }}>Secciones de la app</h3>
-              <ul className="list">{[["Inicio", "Calendario de la semana, tareas del día, cumplimiento y esfuerzo"], ["Nutrición", "Sus menús del mes, cambios de ingrediente, ideas y lista de la compra"], ["Reservas", "Sus sesiones, bonos y huecos libres para reservar"], ["Evolución", "Peso, medidas, fotos y logros"], ["Más", "Cuenta, tienda, vídeos, documentos y comunidad"]].map(([a, b]) => (
+              <ul className="list">{[["Inicio", "Calendario de la semana, tareas del día, cumplimiento y esfuerzo"], ["Nutrición", "Sus menús del mes, cambios de ingrediente, ideas y lista de la compra"], ["Seguimiento", "Reservar llamada con su coach, próximas llamadas y el resumen y acuerdo de las ya hechas"], ["Evolución", "Peso, medidas, fotos y logros"], ["Más", "Cuenta, tienda, vídeos, documentos y comunidad"]].map(([a, b]) => (
                 <li key={a}><b style={{ width: 90, flex: "none" }}>{a}</b><span className="muted">{b}</span></li>
               ))}</ul></div>
           </div>

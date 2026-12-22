@@ -10,16 +10,16 @@ import { cardioTxt, exCount, isEx, pace, parts, repsN, vOk } from "../../dominio
 import { placeProgram } from "../../acciones";
 import { useKit, type Kit } from "../../kit";
 import { ACAT, logros, Pregunta } from "../../logros";
-import { freqTxt, vLog } from "../../negocio";
+import { freqTxt } from "../../negocio";
 import { PlanVista } from "../../nutricion";
 import { NutricionApp } from "../../nutri/App";
 import { Icono } from "../../ui";
 import { Miniatura } from "../../Miniatura";
-import { huecos } from "../Agenda";
 import { docVisible } from "../libreria/Contenido";
 import { APT, RA, Telefono, useCapa } from "./Telefono";
 import { EntrenoApp } from "./EntrenoApp";
 import { EntrenoVista } from "../../Entreno";
+import { SeguimientoApp } from "./Seguimiento";
 import { fotosNuevas, MAX_FOTOS, POSES, thumb } from "../../fotos";
 
 const firstN = (c: any) => String(c?.name || "").split(" ")[0];
@@ -62,7 +62,7 @@ export function AppSeccion({ cid, sec }: { cid: string; sec: string }) {
   if (c && fi) return <AppFormulario cid={cid} fid={fi} />;
   return (
     <Telefono cid={cid} sec={s} titulo={APT.find((x) => x[0] === s)![1]}>
-      {c && (s === "inicio" ? <Inicio k={k} c={c} /> : s === "nutricion" ? <NutricionApp k={k} c={c} /> : s === "reservas" ? <Reservas k={k} c={c} /> : s === "evolucion" ? <Evolucion k={k} c={c} /> : <Mas k={k} c={c} />)}
+      {c && (s === "inicio" ? <Inicio k={k} c={c} /> : s === "nutricion" ? <NutricionApp k={k} c={c} /> : s === "reservas" ? <SeguimientoApp k={k} c={c} /> : s === "evolucion" ? <Evolucion k={k} c={c} /> : <Mas k={k} c={c} />)}
     </Telefono>
   );
 }
@@ -125,96 +125,6 @@ function Inicio({ k, c }: { k: Kit; c: any }) {
       ))}
       {ses && <><b>Próxima sesión</b><div className="ses" style={{ borderLeftColor: k.d.sesColor(ses) }}><b>{fd(ses.date)} · {ses.time} · {k.d.sesName(ses)}</b><span className="muted">{ses.mode || "Presencial"} · {ses.dur} min</span></div></>}
       {nextP.length > 0 && <><b>Próximos planes</b>{nextP.map((n) => <div key={n} className="card" style={{ padding: 10 }}><Icono k="grid" style={ico16} /> {n}</div>)}</>}
-    </>
-  );
-}
-
-function Reservas({ k, c }: { k: Kit; c: any }) {
-  const capa = useCapa();
-  const cf = k.d.CFG();
-  const t0 = today();
-  const mine = k.d.arr("sessions").filter((s) => parts(s).includes(c.id) && s.date >= t0).sort((a, b) => ((a.date + a.time) < (b.date + b.time) ? -1 : 1));
-  const vs = k.d.arr("vouchers").filter((v) => v.clientId === c.id && vOk(v));
-  const days = [...Array(Math.max(1, +cf.bookAhead || 7))].map((_, i) => addD(t0, i + 1));
-  const [ahora] = useState(() => Date.now());
-  const horas = (s: any) => (new Date(s.date + "T" + (s.time || "00:00")).getTime() - ahora) / 36e5;
-
-  const cancelar = (s: any) => {
-    if (horas(s) < (+cf.cancelHours || 0)) { k.toast(`Ya no se puede cancelar: el límite es ${cf.cancelHours} h antes`); return; }
-    const v = k.S.vouchers[s.voucherIds?.[c.id]];
-    const until = +cf.recoveryDays ? addD(t0, +cf.recoveryDays) : "";
-    k.form({
-      titulo: "¿Quieres cancelar la reserva?", ok: "Sí, cancelar",
-      cuerpo: <>
-        <p>{k.d.sesName(s)} · {DIA[pd(s.date).getDay()]} {fd(s.date)} a las {s.time}</p>
-        {v && (cf.recovery ? <p className="note">{until ? <>Se generará un bono de recuperación válido hasta: <b>{fdy(until)}</b></> : "Se generará un bono de recuperación con validez ilimitada."}</p>
-          : <p className="note">La sesión se devolverá a tu bono «{v.name}».</p>)}
-      </>,
-      guardar: () => {
-        const p = parts(s).filter((x) => x !== c.id);
-        const vi = { ...(s.voucherIds || {}) }; delete vi[c.id];
-        if (p.length) k.put("sessions", { ...s, participants: p, clientId: null, voucherIds: vi }, true); else k.del("sessions", s.id);
-        if (v) {
-          if (cf.recovery) {
-            k.put("vouchers", { ...v, log: vLog(v, "Reserva del " + fd(s.date) + " cancelada · se genera bono de recuperación") }, true);
-            k.put("vouchers", { id: uid(), clientId: c.id, name: "Recuperación · " + v.name, total: 1, used: 0, date: t0, until, recovery: true, log: [{ date: nowStamp(), txt: "Generado al cancelar la reserva del " + fd(s.date) }] }, true);
-          } else k.put("vouchers", { ...v, used: Math.max(0, v.used - 1), log: vLog(v, "Devuelta la sesión del " + fd(s.date) + " por cancelación") }, true);
-        }
-        k.pintar();
-        k.toast("Reserva cancelada");
-      },
-    });
-  };
-
-  const reservarCon = (h: any, d: string, tm: string, v?: any) => {
-    k.put("sessions", { id: uid(), date: d, time: tm, dur: h.dur || 60, mode: h.mode, stypeId: h.stypeId, note: h.title, participants: [c.id], clientId: null, done: false, voucherIds: v ? { [c.id]: v.id } : {} }, true);
-    if (v) k.put("vouchers", { ...v, used: v.used + 1, log: vLog(v, "Reserva " + fd(d) + " " + tm) }, true);
-    capa.cerrar();
-    k.pintar();
-    k.toast(`Reservado ${fd(d)} a las ${tm}` + (v ? " · 1 sesión descontada de «" + v.name + "»" : ""));
-  };
-  const reservar = (h: any, d: string, tm: string) => {
-    if (vs.length === 1) { reservarCon(h, d, tm, vs[0]); return; }
-    capa.abrir(vs.length ? "Elige tu bono" : "Sin bonos disponibles", vs.length ? <>
-      <p className="muted" style={{ margin: 0 }}>Reserva del {DIA[pd(d).getDay()]} {fd(d)} a las {tm}. ¿Con qué bono la pagas?</p>
-      {vs.map((v) => <button key={v.id} className="tcard" onClick={() => reservarCon(h, d, tm, v)}><span className="ti"><Icono k="ticket" /></span>
-        <span className="grow"><b style={{ display: "block" }}>{v.name}</b><span className="muted" style={{ fontSize: 13 }}>Quedan {v.total - v.used} de {v.total}{v.until ? " · hasta " + fd(v.until) : ""}</span></span></button>)}
-    </> : <>
-      <div className="card f"><b>No tienes bonos activos</b><span className="muted">Puedes comprar uno en la tienda o reservar igualmente y pagar la sesión a tu entrenador.</span></div>
-      <button className="p" onClick={() => { capa.cerrar(); k.go(RA.mas(c.id, "tienda")); }}>Ir a la tienda</button>
-      <button onClick={() => reservarCon(h, d, tm)}>Reservar sin bono</button>
-    </>);
-  };
-
-  const hs = k.d.arr("schedules");
-  return (
-    <>
-      <b>Mis reservas</b>
-      {mine.length ? mine.map((s) => (
-        <div key={s.id} className="ses" style={{ borderLeftColor: k.d.sesColor(s) }}>
-          <b>{DIA[pd(s.date).getDay()]} {fd(s.date)} · {s.time}</b>
-          <span className="muted">{k.d.sesName(s)} · {s.mode || "Presencial"}{s.voucherIds?.[c.id] && k.S.vouchers[s.voucherIds[c.id]] ? " · " + k.S.vouchers[s.voucherIds[c.id]].name : ""}</span>
-          {horas(s) >= (+cf.cancelHours || 0) ? <button className="s g" style={{ alignSelf: "flex-start" }} onClick={() => cancelar(s)}>Cancelar reserva</button>
-            : <span className="muted" style={{ fontSize: 13 }}>Ya no se puede cancelar: el límite es {cf.cancelHours} h antes.</span>}
-        </div>
-      )) : <p className="muted" style={{ margin: 0 }}>No tienes sesiones reservadas.</p>}
-      <div className="row"><b className="grow">Mis bonos</b><Link className="s g hbtn" href={RA.mas(c.id, "bonos")}>Historial</Link></div>
-      {vs.length ? vs.map((v) => <div key={v.id} className="card" style={{ padding: 10 }}><div className="row"><b className="grow">{v.name}</b><span className="pill y">{v.total - v.used} de {v.total}</span></div>{v.until && <div className="muted" style={{ fontSize: 13 }}>Válido hasta el {fdy(v.until)}</div>}</div>)
-        : <p className="muted" style={{ margin: 0 }}>No tienes bonos activos.</p>}
-      <b>Reservar</b>
-      <span className="muted" style={{ fontSize: 13 }}>Puedes reservar con {cf.bookAhead} días de antelación. <Link href={RA.mas(c.id, "cancelacion")}>Política de cancelación</Link></span>
-      {hs.length ? hs.map((h) => {
-        const conHuecos = days.map((d) => [d, huecos(k, h, d)] as [string, string[]]).filter(([, sl]) => sl.length);
-        return (
-          <div key={h.id} className="card" style={{ padding: 12 }}>
-            <b>{h.title}</b><div className="muted" style={{ fontSize: 13 }}>{h.mode} · {h.dur} min</div>
-            {conHuecos.length ? conHuecos.map(([d, sl]) => <div key={d}>
-              <div style={{ marginTop: 8, fontSize: 13, fontWeight: 600 }}>{DIA[pd(d).getDay()]} {fd(d)}</div>
-              <div className="row" style={{ gap: 6 }}>{sl.slice(0, 6).map((t) => <button key={t} className="s" onClick={() => reservar(h, d, t)}>{t}</button>)}</div>
-            </div>) : <p className="muted">Sin huecos en estos días.</p>}
-          </div>
-        );
-      }) : <p className="muted" style={{ margin: 0 }}>Tu entrenador no tiene horarios de citas publicados.</p>}
     </>
   );
 }
