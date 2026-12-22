@@ -3,6 +3,7 @@
 // cuándo se considera lleno un grupo, cuántos se crean y si se crean solos al llenarse.
 // También las variables de texto de la campaña ({{enlace_clase_1}}, {{fecha_clase_1}}…) para mensajes, nombres y descripciones.
 import { useEffect, useState } from "react";
+import { VarsCampana } from "./VarsCampana";
 import { useMarketing } from "@/marketing/Contexto";
 import {
   cambioMasivo, cfgGrupo, claveDe, crearGrupos, heredada, guardarCampana, leerTodosNumeros, reponerGrupos, subirArchivo, topeDe, varsCampana,
@@ -93,10 +94,11 @@ export function AjustesCampana({ d, c }: { d: Datos; c: Campana }) {
       <div className="sis-sec">
         <h3>👥 Grupos de esta campaña</h3>
         <p className="sis-mut">Así se crean los grupos nuevos de la campaña (a mano, al llenarse o desde la secuencia). Al guardar, lo que cambies aquí se cambia también en todos los grupos que ya tiene (con pausas; no cierres la pantalla hasta que acabe).</p>
+        <VarsCampana d={d} c={c}>
         <div className="sis-ed">
           <label>Nombre de cada grupo
             <input type="text" value={cfg.nombre ?? ""} disabled={!editor} onChange={(e) => set({ nombre: e.target.value })} placeholder="{{campana}} {n}" />
-            <small className="sis-mut">{"{n}"} = número del grupo (1, 2, 3…). Puedes usar las variables de abajo.</small>
+            <small className="sis-mut">{"{n}"} = número del grupo (1, 2, 3…). Puedes usar variables.</small>
           </label>
           <label>Descripción<textarea rows={4} value={cfg.descripcion ?? ""} disabled={!editor} onChange={(e) => set({ descripcion: e.target.value })} placeholder="Bienvenido al grupo del webinar. La clase 1 es el {{fecha_clase_1}} a las {{hora_clase_1}}…" /></label>
           <label>Foto
@@ -114,6 +116,7 @@ export function AjustesCampana({ d, c }: { d: Datos; c: Campana }) {
             </select>
           </label>
         </div>
+        </VarsCampana>
       </div>
 
       <div className="sis-sec">
@@ -196,11 +199,11 @@ export function VariablesCampana({ d, c }: { d: Datos; c: Campana }) {
       <div className="com-fila"><h3>🔤 Variables de texto</h3><span className="sp" />
         {d.editor && <button type="button" className="btn mini" onClick={() => setEd(true)}>{Object.keys(c.variables ?? {}).some((k) => !heredada(c, k)) ? "Editar variables" : "+ Añadir variables"}</button>}</div>
       <p className="sis-mut">Escríbelas entre dobles llaves en mensajes, nombres y descripciones, y se cambian solas por su valor. Al duplicar la campaña se copian; cambia los enlaces en la nueva y todos sus mensajes quedan al día. Pulsa una para copiarla.</p>
-      {c.edicion_id && <p className="sis-mut">🚀 Las marcadas vienen del lanzamiento del embudo y se cambian allí. Si aquí pones otro valor con el mismo nombre, en esta campaña manda el tuyo.</p>}
+      {c.edicion_id && <p className="sis-mut">🔁 Las marcadas vienen del lanzamiento del embudo y se cambian allí. Si aquí pones otro valor con el mismo nombre, en esta campaña manda el tuyo.</p>}
       <div className="com-vars">
         {vs.map((v) => (
           <button key={v.k} type="button" className={"com-var" + (v.auto ? " auto" : "")} onClick={() => copiar(v.k)} title={v.embudo ? "Del lanzamiento del embudo" : v.auto ? "Automática (sale del nombre o de las fechas clave)" : "Propia de esta campaña"}>
-            <code>{v.embudo ? "🚀 " : ""}{`{{${v.k}}}`}</code><span>{v.v || <i>vacía</i>}</span>
+            <code>{v.embudo ? "🔁 " : ""}{`{{${v.k}}}`}</code><span>{v.v || <i>vacía</i>}</span>
           </button>
         ))}
       </div>

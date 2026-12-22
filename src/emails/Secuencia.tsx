@@ -198,9 +198,9 @@ function DeEmbudo({ s, eid, releer }: { s: TSecuencia; eid: string; releer: () =
     if (!window.confirm(v ? "Las fechas y las variables saldrán de los lanzamientos de ese embudo, en lugar de las escritas aquí. Cada persona irá con el lanzamiento que esté captando cuando entre. ¿Seguimos?" : "Se quedan las fechas de ahora, pero dejarán de moverse con el embudo y sus variables quedarán vacías. ¿Seguimos?")) return;
     setOcupado(true); try { await unirEmbudo(s.id, v || null); await releer(); aviso(v ? "Unida al embudo" : "Separada del embudo"); } catch (e) { aviso((e as Error).message); } setOcupado(false);
   };
-  return <div className="em-caja"><label>🚀 Embudo del que salen las fechas y las variables<select value={s.embudo_id ?? ""} disabled={!editor || !ops || ocupado} onChange={(e) => void elegir(e.target.value)}><option value="">Ninguno: escribo las fechas aquí</option>{ops?.map((o) => <option key={o.v} value={o.v}>{o.t}</option>)}</select></label>
+  return <div className="em-caja"><label>🔁 Embudo del que salen las fechas y las variables<select value={s.embudo_id ?? ""} disabled={!editor || !ops || ocupado} onChange={(e) => void elegir(e.target.value)}><option value="">Ninguno: escribo las fechas aquí</option>{ops?.map((o) => <option key={o.v} value={o.v}>{o.t}</option>)}</select></label>
     {s.embudo_id && <><ul>{s.eventos.map((e) => <li key={e.at}><b>{e.nombre}</b>: primera clase el {fecha(e.at)}</li>)}</ul>{!s.eventos.length && <p className="em-mut">Ese embudo aún no tiene ningún lanzamiento con fechas.</p>}
-      <p className="em-mut">Para cambiarlas, hazlo en el embudo y se mueven aquí solas. <Link href={`/marketing/embudos/${s.embudo_id}?ver=lanzamientos`}>Abrir sus lanzamientos</Link></p></>}</div>;
+      <p className="em-mut">Para cambiarlas, hazlo en el embudo y se mueven aquí solas. <Link href={`/marketing/embudos/${s.embudo_id}?ver=recurrencia`}>Abrir su 🔁 Recurrencia</Link></p></>}</div>;
 }
 
 function Fechas({ s, releer }: { s: TSecuencia; releer: () => Promise<void> }) {

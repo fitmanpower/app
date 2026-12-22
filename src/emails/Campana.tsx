@@ -9,10 +9,11 @@ import {
   accionCampana, borrarCampana, clicsDe, contar, crearCampana, diasPara, fecha, FILTROS, guardarCampana, leerAjustes, leerCampana, leerListas, leerPersonas, leerResumen, llamar, madridAIso, nf, pct, POR_PAGINA, programar,
   type Ajustes, type Campana as TCampana, type Lista, type Persona, type Resumen,
 } from "./datos";
-import { leerSecuencia, leerSegmentos, type Secuencia, type Segmento } from "./datosSecuencias";
+import { leerSecuencia, leerSegmentos, unirEmbudo, type Secuencia, type Segmento } from "./datosSecuencias";
 import { conEvento, enlaceWa, leerWa, renderizar, revisar, variables, VARIABLES_EVENTO, type Bloque, type Evento } from "./email";
 import { nuevoId } from "./plantillas";
 import { lanzActual } from "@/marketing/embudos/lanzamientos";
+import { ConVariables } from "@/marketing/vistas/embudos/Variables";
 import { ESTADOS } from "./VistaEmails";
 
 export function Campana({ id }: { id: string }) {
@@ -26,7 +27,7 @@ export function Campana({ id }: { id: string }) {
   const [vars, setVars] = useState<Record<string, string> | undefined>();   // las del lanzamiento, si la secuencia va con un embudo
   const [res, setRes] = useState<Resumen | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const leer = useCallback(() => leerCampana(id).then(async (x) => { if (x?.secuencia_id) { const s = await leerSecuencia(x.secuencia_id); if (s?.embudo_id) setVars((await lanzActual(s.embudo_id))?.vars ?? {}); setSec(s); } setC(x ?? "no"); }, (e) => setError((e as Error).message)), [id]);
+  const leer = useCallback(() => leerCampana(id).then(async (x) => { if (x?.secuencia_id) { const s = await leerSecuencia(x.secuencia_id); if (s?.embudo_id) setVars((await lanzActual(s.embudo_id))?.vars ?? {}); setSec(s); } else if (x?.embudo_id) setVars((await lanzActual(x.embudo_id))?.vars ?? {}); setC(x ?? "no"); }, (e) => setError((e as Error).message)), [id]);
   useEffect(() => {
     void leer();
     Promise.all([leerAjustes(eid), leerListas(eid), leerResumen(eid)]).then(([a, l, r]) => { setAj(a); setListas(l); setRes(r); }, (e) => setError((e as Error).message));
@@ -38,7 +39,7 @@ export function Campana({ id }: { id: string }) {
   if (!c) return <div className="center">Cargando…</div>;
   if (c === "no") return <main className="em"><p>Este email no existe. <Link href="/emails">Volver</Link></p></main>;
   return <main className="em">{!sec && <p className="em-volver"><Link href="/emails">← Newsletters</Link></p>}
-    {c.estado === "borrador" && editor ? <Editor key={c.id} c={c} aj={aj} listas={listas} segs={segs} sec={sec} vars={vars} res={res} releer={leer} /> : <>{sec && <VolverSec sec={sec} />}<Resultados c={c} aj={aj} listas={listas} segs={segs} releer={leer} /></>}
+    {c.estado === "borrador" && editor ? <Editor key={c.id} c={c} aj={aj} listas={listas} segs={segs} sec={sec} vars={vars} ponerVars={setVars} res={res} releer={leer} /> : <>{sec && <VolverSec sec={sec} />}<Resultados c={c} aj={aj} listas={listas} segs={segs} releer={leer} /></>}
   </main>;
 }
 
@@ -63,11 +64,17 @@ function Previa({ c, aj, evento = null }: { c: Pick<TCampana, "nombre" | "asunto
   </div>;
 }
 
-function Editor({ c: ini, aj, listas, segs, sec, vars, res, releer }: { c: TCampana; aj: Ajustes | null; listas: Lista[]; segs: Segmento[]; sec: Secuencia | null; vars?: Record<string, string>; res: Resumen | null; releer: () => Promise<void> }) {
+function Editor({ c: ini, aj, listas, segs, sec, vars, ponerVars, res, releer }: { c: TCampana; aj: Ajustes | null; listas: Lista[]; segs: Segmento[]; sec: Secuencia | null; vars?: Record<string, string>; ponerVars: (v: Record<string, string>) => void; res: Resumen | null; releer: () => Promise<void> }) {
   const { sesion, aviso } = useMarketing();
   const router = useRouter();
   const [c, setC] = useState(() => ({ nombre: ini.nombre, asunto: ini.asunto, previo: ini.previo, bloques: ini.bloques, listas: ini.listas, segmento: ini.segmento, segmento_id: ini.segmento_id }));
-  const [evento] = useState<Evento | null>(() => { const e = eventoDe(sec, Date.now()); return e && vars ? { ...e, vars } : e; });
+  const [embudo, setEmbudo] = useState(sec ? sec.embudo_id : ini.embudo_id ?? null);
+  const [base] = useState<Evento | null>(() => eventoDe(sec, Date.now()));
+  const evento = useMemo<Evento | null>(() => (vars ? { ...(base ?? { at: "" }), vars } : base), [base, vars]);
+  const elegirEmbudo = async (id: string) => {
+    if (sec && !window.confirm("Las fechas y las variables de toda la secuencia saldrán de los lanzamientos de ese embudo, en lugar de las que tenga escritas. ¿Seguimos?")) return;
+    try { if (sec) await unirEmbudo(sec.id, id); else await guardarCampana(ini.id, { embudo_id: id }); ponerVars((await lanzActual(id))?.vars ?? {}); setEmbudo(id); } catch (e) { aviso((e as Error).message); }
+  };
   const [guardado, setGuardado] = useState<"si" | "no" | "error">("si");
   const [n, setN] = useState<number | null>(null);
   const [cuando, setCuando] = useState("");
@@ -116,7 +123,7 @@ function Editor({ c: ini, aj, listas, segs, sec, vars, res, releer }: { c: TCamp
       <span className="sp" />{sec ? <button type="button" className="btn primary" onClick={volver}>Listo</button> : <button type="button" className="btn danger ghost" onClick={async () => { if (!window.confirm("¿Borrar este borrador?")) return; try { await borrarCampana(ini.id); sucio.current = false; router.push("/emails"); } catch (e) { aviso((e as Error).message); } }}>Borrar</button>}</div>
     {sec?.estado === "activa" && <div className="em-alerta">Esta secuencia está activa: lo que cambies aquí vale para los siguientes envíos.</div>}
     <div className="em-editor">
-      <div>
+      <div><ConVariables embudo={embudo} alElegir={(id) => void elegirEmbudo(id)} alCambiar={ponerVars}>
         <label>Asunto<input value={c.asunto} onChange={(e) => cambiar({ asunto: e.target.value })} placeholder="{{nombre|Hola}}, …" /></label>
         <label>Texto de vista previa (se lee junto al asunto)<input value={c.previo} onChange={(e) => cambiar({ previo: e.target.value })} /></label>
         {c.bloques.map((b, i) => <div key={b.id} className="em-bloque">
@@ -134,9 +141,9 @@ function Editor({ c: ini, aj, listas, segs, sec, vars, res, releer }: { c: TCamp
             <input aria-label="Descripción" placeholder="Qué se ve en la imagen" value={b.alt} onChange={(e) => bloque(i, { alt: e.target.value })} />
             <input aria-label="Enlace" placeholder="Enlace al pulsarla (opcional)" value={b.enlace ?? ""} onChange={(e) => bloque(i, { enlace: e.target.value })} /></>}
         </div>)}
-        {vars && <details className="em-caja"><summary>🔤 Variables del lanzamiento</summary><p className="em-mut">Pulsa una para copiarla. Cada persona recibe las de su lanzamiento.</p>
-          <div className="em-fila">{Object.entries(vars).map(([k, v]) => <button key={k} type="button" className="btn mini" title={v} onClick={() => navigator.clipboard.writeText(`{{${k}}}`).then(() => aviso(`{{${k}}} copiado`), () => aviso(`{{${k}}}`))}>{`{{${k}}}`}</button>)}</div></details>}
         <div className="em-fila">{TIPOS.map((t) => <button key={t.t} type="button" className="btn mini" onClick={() => cambiar({ bloques: [...c.bloques, vacio(t.t)] })}>+ {t.n}</button>)}</div>
+        {embudo && !sec && <p className="em-mut">Las fechas y variables son las del próximo lanzamiento de su embudo en el momento de enviarlo. <button type="button" className="em-enlace" onClick={async () => { try { await guardarCampana(ini.id, { embudo_id: null }); setEmbudo(null); ponerVars({}); } catch (e) { aviso((e as Error).message); } }}>Quitar el embudo</button></p>}
+        </ConVariables>
 
         {!sec && <div className="em-caja"><h2>A quién</h2>
           {!listas.length && <p className="em-mut">Aún no hay listas. <Link href="/emails?v=contactos">Añadir contactos</Link></p>}

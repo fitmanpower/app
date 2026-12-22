@@ -6,10 +6,12 @@ import { useCallback, useEffect, useRef, useState, type DragEvent, type MouseEve
 import { useMarketing } from "@/marketing/Contexto";
 import { crearFormularioLanding, enlaceLanding, guardarAB, guardarPagina, leerDestinos, leerEventos, leerPagina, leerPaginas, publicarPagina, quedarseCon, type Destinos, type Evento, type Pagina } from "../datos";
 import { PanelAB } from "./PanelAB";
-import { CATALOGO, nombreBloque, nuevaSeccion, nuevoBloque, resumenBloque, revisar, type Bloque, type Landing, type TestAB } from "../modelo";
+import { datosLanz } from "@/marketing/embudos/lanzamientos";
+import { ConVariables } from "@/marketing/vistas/embudos/Variables";
+import { CATALOGO, conLanzamiento, nombreBloque, nuevaSeccion, nuevoBloque, resumenBloque, revisar, type Ajustes, type Bloque, type Landing, type TestAB } from "../modelo";
 import * as op from "../ops";
 import { Render, urlFuente } from "../Render";
-import { PropsAparecer, PropsBloque, PropsHitos, PropsPagina, PropsSeccion } from "./Propiedades";
+import { PropsAparecer, PropsBloque, PropsHitos, PropsPagina, PropsSeccion, type Lanz } from "./Propiedades";
 import { LineasScroll, MapaCalor, resumen, Retencion } from "./Estadisticas";
 import { PLANTILLAS } from "../plantillas";
 
@@ -49,6 +51,10 @@ export function Editor({ id }: { id: string }) {
   const [contA, setContA] = useState<Landing | null>(null);
   const ponerA = (c: Landing | null) => { aRef.current = c; setContA(c); };
   const [verAB, setVerAB] = useState(false);
+  // Fechas y variables del lanzamiento, si la página va con un embudo (se piden otra vez al cambiar una variable).
+  const [lz, setLz] = useState<{ de: string; d: Lanz } | null>(null), [vezLanz, setVezLanz] = useState(0);
+  const emb = l?.ajustes.embudo, qLanz = l?.ajustes.lanz, lanz = lz && lz.de === `${emb}|${qLanz}` ? lz.d : null;
+  useEffect(() => { if (!emb) return; let vivo = true; datosLanz(emb, qLanz).then((d) => { if (vivo) setLz({ de: `${emb}|${qLanz}`, d }); }, (e) => aviso((e as Error).message)); return () => { vivo = false; }; }, [emb, qLanz, vezLanz, aviso]);
   const ponerAB = (x: TestAB | null) => { abRef.current = x; setAb(x); };
   useEffect(() => {
     if (!verDatos) return;
@@ -122,6 +128,7 @@ export function Editor({ id }: { id: string }) {
     ultimoCampo.current = { k, at: ahora };
     cambiar(f, juntar);
   };
+  const ponerAjustes = (c: Partial<Ajustes>) => cambiarCampo("ajustes" + Object.keys(c).join(), (x) => ({ ...x, ajustes: { ...x.ajustes, ...c } }));
   const historia = (de: React.RefObject<Landing[]>, a: React.RefObject<Landing[]>) => {
     const x = de.current.pop(); if (!x || !lRef.current) return;
     a.current.push(lRef.current); lRef.current = x; setL(x); setEstado("pendiente"); contarHist();
@@ -338,7 +345,7 @@ export function Editor({ id }: { id: string }) {
         {editor && (confirmar ? <span className="frm-confirmar">
           <button type="button" className="btn mini primary" onClick={publicar}>Sí, publicar</button>
           <button type="button" className="btn mini ghost" onClick={() => setConfirmar(null)}>Cancelar</button>
-        </span> : <button type="button" className="btn mini primary" disabled={!cambiosSinPublicar && p.activo} onClick={() => setConfirmar(revisar(l))}>{p.publicado ? (cambiosSinPublicar ? "Publicar cambios" : "Publicada ✓") : "Publicar"}</button>)}
+        </span> : <button type="button" className="btn mini primary" disabled={!cambiosSinPublicar && p.activo} onClick={() => setConfirmar(revisar(l, lanz?.vars))}>{p.publicado ? (cambiosSinPublicar ? "Publicar cambios" : "Publicada ✓") : "Publicar"}</button>)}
       </header>
       {confirmar && confirmar.length > 0 && <ul className="frm-avisos">{confirmar.map((a, i) => <li key={i}>{a}</li>)}</ul>}
 
@@ -397,7 +404,7 @@ export function Editor({ id }: { id: string }) {
           onDragOver={(e) => { if (!arrastre.current) return; e.preventDefault(); const m = destinoDe(e); if (m?.id !== marca?.id || m?.pos !== marca?.pos) setMarca(m); }}
           onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setMarca(null); }}
           onDrop={soltar}>
-          <Render landing={l} editor />
+          <Render landing={lanz ? conLanzamiento(l, lanz) : l} editor />
           {verDatos && eventos && <>
             <MapaCalor lienzo={lienzo} eventos={evs.filter((e) => e.tipo === "clic" && e.movil === movil)} version={l} />
             <LineasScroll eventos={evs.filter((e) => e.movil === movil)} />
@@ -418,9 +425,9 @@ export function Editor({ id }: { id: string }) {
           {sel && <button type="button" className="frm-x" title="Ver ajustes de la página" onClick={() => setSel(null)}>✕</button>}
         </div>
         <div className="lpe-der-cuerpo" key={sel ? sel.id : "pagina"}>
-          <fieldset disabled={!editor}>
+          <fieldset disabled={!editor}><ConVariables embudo={l.ajustes.embudo} modo={l.ajustes.lanz} alElegir={(embudo) => ponerAjustes({ embudo })} alCambiar={() => setVezLanz((n) => n + 1)}>
             {sel?.t === "b" && bSel ? <>
-              <PropsBloque b={bSel} l={l} eid={sesion.empresaId} destinos={destinos} secciones={l.secciones} nuevoForm={nuevoForm}
+              <PropsBloque b={bSel} l={l} eid={sesion.empresaId} destinos={destinos} secciones={l.secciones} nuevoForm={nuevoForm} lanz={lanz} ponerAjustes={ponerAjustes}
                 on={(c) => cambiarCampo(bSel.id + Object.keys(c).join(), (x) => op.cambiarBloque(x, bSel.id, c))} />
               {bSel.tipo === "video" ? <PropsHitos b={bSel} on={(hitos) => cambiar((x) => op.cambiarBloque(x, bSel.id, { hitos }))} />
                 : <PropsAparecer b={bSel} l={l} on={(estilo) => cambiar((x) => op.cambiarBloque(x, bSel.id, { estilo }))} />}
@@ -446,8 +453,8 @@ export function Editor({ id }: { id: string }) {
               <PropsPagina a={l.ajustes} eid={sesion.empresaId} destinos={destinos} grupos={grupos} nuevoForm={nuevoForm}
                 nombre={p.nombre} slug={p.slug} grupo={p.grupo}
                 onNombre={(nombre) => guardarDatos({ nombre })} onGrupo={(grupo) => { setP({ ...p, grupo }); guardarDatos({ grupo }); }} onSlug={(slug) => guardarDatos({ slug })}
-                on={(c) => cambiarCampo("ajustes" + Object.keys(c).join(), (x) => ({ ...x, ajustes: { ...x.ajustes, ...c } }))} /></>}
-          </fieldset>
+                on={ponerAjustes} /></>}
+          </ConVariables></fieldset>
         </div>
       </aside>
     </div>

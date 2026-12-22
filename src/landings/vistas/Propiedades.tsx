@@ -1,12 +1,14 @@
 "use client";
 // Panel derecho del editor: lo que se puede cambiar del bloque, la sección o la página elegida.
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { cuando, leerEmbudosLanz, type datosLanz } from "@/marketing/embudos/lanzamientos";
 import { aMinutos, deMinutos, FUENTES, nombreBloque, PANTALLA, videoMedible, videosDe, type Ajustes, type Alinear, type Bloque, type Estilo, type EventoPixel, type Hito, type Landing, type Seccion, esDeFuera } from "../modelo";
 import { subirImagen } from "../datos";
 import { supabase } from "@/lib/supabase";
 import { duracionTxt, guardarPantalla, leerPantallas, type PantallaFila } from "@/pantallas/datos";
 
 type Destinos = { formularios: { id: string; slug: string; nombre: string; activo: boolean }[]; calendarios: { slug: string; nombre: string }[] };
+export type Lanz = Awaited<ReturnType<typeof datosLanz>>;
 /** Crea un formulario de registro nuevo (desde el editor) y devuelve su slug. */
 export type NuevoForm = (nombre: string) => Promise<string>;
 
@@ -86,7 +88,18 @@ function EstiloComun({ e, on, texto }: { e: Estilo; on: (x: Estilo) => void; tex
   </details>;
 }
 
-export function PropsBloque({ b, on, eid, destinos, secciones, l, nuevoForm }: { b: Bloque; on: (x: Partial<Bloque>) => void; eid: string; destinos: Destinos; secciones: Seccion[]; l: Landing; nuevoForm?: NuevoForm }) {
+/** Embudo del que salen las fechas y variables de la página, y qué lanzamiento usa. */
+export function EmbudoDe({ a, eid, on }: { a: Ajustes; eid: string; on: (x: Partial<Ajustes>) => void }) {
+  const [ops, setOps] = useState<{ id: string; nombre: string }[] | null>(null);
+  useEffect(() => { let vivo = true; leerEmbudosLanz(eid).then((x) => { if (vivo) setOps(x); }, () => { if (vivo) setOps([]); }); return () => { vivo = false; }; }, [eid]);
+  return <>
+    <Campo t="🔁 Fechas y variables de" ayuda="Con un embudo puedes escribir sus variables en los textos y botones, y poner cuentas atrás hasta sus clases">
+      <select value={a.embudo ?? ""} disabled={!ops} onChange={(e) => on({ embudo: e.target.value || undefined })}><option value="">Ningún embudo</option>{(ops ?? []).map((o) => <option key={o.id} value={o.id}>{o.nombre}</option>)}</select></Campo>
+    {a.embudo && <Campo t="De qué lanzamiento"><select value={a.lanz ?? "capta"} onChange={(e) => on({ lanz: e.target.value as Ajustes["lanz"] })}><option value="capta">El próximo (página de registro)</option><option value="clases">El que ya está en clases (página de venta)</option></select></Campo>}
+  </>;
+}
+
+export function PropsBloque({ b, on, eid, destinos, secciones, l, nuevoForm, lanz, ponerAjustes }: { lanz: Lanz; ponerAjustes: (x: Partial<Ajustes>) => void; b: Bloque; on: (x: Partial<Bloque>) => void; eid: string; destinos: Destinos; secciones: Seccion[]; l: Landing; nuevoForm?: NuevoForm }) {
   const est = <EstiloComun e={b.estilo ?? {}} on={(estilo) => on({ estilo })} texto={b.tipo === "texto" || b.tipo === "lista"} />;
   switch (b.tipo) {
     case "texto": return <>
@@ -170,9 +183,14 @@ export function PropsBloque({ b, on, eid, destinos, secciones, l, nuevoForm }: {
       {est}
     </>;
     case "cuenta": return <>
-      <Campo t="Cuenta atrás"><Opciones v={b.modo} on={(modo) => on({ modo })} ops={[["minutos", "Desde que entra"], ["fecha", "Hasta una fecha"]]} /></Campo>
+      <Campo t="Cuenta atrás"><Opciones v={b.modo} on={(modo) => on({ modo })} ops={[["minutos", "Desde que entra"], ["fecha", "Hasta una fecha"], ["lanzamiento", "🔁 Hasta una clase"]]} /></Campo>
       {b.modo === "minutos" ? <Campo t="Minutos" ayuda="Cada persona ve su propia cuenta (se recuerda si vuelve)"><Num v={b.minutos} on={(minutos) => on({ minutos })} min={1} max={10080} sufijo="min" /></Campo>
-        : <Campo t="Fecha y hora (hora de España)"><input type="datetime-local" value={b.fecha?.slice(0, 16) ?? ""} onChange={(e) => on({ fecha: e.target.value })} /></Campo>}
+        : b.modo === "lanzamiento" ? <>
+          <EmbudoDe a={l.ajustes} eid={eid} on={ponerAjustes} />
+          {l.ajustes.embudo && <Campo t="Hasta cuándo" ayuda="Al mover la clase o empezar el siguiente lanzamiento, la cuenta cambia sola"><select value={b.lanz_k ?? ""} onChange={(e) => on({ lanz_k: e.target.value })}>
+            <option value="">La primera clase</option>{(lanz?.lista ?? []).map((f) => <option key={f.k} value={f.k}>{f.nombre} · {cuando(f.at)}</option>)}{b.lanz_k && lanz && !lanz.lista.some((f) => f.k === b.lanz_k) && <option value={b.lanz_k}>⚠️ {b.lanz_k} (ya no existe)</option>}
+          </select></Campo>}
+        </> : <Campo t="Fecha y hora (hora de España)"><input type="datetime-local" value={b.fecha?.slice(0, 16) ?? ""} onChange={(e) => on({ fecha: e.target.value })} /></Campo>}
       <Campo t="Texto al terminar"><input value={b.textoFin ?? ""} onChange={(e) => on({ textoFin: e.target.value })} /></Campo>
       {est}
     </>;
@@ -234,6 +252,7 @@ export function PropsPagina({ a, on, eid, destinos, nombre, slug, grupo, onNombr
     <Campo t="Dirección" ayuda="team.fitmanpower.com/p/…">
       <span className="lpe-fila"><input value={s} onChange={(e) => setS(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))} />{s !== slug && <button type="button" className="btn mini" onClick={() => onSlug(s)}>Guardar</button>}</span>
     </Campo>
+    <EmbudoDe a={a} eid={eid} on={on} />
     <h3 className="lpe-h">Al compartir y en Google</h3>
     <Campo t="Título" ayuda="Sale en la pestaña del navegador y al compartir por WhatsApp"><input value={a.titulo} onChange={(e) => on({ titulo: e.target.value })} /></Campo>
     <Campo t="Descripción"><textarea rows={2} value={a.descripcion} onChange={(e) => on({ descripcion: e.target.value })} /></Campo>

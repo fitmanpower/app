@@ -2,6 +2,7 @@
 // Automatizaciones de cada campaña (cuando alguien entra o sale, cuando se llenan los grupos, en una fecha)
 // y los ajustes generales: protección anti-bloqueo, alertas externas y el registro completo (auditoría).
 import { useCallback, useEffect, useState } from "react";
+import { VarsCampana } from "./VarsCampana";
 import { useMarketing } from "@/marketing/Contexto";
 import {
   fechaHora, guardarAjustes, guardarCampana, leerAlertas, leerPrivados, leerTodosNumeros, probarAlerta, reglasDe, subirArchivo,
@@ -147,7 +148,7 @@ export function ReglasCampana({ d, c }: { d: Datos; c: Campana }) {
           );
         })}
       </ul>
-      {ed && <EditorRegla c={c} r={ed} onCerrar={() => setEd(null)} onGuardar={async (r) => {
+      {ed && <EditorRegla d={d} c={c} r={ed} onCerrar={() => setEd(null)} onGuardar={async (r) => {
         const ok = await guardar(reglas.some((y) => y.id === r.id) ? reglas.map((y) => y.id === r.id ? r : y) : [...reglas, r]);
         if (ok) { setEd(null); aviso("Automatización guardada"); }
       }} />}
@@ -156,7 +157,7 @@ export function ReglasCampana({ d, c }: { d: Datos; c: Campana }) {
   );
 }
 
-function EditorRegla({ c, r: inicial, onCerrar, onGuardar }: { c: Campana; r: Regla; onCerrar: () => void; onGuardar: (r: Regla) => Promise<void> }) {
+function EditorRegla({ d, c, r: inicial, onCerrar, onGuardar }: { d: Datos; c: Campana; r: Regla; onCerrar: () => void; onGuardar: (r: Regla) => Promise<void> }) {
   const { sesion, aviso } = useMarketing();
   const [r, setR] = useState<Regla>(inicial);
   const [foto, setFoto] = useState<File | null>(null);
@@ -186,7 +187,8 @@ function EditorRegla({ c, r: inicial, onCerrar, onGuardar }: { c: Campana; r: Re
   };
   return (
     <div className="sis-sec com-regla-ed">
-      <div className="sis-ed">
+<VarsCampana d={d} c={c}>
+<div className="sis-ed">
         <label>Cuando
           <select value={r.cuando} onChange={(e) => cambiarCuando(e.target.value as Regla["cuando"])}>
             {CUANDO.map((k) => <option key={k.k} value={k.k}>{k.ico} {k.t}</option>)}
@@ -248,6 +250,7 @@ function EditorRegla({ c, r: inicial, onCerrar, onGuardar }: { c: Campana; r: Re
           <button type="button" className="btn primary" disabled={ocupado} onClick={listo}>{ocupado ? "Guardando…" : "Guardar"}</button>
         </div>
       </div>
+</VarsCampana>
     </div>
   );
 }

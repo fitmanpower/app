@@ -3,6 +3,7 @@
 // acciones masivas, mover, enlaces por origen), Mensajes, Automatizaciones y Métricas.
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { VarsCampana } from "./VarsCampana";
 import { useMarketing } from "@/marketing/Contexto";
 import {
   borrarEnlace, cambioMasivo, crearEnlace, crearGrupos, duplicarCampana, enlaceCampana, fechaHora, guardarCampana, guardarGrupo,
@@ -244,7 +245,7 @@ function FichaCampana({ d, c, sincronizar, sincronizando }: { d: Datos; c: Campa
       {modal === "vincular" && <Vincular d={d} c={c} onCerrar={() => setModal(null)} sincronizar={sincronizar} sincronizando={sincronizando} />}
       {modal === "duplicar" && <Duplicar d={d} c={c} onCerrar={() => setModal(null)} onHecho={(id) => { setModal(null); router.push(`${ruta}?c=${id}&p=secuencia`); }} />}
       {modal === "crear" && <CrearGrupo d={d} c={c} onCerrar={() => setModal(null)} />}
-      {modal === "masivo" && <Masivo d={d} ids={elegidos} onCerrar={() => setModal(null)} />}
+      {modal === "masivo" && <Masivo d={d} c={c} ids={elegidos} onCerrar={() => setModal(null)} />}
       {modal === "mover" && <Mover d={d} c={c} ids={elegidos} onCerrar={() => { setModal(null); setSel(new Set()); }} />}
     </section>
   );
@@ -362,7 +363,8 @@ function CrearGrupo({ d, c, onCerrar }: { d: Datos; c: Campana; onCerrar: () => 
   const [ocupado, setOcupado] = useState(false);
   return (
     <Modal titulo="Crear grupos nuevos" onCerrar={onCerrar}>
-      <div className="sis-ed">
+<VarsCampana d={d} c={c}>
+<div className="sis-ed">
         <label>Nombre<input type="text" value={nombre} onChange={(e) => setNombre(e.target.value)} /><small className="sis-mut">{"{n}"} = número del grupo en la campaña. Lo de aquí sale de ⚙ Ajustes de la campaña{cfg.foto ? " (también la foto)" : ""}.</small></label>
         <label>Descripción<textarea rows={3} value={desc} onChange={(e) => setDesc(e.target.value)} /></label>
         <label>Cuántos<input type="number" min={1} max={10} value={cant} onChange={(e) => setCant(Number(e.target.value) || 1)} /></label>
@@ -375,11 +377,12 @@ function CrearGrupo({ d, c, onCerrar }: { d: Datos; c: Campana; onCerrar: () => 
           setOcupado(false);
         }}>{ocupado ? "Creando (con pausas para no bloquear el número)…" : "Crear"}</button></div>
       </div>
+</VarsCampana>
     </Modal>
   );
 }
 
-function Masivo({ d, ids, onCerrar }: { d: Datos; ids: string[]; onCerrar: () => void }) {
+function Masivo({ d, c, ids, onCerrar }: { d: Datos; c: Campana; ids: string[]; onCerrar: () => void }) {
   const { sesion, aviso } = useMarketing();
   const [nombre, setNombre] = useState("");
   const [desc, setDesc] = useState<string | null>(null);
@@ -400,7 +403,8 @@ function Masivo({ d, ids, onCerrar }: { d: Datos; ids: string[]; onCerrar: () =>
   };
   return (
     <Modal titulo={`Acciones masivas · ${ids.length} grupos`} onCerrar={onCerrar}>
-      <div className="sis-ed">
+<VarsCampana d={d} c={c}>
+<div className="sis-ed">
         <label>Nuevo nombre (vacío = no cambiar)<input type="text" value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Comunidad FitManPower {n}" /></label>
         <label className="com-check"><input type="checkbox" checked={desc !== null} onChange={(e) => setDesc(e.target.checked ? "" : null)} /> Cambiar descripción</label>
         {desc !== null && <textarea rows={4} value={desc} onChange={(e) => setDesc(e.target.value)} />}
@@ -417,6 +421,7 @@ function Masivo({ d, ids, onCerrar }: { d: Datos; ids: string[]; onCerrar: () =>
         </label>
         <div className="com-fila"><button type="button" className="btn primary" disabled={ocupado || (!nombre.trim() && desc === null && !foto && !chat && !info)} onClick={aplicar}>{ocupado ? "Aplicando con pausas…" : "Aplicar a todos"}</button></div>
       </div>
+</VarsCampana>
     </Modal>
   );
 }

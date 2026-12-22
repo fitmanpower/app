@@ -1,14 +1,15 @@
 "use client";
-// Lanzamientos de un embudo: fechas y variables que usan a la vez las comunidades, los emails y los calendarios.
+// 🔁 Recurrencia: los lanzamientos de un embudo, con las fechas y variables que usan a la vez las comunidades, los emails y los calendarios.
 // Se mueven todos de una vez y el siguiente se puede crear solo, para que uno capte mientras otro da las clases.
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMarketing } from "../../Contexto";
 import {
-  aIso, aMadrid, buscarDirectos, captacion, clasesNuevas, claveVar, conFechas, crearLanzamiento, cuando, esClase, estadoLanz, guardarComunes, guardarLanzamiento, leerUnidos, listo, llevaFecha, mover, rango,
+  aIso, aMadrid, buscarDirectos, captacion, clasesNuevas, claveVar, conFechas, crearLanzamiento, cuando, esClase, estadoLanz, guardarComunes, guardarLanzamiento, entornoDe, leerUnidos, listo, mover, rango,
   siguiente, sumarDias, textoAgente, unir, varsDe, vista, type EmbudoLanz, type EstadoLanz, type FechaLanz, type Lanzamiento, type TipoFecha, type Unidos, type Vista,
 } from "../../embudos/lanzamientos";
 import type { Edicion, Embudo } from "../../embudos/logica";
+import { ListaVariables } from "./Variables";
 import "./lanzamientos.css";
 
 const ESTADOS: Record<EstadoLanz, { t: string; c: string }> = {
@@ -41,16 +42,15 @@ export function Lanzamientos({ emb, eds, recargar }: { emb: Embudo; eds: Edicion
   };
   return <div className="lz">
     <div className="lz-fila">
-      <p style={{ flex: "1 1 320px" }}>Pon aquí las fechas y las variables de cada lanzamiento. Las usan a la vez <b>comunidades, emails y calendarios</b>.</p>
+      <p style={{ flex: "1 1 320px" }}>Pon aquí las fechas y las variables de cada lanzamiento. Las usan a la vez <b>comunidades, emails, calendarios y landings</b>.</p>
       {editor && <><button type="button" className="btn" disabled={buscando} onClick={buscar}>{buscando ? "Buscando…" : "🔎 Buscar directos en YouTube"}</button><button type="button" className="btn primary" onClick={() => setNuevo(true)}>+ Nuevo lanzamiento</button></>}
     </div>
     <Automatico key={JSON.stringify(b.lanz)} b={b} hayFechas={vivos.length > 0 || viejos.some((x) => x.r)} recargar={recargar} />
     {!vivos.length && <div className="empty">No hay ningún lanzamiento próximo con fechas.{editor ? " Crea uno: solo te pide el día y la hora de la primera clase." : ""}</div>}
-    {vivos.map(({ e, st }, i) => <Tarjeta key={e.id + JSON.stringify([e.nombre, e.fechas, e.variables, e.inicio, e.fin, b.variables])} b={b} e={e} st={st} ahora={ahora} unidos={unidos} abierta={i === 0} recargar={todo} />)}
-    <Comunes key={JSON.stringify(b.variables)} b={b} recargar={recargar} />
+    {vivos.map(({ e, st }, i) => <Tarjeta key={e.id} b={b} todos={ls} e={e} st={st} ahora={ahora} unidos={unidos} abierta={i === 0} recargar={todo} />)}
     {unidos && <UnidosEmbudo b={b} u={unidos} recargar={leer} />}
     {viejos.length > 0 && <details><summary className="lz-fila" style={{ cursor: "pointer", minHeight: 40 }}><b>Anteriores y sin fechas ({viejos.length})</b></summary>
-      <div className="lz" style={{ marginTop: 10 }}>{viejos.map(({ e, st }) => <Tarjeta key={e.id + JSON.stringify([e.nombre, e.fechas, e.variables, b.variables])} b={b} e={e} st={st} ahora={ahora} unidos={unidos} abierta={false} recargar={todo} />)}</div></details>}
+      <div className="lz" style={{ marginTop: 10 }}>{viejos.map(({ e, st }) => <Tarjeta key={e.id} b={b} todos={ls} e={e} st={st} ahora={ahora} unidos={unidos} abierta={false} recargar={todo} />)}</div></details>}
     {nuevo && <Nuevo b={b} cerrar={() => setNuevo(false)} recargar={todo} />}
   </div>;
 }
@@ -99,12 +99,12 @@ function Automatico({ b, hayFechas, recargar }: { b: EmbudoLanz; hayFechas: bool
   </div>;
 }
 
-function Tarjeta({ b, e, st, ahora, unidos, abierta, recargar }: { b: EmbudoLanz; e: Lanzamiento; st: EstadoLanz; ahora: number; unidos: Unidos | null; abierta: boolean; recargar: () => Promise<void> }) {
+function Tarjeta({ b, todos, e, st, ahora, unidos, abierta, recargar }: { b: EmbudoLanz; todos: Lanzamiento[]; e: Lanzamiento; st: EstadoLanz; ahora: number; unidos: Unidos | null; abierta: boolean; recargar: () => Promise<void> }) {
   const { editor, aviso } = useMarketing();
   const [ver, setVer] = useState(abierta), [editar, setEditar] = useState(false), [dlg, setDlg] = useState<"mover" | "siguiente" | null>(null);
   const [vars, setVars] = useState<Record<string, string> | null>(null);
-  const con = conFechas(e);
-  useEffect(() => { if (!ver || !con) return; let vivo = true; varsDe(e.id).then((x) => { if (vivo) setVars(x); }, () => undefined); return () => { vivo = false; }; }, [ver, con, e.id]);
+  const con = conFechas(e), cambios = JSON.stringify([e.nombre, e.fechas, e.variables, b.variables]);
+  useEffect(() => { if (!ver || !con) return; let vivo = true; varsDe(e.id).then((x) => { if (vivo) setVars(x); }, () => undefined); return () => { vivo = false; }; }, [ver, con, e.id, cambios]);
   const copiar = (t: string, q: string) => navigator.clipboard.writeText(t).then(() => aviso(q + " copiado"), () => aviso(t));
   const suyas = unidos?.comunidades.filter((c) => c.edicion_id === e.id) ?? [];
   const fs = con ? [...e.fechas].sort((x, y) => Date.parse(x.at) - Date.parse(y.at)) : [];
@@ -116,14 +116,14 @@ function Tarjeta({ b, e, st, ahora, unidos, abierta, recargar }: { b: EmbudoLanz
     </div>}
     {ver && <>
       {editor && !editar && <div className="lz-fila" style={{ marginTop: 12 }}>
-        <button type="button" className="btn" onClick={() => setEditar(true)}>{con ? "✏️ Editar fechas y variables" : "+ Poner las fechas de las clases"}</button>
+        <button type="button" className="btn" onClick={() => setEditar(true)}>{con ? "✏️ Cambiar fechas" : "+ Poner las fechas de las clases"}</button>
         {con && <><button type="button" className="btn" onClick={() => setDlg("mover")}>↔️ Mover todo</button><button type="button" className="btn" onClick={() => setDlg("siguiente")}>⏭️ Crear el siguiente</button></>}
         {fs.some((f) => f.tipo === "directo" && Date.parse(f.at) > ahora) && <button type="button" className="btn" onClick={() => void copiar(textoAgente(b, e, vars ?? {}), "Texto para tu agente")}>🤖 Copiar datos para StreamYard</button>}
       </div>}
       {editar && <Editor b={b} e={e} cerrar={() => setEditar(false)} recargar={recargar} />}
       {con && !editar && <>
-        <div className="lz-sec"><h3>Variables (pulsa para copiar)</h3>
-          {!vars ? <p>Cargando…</p> : <div className="lz-chips">{Object.entries(vars).filter(([k]) => !/^(enlace|evento)_/.test(k) || k in e.variables || k in b.variables).sort(([x], [y]) => Number(!(x in e.variables || x in b.variables)) - Number(!(y in e.variables || y in b.variables)) || x.localeCompare(y)).map(([k, v]) => <button key={k} type="button" title={v} onClick={() => void copiar(`{{${k}}}`, `{{${k}}}`)}><code>{`{{${k}}}`}</code><span>{v || "vacía"}</span></button>)}</div>}</div>
+        <div className="lz-sec"><h3>🔤 Variables de este lanzamiento</h3><p>Pulsa una para copiarla o ✏️ para cambiarla. También salen, listas para poner y cambiar, donde escribes cada mensaje, email, aviso o landing.</p>
+          {vars ? <ListaVariables en={entornoDe(b, e, todos, vars)} editor={editor} pulsar={(t) => void copiar(t, t)} cambiada={recargar} /> : <p>Cargando…</p>}</div>
         {vars && fs.some((f) => vars["evento_" + f.k]) && <div className="lz-sec"><h3>Enlaces de cada clase</h3><p>No cambian nunca: dentro llevan siempre al directo que toque.</p>
           {fs.filter((f) => vars["evento_" + f.k]).map((f) => <div key={f.k} className="lz-fila" style={{ margin: "6px 0" }}><b style={{ minWidth: 90, fontSize: 13 }}>{f.nombre}</b>
             <span className="lz-chips">{vars["enlace_" + f.k] && <button type="button" onClick={() => void copiar(`{{enlace_${f.k}}}`, `{{enlace_${f.k}}}`)}>▶️ <code>{`{{enlace_${f.k}}}`}</code></button>}
@@ -154,27 +154,11 @@ function Enlace({ f, ahora }: { f: FechaLanz; ahora: number }) {
   return <small className={t - ahora < DIA ? "r" : undefined}>{f.tipo === "grabado" ? "Falta el enlace del vídeo" : "Falta crearlo en StreamYard"}</small>;
 }
 
-type Fila = { k: string; v: string };
-const filas = (v: Record<string, string>): Fila[] => Object.entries(v ?? {}).map(([k, x]) => ({ k, v: String(x) }));
-/** Pasa las filas a variables; devuelve el fallo si dos se llaman igual o pisan una automática. */
-function deFilas(fs: Fila[], fechas: { k: string }[]): { v: Record<string, string>; mal?: string } {
-  const v: Record<string, string> = {}, auto = new Set(["lanzamiento", "campana", "n", ...fechas.flatMap((f) => ["fecha_", "dia_", "hora_", "evento_"].map((p) => p + f.k))]);
-  for (const f of fs) { const k = claveVar(f.k); if (!k) { if (f.v.trim()) return { v, mal: "Hay una variable sin nombre." }; continue; } if (auto.has(k)) return { v, mal: `«${k}» ya existe sola; pon otro nombre.` }; if (k in v) return { v, mal: `Hay dos variables «${k}».` }; v[k] = f.v.trim(); }
-  return { v };
-}
-function EditorVars({ fs, set, ejemplo }: { fs: Fila[]; set: (f: Fila[]) => void; ejemplo: string }) {
-  const uno = (i: number, x: Partial<Fila>) => set(fs.map((f, j) => (j === i ? { ...f, ...x } : f)));
-  return <>{fs.map((f, i) => <div key={i} className="lz-var"><input aria-label="Nombre de la variable" value={f.k} placeholder="nombre" onChange={(e) => uno(i, { k: e.target.value })} onBlur={() => uno(i, { k: claveVar(f.k) })} />
-    <textarea aria-label={`Valor de ${f.k}`} rows={Math.min(5, f.v.split("\n").length)} value={f.v} placeholder={ejemplo} onChange={(e) => uno(i, { v: e.target.value })} /><button type="button" className="btn ghost" aria-label="Quitar variable" onClick={() => set(fs.filter((_, j) => j !== i))}>✕</button></div>)}
-    <div><button type="button" className="btn small" onClick={() => set([...fs, { k: "", v: "" }])}>+ Variable</button></div></>;
-}
-
 function Editor({ b, e, cerrar, recargar }: { b: EmbudoLanz; e: Lanzamiento; cerrar: () => void; recargar: () => Promise<void> }) {
   const { aviso } = useMarketing();
   const ini = { inicio: e.inicio ?? "", fin: e.fin ?? "", ih: (e.inicio_hora ?? "").slice(0, 5), fh: (e.fin_hora ?? "").slice(0, 5) };
   const [nombre, setNombre] = useState(e.nombre), [cap, setCap] = useState(ini), [oc, setOc] = useState(false);
   const [fs, setFs] = useState<(FechaLanz & { local: string })[]>(() => (conFechas(e) ? e.fechas : [{ k: "", nombre: "Clase 1", at: "", tipo: "directo" as const, min: 90 }]).map((f) => ({ ...f, local: f.at ? aMadrid(f.at) : "" })));
-  const [vs, setVs] = useState<Fila[]>(() => filas(e.variables));
   const uno = (i: number, x: Partial<FechaLanz & { local: string }>) => setFs(fs.map((f, j) => (j === i ? { ...f, ...x } : f)));
   const otra = () => { const u = fs.at(-1); setFs([...fs, { k: "", nombre: `Clase ${fs.filter(esClase).length + 1}`, at: "", local: u?.local ? sumarDias(u.local, 1) : "", tipo: "directo", min: 90 }]); };
   const guardar = async () => {
@@ -186,10 +170,9 @@ function Editor({ b, e, cerrar, recargar }: { b: EmbudoLanz; e: Lanzamiento; cer
     });
     if (fechas.some((f) => !f.at)) { aviso("Falta el día y la hora de alguna fecha."); return; }
     if (fechas.some((f) => urlMal(f.url))) { aviso("Los enlaces tienen que empezar por https://"); return; }
-    const { v, mal } = deFilas(vs, fechas); if (mal) { aviso(mal); return; }
     if (cap.inicio && cap.fin && cap.inicio > cap.fin) { aviso("La captación acaba antes de empezar."); return; }
     setOc(true);
-    try { await guardarLanzamiento(e.id, { nombre: nombre.trim() || e.nombre, fechas, variables: v, inicio: cap.inicio || null, fin: cap.fin || null, inicio_hora: cap.ih || null, fin_hora: cap.fh || null }); aviso("Guardado: ya está en comunidades, emails y calendarios"); cerrar(); await recargar(); }
+    try { await guardarLanzamiento(e.id, { nombre: nombre.trim() || e.nombre, fechas, inicio: cap.inicio || null, fin: cap.fin || null, inicio_hora: cap.ih || null, fin_hora: cap.fh || null }); aviso("Guardado: ya está en comunidades, emails, calendarios y landings"); cerrar(); await recargar(); }
     catch (x) { aviso((x as Error).message); setOc(false); }
   };
   return <div className="lz-sec lz-ed">
@@ -213,7 +196,6 @@ function Editor({ b, e, cerrar, recargar }: { b: EmbudoLanz; e: Lanzamiento; cer
       <div className="lz-fila"><span className="meta">{f.k ? `{{fecha_${f.k}}} · {{hora_${f.k}}}` : ""}</span><span className="sp" /><button type="button" className="btn ghost small danger" onClick={() => { if (!f.k || window.confirm(`¿Quitar «${f.nombre}»? Los mensajes que dependen de esa fecha se quedarán sin hora.`)) setFs(fs.filter((_, j) => j !== i)); }}>Quitar</button></div>
     </div>)}
     <div><button type="button" className="btn" onClick={otra}>+ Fecha</button></div>
-    <div className="lz-ed"><h3>Variables de este lanzamiento</h3><p>Si llevan una fecha escrita («jueves 14 de enero»), al mover o copiar el lanzamiento se cambia con el mismo formato.</p><EditorVars fs={vs} set={setVs} ejemplo="Del lunes 11 al jueves 14 de enero" /></div>
     <div className="lz-fila"><button type="button" className="btn primary" disabled={oc} onClick={guardar}>{oc ? "Guardando…" : "Guardar"}</button><button type="button" className="btn ghost" onClick={cerrar}>Cancelar</button></div>
   </div>;
 }
@@ -242,24 +224,6 @@ function Mover({ b, e, modo, cerrar, recargar }: { b: EmbudoLanz; e: Lanzamiento
   </Dialogo>;
 }
 
-function Comunes({ b, recargar }: { b: EmbudoLanz; recargar: () => Promise<void> }) {
-  const { editor, aviso } = useMarketing();
-  const [fs, setFs] = useState<Fila[]>(() => filas(b.variables)), [oc, setOc] = useState(false);
-  const cambia = JSON.stringify(fs) !== JSON.stringify(filas(b.variables));
-  const guardar = async () => {
-    const { v, mal } = deFilas(fs, []); if (mal) { aviso(mal); return; }
-    setOc(true);
-    try {
-      const con: string[] = []; for (const [k, x] of Object.entries(v)) if (x !== b.variables[k] && await llevaFecha(x)) con.push(k);
-      if (con.length && !window.confirm(`${con.map((k) => `«${k}»`).join(", ")} lleva${con.length > 1 ? "n" : ""} una fecha escrita. Aquí no se mueve, porque vale para todos los lanzamientos. Para que se mueva, ponla en las variables del lanzamiento. ¿Guardar así?`)) { setOc(false); return; }
-      await guardarComunes(b.id, { variables: v }); await recargar(); aviso("Variables guardadas");
-    } catch (e) { aviso((e as Error).message); setOc(false); }
-  };
-  return <div className="lz-caja lz-ed"><h2>🔤 Variables iguales en todos los lanzamientos</h2><p>El precio, el enlace de compra, el nombre del reto… Si un lanzamiento tiene otra con el mismo nombre, manda la suya.</p>
-    {editor ? <EditorVars fs={fs} set={setFs} ejemplo="https://… o el texto que quieras" /> : <div className="lz-chips">{fs.map((f) => <button key={f.k} type="button"><code>{`{{${f.k}}}`}</code><span>{f.v}</span></button>)}</div>}
-    {cambia && <div><button type="button" className="btn primary" disabled={oc} onClick={guardar}>Guardar variables</button></div>}</div>;
-}
-
 function UnidosEmbudo({ b, u, recargar }: { b: EmbudoLanz; u: Unidos; recargar: () => Promise<void> }) {
   const { editor, aviso } = useMarketing();
   const poner = async (tipo: "secuencias" | "agendas", id: string, si: boolean) => {
@@ -273,5 +237,5 @@ function UnidosEmbudo({ b, u, recargar }: { b: EmbudoLanz; u: Unidos; recargar: 
   return <div className="lz-caja lz-ed"><h2>🔗 Qué usa estas fechas y variables</h2>
     <h3>✉️ Secuencias de email</h3>{lista("secuencias", "Aún no hay ninguna secuencia.", (id) => `/emails/secuencias/${id}`)}
     <h3>📆 Calendarios de llamadas</h3>{lista("agendas", "Aún no hay ningún calendario.", () => "/ventas/agendas")}
-    <p>Las comunidades se unen dentro de cada lanzamiento, porque cada uno tiene la suya.</p></div>;
+    <p>Las comunidades se unen dentro de cada lanzamiento, porque cada uno tiene la suya. Las landings, en sus ajustes o al poner una cuenta atrás.</p></div>;
 }

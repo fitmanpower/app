@@ -30,7 +30,7 @@ export type Bloque =
   | { id: string; tipo: "boton"; texto: string; subtexto?: string; accion: AccionBoton; destino: string; completo?: boolean; colorBoton?: string; colorTexto?: string; pixel?: EventoPixel; estilo: Estilo }
   | { id: string; tipo: "formulario"; slug: string; alto?: number; estilo: Estilo }
   | { id: string; tipo: "calendario"; slug: string; alto?: number; estilo: Estilo }
-  | { id: string; tipo: "cuenta"; modo: "fecha" | "minutos"; fecha?: string; minutos?: number; textoFin?: string; estilo: Estilo }
+  | { id: string; tipo: "cuenta"; modo: "fecha" | "minutos" | "lanzamiento"; fecha?: string; /** modo «lanzamiento»: qué fecha del embudo («» = la primera clase). */ lanz_k?: string; minutos?: number; textoFin?: string; estilo: Estilo }
   | { id: string; tipo: "testimonios"; items: { nombre: string; texto: string; foto?: string; detalle?: string }[]; estilo: Estilo }
   | { id: string; tipo: "faq"; items: { p: string; r: string }[]; estilo: Estilo }
   | { id: string; tipo: "progreso"; valor: number; texto: string; estilo: Estilo }
@@ -58,7 +58,11 @@ export type Ajustes = {
   /** Ventana emergente de la página (la abren los botones con acción «emergente»). */
   emergente?: { tipo: "formulario" | "calendario"; slug: string; titulo?: string };
   indexar?: boolean;
+  /** Embudo del que salen las fechas y variables ({{fecha_clase_1}}…), y qué lanzamiento: el que capta (por defecto) o el que está en clases. */
+  embudo?: string; lanz?: "capta" | "clases";
 };
+/** Lo que da el lanzamiento que toca: variables, fecha de cada clase y la primera. */
+export type DatosLanz = { vars: Record<string, string>; fechas: Record<string, string>; primera: string | null };
 export type Landing = { version: 1; ajustes: Ajustes; secciones: Seccion[] };
 
 /** Test A/B: la versión A es la propia página; cada variante tiene su borrador y lo publicado. pesos = % de visitas de cada una (suman 100). */
@@ -198,6 +202,20 @@ export function normalizar(x: unknown): Landing {
   };
 }
 
+/** Pone las variables del lanzamiento en todos los textos y enlaces, y la fecha en las cuentas atrás unidas a él.
+ *  limpiar = en la página publicada una variable que ya no existe no se ve (en el código HTML propio se respeta). */
+export function conLanzamiento(l: Landing, d: DatosLanz | null, limpiar = false): Landing {
+  const txt = (s: string, borra: boolean) => s.replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi, (m, k: string) => d?.vars[k.toLowerCase()] ?? (borra ? "" : m));
+  const x = (v: unknown, borra: boolean): unknown => typeof v === "string" ? txt(v, borra) : Array.isArray(v) ? v.map((y) => x(y, borra)) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, y]) => [k, x(y, borra)])) : v;
+  return {
+    ...l, ajustes: { ...l.ajustes, titulo: txt(l.ajustes.titulo, limpiar), descripcion: txt(l.ajustes.descripcion, limpiar) },
+    secciones: l.secciones.map((s) => ({ ...s, columnas: s.columnas.map((c) => ({ ...c, bloques: c.bloques.map((b) => {
+      const y = x(b, limpiar && b.tipo !== "html") as Bloque;
+      return y.tipo === "cuenta" && y.modo === "lanzamiento" ? { ...y, modo: "fecha" as const, fecha: (y.lanz_k ? d?.fechas[y.lanz_k] : d?.primera) ?? undefined } : y;
+    }) })) })),
+  };
+}
+
 /** Enlace de una grabación de pantalla de la app (…/v/<token> o …/e/<token>). */
 export const PANTALLA = /\/(?:v|e)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:[?#/]|$)/i;
 
@@ -244,12 +262,16 @@ export const deMinutos = (t: string): number | undefined => {
 export const videoMedible = (url: string) => PANTALLA.test(url) || /youtu\.?be|vimeo\.com|\.(mp4|webm|mov)(\?|$)/i.test(url);
 
 /** Avisos antes de publicar (no bloquean). */
-export function revisar(l: Landing): string[] {
+export function revisar(l: Landing, vars?: Record<string, string>): string[] {
   const a: string[] = [];
+  const usa = [...new Set([...JSON.stringify([l.secciones, l.ajustes.titulo, l.ajustes.descripcion]).matchAll(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi)].map((m) => m[1].toLowerCase()))];
+  if (usa.length && !l.ajustes.embudo) a.push(`Hay variables ({{${usa[0]}}}) pero la página no va con ningún embudo: se verán tal cual. Elígelo en Página › Fechas y variables.`);
+  else if (vars) usa.filter((k) => !(k in vars)).forEach((k) => a.push(`La variable {{${k}}} no existe en ese lanzamiento: saldrá vacía.`));
   if (!l.secciones.length) a.push("La página está vacía.");
   if (!l.ajustes.titulo.trim()) a.push("Falta el título de la página (lo que sale en la pestaña y al compartir el enlace).");
   l.secciones.forEach((s) => s.columnas.forEach((c) => c.bloques.forEach((b) => {
     if (b.tipo === "imagen" && !b.url) a.push(`Hay una imagen sin elegir en «${s.nombre}».`);
+    if (b.tipo === "cuenta" && b.modo === "lanzamiento" && !l.ajustes.embudo) a.push(`La cuenta atrás de «${s.nombre}» no tiene embudo: elige de cuál sale la fecha.`);
     if (b.tipo === "video" && !videoDe(b.url)) a.push(`Hay un vídeo sin enlace en «${s.nombre}».`);
     if ((b.tipo === "formulario" || b.tipo === "calendario") && !b.slug) a.push(`Hay un ${b.tipo} sin elegir en «${s.nombre}».`);
     if (b.tipo === "boton" && b.accion !== "emergente" && !b.destino.trim()) a.push(`El botón «${b.texto}» no lleva a ningún sitio.`);

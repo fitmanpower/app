@@ -256,7 +256,7 @@ async function enviarCola(eid: string, fin: number): Promise<number> {
     try {
       const faltan = [...new Set(filas.map((f) => f.campana_id))].filter((x) => !campanas.has(x));
       if (faltan.length) {
-        const { data: cs, error: e2 } = await db.from("mkt_em_campanas").select("id,empresa_id,nombre,asunto,previo,bloques,secuencia_id").in("id", faltan);
+        const { data: cs, error: e2 } = await db.from("mkt_em_campanas").select("id,empresa_id,nombre,asunto,previo,bloques,secuencia_id,embudo_id").in("id", faltan);
         if (e2) throw new Error(e2.message);
         for (const c of cs ?? []) campanas.set(c.id, c as Campana);
       }
@@ -391,7 +391,7 @@ Deno.serve(async (req) => {
       await miembro(req, eid, "editar");
       const para = texto(b.email, 200).toLowerCase();
       if (!CORREO.test(para)) throw new Error("Escribe un email válido.");
-      const [a, z, { data: c }] = await Promise.all([ajustes(eid), aws(eid), db.from("mkt_em_campanas").select("id,empresa_id,nombre,asunto,previo,bloques,secuencia_id").eq("id", String(b.campana)).eq("empresa_id", eid).maybeSingle()]);
+      const [a, z, { data: c }] = await Promise.all([ajustes(eid), aws(eid), db.from("mkt_em_campanas").select("id,empresa_id,nombre,asunto,previo,bloques,secuencia_id,embudo_id").eq("id", String(b.campana)).eq("empresa_id", eid).maybeSingle()]);
       if (!z || !a.dominio) throw new Error("Falta conectar Amazon SES (pestaña Ajustes).");
       if (!c) throw new Error("Campaña no encontrada");
       let ev: Evento | null = null;
@@ -400,7 +400,7 @@ Deno.serve(async (req) => {
         const es = ((s?.eventos ?? []) as Evento[]).sort((x, y) => Date.parse(x.at) - Date.parse(y.at));
         ev = es.find((x) => Date.parse(x.at) > Date.now()) ?? es.at(-1) ?? { at: new Date(Date.now() + 3 * 86400000).toISOString(), enlace: a.base_url };
         if (ev?.edicion) { const { data: vs } = await db.rpc("mkt_lanz_vars", { ed: ev.edicion }); ev = { ...ev, vars: vs }; }
-      }
+      } else if (c.embudo_id) ev = (await db.rpc("mkt_em_lanz", { cid: c.id })).data ?? null;   // newsletter con embudo: el lanzamiento que toca
       try { await z.ses("POST", "/outbound-emails", mensaje(a, conEvento(c as Campana, ev), { email: para, nombre: null, evento: ev, baja: "00000000-0000-0000-0000-000000000000" }, true)); }
       catch (e) {
         if (e instanceof ErrorAws && /not verified/i.test(e.message)) throw new Error(a.ses.produccion ? "El dominio aún no está verificado: revisa los registros DNS." : "Amazon sigue en modo de pruebas: solo deja enviar a direcciones verificadas en su consola hasta que apruebe la cuenta.");
