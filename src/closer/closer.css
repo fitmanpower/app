@@ -28,7 +28,7 @@ main.cl-main{max-width:none}
 .r-en_fup{background:light-dark(#fff4d1,#352c0d);color:light-dark(#7a5a00,#ffda70)}
 .r-reserva{background:light-dark(#e5efff,#0d1d35);color:#1d4ed8}
 .r-cerrada{background:light-dark(#e5f5ea,#12301c);color:light-dark(#1c6b37,#8ee1aa)}
-.r-no_entra{background:light-dark(#fde8e6,#35110d);color:light-dark(#a1261b,#ea8d85)}
+.r-no_cerrada{background:light-dark(#fde8e6,#35110d);color:light-dark(#a1261b,#ea8d85)}
 .ll-amarillo{background:light-dark(#fff4d1,#352c0d);color:light-dark(#7a5a00,#ffda70)}
 .ll-morado{background:light-dark(#f0e9fb,#1d0d35);color:light-dark(#5b2f99,#b192dd)}
 .cl-importe{display:block;font-size:12px;color:var(--mut);margin-top:3px;white-space:nowrap}
@@ -61,8 +61,8 @@ main.cl-main{max-width:none}
 .cl-opcion.r-cerrada[aria-checked=true]{background:light-dark(#e5f5ea,#12301c);color:light-dark(#1c6b37,#8ee1aa)}
 .cl-opcion.r-reserva[aria-checked=true]{background:light-dark(#e5efff,#0d1d35);color:#1d4ed8}
 .cl-opcion.r-en_fup[aria-checked=true]{background:light-dark(#fff4d1,#352c0d);color:light-dark(#7a5a00,#ffda70)}
-.cl-opcion.r-no_entra[aria-checked=true]{background:light-dark(#fde8e6,#35110d);color:light-dark(#a1261b,#ea8d85)}
-.cl-opcion.r-cerrada,.cl-opcion.r-reserva,.cl-opcion.r-en_fup,.cl-opcion.r-no_entra{background:var(--bg);color:var(--ink)}
+.cl-opcion.r-no_cerrada[aria-checked=true]{background:light-dark(#fde8e6,#35110d);color:light-dark(#a1261b,#ea8d85)}
+.cl-opcion.r-cerrada,.cl-opcion.r-reserva,.cl-opcion.r-en_fup,.cl-opcion.r-no_cerrada{background:var(--bg);color:var(--ink)}
 .cl-campos{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .cl-campos label,.cl-nota{display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-weight:700;color:var(--mut)}
 .cl-campos input,.cl-campos select,.cl-campos textarea,.cl-nota textarea,.cl-input,.cl-nueva-nota textarea{min-height:36px;border:1px solid var(--line);border-radius:8px;padding:6px 8px;font:inherit;font-weight:400;background:var(--bg);color:var(--ink);width:100%;box-sizing:border-box}
@@ -110,7 +110,7 @@ main.cl-main{max-width:none}
 .cl-sin-res{display:block;font-size:11.5px;font-weight:700;color:light-dark(#a1261b,#ea8d85);margin-top:2px}
 .cl-datos b{align-self:flex-start}
 .cl-datos .cl-pill{text-transform:none;letter-spacing:0;font-size:12px}
-.cl-datos .r-cerrada{color:light-dark(#1c6b37,#8ee1aa)}.cl-datos .r-reserva{color:#1d4ed8}.cl-datos .r-en_fup{color:light-dark(#7a5a00,#ffda70)}.cl-datos .r-no_entra{color:light-dark(#a1261b,#ea8d85)}.cl-datos .r-sin_cerrar{color:var(--mut)}
+.cl-datos .r-cerrada{color:light-dark(#1c6b37,#8ee1aa)}.cl-datos .r-reserva{color:#1d4ed8}.cl-datos .r-en_fup{color:light-dark(#7a5a00,#ffda70)}.cl-datos .r-no_cerrada{color:light-dark(#a1261b,#ea8d85)}.cl-datos .r-sin_cerrar{color:var(--mut)}
 .cl-auto{margin:0;font-size:12.5px;color:var(--mut);background:var(--soft);border-radius:8px;padding:8px 10px}
 .cl-semaforo span{cursor:default}
 .cl-estado-sel{font-weight:700;max-width:190px}
@@ -135,3 +135,12 @@ button.cl-rev:hover{background:var(--soft)}
 .cl-lead .cl-lead-nombre,.cl-ficha h1 .cl-lead-nombre{font-weight:800;font-size:14px;color:var(--ink);text-decoration:none}
 .cl-ficha h1 .cl-lead-nombre{font-size:inherit}
 .cl-lead .cl-lead-nombre:hover,.cl-ficha h1 .cl-lead-nombre:hover{text-decoration:underline}
+.cl-otros{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12.5px;color:var(--mut)}
+.cl-otros button{border:1px solid var(--line);border-radius:999px;padding:4px 10px;background:var(--bg);color:var(--ink);font:inherit;font-size:12.5px;cursor:pointer}
+.cl-otros button[aria-checked=true]{border-color:var(--ink);font-weight:700}
+.cl-sin-conf{display:inline-block;font-size:11px;font-weight:800;color:light-dark(#9a3412,#fdba74);background:light-dark(#ffedd5,#3a1f0b);border-radius:6px;padding:1px 6px;margin-top:3px}
+/* Aviso obligatorio: llamadas de días anteriores sin resultado */
+.cl-oblig ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;max-height:50vh;overflow:auto}
+.cl-oblig li{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.cl-oblig li span{flex:1;display:flex;flex-direction:column}
+.cl-oblig li small{color:var(--mut)}

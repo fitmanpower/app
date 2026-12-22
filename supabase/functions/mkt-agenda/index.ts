@@ -1212,7 +1212,7 @@ Deno.serve(async (req) => {
       // Reparto por cualificación: % de cierre de cada persona (cerradas ÷ cerradas + no cerradas) en los últimos N días.
       let cierre: Record<string, { pct: number; n: number }> | undefined;
       if (a.reparto === "cualificacion" && a.reparto_cfg?.modo !== "manual" && h.libres.length > 1) {
-        const { data: hechas } = await db.from("mkt_citas").select("equipo_id,estado").in("equipo_id", a.miembros.map((m) => m.equipo_id)).in("estado", ["cerrada", "no_cerrada"]).gte("inicio", new Date(Date.now() - (a.reparto_cfg?.dias || 90) * 864e5).toISOString());
+        const { data: hechas } = await db.from("mkt_citas").select("equipo_id,estado").in("equipo_id", a.miembros.map((m) => m.equipo_id)).in("estado", CON_RESULTADO).gte("inicio", new Date(Date.now() - (a.reparto_cfg?.dias || 90) * 864e5).toISOString());
         cierre = porcentajesCierre(hechas ?? []);
       }
       let leadCualifica: boolean | null = q ? q.c === "cualifica" : (frm || f) ? !noCualifica : null;

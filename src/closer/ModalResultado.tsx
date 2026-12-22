@@ -1,23 +1,17 @@
 "use client";
-// Flujo guiado al marcar una llamada como Realizada (o al cambiar su resultado): Cerrada, Reserva, En FUp (con fecha) o No entra (con motivo).
+// Paso guiado al poner cómo ha ido la llamada (es su estado): Cerrada, Reserva, En follow-up (con día) o No cerrada (con motivo).
+// Desde el aviso de llamadas sin resultado también: No asiste, Realizada no cualifica o Pendiente de reagenda.
 // En Cerrada y Reserva se piden en el mismo paso los datos del alta: oferta, pago, inicio, coach, grupo de WhatsApp y notas para el coach.
 import { useMemo, useState } from "react";
 import type { LlamadaCloser, Oferta, Resultado } from "./datos";
-import { aLocal, deLocal, euros, FRENOS, METODOS_PAGO, MOTIVOS_NO_ENTRA } from "./logica";
+import { aDia, deDia, euros, FRENOS, METODOS_PAGO, MOTIVOS_NO_ENTRA, OTROS_FINALES, RESULTADOS } from "./logica";
 
-const OPCIONES: { k: Exclude<Resultado, "sin_cerrar">; t: string; d: string }[] = [
-  { k: "cerrada", t: "Cerrada", d: "Pagado el programa completo" },
-  { k: "reserva", t: "Reserva", d: "Ha dejado una reserva" },
-  { k: "en_fup", t: "En FUp", d: "Hay que volver a hablar" },
-  { k: "no_entra", t: "No entra", d: "No compra" },
-];
-
-export function ModalResultado({ llamada: l, ofertas, coaches, inicial, titulo, onCerrar, onGuardar }: {
-  llamada: LlamadaCloser; ofertas: Oferta[]; coaches: string[]; inicial?: Resultado | null; titulo?: string;
+export function ModalResultado({ llamada: l, ofertas, coaches, inicial, titulo, otros, onCerrar, onGuardar }: {
+  llamada: LlamadaCloser; ofertas: Oferta[]; coaches: string[]; inicial?: Resultado | null; titulo?: string; otros?: boolean;
   onCerrar: () => void; onGuardar: (cambios: Record<string, unknown>) => Promise<void>;
 }) {
-  const [res, setRes] = useState<Resultado | null>(inicial && inicial !== "sin_cerrar" ? inicial : null);
-  const [fup, setFup] = useState(aLocal(l.fup_at));
+  const [res, setRes] = useState<Resultado | null>(inicial ?? null);
+  const [fup, setFup] = useState(aDia(l.fup_at));
   const [freno, setFreno] = useState(l.freno ?? "");
   const [motivo, setMotivo] = useState(l.resultado_motivo ?? "");
   const [oferta, setOferta] = useState(l.oferta_id ?? "");
@@ -47,21 +41,21 @@ export function ModalResultado({ llamada: l, ofertas, coaches, inicial, titulo, 
   };
   const elegir = (k: Resultado) => {
     setRes(k);
-    if (k === "cerrada" && !l.resultado && !recolectado && contratado) setRecolectado(contratado);
+    if (k === "cerrada" && l.estado !== "reserva" && !recolectado && contratado) setRecolectado(contratado);
   };
 
   const guardar = async () => {
     setError(null);
     if (!res) return setError("Elige qué ha pasado en la llamada.");
-    if (res === "en_fup" && !fup) return setError("Pon la fecha del follow-up.");
-    if (res === "no_entra" && !motivo.trim()) return setError("Pon el motivo por el que no entra.");
+    if (res === "en_fup" && !fup) return setError("Pon el día del follow-up.");
+    if (res === "no_cerrada" && !motivo.trim()) return setError("Pon el motivo por el que no compra.");
     if (cierre && !oferta) return setError("Elige la oferta.");
     if (cierre && !metodo) return setError("Elige el método de pago.");
     const n = (s: string) => (s.trim() === "" ? "" : String(Number(s.replace(",", "."))));
-    const cambios: Record<string, unknown> = { resultado: res, freno };
-    if (res === "en_fup") cambios.fup_at = deLocal(fup);
+    const cambios: Record<string, unknown> = { estado: res, freno };
+    if (res === "en_fup") cambios.fup_at = deDia(fup);
     else cambios.fup_at = "";
-    if (res === "no_entra") cambios.resultado_motivo = motivo.trim();
+    if (res === "no_cerrada") cambios.resultado_motivo = motivo.trim();
     if (cierre) Object.assign(cambios, {
       oferta_id: oferta, pago_metodo: metodo, contratado: n(contratado), recolectado: n(recolectado), comision: comision == null ? "" : String(comision),
       inicio_programa: inicio, coach: coach.trim(), notas_coach: notasCoach.trim(),
@@ -79,18 +73,22 @@ export function ModalResultado({ llamada: l, ofertas, coaches, inicial, titulo, 
           <button type="button" className="btn ghost mini" onClick={onCerrar} aria-label="Cerrar">✕</button>
         </div>
         <div className="cl-opciones" role="radiogroup">
-          {OPCIONES.map((o) => (
+          {RESULTADOS.map((o) => (
             <button key={o.k} type="button" role="radio" aria-checked={res === o.k} className={"cl-opcion r-" + o.k} onClick={() => elegir(o.k)}>
               <b>{o.t}</b><small>{o.d}</small>
             </button>
           ))}
         </div>
+        {otros && <div className="cl-otros" role="radiogroup" aria-label="Otros">
+          <span>O bien:</span>
+          {OTROS_FINALES.map((o) => <button key={o.k} type="button" role="radio" aria-checked={res === o.k} onClick={() => elegir(o.k)}>{o.t}</button>)}
+        </div>}
 
         {res === "en_fup" && <div className="cl-campos">
-          <label>Fecha del follow-up *<input type="datetime-local" value={fup} onChange={(e) => setFup(e.target.value)} autoFocus /></label>
+          <label>Día del follow-up *<input type="date" value={fup} onChange={(e) => setFup(e.target.value)} autoFocus /></label>
           <label>Freno real<input list="cl-frenos" value={freno} onChange={(e) => setFreno(e.target.value)} placeholder="Dinero, pareja, tiempo…" /></label>
         </div>}
-        {res === "no_entra" && <div className="cl-campos">
+        {res === "no_cerrada" && <div className="cl-campos">
           <label>Motivo *<input list="cl-motivos" value={motivo} onChange={(e) => setMotivo(e.target.value)} autoFocus /></label>
           <label>Freno real<input list="cl-frenos" value={freno} onChange={(e) => setFreno(e.target.value)} /></label>
         </div>}

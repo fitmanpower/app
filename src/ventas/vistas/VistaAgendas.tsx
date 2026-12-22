@@ -11,7 +11,7 @@ import { FormularioCalendario, FormularioEnlace, SiNoCualifica } from "./Formula
 import { MetricasCalendario } from "./MetricasCalendario";
 import { EditorConfirmacion } from "./EditorConfirmacion";
 import { origenesActuales, sistemaDe, sistemasDe, TIPOS_CALENDARIO } from "@/marketing/logica/origenes";
-import { RESULTADOS, MIN_LLAMADAS_CIERRE, MODOS_AGENDA, MOMENTOS_EMBUDO, modoDe, notificacionesDe, porcentajesCierre, PREGUNTA_TELEFONO, slugDe, TITULO_EVENTO, type Agenda, type CondicionExtra, condicionesExtra, type DiaExtra, type Enlace, type Formulario, type Franja, type Horario, type Persona, type Recordatorio } from "../logica";
+import { CON_RESULTADO, RESULTADOS, MIN_LLAMADAS_CIERRE, MODOS_AGENDA, MOMENTOS_EMBUDO, modoDe, notificacionesDe, porcentajesCierre, PREGUNTA_TELEFONO, slugDe, TITULO_EVENTO, type Agenda, type CondicionExtra, condicionesExtra, type DiaExtra, type Enlace, type Formulario, type Franja, type Horario, type Persona, type Recordatorio } from "../logica";
 import { Franjas } from "./VistaEquipo";
 import { RevisarCalendario } from "./RevisarCalendario";
 import { EditorAvisos, type PestanaAvisos } from "./EditorAvisos";
@@ -244,7 +244,7 @@ function Editor({ a, equipo, forms, editor, aviso, onCerrar, copiar, seccion, en
   useEffect(() => {
     if (x.reparto !== "cualificacion" || !idsMiembros) return;
     let vivo = true;
-    supabase().from("mkt_citas").select("equipo_id,estado").in("equipo_id", idsMiembros.split(",")).in("estado", ["cerrada", "no_cerrada"])
+    supabase().from("mkt_citas").select("equipo_id,estado").in("equipo_id", idsMiembros.split(",")).in("estado", CON_RESULTADO)
       .gte("inicio", new Date(Date.now() - diasCierre * 864e5).toISOString())
       .then(({ data }) => { if (vivo) setCierre(porcentajesCierre((data ?? []) as { equipo_id: string | null; estado: string }[])); });
     return () => { vivo = false; };

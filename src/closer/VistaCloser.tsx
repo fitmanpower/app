@@ -12,8 +12,8 @@ import ChatWhatsApp from "@/formularios/vistas/ChatWhatsApp";
 import { leerConversacionesTel, tel9De, type ConvTel } from "@/formularios/datos";
 import { guardarLlamada, inicioWebinar, leerFivo, leerLlamadasCloser, leerOfertas, leerVisibles, type Agenda, type FivoCita, type LlamadaCloser, type Oferta, type Persona, type Resultado, type Visibles } from "./datos";
 import {
-  aLocal, CHIPS, checksAlta, CHECKS_ALTA, cumpleChip, deLocal, esCierre, esHoy, estadoCita, estadoUI, euros, fechaHora, fupAbierto, fupEstado,
-  metricas, pct, PERIODOS, rangoPeriodo, RESULTADOS, resultadoDe, type Chip, type CheckAlta, type Periodo,
+  aDia, CHIPS, checksAlta, CHECKS_ALTA, CON_PASO, cumpleChip, deDia, esCierre, esHoy, esPendiente, euros, faltaResultado, fechaHora, fupAbierto, fupEstado,
+  metricas, pct, PERIODOS, rangoPeriodo, RESULTADOS, sinConfirmar, sinResultado, type Chip, type CheckAlta, type Periodo,
 } from "./logica";
 import { ModalResultado } from "./ModalResultado";
 import { FichaLlamada } from "./FichaLlamada";
@@ -21,8 +21,8 @@ import { Ajustes } from "./Ajustes";
 import { EtiquetaRevision, llamadaHecha, ModalPedirRevision, useEsRevisor } from "./Revision";
 import { leerRevisiones, type Revision } from "./datos";
 
-type Col = "lead" | "wa" | "fecha" | "estado" | "resultado" | "fup";
-type Modal = { id: string; inicial: Resultado | null; deEstado: boolean; titulo?: string };
+type Col = "lead" | "wa" | "fecha" | "estado" | "fup";
+type Modal = { id: string; inicial: Resultado | null; titulo?: string; otros?: boolean };
 const DIAS_ATRAS = 120;
 
 export function VistaCloser() {
@@ -117,6 +117,9 @@ export function VistaCloser() {
     porRevisar: base.filter((l) => { const r = revs.get(l.id); return !!r && r.estado === "pendiente" && esRevisor(r); }).length,
     revisadas: base.filter((l) => { const r = revs.get(l.id); return !!r && r.estado === "respondida" && !r.visto_at && r.pedido_por === sesion.userId; }).length,
   }), [base, revs, esRevisor, sesion.userId]);
+  // Llamadas propias de días anteriores sin resultado: aviso que obliga a rellenarlas.
+  const pendientes = useMemo(() => mias.filter((l) => !!l.equipo_id && !!vis?.yo.includes(l.equipo_id) && faltaResultado(l))
+    .sort((a, b) => new Date(a.inicio).getTime() - new Date(b.inicio).getTime()), [mias, vis]);
   const cuentasChip = useMemo(() => Object.fromEntries(CHIPS.map((c) => [c.k, base.filter((l) => cumpleChip(c.k, l)).length])) as Record<Chip, number>, [base]);
 
   const lista = useMemo(() => {
@@ -132,7 +135,6 @@ export function VistaCloser() {
         case "lead": return (x.nombre || x.email || "").toLowerCase();
         case "wa": { const w = convs.get(tel9De(x.telefono) ?? ""); return (w?.sin_leer ?? 0) * 1e13 + (w?.msg_at ? new Date(w.msg_at).getTime() : 0); }
         case "estado": return ESTADOS_CITA.findIndex((e) => e.k === x.estado);
-        case "resultado": return RESULTADOS.findIndex((r) => r.k === x.resultado);
         case "fup": return x.fup_at ? new Date(x.fup_at).getTime() : 9e15;
         default: return new Date(x.inicio).getTime();
       }
@@ -155,24 +157,15 @@ export function VistaCloser() {
     try { actualizar(await guardarLlamada(l.id, cambios)); }
     catch (e) { aviso("No se pudo guardar: " + (e as Error).message); throw e; }
   };
-  // Mismos estados que Calendarios. Llamada hecha (Realizada, Cerrada, No cerrada): se abre el paso del resultado.
+  // Un solo campo (mismos estados que Calendarios). Los que piden datos (cerrada, reserva, follow-up, no cerrada) abren el paso guiado.
   const cambiarEstado = (l: LlamadaCloser, k: string) => {
-    if (k === "realizada") return setModal({ id: l.id, inicial: l.resultado, deEstado: true });
-    if (k === "cerrada") return setModal({ id: l.id, inicial: l.resultado === "reserva" ? "reserva" : "cerrada", deEstado: true });
-    if (k === "no_cerrada") return setModal({ id: l.id, inicial: l.resultado === "en_fup" ? "en_fup" : "no_entra", deEstado: true });
-    guardar(l, { estado: k }).catch(() => {});
+    if (CON_PASO.includes(k)) return setModal({ id: l.id, inicial: k as Resultado });
+    guardar(l, { estado: k, ...(k !== "en_fup" ? { fup_at: "" } : {}) }).catch(() => {});
   };
-  const cambiarResultado = (l: LlamadaCloser, r: Resultado | "") => {
-    if (r === "sin_cerrar" || r === "") {
-      const c: Record<string, unknown> = { resultado: r, fup_at: "" };
-      if (r && estadoUI(l.estado) === "pendiente") c.estado = estadoCita("realizada", l, "sin_cerrar");
-      return guardar(l, c).catch(() => {});
-    }
-    setModal({ id: l.id, inicial: r, deEstado: false });
-  };
+  // Poner día de follow-up = la llamada pasa a «En follow-up» (si no es ya una venta).
   const cambiarFup = (l: LlamadaCloser, v: string) => {
-    const c: Record<string, unknown> = { fup_at: deLocal(v) };
-    if (v && !esCierre(l) && l.resultado !== "en_fup") { c.resultado = "en_fup"; if (estadoUI(l.estado) === "pendiente") c.estado = estadoCita("realizada", l, "en_fup"); }
+    const c: Record<string, unknown> = { fup_at: deDia(v) };
+    if (v && !esCierre(l) && l.estado !== "en_fup") c.estado = "en_fup";
     guardar(l, c).catch(() => {});
   };
   const tocarCheck = (l: LlamadaCloser, k: CheckAlta) => {
@@ -216,7 +209,7 @@ export function VistaCloser() {
       <div className="cl-kpis">
         <div className="cl-kpi"><span>Agendadas</span><b>{m.agendadas}</b></div>
         <div className="cl-kpi"><span>Realizadas</span><b>{m.realizadas}</b><small>{pct(m.asistencia)} asistencia · {m.vencidas} vencidas</small></div>
-        <div className="cl-kpi"><span>Cerradas</span><b>{m.cerradas}</b><small>{m.completas} pagadas · {m.reservas} reservas</small></div>
+        <div className="cl-kpi"><span>Cerradas</span><b>{m.cerradas}</b><small>{m.completas} pagadas · {m.reservas} reservas{m.devoluciones ? ` · ${m.devoluciones} ${m.devoluciones === 1 ? "devolución" : "devoluciones"}` : ""}</small></div>
         <div className="cl-kpi"><span>% Cierre</span><b>{pct(m.cierre)}</b><small>sobre realizadas</small></div>
         <div className="cl-kpi"><span>Recolectado</span><b>{euros(m.recolectado)}</b></div>
         <div className="cl-kpi"><span>Contratado</span><b>{euros(m.contratado)}</b><small>base programa, sin financiación</small></div>
@@ -259,20 +252,18 @@ export function VistaCloser() {
         <div className={"frm-tabla-w" + (ficha ? " con-panel" : "")}>
           <table className="frm-tabla frm-tabla-clic cl-tabla">
             <thead><tr>
-              {th("lead", "Lead")}{th("wa", "WhatsApp")}{th("fecha", "Fecha llamada")}{th("estado", "Estado de llamada")}{th("resultado", "Resultado")}{th("fup", "Follow-up")}
+              {th("lead", "Lead")}{th("wa", "WhatsApp")}{th("fecha", "Fecha llamada")}{th("estado", "Estado de llamada")}{th("fup", "Follow-up")}
               <th>Alta</th><th>Notas / Fivo</th>
             </tr></thead>
             <tbody>
               {lista.map((l) => {
                 const w = convs.get(tel9De(l.telefono) ?? "");
                 const n = w?.sin_leer ?? 0;
-                const ui = estadoUI(l.estado);
                 const est = estadoDe(l.estado);
-                const res = resultadoDe(l.resultado);
                 const fe = fupEstado(l.fup_at);
                 const pasada = new Date(l.fin || l.inicio) < new Date();
                 // Aviso de WhatsApp: mensajes sin leer, o (llamada pendiente) nadie le ha escrito desde que reservó: falta primer toque / prellamada.
-                const sinToque = ui === "pendiente" && !pasada && (!w?.msg_at || new Date(w.msg_at) < new Date(l.created_at) || w.msg_nos === false);
+                const sinToque = esPendiente(l.estado) && !pasada && (!w?.msg_at || new Date(w.msg_at) < new Date(l.created_at) || w.msg_nos === false);
                 const tituloWa = n ? `${n} ${n === 1 ? "mensaje" : "mensajes"} sin leer` : sinToque ? (w?.msg_nos === false ? "Te ha escrito: falta responder" : "Falta el primer toque / prellamada") : w?.msg_at ? "Conversación al día" : "Aún no habéis hablado";
                 const ult = l.notas_closer[l.notas_closer.length - 1];
                 const fv = fivo.get(l.id);
@@ -294,18 +285,15 @@ export function VistaCloser() {
                         {n > 0 ? <span className="frm-wa-bola" aria-label={tituloWa}>{n > 99 ? "99+" : n}</span> : sinToque ? <span className="frm-wa-bola punto" aria-label={tituloWa} /> : null}
                       </button>) : <span className="mut">—</span>}</td>
                     <td className="cl-fecha"><b className={esHoy(l.inicio) ? "cl-hoy-txt" : ""}>{fechaHora(l.inicio)}</b>
-                      {pasada && ui === "pendiente" && <span className="cl-sin-res">Sin resultado</span>}
+                      {pasada && sinResultado(l.estado) && <span className="cl-sin-res">Sin resultado</span>}
+                      {sinConfirmar(l) && <span className="cl-sin-conf" title="El setter aún no ha confirmado esta llamada">Sin confirmar por el setter</span>}
                       {l.persona_id && <Link href={`/conversaciones?p=${l.persona_id}`} target="_blank" className="cl-mini-link" title="Conversación del setter con este lead">Conversación del setter ↗</Link>}</td>
                     <td><select className="frm-ll-sel cl-estado-sel" style={{ background: est.color + "22", color: est.color, borderColor: est.color + "55" }} value={l.estado} onChange={(e) => cambiarEstado(l, e.target.value)} title={est.ayuda}>
                       {(ESTADOS_ELEGIBLES.some((x) => x.k === l.estado) ? ESTADOS_ELEGIBLES : [...ESTADOS_ELEGIBLES, est]).map((x) => <option key={x.k} value={x.k}>{x.t}</option>)}
-                    </select></td>
-                    <td><select className={"cl-pill-sel r-" + (res?.k ?? "vacio")} value={l.resultado ?? ""} onChange={(e) => cambiarResultado(l, e.target.value as Resultado | "")}>
-                      <option value="">—</option>
-                      {RESULTADOS.filter((r) => r.k !== "no_entra" || l.resultado === "no_entra").map((r) => <option key={r.k} value={r.k}>{r.t}</option>)}
                     </select>
                       {esCierre(l) && (l.contratado != null || l.recolectado != null) && <small className="cl-importe">{euros(l.recolectado)}{l.contratado != null && l.contratado !== l.recolectado ? ` de ${euros(l.contratado)}` : ""}</small>}
-                      {l.resultado === "no_entra" && l.resultado_motivo && <small className="cl-importe">{l.resultado_motivo}</small>}</td>
-                    <td><input type="datetime-local" className={"cl-fup" + (fupAbierto(l) && fe ? " " + fe : "") + (l.fup_at ? "" : " vacio")} value={aLocal(l.fup_at)} onChange={(e) => cambiarFup(l, e.target.value)} title={fe === "vencido" ? "Follow-up vencido" : fe === "hoy" ? "Follow-up hoy" : "Fecha del follow-up"} /></td>
+                      {l.estado === "no_cerrada" && l.resultado_motivo && <small className="cl-importe">{l.resultado_motivo}</small>}</td>
+                    <td><input type="date" className={"cl-fup" + (fupAbierto(l) && fe ? " " + fe : "") + (l.fup_at ? "" : " vacio")} value={aDia(l.fup_at)} onChange={(e) => cambiarFup(l, e.target.value)} title={fe === "vencido" ? "Follow-up vencido" : fe === "hoy" ? "Follow-up hoy" : "Fecha del follow-up"} /></td>
                     <td>{esCierre(l) ? <div className="cl-semaforo">{CHECKS_ALTA.map((c) => {
                       const t = c.t + (ch[c.k] ? ": hecho" : ": falta") + " · " + c.auto + (vis.admin && (c.k === "pago" || c.k === "grupo") ? ". Como admin puedes marcarlo a mano." : "");
                       return vis.admin && (c.k === "pago" || c.k === "grupo")
@@ -329,19 +317,22 @@ export function VistaCloser() {
         </div>
       )}
 
-      {enModal && modal && <ModalResultado llamada={enModal} ofertas={ofertas} coaches={coaches} inicial={modal.inicial} titulo={modal.titulo}
+      {enModal && modal && <ModalResultado llamada={enModal} ofertas={ofertas} coaches={coaches} inicial={modal.inicial} titulo={modal.titulo} otros={modal.otros}
         onCerrar={() => setModal(null)}
-        onGuardar={async (c) => {
-          const r = c.resultado as Resultado;
-          const u = estadoUI(enModal.estado);
-          // Al poner resultado la llamada queda como Realizada (salvo que ya estuviera marcada como No cualifica).
-          if (modal.deEstado || u === "pendiente" || u === "realizada") c.estado = estadoCita("realizada", enModal, r);
-          await guardar(enModal, c);
-          setModal(null);
-        }} />}
+        onGuardar={async (c) => { await guardar(enModal, c); setModal(null); }} />}
+      {!modal && pendientes.length > 0 && <div className="cl-modal" role="presentation">
+        <div className="cl-modal-c cl-oblig" role="alertdialog" aria-label="Llamadas sin resultado">
+          <div className="cl-modal-cab"><div><h2>Tienes {pendientes.length === 1 ? "1 llamada" : `${pendientes.length} llamadas`} sin resultado</h2>
+            <small>Son de días anteriores. Pon cómo fue cada una para seguir.</small></div></div>
+          <ul>{pendientes.map((l) => (
+            <li key={l.id}><span><b>{l.nombre || l.email || "Sin nombre"}</b><small>{fechaHora(l.inicio)} · {estadoDe(l.estado).t}</small></span>
+              <button type="button" className="btn mini primary" onClick={() => setModal({ id: l.id, inicial: null, otros: true, titulo: "¿Cómo fue la llamada?" })}>Poner resultado</button></li>
+          ))}</ul>
+        </div>
+      </div>}
       {enFicha && <FichaLlamada l={enFicha} origen={origenDe(enFicha)} closer={nombreCloser(enFicha.equipo_id)} oferta={ofertas.find((o) => o.id === enFicha.oferta_id) ?? null}
         fivo={fivo.get(enFicha.id) ?? null} onRevision={leerRevs} onCerrar={() => setFicha(null)} onGuardar={(c) => guardar(enFicha, c)}
-        onEditarResultado={() => setModal({ id: enFicha.id, inicial: enFicha.resultado, deEstado: false })} onWhatsApp={() => setChat(enFicha)} />}
+        onEditarResultado={() => setModal({ id: enFicha.id, inicial: RESULTADOS.some((r) => r.k === enFicha.estado) ? enFicha.estado as Resultado : null, otros: true })} onWhatsApp={() => setChat(enFicha)} />}
       {chat?.telefono && <ChatWhatsApp empresa={eid} telefono={chat.telefono} nombre={chat.nombre} conv={convs.get(tel9De(chat.telefono) ?? "") ?? null}
         uso="closer" filtroNum={filtroNumDe(chat)} verSetter onCerrar={() => { setChat(null); leerWa(); }} />}
       {pedirRev && <ModalPedirRevision citaId={pedirRev.id} nombre={pedirRev.nombre || pedirRev.email || "Sin nombre"} onCerrar={() => setPedirRev(null)}
