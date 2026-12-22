@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { crearSesion, borrarSesion, enlaceClase, guardarSala, guardarSesion, leerSala, type Sala, type SesionFila } from "../datos";
-import { aSegundos, cuandoPedirNombre, fuenteDe, hms, parsearNombres, type Ajustes, type AjustesIA, type AjustesParticipantesIA, type AjustesReplay, type RitmoParticipantes } from "../modelo";
+import { aSegundos, cuandoPedirNombre, finMomento, fuenteDe, hms, nuevoId, parsearNombres, type Ajustes, type AjustesIA, type AjustesParticipantesIA, type AjustesReplay, type MomentoParticipantesIA, type RitmoParticipantes } from "../modelo";
 import { Dirigir } from "./Dirigir";
 import { Guion } from "./Guion";
 import { Resultados } from "./Resultados";
@@ -124,16 +124,19 @@ function Preparar({ sala, guardar }: { sala: Sala; guardar: (c: Partial<Sala>) =
       </div>
 
       <div className="sl-box">
-        <label className="ck sl-box-ck">
-          <input type="checkbox" checked={!!part.activa} onChange={(e) => setPart({ activa: e.target.checked, ritmo: part.ritmo ?? "medio", responder_oyentes: part.responder_oyentes ?? true })} />
-          <b>💬 Participantes IA en el chat durante toda la clase</b>
-        </label>
+        <div className="sl-box-cab">
+          <label className="ck sl-box-ck">
+            <input type="checkbox" checked={!!part.activa} onChange={(e) => setPart({ activa: e.target.checked, ritmo: part.ritmo ?? "medio", responder_oyentes: part.responder_oyentes ?? true })} />
+            <b>💬 Participantes IA en el chat (cuando participa la gente)</b>
+          </label>
+          <span className="frm-mut">No lanzan mensajes cada pocos minutos en automático: participan cuando escriben oyentes reales y en los momentos concretos que indiques.</span>
+        </div>
         {part.activa && <>
           <div className="sl-seg">
             {([
-              ["suave", "🌿 Suave", "1 comentario cada ~3 min"],
-              ["medio", "💬 Medio", "1 comentario cada ~1,5 min"],
-              ["animado", "🔥 Animado", "1 comentario cada ~45 s"],
+              ["suave", "🌿 Suave", "Responden de vez en cuando (~25 %, pausa ~90 s)"],
+              ["medio", "💬 Medio", "Acompañan la conversación (~45 %, pausa ~45 s)"],
+              ["animado", "🔥 Activo", "Muy participativas cuando escribe gente (~70 %, pausa ~25 s)"],
             ] as [RitmoParticipantes, string, string][]).map(([k, t, d]) => (
               <button key={k} type="button" aria-pressed={(part.ritmo ?? "medio") === k} onClick={() => setPart({ ritmo: k })}>
                 <b>{t}</b><span>{d}</span>
@@ -141,9 +144,20 @@ function Preparar({ sala, guardar }: { sala: Sala; guardar: (c: Partial<Sala>) =
             ))}
           </div>
           <label className="ck">
-            <input type="checkbox" checked={!!part.responder_oyentes} onChange={(e) => setPart({ responder_oyentes: e.target.checked })} />
-            Responder a veces a oyentes reales como otra clienta más (empatizando sin entrar en bucle ni pisar a Carlos)
+            <input type="checkbox" checked={part.responder_oyentes !== false} onChange={(e) => setPart({ responder_oyentes: e.target.checked })} />
+            Participar y responder como otra clienta más cuando escriben oyentes reales (anti-bucle, nunca responde a otra IA ni pisa a Carlos)
           </label>
+          <Campo
+            area
+            t="Indicación general (opcional)"
+            v={part.indicacion ?? ""}
+            ph="Ej: Mensajes cercanos de mujeres 40+ que han probado muchas dietas, empatizando con lo que cuentan otras oyentes, sin hablar de precios."
+            alCambiar={(v) => setPart({ indicacion: v.trim() || undefined })}
+          />
+          <MomentosIA
+            momentos={part.momentos ?? []}
+            alCambiar={(momentos) => setPart({ momentos })}
+          />
           <Campo
             t="Nombres de participantes IA (opcional, separados por comas)"
             v={(part.nombres ?? []).join(", ")}
@@ -226,5 +240,73 @@ function Fechas({ sala, sesiones, leer, copiar }: { sala: Sala; sesiones: Sesion
         </div>;
       })}</div>
     </section>
+  );
+}
+
+function MomentosIA({ momentos, alCambiar }: { momentos: MomentoParticipantesIA[]; alCambiar: (m: MomentoParticipantesIA[]) => void }) {
+  const { aviso } = useMarketing();
+  const ordenados = [...momentos].sort((a, b) => a.desde_s - b.desde_s);
+  const anadir = () => {
+    const ult = ordenados[ordenados.length - 1];
+    const ini = ult ? finMomento(ult) : 0;
+    alCambiar([...momentos, { id: nuevoId(), desde_s: ini, hasta_s: ini + 180, indicacion: "", cantidad: 0 }]);
+  };
+  const editar = (id: string, cambio: Partial<MomentoParticipantesIA>) => {
+    alCambiar(momentos.map((m) => (m.id === id ? { ...m, ...cambio } : m)));
+  };
+  const borrar = (id: string) => alCambiar(momentos.filter((m) => m.id !== id));
+
+  return (
+    <div className="sl-moms">
+      <div className="sl-box-cab">
+        <b>🎯 Momentos y tipo de mensajes (opcional)</b>
+        <span className="frm-mut">Define tramos de la clase para guiar qué comentan cuando participa gente (o lanzar 1–5 mensajes puntuales en ese tramo).</span>
+      </div>
+      {ordenados.map((m) => (
+        <FilaMomentoIA key={m.id} m={m} editar={(c) => editar(m.id, c)} borrar={() => borrar(m.id)} aviso={aviso} />
+      ))}
+      <button type="button" className="btn mini" onClick={anadir}>+ Añadir momento</button>
+    </div>
+  );
+}
+
+function FilaMomentoIA({ m, editar, borrar, aviso }: {
+  m: MomentoParticipantesIA;
+  editar: (c: Partial<MomentoParticipantesIA>) => void;
+  borrar: () => void;
+  aviso: (t: string) => void;
+}) {
+  const [desde, setDesde] = useState(hms(m.desde_s));
+  const [hasta, setHasta] = useState(hms(finMomento(m)));
+  const [ind, setInd] = useState(m.indicacion);
+  return (
+    <div className="sl-mom">
+      <label className="sl-campo">Desde<input value={desde} onChange={(e) => setDesde(e.target.value)} onBlur={() => {
+        const s = aSegundos(desde);
+        if (s === null) { aviso("Escribe el minuto como 5:00 o 12:30"); setDesde(hms(m.desde_s)); return; }
+        if (s !== m.desde_s) editar({ desde_s: s });
+      }} /></label>
+      <label className="sl-campo">Hasta<input value={hasta} onChange={(e) => setHasta(e.target.value)} onBlur={() => {
+        const s = aSegundos(hasta);
+        if (s === null) { aviso("Escribe el minuto como 8:00 o 15:00"); setHasta(hms(finMomento(m))); return; }
+        if (s !== m.hasta_s) editar({ hasta_s: s });
+      }} /></label>
+      <label className="sl-campo sl-mom-ind">
+        Qué tipo de mensajes poner
+        <input value={ind} maxLength={240} placeholder="Ej: Saludar y decir desde qué ciudad se conectan" onChange={(e) => setInd(e.target.value)} onBlur={() => { if (ind !== m.indicacion) editar({ indicacion: ind.trim() }); }} />
+      </label>
+      <label className="sl-campo">
+        Mensajes puntuales
+        <select value={String(m.cantidad ?? 0)} onChange={(e) => editar({ cantidad: Number(e.target.value) })}>
+          <option value="0">0 (solo al escribir gente)</option>
+          <option value="1">1 mensaje en el tramo</option>
+          <option value="2">2 mensajes en el tramo</option>
+          <option value="3">3 mensajes en el tramo</option>
+          <option value="4">4 mensajes en el tramo</option>
+          <option value="5">5 mensajes en el tramo</option>
+        </select>
+      </label>
+      <button type="button" className="frm-x" aria-label="Borrar momento" onClick={borrar}>✕</button>
+    </div>
   );
 }

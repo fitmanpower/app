@@ -62,9 +62,9 @@ export function resolverQaServidor(p: { sesionId: string; cueId: string; visitaI
   );
 }
 
-export function pulsoParticipantesIA(p: { sesionId: string; visitaId?: string; forzar?: boolean; conAuth?: boolean }) {
+export function pulsoParticipantesIA(p: { sesionId: string; visitaId?: string; momentoId?: string; forzar?: boolean; conAuth?: boolean }) {
   return llamarSalasIA<{ ok: boolean; publicado?: boolean; motivo?: string }>(
-    { accion: "pulso_participantes", sesion_id: p.sesionId, visita_id: p.visitaId, forzar: !!p.forzar },
+    { accion: "pulso_participantes", sesion_id: p.sesionId, visita_id: p.visitaId, momento_id: p.momentoId, forzar: !!p.forzar },
     !!p.conAuth,
   );
 }

@@ -21,7 +21,21 @@ const NOMBRES_IA = [
   "Beatriz", "Raquel", "Silvia", "Nuria", "Cristina", "Alicia", "Mónica", "Rosa",
 ];
 
-const INTERVALO_RITMO: Record<string, number> = { suave: 180, medio: 90, animado: 45 };
+const REGLAS_REACTIVAS: Record<string, { prob: number; cooldown_s: number }> = {
+  suave: { prob: 25, cooldown_s: 90 },
+  medio: { prob: 45, cooldown_s: 45 },
+  animado: { prob: 70, cooldown_s: 25 },
+};
+
+type MomentoIA = { id: string; desde_s: number; hasta_s?: number; indicacion: string; cantidad?: number };
+
+const finMomento = (m: MomentoIA) => (m.hasta_s !== undefined && m.hasta_s > m.desde_s ? m.hasta_s : m.desde_s + 180);
+
+function momentoActivoEn(momentos: MomentoIA[] | undefined, seg: number): MomentoIA | null {
+  const lista = (momentos ?? []).filter((m) => m.indicacion?.trim() && seg >= m.desde_s && seg <= finMomento(m));
+  if (!lista.length) return null;
+  return lista.sort((a, b) => b.desde_s - a.desde_s)[0];
+}
 
 function hashTexto(s: string): number {
   let h = 0;
@@ -250,10 +264,11 @@ Deno.serve(async (req) => {
     }
   }
 
-  // ── 2) Comentarios espontáneos de participantes IA durante toda la clase ──────────────────────────────────────
+  // ── 2) Comentario puntual (solo si el equipo pulsa «Comentario IA» o si hay un momento programado con cantidad > 0) ──
   if (accion === "pulso_participantes") {
     const forzar = Boolean(body.forzar) && miembro;
-    const partCfg = (ajustes.ia_participantes ?? {}) as { activa?: boolean; ritmo?: string };
+    const momentoId = typeof body.momento_id === "string" ? body.momento_id : null;
+    const partCfg = (ajustes.ia_participantes ?? {}) as { activa?: boolean; indicacion?: string; momentos?: MomentoIA[] };
     if (!partCfg.activa && !forzar) return resp({ ok: true, publicado: false, motivo: "desactivado" });
     if (ses.terminada_at || (ses.ia_pausada && !forzar)) return resp({ ok: true, publicado: false, motivo: "pausada_o_terminada" });
 
@@ -263,27 +278,46 @@ Deno.serve(async (req) => {
       if (!v) return resp({ error: "No autorizado" }, 403);
     }
 
-    const seg = Math.floor((Date.now() - Date.parse(String(ses.empieza))) / 1000);
+    const empiezaMs = Date.parse(String(ses.empieza));
+    const seg = Math.floor((Date.now() - empiezaMs) / 1000);
     if (seg < 0 && !forzar) return resp({ ok: true, publicado: false, motivo: "no_empezada" });
 
-    const intervalo = INTERVALO_RITMO[partCfg.ritmo ?? "medio"] ?? 90;
+    const momentos = partCfg.momentos ?? [];
+    const momentoObj = momentoId
+      ? momentos.find((m) => m.id === momentoId && m.indicacion?.trim()) ?? null
+      : momentoActivoEn(momentos, Math.max(0, seg));
 
-    // Cooldown en servidor para evitar duplicados aunque haya cientos de asistentes conectadas.
+    // Sin disparo manual ni momento puntual configurado (cantidad > 0), NUNCA lanza mensajes por temporizador constante.
     if (!forzar) {
-      const { data: ultIA } = await db
+      const total = Math.min(5, Math.max(0, Math.round(momentoObj?.cantidad ?? 0)));
+      if (!momentoObj || total <= 0) {
+        return resp({ ok: true, publicado: false, motivo: "solo_reactivo" });
+      }
+      const fin = finMomento(momentoObj);
+      if (seg < momentoObj.desde_s || seg > fin) {
+        return resp({ ok: true, publicado: false, motivo: "fuera_de_tramo" });
+      }
+      const iniIso = new Date(empiezaMs + momentoObj.desde_s * 1000).toISOString();
+      const finIso = new Date(empiezaMs + fin * 1000).toISOString();
+      const { data: enTramo } = await db
         .from("mkt_sala_mensajes")
         .select("id, created_at")
         .eq("sesion_id", sesionId)
         .eq("equipo", false)
         .is("visita_id", null)
-        .order("id", { ascending: false })
-        .limit(1);
-      if (ultIA?.[0]) {
-        const transcurrido = (Date.now() - Date.parse(ultIA[0].created_at)) / 1000;
-        const variacion = 0.85 + ((ultIA[0].id % 7) * 0.05); // 0.85..1.15 natural
-        if (transcurrido < intervalo * variacion) {
-          return resp({ ok: true, publicado: false, motivo: "cooldown" });
-        }
+        .gte("created_at", iniIso)
+        .lte("created_at", finIso)
+        .order("id", { ascending: false });
+
+      const ya = enTramo?.length ?? 0;
+      if (ya >= total) return resp({ ok: true, publicado: false, motivo: "momento_completado" });
+      const dur = Math.max(30, fin - momentoObj.desde_s);
+      const paso = Math.floor(dur / total);
+      if (seg < momentoObj.desde_s + ya * paso) {
+        return resp({ ok: true, publicado: false, motivo: "esperando_turno" });
+      }
+      if (enTramo?.[0] && (Date.now() - Date.parse(enTramo[0].created_at)) / 1000 < 20) {
+        return resp({ ok: true, publicado: false, motivo: "freno_tramo" });
       }
     }
 
@@ -309,9 +343,10 @@ Deno.serve(async (req) => {
     const sistema = [
       `Eres ${participante}, una mujer española de entre 40 y 58 años que está viendo en directo la clase «${(ajustes.titulo as string | undefined) || sala.nombre}» de Carlos (FitManPower).`,
       "Escribes UN único mensaje breve y totalmente natural en el chat en directo (entre 4 y 18 palabras, máximo 150 caracteres).",
-      "Escribe como una persona real en un chat desde el móvil: cercano, cotidiano, sin frases robóticas ni aduladoras (NUNCA digas 'excelente punto', 'qué interesante reflexión', 'muy valioso').",
-      "Varía el estilo: a veces una reacción corta a lo que cuenta Carlos, a veces algo personal ('yo llevo años igual con las dietas de lunes'), a veces una duda cotidiana o un comentario de ánimo.",
-      "No repitas lo que acaban de decir en el chat ni hagas preguntas técnicas sobre precio/enlaces. Nunca menciones que eres IA.",
+      "Escribe como una persona real desde el móvil: cercano, cotidiano, sin frases robóticas ni aduladoras (NUNCA digas 'excelente punto', 'qué interesante reflexión', 'muy valioso').",
+      "No repitas literalmente lo que acaban de decir en el chat. Nunca menciones que eres IA.",
+      partCfg.indicacion?.trim() ? `Indicación general de estilo/temas:\n${partCfg.indicacion.trim().slice(0, 600)}` : "",
+      momentoObj?.indicacion?.trim() ? `QUÉ TIPO DE MENSAJE TOCA EN ESTE MOMENTO DE LA CLASE:\n${momentoObj.indicacion.trim().slice(0, 600)}` : "",
       iaCarlos.contexto?.trim() ? `De qué va la clase:\n${iaCarlos.contexto.trim().slice(0, 1500)}` : "",
       cercanos ? `Temas que están saliendo alrededor del minuto ${Math.max(0, Math.round(seg / 60))}:\n${cercanos}` : "",
     ].filter(Boolean).join("\n\n");
@@ -340,13 +375,15 @@ Deno.serve(async (req) => {
     }
   }
 
-  // ── 3) Responder ocasionalmente a una oyente real como otra clienta más ──────────────────────────────────────
+  // ── 3) Participación reactiva cuando escribe una oyente real (siguiendo indicación general y momento activo) ──
   if (accion === "responder_como_clienta") {
     const mensajeId = Number(body.mensaje_id);
     if (!Number.isInteger(mensajeId) || mensajeId <= 0) return resp({ error: "Falta mensaje_id" }, 400);
 
-    const partCfg = (ajustes.ia_participantes ?? {}) as { activa?: boolean; responder_oyentes?: boolean; ritmo?: string };
-    if (!partCfg.activa || !partCfg.responder_oyentes) return resp({ ok: true, respondido: false, motivo: "desactivado" });
+    const partCfg = (ajustes.ia_participantes ?? {}) as {
+      activa?: boolean; responder_oyentes?: boolean; ritmo?: string; indicacion?: string; momentos?: MomentoIA[];
+    };
+    if (!partCfg.activa || partCfg.responder_oyentes === false) return resp({ ok: true, respondido: false, motivo: "desactivado" });
     if (ses.terminada_at || ses.ia_pausada) return resp({ ok: true, respondido: false, motivo: "pausada_o_terminada" });
 
     const { data: objetivo } = await db
@@ -357,7 +394,7 @@ Deno.serve(async (req) => {
       .maybeSingle();
 
     // Protección anti-bucle estricta: SOLO mensajes reales de asistentes (visita_id NOT NULL y equipo = false).
-    if (!objetivo || objetivo.oculto || objetivo.equipo || !objetivo.visita_id || objetivo.texto.trim().length < 8) {
+    if (!objetivo || objetivo.oculto || objetivo.equipo || !objetivo.visita_id || objetivo.texto.trim().length < 4) {
       return resp({ ok: true, respondido: false, motivo: "no_elegible" });
     }
     if (!miembro && (!visitaId || objetivo.visita_id !== visitaId)) return resp({ error: "No autorizado" }, 403);
@@ -366,24 +403,24 @@ Deno.serve(async (req) => {
     const { data: ya, error: errYa } = await db.from("mkt_sala_mensajes").select("id").eq("responde_a", mensajeId).limit(1);
     if (!errYa && ya?.length) return resp({ ok: true, respondido: false, motivo: "ya_respondido" });
 
-    // Enfriamiento global de respuestas entre clientas (natural, nunca responde a todo).
-    const intervalo = INTERVALO_RITMO[partCfg.ritmo ?? "medio"] ?? 90;
-    const enfriamiento = Math.max(45, Math.round(intervalo * 0.75));
+    // Enfriamiento y probabilidad según intensidad reactiva elegida.
+    const regla = REGLAS_REACTIVAS[partCfg.ritmo ?? "medio"] ?? REGLAS_REACTIVAS.medio;
     const { data: ultResp, error: errUlt } = await db
       .from("mkt_sala_mensajes")
       .select("created_at")
       .eq("sesion_id", sesionId)
       .eq("equipo", false)
       .is("visita_id", null)
-      .not("responde_a", "is", null)
       .order("id", { ascending: false })
       .limit(1);
-    if (!errUlt && ultResp?.[0] && (Date.now() - Date.parse(ultResp[0].created_at)) / 1000 < enfriamiento) {
+    if (!errUlt && ultResp?.[0] && (Date.now() - Date.parse(ultResp[0].created_at)) / 1000 < regla.cooldown_s) {
       return resp({ ok: true, respondido: false, motivo: "cooldown" });
     }
 
-    // Probabilidad controlada (~40% en mensajes elegibles) para que sea ocasional y realista.
-    if (!miembro && (hashTexto(`peer-${mensajeId}`) % 100) >= 40) {
+    const seg = Math.max(0, Math.floor((Date.now() - Date.parse(String(ses.empieza))) / 1000));
+    const momentoActivo = momentoActivoEn(partCfg.momentos, seg);
+    const probEfectiva = momentoActivo ? Math.min(85, regla.prob + 15) : regla.prob;
+    if (!miembro && (hashTexto(`peer-${mensajeId}`) % 100) >= probEfectiva) {
       return resp({ ok: true, respondido: false, motivo: "ocasional" });
     }
 
@@ -403,11 +440,12 @@ Deno.serve(async (req) => {
 
     const sistema = [
       `Eres ${participante}, una asistente española (mujer 40+) viendo la clase «${(ajustes.titulo as string | undefined) || sala.nombre}» junto a otras mujeres.`,
-      "Decide si tiene sentido responderle de forma natural a otra asistente como una compañera más del chat.",
-      "Devuelve responder = false si es una pregunta directa técnica para Carlos (precio, enlace, problemas de sonido/vídeo) o un simple saludo suelto.",
-      "Devuelve responder = true si comparte una experiencia, sensación, frustración o comentario cotidiano con el que otra asistente empatizaría (p. ej. 'a mí me pasa igual', 'qué alivio no ser la única', 'yo con las cenas igual').",
-      "Si respondes: 1 frase muy corta y natural (6 a 18 palabras, máximo 140 caracteres), mencionando su nombre con cercanía, sin sonar a IA ni dar consejos médicos.",
-    ].join("\n\n");
+      "Una asistente real acaba de escribir en el chat. Decide si tiene sentido sumarte a la conversación como otra compañera más (ya sea respondiéndole directamente con cercanía o comentando en sintonía con lo que toca en este momento de la clase).",
+      "Devuelve responder = false si es una pregunta directa técnica para Carlos (precio exacto, enlace roto, problemas de sonido/vídeo).",
+      "Si respondes: 1 frase muy corta y natural (5 a 18 palabras, máximo 140 caracteres), como escrita desde el móvil, sin sonar a IA ni dar consejos médicos.",
+      partCfg.indicacion?.trim() ? `Indicación general de qué tipo de mensajes poner:\n${partCfg.indicacion.trim().slice(0, 600)}` : "",
+      momentoActivo?.indicacion?.trim() ? `INDICA QUÉ TIPO DE MENSAJES PONER EN ESTE MOMENTO (min ${Math.round(momentoActivo.desde_s / 60)}):\n${momentoActivo.indicacion.trim().slice(0, 600)}` : "",
+    ].filter(Boolean).join("\n\n");
 
     const turnos: Turno[] = [{
       rol: "user",

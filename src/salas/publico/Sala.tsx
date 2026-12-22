@@ -1,7 +1,7 @@
 "use client";
 // Sala pública de una clase (/clase/<slug>): entrada directa o con nombre según configuración, vídeo/directo y chat en tiempo real.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { botonActivo, cuandoPedirNombre, encuestaActiva, enPantalla, faseDe, intervaloParticipantes, lineasChat, nombreEquipo, qaPendientes, replayDisponible, type Cue, type Linea, type Mensaje, type SesionPublica } from "../modelo";
+import { botonActivo, cuandoPedirNombre, encuestaActiva, enPantalla, faseDe, lineasChat, momentosPendientes, nombreEquipo, qaPendientes, replayDisponible, type Cue, type Linea, type Mensaje, type SesionPublica } from "../modelo";
 import { clicBoton, entrar, escribir, escuchar, identificar, latido, pulsoParticipantesIA, resolverQaServidor, responderComoClienta, responderConIA, verSala, votar, type Ver, type Votos } from "../datos";
 import { Escenario, VideoReplay } from "../Escenario";
 
@@ -150,6 +150,7 @@ function Dentro({ visita, inicial, nombreInicial, poner, ya, t, fuera }: {
   const [miNombre, setMiNombre] = useState(() => (nombreInicial || guardado("fmpSalaNombre") || "").trim());
   const ultimo = useRef(0), enVivo = useRef(false);
   const qaDisparados = useRef(new Set<string>());
+  const momentosDisparados = useRef<Record<string, number>>({});
 
   const juntar = useCallback((nuevos: Mensaje[], ocultos: number[] = []) => setMs((xs) => {
     const m = new Map(xs.map((x) => [x.id, x]));
@@ -216,26 +217,25 @@ function Dentro({ visita, inicial, nombreInicial, poner, ya, t, fuera }: {
     return () => { timers.forEach((id) => window.clearTimeout(id)); };
   }, [pendientesKey, s.id, visita]);
 
-  // Comentarios espontáneos de participantes IA durante toda la clase (el servidor controla el enfriamiento).
-  const partActiva = vivo && !!s.ajustes.ia_participantes?.activa && !s.ia_pausada;
-  const partRitmo = s.ajustes.ia_participantes?.ritmo;
+  // Solo dispara mensajes puntuales en los momentos concretos configurados con cantidad > 0 (sin temporizador constante).
+  const partCfg = s.ajustes.ia_participantes;
+  const partActiva = vivo && !!partCfg?.activa && !s.ia_pausada && (partCfg.momentos?.some((m) => (m.cantidad ?? 0) > 0) ?? false);
   useEffect(() => {
     if (!partActiva) return;
-    let vivoEf = true, tmr = 0;
-    const baseMs = Math.max(25_000, Math.round((intervaloParticipantes(partRitmo) * 1000) / 2));
-    const programar = (inicial: boolean) => {
-      const espera = inicial ? 8000 + Math.floor(Math.random() * 12_000) : baseMs + Math.floor(Math.random() * 15_000);
-      tmr = window.setTimeout(() => {
-        if (!vivoEf) return;
+    const pendientes = momentosPendientes(partCfg, seg, momentosDisparados.current);
+    if (!pendientes.length) return;
+    const timers: number[] = [];
+    for (const m of pendientes) {
+      momentosDisparados.current[m.id] = (momentosDisparados.current[m.id] ?? 0) + 1;
+      const tmr = window.setTimeout(() => {
         if (document.visibilityState === "visible") {
-          void pulsoParticipantesIA({ sesionId: s.id, visitaId: visita }).catch(() => {});
+          void pulsoParticipantesIA({ sesionId: s.id, visitaId: visita, momentoId: m.id }).catch(() => {});
         }
-        programar(false);
-      }, espera);
-    };
-    programar(true);
-    return () => { vivoEf = false; window.clearTimeout(tmr); };
-  }, [partActiva, partRitmo, s.id, visita]);
+      }, 1500 + Math.floor(Math.random() * 4500));
+      timers.push(tmr);
+    }
+    return () => { timers.forEach((id) => window.clearTimeout(id)); };
+  }, [partActiva, partCfg, seg, s.id, visita]);
 
   const enviarMensaje = async (texto: string, nombreNuevo?: string) => {
     if (nombreNuevo) {
@@ -252,7 +252,7 @@ function Dentro({ visita, inicial, nombreInicial, poner, ya, t, fuera }: {
       }, 3500 + Math.floor(Math.random() * 3500));
     }
     // Si están activadas las respuestas ocasionales entre participantes IA, dispara con pausa natural (sin pisar a Carlos).
-    if (s.ajustes.ia_participantes?.activa && s.ajustes.ia_participantes?.responder_oyentes && !s.ia_pausada) {
+    if (s.ajustes.ia_participantes?.activa && s.ajustes.ia_participantes?.responder_oyentes !== false && !s.ia_pausada) {
       window.setTimeout(() => {
         void responderComoClienta({ sesionId: s.id, mensajeId: m.id, visitaId: visita }).catch(() => {});
       }, 7500 + Math.floor(Math.random() * 5500));
