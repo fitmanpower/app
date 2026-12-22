@@ -41,7 +41,7 @@ export function VistaSala({ id }: { id: string }) {
         <a className="btn" href={enlaceClase(sala.slug)} target="_blank" rel="noopener">Abrir la sala</a>
       </div>
       <div className="seg3 sl-pest">{PEST.map(([k, t]) => <button key={k} type="button" aria-pressed={pest === k} onClick={() => setPest(k)}>{t}</button>)}</div>
-      {pest === "preparar" && <fieldset disabled={!editor} className="sl-fs"><Preparar sala={sala} guardar={guardar} /><Guion sala={sala} guardar={guardar} /></fieldset>}
+      {pest === "preparar" && <fieldset disabled={!editor} className="sl-fs"><Preparar sala={sala} guardar={guardar} sesiones={sesiones} irA={setPest} copiar={copiar} /></fieldset>}
       {pest === "fechas" && <Fechas sala={sala} sesiones={sesiones} leer={leer} copiar={copiar} />}
       {pest === "dirigir" && <Dirigir sala={sala} sesiones={sesiones} leer={leer} alGuion={(guion) => setD((x) => x && { ...x, sala: { ...x.sala, guion } })} />}
       {pest === "resultados" && <Resultados sala={sala} sesiones={sesiones} />}
@@ -58,154 +58,145 @@ export function Campo({ t, v, alCambiar, ph, area, tipo, ayuda }: { t: string; v
   return <label className="sl-campo">{t}{area ? <textarea rows={3} {...p} /> : <input type={tipo ?? "text"} {...p} />}{ayuda && <small>{ayuda}</small>}</label>;
 }
 
-function Preparar({ sala, guardar }: { sala: Sala; guardar: (c: Partial<Sala>) => Promise<boolean> }) {
+const PASOS = ["Clase y vídeo", "Entrada y chat", "IA y guion", "Venta, cierre y replay"];
+
+function Preparar({ sala, guardar, sesiones, irA, copiar }: {
+  sala: Sala; guardar: (c: Partial<Sala>) => Promise<boolean>; sesiones: SesionFila[];
+  irA: (p: Pest) => void; copiar: (u: string) => void;
+}) {
   const { aviso } = useMarketing();
-  const a = sala.ajustes, aj = (c: Partial<Ajustes>) => guardar({ ajustes: { ...a, ...c } });
+  const [paso, setPaso] = useState(0);
+  const [estado, setEstado] = useState<"ok" | "guardando" | "error">("ok");
+  const [ahora] = useState(() => Date.now());
+  const g = async (c: Partial<Sala>) => { setEstado("guardando"); const ok = await guardar(c); setEstado(ok ? "ok" : "error"); return ok; };
+  const a = sala.ajustes, aj = (c: Partial<Ajustes>) => g({ ajustes: { ...a, ...c } });
   const ia = a.ia_carlos ?? {}, setIa = (c: Partial<AjustesIA>) => aj({ ia_carlos: { ...ia, ...c } });
   const part = a.ia_participantes ?? {}, setPart = (c: Partial<AjustesParticipantesIA>) => aj({ ia_participantes: { ...part, ...c } });
   const rep = a.replay ?? {}, setRep = (c: Partial<AjustesReplay>) => aj({ replay: { ...rep, ...c } });
   const modoNombre = cuandoPedirNombre(a);
+  const proxima = [...sesiones].filter((x) => faseSesion(sala, x, ahora) !== "fin").sort((x, y) => x.empieza.localeCompare(y.empieza))[0];
+  const ir = (n: number) => { setPaso(n); if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" }); };
+
+  const checks: [boolean, string][] = [
+    [!!sala.nombre.trim(), "Nombre de la clase"],
+    [sala.modo === "directo" || (!!sala.video && !!fuenteDe(sala.video)), sala.modo === "directo" ? "Emisión en directo" : "Vídeo de la clase válido"],
+    [sala.modo === "directo" || !!sala.duracion_s, "Duración del vídeo"],
+    [!!proxima, "Fecha programada"],
+    [!a.fin_boton || /^https?:\/\//.test(a.fin_url ?? ""), "Botón de venta con enlace"],
+  ];
+
   return (
-    <section className="sl-prep">
-      <div className="sl-modos">{MODOS.map((m) => <button key={m.k} type="button" aria-pressed={sala.modo === m.k} onClick={() => guardar({ modo: m.k })}><b>{m.ico} {m.t}</b><span>{m.d}</span></button>)}</div>
-      <div className="sl-campos">
-        {sala.modo !== "directo" && <>
-          <Campo t="Vídeo de la clase" v={sala.video ?? ""} ph="https://youtu.be/…" ayuda={sala.video && !fuenteDe(sala.video) ? "⚠️ Este enlace no vale: tiene que ser de YouTube (oculto sirve) o un .mp4" : "YouTube en «oculto» o archivo .mp4. Sin controles ni barra de tiempo para ellas."} alCambiar={(v) => guardar({ video: v.trim() || null })} />
-          <Campo t="Cuánto dura" v={sala.duracion_s ? hms(sala.duracion_s) : ""} ph="1:15:00" ayuda={sala.duracion_s ? "Al llegar aquí acaba la clase." : "⚠️ Hace falta para saber cuándo termina."} alCambiar={(v) => {
+    <section className="sl-prep sl-wiz">
+      <ol className="sl-pasos">{PASOS.map((t, n) => (
+        <li key={t}><button type="button" aria-current={paso === n ? "step" : undefined} className={n < paso ? "hecho" : ""} onClick={() => ir(n)}><i>{n + 1}</i><span>{t}</span></button></li>
+      ))}</ol>
+      <p className={"sl-guardado " + estado}>{estado === "guardando" ? "Guardando…" : estado === "error" ? "⚠️ No se guardó el último cambio" : "✓ Cambios guardados automáticamente"}</p>
+
+      {paso === 0 && <div className="sl-paso">
+        <h2>1 · Clase y vídeo</h2>
+        <Campo t="Nombre de la clase" v={sala.nombre} alCambiar={(v) => v.trim() && g({ nombre: v.trim() })} />
+        <p className="sl-lbl">¿Cómo se emite?</p>
+        <div className="sl-modos">{MODOS.map((m) => <button key={m.k} type="button" aria-pressed={sala.modo === m.k} onClick={() => g({ modo: m.k })}><b>{m.ico} {m.t}</b><span>{m.d}</span></button>)}</div>
+        {sala.modo !== "directo" && <div className="sl-campos">
+          <Campo t="Enlace del vídeo" v={sala.video ?? ""} ph="https://youtu.be/…" ayuda={sala.video && !fuenteDe(sala.video) ? "⚠️ Tiene que ser de YouTube (oculto sirve) o un .mp4" : "YouTube en «oculto» o archivo .mp4."} alCambiar={(v) => g({ video: v.trim() || null })} />
+          <Campo t="Cuánto dura" v={sala.duracion_s ? hms(sala.duracion_s) : ""} ph="1:15:00" ayuda="Al llegar aquí acaba la clase." alCambiar={(v) => {
             const s = v.trim() ? aSegundos(v) : null;
-            if (v.trim() && !s) aviso("Escríbelo como 1:15:00 o 75:00"); else void guardar({ duracion_s: s });
+            if (v.trim() && !s) aviso("Escríbelo como 1:15:00 o 75:00"); else void g({ duracion_s: s });
           }} />
-        </>}
-        <Campo t="Nombre (para vosotros)" v={sala.nombre} alCambiar={(v) => v.trim() && guardar({ nombre: v.trim() })} />
-        <Campo t="Título que ven ellas" v={a.titulo ?? ""} ph={sala.nombre} alCambiar={(v) => aj({ titulo: v })} />
-        <Campo t="Dirección" v={sala.slug} ayuda={`…/clase/${sala.slug}`} alCambiar={(v) => guardar({ slug: v.trim().toLowerCase() })} />
-        <Campo t="Firma del equipo" v={a.equipo ?? ""} ph="Carlos" alCambiar={(v) => aj({ equipo: v })} />
-      </div>
-
-      <div className="sl-box">
-        <div className="sl-box-cab">
-          <b>👤 Cuándo pedir el nombre a la oyente</b>
-          <span className="frm-mut">{a.pedir_email ? "Como pides email, se solicita al entrar." : "Elige entre entrar directo a ver la clase o pedir el nombre antes."}</span>
-        </div>
-        <div className="sl-seg">
-          <button type="button" aria-pressed={modoNombre === "chat"} disabled={!!a.pedir_email} onClick={() => aj({ pedir_nombre: "chat" })}>
-            <b>💬 Al escribir en el chat</b>
-            <span>Entra directa a ver la clase y le pide el nombre al enviar su primer mensaje</span>
-          </button>
-          <button type="button" aria-pressed={modoNombre === "entrada"} onClick={() => aj({ pedir_nombre: "entrada" })}>
-            <b>🚪 Al entrar a la sala</b>
-            <span>Pantalla clásica pidiendo su nombre antes de ver el vídeo</span>
-          </button>
-        </div>
-      </div>
-
-      <div className="sl-box">
-        <label className="ck sl-box-ck">
-          <input type="checkbox" checked={!!ia.activa} onChange={(e) => setIa({ activa: e.target.checked, auto: ia.auto ?? true })} />
-          <b>🤖 IA que responde en el chat en mi nombre</b>
-        </label>
-        {ia.activa && <>
-          <div className="sl-seg">
-            <button type="button" aria-pressed={ia.auto !== false} onClick={() => setIa({ auto: true })}>
-              <b>⚡ Automático</b>
-              <span>Responde sola a dudas y preguntas reales del chat (ignora saludos sueltos)</span>
-            </button>
-            <button type="button" aria-pressed={ia.auto === false} onClick={() => setIa({ auto: false })}>
-              <b>👀 Solo sugerir en Dirigir</b>
-              <span>Pulsa «Responder IA» en cualquier mensaje para revisar antes de enviar</span>
-            </button>
-          </div>
-          <div className="sl-campos">
-            <Campo t="Nombre con el que firma la IA" v={ia.nombre ?? ""} ph={a.equipo || "Carlos"} alCambiar={(v) => setIa({ nombre: v.trim() })} />
-            <Campo t="Tono / reglas rápidas (opcional)" v={ia.tono ?? ""} ph="Cercano, directo, sin dar precio del programa" alCambiar={(v) => setIa({ tono: v })} />
-          </div>
-          <Campo area t="Qué debe saber la IA de esta clase y de FitManPower" v={ia.contexto ?? ""} ph="Resumen de la clase, cómo funciona el programa, dudas frecuentes (menopausia, tiempo, horarios, si hay que ir al gimnasio, cómo agendar llamada…)." alCambiar={(v) => setIa({ contexto: v })} />
-        </>}
-      </div>
-
-      <div className="sl-box">
-        <div className="sl-box-cab">
-          <label className="ck sl-box-ck">
-            <input type="checkbox" checked={!!part.activa} onChange={(e) => setPart({ activa: e.target.checked, ritmo: part.ritmo ?? "medio", responder_oyentes: part.responder_oyentes ?? true })} />
-            <b>💬 Participantes IA en el chat (cuando participa la gente)</b>
-          </label>
-          <span className="frm-mut">No lanzan mensajes cada pocos minutos en automático: participan cuando escriben oyentes reales y en los momentos concretos que indiques.</span>
-        </div>
-        {part.activa && <>
-          <div className="sl-seg">
-            {([
-              ["suave", "🌿 Suave", "Responden de vez en cuando (~25 %, pausa ~90 s)"],
-              ["medio", "💬 Medio", "Acompañan la conversación (~45 %, pausa ~45 s)"],
-              ["animado", "🔥 Activo", "Muy participativas cuando escribe gente (~70 %, pausa ~25 s)"],
-            ] as [RitmoParticipantes, string, string][]).map(([k, t, d]) => (
-              <button key={k} type="button" aria-pressed={(part.ritmo ?? "medio") === k} onClick={() => setPart({ ritmo: k })}>
-                <b>{t}</b><span>{d}</span>
-              </button>
-            ))}
-          </div>
-          <label className="ck">
-            <input type="checkbox" checked={part.responder_oyentes !== false} onChange={(e) => setPart({ responder_oyentes: e.target.checked })} />
-            Participar y responder como otra clienta más cuando escriben oyentes reales (anti-bucle, nunca responde a otra IA ni pisa a Carlos)
-          </label>
-          <Campo
-            area
-            t="Indicación general (opcional)"
-            v={part.indicacion ?? ""}
-            ph="Ej: Mensajes cercanos de mujeres 40+ que han probado muchas dietas, empatizando con lo que cuentan otras oyentes, sin hablar de precios."
-            alCambiar={(v) => setPart({ indicacion: v.trim() || undefined })}
-          />
-          <MomentosIA
-            momentos={part.momentos ?? []}
-            alCambiar={(momentos) => setPart({ momentos })}
-          />
-          <Campo
-            t="Nombres de participantes IA (opcional, separados por comas)"
-            v={(part.nombres ?? []).join(", ")}
-            ph="Carmen, Laura, Elena, Patricia, Lucía, Sofía…"
-            ayuda="Si lo dejas vacío se usa automáticamente un elenco realista de mujeres 40+. En momentos Q&A prioriza a quien ya haya hablado."
-            alCambiar={(v) => {
-              const lista = parsearNombres(v);
-              void setPart({ nombres: lista.length ? lista : undefined });
-            }}
-          />
-        </>}
-      </div>
-
-      <div className="sl-box">
-        <label className="ck sl-box-ck">
-          <input type="checkbox" checked={!!rep.activo} onChange={(e) => setRep({ activo: e.target.checked })} />
-          <b>🎬 Activar replay al terminar la clase</b>
-        </label>
-        {rep.activo && <div className="sl-campos">
-          <label className="sl-campo">
-            Disponible hasta (opcional)
-            <input
-              type="datetime-local"
-              value={rep.hasta ? paraInput(rep.hasta) : ""}
-              onChange={(e) => {
-                const v = e.target.value;
-                void setRep({ hasta: v ? new Date(v).toISOString() : undefined });
-              }}
-            />
-            <small>{rep.hasta ? "Pasada esta fecha se ocultará el replay." : "Vacío = disponible sin fecha límite."}</small>
-          </label>
-          <Campo
-            t="Vídeo del replay (opcional)"
-            v={rep.video ?? ""}
-            ph="https://youtu.be/… o .mp4"
-            ayuda={rep.video && !fuenteDe(rep.video) ? "⚠️ Enlace no válido (YouTube o .mp4)" : "Si lo dejas vacío, usa el vídeo de la clase o el enlace del directo."}
-            alCambiar={(v) => setRep({ video: v.trim() || undefined })}
-          />
         </div>}
-      </div>
+        {sala.modo !== "video" && <p className="frm-mut">El enlace del directo (StreamYard / YouTube Live) se pone en cada fecha.</p>}
+        <div className="sl-box">
+          <b>📅 Fecha</b>
+          <span className="frm-mut">{proxima ? "Próxima: " + fechaCorta(proxima.empieza) : "Aún no hay fecha programada."}</span>
+          <div className="sl-acc"><button type="button" className="btn mini" onClick={() => irA("fechas")}>{proxima ? "Ver fechas" : "+ Añadir fecha"}</button>
+            <button type="button" className="btn mini" onClick={() => copiar(enlaceClase(sala.slug))}>🔗 Copiar enlace público</button></div>
+        </div>
+        <details className="sl-mas"><summary>Opciones avanzadas</summary><div className="sl-campos">
+          <Campo t="Dirección del enlace" v={sala.slug} ayuda={"…/clase/" + sala.slug} alCambiar={(v) => g({ slug: v.trim().toLowerCase() })} />
+        </div></details>
+      </div>}
 
-      <details className="sl-mas"><summary>Textos de entrada, final y enlace de venta</summary><div className="sl-campos">
-        <Campo area t="Texto de entrada (si pides nombre al entrar)" v={a.bienvenida ?? ""} ph="Ten a mano papel y boli…" alCambiar={(v) => aj({ bienvenida: v })} />
-        <Campo area t="Texto al terminar" v={a.fin_texto ?? ""} ph="Gracias por venir." alCambiar={(v) => aj({ fin_texto: v })} />
-        <Campo t="Botón al terminar" v={a.fin_boton ?? ""} ph="Agendar mi llamada" alCambiar={(v) => aj({ fin_boton: v })} />
-        <Campo t="Enlace del botón" v={a.fin_url ?? ""} ph="https://…" tipo="url" alCambiar={(v) => aj({ fin_url: v.trim() })} />
+      {paso === 1 && <div className="sl-paso">
+        <h2>2 · Entrada y chat</h2>
+        <Campo t="Título que ven ellas (opcional)" v={a.titulo ?? ""} ph={sala.nombre} alCambiar={(v) => aj({ titulo: v })} />
+        <p className="sl-lbl">¿Cuándo pedimos el nombre?</p>
+        <div className="sl-seg">
+          <button type="button" aria-pressed={modoNombre === "chat"} disabled={!!a.pedir_email} onClick={() => aj({ pedir_nombre: "chat" })}><b>💬 Al escribir en el chat</b><span>Entran directas a ver la clase (recomendado)</span></button>
+          <button type="button" aria-pressed={modoNombre === "entrada"} onClick={() => aj({ pedir_nombre: "entrada" })}><b>🚪 Al entrar</b><span>Pantalla pidiendo el nombre antes de ver el vídeo</span></button>
+        </div>
         <label className="ck"><input type="checkbox" checked={!!a.pedir_email} onChange={(e) => aj({ pedir_email: e.target.checked, ...(e.target.checked ? { pedir_nombre: "entrada" } : {}) })} /> Pedir también el email al entrar</label>
-      </div></details>
+        {modoNombre === "entrada" && <Campo area t="Texto de bienvenida (opcional)" v={a.bienvenida ?? ""} ph="Ten a mano papel y boli…" alCambiar={(v) => aj({ bienvenida: v })} />}
+        <Campo t="Nombre del equipo en el chat" v={a.equipo ?? ""} ph="Carlos" alCambiar={(v) => aj({ equipo: v })} />
+      </div>}
+
+      {paso === 2 && <div className="sl-paso">
+        <h2>3 · IA y guion</h2>
+        <div className="sl-box">
+          <label className="ck sl-box-ck"><input type="checkbox" checked={!!ia.activa} onChange={(e) => setIa({ activa: e.target.checked, auto: ia.auto ?? true })} /><b>🤖 IA respondiendo como Carlos</b></label>
+          {ia.activa && <>
+            <div className="sl-seg">
+              <button type="button" aria-pressed={ia.auto !== false} onClick={() => setIa({ auto: true })}><b>⚡ Automático</b><span>Responde sola a dudas reales</span></button>
+              <button type="button" aria-pressed={ia.auto === false} onClick={() => setIa({ auto: false })}><b>👀 Solo sugerir</b><span>Revisas en Dirigir antes de enviar</span></button>
+            </div>
+            <details className="sl-mas"><summary>Opciones avanzadas</summary><div className="sl-campos">
+              <Campo t="Nombre con el que firma" v={ia.nombre ?? ""} ph={a.equipo || "Carlos"} alCambiar={(v) => setIa({ nombre: v.trim() })} />
+              <Campo t="Tono / instrucciones" v={ia.tono ?? ""} ph="Cercano, directo, sin dar precio" alCambiar={(v) => setIa({ tono: v })} />
+            </div>
+              <Campo area t="Qué debe saber de esta clase" v={ia.contexto ?? ""} ph="Resumen de la clase, cómo funciona el programa, dudas frecuentes…" alCambiar={(v) => setIa({ contexto: v })} />
+            </details>
+          </>}
+        </div>
+        <div className="sl-box">
+          <label className="ck sl-box-ck"><input type="checkbox" checked={!!part.activa} onChange={(e) => setPart({ activa: e.target.checked, ritmo: part.ritmo ?? "medio", responder_oyentes: part.responder_oyentes ?? true })} /><b>💬 Participantes IA</b></label>
+          <span className="frm-mut">Participan cuando escribe la gente real y en los momentos que indiques.</span>
+          {part.activa && <>
+            <div className="sl-seg">{([
+              ["suave", "🌿 Suave", "De vez en cuando"], ["medio", "💬 Medio", "Acompañan la conversación"], ["animado", "🔥 Activo", "Muy participativas"],
+            ] as [RitmoParticipantes, string, string][]).map(([k, t, d]) => (
+              <button key={k} type="button" aria-pressed={(part.ritmo ?? "medio") === k} onClick={() => setPart({ ritmo: k })}><b>{t}</b><span>{d}</span></button>
+            ))}</div>
+            <MomentosIA momentos={part.momentos ?? []} alCambiar={(momentos) => setPart({ momentos })} />
+            <details className="sl-mas"><summary>Opciones avanzadas</summary>
+              <label className="ck"><input type="checkbox" checked={part.responder_oyentes !== false} onChange={(e) => setPart({ responder_oyentes: e.target.checked })} /> Responder a oyentes reales como otra clienta más</label>
+              <Campo area t="Indicación general" v={part.indicacion ?? ""} ph="Mensajes cercanos de mujeres 40+ que han probado muchas dietas…" alCambiar={(v) => setPart({ indicacion: v.trim() || undefined })} />
+              <Campo t="Nombres (separados por comas)" v={(part.nombres ?? []).join(", ")} ph="Carmen, Laura, Elena…" ayuda="Vacío = elenco realista automático." alCambiar={(v) => { const l = parsearNombres(v); void setPart({ nombres: l.length ? l : undefined }); }} />
+            </details>
+          </>}
+        </div>
+        <Guion sala={sala} guardar={g} />
+      </div>}
+
+      {paso === 3 && <div className="sl-paso">
+        <h2>4 · Venta, cierre y replay</h2>
+        <div className="sl-campos">
+          <Campo t="Texto del botón de venta" v={a.fin_boton ?? ""} ph="Agendar mi llamada" alCambiar={(v) => aj({ fin_boton: v })} />
+          <Campo t="Enlace de venta" v={a.fin_url ?? ""} ph="https://…" tipo="url" alCambiar={(v) => aj({ fin_url: v.trim() })} />
+        </div>
+        <Campo area t="Texto al terminar" v={a.fin_texto ?? ""} ph="Gracias por venir." alCambiar={(v) => aj({ fin_texto: v })} />
+        <div className="sl-box">
+          <label className="ck sl-box-ck"><input type="checkbox" checked={!!rep.activo} onChange={(e) => setRep({ activo: e.target.checked })} /><b>🎬 Replay al terminar</b></label>
+          {rep.activo && <div className="sl-campos">
+            <label className="sl-campo">Disponible hasta (opcional)
+              <input type="datetime-local" value={rep.hasta ? paraInput(rep.hasta) : ""} onChange={(e) => { const v = e.target.value; void setRep({ hasta: v ? new Date(v).toISOString() : undefined }); }} />
+              <small>Vacío = sin fecha límite.</small></label>
+            <Campo t="Vídeo del replay (opcional)" v={rep.video ?? ""} ph="https://youtu.be/… o .mp4" ayuda={rep.video && !fuenteDe(rep.video) ? "⚠️ Enlace no válido" : "Vacío = usa el vídeo de la clase o del directo."} alCambiar={(v) => setRep({ video: v.trim() || undefined })} />
+          </div>}
+        </div>
+        <div className="sl-box sl-resumen">
+          <b>{checks.every(([ok]) => ok) ? "✅ Todo listo" : "Revisa antes de empezar"}</b>
+          <ul>{checks.map(([ok, t]) => <li key={t} className={ok ? "ok" : "no"}>{ok ? "✓" : "•"} {t}</li>)}</ul>
+          <div className="sl-acc">
+            <button type="button" className="btn primary" onClick={() => irA("dirigir")}>Ir a Dirigir</button>
+            <a className="btn" href={enlaceClase(sala.slug)} target="_blank" rel="noopener">Abrir la sala</a>
+          </div>
+        </div>
+      </div>}
+
+      <div className="sl-nav">
+        <button type="button" className="btn" disabled={paso === 0} onClick={() => ir(paso - 1)}>← Anterior</button>
+        <span className="sp" />
+        {paso < PASOS.length - 1 && <button type="button" className="btn primary" onClick={() => ir(paso + 1)}>Siguiente →</button>}
+      </div>
     </section>
   );
 }
