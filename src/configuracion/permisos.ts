@@ -13,8 +13,6 @@ export const APARTADOS: Apartado[] = [
   { k: "formularios", t: "Formularios (selección, tests…)", rutas: ["/formularios"] },
   { k: "landings", t: "Landings (páginas de captación)", rutas: ["/landings"] },
   { k: "salas", t: "Clases en directo (sala propia)", rutas: ["/salas"] },
-  // Inicio del entrenador: avisos y tareas del día. Va antes que Mi agenda para que sea lo primero que ve al entrar.
-  { k: "entrenador", t: "Inicio del entrenador (avisos y tareas del día)", rutas: ["/entrenador"] },
   { k: "mi_agenda", t: "Mi agenda", rutas: ["/ventas/mi-agenda"] },
   { k: "calendarios", t: "Calendarios", rutas: ["/ventas"] },
   { k: "conexiones", t: "Conexiones", rutas: ["/configuracion/conexiones"] },
@@ -55,7 +53,7 @@ export const PUESTOS: Puesto[] = [
   { k: "closer", t: "Closer", nivel: "lector", apartados: ["mi_agenda", "conv_closer", "crm_llamadas", "crm_grabaciones", "pantallas", "metricas_closing"] },
   { k: "setter", t: "Setter", nivel: "editor", apartados: ["calendarios", "mi_agenda", "conversaciones", "crm_setting", "pantallas", "metricas_setting"] },
   { k: "marketing", t: "Marketing", nivel: "editor", apartados: ["instagram", "embudos", "anuncios", "comunidades", "emails", "formularios", "landings", "salas", "pantallas", "metricas_marketing"] },
-  { k: "coach", t: "Coach", nivel: "lector", apartados: ["entrenador", "mi_agenda", "soporte", "clientes", "crm_clientes", "crm_grabaciones", "pantallas", "metricas_servicio"] },
+  { k: "coach", t: "Coach", nivel: "lector", apartados: ["mi_agenda", "soporte", "clientes", "crm_clientes", "crm_grabaciones", "pantallas", "metricas_servicio"] },
 ];
 
 /** Apartados que ve una persona: los de su puesto (puestos = los de la empresa); si no tiene puesto (usuarios antiguos), todos salvo los de solo ver (Mi agenda). */
