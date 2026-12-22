@@ -20,30 +20,12 @@ import { docVisible } from "../libreria/Contenido";
 import { APT, RA, Telefono, useCapa } from "./Telefono";
 import { EntrenoApp } from "./EntrenoApp";
 import { EntrenoVista } from "../../Entreno";
+import { fotosNuevas, MAX_FOTOS, POSES, thumb } from "../../fotos";
 
 const firstN = (c: any) => String(c?.name || "").split(" ")[0];
 const tState = (t: any) => (t.done ? (t.result === "partial" ? "Parcial" : "Completado") : t.result === "missed" ? "No realizado" : "Pendiente");
 const ico16 = { width: 16, height: 16, verticalAlign: -3 } as const;
 
-function thumb(file: File, max = 720): Promise<string | null> {
-  return new Promise((res) => {
-    const r = new FileReader();
-    r.onload = () => {
-      const im = new Image();
-      im.onload = () => {
-        const k = Math.min(1, max / Math.max(im.width, im.height));
-        const cv = document.createElement("canvas");
-        cv.width = Math.round(im.width * k); cv.height = Math.round(im.height * k);
-        cv.getContext("2d")!.drawImage(im, 0, 0, cv.width, cv.height);
-        res(cv.toDataURL("image/jpeg", 0.7));
-      };
-      im.onerror = () => res(null);
-      im.src = String(r.result);
-    };
-    r.onerror = () => res(null);
-    r.readAsDataURL(file);
-  });
-}
 
 const pendientesForm = (k: Kit, c: any) => (c.formsReq || []).filter((r: any) => k.S.forms[r.formId] && !(c.forms || []).some((f: any) => f.formId === r.formId && f.date >= r.date));
 function formInicial(k: Kit, c: any) {
@@ -620,7 +602,7 @@ function Tarea({ k, c, t }: { k: Kit; c: any; t: any }) {
   const [share, setShare] = useState(false);
   const [med, setMed] = useState<Record<string, string>>(() => { const l = (c.metrics || []).slice(-1)[0] || {}; return { weight: l.weight ?? "", fat: l.fat ?? "", waist: l.waist ?? "", hip: l.hip ?? "" }; });
   const [car, setCar] = useState({ dist: t.dist ?? "", mins: t.mins ?? "" });
-  const [fotos, setFotos] = useState<File[]>([]);
+  const [fotos, setFotos] = useState<(File | null)[]>([null, null, null]);
   const grp = k.d.arr("groups").filter((g) => (g.members || []).includes(c.id));
   const volver = () => k.go(RA.sec(c.id, "inicio"));
   const compartir = (text: string) => grp.forEach((g) => k.put("groups", { ...g, posts: [...(g.posts || []), { id: uid(), date: nowStamp(), text, author: c.id, type: "result" }] }, true));
@@ -695,9 +677,8 @@ function Tarea({ k, c, t }: { k: Kit; c: any; t: any }) {
       k.put("clients", { ...c, metrics: [...(c.metrics || []).filter((x: any) => x.date !== m.date), m] }, true);
     }
     if (t.type === "foto") {
-      if (!fotos.length) { k.toast("Elige al menos una foto"); return; }
-      const th = (await Promise.all(fotos.slice(0, 3).map((f) => thumb(f)))).filter(Boolean) as string[];
-      k.put("clients", { ...c, photos: [...(c.photos || []), ...th.map((src) => ({ date: today(), src }))].slice(-12) }, true);
+      if (!fotos.some(Boolean)) { k.toast("Elige al menos una foto"); return; }
+      k.put("clients", { ...c, photos: [...(c.photos || []).filter((x: any) => x.date !== today()), ...(await fotosNuevas(fotos, today()))].slice(-MAX_FOTOS) }, true);
     }
     const o: any = { ...t, done: true, result: "completed", doneAt: nowStamp(), note, fromApp: true, seen: false };
     if (t.type === "cardio") {
@@ -731,7 +712,7 @@ function Tarea({ k, c, t }: { k: Kit; c: any; t: any }) {
     {t.type === "documento" && <div className="card f">{k.S.docs[t.docId]?.url ? <a className="hbtn" href={k.S.docs[t.docId].url} target="_blank" rel="noopener noreferrer"><Icono k="doc" />Abrir {k.S.docs[t.docId].name}</a> : <span className="muted">Documento no disponible.</span>}</div>}
     {t.type === "nutri" && (k.S.plans[t.planId] ? <PlanVista p={k.S.plans[t.planId]} S={k.S} /> : <p className="muted">Plan no disponible.</p>)}
     {t.type === "metricas" && <div className="card f"><b>Registra tus métricas de hoy</b><div className="f2">{medida("weight", "Peso (kg)", "0.1")}{medida("fat", "% grasa", "0.1")}{medida("waist", "Cintura (cm)", "0.5")}{medida("hip", "Cadera (cm)", "0.5")}</div></div>}
-    {t.type === "foto" && <div className="card f"><b>Fotos de progreso</b><span className="muted">Frente, perfil y espalda, con la misma luz cada vez.</span><input type="file" accept="image/*" multiple onChange={(e) => setFotos([...(e.target.files || [])])} /></div>}
+    {t.type === "foto" && <div className="card f"><b>Fotos de progreso</b><span className="muted">Frente, perfil y espalda, con la misma luz cada vez.</span>{POSES.map(([p, l], i) => <label key={p} className="foto-pose">{l}<input type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0] || null; setFotos((x) => x.map((y, j) => (j === i ? f : y))); }} /></label>)}</div>}
     <label>Comentario <small>(opcional)</small><textarea value={note} onChange={(e) => setNote(e.target.value)} /></label>
     <button className="p" onClick={completar}><Icono k="check" />{t.type === "mensaje" ? "Marcar como leído" : t.type === "video" ? "He visto el vídeo" : t.type === "documento" ? "Lo he leído" : t.type === "recordatorio" ? "Entendido" : t.type === "cardio" ? "He completado el cardio" : "Completar"}</button>
   </>;

@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { leerCarpetas, type Carpeta } from "@/sistemas/datos";
 import {
-  borrarComentario, borrarPantalla, comentar, enlacesVideo, fnPan, guardarPantalla, leerComentarios, leerPantalla, marcarVista, mmss, duracionTxt, posters, TIPOS_PANTALLA, yo,
+  borrarComentario, borrarPantalla, comentar, enlacesVideo, fnPan, guardarPantalla, leerComentarios, leerPantalla, marcarVista, mmss, duracionTxt, posters, subirMiniatura, TIPOS_PANTALLA, yo,
   type Comentario, type Linea, type Pantalla, type Recorte, type ResumenPantalla,
 } from "./datos";
 import { Reproductor, videoEntero, type ControlVideo } from "./Reproductor";
@@ -69,6 +69,25 @@ export function DetallePantalla({ id }: { id: string }) {
   const tInicial = Number(params.get("t") ?? "");
   const listoVideo = useCallback(() => { if (tInicial > 0) ctl.current?.ir(tInicial, false); }, [tInicial]);
   const onTiempo = useCallback((s: number) => setAhora(s), []);
+
+  // Grabación sin miniatura (p. ej. no se pudo sacar mientras se grababa): la saca quien la grabó al abrirla, del segundo 1 del vídeo.
+  const sinMini = !!p && !p.poster && p.user_id === sesion.userId && !!partes?.length;
+  useEffect(() => {
+    if (!sinMini || !p) return;
+    let vivo = true;
+    const t = setTimeout(async () => {
+      const src = ctl.current?.video()?.src;
+      if (!src || !vivo) return;
+      const v = document.createElement("video");
+      v.muted = true; v.preload = "auto"; v.src = src;
+      await new Promise((r) => { v.onloadeddata = r; v.onerror = r; });
+      v.currentTime = Math.min(1, (v.duration || 2) / 2);
+      await new Promise((r) => { v.onseeked = r; setTimeout(r, 3000); });
+      const ruta = vivo ? await subirMiniatura(p, v, v.videoWidth, v.videoHeight).catch(() => null) : null;
+      if (ruta && vivo) setP((x) => (x ? { ...x, poster: ruta } : x));
+    }, 2500);
+    return () => { vivo = false; clearTimeout(t); };
+  }, [sinMini, p]);
 
   if (p === undefined) return <div className="pan-pag"><p className="m">Cargando…</p></div>;
   if (p === null) return <div className="pan-pag"><p>Esta grabación no existe o no tienes acceso.</p><Link href="/grabaciones-pantalla" className="btn">← Grabaciones de pantalla</Link></div>;
