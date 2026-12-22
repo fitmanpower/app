@@ -150,7 +150,8 @@ function historial(p: PersonaCrm, todo: TodoPersona): Evento[] {
   return ev.filter((e) => e.at).sort((a, b) => b.at.localeCompare(a.at));
 }
 
-export function Ficha({ id }: { id: string }) {
+/** incrustada: dentro de la ventana de una llamada (Prellamadas y Calendarios): sin cabecera ni «volver»; el formulario ya sale arriba. */
+export function Ficha({ id, incrustada }: { id: string; incrustada?: boolean }) {
   const { sesion, editor, aviso } = useMarketing();
   const vistas = useApartadosCrm();
   const todoVe = vistas.includes("crm_todos");
@@ -181,14 +182,14 @@ export function Ficha({ id }: { id: string }) {
   const ev = useMemo(() => (p && todo ? [...historial(p, todo), ...grabs.filter((g) => g.estado === "lista" && g.inicio).map((g) => ({
     at: g.inicio!, t: `Llamada grabada${g.resumen?.resultado ? ": " + g.resumen.resultado : ""}`, d: g.semana ? `semana ${g.semana}` : undefined, c: "#6a4ce2" }))].sort((a, b) => b.at.localeCompare(a.at)) : []), [p, todo, grabs]);
   if (p === undefined) return <p className="crm-vacio">Cargando…</p>;
-  if (!p) return <p className="crm-vacio">No existe esta persona. <Link href={volver}>Volver</Link></p>;
-  if (!vistas.length) return <p className="crm-vacio">No tienes acceso al CRM.</p>;
+  if (!p) return incrustada ? null : <p className="crm-vacio">No existe esta persona. <Link href={volver}>Volver</Link></p>;
+  if (!vistas.length) return incrustada ? null : <p className="crm-vacio">No tienes acceso al CRM.</p>;
 
   const llamadas = todo?.llamadas ?? [];
   const ult = llamadas[0];
   const atr = llamadas.find((l) => Object.keys(l.atribucion ?? {}).length)?.atribucion ?? {};
   const cuali = llamadas.find((l) => Object.keys(l.cualificacion ?? {}).length)?.cualificacion ?? {};
-  const respuestasApp = todo?.citas.find((c) => c.respuestas?.length)?.respuestas ?? [];
+  const respuestasApp = incrustada ? [] : todo?.citas.find((c) => c.respuestas?.length)?.respuestas ?? [];
   const toques = todo?.toques ?? [];
   const reelAtr = p.reel_id ? todo?.reels[p.reel_id] ?? null : null;
   const docs = llamadas.filter((l) => l.conversacion_url).map((l) => ({ url: l.conversacion_url!, t: `Documento (llamada ${fDia(l.llamada_at)})` }));
@@ -202,8 +203,8 @@ export function Ficha({ id }: { id: string }) {
   return (
     <>
       {reelVer && <VerReel r={reelVer} onCerrar={() => setReelVer(null)} />}
-      <Link href={volver} className="crm-volver">‹ CRM</Link>
-      <div className="crm-per">
+      {!incrustada && <Link href={volver} className="crm-volver">‹ CRM</Link>}
+      {!incrustada && <div className="crm-per">
         <h1>{nombreDe(p)}</h1>
         <Etapa k={p.etapa} />
         <div className="crm-datos">
@@ -212,7 +213,7 @@ export function Ficha({ id }: { id: string }) {
           {p.telefono && <a href={`https://wa.me/${p.telefono.replace(/\D/g, "")}`} target="_blank" rel="noreferrer">{p.telefono}</a>}
           {p.primer_at && <span>Primer contacto: {fHora(p.primer_at)}</span>}
         </div>
-      </div>
+      </div>}
       {chatArriba && <div style={{ marginBottom: 14 }} className="crm-solo-movil" />}
       <div className="crm-ficha">
         <div>
