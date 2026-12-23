@@ -10,7 +10,9 @@ export type Llamada = Extract<Parte, { t: "llamada" }>;
 export type Resultado = Extract<Parte, { t: "resultado" }>;
 /** Llamada que espera al navegador: de la pantalla, o un cambio de datos (servidor) con lo que va a tocar. */
 export type Pendiente = Llamada & { servidor?: boolean; vista?: { tabla: string; accion: string; filas: number; ejemplo: unknown[] } };
-export type RespuestaHablar = { historial: Turno[]; pendientes?: Pendiente[]; parciales?: Resultado[]; modelo?: string };
+export type RespuestaHablar = { historial: Turno[]; pendientes?: Pendiente[]; parciales?: Resultado[]; modelo?: string;
+  /** La IA aún no ha terminado (se le acabó el tiempo de esta llamada): el panel vuelve a llamar con este historial. */
+  seguir?: boolean };
 export type DefHerramienta = { nombre: string; descripcion: string; parametros: Record<string, unknown> };
 
 const FN = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/mkt-asistente`;

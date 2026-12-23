@@ -11,6 +11,8 @@ import {
 } from "../datos";
 import { PLANTILLAS } from "../plantillas";
 import { contenidoVacio } from "../motor";
+import { useAsistente } from "@/asistente/Contexto";
+import { pantallaLista } from "./asistenteLista";
 
 const fecha = (d: string) => new Date(d).toLocaleDateString("es-ES", { day: "numeric", month: "short" });
 export const enlacePublico = (slug: string) => `${typeof window !== "undefined" ? window.location.origin : "https://team.fitmanpower.com"}/f/${slug}`;
@@ -34,6 +36,17 @@ export function VistaFormularios() {
     .then(([l, c, cs]) => { setLista(l); setCuenta(c); setCarpetas(cs); }, (e) => setError(String(e.message ?? e)));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { leer(); }, [sesion.empresaId]);
+
+  // El asistente de IA puede crear formularios desde aquí (en blanco o copiando otro) y seguir en su editor.
+  const { registrar } = useAsistente();
+  useEffect(() => {
+    registrar(lista ? pantallaLista({
+      lista, carpetas, editor,
+      crear: (d) => crearFormulario(sesion.empresaId, d),
+      abrir: (id) => router.push(`/formularios/${id}`),
+    }) : null);
+  });
+  useEffect(() => () => registrar(null), [registrar]);
 
   const crear = async (modo: "asistente" | string) => {
     setCreando(true);

@@ -24,7 +24,7 @@ const EJEMPLOS = [
 /** Huella corta de un texto (para saber si lo que se ve ha cambiado y no mandarlo otra vez). */
 function huella(s: string) { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return `${s.length}:${h}`; }
 
-const NOMBRES: Record<string, string> = { ver_tablas: "Mirando qué datos hay", consultar: "Consultando", contar: "Contando", ver_pantalla: "Mirando la pantalla", ir_a: "Abriendo" };
+const NOMBRES: Record<string, string> = { ver_tablas: "Mirando qué datos hay", consultar: "Consultando", contar: "Contando", ver_pantalla: "Mirando la pantalla", ir_a: "Abriendo", crear_formulario: "✓ Formulario creado:" };
 
 export function PanelAsistente() {
   const { sesion, editor } = useMarketing();
@@ -42,6 +42,11 @@ export function PanelAsistente() {
   const fondo = useRef<HTMLDivElement | null>(null);
   const caja = useRef<HTMLTextAreaElement | null>(null);
   const [reintento, setReintento] = useState<Turno[] | null>(null);
+  /** Cuántas veces seguidas se ha seguido solo (la IA no terminó en una llamada); se pone a 0 con cada mensaje. */
+  const seguidas = useRef(0);
+  /** Pantalla de la que la IA ya sabe lo que se ve. */
+  const rutaContexto = useRef(ruta);
+  const [atascado, setAtascado] = useState(false);
   const rutaRef = useRef(ruta);
   useEffect(() => { rutaRef.current = ruta; }, [ruta]);
 
@@ -89,15 +94,28 @@ export function PanelAsistente() {
     const p = pantalla.current;
     let datos = "";
     try { const d = p?.datos?.(); if (d != null) datos = JSON.stringify(d); } catch { /* sin datos */ }
-    const h = huella(ruta + "|" + datos);
-    const cab = `[Pantalla: ${p?.titulo ?? (typeof document !== "undefined" ? document.title : "")} · ${ruta}]`;
+    const r = rutaRef.current;
+    const h = huella(r + "|" + datos);
+    const cab = `[Pantalla: ${p?.titulo ?? (typeof document !== "undefined" ? document.title : "")} · ${r}]`;
     if (!datos) return { parte: { t: "texto", texto: cab, oculto: true }, huella: h };
     if (h === gRef.current.huella) return { parte: { t: "texto", texto: cab + " (lo que se ve no ha cambiado desde el último mensaje)", oculto: true }, huella: h };
     return { parte: { t: "texto", texto: `${cab}\nLo que se ve ahora:\n${datos.slice(0, 80000)}${datos.length > 80000 ? "\n(recortado)" : ""}`, oculto: true }, huella: h };
   };
 
+  /** Tras abrir otra pantalla, espera a que esa pantalla diga qué herramientas tiene (como mucho unos segundos). */
+  const esperarPantalla = async (rutaAntes: string, idAntes: string | undefined) => {
+    const dormir = (ms: number) => new Promise((x) => setTimeout(x, ms));
+    for (let i = 0; i < 15 && rutaRef.current === rutaAntes; i++) await dormir(200);
+    if (rutaRef.current === rutaAntes) return;
+    for (let i = 0; i < 20; i++) {
+      const p = pantalla.current;
+      if (p && p.id !== idAntes) return;
+      await dormir(200);
+    }
+  };
+
   const pedir = async (historial: Turno[], h = gRef.current.huella) => {
-    setCargando(true); setError(null); setReintento(historial);
+    setCargando(true); setError(null); setAtascado(false); setReintento(historial);
     poner({ historial, pendientes: [], parciales: [], huella: h });
     try {
       const p = pantalla.current;
@@ -113,6 +131,12 @@ export function PanelAsistente() {
         return { ...x, estado: "espera" as Estado, ...(titulo ? { titulo } : {}) };
       });
       poner({ historial: r.historial, pendientes: pend, parciales: r.parciales ?? [], huella: h });
+      if (r.seguir && !pend.length) {
+        // La IA no ha terminado en esta llamada: sigue sola un par de veces y luego pregunta.
+        if (seguidas.current < 2) { seguidas.current++; return pedir(r.historial, h); }
+        setCargando(false); setAtascado(true); setReintento(r.historial);
+        return;
+      }
       setCargando(false);
       // Lo que no cambia nada (o se puede deshacer, si así lo quiere la persona) se hace solo.
       for (const x of pend) {
@@ -131,7 +155,11 @@ export function PanelAsistente() {
     const cur = gRef.current;
     if (!cur.pendientes.length || cur.pendientes.some((x) => x.estado === "espera" || x.estado === "haciendo")) return;
     const res: Parte[] = [...cur.parciales, ...cur.pendientes.map((x) => resultadoDe(x))];
-    pedir([...cur.historial, { rol: "user", partes: res }]);
+    // Si lo que se ve ha cambiado (p. ej. se ha abierto otra pantalla), va con los resultados.
+    const c = contexto();
+    const nuevo = rutaRef.current !== rutaContexto.current && c.huella !== cur.huella && c.parte;
+    if (nuevo) rutaContexto.current = rutaRef.current;
+    pedir([...cur.historial, { rol: "user", partes: nuevo ? [...res, c.parte!] : res }], nuevo ? c.huella : cur.huella);
   };
   const resultadoDe = (x: Pend): Resultado => ({
     t: "resultado", id: x.id, nombre: x.nombre,
@@ -153,8 +181,11 @@ export function PanelAsistente() {
       else {
         const h = todas().find((t) => t.nombre === x.nombre);
         if (!h) throw new Error("Esa acción ya no está disponible: la pantalla ha cambiado.");
+        const rutaAntes = rutaRef.current, idAntes = pantalla.current?.id;
         res = await h.ejecutar(x.args ?? {});
         if (h.cambia) window.dispatchEvent(new Event("fmp-asistente-cambio"));
+        // Si ha abierto otra pantalla, la IA sigue con las herramientas de la nueva.
+        await esperarPantalla(rutaAntes, idAntes);
       }
       marcar(id, "hecho", res ?? "Hecho");
     } catch (e) { marcar(id, "error", (e as Error).message); }
@@ -169,8 +200,10 @@ export function PanelAsistente() {
     // Lo que quedó sin decidir se da por no aplicado.
     const previos: Parte[] = cur.pendientes.length ? [...cur.parciales, ...cur.pendientes.map((x) => resultadoDe(x.estado === "espera" || x.estado === "haciendo" ? { ...x, estado: "espera" } : x))] : [];
     const c = contexto();
+    rutaContexto.current = rutaRef.current;
     const turno: Turno = { rol: "user", partes: [...previos, ...(c.parte ? [c.parte] : []), { t: "texto", texto: m }] };
     setTexto("");
+    seguidas.current = 0;
     pedir([...cur.historial, turno], c.huella);
   };
 
@@ -180,7 +213,7 @@ export function PanelAsistente() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [abierto, pedido, cargando, meta]);
 
-  const nueva = () => { poner(VACIO); setError(null); setReintento(null); };
+  const nueva = () => { poner(VACIO); setError(null); setReintento(null); setAtascado(false); };
 
   // ───── Pintar ─────
   const resultados = new Map<string, Resultado>();
@@ -196,7 +229,7 @@ export function PanelAsistente() {
     const esCambio = l.nombre === "cambiar_datos" || h?.cambia || (!h && !NOMBRES[l.nombre] && !NO_CAMBIAN.includes(l.nombre) && !r) || (!!p && !NO_CAMBIAN.includes(l.nombre) && !h);
     if (!esCambio) {
       const que = NOMBRES[l.nombre] ?? l.nombre.replace(/_/g, " ");
-      const det = l.nombre === "ir_a" ? String(l.args.ruta ?? "") : (l.args.tabla ? String(l.args.tabla).replace(/^mkt_(frm_|cl_|ig_|crm_)?/, "").replace(/_/g, " ") : "");
+      const det = l.nombre === "ir_a" ? String(l.args.ruta ?? "") : l.nombre === "crear_formulario" ? String(l.args.nombre ?? "") : (l.args.tabla ? String(l.args.tabla).replace(/^mkt_(frm_|cl_|ig_|crm_)?/, "").replace(/_/g, " ") : "");
       return <div key={l.id} className={"asis-uso" + (r?.error ? " mal" : "")}>{r?.error ? "⚠" : "·"} {que}{det && ` ${det}`}{r?.error && <span> · {String(r.datos).slice(0, 140)}</span>}</div>;
     }
     const resumen = String(l.args.resumen ?? "") || p?.titulo || l.nombre.replace(/_/g, " ");
@@ -251,6 +284,11 @@ export function PanelAsistente() {
               );
             })}
             {cargando && <div className="asis-m ia"><span className="asis-pensando">Pensando<i>.</i><i>.</i><i>.</i></span></div>}
+            {atascado && reintento && !cargando && (
+              <div className="asis-err">Llevo muchos pasos y aún no he terminado.
+                <button type="button" className="btn mini" onClick={() => { seguidas.current = 0; pedir(reintento); }}>Seguir</button>
+              </div>
+            )}
             {error && (
               <div className="asis-err">⚠ {error}
                 {reintento && <button type="button" className="btn mini" onClick={() => pedir(reintento)}>Reintentar</button>}
