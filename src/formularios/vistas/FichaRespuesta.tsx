@@ -6,12 +6,13 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import {
-  borrarRespuesta, citaDe, ESTADOS_LLAMADA, guardarRevision, leerArchivos, leerCitas, leerFormulario, leerIntentos, leerRespuesta, situacionLlamada, urlArchivo,
+  borrarRespuesta, citaDe, ESTADOS_LLAMADA, guardarRevision, leerArchivos, leerCitas, leerFormulario, leerIntentos, leerRespuesta, reunionDe, situacionLlamada, urlArchivo,
   type Archivo, type CitaPersona, type Estado, type EstadoLlamada, type Formulario, type Intento, type Llamada, type RespuestaFila,
   trasCambiarEstado,
 } from "../datos";
 import { esPantalla, extrasDe, normalizar, respondida, textoValor, type Pregunta } from "../motor";
 import { descarteDe, verEstado } from "../estados";
+import { EnlaceReunion } from "@/ventas/vistas/EnlaceReunion";
 import ChatWhatsApp from "./ChatWhatsApp";
 import { aDiez, BloqueIA, dePuntos, totalesPreguntas } from "./EvaluacionIA";
 import { guardarEvaluacion, leerEvaluacion, type EvalHumana } from "@/sistemas/datos";
@@ -78,7 +79,7 @@ type Props = {
 };
 
 /** Situación, fecha, comentarios y puntos de la llamada (entrevista). */
-function BloqueLlamada({ r, cita, editor, guardar }: { r: RespuestaFila; cita: CitaPersona | null; editor: boolean; guardar: (x: { llamada: Llamada }) => void }) {
+function BloqueLlamada({ r, cita, reunion, editor, guardar }: { r: RespuestaFila; cita: CitaPersona | null; reunion: CitaPersona | null; editor: boolean; guardar: (x: { llamada: Llamada }) => void }) {
   const l = r.llamada ?? {};
   const sit = situacionLlamada(r, cita);
   const [nota, setNota] = useState(l.nota ?? "");
@@ -94,6 +95,7 @@ function BloqueLlamada({ r, cita, editor, guardar }: { r: RespuestaFila; cita: C
         ))}
       </div>
       {cita && <p className="frm-mut">{sit.deCalendario ? "Según Calendarios: " : "En Calendarios: "}cita el {new Date(cita.inicio).toLocaleString("es-ES", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}{l.estado ? <> · <button type="button" className="frm-link" disabled={!editor} onClick={() => poner({ estado: null })}>usar la de Calendarios</button></> : null}</p>}
+      {reunion && <div><EnlaceReunion cita={reunion} /></div>}
       <div className="frm-fila">
         <label>Fecha y hora<input type="datetime-local" disabled={!editor} value={local(l.fecha ?? (sit.deCalendario ? sit.fecha : null))}
           onChange={(e) => poner({ fecha: e.target.value ? new Date(e.target.value).toISOString() : null })} /></label>
@@ -209,7 +211,7 @@ export function FichaRespuesta({ id, rid, lateral, onCerrar, onCambio }: Props) 
           <h1>{r.nombre || r.email || "Sin nombre"}</h1>
           <p className="sub">{[r.email, r.telefono].filter(Boolean).join(" · ")}</p>
           {r.telefono && <button type="button" className="btn mini frm-wa" onClick={() => setChat(true)}>💬 Hablar por WhatsApp</button>}
-          {chat && r.telefono && f && <ChatWhatsApp empresa={f.empresa_id} telefono={r.telefono} nombre={r.nombre} onCerrar={() => setChat(false)} />}
+          {chat && r.telefono && f && <ChatWhatsApp empresa={f.empresa_id} telefono={r.telefono} nombre={r.nombre} reunion={reunionDe(citas, r)} onCerrar={() => setChat(false)} />}
           <p className="frm-mut">{r.fase === "completa" ? `Enviado el ${fecha(r.completada_at ?? r.created_at)}` : `A medias · empezó el ${fecha(r.created_at)}`}{r.params?.prueba ? " · PRUEBA" : ""}</p>
         </div>
         {porPreguntas ? (() => {
@@ -242,7 +244,7 @@ export function FichaRespuesta({ id, rid, lateral, onCerrar, onCambio }: Props) 
           <EnlacesDe texto={nota} />
         </div>
       )}
-      {r.fase === "completa" && f.tipo === "contratacion" && <BloqueLlamada key={r.id + ":llamada"} r={r} cita={citaDe(citas, r)} editor={editor} guardar={guardar} />}
+      {r.fase === "completa" && f.tipo === "contratacion" && <BloqueLlamada key={r.id + ":llamada"} r={r} cita={citaDe(citas, r)} reunion={reunionDe(citas, r)} editor={editor} guardar={guardar} />}
       {r.fase === "completa" && f.tipo === "contratacion" && <GrabacionesCandidato key={r.id + ":grab"} respuestaId={r.id} citaId={citaDe(citas, r)?.id ?? null} editor={editor}
         onEvaluada={(e) => guardar({ llamada: { ...(r.llamada ?? {}), puntos: e.total, ...(e.nota ? { nota: e.nota } : {}) } })} />}
 

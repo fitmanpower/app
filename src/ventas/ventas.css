@@ -894,3 +894,9 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 .gc-ev.mini .gc-falta{top:50%;margin-top:-6.5px;right:3px;width:13px;height:13px;line-height:13px;font-size:9px}
 .ven-cita.con-falta{box-shadow:inset 0 0 0 1px light-dark(#fda29b,#7a271a)}
 .cl-falta{display:inline-block;font-size:11px;font-weight:800;font-style:normal;color:light-dark(#b42318,#fda29b);background:light-dark(#fee4e2,#3d1210);border:1px solid light-dark(#fda29b,#7a271a);border-radius:6px;padding:1px 6px;line-height:1.35}
+
+/* Entrar a la videollamada desde las tablas y el chat */
+.vr-entrar{display:inline-block;margin-top:5px;padding:4px 9px;border-radius:8px;background:#1a73e8;color:#fff;font-size:12px;font-weight:700;line-height:1.3;white-space:nowrap;text-decoration:none}
+.vr-entrar:hover{background:#1558b0;color:#fff}
+.vr-franja{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 10px;padding:7px 12px;background:var(--soft);border-bottom:1px solid var(--line);color:var(--ink);font-size:13px}
+.vr-franja .vr-entrar{margin-top:0;font-size:13px;padding:6px 11px}

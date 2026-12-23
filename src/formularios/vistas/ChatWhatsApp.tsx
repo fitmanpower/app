@@ -7,6 +7,8 @@ import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { nuevaConversacion, pedirFotos, type FiltroNumeros, type Uso } from "@/crm/datos";
 import { Conversacion } from "@/crm/vistas/Conversacion";
+import type { Reunion } from "@/ventas/reunion";
+import { FranjaReunion } from "@/ventas/vistas/EnlaceReunion";
 import { Enlazado } from "./Enlazado";
 import { leerConversacionesTel, tel9De, type ConvTel } from "../datos";
 
@@ -20,9 +22,10 @@ export const telWa = (t: string) => {
 };
 const hora = (s: string) => new Date(s).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
-export default function ChatWhatsApp({ empresa, telefono, nombre, conv, onCerrar, uso = "setting", filtroNum, verSetter }: { empresa: string; telefono: string; nombre?: string | null;
+export default function ChatWhatsApp({ empresa, telefono, nombre, conv, onCerrar, uso = "setting", filtroNum, verSetter, reunion }: { empresa: string; telefono: string; nombre?: string | null;
   /** Desde qué apartado se escribe: elige el número (Closer = el número del closer). */ uso?: Uso; filtroNum?: FiltroNumeros; /** Ver también lo que habló antes el setter (otro fondo). */ verSetter?: boolean;
-  /** Ficha del CRM de ese teléfono, si ya se conoce (la lista de respuestas la tiene). */ conv?: ConvTel | null; onCerrar: () => void }) {
+  /** Ficha del CRM de ese teléfono, si ya se conoce (la lista de respuestas la tiene). */ conv?: ConvTel | null;
+  /** Su llamada agendada: arriba del chat sale cuándo es y el botón para entrar. */ reunion?: Reunion | null; onCerrar: () => void }) {
   const tel = telWa(telefono);
   const [persona, setPersona] = useState<ConvTel | null | undefined>(conv ?? undefined);
   useEffect(() => {
@@ -65,17 +68,18 @@ export default function ChatWhatsApp({ empresa, telefono, nombre, conv, onCerrar
             <Link href={`/conversaciones?p=${persona.id}`} className="btn mini ghost" title="Abrir esta conversación en Conversaciones">Abrir en Conversaciones ↗</Link>
             <button type="button" className="btn mini" onClick={onCerrar} aria-label="Cerrar">✕</button>
           </div>
+          <FranjaReunion cita={reunion} />
           <Conversacion key={persona.id} personaId={persona.id} titulo={titulo} foto={persona.foto} tieneIg={!!verSetter && !!persona.ig_id} tieneWa docs={[]} alto uso={uso} filtroNum={filtroNum} verSetter={verSetter} />
         </aside>
       </div>
     );
   }
-  return <PrimerMensaje empresa={empresa} tel={tel} uso={uso} nombre={nombre} cargando={persona === undefined} onCerrar={onCerrar} cerrarConEsc={cerrarConEsc}
+  return <PrimerMensaje reunion={reunion} empresa={empresa} tel={tel} uso={uso} nombre={nombre} cargando={persona === undefined} onCerrar={onCerrar} cerrarConEsc={cerrarConEsc}
     alCrear={(id) => setPersona({ id, nombre: nombre ?? null, foto: null, foto_at: null, sin_leer: 0, msg_at: new Date().toISOString(), msg_nos: true, ig_id: null })} />;
 }
 
 /** Aún no hay ficha con ese teléfono: lo que haya guardado y el primer mensaje. En cuanto sale, se abre el chat completo. */
-function PrimerMensaje({ empresa, tel, uso, nombre, cargando, onCerrar, cerrarConEsc, alCrear }: { empresa: string; tel: string; uso: Uso; nombre?: string | null; cargando: boolean;
+function PrimerMensaje({ reunion, empresa, tel, uso, nombre, cargando, onCerrar, cerrarConEsc, alCrear }: { reunion?: Reunion | null; empresa: string; tel: string; uso: Uso; nombre?: string | null; cargando: boolean;
   onCerrar: () => void; cerrarConEsc: (e: React.KeyboardEvent) => void; alCrear: (persona: string) => void }) {
   const [msgs, setMsgs] = useState<Msg[] | null>(null);
   const [texto, setTexto] = useState("");
@@ -127,6 +131,7 @@ function PrimerMensaje({ empresa, tel, uso, nombre, cargando, onCerrar, cerrarCo
           <span className="sp" />
           <button type="button" className="btn mini" onClick={onCerrar} aria-label="Cerrar">✕</button>
         </header>
+        <FranjaReunion cita={reunion} />
         <div className="frm-chat-msgs">
           {(msgs === null || cargando) && <p className="frm-mut">Cargando…</p>}
           {!cargando && msgs?.length === 0 && <p className="frm-chat-vacio">Aún no habéis hablado por WhatsApp. Escribe abajo y le llegará desde el número conectado en Conexiones.</p>}
