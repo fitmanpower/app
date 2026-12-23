@@ -68,6 +68,10 @@ export type AjustesReplay = {
 
 export type Ajustes = {
   titulo?: string; bienvenida?: string; equipo?: string;
+  /** Imagen de la espera (copia nuestra, sin el id del vídeo). */
+  miniatura?: string;
+  /** De dónde sale: el id del vídeo de YouTube, «propia» (subida a mano) o «quitada». */
+  miniatura_de?: string;
   /** Cuándo pedir el nombre a la oyente: al escribir su primer mensaje en el chat o al entrar a la sala. */
   pedir_nombre?: PedirNombre;
   pedir_email?: boolean;
@@ -466,6 +470,12 @@ export function fuenteDe(u: string | null | undefined): Fuente | null {
   const v = (u ?? "").trim(), y = v.match(YT);
   if (y) return { tipo: "youtube", id: y[1] };
   return /^https:\/\/\S+\.(mp4|m4v|webm)(\?\S*)?$/i.test(v) ? { tipo: "archivo", url: v } : null;
+}
+
+/** Vídeo de YouTube del que hay que copiar la miniatura (null = ya está, o la imagen se ha elegido a mano). */
+export function miniaturaPendiente(s: { modo: Modo; video: string | null; ajustes: Ajustes }): string | null {
+  const f = s.modo === "directo" ? null : fuenteDe(s.video), de = s.ajustes.miniatura_de;
+  return f?.tipo === "youtube" && de !== f.id && de !== "propia" && de !== "quitada" ? f.id : null;
 }
 
 // ── Resultados ────────────────────────────────────────────────────────────────────────────────────────────────────

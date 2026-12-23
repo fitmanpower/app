@@ -27,6 +27,19 @@ function CuentaAtras({ ms }: { ms: number }) {
   return <div className="sala-cuenta" role="timer">{x.map(([n, t]) => <span key={t}><b>{String(n).padStart(2, "0")}</b>{t}</span>)}</div>;
 }
 
+/** Antes de la clase: miniatura y, al lado, título y cuenta atrás (sin fecha, solo el título). */
+function Espera({ s, t, tuHora }: { s: SesionPublica; t: number; tuHora?: boolean }) {
+  const img = s.ajustes.miniatura, T = tuHora ? "h1" : "h2";
+  return (
+    <div className={"sala-espera" + (img ? " con-img" : "")}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      {img && <img src={img} alt="" onError={(e) => { e.currentTarget.parentElement?.classList.remove("con-img"); e.currentTarget.remove(); }} />}
+      <div><T>{s.ajustes.titulo || s.nombre}</T>
+        {s.empieza && <><p>Empieza el {fechaLocal(s.empieza)}{tuHora && ", en tu hora local"}</p><CuentaAtras ms={Date.parse(s.empieza) - t} /></>}</div>
+    </div>
+  );
+}
+
 export function Sala({ slug, sesion, nombre }: { slug: string; sesion?: string; nombre?: string }) {
   const [v, setV] = useState<Ver | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
@@ -94,9 +107,7 @@ function Entrada({ s, t, nombre, alEntrar }: { s: SesionPublica; t: number; nomb
   };
   return (
     <div className="sala-aviso">
-      <h1>{s.ajustes.titulo || s.nombre}</h1>
-      {f === "antes" ? s.empieza && <><p>Empieza el {fechaLocal(s.empieza)}, en tu hora local.</p><CuentaAtras ms={Date.parse(s.empieza) - t} /></>
-        : <p>La clase ya ha empezado.</p>}
+      {f === "antes" ? <Espera s={s} t={t} tuHora /> : <><h1>{s.ajustes.titulo || s.nombre}</h1><p>La clase ya ha empezado.</p></>}
       {s.ajustes.bienvenida && <p className="sala-bien">{s.ajustes.bienvenida}</p>}
       <form onSubmit={ir}>
         <label>Tu nombre<input value={n} onChange={(e) => setN(e.target.value)} maxLength={40} autoComplete="given-name" required /></label>
@@ -129,7 +140,7 @@ function FinVista({ s, t, onClic }: { s: SesionPublica; t: number; onClic?: () =
         {rep.hasta && <span className="sala-peq">Disponible hasta el {fechaLocal(rep.hasta)}</span>}
       </div>
       <h1>{a.titulo || s.nombre}</h1>
-      <VideoReplay url={rep.url} />
+      <VideoReplay url={rep.url} poster={a.miniatura} />
       {a.fin_texto && <p className="sala-replay-txt">{a.fin_texto}</p>}
       {a.fin_boton && /^https?:\/\//.test(a.fin_url ?? "") && (
         <a className="sala-cta sala-replay-cta" href={a.fin_url} target="_blank" rel="noopener" onClick={onClic}>{a.fin_boton}</a>
@@ -267,7 +278,7 @@ function Dentro({ visita, inicial, nombreInicial, poner, ya, t, fuera }: {
     <div className="sala">
       <section className="sala-izq">
         <Escenario fase={fase} video={s.video} directo={s.directo} seg={segYa} destacado={enPantalla(s, seg, ms)} equipo={equipo}>
-          {fase === "antes" ? <><h2>{s.ajustes.titulo || s.nombre}</h2>{s.empieza && <><p>Empieza el {fechaLocal(s.empieza)}</p><CuentaAtras ms={ini - t} /></>}</>
+          {fase === "antes" ? <Espera s={s} t={t} />
             : fase === "fin" ? <Fin s={s} onClic={() => clic("fin")} />
             : <p>{fase === "esperando" ? "Enseguida entramos en directo…" : "Cargando la clase…"}</p>}
         </Escenario>
@@ -276,7 +287,7 @@ function Dentro({ visita, inicial, nombreInicial, poner, ya, t, fuera }: {
           setMios((x) => ({ ...x, [encuesta.id]: o }));
           try { const r = await votar(visita, encuesta.id, o); if (r) setVotos((x) => ({ ...x, [encuesta.id]: r })); } catch { setMios((x) => { const y = { ...x }; delete y[encuesta.id]; return y; }); }
         }} />}
-        <h1 className="sala-tit">{s.ajustes.titulo || s.nombre}</h1>
+        {fase !== "antes" && <h1 className="sala-tit">{s.ajustes.titulo || s.nombre}</h1>}
       </section>
       <Chat
         lineas={lineas}

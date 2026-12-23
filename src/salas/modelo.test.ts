@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   aSegundos, botonActivo, buscarPreguntaParecida, cuandoPedirNombre, curva, enPantalla, etiqueta,
-  etiquetaPanel, faseDe, fuenteDe, hms, lineasChat, nombreParticipanteIA, qaPendientes,
+  etiquetaPanel, faseDe, fuenteDe, hms, lineasChat, miniaturaPendiente, nombreParticipanteIA, qaPendientes,
   debeDispararMomentoAhora, elegirParticipanteParaMensaje, elegirParticipanteParaQa, elencoParticipantes, esElegibleRespuestaParticipante, finMomento, intervaloParticipantes, momentoActivoEn, momentosPendientes, parsearNombres, reglaReactiva, replayDisponible, resolverQa, similitudPregunta, type AjustesParticipantesIA, type Cue, type Mensaje, type Visita,
 } from "./modelo.ts";
 
@@ -259,4 +259,14 @@ test("modo replay: activo/inactivo, caducidad y resolución de enlace de vídeo"
   assert.equal(replayDisponible({ ajustes: { replay: { activo: true, hasta } }, video: yt, directo: null }, T0 + 3600_000), null);
   // Sin enlace válido no se muestra
   assert.equal(replayDisponible({ ajustes: { replay: { activo: true, video: "https://loom.com/abc" } }, video: null, directo: null }, T0), null);
+});
+
+test("miniatura de la espera: se copia al cambiar de vídeo, salvo si se ha elegido a mano", () => {
+  const s = { modo: "video" as const, video: "https://youtu.be/dQw4w9WgXcQ", ajustes: {} };
+  assert.equal(miniaturaPendiente(s), "dQw4w9WgXcQ");
+  assert.equal(miniaturaPendiente({ ...s, ajustes: { miniatura_de: "dQw4w9WgXcQ" } }), null);
+  assert.equal(miniaturaPendiente({ ...s, ajustes: { miniatura_de: "otroVideo_1" } }), "dQw4w9WgXcQ");
+  assert.equal(miniaturaPendiente({ ...s, ajustes: { miniatura_de: "propia" } }), null);
+  assert.equal(miniaturaPendiente({ ...s, modo: "directo" }), null);
+  assert.equal(miniaturaPendiente({ ...s, video: "https://a.b/c.mp4" }), null);
 });

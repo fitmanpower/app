@@ -1,6 +1,7 @@
 // Salas de clases: lectura y guardado. Lo público (quien entra a la clase) va por rpc con el id secreto de su visita; el panel, por tablas con RLS.
 import { supabase } from "@/lib/supabase";
 import { fallo } from "@/marketing/datos/sesion";
+import { subirImagen } from "@/landings/datos";
 import { llamarAsistente, type RespuestaHablar } from "@/asistente/api";
 import { nombreParticipanteIA, nuevaCue, type Ajustes, type Cue, type EnPantalla, type Mensaje, type Modo, type QaResuelto, type SesionPublica, type Visita } from "./modelo";
 
@@ -119,6 +120,12 @@ export async function guardarSala(id: string, c: Partial<Omit<Sala, "id" | "empr
   if (error?.code === "23505") throw new Error("Esa dirección ya la usa otra clase");
   if (error?.code === "23514") throw new Error("Revisa la dirección: solo letras minúsculas, números y guiones");
   fallo(error);
+}
+/** Copia la miniatura del vídeo de YouTube a nuestro almacenamiento y devuelve su dirección. */
+export async function copiarMiniatura(eid: string, video: string): Promise<string> {
+  const r = await fetch(`/miniatura-yt/${video}`);
+  if (!r.ok) throw new Error("YouTube no da la miniatura de este vídeo. Puedes subir tú una imagen.");
+  return subirImagen(eid, new File([await r.blob()], "espera.jpg", { type: "image/jpeg" }));
 }
 export async function borrarSala(id: string) { fallo((await sb().from("mkt_salas").delete().eq("id", id)).error); }
 /** Añade al guion leyendo antes lo último guardado (mientras se dirige una clase puede haber otra persona editándolo). */
