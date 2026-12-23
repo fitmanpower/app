@@ -84,8 +84,12 @@ async function hablar(req: Request, b: Any) {
   const sistema = SISTEMA + `\n\nQUIÉN TE HABLA: nivel ${q.rol === "admin" ? "administrador (ve y cambia todo)" : q.rol === "editor" ? "puede editar sus apartados" : "solo puede ver (no le propongas cambios de datos)"}; apartados que ve: ${q.apartados.join(", ")}. Fecha de hoy: ${new Date().toISOString().slice(0, 10)} (hora de España).`
     + (guia ? `\n\n${guia}` : "");
 
+  // Cada llamada trabaja como mucho ~100 s (las funciones se cortan antes de 150 s). Si no ha terminado, devuelve
+  // «seguir» y el panel vuelve a llamar con lo hecho hasta ahora: así una tarea larga no se queda a medias.
+  const hasta = Date.now() + 100e3;
+  const hechas = lecturasPrevias(historial);
   let modelo = "";
-  for (let vuelta = 0; vuelta < 10; vuelta++) {
+  for (let vuelta = 0; vuelta < 25 && Date.now() < hasta - 15e3; vuelta++) {
     const o = await pensar(admin, q.empresa, sistema, historial, todas);
     modelo = o.modelo;
     historial.push(o.turno);
@@ -96,19 +100,56 @@ async function hablar(req: Request, b: Any) {
     const pendientes: Any[] = [];
     for (const l of llamadas) {
       try {
-        if (SOLO_LECTURA.includes(l.nombre)) parciales.push({ t: "resultado", id: l.id, nombre: l.nombre, datos: await ejecutarLectura(admin, db, q, l.nombre, l.args) });
+        if (SOLO_LECTURA.includes(l.nombre)) {
+          // La misma consulta otra vez: no se repite, se le recuerda que ya la tiene (es lo que hacía dar vueltas).
+          const k = claveLectura(l.nombre, l.args), ya = hechas.get(k);
+          if (ya !== undefined && ya >= 1) {
+            hechas.set(k, ya + 1);
+            parciales.push({ t: "resultado", id: l.id, nombre: l.nombre, error: true,
+              datos: "Ya hiciste exactamente esta consulta y tienes su resultado más arriba. No la repitas: usa ese resultado y sigue con la tarea (contesta, propón el cambio o pregunta a la persona)." });
+            continue;
+          }
+          hechas.set(k, 1);
+          parciales.push({ t: "resultado", id: l.id, nombre: l.nombre, datos: await ejecutarLectura(admin, db, q, l.nombre, l.args) });
+        }
         else if (l.nombre === "cambiar_datos") pendientes.push({ ...l, servidor: true, vista: await prepararCambio(admin, db, q, l.args) });
         else if (deCliente.some((h) => h.nombre === l.nombre)) pendientes.push(l);
-        else parciales.push({ t: "resultado", id: l.id, nombre: l.nombre, datos: `No existe la herramienta ${l.nombre} en esta pantalla.`, error: true });
+        else parciales.push({ t: "resultado", id: l.id, nombre: l.nombre, datos: `No existe la herramienta ${l.nombre} en esta pantalla. Las que hay: ${todas.map((h) => h.nombre).join(", ")}.`, error: true });
       } catch (e) {
         parciales.push({ t: "resultado", id: l.id, nombre: l.nombre, datos: (e as Error).message, error: true });
       }
     }
     if (pendientes.length) return { historial, pendientes, parciales, modelo };
+    // Tras varios pasos sin terminar, un recordatorio de que cierre (sin él algunos modelos siguen consultando sin fin).
+    const pasos = pasosSeguidos(historial);
+    if (pasos >= 6 && pasos % 3 === 0) parciales.push({ t: "texto", oculto: true, texto: `(Nota del sistema: llevas ${pasos} pasos con herramientas en esta petición. Si ya tienes lo necesario, hazlo o contesta ya; si te falta algo que solo sabe la persona, pregúntaselo. No sigas consultando lo mismo.)` });
     historial.push({ rol: "user", partes: parciales });
   }
-  historial.push({ rol: "assistant", partes: [{ t: "texto", texto: "He dado muchas vueltas sin terminar. ¿Me dices cómo seguir?" }] });
-  return { historial, modelo };
+  return { historial, modelo, seguir: true };
+}
+
+const claveLectura = (nombre: string, args: unknown) => nombre + ":" + JSON.stringify(args ?? {}, (_k, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b))) : v));
+
+/** Consultas ya hechas desde el último mensaje escrito por la persona (para no repetirlas). */
+function lecturasPrevias(h: Turno[]): Map<string, number> {
+  const m = new Map<string, number>();
+  for (let i = h.length - 1; i >= 0; i--) {
+    const t = h[i];
+    if (t.rol === "user" && t.partes.some((p) => (p.t === "texto" && !p.oculto) || (p.t === "resultado" && !SOLO_LECTURA.includes(p.nombre)))) break; // tras un cambio se puede volver a mirar
+    if (t.rol === "assistant") for (const p of t.partes) if (p.t === "llamada" && SOLO_LECTURA.includes(p.nombre)) m.set(claveLectura(p.nombre, p.args), 1);
+  }
+  return m;
+}
+
+/** Turnos de la IA con herramientas desde el último mensaje escrito por la persona. */
+function pasosSeguidos(h: Turno[]): number {
+  let n = 0;
+  for (let i = h.length - 1; i >= 0; i--) {
+    const t = h[i];
+    if (t.rol === "user" && t.partes.some((p) => p.t === "texto" && !p.oculto)) break;
+    if (t.rol === "assistant" && t.partes.some((p) => p.t === "llamada")) n++;
+  }
+  return n;
 }
 
 async function aplicar(req: Request, b: Any) {
