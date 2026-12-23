@@ -6,12 +6,13 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { leerLlamadasCandidatos, type LlamadaCandidato } from "./GrabacionesCandidato";
 import { useMarketing } from "@/marketing/Contexto";
 import {
-  citaDe, ESTADOS_LLAMADA, evaluarIA, RECOMENDACION, guardarRevision, leerCitas, leerConversacionesTel, leerFormulario, leerRespuestas, situacionLlamada, tel9De,
+  citaDe, ESTADOS_LLAMADA, evaluarIA, RECOMENDACION, guardarRevision, leerCitas, leerConversacionesTel, leerFormulario, leerRespuestas, reunionDe, situacionLlamada, tel9De,
   type CitaPersona, type ConvTel, type Estado, type EstadoLlamada, type Formulario, type RespuestaFila,
   trasCambiarEstado,
 } from "../datos";
 import { FichaRespuesta } from "./FichaRespuesta";
 import ChatWhatsApp from "./ChatWhatsApp";
+import { EnlaceReunion } from "@/ventas/vistas/EnlaceReunion";
 import { Enlazado } from "./Enlazado";
 import { NotaHumana, NotaIA, totalesPreguntas } from "./EvaluacionIA";
 import { leerEvaluaciones, type EvalHumana } from "@/sistemas/datos";
@@ -83,7 +84,7 @@ export function VistaRespuestas({ id }: { id: string }) {
   const [minPuntos, setMinPuntos] = useState("");
   const [abierta, setAbierta] = useState<string | null>(null);
   const [citas, setCitas] = useState<CitaPersona[]>([]);
-  const [chat, setChat] = useState<{ telefono: string; nombre: string | null } | null>(null);
+  const [chat, setChat] = useState<{ rid: string; telefono: string; nombre: string | null } | null>(null);
   const [fWa, setFWa] = useState<FiltroWa>("todas");
   const [fIA, setFIA] = useState<"todas" | "avanzar" | "dudas" | "descartar" | "sin" | "ia_detectada">("todas");
   const [evaluando, setEvaluando] = useState<{ hechas: number; total: number } | null>(null);
@@ -125,6 +126,7 @@ export function VistaRespuestas({ id }: { id: string }) {
   const idsClave = useMemo(() => (conIA ? (rs ?? []).filter((r) => r.fase === "completa").map((r) => r.id).join(",") : ""), [rs, conIA]);
   useEffect(() => { if (idsClave) leerEvaluaciones("formulario", idsClave.split(",")).then(setHumanas, () => {}); }, [idsClave, abierta]);
   const sit = useMemo(() => new Map((rs ?? []).map((r) => [r.id, situacionLlamada(r, citaDe(citas, r))])), [rs, citas]);
+  const reuniones = useMemo(() => new Map((rs ?? []).map((r) => [r.id, reunionDe(citas, r)])), [rs, citas]);
   // Llamada grabada de cada candidato: nota de la IA con la scorecard, tu evaluación y el resumen (columnas de la llamada).
   const [grabs, setGrabs] = useState<Map<string, LlamadaCandidato>>(new Map());
   const idsLlamada = useMemo(() => (f?.tipo === "contratacion" ? (rs ?? []).filter((r) => r.fase === "completa").map((r) => r.id).join(",") : ""), [rs, f?.tipo]);
@@ -316,7 +318,7 @@ export function VistaRespuestas({ id }: { id: string }) {
                     const n = w?.sin_leer ?? 0;
                     const titulo = n ? `${n} ${n === 1 ? "mensaje" : "mensajes"} sin leer` : w?.msg_at ? (w.msg_nos === false ? "Te ha escrito: falta responder" : "Conversación al día") : "Aún no habéis hablado";
                     return (
-                      <button type="button" className={"btn mini frm-wa" + (n ? " nuevo" : w?.msg_nos === false ? " pendiente" : "")} onClick={() => setChat({ telefono: r.telefono!, nombre: r.nombre })} title={titulo + " · " + r.telefono}>
+                      <button type="button" className={"btn mini frm-wa" + (n ? " nuevo" : w?.msg_nos === false ? " pendiente" : "")} onClick={() => setChat({ rid: r.id, telefono: r.telefono!, nombre: r.nombre })} title={titulo + " · " + r.telefono}>
                         {w?.foto ? <Avatar mini nombre={r.nombre || "?"} foto={w.foto} /> : <span aria-hidden="true">💬</span>} WhatsApp
                         {n > 0 ? <span className="frm-wa-bola" aria-label={titulo}>{n > 99 ? "99+" : n}</span> : w?.msg_nos === false ? <span className="frm-wa-bola punto" aria-label={titulo} /> : null}
                       </button>);
@@ -326,7 +328,7 @@ export function VistaRespuestas({ id }: { id: string }) {
                         {r.llamada?.estado && <option value="">↺ Según Calendarios</option>}
                         {ESTADOS_LLAMADA.map((x) => <option key={x.k} value={x.k}>{x.t}</option>)}
                       </select>
-                    : <span className={"est ll-" + ll.color}>{ll.t}</span>}{s?.fecha && s.estado !== "sin_agendar" && <small className="frm-ll-fecha">{corta(s.fecha)}{s.deCalendario ? " · Calendarios" : ""}</small>}</> : <span className="mut">—</span>}</td>}
+                    : <span className={"est ll-" + ll.color}>{ll.t}</span>}{s?.fecha && s.estado !== "sin_agendar" && <small className="frm-ll-fecha">{corta(s.fecha)}{s.deCalendario ? " · Calendarios" : ""}</small>}<EnlaceReunion cita={reuniones.get(r.id)} /></> : <span className="mut">—</span>}</td>}
                   {contratacion && (() => {
                     const gl = grabs.get(r.id), a = gl?.grab.analisis, h = gl?.humana;
                     const tu = r.llamada?.puntos ?? h?.total ?? null;
@@ -360,7 +362,7 @@ export function VistaRespuestas({ id }: { id: string }) {
         </div>
       )}
       {chat && f && <ChatWhatsApp empresa={f.empresa_id} telefono={chat.telefono} nombre={chat.nombre} conv={convs.get(tel9De(chat.telefono) ?? "") ?? null}
-        onCerrar={() => { setChat(null); leerWa(); }} />}
+        reunion={reuniones.get(chat.rid)} onCerrar={() => { setChat(null); leerWa(); leerCitas(f.empresa_id).then(setCitas, () => {}); }} />}
     </>
   );
 }

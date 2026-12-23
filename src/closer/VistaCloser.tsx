@@ -18,6 +18,7 @@ import {
 } from "./logica";
 import { ModalResultado } from "./ModalResultado";
 import { FichaCita } from "@/ventas/vistas/FichaCita";
+import { EnlaceReunion } from "@/ventas/vistas/EnlaceReunion";
 import { Ajustes } from "./Ajustes";
 import { Repescas } from "./Repescas";
 import { EtiquetaRevision, llamadaHecha, ModalPedirRevision, useEsRevisor } from "./Revision";
@@ -294,6 +295,7 @@ export function VistaCloser() {
                         {n > 0 ? <span className="frm-wa-bola" aria-label={tituloWa}>{n > 99 ? "99+" : n}</span> : sinToque ? <span className="frm-wa-bola punto" aria-label={tituloWa} /> : null}
                       </button>) : <span className="mut">—</span>}</td>
                     <td className="cl-fecha"><b className={esHoy(l.inicio) ? "cl-hoy-txt" : ""}>{fechaHora(l.inicio)}</b>
+                      <EnlaceReunion cita={l} />
                       {!!fl.length && <span className="cl-faltas">{fl.map((f) => <span key={f.k} className="cl-falta">{f.t}</span>)}</span>}
                       {sinConfirmar(l) && <span className="cl-sin-conf" title="El setter aún no ha confirmado esta llamada">Sin confirmar por el setter</span>}
                       {l.persona_id && <Link href={`/conversaciones?p=${l.persona_id}`} target="_blank" className="cl-mini-link" title="Conversación del setter con este lead">Conversación del setter ↗</Link>}</td>
@@ -345,7 +347,7 @@ export function VistaCloser() {
       {enFicha && <FichaCita key={enFicha.id} cita={enFicha} agendas={agendas} equipo={equipo} onCerrar={() => { setFicha(null); leerRevs(); leerWa(); }}
         onCambio={(n) => actualizar(n)} />}
       {chat?.telefono && <ChatWhatsApp empresa={eid} telefono={chat.telefono} nombre={chat.nombre} conv={convs.get(tel9De(chat.telefono) ?? "") ?? null}
-        uso="closer" filtroNum={filtroNumDe(chat)} verSetter onCerrar={() => { setChat(null); leerWa(); }} />}
+        uso="closer" filtroNum={filtroNumDe(chat)} verSetter reunion={ls.find((l) => l.id === chat.id) ?? chat} onCerrar={() => { setChat(null); leerWa(); leer(); }} />}
       {pedirRev && <ModalPedirRevision citaId={pedirRev.id} nombre={pedirRev.nombre || pedirRev.email || "Sin nombre"} onCerrar={() => setPedirRev(null)}
         onListo={() => { setPedirRev(null); leerRevs(); aviso("Revisión pedida: le llegará a tu head closer"); }} />}
       {ajustes && <Ajustes eid={eid} ofertas={ofertas} equipo={equipo} cfg={cfg} onCerrar={() => setAjustes(false)} onCambio={leerBase} />}

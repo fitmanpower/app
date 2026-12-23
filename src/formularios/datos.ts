@@ -3,6 +3,7 @@ import { supabase } from "@/lib/supabase";
 import { fallo } from "@/marketing/datos/sesion";
 import { BUCKET, llamar } from "./api";
 import { accionesDeEstado, normalizar, type Contenido, type EvaluacionIA, type Linea, type Respuestas } from "./motor";
+import { proximaReunion } from "@/ventas/reunion";
 import { estadosDe, PRESETS, type EstadoDef } from "./estados";
 
 /** Categoría del formulario: decide su plantilla y su clasificación de partida (todo se puede cambiar luego). */
@@ -42,17 +43,26 @@ export const ESTADOS_LLAMADA: { k: EstadoLlamada; t: string; color: string }[] =
 ];
 export type Llamada = { estado?: EstadoLlamada | null; fecha?: string | null; nota?: string; puntos?: number | null };
 /** Cita de Calendarios de la misma persona (por email o teléfono), para saber si ya ha agendado. */
-export type CitaPersona = { id: string; inicio: string; estado: string; email: string | null; telefono: string | null };
+export type CitaPersona = { id: string; inicio: string; fin: string | null; estado: string; email: string | null; telefono: string | null; meet_url: string | null; /** Respuesta de contratación con la que reservó. */ candidato_respuesta_id?: string | null };
 export async function leerCitas(eid: string): Promise<CitaPersona[]> {
-  const { data, error } = await sb().from("mkt_citas").select("id,inicio,estado,email,telefono").eq("empresa_id", eid).order("inicio", { ascending: false }).limit(5000);
+  const { data, error } = await sb().from("mkt_citas").select("id,inicio,fin,estado,email,telefono,meet_url,candidato_respuesta_id").eq("empresa_id", eid).order("inicio", { ascending: false }).limit(5000);
   fallo(error);
   return (data ?? []) as CitaPersona[];
 }
 const tel9 = (t: string | null | undefined) => (t ?? "").replace(/\D/g, "").slice(-9);
-/** Busca la cita más reciente de la persona. */
-export function citaDe(citas: CitaPersona[], r: Pick<RespuestaFila, "email" | "telefono">): CitaPersona | null {
+/** ¿La cita es de esta persona? (reservó con esta respuesta, o coincide el email o el teléfono). */
+function esCitaDe(r: Pick<RespuestaFila, "id" | "email" | "telefono">) {
   const e = r.email?.trim().toLowerCase(), t = tel9(r.telefono);
-  return citas.find((c) => (e && c.email?.trim().toLowerCase() === e) || (t.length === 9 && tel9(c.telefono) === t)) ?? null;
+  return (c: CitaPersona) => c.candidato_respuesta_id === r.id || (!!e && c.email?.trim().toLowerCase() === e) || (t.length === 9 && tel9(c.telefono) === t);
+}
+/** Busca la cita más reciente de la persona. */
+export function citaDe(citas: CitaPersona[], r: Pick<RespuestaFila, "id" | "email" | "telefono">): CitaPersona | null {
+  return citas.find(esCitaDe(r)) ?? null;
+}
+/** Su próxima llamada con videollamada, para entrar con un clic. Si a mano se marcó como hecha, cancelada…, ninguna. */
+export function reunionDe(citas: CitaPersona[], r: RespuestaFila): CitaPersona | null {
+  if (r.llamada?.estado && r.llamada.estado !== "agendada") return null;
+  return proximaReunion(citas.filter(esCitaDe(r)));
 }
 /** Situación de la llamada: la puesta a mano manda; si no, la de su cita en Calendarios; si no, sin agendar. */
 export function situacionLlamada(r: RespuestaFila, cita: CitaPersona | null): { estado: EstadoLlamada; fecha: string | null; deCalendario: boolean } {
