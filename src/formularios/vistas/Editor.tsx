@@ -6,7 +6,7 @@ import { SelectEnvioEmail } from "./EnvioEmail";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { llamar } from "../api";
-import { contarEstados, guardarFormulario, leerCarpetas, leerFormulario, publicar, slugValido, TIPOS_FORM, type Carpeta, type Formulario, type TipoForm } from "../datos";
+import { contarEstados, guardarFormulario, leerCarpetas, leerFormulario, leerFormularios, publicar, slugValido, TIPOS_FORM, type Carpeta, type Formulario, type TipoForm } from "../datos";
 import { descarteDe, type EstadoDef } from "../estados";
 import { criteriosDePreguntas, esPantalla, nid, nombreTipo, nuevaPregunta, TIPOS, type Accion, type Contenido, type Final, type Pregunta, type Criterio, type Recordatorio, type Regla, type Scorecard, type TipoPregunta } from "../motor";
 import { Publico } from "../publico/Publico";
@@ -48,6 +48,7 @@ export function Editor({ id, onVolver }: { id: string; onVolver?: () => void }) 
   const [confirmar, setConfirmar] = useState(false);
   const [slug, setSlug] = useState("");
   const [carpetas, setCarpetas] = useState<Carpeta[]>([]);
+  const [otros, setOtros] = useState<Formulario[]>([]);
   const [enUso, setEnUso] = useState<Record<string, number>>({});
   const bRef = useRef<Contenido | null>(null);
   const { registrar, abrir: abrirAsistente, abierto: asisAbierto, alternar: alternarAsis } = useAsistente();
@@ -61,6 +62,7 @@ export function Editor({ id, onVolver }: { id: string; onVolver?: () => void }) 
       if (p0) setSel({ t: "p", id: p0.id });
       if (new URLSearchParams(window.location.search).get("asistente") === "1") abrirAsistente("Quiero montar este formulario con tu ayuda.");
       leerCarpetas(x.empresa_id).then(setCarpetas, () => {});
+      leerFormularios(x.empresa_id).then((l) => setOtros(l.filter((o) => o.id !== id && o.borrador.preguntas.some((p) => p.tipo === "roleplay"))), () => {});
       contarEstados(id).then(setEnUso, () => {});
     }, (e) => setError(String(e.message ?? e)));
   }, [id, abrirAsistente]);
@@ -267,6 +269,12 @@ export function Editor({ id, onVolver }: { id: string; onVolver?: () => void }) 
             <label className="frm-check"><input type="checkbox" checked={b.ajustes?.atras !== false} onChange={(e) => cambiar({ ...b, ajustes: { ...b.ajustes, atras: e.target.checked } })} /> Dejar volver a la pregunta anterior</label>
             <label>Categorías del test <small>(separadas por comas; cada respuesta puede sumar a una y gana la que más suma: su pantalla final y su landing)</small>
               <input type="text" defaultValue={(b.ajustes?.dims ?? []).join(", ")} onBlur={(e) => cambiar({ ...b, ajustes: { ...b.ajustes, dims: e.target.value.split(",").map((x) => x.trim()).filter(Boolean) } })} placeholder="Ej.: emocional, restrictiva, desordenada" /></label>
+            {b.preguntas.some((p) => p.tipo === "roleplay") && otros.length > 0 && (
+              <label>Sumar el test a la solicitud de otro formulario
+                <select value={b.ajustes?.unirA ?? ""} onChange={(e) => cambiar({ ...b, ajustes: { ...b.ajustes, unirA: e.target.value || undefined } })}>
+                  <option value="">No, se queda solo aquí</option>{otros.map((o) => <option key={o.id} value={o.id}>{o.nombre}</option>)}</select>
+                <small>Al enviarlo, sus conversaciones pasan a la solicitud que tenga allí con el mismo email o teléfono, y se vuelve a evaluar.</small></label>
+            )}
             <div><button type="button" className="btn mini" onClick={recalcular}>Recalcular la puntuación de todas las respuestas</button>
               <small className="frm-mut"> Usa las reglas publicadas. Útil si cambias los puntos después de recibir respuestas.</small></div>
           </div>

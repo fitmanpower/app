@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import {
-  borrarRespuesta, citaDe, ESTADOS_LLAMADA, guardarRevision, leerArchivos, leerCitas, leerFormulario, leerIntentos, leerRespuesta, reunionDe, situacionLlamada, urlArchivo,
+  borrarRespuesta, citaDe, ESTADOS_LLAMADA, guardarRevision, leerArchivos, leerCitas, leerFormulario, leerIntentos, leerRespuesta, leerUnida, reunionDe, situacionLlamada, urlArchivo,
   type Archivo, type CitaPersona, type Estado, type EstadoLlamada, type Formulario, type Intento, type Llamada, type RespuestaFila,
   trasCambiarEstado,
 } from "../datos";
@@ -116,6 +116,8 @@ export function FichaRespuesta({ id, rid, lateral, onCerrar, onCambio }: Props) 
   const [r, setR] = useState<RespuestaFila | null>(null);
   const [arch, setArch] = useState<Archivo[]>([]);
   const [ints, setInts] = useState<Intento[]>([]);
+  const [unida, setUnida] = useState<Awaited<ReturnType<typeof leerUnida>>>(null);
+  useEffect(() => { let vivo = true; leerUnida(rid).then((x) => vivo && setUnida(x), () => vivo && setUnida(null)); return () => { vivo = false; }; }, [rid]);
   const [error, setError] = useState<string | null>(null);
   const [chat, setChat] = useState(false);
   const [nota, setNota] = useState("");
@@ -279,10 +281,13 @@ export function FichaRespuesta({ id, rid, lateral, onCerrar, onCambio }: Props) 
                     {desc.map((d) => <div key={d.k}>{d.t && <b>{d.t}</b>}{d.x && <Rico texto={d.x} />}</div>)}
                   </details>
                 )}
+                {p.tipo === "roleplay" && f?.borrador.ajustes?.unirA && (unida
+                  ? <p className="frm-mut">🔗 Sumado a su solicitud: <a href={`/formularios/${unida.formulario_id}/respuestas/${unida.id}`}>{unida.nombre || "ver solicitud"}</a></p>
+                  : <p className="frm-mut">No hay ninguna solicitud con este email o teléfono: el test se queda solo aquí.</p>)}
                 {p.tipo === "roleplay" ? (
                   misInts.length ? misInts.map((it) => (
                     <details key={it.id} className="frm-chat" open={misInts.length === 1}>
-                      <summary>Intento {it.n} de {p.cfg?.intentos ?? 2} · {it.mensajes.filter((m) => m.rol === "setter").length} mensajes suyos{it.terminado ? ` · terminó ${it.motivo_fin === "lead" ? "el lead" : it.motivo_fin === "limite" ? "por límite" : "la persona"}` : " · sin terminar"}</summary>
+                      <summary>Intento {it.n}{it.origen_id ? " (repetido en el formulario del test)" : ` de ${p.cfg?.intentos ?? 2}`} · {it.mensajes.filter((m) => m.rol === "setter").length} mensajes suyos{it.terminado ? ` · terminó ${it.motivo_fin === "lead" ? "el lead" : it.motivo_fin === "limite" ? "por límite" : "la persona"}` : " · sin terminar"}</summary>
                       <div className="frm-chat-m">{it.mensajes.map((m, i) => <div key={i} className={"ff-burbuja " + m.rol}><small>{m.rol === "lead" ? "Lead (IA)" : "Candidata/o"}</small>{m.t}</div>)}</div>
                     </details>
                   )) : <p className="frm-mut">No hizo el test.</p>

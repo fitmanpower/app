@@ -18,7 +18,7 @@
 //   POST ?accion=recordatorios  manda los recordatorios a quien lo dejó a medias (email/WhatsApp con enlace para seguir)
 //        y repesca las evaluaciones automáticas que se quedaron sin nota. ?accion=evaluar también admite esta clave.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { accionesDeEstado, evaluaSola, accionesQueTocan, limpiarSenales, textoParaIA, contacto, descartadaYa, perfilGanador, urlLanding, recordatoriosQueTocan, recordatorioListo, type Recordatorio, errorDe, kArch, kCom, normalizar, puntuar, recorrido, conIA, preguntasIA, textoValor, type Linea, rellenar, versionPublica, type Contenido, type Respuestas } from "./motor.ts";
+import { accionesDeEstado, mismaPersona, evaluaSola, accionesQueTocan, limpiarSenales, textoParaIA, contacto, descartadaYa, perfilGanador, urlLanding, recordatoriosQueTocan, recordatorioListo, type Recordatorio, errorDe, kArch, kCom, normalizar, puntuar, recorrido, conIA, preguntasIA, textoValor, type Linea, rellenar, versionPublica, type Contenido, type Respuestas } from "./motor.ts";
 import { email, whatsapp } from "./avisos.ts";
 import { enviarInstagram, notaLead, ultimoCanal } from "./actividad.ts";
 import { ia, json, LimiteIA, type Turno } from "./ia.ts";
@@ -291,6 +291,35 @@ async function enviar(b: Any) {
 }
 
 /** Da la respuesta por enviada: puntos, estado (descartada si la eliminan las reglas), tareas automáticas y pantalla final. */
+/** «ajustes.unirA»: suma los intentos del test hechos aquí a la respuesta que la persona ya tiene en el otro formulario y la vuelve a evaluar. */
+async function unirTest(r: Any, f: Form, c: Contenido, resp0: Respuestas) {
+  const destinoId = c.ajustes?.unirA;
+  if (!destinoId || destinoId === f.id || r.params?.prueba) return;
+  const { data: fd } = await db.from("mkt_frm_formularios").select("id,empresa_id,nombre,slug,activo,borrador,publicado,publicado_at").eq("id", destinoId).eq("empresa_id", f.empresa_id).maybeSingle();
+  if (!fd) return;
+  const { data: filas, error: e1 } = await db.from("mkt_frm_respuestas").select("id,fase,email,telefono,eliminado_auto").eq("formulario_id", fd.id).is("params->>prueba", null)
+    .order("created_at", { ascending: false }).limit(1000);
+  if (e1) throw new Error("unir test: " + e1.message);
+  const d = mismaPersona(filas ?? [], contactoDe(c, resp0, r));
+  const cd = contenidoEvaluacion(fd as Form);
+  const pd = cd.preguntas.find((p) => p.tipo === "roleplay");
+  if (!d || !pd) return;
+  const { data: hechos } = await db.from("mkt_frm_intentos").select("n,mensajes,terminado,motivo_fin,modelo,created_at,terminado_at").eq("respuesta_id", r.id).order("created_at");
+  const validos = (hechos ?? []).filter((i: Any) => (i.mensajes ?? []).some((m: Any) => m.rol === "setter"));
+  if (!validos.length) return;
+  let n = Math.max(0, ...(await intentosDe(d.id)).filter((i) => i.pregunta_id === pd.id).map((i) => i.n));
+  const { error: e2 } = await db.from("mkt_frm_intentos").insert(validos.map((i: Any) => ({
+    ...i, n: ++n, empresa_id: f.empresa_id, respuesta_id: d.id, pregunta_id: pd.id, origen_id: r.id,
+    // Si aquella está a medias, el intento copiado no se puede quedar abierto: se lo encontraría al volver.
+    ...(d.fase === "completa" ? {} : { terminado: true }),
+  })));
+  if (e2) throw new Error("unir test: " + e2.message);
+  const { data: rd } = await db.from("mkt_frm_respuestas").select("respuestas").eq("id", d.id).single();
+  const respuestas = { ...(rd?.respuestas ?? {}), [pd.id]: { intentos: n } };
+  await db.from("mkt_frm_respuestas").update({ respuestas }).eq("id", d.id);
+  if (d.fase === "completa" && !d.eliminado_auto && evaluaSola(cd)) await evaluarRespuesta(db, d.id, fd as Form, cd, respuestas);
+}
+
 async function completar(r: Any, f: Form, c: Contenido, resp0: Respuestas, forzado: string | null) {
   const res0 = puntuar(c, resp0, forzado);
   const res = conIA(c, resp0, res0, await cualificarConIA(f.empresa_id, c, resp0, res0.vistas, r), forzado);
@@ -311,10 +340,11 @@ async function completar(r: Any, f: Form, c: Contenido, resp0: Respuestas, forza
   // Evaluación con IA automática (si la scorecard lo pide): también después de contestar.
   const ce = contenidoEvaluacion(f);
   const evaluarYa = evaluaSola(ce) && !res.eliminado;
-  if (tareas.length || evaluarYa) {
+  if (tareas.length || evaluarYa || c.ajustes?.unirA) {
     const trabajo = Promise.all([
       tareas.length ? ejecutarAcciones(r, f, c, resp0, res, tareas).catch((e) => console.error("acciones", e)) : null,
       evaluarYa ? evaluarRespuesta(db, r.id, f, ce, resp0).catch((e) => console.error("evaluar", e)) : null,
+      unirTest(r, f, c, resp0).catch((e) => console.error("unir test", e)),
     ]);
     // deno-lint-ignore no-explicit-any
     const er = (globalThis as any).EdgeRuntime;
