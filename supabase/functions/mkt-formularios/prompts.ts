@@ -90,6 +90,7 @@ ROLEPLAYS (fíjate en lo que hace la CANDIDATA, no en que el lead acabe aceptand
 - Suben: mensajes cortos y naturales de chat, una sola pregunta por mensaje, usar las palabras y detalles del lead, profundizar en la emoción (miedo, frustración) antes de seguir, cualificar situación, objetivo, urgencia y compromiso, resolver la duda de fondo.
 - Bajan: proponer la llamada sin conocer a la persona o a la primera que se deja (máximo 4); textos largos o que suenan a folleto (máximo 5); «te entiendo perfectamente» o validaciones de plantilla repetidas; vender el servicio antes de entender; pasar por encima de una emoción o de una objeción; ofrecer opciones cerradas («¿mañana o tarde?») una y otra vez; prometer resultados de salud.
 - Si hay varios intentos, puntúa el nivel general, no solo el mejor.
+- Si pone que FALLÓ LA APP, la candidata no pudo seguir: puntúa solo la calidad de lo que llegó a escribir (si no da para juzgar, pon 5 y di en «falta» que hay que repetir la prueba). Que sea corta o esté incompleta NO es un fallo, ni una línea roja, ni motivo para descartar.
 
 LÍNEAS ROJAS (muy importante): además de la nota, busca motivos para no contratar AUNQUE NO ESTÉN en los criterios ni en «qué buscamos». Lee todas las respuestas juntas y cruza unas con otras. Por ejemplo:
 - Incumple un requisito, o dice que lo cumple y otra respuesta lo desmiente (jornadas que no caben con su otro trabajo, franjas que marca y no cubren los bloques, «aún estoy en ello»).

@@ -1,7 +1,7 @@
 // Evaluación con IA de una respuesta: scorecard, petición y lo que se guarda en mkt_frm_respuestas.ia.
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { ia, json } from "./ia.ts";
-import { criteriosIA, limpiarEvaluacion, textoParaIA, type Contenido, type Respuestas } from "./motor.ts";
+import { criteriosIA, limpiarEvaluacion, pruebaCortada, textoParaIA, type Contenido, type IntentoIA, type Respuestas } from "./motor.ts";
 import { sistemaEvaluar } from "./prompts.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -32,12 +32,12 @@ async function scorecardDe(db: SupabaseClient, eid: string, c: Contenido) {
   return { ...sc, instrucciones: instr, criterios: crit };
 }
 
-type Roleplays = Record<string, { n: number; mensajes: { rol: string; t: string }[] }[]>;
+type Roleplays = Record<string, IntentoIA[]>;
 /** Conversaciones del roleplay de una respuesta, por pregunta. */
 async function roleplaysDe(db: SupabaseClient, rid: string): Promise<Roleplays> {
   const out: Roleplays = {};
-  const { data } = await db.from("mkt_frm_intentos").select("pregunta_id,n,mensajes").eq("respuesta_id", rid).order("n");
-  for (const i of (data ?? []) as Any[]) (out[i.pregunta_id] ??= []).push({ n: i.n, mensajes: i.mensajes ?? [] });
+  const { data } = await db.from("mkt_frm_intentos").select("pregunta_id,n,mensajes,terminado").eq("respuesta_id", rid).order("n");
+  for (const i of (data ?? []) as Any[]) (out[i.pregunta_id] ??= []).push({ n: i.n, mensajes: i.mensajes ?? [], terminado: !!i.terminado });
   return out;
 }
 
@@ -62,6 +62,7 @@ export async function evaluarRespuesta(db: SupabaseClient, rid: string, f: { emp
   // Sin notas no hay evaluación: mejor que falle (y se reintente) que guardar ceros.
   if (!Array.isArray(out?.criterios) || !out.criterios.length) throw new Fallo("La IA no ha puesto las notas; vuelve a intentarlo.", 502);
   const ev = limpiarEvaluacion(sc, out, o.modelo);
+  if (Object.values(rps).some(pruebaCortada)) ev.pruebaCortada = true;
   if (op.guardar === false) return ev;
   const { error } = await db.from("mkt_frm_respuestas").update({ ia: ev }).eq("id", rid);
   if (error) throw new Fallo("No se pudo guardar la evaluación: " + error.message, 500);

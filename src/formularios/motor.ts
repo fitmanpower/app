@@ -170,6 +170,8 @@ export type EvaluacionIA = {
   recomendacion: "avanzar" | "dudas" | "descartar";
   /** Líneas rojas que ha visto, estén o no en la scorecard. «grave» impide recomendar «avanzar»; «revisar» = hay que preguntárselo. */
   lineasRojas?: LineaRoja[];
+  /** El roleplay se cortó por un fallo de la app (la IA que hace de lead no contestó): no es culpa de la persona. */
+  pruebaCortada?: boolean;
   /** Detector de IA: probabilidad (0-100) de que lo haya escrito con IA, por qué, y si eso cambió la recomendación. */
   iaGenerada?: { prob: number; porque: string; descarta?: boolean };
 };
@@ -691,7 +693,13 @@ export function recordatoriosQueTocan(c: Contenido, actividad: string, enviados:
 // ───────────────────────────────── evaluación con IA
 
 /** Las respuestas de una persona en texto, para que la IA las lea (pregunta, respuesta, comentario y conversaciones del roleplay). */
-export function textoParaIA(c: Contenido, r: Respuestas, roleplays: Record<string, { n: number; mensajes: { rol: string; t: string }[] }[]> = {}, senales?: Senales | null, conVacias = false): string {
+export type IntentoIA = { n: number; mensajes: { rol: string; t: string }[]; terminado?: boolean };
+/** ¿El intento se quedó sin respuesta del lead? La app guarda el mensaje de la persona aunque la IA falle, así que un intento
+ *  sin terminar cuyo último mensaje es suyo (o en el que el lead no llegó a contestar nunca) se cortó por la app, no por ella. */
+export const intentoCortado = (i: IntentoIA) => i.mensajes.at(-1)?.rol === "setter" && (!i.terminado || i.mensajes.filter((m) => m.rol !== "setter").length < 2);
+/** La prueba se cortó y ningún otro intento llegó a su final. */
+export const pruebaCortada = (ints: IntentoIA[]) => ints.some(intentoCortado) && !ints.some((i) => i.terminado && i.mensajes.length > 1 && !intentoCortado(i));
+export function textoParaIA(c: Contenido, r: Respuestas, roleplays: Record<string, IntentoIA[]> = {}, senales?: Senales | null, conVacias = false): string {
   const out: string[] = [];
   // Con «conVacias» también salen las que vio y dejó sin contestar (no grabar el vídeo, p. ej., dice mucho de una candidata).
   const vistas = conVacias ? new Set(recorrido(c, r).vistas) : null;
@@ -703,7 +711,7 @@ export function textoParaIA(c: Contenido, r: Respuestas, roleplays: Record<strin
       const ints = roleplays[p.id] ?? [];
       const l = [`### ${p.titulo || "Roleplay"} (test con IA: la candidata hace de setter y la IA de lead)`];
       if (!ints.length) l.push("(No lo hizo)");
-      for (const i of ints) l.push(`Intento ${i.n}:`, ...i.mensajes.map((m) => `${m.rol === "setter" ? "CANDIDATA" : "LEAD"}: ${m.t}`));
+      for (const i of ints) l.push(`Intento ${i.n}:`, ...i.mensajes.map((m) => `${m.rol === "setter" ? "CANDIDATA" : "LEAD"}: ${m.t}`), ...(intentoCortado(i) ? ["(AQUÍ FALLÓ LA APP: el lead no llegó a contestar. No lo dejó a medias la candidata.)"] : []));
       if (sn) l.push(sn);
       out.push(l.join("\n"));
       continue;
