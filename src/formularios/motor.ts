@@ -161,12 +161,15 @@ export type DetectorIA = {
 /** Señales de escritura de cada pregunta (las manda la página pública): caracteres pegados, veces que pegó, teclas y tiempo en pantalla. */
 export type Senal = { pegado?: number; pegados?: number; teclas?: number; ms?: number };
 export type Senales = Record<string, Senal>;
+export type LineaRoja = { que: string; gravedad: "grave" | "revisar"; /** lo que dijo o hizo, literal */ cita?: string; /** no está en la scorecard */ fuera?: boolean };
 /** Lo que devuelve la IA para una respuesta (se guarda en mkt_frm_respuestas.ia). */
 export type EvaluacionIA = {
   at: string; modelo?: string; total: number; max: number;
   criterios: { id: string; nombre: string; puntos: number; max: number; porque: string }[];
   resumen: string; fuertes: string[]; flojos: string[];
   recomendacion: "avanzar" | "dudas" | "descartar";
+  /** Líneas rojas que ha visto, estén o no en la scorecard. «grave» impide recomendar «avanzar»; «revisar» = hay que preguntárselo. */
+  lineasRojas?: LineaRoja[];
   /** Detector de IA: probabilidad (0-100) de que lo haya escrito con IA, por qué, y si eso cambió la recomendación. */
   iaGenerada?: { prob: number; porque: string; descarta?: boolean };
 };
@@ -688,8 +691,10 @@ export function recordatoriosQueTocan(c: Contenido, actividad: string, enviados:
 // ───────────────────────────────── evaluación con IA
 
 /** Las respuestas de una persona en texto, para que la IA las lea (pregunta, respuesta, comentario y conversaciones del roleplay). */
-export function textoParaIA(c: Contenido, r: Respuestas, roleplays: Record<string, { n: number; mensajes: { rol: string; t: string }[] }[]> = {}, senales?: Senales | null): string {
+export function textoParaIA(c: Contenido, r: Respuestas, roleplays: Record<string, { n: number; mensajes: { rol: string; t: string }[] }[]> = {}, senales?: Senales | null, conVacias = false): string {
   const out: string[] = [];
+  // Con «conVacias» también salen las que vio y dejó sin contestar (no grabar el vídeo, p. ej., dice mucho de una candidata).
+  const vistas = conVacias ? new Set(recorrido(c, r).vistas) : null;
   for (const p of c.preguntas) {
     if (esPantalla(p)) continue;
     const v = r[p.id];
@@ -703,7 +708,10 @@ export function textoParaIA(c: Contenido, r: Respuestas, roleplays: Record<strin
       out.push(l.join("\n"));
       continue;
     }
-    if (!respondida(v) && !respondida(r[kCom(p.id)])) continue;
+    if (!respondida(v) && !respondida(r[kCom(p.id)]) && !respondida(r[kArch(p.id)])) {
+      if (vistas?.has(p.id)) out.push(`### ${p.titulo}\n(${p.tipo === "video" || p.tipo === "audio" ? `No grabó el ${p.tipo === "video" ? "vídeo" : "audio"}` : "La dejó sin contestar"}${p.obligatoria ? "" : "; no era obligatoria"})`);
+      continue;
+    }
     let t = p.tipo === "video" || p.tipo === "audio" ? `(${p.tipo === "video" ? "vídeo" : "audio"} grabado: la IA no puede verlo; valóralo como no disponible)` : textoValor(p, v);
     const ex = extrasDe(p, r);
     if (ex.comentario) t += `\nComentario: ${ex.comentario}`;
@@ -774,11 +782,20 @@ export function limpiarEvaluacion(sc: Scorecard, x: unknown, modelo?: string): E
   const lista = Array.isArray(o.criterios) ? (o.criterios as Record<string, unknown>[]) : [];
   const criterios = sc.criterios.map((k) => {
     const e = lista.find((y) => y && (y.id === k.id || str(y.nombre).toLowerCase() === k.nombre.toLowerCase()));
-    const n = num(e?.puntos);
-    return { id: k.id, nombre: k.nombre, max: k.max, puntos: Math.max(0, Math.min(k.max, Math.round((n ?? 0) * 10) / 10)), porque: str(e?.porque, 600) };
+    // La IA pone nota del 0 al 10 en todo (compara mejor) y aquí se pasa a los puntos de cada criterio; «puntos» = formato anterior.
+    const n10 = num(e?.nota), n = n10 != null ? (Math.max(0, Math.min(10, n10)) / 10) * k.max : num(e?.puntos);
+    const porque = [str(e?.bien ?? e?.porque, 400).trim(), str(e?.falta, 400).trim() && `Le falta: ${str(e?.falta, 400).trim()}`].filter(Boolean).join(" ");
+    return { id: k.id, nombre: k.nombre, max: k.max, puntos: Math.max(0, Math.min(k.max, Math.round((n ?? 0) * 10) / 10)), porque };
   });
   const lst = (v: unknown) => (Array.isArray(v) ? v.map((s) => str(s, 200)).filter(Boolean).slice(0, 6) : []);
   let rec: EvaluacionIA["recomendacion"] = o.recomendacion === "avanzar" || o.recomendacion === "descartar" ? o.recomendacion : "dudas";
+  const lineasRojas = (Array.isArray(o.lineas_rojas) ? (o.lineas_rojas as Record<string, unknown>[]) : [])
+    .filter((x) => x && str(x.que).trim()).slice(0, 8)
+    .map((x): LineaRoja => ({ que: str(x.que, 240).trim(), gravedad: x.gravedad === "grave" ? "grave" : "revisar", ...(str(x.cita).trim() ? { cita: str(x.cita, 240).trim() } : {}), ...(x.en_scorecard === false ? { fuera: true } : {}) }))
+    .sort((a, b) => (a.gravedad === b.gravedad ? 0 : a.gravedad === "grave" ? -1 : 1));
+  const total = Math.round(criterios.reduce((s, k) => s + k.puntos, 0) * 10) / 10, max = criterios.reduce((s, k) => s + k.max, 0);
+  // Con una línea roja grave, o sin llegar a la mitad de los puntos, no se recomienda avanzar.
+  if (rec === "avanzar" && (lineasRojas.some((x) => x.gravedad === "grave") || total < max / 2)) rec = "dudas";
   // Detector de IA: si está activo, la IA devuelve ia_generada {probabilidad, porque}.
   let iaGenerada: EvaluacionIA["iaGenerada"];
   const det = sc.detectorIA;
@@ -791,9 +808,9 @@ export function limpiarEvaluacion(sc: Scorecard, x: unknown, modelo?: string): E
   }
   return {
     at: new Date().toISOString(), ...(modelo ? { modelo } : {}),
-    total: Math.round(criterios.reduce((s, k) => s + k.puntos, 0) * 10) / 10, max: criterios.reduce((s, k) => s + k.max, 0),
+    total, max,
     criterios, resumen: str(o.resumen, 1500), fuertes: lst(o.fuertes), flojos: lst(o.flojos), recomendacion: rec,
-    ...(iaGenerada ? { iaGenerada } : {}),
+    lineasRojas, ...(iaGenerada ? { iaGenerada } : {}),
   };
 }
 

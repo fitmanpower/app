@@ -18,11 +18,12 @@
 //   POST ?accion=recordatorios  manda los recordatorios a quien lo dejó a medias (email/WhatsApp con enlace para seguir)
 //        y repesca las evaluaciones automáticas que se quedaron sin nota. ?accion=evaluar también admite esta clave.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { accionesDeEstado, criteriosIA, evaluaSola, accionesQueTocan, limpiarEvaluacion, limpiarSenales, textoParaIA, contacto, descartadaYa, perfilGanador, urlLanding, recordatoriosQueTocan, recordatorioListo, type Recordatorio, errorDe, kArch, kCom, normalizar, puntuar, recorrido, conIA, preguntasIA, textoValor, type Linea, rellenar, versionPublica, type Contenido, type Respuestas } from "./motor.ts";
+import { accionesDeEstado, evaluaSola, accionesQueTocan, limpiarSenales, textoParaIA, contacto, descartadaYa, perfilGanador, urlLanding, recordatoriosQueTocan, recordatorioListo, type Recordatorio, errorDe, kArch, kCom, normalizar, puntuar, recorrido, conIA, preguntasIA, textoValor, type Linea, rellenar, versionPublica, type Contenido, type Respuestas } from "./motor.ts";
 import { email, whatsapp } from "./avisos.ts";
 import { enviarInstagram, notaLead, ultimoCanal } from "./actividad.ts";
 import { ia, json, LimiteIA, type Turno } from "./ia.ts";
-import { GUION_POR_DEFECTO, SISTEMA_ASISTENTE, sistemaEvaluar, sistemaRoleplay } from "./prompts.ts";
+import { GUION_POR_DEFECTO, SISTEMA_ASISTENTE, sistemaRoleplay } from "./prompts.ts";
+import { evaluarRespuesta, Fallo } from "./evaluacion.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const BUCKET = "mkt-formularios";
@@ -32,7 +33,6 @@ const CORS = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 const resp = (body: unknown, status = 200) => Response.json(body, { status, headers: CORS });
-class Fallo extends Error { constructor(m: string, public status = 400) { super(m); } }
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -314,7 +314,7 @@ async function completar(r: Any, f: Form, c: Contenido, resp0: Respuestas, forza
   if (tareas.length || evaluarYa) {
     const trabajo = Promise.all([
       tareas.length ? ejecutarAcciones(r, f, c, resp0, res, tareas).catch((e) => console.error("acciones", e)) : null,
-      evaluarYa ? evaluarRespuesta(r.id, f, ce, resp0).catch((e) => console.error("evaluar", e)) : null,
+      evaluarYa ? evaluarRespuesta(db, r.id, f, ce, resp0).catch((e) => console.error("evaluar", e)) : null,
     ]);
     // deno-lint-ignore no-explicit-any
     const er = (globalThis as any).EdgeRuntime;
@@ -423,53 +423,9 @@ async function alEstado(req: Request, b: Any) {
   return { enviadas: log.filter((x: Any) => x.ok).length, avisos: log };
 }
 
-/** Scorecard con la que se evalúa: la de Sistemas si el formulario la usa (sus criterios mandan), si no la propia del formulario. */
-async function scorecardDe(eid: string, c: Contenido) {
-  const sc = c.scorecard;
-  if (!sc) return null;
-  // Las preguntas del propio formulario (las que tienen «Puntuación de la revisión»; vídeos y audios los puntúa solo una persona).
-  if (sc.fuente === "preguntas") {
-    const crit = criteriosIA(c);
-    if (!crit.length) return null;
-    // Scorecard de Sistemas enlazada: sus instrucciones y lo que valora en cada criterio son el contexto con que se puntúa cada pregunta.
-    if (!sc.sistemaId) return { ...sc, criterios: crit };
-    const { data: s } = await db.from("mkt_sistemas").select("titulo,scorecard").eq("id", sc.sistemaId).eq("empresa_id", eid).maybeSingle();
-    const ks = Array.isArray(s?.scorecard?.criterios) ? (s!.scorecard.criterios as Any[]) : [];
-    const valora = ks.length ? "Lo que valoramos (scorecard «" + (s?.titulo ?? "") + "»):\n" + ks.map((k) => `- ${k.nombre}${k.que ? ": " + k.que : ""}`).join("\n") : "";
-    const instr = [s?.scorecard?.instrucciones, valora, sc.instrucciones].map((x: unknown) => (typeof x === "string" ? x.trim() : "")).filter(Boolean).join("\n\n");
-    return { ...sc, instrucciones: instr, criterios: crit };
-  }
-  if (!sc.sistemaId) return sc.criterios.length ? sc : null;
-  const { data: s } = await db.from("mkt_sistemas").select("titulo,scorecard").eq("id", sc.sistemaId).eq("empresa_id", eid).maybeSingle();
-  const crit = Array.isArray(s?.scorecard?.criterios) ? s!.scorecard.criterios : [];
-  if (!crit.length) return sc.criterios.length ? sc : null;
-  const instr = [s!.scorecard.instrucciones, sc.instrucciones].map((x: unknown) => (typeof x === "string" ? x.trim() : "")).filter(Boolean).join("\n\n");
-  return { ...sc, instrucciones: instr, criterios: crit };
-}
-
 /** Con qué se evalúa: siempre el borrador, que es lo que enseña el panel (así los cambios en la evaluación valen sin volver a publicar
  *  y la automática puntúa lo mismo que el botón). */
 const contenidoEvaluacion = (f: { borrador: Any; publicado: Any }): Contenido => normalizar(f.borrador ?? f.publicado);
-
-/** Pasa las respuestas (y los roleplays) a la IA con la scorecard y guarda su evaluación en la respuesta. */
-async function evaluarRespuesta(rid: string, f: Pick<Form, "empresa_id" | "nombre">, c: Contenido, resp0: Respuestas) {
-  const sc = await scorecardDe(f.empresa_id, c);
-  if (!sc || !sc.criterios.length) throw new Fallo(c.scorecard?.fuente === "preguntas"
-    ? "Ninguna pregunta (que no sea vídeo o audio) tiene «Puntuación de la revisión»: ponla en las preguntas que quieras que puntúe la IA."
-    : "Este formulario no tiene scorecard: añádela en el editor (Evaluación con IA).");
-  const roleplays: Record<string, { n: number; mensajes: { rol: string; t: string }[] }[]> = {};
-  for (const i of await intentosDe(rid)) (roleplays[i.pregunta_id] ??= []).push({ n: i.n, mensajes: (i.mensajes ?? []) as Any[] });
-  // Señales de escritura (texto pegado, teclas, tiempo) para el detector de IA.
-  const senales = sc.detectorIA?.activo ? ((await db.from("mkt_frm_respuestas").select("senales").eq("id", rid).maybeSingle()).data?.senales ?? null) : null;
-  const doc = textoParaIA(c, resp0, roleplays, senales).slice(0, 60000);
-  const o = await ia(db, f.empresa_id, sistemaEvaluar(f.nombre, sc), [{ rol: "user", t: `RESPUESTAS DE LA PERSONA:\n\n${doc || "(No hay respuestas)"}` }], { json: true, max: 8000, esfuerzo: "medium" });
-  let out: Any;
-  try { out = json(o.texto); } catch { throw new Fallo("La IA ha devuelto algo que no se entiende; vuelve a intentarlo.", 502); }
-  const ev = limpiarEvaluacion(sc, out, o.modelo);
-  const { error } = await db.from("mkt_frm_respuestas").update({ ia: ev }).eq("id", rid);
-  if (error) throw new Fallo("No se pudo guardar la evaluación: " + error.message, 500);
-  return ev;
-}
 
 async function evaluar(req: Request, b: Any) {
   const interna = await esInterna(req);
@@ -479,7 +435,7 @@ async function evaluar(req: Request, b: Any) {
   if (!r || (u && !(await esEditor(u.id, r.empresa_id)))) throw new Fallo("Sin permiso", 403);
   const { data: f } = await db.from("mkt_frm_formularios").select("id,empresa_id,nombre,borrador,publicado").eq("id", r.formulario_id).maybeSingle();
   if (!f) throw new Fallo("Formulario no encontrado", 404);
-  return { ia: await evaluarRespuesta(r.id, f, contenidoEvaluacion(f), r.respuestas ?? {}) };
+  return { ia: await evaluarRespuesta(db, r.id, f, contenidoEvaluacion(f), r.respuestas ?? {}) };
 }
 
 /** Repesca (cron): respuestas de la última semana que tenían que evaluarse solas y se quedaron sin nota (la IA sin cupo o caída).
@@ -497,7 +453,7 @@ async function evaluarPendientes() {
   let n = 0;
   for (const r of rs ?? []) {
     const { f, c } = forms.get(r.formulario_id)!;
-    try { await evaluarRespuesta(r.id, f, c, r.respuestas ?? {}); n++; }
+    try { await evaluarRespuesta(db, r.id, f, c, r.respuestas ?? {}); n++; }
     catch (e) {
       console.error("evaluar pendiente", r.id, e);
       if (e instanceof LimiteIA) break;
