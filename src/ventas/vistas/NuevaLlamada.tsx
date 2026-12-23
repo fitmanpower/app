@@ -118,7 +118,7 @@ export function NuevaLlamada({ agendas, equipo, soloYo, dia, onCerrar, onCreada 
           </select></label>
           <label>Calendario (opcional)<select value={agenda} onChange={(e) => elegirAgenda(e.target.value)}>
             <option value="">Ninguno (llamada suelta)</option>
-            {agendas.map((a) => [
+            {agendas.filter((a) => a.activo).map((a) => [
               <option key={a.id} value={a.id}>{a.nombre}</option>,
               ...(a.enlaces ?? []).map((e) => <option key={a.id + e.slug} value={`${a.id}|${e.slug}`}>{"\u00a0\u00a0"}{a.nombre} · {e.nombre}</option>),
             ])}

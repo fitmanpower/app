@@ -65,7 +65,7 @@ export function TiposLlamada() {
           <h2>📅 Tipo de las llamadas de cada calendario</h2>
           <p className="crm-pronto" style={{ marginTop: 0 }}>Las reservas de cada calendario de la app ya llegan con su tipo. Las reuniones que se crean fuera de la agenda las clasifica la IA.</p>
           <dl className="crm-dl" style={{ marginTop: 10 }}>
-            {agendas.map((a) => (
+            {agendas.filter((a) => a.activo).map((a) => (
               <div key={a.id} style={{ display: "contents" }}>
                 <dt>{a.nombre}</dt>
                 <dd>
