@@ -185,7 +185,9 @@ export type Contenido = {
   recordatorios?: Recordatorio[]; // a quien lo deja a medias; nunca llegan a la página pública
   scorecard?: Scorecard;       // evaluación con IA; nunca llega a la página pública
   /** diseno: «pasos» = una pregunta por pantalla (tipo Typeform, por defecto) · «simple» = todo en una página, como el de agendar llamada. */
-  ajustes?: { color?: string; atras?: boolean; numeros?: boolean; dims?: string[]; diseno?: "pasos" | "simple" };
+  ajustes?: { color?: string; atras?: boolean; numeros?: boolean; dims?: string[]; diseno?: "pasos" | "simple";
+    /** Otro formulario (su id): los intentos del test con IA hechos aquí se suman a la respuesta que esa persona tenga allí (mismo email o teléfono). */
+    unirA?: string };
 };
 
 export type Valor = string | number | string[] | { archivo: string; nombre?: string } | { intentos: number } | null;
@@ -603,7 +605,7 @@ export function normalizar(x: unknown): Contenido {
   const a = (c0.ajustes ?? {}) as Contenido["ajustes"] & object;
   return {
     preguntas, finales, reglas, ocultos, ...(acciones.length ? { acciones } : {}), ...(recordatorios.length ? { recordatorios } : {}), ...(scorecard ? { scorecard } : {}),
-    ajustes: { atras: a.atras !== false, ...(a.numeros ? { numeros: true } : {}), ...(a.diseno === "simple" ? { diseno: "simple" as const } : {}), ...(Array.isArray(a.dims) ? { dims: a.dims.map((d) => str(d, 40)).filter(Boolean) } : {}) },
+    ajustes: { atras: a.atras !== false, ...(a.numeros ? { numeros: true } : {}), ...(a.diseno === "simple" ? { diseno: "simple" as const } : {}), ...(typeof a.unirA === "string" && /^[0-9a-f-]{36}$/i.test(a.unirA) ? { unirA: a.unirA } : {}), ...(Array.isArray(a.dims) ? { dims: a.dims.map((d) => str(d, 40)).filter(Boolean) } : {}) },
   };
 }
 
@@ -693,6 +695,14 @@ export function recordatoriosQueTocan(c: Contenido, actividad: string, enviados:
 // ───────────────────────────────── evaluación con IA
 
 /** Las respuestas de una persona en texto, para que la IA las lea (pregunta, respuesta, comentario y conversaciones del roleplay). */
+const tel9 = (t?: string | null) => { const d = (t ?? "").replace(/\D/g, ""); return d.length >= 9 ? d.slice(-9) : ""; };
+/** Respuesta de la misma persona entre las de otro formulario (de más nueva a más antigua): manda el email y, si no, el teléfono
+ *  (últimas 9 cifras); y mejor una enviada que una a medias. */
+export function mismaPersona<T extends { email: string | null; telefono: string | null; fase: string }>(filas: T[], x: { email?: string | null; telefono?: string | null }): T | null {
+  const em = (x.email ?? "").trim().toLowerCase(), t = tel9(x.telefono);
+  const mejor = (l: T[]) => l.find((r) => r.fase === "completa") ?? l[0] ?? null;
+  return (em && mejor(filas.filter((r) => (r.email ?? "").trim().toLowerCase() === em))) || (t && mejor(filas.filter((r) => tel9(r.telefono) === t))) || null;
+}
 export type IntentoIA = { n: number; mensajes: { rol: string; t: string }[]; terminado?: boolean };
 /** ¿El intento se quedó sin respuesta del lead? La app guarda el mensaje de la persona aunque la IA falle, así que un intento
  *  sin terminar cuyo último mensaje es suyo (o en el que el lead no llegó a contestar nunca) se cortó por la app, no por ella. */

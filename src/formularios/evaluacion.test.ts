@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { criteriosIA, evaluacionVigente, evaluaSola, limpiarEvaluacion, normalizar, pruebaCortada, textoParaIA } from "./motor.ts";
+import { criteriosIA, evaluacionVigente, evaluaSola, limpiarEvaluacion, mismaPersona, normalizar, pruebaCortada, textoParaIA, versionPublica } from "./motor.ts";
 
 const base = {
   preguntas: [
@@ -65,4 +65,22 @@ test("un roleplay sin respuesta del lead se cortó por la app; uno abandonado, n
   assert.equal(pruebaCortada([i("l")]), false);
   assert.equal(pruebaCortada([i("l s l s", true)]), false);
   assert.equal(pruebaCortada([i("l s"), i("l s l s l", true)]), false);
+});
+
+test("el test suelto encuentra la solicitud de la misma persona", () => {
+  const r = (id: string, email: string | null, telefono: string | null, fase = "completa") => ({ id, email, telefono, fase });
+  const l = [r("a", "ana@x.es", "+34 600 111 222", "en_curso"), r("b", "Ana@x.es ", null), r("c", "luis@x.es", "600333444")];
+  assert.equal(mismaPersona(l, { email: "ANA@x.es" })?.id, "b");
+  assert.equal(mismaPersona(l, { email: "otro@x.es", telefono: "0034600333444" })?.id, "c");
+  assert.equal(mismaPersona(l, { email: "luis@x.es", telefono: "600111222" })?.id, "c");
+  assert.equal(mismaPersona(l, { email: "nadie@x.es", telefono: "123" }), null);
+  assert.equal(mismaPersona([r("d", null, null)], { email: "", telefono: "" }), null);
+});
+
+test("el formulario al que se une se conserva y no sale en la página pública", () => {
+  const id = "00000000-0000-4000-8000-000000000001";
+  const c = normalizar({ ...base, ajustes: { unirA: id } });
+  assert.equal(c.ajustes?.unirA, id);
+  assert.equal(versionPublica(c).ajustes?.unirA, undefined);
+  assert.equal(normalizar({ ...base, ajustes: { unirA: "x" } }).ajustes?.unirA, undefined);
 });

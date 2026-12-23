@@ -77,7 +77,7 @@ export function situacionLlamada(r: RespuestaFila, cita: CitaPersona | null): { 
 }
 
 export type Archivo = { id: string; pregunta_id: string; tipo: "video" | "audio" | "archivo"; ruta: string; nombre: string | null; mime: string | null; bytes: number | null; segundos: number | null; grabado: boolean };
-export type Intento = { id: string; pregunta_id: string; n: number; mensajes: { rol: "lead" | "setter"; t: string; at?: string }[]; terminado: boolean; motivo_fin: string | null; created_at: string; terminado_at: string | null };
+export type Intento = { id: string; pregunta_id: string; n: number; mensajes: { rol: "lead" | "setter"; t: string; at?: string }[]; terminado: boolean; motivo_fin: string | null; created_at: string; terminado_at: string | null; /** se hizo en otro formulario (respuesta de origen) */ origen_id?: string | null };
 
 const sb = () => supabase();
 const fila = (f: Formulario): Formulario => ({ ...f, estados: estadosDe(f), borrador: normalizar(f.borrador), publicado: f.publicado ? normalizar(f.publicado) : null });
@@ -203,6 +203,13 @@ export async function leerIntentos(rid: string): Promise<Intento[]> {
   const { data, error } = await sb().from("mkt_frm_intentos").select("*").eq("respuesta_id", rid).order("pregunta_id").order("n");
   fallo(error);
   return (data ?? []) as Intento[];
+}
+/** Solicitud de otro formulario a la que se sumó el test hecho en esta respuesta. */
+export async function leerUnida(rid: string): Promise<{ id: string; formulario_id: string; nombre: string | null } | null> {
+  const { data } = await sb().from("mkt_frm_intentos").select("respuesta_id").eq("origen_id", rid).limit(1).maybeSingle();
+  if (!data) return null;
+  const { data: r } = await sb().from("mkt_frm_respuestas").select("id,formulario_id,nombre").eq("id", data.respuesta_id).maybeSingle();
+  return r as { id: string; formulario_id: string; nombre: string | null } | null;
 }
 /** Enlace temporal (1 h) para ver un vídeo, audio o archivo privado. */
 export async function urlArchivo(ruta: string): Promise<string | null> {
