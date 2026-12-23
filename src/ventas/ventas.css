@@ -910,19 +910,78 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 .gc-tipo.on b{color:var(--ink)}
 .gc-tipo-pill{color:light-dark(var(--tc),color-mix(in srgb,var(--tc) 50%,#fff));border-color:var(--tc);background:color-mix(in srgb,var(--tc) 12%,var(--bg));white-space:nowrap}
 .gc-ev.otra{background:color-mix(in srgb,var(--tc) 15%,var(--bg));color:var(--ink);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--tc) 45%,transparent)}
-.gc-ev.otra:not(.mini){line-height:1.25;padding-top:1px;display:flex;flex-direction:column;justify-content:flex-start}
-.gc-ev.otra>b,.gc-ev.otra>small{overflow:hidden;text-overflow:ellipsis}
-.gc-ev.otra>small{font-size:10.5px;font-weight:700;color:light-dark(var(--tc),color-mix(in srgb,var(--tc) 50%,#fff))}
+.gc-ev:not(.mini){right:auto;line-height:1.3;padding:3px 7px;display:flex;flex-direction:column;justify-content:flex-start}
+.gc-ev>b,.gc-ev>small{overflow:hidden;text-overflow:ellipsis}
+.gc-ev:not(.mini)>b{font-size:12.5px}
+.gc-ev>small{font-size:11px;font-weight:600}
+.gc-ev.con-falta:not(.mini)>b{padding-right:16px}
+.gc-ev.corta:not(.mini){flex-direction:row;justify-content:flex-start;align-items:center;gap:6px;padding:0 7px}
+.gc-ev.corta>b{flex:0 1 auto;min-width:60%}
+.gc-ev.otra>small{color:light-dark(var(--tc),color-mix(in srgb,var(--tc) 50%,#fff))}
 .gc-ev.otra.mini .gc-tag{color:light-dark(var(--tc),color-mix(in srgb,var(--tc) 50%,#fff))!important}
 .gc-ev.otra.mini{box-shadow:none}
 .gc-rec{display:inline-flex;align-items:center;justify-content:center;flex:none;width:20px;height:18px;border-radius:5px;background:#1d1d1d;color:#fff;font-size:9px;text-decoration:none;box-shadow:0 0 0 1.5px #fff}
 a.gc-rec:hover{background:#d92d20}
-.gc-rec.suelto{position:absolute;right:9px;z-index:2}
-.gc-rec.suelto.tras-falta{right:28px}
-.gc-ev.con-rec:not(.mini){padding-right:28px}
+.gc-rec.suelto{position:absolute;z-index:2}
+.gc-rec.suelto.tras-falta{margin-right:20px}
+.gc-ev.con-rec:not(.mini)>small,.gc-ev.con-rec.corta{padding-right:24px}
 .gc-ev-fila{display:flex;align-items:center;gap:3px;min-width:0}
 .gc-ev-fila .gc-ev{flex:1;min-width:0}
 .ven-cita:has(>.ven-rec){display:flex;align-items:center}
 .ven-cita>.ven-rec{flex:none;margin-right:12px;white-space:nowrap}
 .pl-card-caja{display:flex;flex-direction:column;gap:4px}
 .pl-card-caja .pl-card{width:100%}
+
+/* Calendario amplio: mandos en dos filas finas, filtros y colores plegados, y horas con alto fijo que se desplazan por dentro */
+main:has(>.gc){max-width:none;padding-top:10px;padding-bottom:10px}
+main:has(>.gc) .ven-cab{margin-bottom:10px}
+.gc{height:calc(100dvh - 68px);min-height:420px}
+.gc-bar{margin-bottom:8px;gap:6px}
+.gc-bar .gc-hoy{padding:6px 14px}
+.gc-bar .gc-fl{width:32px;height:32px}
+.gc-bar .gc-modos button{padding:6px 13px}
+.gc-bar .gc-nueva{padding:7px 14px}
+.gc-hueco{flex:1}
+.gc-filtrar{margin-left:0;cursor:pointer;font-weight:600;padding:6px 13px}
+.gc-filtrar.on{border-color:var(--ink)}
+.gc-filtrar b{display:inline-block;min-width:18px;margin-left:6px;border-radius:9px;background:var(--y);color:var(--yk);font-size:11px;line-height:18px;text-align:center}
+.gc-mas-filtros{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px;padding:8px;border:1px solid var(--line);border-radius:12px;background:var(--soft)}
+.gc-mas-filtros .gc-filtros,.gc-mas-filtros .gc-sel{margin-left:0}
+.gc-mas-filtros .fm-menu{left:0;right:auto;max-height:55vh;overflow:auto}
+.gc-quitar{border:0;background:none;color:var(--mut);font:inherit;font-size:13px;text-decoration:underline;cursor:pointer}
+.gc-fila2{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.gc-fila2 .gc-tipos{flex:1;min-width:0;margin:0}
+.gc-fila2 .gc-tipo{padding:3px 10px;font-size:12.5px}
+.gc-leyenda{flex:none}
+.gc-leyenda-btn{font-size:12.5px;font-weight:600;color:var(--mut);padding:4px 6px}
+.gc-leyenda .gc-ley{flex-wrap:nowrap;gap:8px;margin:0;padding:12px 14px;width:min(390px,calc(100vw - 32px));font-size:12px;max-height:70vh;overflow:auto}
+.gc-ley-2{display:grid;grid-template-columns:1fr 1fr;gap:5px 12px}
+.gc-falta.suelta{position:static;flex:none}
+.gc-rej{overflow:auto;overscroll-behavior:contain}
+.gc-esq,.gc-cab{position:sticky;top:0;z-index:6;background:var(--bg)}
+.gc-esq{left:0;z-index:7}
+.gc-cab{flex-direction:row;justify-content:center;gap:6px;padding:4px 0}
+.gc-cab button{width:32px;height:32px;font-size:16px;font-weight:600}
+.gc-horas{position:sticky;left:0;z-index:5;background:var(--bg)}
+@media (max-width:800px){
+  .gc{height:calc(100dvh - 120px);min-height:520px}
+  .gc-rej,.gc-mes{min-height:0}
+  .gc-hueco{display:none}
+  .gc-bar .gc-nueva{margin-left:auto}
+  .gc-tit{order:1;flex-basis:100%;margin:0 4px}
+  .gc-filtrar,.gc-modos{order:2}
+  .gc-fila2 .gc-tipos{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  .gc-fila2 .gc-tipo{flex:none}
+}
+/* Nombre en dos líneas cuando la llamada tiene alto para ello */
+.gc-ev:not(.mini):not(.corta)>b{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:1.2;flex:none;overflow-wrap:anywhere}
+.gc-ev:not(.mini):not(.corta){padding:3px 5px}
+/* En columnas estrechas manda el nombre: se quita lo que no cabe (el borde rojo y la ficha siguen diciendo si falta algo) */
+.gc-ev:not(.mini){container-type:inline-size}
+@container (max-width:85px){.gc-ev>small,.gc-ev>b>span{display:none}}
+@container (max-width:200px){.gc-ev.corta>small,.gc-ev.corta.con-rec>.gc-falta{display:none}.gc-ev.corta>b{flex:1}}
+/* Mes: semanas con alto mínimo; si no caben, se desplaza por dentro */
+.gc-mes{overflow:auto;grid-template-rows:auto repeat(6,minmax(118px,1fr))}
+.gc-mes-cab{position:sticky;top:0;z-index:3;background:var(--bg);padding:6px 0}
+.gc-mes-dia>*{flex:none}
+.gc-mes-n{width:24px;height:24px}

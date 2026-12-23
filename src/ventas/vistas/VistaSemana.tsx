@@ -1,15 +1,18 @@
 "use client";
-// Vista de calendario al estilo Google Calendar: día / semana / mes, ocupa toda la pantalla sin scroll,
+// Vista de calendario al estilo Google Calendar: día / semana / mes. Ocupa toda la pantalla; cada hora tiene un alto mínimo
+// para que se lean los nombres y, si no cabe el día entero, se desplaza por dentro (los días quedan fijos arriba),
 // línea de «ahora», bloques de color por calendario y ficha de la cita al pulsar.
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useMarketing } from "@/marketing/Contexto";
 import { leerAgendas, leerCitas, leerEquipo, revisarCalendario, type Revision } from "../datos";
-import { ESTADOS_VISIBLES, aUtc, franjasDia, type Agenda, type Cita, type HuecoRevisado, type Persona } from "../logica";
-import { ESTADOS_SIMPLES, conVideo, tipoCita, tipoInfo } from "../tipos";
-import { ChipsTipo, Filtros, estadoVisto, pasaFiltros, useFiltros, useGrabs, veResto, veVentas, verBloqueos } from "./Filtros";
-import { FichaCita, faltasLlamada, tinte } from "./FichaCita";
+import { carriles } from "../carriles";
+import { aUtc, franjasDia, type Agenda, type Cita, type HuecoRevisado, type Persona } from "../logica";
+import { conVideo, tipoCita, tipoInfo } from "../tipos";
+import { ChipsTipo, Filtros, estadoVisto, pasaFiltros, useFiltros, useGrabs, verBloqueos } from "./Filtros";
+import { FichaCita, faltasLlamada } from "./FichaCita";
 import { VerGrabacion } from "./VerGrabacion";
+import { Leyenda } from "./Leyenda";
 import { NuevaLlamada } from "./NuevaLlamada";
 
 /** Bloqueo: hora ocupada en el Google Calendar de un closer, o día que ha cerrado. */
@@ -17,6 +20,8 @@ type Bloqueo = { equipo_id: string; inicio: string; fin: string; tipo: "google" 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 type Modo = "dia" | "semana" | "mes";
+/** Alto mínimo de una hora, en píxeles. */
+const ALTO_HORA = 54;
 const COLORES = ["#f9b900", "#039be5", "#33b679", "#8e24aa", "#e67c73", "#f4511e", "#3f51b5", "#616161"];
 const inicioDia = (d: Date) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
 const lunesDe = (d: Date) => { const x = inicioDia(d); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
@@ -35,7 +40,7 @@ function rango(modo: Modo, ref: Date): [Date, Date] {
 
 export function VistaSemana() {
   const { sesion, aviso } = useMarketing();
-  const [modo, setModo] = useState<Modo>("semana");
+  const [modo, setModo] = useState<Modo>(() => (typeof window !== "undefined" && window.innerWidth < 700 ? "dia" : "semana"));
   const [ref, setRef] = useState(() => new Date());
   const [citas, setCitas] = useState<Cita[] | null>(null);
   const [agendas, setAgendas] = useState<Agenda[]>([]);
@@ -43,6 +48,9 @@ export function VistaSemana() {
   const [f, setF] = useFiltros();
   const grabs = useGrabs(citas);
   const quien = f.quien;
+  const [verFiltros, setVerFiltros] = useState(false);
+  const rej = useRef<HTMLDivElement>(null);
+  const colocado = useRef("");
   const [verDisp, setVerDisp] = useState(false);
   const [sel, setSel] = useState<Cita | null>(null);
   const [nueva, setNueva] = useState(false);
@@ -106,6 +114,24 @@ export function VistaSemana() {
   }
   const pct = (d: Date) => ((d.getHours() + d.getMinutes() / 60 - H0) / (H1 - H0)) * 100;
 
+  // Al abrir o cambiar de día o semana se coloca en la hora útil: poco antes de ahora si se ve hoy; si no, en la primera llamada.
+  const clave = `${modo}|${iso(desde)}`;
+  const primera = Math.min(...visibles.map((c) => new Date(c.inicio).getHours()), 24);
+  const objetivo = ahora >= desde && ahora < hasta ? ahora.getHours() - 2 : primera < 24 ? primera : 9;
+  useEffect(() => {
+    const caja = rej.current;
+    if (!citas || colocado.current === clave || !caja) return;
+    colocado.current = clave;
+    if (modo === "mes") {
+      // En el mes, la semana de hoy (si se ve) queda a la vista con la anterior encima.
+      const dia = caja.querySelector(".gc-mes-n.hoy")?.parentElement;
+      caja.scrollTop = dia ? Math.max(0, dia.getBoundingClientRect().top - caja.getBoundingClientRect().top - dia.offsetHeight - 30) : 0;
+      return;
+    }
+    caja.scrollTop = Math.max(0, (objetivo - H0) * ALTO_HORA - 10);
+  }, [citas, modo, clave, objetivo, H0]);
+
+  const nFiltros = f.origen.length + f.quien.length + f.estado.length + (verDisp ? 1 : 0) + (verHuecos ? 1 : 0);
   const mover = (n: number) => { setSel(null); setRef((r) => modo === "mes" ? new Date(r.getFullYear(), r.getMonth() + n, 1) : sumar(r, n * (modo === "dia" ? 1 : 7))); };
   const titulo = modo === "mes" || modo === "semana"
     ? cap(ref.toLocaleDateString("es-ES", { month: "long", year: "numeric" }))
@@ -121,21 +147,21 @@ export function VistaSemana() {
     const g = grabs.get(c.id), k = tipoCita(c, agendas, g), t = tipoInfo(k), venta = k === "leads", e = estadoVisto(c, k);
     const fl = faltasLlamada(c, agendas, g);
     const rec = conVideo(g);
+    const corta = !compacto && Date.parse(c.fin) - Date.parse(c.inicio) < 40 * 60e3;
     const boton = (
-      <button type="button" key={c.id} className={"gc-ev" + (compacto ? " mini" : "") + (venta ? "" : " otra") + (e.t === "Cancelada" ? " tachada" : "") + (fl.length ? " con-falta" : "") + (rec ? " con-rec" : "")}
+      <button type="button" key={c.id} className={"gc-ev" + (compacto ? " mini" : "") + (venta ? "" : " otra") + (e.t === "Cancelada" ? " tachada" : "") + (fl.length ? " con-falta" : "") + (rec ? " con-rec" : "") + (corta ? " corta" : "")}
         style={{ ...(compacto ? {} : estilo), ...(venta ? { background: e.color, color: compacto ? undefined : claro(e.color) ? "#1d1d1d" : "#fff", borderLeft: compacto ? undefined : `4px solid ${color(c.agenda_id)}` }
           : { "--tc": t.color, borderLeft: compacto ? undefined : `4px solid ${t.color}` }) } as React.CSSProperties} onClick={(ev) => { ev.stopPropagation(); setSel(c); }}
         title={`${t.t} · ${e.t} · ${c.nombre ?? "Sin nombre"} · ${horaTxt(c.inicio)}${fl.length ? " · ⚠ " + fl.map((f) => f.t).join(" · ") : ""}`}>
         {fl.length > 0 && <span className="gc-falta" aria-label={fl.map((f) => f.t).join(", ")}>!</span>}
         {compacto ? <><i style={{ background: venta ? e.color : t.color }} />{!venta && <span aria-hidden>{t.i}</span>}{horaTxt(c.inicio)} <b>{c.nombre ?? "Sin nombre"}</b><em className="gc-tag" style={{ color: e.color }}>{e.t}</em></>
-          : !venta ? <><b><span aria-hidden>{t.i}</span> {c.nombre ?? "Sin nombre"}</b><small>{e.k === "s_realizada" ? "✓ " : ""}{e.t} · {t.t}</small></>
-          : <><em className="gc-tag">{e.t}</em><b>{c.nombre ?? "Sin nombre"}</b><span>, {horaTxt(c.inicio)} – {horaTxt(c.fin)}</span></>}
+          : <><b>{!venta && <span aria-hidden>{t.i} </span>}{c.nombre ?? "Sin nombre"}</b><small>{e.k === "s_realizada" ? "✓ " : ""}{e.t} · {horaTxt(c.inicio)}</small></>}
       </button>
     );
     if (!rec) return boton;
     // El botón de la grabación va encima de la llamada (un enlace no puede ir dentro de un botón).
     return compacto ? <div key={c.id} className="gc-ev-fila">{boton}<VerGrabacion g={g} corto className="gc-rec" /></div>
-      : <Fragment key={c.id}>{boton}<VerGrabacion g={g} corto className={"gc-rec suelto" + (fl.length ? " tras-falta" : "")} style={{ top: `calc(${estilo.top} + 2px)` }} /></Fragment>;
+      : <Fragment key={c.id}>{boton}<VerGrabacion g={g} corto className={"gc-rec suelto" + (corta && fl.length && modo === "dia" ? " tras-falta" : "")} style={{ top: `calc(${estilo.top} + ${estilo.height} - 20px)`, right: `calc(100% - ${estilo.left} - ${estilo.width} + 3px)` }} /></Fragment>;
   };
   const bloque = (b: Bloqueo, i: number, estilo: React.CSSProperties, compacto = false) => (
     <div key={"b" + i} className={"gc-bloq" + (b.tipo === "cerrado" ? " cerrado" : "") + (compacto ? " mini" : "")} style={estilo}
@@ -166,7 +192,15 @@ export function VistaSemana() {
         <button type="button" className="gc-fl" aria-label="Anterior" onClick={() => mover(-1)}>‹</button>
         <button type="button" className="gc-fl" aria-label="Siguiente" onClick={() => mover(1)}>›</button>
         <h2 className="gc-tit">{titulo}</h2>
+        <span className="gc-hueco" />
+        <button type="button" className={"gc-sel gc-filtrar" + (nFiltros ? " on" : "")} aria-expanded={verFiltros} onClick={() => setVerFiltros((v) => !v)}>Filtros{nFiltros ? <b>{nFiltros}</b> : null} {verFiltros ? "▴" : "▾"}</button>
+        <div className="gc-modos">
+          {(["dia", "semana", "mes"] as Modo[]).map((m) => <button type="button" key={m} className={modo === m ? "on" : ""} onClick={() => { setModo(m); setSel(null); }}>{m === "dia" ? "Día" : m === "semana" ? "Semana" : "Mes"}</button>)}
+        </div>
         <button type="button" className="btn primary gc-nueva" onClick={() => setNueva(true)}>＋ Llamada</button>
+      </div>
+
+      {verFiltros && <div className="gc-mas-filtros">
         <Filtros f={f} setF={setF} agendas={agendas} equipo={equipo} conBloqueo />
         <label className={"gc-sel gc-disp" + (verDisp ? " on" : "")} title="Ver las franjas horarias en las que trabaja cada closer">
           <input type="checkbox" checked={verDisp} onChange={(e) => setVerDisp(e.target.checked)} /> Disponibilidad
@@ -179,30 +213,23 @@ export function VistaSemana() {
             ...(a.enlaces ?? []).filter((e) => e.activo !== false).map((e) => <option key={a.id + e.slug} value={`${a.id}|${e.slug}`}>{"\u00a0\u00a0"}{a.nombre} · {e.nombre}</option>),
           ])}
         </select>
-        <div className="gc-modos">
-          {(["dia", "semana", "mes"] as Modo[]).map((m) => <button type="button" key={m} className={modo === m ? "on" : ""} onClick={() => { setModo(m); setSel(null); }}>{m === "dia" ? "Día" : m === "semana" ? "Semana" : "Mes"}</button>)}
-        </div>
+        {nFiltros > 0 && <button type="button" className="gc-quitar" onClick={() => { setF({ ...f, origen: [], quien: [], estado: [] }); setVerDisp(false); setVerHuecos(""); }}>Quitar filtros</button>}
+      </div>}
+
+      <div className="gc-fila2">
+        <ChipsTipo f={f} setF={setF} citas={enPie} agendas={agendas} grabs={grabs} />
+        <Leyenda calendario />
       </div>
-
-      <ChipsTipo f={f} setF={setF} citas={enPie} agendas={agendas} grabs={grabs} />
-
-      <div className="gc-ley">
-        {!veVentas(f) && ESTADOS_SIMPLES.map((e) => <span key={e.k} style={{ textDecoration: e.k === "s_cancelada" ? "line-through" : undefined }}>{e.t}</span>)}
-        {veVentas(f) && <b>Venta:</b>}
-        {veVentas(f) && ESTADOS_VISIBLES.map((e) => <span key={e.k} style={{ textDecoration: e.k === "cancelada" ? "line-through" : undefined }}><i style={{ background: e.color }} />{e.t}</span>)}
-        {veVentas(f) && veResto(f) && <span><i style={{ background: tinte("#4f46e5"), borderLeft: "3px solid #4f46e5" }} />Fondo claro: no es de venta (solo pendiente o realizada)</span>}
-        <span><b className="gc-rec">▶</b>Ver grabación</span>
-        <span><i className="gc-ley-bloq" />Bloqueo (ocupado en Google o día cerrado)</span>
-        {verDisp && <span><i className="gc-ley-disp" />Disponible (horario de cada closer)</span>}
+      {verHuecos && <div className="gc-ley">
         {verHuecos && <span className="gc-ley-hu">
           {cargandoHuecos ? "Buscando huecos…" : revision?.error ? `No se pudieron leer los huecos: ${revision.error}` : <>
             <i className="gc-ley-libre" />Hueco que se puede reservar <i className="gc-ley-nolibre" />Hora que no se ofrece
             <b className="gc-hu-c libre">✓</b>libre <b className="gc-hu-c ocupado">●</b>ocupado <b className="gc-hu-c cerrado">–</b>sin abrir</>}
         </span>}
-      </div>
+      </div>}
 
       {modo !== "mes" ? (
-        <div className="gc-rej" style={{ gridTemplateColumns: `56px repeat(${dias.length}, 1fr)` }}>
+        <div key="horas" className="gc-rej" ref={rej} style={{ gridTemplateColumns: `52px repeat(${dias.length}, minmax(${modo === "dia" ? 0 : 104}px, 1fr))`, gridTemplateRows: `auto minmax(${(H1 - H0) * ALTO_HORA}px, 1fr)` }}>
           <div className="gc-esq" />
           {dias.map((d) => (
             <div key={"c" + d.toISOString()} className={"gc-cab" + (d.toDateString() === hoy ? " hoy" : "")}>
@@ -233,16 +260,19 @@ export function VistaSemana() {
                 const top = Math.max(0, pct(ini)), bot = Math.min(100, ini.toDateString() === fin.toDateString() ? pct(fin) : 100);
                 return bot > top ? bloque(b, i, { top: `${top}%`, height: `calc(${bot - top}% - 2px)` }) : null;
               })}
-              {delDia(d).map((c) => {
-                const i = new Date(c.inicio), f = new Date(c.fin);
-                return evento(c, { top: `${pct(i)}%`, height: `calc(${pct(f) - pct(i)}% - 2px)` });
-              })}
+              {(() => {
+                const lista = delDia(d), car = carriles(lista);
+                return lista.map((c) => {
+                  const i = new Date(c.inicio), f = new Date(c.fin), { c: k, n } = car.get(c.id)!;
+                  return evento(c, { top: `${pct(i)}%`, height: `max(calc(${pct(f) - pct(i)}% - 2px), 22px)`, left: `calc(${(k * 100) / n}% + 2px)`, width: `calc(${100 / n}% - ${n > 1 ? 3 : 6}px)` });
+                });
+              })()}
               {d.toDateString() === hoy && pct(ahora) >= 0 && pct(ahora) <= 100 && <div className="gc-ahora" style={{ top: `${pct(ahora)}%` }} />}
             </div>
           ))}
         </div>
       ) : (
-        <div className="gc-mes">
+        <div key="mes" className="gc-mes" ref={rej}>
           {["LUN", "MAR", "MIÉ", "JUE", "VIE", "SÁB", "DOM"].map((d) => <div key={d} className="gc-mes-cab">{d}</div>)}
           {Array.from({ length: 42 }, (_, i) => sumar(desde, i)).map((d) => {
             const lista = delDia(d), bl = bloqDia(d);
