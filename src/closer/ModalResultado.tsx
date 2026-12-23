@@ -6,9 +6,10 @@ import { useMemo, useState } from "react";
 import type { LlamadaCloser, Oferta, RepescaCfg, Resultado } from "./datos";
 import { aDia, deDia, esCierre, euros, FRENOS, METODOS_PAGO, MOTIVOS_NO_ENTRA, OTROS_FINALES, RESULTADOS, SIN_CIERRE } from "./logica";
 
-export function ModalResultado({ llamada: l, ofertas, coaches, inicial, titulo, otros, cfg, onCerrar, onGuardar }: {
+export function ModalResultado({ llamada: l, ofertas, coaches, inicial, titulo, otros, cfg, onCrearOferta, onCerrar, onGuardar }: {
   llamada: LlamadaCloser; ofertas: Oferta[]; coaches: string[]; inicial?: Resultado | null; titulo?: string; otros?: boolean;
   /** Motivos de no cierre y tipos de lead configurados (repesca). */ cfg?: RepescaCfg;
+  /** Solo para quien puede crear ofertas: la crea aquí mismo y la deja elegida. */ onCrearOferta?: (o: { nombre: string; precio: number | null; comision_pct: number }) => Promise<Oferta>;
   onCerrar: () => void; onGuardar: (cambios: Record<string, unknown>) => Promise<void>;
 }) {
   const [res, setRes] = useState<Resultado | null>(inicial ?? null);
@@ -29,6 +30,9 @@ export function ModalResultado({ llamada: l, ofertas, coaches, inicial, titulo, 
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [nueva, setNueva] = useState<{ nombre: string; precio: string; pct: string } | null>(null);
+  const [creando, setCreando] = useState(false);
+
   const activas = ofertas.filter((o) => o.activa || o.id === l.oferta_id);
   const of = ofertas.find((o) => o.id === oferta) ?? null;
   const cierre = res === "cerrada" || res === "reserva";
@@ -41,11 +45,23 @@ export function ModalResultado({ llamada: l, ofertas, coaches, inicial, titulo, 
     return of && !isNaN(c) && contratado ? Math.round(c * of.comision_pct) / 100 : null;
   }, [contratado, of]);
 
-  const elegirOferta = (id: string) => {
+  const elegirOferta = (id: string, creada?: Oferta) => {
     setOferta(id);
-    const o = ofertas.find((x) => x.id === id);
+    const o = creada ?? ofertas.find((x) => x.id === id);
     if (o?.precio != null && !contratado) setContratado(String(o.precio));
     if (o?.precio != null && res === "cerrada" && !recolectado) setRecolectado(String(o.precio));
+  };
+  const crear = async () => {
+    if (!nueva || !onCrearOferta) return;
+    const num = (s: string) => Number(s.trim().replace(",", "."));
+    if (!nueva.nombre.trim()) return setError("Pon el nombre de la oferta.");
+    if (isNaN(num(nueva.precio)) || isNaN(num(nueva.pct))) return setError("El precio y la comisión tienen que ser números.");
+    setError(null); setCreando(true);
+    try {
+      const o = await onCrearOferta({ nombre: nueva.nombre.trim(), precio: nueva.precio.trim() ? num(nueva.precio) : null, comision_pct: num(nueva.pct) });
+      elegirOferta(o.id, o); setNueva(null);
+    } catch (e) { setError("No se pudo crear la oferta: " + (e as Error).message); }
+    setCreando(false);
   };
   const elegir = (k: Resultado) => {
     setRes(k);
@@ -58,7 +74,8 @@ export function ModalResultado({ llamada: l, ofertas, coaches, inicial, titulo, 
     if (res === "en_fup" && !fup) return setError("Pon el día del follow-up.");
     if (sinCierre && !motivo.trim()) return setError(res === "no_cerrada" ? "Pon el motivo por el que no compra." : "Pon el motivo.");
     if (sinCierre && tipos && !tipo) return setError("Elige el tipo de lead: dice en qué lanzamiento repescarle.");
-    if (cierre && !oferta) return setError("Elige la oferta.");
+    // Sin ofertas creadas no se bloquea el cierre: se guarda y la oferta se pone después.
+    if (cierre && !oferta && activas.length) return setError("Elige la oferta.");
     if (cierre && !metodo) return setError("Elige el método de pago.");
     const n = (s: string) => (s.trim() === "" ? "" : String(Number(s.replace(",", "."))));
     const cambios: Record<string, unknown> = { estado: res, freno };
@@ -107,12 +124,20 @@ export function ModalResultado({ llamada: l, ofertas, coaches, inicial, titulo, 
           <label className="cl-ancho">Freno real<input list="cl-frenos" value={freno} onChange={(e) => setFreno(e.target.value)} placeholder="Lo que de verdad le frena (no lo que dice)" /></label>
         </div>}
         {cierre && <div className="cl-campos">
-          <label>Oferta *<select value={oferta} onChange={(e) => elegirOferta(e.target.value)}>
+          <label>Oferta{activas.length ? " *" : ""}<select value={oferta} onChange={(e) => elegirOferta(e.target.value)}>
             <option value="">— Elige —</option>{activas.map((o) => <option key={o.id} value={o.id}>{o.nombre}{o.precio != null ? ` · ${euros(o.precio)}` : ""}</option>)}
-          </select>{!activas.length && <small className="cl-aviso">Aún no hay ofertas: un admin las crea en «Ofertas» arriba del panel.</small>}</label>
+          </select>{!activas.length && !onCrearOferta && <small className="cl-aviso">Aún no hay ofertas: puedes guardar el cierre y un admin la crea después.</small>}
+            {onCrearOferta && !nueva && <button type="button" className="fc-link" onClick={() => setNueva({ nombre: "", precio: "", pct: "10" })}>＋ Crear oferta</button>}</label>
           <label>Método de pago *<select value={metodo} onChange={(e) => setMetodo(e.target.value)}>
             <option value="">— Elige —</option>{METODOS_PAGO.map((m) => <option key={m}>{m}</option>)}
           </select></label>
+          {nueva && <div className="cl-ancho cl-oferta-nueva">
+            <label>Nombre de la oferta<input value={nueva.nombre} autoFocus onChange={(e) => setNueva({ ...nueva, nombre: e.target.value })} /></label>
+            <label>Precio base<input inputMode="decimal" value={nueva.precio} placeholder="€" onChange={(e) => setNueva({ ...nueva, precio: e.target.value })} /></label>
+            <label>% comisión<input inputMode="decimal" value={nueva.pct} onChange={(e) => setNueva({ ...nueva, pct: e.target.value })} /></label>
+            <button type="button" className="btn mini primary" disabled={creando} onClick={crear}>{creando ? "Creando…" : "Crear"}</button>
+            <button type="button" className="btn mini ghost" disabled={creando} onClick={() => setNueva(null)}>Cancelar</button>
+          </div>}
           <label>Contratado (base programa, sin financiación)<input inputMode="decimal" value={contratado} onChange={(e) => setContratado(e.target.value)} placeholder="€" /></label>
           <label>{res === "reserva" ? "Importe de la reserva (recolectado)" : "Recolectado hoy"}<input inputMode="decimal" value={recolectado} onChange={(e) => setRecolectado(e.target.value)} placeholder="€" /></label>
           <label>Fecha de inicio del programa<input type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} /></label>

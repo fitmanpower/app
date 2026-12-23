@@ -14,7 +14,7 @@ import { TEMPERATURA } from "@/crm/grabaciones";
 import { leerNumerosUso, type NumeroUso } from "@/crm/datos";
 import ChatWhatsApp from "@/formularios/vistas/ChatWhatsApp";
 import { leerConversacionesTel, tel9De, type ConvTel } from "@/formularios/datos";
-import { guardarLlamada, leerFivo, leerOfertas, leerRepescaCfg, leerVisibles, type FivoCita, type LlamadaCloser, type Oferta, type RepescaCfg, type Resultado, type Visibles } from "@/closer/datos";
+import { crearOferta, guardarLlamada, leerFivo, leerOfertas, leerRepescaCfg, leerVisibles, type FivoCita, type LlamadaCloser, type Oferta, type RepescaCfg, type Resultado, type Visibles } from "@/closer/datos";
 import { aDia, checksAlta, CHECKS_ALTA, CON_PASO, SIN_CIERRE, deDia, esCierre, euros, faltas, fechaCorta, FRENOS, sinConfirmar, sinResultado, type CheckAlta } from "@/closer/logica";
 import { ModalResultado } from "@/closer/ModalResultado";
 import { BloqueRevision, llamadaHecha } from "@/closer/Revision";
@@ -40,6 +40,8 @@ export const faltasLlamada = (c: Pick<Cita, "estado" | "inicio" | "fin" | "agend
 
 /** La llamada con todo: lo de Calendarios y lo del closer (las dos cosas son la misma fila de mkt_citas). */
 export type Llamada = Cita & LlamadaCloser;
+/** Estados que se rellenan en el paso guiado (resultado, motivo, cierre y alta). */
+const RESULTADOS_PASO = [...CON_PASO, "pendiente_reagenda"];
 type Pendiente = { tipo: "estado"; estado: string } | { tipo: "mover"; inicio: string; equipo_id: string; fuera: boolean; motivo: string };
 
 async function leerLlamada(id: string): Promise<Llamada> {
@@ -331,8 +333,17 @@ export function FichaCita({ cita, agendas, equipo, onCerrar, onCambio }: {
                 })}
               </div>
             ) : <p className="meta">{est.t}{est.ayuda ? ` · ${est.ayuda}` : ""}</p>}
-            {venta && c.estado === "en_fup" && <label className="vl-fila">Día del follow-up
-              <input type="date" className="cl-input" value={aDia(c.fup_at)} disabled={!puede} onChange={(e) => guardar({ fup_at: deDia(e.target.value) }).catch(() => {})} /></label>}
+            {/* Igual que en Prellamadas: poner día de follow-up pasa la llamada a «En follow-up» (si no es ya una venta). */}
+            {venta && <div className="vl-rellenar">
+              {puede && <button type="button" className={"btn mini" + (sinResultado(c.estado) && new Date(c.inicio) < new Date() ? " primary" : "")} disabled={!listo || !!pend}
+                onClick={() => setPaso({ inicial: sinResultado(c.estado) || !RESULTADOS_PASO.includes(c.estado) ? null : c.estado as Resultado })}>
+                {sinResultado(c.estado) || !RESULTADOS_PASO.includes(c.estado) ? "📝 Rellenar resultado y datos" : "📝 Editar resultado y datos"}</button>}
+              <label className="vl-fila">Día del follow-up
+                <input type="date" className="cl-input" value={aDia(c.fup_at)} disabled={!puede || !listo} onChange={(e) => {
+                  const v = e.target.value;
+                  guardar({ fup_at: deDia(v), ...(v && !esCierre(c) && c.estado !== "en_fup" ? { estado: "en_fup" } : {}) }).catch(() => {});
+                }} /></label>
+            </div>}
             {venta && SIN_CIERRE.includes(c.estado) && c.resultado_motivo && <p className="cl-linea">{c.estado === "no_cerrada" ? "No compra" : "Motivo"}: <b>{c.resultado_motivo}</b>
               {puede && <button type="button" className="fc-link vl-cambiar" onClick={() => setPaso({ inicial: c.estado as Resultado })}>Cambiar</button>}</p>}
             {venta && (cfg.tipos.length > 0 || c.tipo_lead) && <label className="vl-fila">Tipo de lead
@@ -340,7 +351,6 @@ export function FichaCita({ cita, agendas, equipo, onCerrar, onCambio }: {
                 <option value="">— Sin tipo —</option>
                 {[...cfg.tipos, ...(c.tipo_lead && !cfg.tipos.includes(c.tipo_lead) ? [c.tipo_lead] : [])].map((t) => <option key={t}>{t}</option>)}
               </select>{c.tipo_lead && cfg.lanzamientos[c.tipo_lead] && <span className="meta">→ se le repescará en <b>{cfg.lanzamientos[c.tipo_lead]}</b></span>}</label>}
-            {venta && puede && sinResultado(c.estado) && new Date(c.inicio) < new Date() && <button type="button" className="btn mini primary vl-res" onClick={() => setPaso({ inicial: null })}>Poner cómo fue la llamada</button>}
           </section>
 
           {!venta && grabacion}
@@ -445,7 +455,7 @@ export function FichaCita({ cita, agendas, equipo, onCerrar, onCambio }: {
         </div>
       </div>
 
-      {paso && <ModalResultado llamada={c} ofertas={ofertas} coaches={coaches} cfg={cfg} inicial={paso.inicial} otros={sinResultado(c.estado) || !paso.inicial}
+      {paso && <ModalResultado llamada={c} ofertas={ofertas} coaches={coaches} cfg={cfg} onCrearOferta={admin ? async (o) => { const n = await crearOferta(eid, { ...o, orden: ofertas.length }); setOfertas((x) => [...x, n]); return n; } : undefined} inicial={paso.inicial} otros={sinResultado(c.estado) || !paso.inicial}
         titulo={paso.inicial ? undefined : "¿Cómo fue la llamada?"} onCerrar={() => setPaso(null)}
         onGuardar={async (cambios) => { await guardar(cambios); setPaso(null); }} />}
       {chat && c.telefono && <ChatWhatsApp empresa={eid} telefono={c.telefono} nombre={c.nombre} conv={conv} uso="closer" filtroNum={numeros.length ? filtroNum : undefined} verSetter reunion={c} onCerrar={() => setChat(false)} />}

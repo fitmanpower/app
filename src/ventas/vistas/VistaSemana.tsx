@@ -165,6 +165,7 @@ export function VistaSemana() {
   };
   const bloque = (b: Bloqueo, i: number, estilo: React.CSSProperties, compacto = false) => (
     <div key={"b" + i} className={"gc-bloq" + (b.tipo === "cerrado" ? " cerrado" : "") + (compacto ? " mini" : "")} style={estilo}
+      onClick={() => aviso(b.tipo === "cerrado" ? "Día cerrado: no es una llamada" : "Es una hora ocupada en Google Calendar, no una llamada de la app: aquí no se puede rellenar")}
       title={b.tipo === "cerrado" ? `${nombre(b.equipo_id)}: día cerrado` : `${nombre(b.equipo_id)}: ocupado en Google Calendar · ${horaTxt(b.inicio)} – ${horaTxt(b.fin)}`}>
       <em className="gc-tag">Bloqueo</em>{nombre(b.equipo_id)}{b.tipo === "cerrado" ? " · día cerrado" : compacto ? ` ${horaTxt(b.inicio)}` : ` · ${horaTxt(b.inicio)} – ${horaTxt(b.fin)}`}
     </div>
