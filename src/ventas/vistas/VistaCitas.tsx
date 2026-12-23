@@ -3,10 +3,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { leerAgendas, leerCitas, leerEquipo } from "../datos";
-import { ESTADOS_VISIBLES, type Agenda, type Cita, type Persona } from "../logica";
+import { type Agenda, type Cita, type Persona } from "../logica";
 import { FichaCita, faltasLlamada, tinte } from "./FichaCita";
 import { tipoCita, tipoInfo } from "../tipos";
-import { ChipsTipo, Filtros, estadoVisto, hayFiltros, pasaFiltros, useFiltros, useGrabs, veVentas } from "./Filtros";
+import { ChipsTipo, Filtros, estadoVisto, hayFiltros, pasaFiltros, useFiltros, useGrabs } from "./Filtros";
+import { Leyenda } from "./Leyenda";
 import { VerGrabacion } from "./VerGrabacion";
 
 const diaTxt = (d: string) => new Date(d).toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long" });
@@ -49,11 +50,10 @@ export function VistaCitas() {
         <button className={"btn" + (vista === "pasadas" ? " primary" : "")} type="button" onClick={() => setVista("pasadas")}>Últimos 30 días</button>
         <Filtros f={f} setF={setF} agendas={agendas} equipo={equipo} />
       </div>
-      <ChipsTipo f={f} setF={setF} citas={(citas ?? []).filter((c) => c.estado !== "reagendada")} agendas={agendas} grabs={grabs} />
-      {veVentas(f) && <div className="gc-ley">
-        <b>Venta:</b>
-        {ESTADOS_VISIBLES.map((e) => <span key={e.k} style={{ textDecoration: e.k === "cancelada" ? "line-through" : undefined }}><i style={{ background: e.color }} />{e.t}</span>)}
-      </div>}
+      <div className="gc-fila2">
+        <ChipsTipo f={f} setF={setF} citas={(citas ?? []).filter((c) => c.estado !== "reagendada")} agendas={agendas} grabs={grabs} />
+        <Leyenda />
+      </div>
       {!citas ? <div className="empty">Cargando citas…</div> : !porDia.length ? <div className="empty">No hay citas {vista === "proximas" ? "próximas" : "en los últimos 30 días"}{hayFiltros(f) ? " con estos filtros" : ""}.</div> : (
         porDia.map((dia) => (
           <section key={dia[0].inicio} className="ven-dia">
