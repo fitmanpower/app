@@ -11,7 +11,7 @@ import { leerNumerosUso, type FiltroNumeros, type NumeroUso } from "@/crm/datos"
 import { Avatar } from "@/crm/vistas/PanelChat";
 import ChatWhatsApp from "@/formularios/vistas/ChatWhatsApp";
 import { leerConversacionesTel, tel9De, type ConvTel } from "@/formularios/datos";
-import { guardarLlamada, inicioWebinar, leerFivo, leerLlamadasCloser, leerOfertas, leerRepescaCfg, leerVisibles, type RepescaCfg, type Agenda, type FivoCita, type LlamadaCloser, type Oferta, type Persona, type Resultado, type Visibles } from "./datos";
+import { crearOferta, guardarLlamada, inicioWebinar, leerFivo, leerLlamadasCloser, leerOfertas, leerRepescaCfg, leerVisibles, type RepescaCfg, type Agenda, type FivoCita, type LlamadaCloser, type Oferta, type Persona, type Resultado, type Visibles } from "./datos";
 import {
   aDia, CHIPS, checksAlta, CHECKS_ALTA, CON_PASO, cumpleChip, deDia, esCierre, esHoy, esPendiente, euros, faltaResultado, faltas, fechaHora, fupAbierto, fupEstado,
   metricas, pct, PERIODOS, rangoPeriodo, sinConfirmar, type Chip, type CheckAlta, type Periodo,
@@ -107,7 +107,7 @@ export function VistaCloser() {
   useEffect(() => { leerRevs(); }, [leerRevs]);
 
   const agendaDe = useMemo(() => new Map(agendas.map((a) => [a.id, a])), [agendas]);
-  const origenDe = (l: LlamadaCloser) => agendaDe.get(l.agenda_id ?? "")?.nombre ?? "—";
+  const origenDe = (l: LlamadaCloser) => (l.agenda_id ? agendaDe.get(l.agenda_id)?.nombre ?? "—" : "Llamada suelta");
   const nombreCloser = (id: string | null) => equipo.find((p) => p.id === id)?.nombre ?? "Sin closer";
   const coaches = useMemo(() => [...new Set([...equipo.filter((p) => p.roles?.includes("coach")).map((p) => p.nombre), ...mias.map((l) => l.coach).filter(Boolean) as string[]])].sort(), [equipo, mias]);
 
@@ -331,7 +331,7 @@ export function VistaCloser() {
 
       </>}
 
-      {enModal && modal && <ModalResultado llamada={enModal} ofertas={ofertas} coaches={coaches} cfg={cfg} inicial={modal.inicial} titulo={modal.titulo} otros={modal.otros}
+      {enModal && modal && <ModalResultado llamada={enModal} ofertas={ofertas} coaches={coaches} cfg={cfg} onCrearOferta={vis.admin ? async (o) => { const n = await crearOferta(eid, { ...o, orden: ofertas.length }); setOfertas((x) => [...x, n]); return n; } : undefined} inicial={modal.inicial} titulo={modal.titulo} otros={modal.otros}
         onCerrar={() => setModal(null)}
         onGuardar={async (c) => { await guardar(enModal, c); setModal(null); }} />}
       {!modal && pendientes.length > 0 && <div className="cl-modal" role="presentation">

@@ -69,6 +69,10 @@ main.cl-main{max-width:none}
 .cl-campos .cl-check{flex-direction:row;align-items:center;gap:8px;color:var(--ink)}
 .cl-campos .cl-check input{width:auto;min-height:0}
 .cl-ancho{grid-column:1/-1}
+.cl-oferta-nueva{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;border:1px dashed var(--line);border-radius:10px;padding:10px}
+.cl-oferta-nueva label{flex:1 1 110px}.cl-oferta-nueva label:first-child{flex:2 1 200px}
+.cl-campos .fc-link{align-self:flex-start}
+.vl-rellenar{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
 .cl-num{max-width:110px;text-align:right}
 .cl-comision{grid-column:1/-1;margin:0;font-size:13.5px}
 .cl-aviso{color:light-dark(#9a3412,#f09b7f);font-weight:600}
@@ -175,7 +179,6 @@ tr.cl-con-falta>td:first-child{box-shadow:inset 3px 0 0 light-dark(#d92d20,#f970
 .vl-dl3{grid-template-columns:repeat(3,minmax(0,1fr))}
 .vl-form{grid-template-columns:repeat(2,minmax(0,1fr))}
 .vl-fila{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600}
-.vl-res{align-self:flex-start}
 .vl-sep{margin:8px 0 0;font-size:15px;border-top:2px solid var(--line);padding-top:14px}
 .vl-crm .crm-ficha{grid-template-columns:minmax(0,1fr) minmax(300px,400px)}
 .vl-crm .crm-chat{max-height:70vh;top:0}

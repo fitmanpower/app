@@ -3,6 +3,7 @@
 import { supabase } from "@/lib/supabase";
 import { fallo } from "@/marketing/datos/sesion";
 import type { Agenda, Persona } from "@/ventas/logica";
+import { tipoCita } from "@/ventas/tipos";
 import type { Resumen, Analisis } from "@/crm/grabaciones";
 
 /** Estados que cierran la llamada (se eligen en el paso guiado o en el aviso de llamadas sin resultado). */
@@ -37,9 +38,10 @@ export async function leerVisibles(eid: string): Promise<Visibles> {
 
 /** Llamadas de venta (calendarios de tipo «leads») desde una fecha (o todas con historico), con las de follow-up abierto aunque sean antiguas. */
 export async function leerLlamadasCloser(eid: string, agendasVenta: string[], desde: string | null): Promise<LlamadaCloser[]> {
-  if (!agendasVenta.length) return [];
   const sb = supabase();
-  const base = () => sb.from("mkt_citas").select(conTipo ? CAMPOS + ",tipo_lead" : CAMPOS).eq("empresa_id", eid).in("agenda_id", agendasVenta);
+  // También las sueltas (creadas a mano sin calendario): abajo se quedan solo las de venta, igual que en Calendarios.
+  const cuales = agendasVenta.length ? `agenda_id.in.(${agendasVenta.join(",")}),agenda_id.is.null` : "agenda_id.is.null";
+  const base = () => sb.from("mkt_citas").select(conTipo ? CAMPOS + ",tipo_lead" : CAMPOS).eq("empresa_id", eid).or(cuales);
   if (!tipoProbado) {
     const { error } = await sb.from("mkt_citas").select("tipo_lead").limit(1);
     conTipo = !error; tipoProbado = !error;
@@ -52,6 +54,11 @@ export async function leerLlamadasCloser(eid: string, agendasVenta: string[], de
   fallo(a.error); fallo(b.error);
   const m = new Map<string, LlamadaCloser>();
   for (const x of [...(a.data ?? []), ...(b.data ?? [])] as unknown as LlamadaCloser[]) m.set(x.id, { ...x, notas_closer: Array.isArray(x.notas_closer) ? x.notas_closer : [] });
+  const sueltas = [...m.values()].filter((x) => !x.agenda_id).map((x) => x.id);
+  if (sueltas.length) {
+    const tipos = await leerFivo(sueltas).catch(() => new Map<string, FivoCita>());
+    for (const id of sueltas) if (tipoCita({ agenda_id: null }, [], tipos.get(id)) !== "leads") m.delete(id);
+  }
   return [...m.values()];
 }
 
@@ -68,6 +75,12 @@ export async function leerOfertas(eid: string): Promise<Oferta[]> {
   const { data, error } = await supabase().from("mkt_ofertas").select("*").eq("empresa_id", eid).order("orden").order("nombre");
   fallo(error);
   return (data ?? []) as Oferta[];
+}
+/** Crea una oferta sin salir de la llamada (administradores). */
+export async function crearOferta(eid: string, o: { nombre: string; precio: number | null; comision_pct: number; orden: number }): Promise<Oferta> {
+  const { data, error } = await supabase().from("mkt_ofertas").insert({ empresa_id: eid, ...o }).select("*").single();
+  fallo(error);
+  return data as Oferta;
 }
 export async function guardarOferta(o: Partial<Oferta> & { empresa_id: string }) {
   const { error } = o.id ? await supabase().from("mkt_ofertas").update(o).eq("id", o.id) : await supabase().from("mkt_ofertas").insert(o);
