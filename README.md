@@ -87,4 +87,5 @@ El cupo diario, las bajas y el freno por rebotes o quejas están en SQL. Direcci
 Panel `/salas` y sala pública `/clase/<slug>` (código en `src/salas`, migración `20270102_mkt_salas.sql`). `mkt_salas` es la clase, que se reutiliza; `mkt_sala_sesiones`,
 cada fecha. Qué sale en cada segundo se calcula en `src/salas/modelo.ts`, y cuándo acaba también en SQL (`mkt_sala_fin`): si cambia uno, cambia el otro.
 Quien entra usa las rpc `mkt_sala_*` con el id secreto de su visita. El tiempo real va por canales privados `sala:<fecha>`; si no conectan, la sala pregunta cada 4-5 s.
+Mientras una clase no tiene ninguna fecha hay una sesión previa (`empieza` null): se entra y se chatea sin cuenta atrás, y la primera fecha que se pone va a esa misma sesión.
 Lo programado lleva siempre su etiqueta y el vídeo grabado, su aviso: la sala no simula asistentes ni directos.

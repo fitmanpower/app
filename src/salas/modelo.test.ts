@@ -33,6 +33,13 @@ test("fases: antes, vídeo sincronizado, paso a directo y fin", () => {
   assert.equal(faseDe(base, T0 + 3600_000), "fin");
 });
 
+test("sin fecha: la sala está abierta antes de la clase, con chat y sin nada programado", () => {
+  assert.equal(faseDe({ modo: "video", empieza: null, fin: null, directo_desde: null, terminada_at: null, duracion_s: 600, directo: null }, T0), "antes");
+  const s = { guion: [cue({ s: 0, pantalla: true })], lanzados: {}, en_pantalla: null, empieza: null, ajustes: {} };
+  assert.deepEqual(lineasChat(s, [msj(1, "Rosa", "hola", 0)], NaN).map((l) => l.texto), ["hola"]);
+  assert.equal(enPantalla(s, NaN), null);
+});
+
 test("pedir nombre configurable: chat por defecto, entrada si se elige o si pide email", () => {
   assert.equal(cuandoPedirNombre({}), "chat");
   assert.equal(cuandoPedirNombre({ pedir_nombre: "chat" }), "chat");

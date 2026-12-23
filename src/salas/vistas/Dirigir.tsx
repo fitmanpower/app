@@ -2,7 +2,7 @@
 // Dirigir la clase mientras se da: destacar comentarios, responder como Carlos (manual o con IA), resolver Q&A y moderar.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
-import { anadirAlGuion, bloquear, escribirEquipo, escuchar, guardarSesion, leerDentro, leerMensajes, leerSala, ocultarMensaje, pulsoParticipantesIA, resolverQaServidor, responderConIA, type Dentro, type MensajePanel, type Sala, type SesionFila } from "../datos";
+import { anadirAlGuion, bloquear, escribirEquipo, escuchar, guardarSesion, leerDentro, leerMensajes, leerSala, ocultarMensaje, pulsoParticipantesIA, resolverQaServidor, responderConIA, type Dentro, type MensajePanel, type Sala, type SesionFecha, type SesionFila } from "../datos";
 import { botonActivo, cuando, encuestaActiva, enPantalla, falta, hms, lineasChat, momentosPendientes, nombreEquipo, nuevaCue, qaPendientes, type Cue, type EnPantalla } from "../modelo";
 import { Escenario } from "../Escenario";
 import { Encuesta, LineaChat } from "../publico/Sala";
@@ -11,12 +11,12 @@ import { FilaCue } from "./Guion";
 
 const mesDe = (iso: string) => new Date(iso).toLocaleDateString("es-ES", { month: "long", year: "numeric" });
 
-export function Dirigir({ sala, sesiones, leer, alGuion }: { sala: Sala; sesiones: SesionFila[]; leer: () => Promise<void>; alGuion: (g: Cue[]) => void }) {
+export function Dirigir({ sala, sesiones, previa, leer, alGuion }: { sala: Sala; sesiones: SesionFecha[]; /** Sin fechas: el chat de las que ya han entrado. */ previa: SesionFila | null; leer: () => Promise<void>; alGuion: (g: Cue[]) => void }) {
   const [ahora] = useState(() => Date.now());
   const toca = sesiones.find((x) => !["antes", "fin"].includes(faseSesion(sala, x, ahora)))
     ?? [...sesiones].reverse().find((x) => faseSesion(sala, x, ahora) === "antes") ?? sesiones[0];
   const [sel, setSel] = useState<string | null>(null);
-  const s = sesiones.find((x) => x.id === sel) ?? toca;
+  const s = sesiones.find((x) => x.id === sel) ?? toca ?? previa;
   if (!s) return <p className="empty">Añade una fecha en «Fechas» para poder dirigir la clase.</p>;
   return <>
     {sesiones.length > 1 && <label className="sl-sel">Fecha <select value={s.id} onChange={(e) => setSel(e.target.value)}>{sesiones.map((x) => <option key={x.id} value={x.id}>{fechaCorta(x.empieza)}</option>)}</select></label>}
@@ -44,7 +44,7 @@ function Mesa({ sala, inicial, leer, alGuion }: { sala: Sala; inicial: SesionFil
       const [m, q, f] = await Promise.all([leerMensajes(inicial.id), leerDentro(inicial.id), leerSala(inicial.sala_id)]);
       dif.current = Date.parse(q.ahora) - (p + Date.now()) / 2;
       setMs(m); setD(q);
-      const y = f?.sesiones.find((z) => z.id === inicial.id);
+      const y = [...(f?.sesiones ?? []), f?.previa].find((z) => z?.id === inicial.id);
       if (y) setS(y);
     } catch { /* se reintenta en la siguiente vuelta */ }
   }, [inicial.id, inicial.sala_id]);
@@ -58,7 +58,7 @@ function Mesa({ sala, inicial, leer, alGuion }: { sala: Sala; inicial: SesionFil
     return () => { clearInterval(a); clearInterval(b); window.clearTimeout(pronto); dejar(); };
   }, [traer, inicial.id, ya]);
 
-  const ini = Date.parse(s.empieza), seg = Math.floor((t - ini) / 1000), equipo = nombreEquipo(sala.ajustes);
+  const ini = Date.parse(s.empieza ?? ""), seg = Math.floor((t - ini) / 1000), equipo = nombreEquipo(sala.ajustes);
   const vista = useMemo(() => ({
     id: s.id, guion: sala.guion, lanzados: s.lanzados ?? {}, en_pantalla: s.en_pantalla,
     qa_resueltos: s.qa_resueltos ?? {}, empieza: s.empieza, ajustes: sala.ajustes,
@@ -127,7 +127,7 @@ function Mesa({ sala, inicial, leer, alGuion }: { sala: Sala; inicial: SesionFil
     setIaOcupada(null);
   };
   const guardarPregunta = (m: MensajePanel) => hacer(async () => alGuion(await anadirAlGuion(sala.id, [{
-    ...nuevaCue("anterior", Math.max(0, (Date.parse(m.created_at) - ini) / 1000)), nombre: m.nombre, texto: m.texto.slice(0, 400), origen: mesDe(s.empieza), no_en: s.id,
+    ...nuevaCue("anterior", Math.max(0, (Date.parse(m.created_at) - (ini || Infinity)) / 1000)), nombre: m.nombre, texto: m.texto.slice(0, 400), origen: mesDe(s.empieza ?? m.created_at), no_en: s.id,
   }])), "Guardada en el guion");
   const lanzar = async (c: Cue) => {
     if (c.tipo === "qa") {
@@ -146,7 +146,7 @@ function Mesa({ sala, inicial, leer, alGuion }: { sala: Sala; inicial: SesionFil
   return (
     <div className="sl-mesa">
       <div className="sl-estado">
-        <i className={"pill" + (vivo ? " good" : "")}>{fase === "antes" ? `Empieza en ${hms(-seg)}` : fase === "fin" ? "Terminada" : `${fase === "video" ? "🎬 Vídeo como directo" : fase === "directo" ? "🔴 En directo" : "Esperando el directo"} · ${hms(seg)}`}</i>
+        <i className={"pill" + (vivo ? " good" : "")}>{!s.empieza ? "Sin fecha · la sala ya está abierta" : fase === "antes" ? `Empieza en ${hms(-seg)}` : fase === "fin" ? "Terminada" : `${fase === "video" ? "🎬 Vídeo como directo" : fase === "directo" ? "🔴 En directo" : "Esperando el directo"} · ${hms(seg)}`}</i>
         {d && <span><b>{d.dentro}</b> dentro · <b>{d.han_entrado}</b> en total · <b>{d.clics}</b> clics</span>}
         {sala.ajustes.ia_carlos?.activa && <span className="pill">{sala.ajustes.ia_carlos.auto !== false ? "🤖 IA Carlos: auto" : "🤖 IA Carlos: sugerir"}</span>}
         {sala.ajustes.ia_participantes?.activa && <span className="pill">{s.ia_pausada ? "💬 Chat IA: pausado" : `💬 Chat IA: reactivo (${sala.ajustes.ia_participantes.ritmo === "animado" ? "activo" : sala.ajustes.ia_participantes.ritmo ?? "medio"})`}</span>}

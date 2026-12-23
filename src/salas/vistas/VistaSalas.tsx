@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
-import { borrarSala, crearSala, enlaceClase, leerSalas, type Sala, type SesionFila } from "../datos";
+import { borrarSala, crearSala, enlaceClase, leerSalas, type Sala, type SesionFecha, type SesionFila } from "../datos";
 import { faseDe, type Modo } from "../modelo";
 
 export const MODOS: { k: Modo; ico: string; t: string; d: string }[] = [
@@ -14,14 +14,14 @@ export const MODOS: { k: Modo; ico: string; t: string; d: string }[] = [
 ];
 export const fechaCorta = (iso: string) => new Date(iso).toLocaleString("es-ES", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 /** Cuándo acaba (igual que mkt_sala_fin en la base de datos). */
-export const finDe = (s: Sala, x: SesionFila) => x.terminada_at ?? new Date(Date.parse(x.empieza) + (s.modo === "video" && s.duracion_s ? s.duracion_s : 14400) * 1000).toISOString();
+export const finDe = (s: Sala, x: SesionFila) => x.terminada_at ?? (x.empieza && new Date(Date.parse(x.empieza) + (s.modo === "video" && s.duracion_s ? s.duracion_s : 14400) * 1000).toISOString());
 export const faseSesion = (s: Sala, x: SesionFila, ahora: number) =>
   faseDe({ modo: s.modo, duracion_s: s.duracion_s, empieza: x.empieza, fin: finDe(s, x), directo_desde: x.directo_desde, terminada_at: x.terminada_at, directo: x.directo || s.directo }, ahora);
 
 export function VistaSalas() {
   const { sesion, editor, aviso } = useMarketing();
   const router = useRouter();
-  const [d, setD] = useState<{ salas: Sala[]; sesiones: SesionFila[]; ahora: number } | null>(null);
+  const [d, setD] = useState<{ salas: Sala[]; sesiones: SesionFecha[]; ahora: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [nueva, setNueva] = useState(false);
   const [nombre, setNombre] = useState("");

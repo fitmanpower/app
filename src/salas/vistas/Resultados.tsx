@@ -1,12 +1,12 @@
 "use client";
 // Resultados de cada fecha: cuántas entran, cuánto aguantan, quién llega al botón y quién lo pulsa.
 import { useEffect, useMemo, useState } from "react";
-import { leerVisitas, type Sala, type SesionFila } from "../datos";
+import { leerVisitas, type Sala, type SesionFecha } from "../datos";
 import { cuando, curva, hms, type Visita } from "../modelo";
 import { fechaCorta } from "./VistaSalas";
 
 const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)} %` : "–");
-export function Resultados({ sala, sesiones }: { sala: Sala; sesiones: SesionFila[] }) {
+export function Resultados({ sala, sesiones }: { sala: Sala; sesiones: SesionFecha[] }) {
   const [ahora] = useState(() => Date.now());
   const dadas = sesiones.filter((s) => Date.parse(s.empieza) <= ahora);
   const [sel, setSel] = useState<string | null>(null);
@@ -17,7 +17,7 @@ export function Resultados({ sala, sesiones }: { sala: Sala; sesiones: SesionFil
     <Fecha key={s.id} sala={sala} s={s} />
   </>;
 }
-function Fecha({ sala, s }: { sala: Sala; s: SesionFila }) {
+function Fecha({ sala, s }: { sala: Sala; s: SesionFecha }) {
   const [vs, setVs] = useState<Visita[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { leerVisitas(s.id).then(setVs, (e) => setError(String(e.message ?? e))); }, [s.id]);
@@ -41,6 +41,6 @@ function Fecha({ sala, s }: { sala: Sala; s: SesionFila }) {
       </svg><div className="sl-eje"><span>0 min</span>{boton !== undefined && <span>┆ sale el botón ({hms(boton)})</span>}<span>{c.length} min</span></div></figure>}
     <h2>Quién ha venido</h2>
     <div className="sl-tabla"><table><thead><tr><th>Nombre</th><th>Ha visto</th><th>Hasta</th><th>Botón</th></tr></thead>
-      <tbody>{[...vs].sort((a, b) => b.visto_s - a.visto_s).slice(0, 300).map((v) => <tr key={v.id}><td><b>{v.nombre}</b>{v.email && <small>{v.email}</small>}</td><td>{hms(v.visto_s)}</td><td>{v.s_ult != null ? hms(v.s_ult) : "–"}</td><td>{v.clic_at ? "✓" : ""}</td></tr>)}</tbody></table></div>
+      <tbody>{[...vs].sort((a, b) => b.visto_s - a.visto_s).slice(0, 300).map((v) => <tr key={v.id}><td><b>{v.nombre || "Sin nombre"}</b>{v.email && <small>{v.email}</small>}</td><td>{hms(v.visto_s)}</td><td>{v.s_ult != null ? hms(v.s_ult) : "–"}</td><td>{v.clic_at ? "✓" : ""}</td></tr>)}</tbody></table></div>
   </>;
 }

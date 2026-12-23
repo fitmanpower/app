@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
-import { crearSesion, borrarSesion, enlaceClase, guardarSala, guardarSesion, leerSala, type Sala, type SesionFila } from "../datos";
+import { crearSesion, borrarSesion, enlaceClase, guardarSala, guardarSesion, leerSala, type Sala, type SesionFecha, type SesionFila } from "../datos";
 import { aSegundos, cuandoPedirNombre, finMomento, fuenteDe, hms, nuevoId, parsearNombres, type Ajustes, type AjustesIA, type AjustesParticipantesIA, type AjustesReplay, type MomentoParticipantesIA, type RitmoParticipantes } from "../modelo";
 import { Dirigir } from "./Dirigir";
 import { Guion } from "./Guion";
@@ -15,7 +15,7 @@ const PEST: [Pest, string][] = [["preparar", "Preparar"], ["fechas", "Fechas"], 
 
 export function VistaSala({ id }: { id: string }) {
   const { editor, aviso } = useMarketing();
-  const [d, setD] = useState<{ sala: Sala; sesiones: SesionFila[] } | null | undefined>(undefined);
+  const [d, setD] = useState<{ sala: Sala; sesiones: SesionFecha[]; previa: SesionFila | null } | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [pest, setPest] = useState<Pest>(() => (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("p") === "dirigir" ? "dirigir" : "preparar"));
   const leer = () => leerSala(id).then(setD, (e) => setError(String(e.message ?? e)));
@@ -24,7 +24,7 @@ export function VistaSala({ id }: { id: string }) {
   if (error) return <div className="frm-nuevo"><p>No se pudo abrir la clase: {error}</p></div>;
   if (d === undefined) return <div className="center">Cargando…</div>;
   if (!d) return <div className="frm-nuevo"><p>Esta clase ya no existe. <Link href="/salas">Ver todas</Link></p></div>;
-  const { sala, sesiones } = d;
+  const { sala, sesiones, previa } = d;
   const guardar = async (c: Partial<Sala>) => {
     const antes = sala;
     setD((x) => x && { ...x, sala: { ...x.sala, ...c } });
@@ -43,7 +43,7 @@ export function VistaSala({ id }: { id: string }) {
       <div className="seg3 sl-pest">{PEST.map(([k, t]) => <button key={k} type="button" aria-pressed={pest === k} onClick={() => setPest(k)}>{t}</button>)}</div>
       {pest === "preparar" && <fieldset disabled={!editor} className="sl-fs"><Preparar sala={sala} guardar={guardar} sesiones={sesiones} irA={setPest} copiar={copiar} /></fieldset>}
       {pest === "fechas" && <Fechas sala={sala} sesiones={sesiones} leer={leer} copiar={copiar} />}
-      {pest === "dirigir" && <Dirigir sala={sala} sesiones={sesiones} leer={leer} alGuion={(guion) => setD((x) => x && { ...x, sala: { ...x.sala, guion } })} />}
+      {pest === "dirigir" && <Dirigir sala={sala} sesiones={sesiones} previa={previa} leer={leer} alGuion={(guion) => setD((x) => x && { ...x, sala: { ...x.sala, guion } })} />}
       {pest === "resultados" && <Resultados sala={sala} sesiones={sesiones} />}
     </div>
   );
@@ -61,7 +61,7 @@ export function Campo({ t, v, alCambiar, ph, area, tipo, ayuda }: { t: string; v
 const PASOS = ["Clase y vídeo", "Entrada y chat", "IA y guion", "Venta, cierre y replay"];
 
 function Preparar({ sala, guardar, sesiones, irA, copiar }: {
-  sala: Sala; guardar: (c: Partial<Sala>) => Promise<boolean>; sesiones: SesionFila[];
+  sala: Sala; guardar: (c: Partial<Sala>) => Promise<boolean>; sesiones: SesionFecha[];
   irA: (p: Pest) => void; copiar: (u: string) => void;
 }) {
   const { aviso } = useMarketing();
@@ -107,7 +107,7 @@ function Preparar({ sala, guardar, sesiones, irA, copiar }: {
         {sala.modo !== "video" && <p className="frm-mut">El enlace del directo (StreamYard / YouTube Live) se pone en cada fecha.</p>}
         <div className="sl-box">
           <b>📅 Fecha</b>
-          <span className="frm-mut">{proxima ? "Próxima: " + fechaCorta(proxima.empieza) : "Aún no hay fecha programada."}</span>
+          <span className="frm-mut">{proxima ? "Próxima: " + fechaCorta(proxima.empieza) : "Aún no hay fecha. Con el enlace ya pueden entrar y chatear."}</span>
           <div className="sl-acc"><button type="button" className="btn mini" onClick={() => irA("fechas")}>{proxima ? "Ver fechas" : "+ Añadir fecha"}</button>
             <button type="button" className="btn mini" onClick={() => copiar(enlaceClase(sala.slug))}>🔗 Copiar enlace público</button></div>
         </div>
@@ -204,7 +204,7 @@ function Preparar({ sala, guardar, sesiones, irA, copiar }: {
 /** ISO → valor de <input type="datetime-local"> en la hora de este ordenador. */
 const paraInput = (iso: string) => { const d = new Date(iso); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
 
-function Fechas({ sala, sesiones, leer, copiar }: { sala: Sala; sesiones: SesionFila[]; leer: () => Promise<void>; copiar: (u: string) => void }) {
+function Fechas({ sala, sesiones, leer, copiar }: { sala: Sala; sesiones: SesionFecha[]; leer: () => Promise<void>; copiar: (u: string) => void }) {
   const { editor, aviso } = useMarketing();
   const [cuando, setCuando] = useState("");
   const [url, setUrl] = useState("");
@@ -218,7 +218,7 @@ function Fechas({ sala, sesiones, leer, copiar }: { sala: Sala; sesiones: Sesion
         {conDirecto && <label className="sl-campo">Enlace del directo (YouTube)<input type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Se puede poner después" /></label>}
         <button className="btn primary" disabled={!cuando}>Añadir fecha</button>
       </form>}
-      {!sesiones.length && <p className="empty">Aún no hay fechas. Añade la primera: el enlace de la clase es siempre el mismo y abre la fecha que toca.</p>}
+      {!sesiones.length && <p className="empty">Aún no hay fechas: con el enlace ya pueden entrar y chatear, sin cuenta atrás. Añade la primera y les saldrá sola: el enlace de la clase es siempre el mismo y abre la fecha que toca.</p>}
       <div className="sl-lista">{sesiones.map((x) => {
         const f = faseSesion(sala, x, ahora);
         return <div key={x.id} className="sl-fila sl-fecha">
