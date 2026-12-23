@@ -113,7 +113,7 @@ export function VistaAgendas() {
   const [abiertos, setAbiertos] = useState<string[]>([]);
   const [revisar, setRevisar] = useState<{ a: Agenda; enlace: string | null } | null>(null);
   const [metricas, setMetricas] = useState<string | null>(null);
-  const [estado, setEstado] = useState("todo");
+  const [estado, setEstado] = useState("activo");
   const [busca, setBusca] = useState("");
   const leer = () => Promise.all([leerAgendas(sesion.empresaId), leerEquipo(sesion.empresaId), leerFormularios(sesion.empresaId)])
     .then(([a, e, f]) => { setAgendas(a); setEquipo(e); setForms(f); }, (e) => aviso("No se pudieron leer: " + e.message));
@@ -145,7 +145,7 @@ export function VistaAgendas() {
             <option value="">Origen: Todos</option>{origenes.map(([k, t]) => <option key={k} value={k}>{t}</option>)}
           </select>
           <select value={estado} onChange={(e) => setEstado(e.target.value)} aria-label="Estado">
-            <option value="todo">Estado: Todo</option><option value="activo">Estado: Activo</option><option value="inactivo">Estado: Inactivo</option>
+            <option value="todo">Estado: Todo</option><option value="activo">Estado: Activo</option><option value="inactivo">Estado: Inactivo ({agendas.filter((x) => !x.activo).length})</option>
           </select>
           <span className="sp" />
           <input type="search" placeholder="Nombre del calendario" value={busca} onChange={(e) => setBusca(e.target.value)} />
