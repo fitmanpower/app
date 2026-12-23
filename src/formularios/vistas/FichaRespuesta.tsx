@@ -190,7 +190,9 @@ export function FichaRespuesta({ id, rid, lateral, onCerrar, onCambio }: Props) 
   };
   const manuales = c.preguntas.filter((p) => p.cfg?.manual && respondida(r.respuestas[p.id]));
   const sumaManual = Object.values(r.puntos_manual ?? {}).reduce((s, n) => s + (Number(n) || 0), 0);
-  const scorecard = normalizar(f.borrador).scorecard ?? null;
+  // La evaluación (qué se puntúa y qué competencia mide cada pregunta) se lee del borrador, igual que la hace la IA.
+  const cEval = normalizar(f.borrador);
+  const scorecard = cEval.scorecard ?? null;
   const porPreguntas = scorecard?.fuente === "preguntas";
 
   return (
@@ -215,7 +217,7 @@ export function FichaRespuesta({ id, rid, lateral, onCerrar, onCambio }: Props) 
           <p className="frm-mut">{r.fase === "completa" ? `Enviado el ${fecha(r.completada_at ?? r.created_at)}` : `A medias · empezó el ${fecha(r.created_at)}`}{r.params?.prueba ? " · PRUEBA" : ""}</p>
         </div>
         {porPreguntas ? (() => {
-          const t = totalesPreguntas(c, r);
+          const t = totalesPreguntas(cEval, r);
           return (
             <div className="frm-totales">
               <div className="frm-total"><b>{num(t.tu)}</b><span>👤 Tú</span><small>{num(r.puntos_auto)} automáticos + {num(sumaManual)} de tus notas</small></div>
@@ -227,7 +229,7 @@ export function FichaRespuesta({ id, rid, lateral, onCerrar, onCambio }: Props) 
 
       {r.fase === "completa" && (
         <BloqueIA ia={r.ia} respuesta={r.id} empresa={f.empresa_id} editor={editor} scorecard={scorecard}
-          contenido={c} humana={porPreguntas ? humana : undefined} manual={r.puntos_manual}
+          contenido={cEval} humana={porPreguntas ? humana : undefined} manual={r.puntos_manual}
           onCambio={(ia) => { const x = { ...r, ia }; setR(x); onCambio?.(x); }} />
       )}
 

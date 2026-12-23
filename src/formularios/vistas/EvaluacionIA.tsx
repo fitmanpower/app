@@ -4,7 +4,7 @@
 // La IA la hace con un botón (o sola al recibirla, si la scorecard lo pide).
 import { useEffect, useState } from "react";
 import { evaluarIA, RECOMENDACION } from "../datos";
-import { criteriosDePreguntas, type Contenido, type EvaluacionIA as Ev, type Scorecard } from "../motor";
+import { criteriosDePreguntas, evaluacionVigente, type Contenido, type EvaluacionIA as Ev, type Scorecard } from "../motor";
 import { leerSistema, type CriterioSc, type EvalHumana } from "@/sistemas/datos";
 import { EvaluacionScorecard, NotaHumana } from "@/sistemas/Evaluacion";
 import "@/sistemas/sistemas.css";
@@ -20,7 +20,7 @@ const nivelIA = (prob: number, umbral = 70) => (prob >= umbral ? "alto" : prob >
 export function totalesPreguntas(c: Contenido, r: { puntos_auto: number; puntos_total: number; puntos_manual?: Record<string, number> | null; ia?: Ev | null }) {
   const ks = criteriosDePreguntas(c);
   const pm = r.puntos_manual ?? {};
-  const ia = r.ia ? Math.round((Number(r.puntos_auto) + ks.reduce((s, k) => {
+  const ia = r.ia && evaluacionVigente(c, r.ia) ? Math.round((Number(r.puntos_auto) + ks.reduce((s, k) => {
     const a = r.ia!.criterios.find((x) => x.id === k.id);
     return s + (a ? a.puntos : k.soloPersona && typeof pm[k.id] === "number" ? Number(pm[k.id]) : 0);
   }, 0)) * 10) / 10 : null;
@@ -106,6 +106,7 @@ export function BloqueIA({ ia, respuesta, empresa, editor, scorecard, onCambio, 
       )}
       {ia?.resumen && <p className="frm-ia-resumen">{ia.resumen}</p>}
       {!ia && !error && <p className="frm-mut">{porPreguntas ? "La IA aún no la ha evaluado. Puedes poner tus notas en cada pregunta igualmente." : "La IA aún no la ha evaluado. Puedes poner tu nota igualmente."}</p>}
+      {ia && contenido && !evaluacionVigente(contenido, ia) && <p className="frm-aviso">Esta evaluación se hizo con los criterios anteriores y no tiene nota por pregunta. Pulsa «Volver a evaluar con IA» para rellenarlas.</p>}
       {porPreguntas && criterios.length > 0 && <ResumenPreguntas criterios={criterios} ia={ia} manual={manual} contenido={contenido} sistemaId={scorecard?.sistemaId} />}
       {!porPreguntas && criterios.length > 0 && (
         <EvaluacionScorecard criterios={criterios} ia={ia} origen="formulario" refId={respuesta} empresaId={empresa} scorecardId={scorecard?.sistemaId ?? null}

@@ -16,8 +16,9 @@
 //   POST ?accion=evaluar {respuesta}                             evaluación con IA según la scorecard del formulario (se guarda en .ia)
 // Cron (x-sync-key):
 //   POST ?accion=recordatorios  manda los recordatorios a quien lo dejó a medias (email/WhatsApp con enlace para seguir)
+//        y repesca las evaluaciones automáticas que se quedaron sin nota. ?accion=evaluar también admite esta clave.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { accionesDeEstado, criteriosIA, accionesQueTocan, limpiarEvaluacion, limpiarSenales, textoParaIA, contacto, descartadaYa, perfilGanador, urlLanding, recordatoriosQueTocan, recordatorioListo, type Recordatorio, errorDe, kArch, kCom, normalizar, puntuar, recorrido, conIA, preguntasIA, textoValor, type Linea, rellenar, versionPublica, type Contenido, type Respuestas } from "./motor.ts";
+import { accionesDeEstado, criteriosIA, evaluaSola, accionesQueTocan, limpiarEvaluacion, limpiarSenales, textoParaIA, contacto, descartadaYa, perfilGanador, urlLanding, recordatoriosQueTocan, recordatorioListo, type Recordatorio, errorDe, kArch, kCom, normalizar, puntuar, recorrido, conIA, preguntasIA, textoValor, type Linea, rellenar, versionPublica, type Contenido, type Respuestas } from "./motor.ts";
 import { email, whatsapp } from "./avisos.ts";
 import { enviarInstagram, notaLead, ultimoCanal } from "./actividad.ts";
 import { ia, json, LimiteIA, type Turno } from "./ia.ts";
@@ -308,11 +309,12 @@ async function completar(r: Any, f: Form, c: Contenido, resp0: Respuestas, forza
   // Tareas automáticas (emails y WhatsApp): se hacen después de contestar, sin hacer esperar a la persona.
   const tareas = todas.filter((x) => x.tipo !== "estado");
   // Evaluación con IA automática (si la scorecard lo pide): también después de contestar.
-  const evaluarYa = !!(c.scorecard?.activa !== false && c.scorecard?.auto && (c.scorecard.criterios.length || c.scorecard.sistemaId || c.scorecard.fuente === "preguntas") && !res.eliminado);
+  const ce = contenidoEvaluacion(f);
+  const evaluarYa = evaluaSola(ce) && !res.eliminado;
   if (tareas.length || evaluarYa) {
     const trabajo = Promise.all([
       tareas.length ? ejecutarAcciones(r, f, c, resp0, res, tareas).catch((e) => console.error("acciones", e)) : null,
-      evaluarYa ? evaluarRespuesta(r.id, f, c, resp0).catch((e) => console.error("evaluar", e)) : null,
+      evaluarYa ? evaluarRespuesta(r.id, f, ce, resp0).catch((e) => console.error("evaluar", e)) : null,
     ]);
     // deno-lint-ignore no-explicit-any
     const er = (globalThis as any).EdgeRuntime;
@@ -445,6 +447,10 @@ async function scorecardDe(eid: string, c: Contenido) {
   return { ...sc, instrucciones: instr, criterios: crit };
 }
 
+/** Con qué se evalúa: siempre el borrador, que es lo que enseña el panel (así los cambios en la evaluación valen sin volver a publicar
+ *  y la automática puntúa lo mismo que el botón). */
+const contenidoEvaluacion = (f: { borrador: Any; publicado: Any }): Contenido => normalizar(f.borrador ?? f.publicado);
+
 /** Pasa las respuestas (y los roleplays) a la IA con la scorecard y guarda su evaluación en la respuesta. */
 async function evaluarRespuesta(rid: string, f: Pick<Form, "empresa_id" | "nombre">, c: Contenido, resp0: Respuestas) {
   const sc = await scorecardDe(f.empresa_id, c);
@@ -460,20 +466,45 @@ async function evaluarRespuesta(rid: string, f: Pick<Form, "empresa_id" | "nombr
   let out: Any;
   try { out = json(o.texto); } catch { throw new Fallo("La IA ha devuelto algo que no se entiende; vuelve a intentarlo.", 502); }
   const ev = limpiarEvaluacion(sc, out, o.modelo);
-  await db.from("mkt_frm_respuestas").update({ ia: ev }).eq("id", rid);
+  const { error } = await db.from("mkt_frm_respuestas").update({ ia: ev }).eq("id", rid);
+  if (error) throw new Fallo("No se pudo guardar la evaluación: " + error.message, 500);
   return ev;
 }
 
 async function evaluar(req: Request, b: Any) {
-  const u = await usuario(req);
-  if (!u) throw new Fallo("Sesión no válida", 401);
+  const interna = await esInterna(req);
+  const u = interna ? null : await usuario(req);
+  if (!interna && !u) throw new Fallo("Sesión no válida", 401);
   const { data: r } = await db.from("mkt_frm_respuestas").select("id,empresa_id,formulario_id,respuestas,params,fase").eq("id", b.respuesta).maybeSingle();
-  if (!r || !(await esEditor(u.id, r.empresa_id))) throw new Fallo("Sin permiso", 403);
+  if (!r || (u && !(await esEditor(u.id, r.empresa_id)))) throw new Fallo("Sin permiso", 403);
   const { data: f } = await db.from("mkt_frm_formularios").select("id,empresa_id,nombre,borrador,publicado").eq("id", r.formulario_id).maybeSingle();
   if (!f) throw new Fallo("Formulario no encontrado", 404);
-  // La scorecard se toma del borrador: así se puede probar y ajustar sin volver a publicar el formulario.
-  const c = normalizar(f.borrador ?? f.publicado);
-  return { ia: await evaluarRespuesta(r.id, f, c, r.respuestas ?? {}) };
+  return { ia: await evaluarRespuesta(r.id, f, contenidoEvaluacion(f), r.respuestas ?? {}) };
+}
+
+/** Repesca (cron): respuestas de la última semana que tenían que evaluarse solas y se quedaron sin nota (la IA sin cupo o caída).
+ *  Pocas por pasada y tres intentos cada una; si la IA está sin cupo no gasta intento y se deja para la siguiente. */
+async function evaluarPendientes() {
+  const { data: fs } = await db.from("mkt_frm_formularios").select("id,empresa_id,nombre,borrador,publicado").not("publicado", "is", null);
+  const forms = new Map((fs ?? []).map((f) => [f.id as string, { f, c: contenidoEvaluacion(f) }] as const).filter(([, x]) => evaluaSola(x.c)));
+  if (!forms.size) return 0;
+  const ahora = Date.now();
+  const { data: rs, error } = await db.from("mkt_frm_respuestas").select("id,formulario_id,respuestas,ia_intentos")
+    .in("formulario_id", [...forms.keys()]).eq("fase", "completa").eq("eliminado_auto", false).is("ia", null).is("params->>prueba", null).lt("ia_intentos", 3)
+    .gte("completada_at", new Date(ahora - 7 * 864e5).toISOString()).lte("completada_at", new Date(ahora - 10 * 60e3).toISOString())
+    .order("completada_at", { ascending: false }).limit(5);
+  if (error) throw new Error("evaluaciones pendientes: " + error.message);
+  let n = 0;
+  for (const r of rs ?? []) {
+    const { f, c } = forms.get(r.formulario_id)!;
+    try { await evaluarRespuesta(r.id, f, c, r.respuestas ?? {}); n++; }
+    catch (e) {
+      console.error("evaluar pendiente", r.id, e);
+      if (e instanceof LimiteIA) break;
+      await db.from("mkt_frm_respuestas").update({ ia_intentos: r.ia_intentos + 1 }).eq("id", r.id);
+    }
+  }
+  return n;
 }
 
 // ─────────────────────────────── recordatorios (cron)
@@ -498,9 +529,16 @@ ${x.ia?.instrucciones ? "\nINSTRUCCIONES DEL EQUIPO:\n" + x.ia.instrucciones : "
   return t;
 }
 
-async function recordatorios(req: Request) {
+/** Llamada del propio servidor (cron), con la clave interna. */
+async function esInterna(req: Request): Promise<boolean> {
+  const clave = req.headers.get("x-sync-key");
+  if (!clave) return false;
   const { data: k } = await db.from("mkt_config").select("valor").eq("clave", "sync_key").maybeSingle();
-  if (!k?.valor || req.headers.get("x-sync-key") !== k.valor) throw new Fallo("No autorizado", 401);
+  return !!k?.valor && clave === k.valor;
+}
+
+async function recordatorios(req: Request) {
+  if (!(await esInterna(req))) throw new Fallo("No autorizado", 401);
   const { data: fs } = await db.from("mkt_frm_formularios").select("id,empresa_id,nombre,slug,publicado").eq("activo", true).not("publicado", "is", null);
   let enviados = 0, revisadas = 0;
   const { data: ags } = await db.from("mkt_agendas").select("id,slug").not("frm_id", "is", null);
@@ -570,7 +608,8 @@ async function recordatorios(req: Request) {
       await db.from("mkt_frm_respuestas").update({ avisos: [...avisos, ...log, { id: x.id, recordatorio: true, nombre: x.nombre ?? null, tipo: x.tipo, a: "persona", para: para || null, ok, error: err, at: new Date().toISOString() }] }).eq("id", r.id);
     }
   }
-  return { revisadas, enviados };
+  const evaluadas = await evaluarPendientes().catch((e) => { console.error(e); return 0; });
+  return { revisadas, enviados, evaluadas };
 }
 
 // ─────────────────────────────── panel
