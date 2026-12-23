@@ -18,7 +18,7 @@ import { NotaHumana, NotaIA, totalesPreguntas } from "./EvaluacionIA";
 import { leerEvaluaciones, type EvalHumana } from "@/sistemas/datos";
 import { Avatar } from "@/crm/vistas/PanelChat";
 import { descarteDe, verEstado, type EstadoDef } from "../estados";
-import { esPantalla, extrasDe, normalizar, textoValor, type Contenido, type Pregunta, type Respuestas } from "../motor";
+import { esPantalla, evaluacionVigente, extrasDe, normalizar, textoValor, type Contenido, type Pregunta, type Respuestas } from "../motor";
 
 const fecha = (d: string) => new Date(d).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const num = (n: number) => (Math.round(n * 10) / 10).toLocaleString("es-ES");
@@ -116,6 +116,8 @@ export function VistaRespuestas({ id }: { id: string }) {
   const scb = useMemo(() => (f ? normalizar(f.borrador).scorecard ?? null : null), [f]);
   const porPreguntas = scb?.fuente === "preguntas";
   const cb = useMemo(() => (f ? normalizar(f.borrador) : null), [f]);
+  /** Sin evaluación, o hecha con criterios que ya no se usan (sin nota en las preguntas). */
+  const sinEvaluar = (r: RespuestaFila) => !(cb && evaluacionVigente(cb, r.ia));
   const hayScorecard = !!(scb && (scb.criterios.length || scb.sistemaId || porPreguntas));
   // Si la IA puntúa las preguntas del formulario, solo hay dos notas: la tuya (columna Puntos) y la de la IA.
   const humanaDe = (r: RespuestaFila): EvalHumana | undefined => humanas[r.id];
@@ -145,7 +147,7 @@ export function VistaRespuestas({ id }: { id: string }) {
       && (fCom === "todas" || (fCom === "con") === !!r.nota?.trim())
       && (!contratacion || cumpleWa(fWa, convs.get(tel9De(r.telefono) ?? "")))
       && (min == null || isNaN(min) || r.puntos_total >= min)
-      && (fIA === "todas" || (fIA === "sin" ? !r.ia : fIA === "ia_detectada" ? (r.ia?.iaGenerada?.prob ?? 0) >= umbralIA : r.ia?.recomendacion === fIA))
+      && (fIA === "todas" || (fIA === "sin" ? !(cb && evaluacionVigente(cb, r.ia)) : fIA === "ia_detectada" ? (r.ia?.iaGenerada?.prob ?? 0) >= umbralIA : r.ia?.recomendacion === fIA))
       && (!t || [r.nombre, r.email, r.telefono, r.nota, r.llamada?.nota, ...Object.values(r.ocultos ?? {}), ...c.preguntas.map((p) => textoValor(p, r.respuestas[p.id]))].some((x) => String(x ?? "").toLowerCase().includes(t))));
     const posEstado = (k: string) => { const i = (f?.estados ?? []).findIndex((e) => e.k === k); return i < 0 ? 99 : i; };
     const posLlamada = (k?: string) => ESTADOS_LLAMADA.findIndex((e) => e.k === k);
@@ -202,10 +204,9 @@ export function VistaRespuestas({ id }: { id: string }) {
     try { await guardarRevision(r.id, { llamada: ll }); } catch (err) { aviso("No se pudo cambiar: " + (err as Error).message); leer(); }
   };
 
-  /** Evalúa con IA, de una en una, las respuestas de la lista que aún no tienen evaluación. */
-  /** Evalúa con IA las respuestas de la lista (las que faltan o, con «todas», también las ya evaluadas: p. ej. tras cambiar la scorecard). De 3 en 3. */
+  /** Evalúa con IA las respuestas de la lista (las que faltan o se evaluaron con otros criterios y, con «todas», también las ya evaluadas: p. ej. tras cambiar la scorecard). De 3 en 3. */
   const evaluarLista = async (todas: boolean) => {
-    const cola = lista.filter((r) => r.fase === "completa" && (todas || !r.ia));
+    const cola = lista.filter((r) => r.fase === "completa" && (todas || sinEvaluar(r)));
     if (!cola.length || !window.confirm(`¿${todas ? "Volver a evaluar" : "Evaluar"} con IA ${cola.length} ${cola.length === 1 ? "respuesta" : "respuestas"} de la lista? Tarda unos segundos cada una.`)) return;
     setEvaluando({ hechas: 0, total: cola.length });
     let ok = 0, hechas = 0, err = "", parar = false;
@@ -270,7 +271,7 @@ export function VistaRespuestas({ id }: { id: string }) {
         {editor && hayScorecard && fase === "completa" && (evaluando
           ? <button type="button" className="btn mini" disabled>{`Evaluando ${evaluando.hechas}/${evaluando.total}…`}</button>
           : <>
-            {lista.some((r) => !r.ia) && <button type="button" className="btn mini" onClick={() => evaluarLista(false)}>{`🧠 Evaluar con IA (${lista.filter((r) => !r.ia).length} sin evaluar)`}</button>}
+            {lista.some(sinEvaluar) && <button type="button" className="btn mini" onClick={() => evaluarLista(false)}>{`🧠 Evaluar con IA (${lista.filter(sinEvaluar).length} sin evaluar)`}</button>}
             <button type="button" className="btn mini ghost" disabled={!lista.length} onClick={() => evaluarLista(true)} title="Vuelve a evaluar todas las de la lista (p. ej. después de cambiar la scorecard o activar el detector de IA)">{`🧠 Evaluar todas (${lista.length})`}</button>
           </>)}
         <label>Puntos desde<input type="number" value={minPuntos} onChange={(e) => setMinPuntos(e.target.value)} placeholder="—" /></label>

@@ -754,6 +754,20 @@ export function criteriosIA(c: Contenido): Criterio[] {
   return sc.fuente === "preguntas" ? criteriosDePreguntas(c).filter((k) => !k.soloPersona) : sc.criterios;
 }
 
+/** ¿Se evalúa sola cada respuesta al recibirla? */
+export function evaluaSola(c: Contenido): boolean {
+  const sc = c.scorecard;
+  return !!(sc && sc.activa !== false && sc.auto && (sc.criterios.length || sc.sistemaId || sc.fuente === "preguntas"));
+}
+/** ¿La evaluación guardada sirve con lo que se puntúa hoy? Si el formulario puntúa sus preguntas y la IA evaluó otros criterios,
+ *  no hay notas que enseñar en cada pregunta: hay que volver a evaluarla. */
+export function evaluacionVigente(c: Contenido, ia?: EvaluacionIA | null): boolean {
+  if (!ia) return false;
+  if (c.scorecard?.fuente !== "preguntas") return true;
+  const ks = criteriosIA(c);
+  return !ks.length || ks.some((k) => ia.criterios.some((x) => x.id === k.id));
+}
+
 /** Deja la evaluación de la IA dentro de la scorecard: puntos entre 0 y el máximo de cada criterio, total y recomendación válida. */
 export function limpiarEvaluacion(sc: Scorecard, x: unknown, modelo?: string): EvaluacionIA {
   const o = (x ?? {}) as Record<string, unknown>;
