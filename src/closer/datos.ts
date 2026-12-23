@@ -19,7 +19,7 @@ export type LlamadaCloser = {
   /** Tipo de lead (lista configurable): para elegir a quién invitar en cada repesca o lanzamiento. */ tipo_lead?: string | null;
 };
 export type Oferta = { id: string; empresa_id: string; nombre: string; precio: number | null; comision_pct: number; activa: boolean; orden: number };
-export type FivoCita = { id: string; cita_id: string; estado: string; resumen: Resumen | null; analisis: Analisis | null; inicio: string | null; duracion_s: number | null };
+export type FivoCita = { id: string; cita_id: string; estado: string; resumen: Resumen | null; analisis: Analisis | null; inicio: string | null; duracion_s: number | null; es_equipo?: boolean | null; mkt_llamada_tipos?: { clave: string } | null };
 export type Visibles = { admin: boolean; yo: string[]; ids: string[] };
 
 const CAMPOS = "id,empresa_id,agenda_id,equipo_id,persona_id,inicio,fin,estado,created_at,nombre,email,telefono,instagram,setter,enlace,meet_url,atribucion," +
@@ -87,9 +87,9 @@ export async function guardarResponsable(equipoId: string, responsable: string |
 export async function leerFivo(citas: string[]): Promise<Map<string, FivoCita>> {
   const m = new Map<string, FivoCita>();
   for (let i = 0; i < citas.length; i += 200) {
-    const { data, error } = await supabase().from("mkt_grabaciones").select("id,cita_id,estado,resumen,analisis,inicio,duracion_s").in("cita_id", citas.slice(i, i + 200));
+    const { data, error } = await supabase().from("mkt_grabaciones").select("id,cita_id,estado,resumen,analisis,inicio,duracion_s,es_equipo,mkt_llamada_tipos(clave)").in("cita_id", citas.slice(i, i + 200));
     fallo(error);
-    for (const g of (data ?? []) as FivoCita[]) if (!m.has(g.cita_id) || g.estado === "lista") m.set(g.cita_id, g);
+    for (const g of (data ?? []) as unknown as FivoCita[]) if (!m.has(g.cita_id) || g.estado === "lista") m.set(g.cita_id, g);
   }
   return m;
 }

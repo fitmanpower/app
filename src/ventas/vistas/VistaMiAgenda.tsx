@@ -8,6 +8,7 @@ import { supabase } from "@/lib/supabase";
 import { useMarketing } from "@/marketing/Contexto";
 import { leerAgendas, leerCitas, leerEquipo } from "../datos";
 import { ACTIVAS, ESTADOS_CITA, franjasDia, type Agenda, type Cita, type Franja, type Horario, type Persona } from "../logica";
+import { ESTADOS_SIMPLES, estadoSimple, tipoCita, tipoInfo } from "../tipos";
 import { MisConexiones } from "@/ventas/MisConexiones";
 import { MiWhatsapp } from "@/crm/vistas/MiWhatsapp";
 import { NuevaLlamada } from "./NuevaLlamada";
@@ -76,7 +77,7 @@ export function VistaMiAgenda() {
   const estadoCita = async (c: Cita, estado: string) => {
     const { error } = await supabase().rpc("mkt_mi_cita", { p_id: c.id, p_estado: estado });
     if (error) return aviso("No se pudo cambiar: " + error.message);
-    aviso(`Llamada: ${ESTADOS_CITA.find((e) => e.k === estado)?.t}`);
+    aviso(`Llamada: ${tipoCita(c, agendas) === "leads" ? ESTADOS_CITA.find((e) => e.k === estado)?.t : estadoSimple(estado).t}`);
     if (yo?.google?.conectado) supabase().functions.invoke("mkt-conexiones?accion=cita", { body: { empresa: sesion.empresaId, cita: c.id } }).catch(() => {});
     setCitas((cs) => (ACTIVAS.includes(estado) ? cs.map((x) => (x.id === c.id ? { ...x, estado } : x)) : cs.filter((x) => x.id !== c.id)));
   };
@@ -141,7 +142,8 @@ export function VistaMiAgenda() {
         {!citas.length ? <p className="meta">No tienes llamadas en los próximos 30 días.</p> : (
           <div className="mia-citas">
             {citas.map((c) => {
-              const d = new Date(c.inicio), est = ESTADOS_CITA.find((e) => e.k === c.estado);
+              const d = new Date(c.inicio), tipo = tipoInfo(tipoCita(c, agendas)), venta = tipo.k === "leads";
+              const est = venta ? ESTADOS_CITA.find((e) => e.k === c.estado) : estadoSimple(c.estado);
               return (
                 <div key={c.id} className="mia-cita">
                   <div className="mia-cita-h"><b>{d.toLocaleDateString("es-ES", { weekday: "short", day: "numeric", month: "short" })}</b><span>{d.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })}</span></div>
@@ -149,14 +151,14 @@ export function VistaMiAgenda() {
                     <b>{c.nombre ?? "Sin nombre"}</b>
                     <small>{nombreAgenda(c.agenda_id)}{c.setter ? ` · setter ${c.setter}` : ""}</small>
                     {c.estado === "pendiente_setteo" && <small className="mia-aviso">⚠️ No cualifica: {c.motivos.join(" · ")}</small>}
-                    <span className="mia-est" style={{ color: est?.color }}>{est?.t}</span>
+                    <span className="pill gc-tipo-pill" style={{ "--tc": tipo.color } as React.CSSProperties}>{tipo.i} {tipo.t}</span> <span className="mia-est" style={{ color: est?.color }}>{est?.t}</span>
                   </div>
                   <div className="mia-cita-b">
                     {c.telefono && <a className="btn ghost" href={wa(c.telefono)} target="_blank" rel="noopener noreferrer">WhatsApp</a>}
                     {c.meet_url && <a className="btn ghost" href={c.meet_url} target="_blank" rel="noopener noreferrer">Meet</a>}
                     <select value="" onChange={(e) => e.target.value && estadoCita(c, e.target.value)} aria-label="Cambiar estado">
                       <option value="">Cambiar…</option>
-                      {ESTADOS_CITA.filter((e) => e.k !== c.estado && !e.oculto).map((e) => <option key={e.k} value={e.k}>{e.t}</option>)}
+                      {!venta ? ESTADOS_SIMPLES.filter((e) => e.k !== estadoSimple(c.estado).k).map((e) => <option key={e.k} value={e.guarda}>{e.t}</option>) : ESTADOS_CITA.filter((e) => e.k !== c.estado && !e.oculto).map((e) => <option key={e.k} value={e.k}>{e.t}</option>)}
                     </select>
                   </div>
                 </div>
