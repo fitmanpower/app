@@ -87,7 +87,9 @@ export type QaResuelto = {
 
 export type EnPantalla = { id: string; tipo: "chat" | TipoCue; nombre?: string; texto: string; origen?: string; desde?: string };
 export type SesionPublica = {
-  id: string; nombre: string; modo: Modo; empieza: string; fin: string; directo_desde: string | null; terminada_at: string | null;
+  id: string; nombre: string; modo: Modo;
+  /** null = la clase aún no tiene fecha: se entra y se chatea igual. */
+  empieza: string | null; fin: string | null; directo_desde: string | null; terminada_at: string | null;
   duracion_s: number | null; ajustes: Ajustes; guion: Cue[]; lanzados: Record<string, number>; en_pantalla: EnPantalla | null;
   qa_resueltos?: Record<string, QaResuelto>;
   ia_pausada?: boolean;
@@ -378,10 +380,11 @@ export function aSegundos(t: string): number | null {
 export type Fase = "antes" | "video" | "esperando" | "directo" | "fin";
 /** Qué toca en este momento (ahora = hora del servidor, en ms). */
 export function faseDe(s: Pick<SesionPublica, "modo" | "empieza" | "fin" | "directo_desde" | "terminada_at" | "duracion_s" | "directo">, ahora: number): Fase {
+  if (!s.empieza) return "antes";
   const ini = Date.parse(s.empieza);
   if (s.terminada_at && ahora >= Date.parse(s.terminada_at)) return "fin";
   if (ahora < ini) return "antes";
-  if (ahora >= Date.parse(s.fin)) return "fin";
+  if (s.fin && ahora >= Date.parse(s.fin)) return "fin";
   if (s.modo === "video") return "video";
   if (s.modo === "mixto") {
     const pasa = s.directo_desde ? Date.parse(s.directo_desde) : s.duracion_s ? ini + s.duracion_s * 1000 : Infinity;
@@ -391,7 +394,7 @@ export function faseDe(s: Pick<SesionPublica, "modo" | "empieza" | "fin" | "dire
 }
 
 // ── Qué se ve en el segundo «seg» ─────────────────────────────────────────────────────────────────────────────────
-type ConGuion = Pick<SesionPublica, "guion" | "lanzados" | "en_pantalla"> & { id?: string; qa_resueltos?: Record<string, QaResuelto>; empieza?: string };
+type ConGuion = Pick<SesionPublica, "guion" | "lanzados" | "en_pantalla"> & { id?: string; qa_resueltos?: Record<string, QaResuelto>; empieza?: string | null };
 const toca = (s: ConGuion, c: Cue) => !c.no_en || c.no_en !== s.id;
 /** Segundo en que sale: el programado o, si alguien lo lanzó a mano en esta fecha, ese. */
 export const cuando = (c: Cue, lanzados: Record<string, number>) => lanzados[c.id] ?? c.s;
@@ -426,7 +429,7 @@ export function qaPendientes(s: ConGuion, seg: number): Cue[] {
 export type Linea = { k: string; mid?: number; ms: number; tipo: "chat" | TipoCue; nombre: string; eti: string | null; texto: string; equipo: boolean; programada?: boolean };
 /** Chat ordenado por momento: mensajes reales + mensajes programados cuya hora ya llegó (sin duplicar Q&A). */
 export function lineasChat(s: ConGuion & Pick<SesionPublica, "empieza" | "ajustes">, ms: Mensaje[], seg: number): Linea[] {
-  const ini = Date.parse(s.empieza), eq = nombreEquipo(s.ajustes);
+  const ini = Date.parse(s.empieza ?? ""), eq = nombreEquipo(s.ajustes);
   const idsReales = new Set(ms.filter((m) => !m.o).map((m) => m.id));
   const usadosQa = new Set<number>();
   const prog: Linea[] = [];

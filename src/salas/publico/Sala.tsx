@@ -73,7 +73,7 @@ export function Sala({ slug, sesion, nombre }: { slug: string; sesion?: string; 
   if (error) return <div className="sala-aviso"><h1>No se puede abrir la clase</h1><p>Revisa tu conexión y recarga la página.</p></div>;
   if (v === undefined || !t) return <div className="sala-aviso"><p>Abriendo la clase…</p></div>;
   if (!v) return <div className="sala-aviso"><h1>Esta clase no existe</h1><p>Comprueba que has copiado el enlace entero.</p></div>;
-  if (!v.sesion) return <div className="sala-aviso"><h1>{v.ajustes.titulo || v.nombre}</h1><p>Aún no hay fecha para esta clase.</p></div>;
+  if (!v.sesion) return <div className="sala-aviso"><h1>{v.ajustes.titulo || v.nombre}</h1></div>;
   const s = v.sesion;
   if (visita) return <Dentro key={visita} visita={visita} inicial={s} nombreInicial={nombre} poner={poner} ya={ya} t={t} fuera={() => { olvidar("fmpSala:" + s.id); setVisita(null); }} />;
   if (pideEnChat && !forzarEntrada && faseDe(s, t) !== "fin") return <div className="sala-aviso"><p>Entrando en la clase…</p></div>;
@@ -95,7 +95,7 @@ function Entrada({ s, t, nombre, alEntrar }: { s: SesionPublica; t: number; nomb
   return (
     <div className="sala-aviso">
       <h1>{s.ajustes.titulo || s.nombre}</h1>
-      {f === "antes" ? <><p>Empieza el {fechaLocal(s.empieza)}, en tu hora local.</p><CuentaAtras ms={Date.parse(s.empieza) - t} /></>
+      {f === "antes" ? s.empieza && <><p>Empieza el {fechaLocal(s.empieza)}, en tu hora local.</p><CuentaAtras ms={Date.parse(s.empieza) - t} /></>
         : <p>La clase ya ha empezado.</p>}
       {s.ajustes.bienvenida && <p className="sala-bien">{s.ajustes.bienvenida}</p>}
       <form onSubmit={ir}>
@@ -186,7 +186,7 @@ function Dentro({ visita, inicial, nombreInicial, poner, ya, t, fuera }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visita, inicial.id]);
 
-  const ini = Date.parse(s.empieza), seg = Math.floor((t - ini) / 1000);
+  const ini = Date.parse(s.empieza ?? ""), seg = Math.floor((t - ini) / 1000);
   const fase = faseDe(s, t), equipo = nombreEquipo(s.ajustes);
   const segYa = useCallback(() => (ya() - ini) / 1000, [ya, ini]);
   const lineas = useMemo(() => lineasChat(s, ms, seg), [s, ms, seg]);
@@ -252,7 +252,7 @@ function Dentro({ visita, inicial, nombreInicial, poner, ya, t, fuera }: {
       }, 3500 + Math.floor(Math.random() * 3500));
     }
     // Si están activadas las respuestas ocasionales entre participantes IA, dispara con pausa natural (sin pisar a Carlos).
-    if (s.ajustes.ia_participantes?.activa && s.ajustes.ia_participantes?.responder_oyentes !== false && !s.ia_pausada) {
+    if (s.ajustes.ia_participantes?.activa && s.ajustes.ia_participantes?.responder_oyentes !== false && !s.ia_pausada && s.empieza) {
       window.setTimeout(() => {
         void responderComoClienta({ sesionId: s.id, mensajeId: m.id, visitaId: visita }).catch(() => {});
       }, 7500 + Math.floor(Math.random() * 5500));
@@ -267,7 +267,7 @@ function Dentro({ visita, inicial, nombreInicial, poner, ya, t, fuera }: {
     <div className="sala">
       <section className="sala-izq">
         <Escenario fase={fase} video={s.video} directo={s.directo} seg={segYa} destacado={enPantalla(s, seg, ms)} equipo={equipo}>
-          {fase === "antes" ? <><h2>{s.ajustes.titulo || s.nombre}</h2><p>Empieza el {fechaLocal(s.empieza)}</p><CuentaAtras ms={ini - t} /></>
+          {fase === "antes" ? <><h2>{s.ajustes.titulo || s.nombre}</h2>{s.empieza && <><p>Empieza el {fechaLocal(s.empieza)}</p><CuentaAtras ms={ini - t} /></>}</>
             : fase === "fin" ? <Fin s={s} onClic={() => clic("fin")} />
             : <p>{fase === "esperando" ? "Enseguida entramos en directo…" : "Cargando la clase…"}</p>}
         </Escenario>
