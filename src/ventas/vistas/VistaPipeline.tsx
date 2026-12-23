@@ -1,11 +1,14 @@
 "use client";
-// Pipeline de llamadas: una columna por estado. Se arrastra una tarjeta a otra columna para cambiar el estado (pide confirmación)
+// Pipeline de llamadas: una columna por estado. Se ve un tipo cada vez: las de venta con sus estados y el resto con pendiente, realizada, no asiste o cancelada.
+// Se arrastra una tarjeta a otra columna para cambiar el estado (pide confirmación)
 // y al pulsarla se abre la ficha. Las llamadas terminadas (cerradas, perdidas o sin nada que hacer) desaparecen a los 7 días.
 import { useEffect, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { cambiarCita, leerAgendas, leerCitas, leerEquipo } from "../datos";
 import { estadoDe, type Agenda, type Cita, type Persona } from "../logica";
-import { Filtros, pasaFiltros, useFiltros } from "./Filtros";
+import { ESTADOS_SIMPLES, tipoCita } from "../tipos";
+import { ChipsTipo, Filtros, estadoVisto, pasaFiltros, useFiltros, useGrabs } from "./Filtros";
+import { VerGrabacion } from "./VerGrabacion";
 import { FichaCita, faltasLlamada, tinte } from "./FichaCita";
 
 /** Orden de las columnas: primero lo que está en marcha, luego los resultados. */
@@ -20,7 +23,9 @@ export function VistaPipeline() {
   const [citas, setCitas] = useState<Cita[] | null>(null);
   const [agendas, setAgendas] = useState<Agenda[]>([]);
   const [equipo, setEquipo] = useState<Persona[]>([]);
-  const [f, setF] = useFiltros();
+  const [f, setF] = useFiltros(["leads"]);
+  const grabs = useGrabs(citas);
+  const venta = f.tipo[0] === "leads";
   const [todas, setTodas] = useState(false);
   const [sel, setSel] = useState<Cita | null>(null);
   const [arrastro, setArrastro] = useState<string | null>(null);
@@ -36,20 +41,23 @@ export function VistaPipeline() {
       .then(([c, a, e]) => { setCitas(c); setAgendas(a); setEquipo(e); }, (e) => aviso("No se pudieron leer las llamadas: " + e.message));
   }, [sesion.empresaId, aviso]);
 
-  // Filtros: closers y orígenes elegidos (vacío = todos). El origen es el grupo del calendario (webinar, orgánico…).
   // El filtro de estado oculta las columnas no elegidas.
-  const pasa = (c: Cita) => pasaFiltros({ ...f, estado: [] }, c, agendas);
-  const columnas = f.estado.length ? COLUMNAS.filter((k) => f.estado.includes(k)) : COLUMNAS;
+  const pasa = (c: Cita) => pasaFiltros({ ...f, estado: [] }, c, agendas, grabs);
+  const estadosTipo = venta ? COLUMNAS : ESTADOS_SIMPLES.map((e) => e.k);
+  const columnas = f.estado.length ? estadosTipo.filter((k) => f.estado.includes(k)) : estadosTipo;
+  const info = (k: string) => ESTADOS_SIMPLES.find((e) => e.k === k) ?? estadoDe(k);
+  const vistoDe = (c: Cita) => estadoVisto(c, tipoCita(c, agendas, grabs.get(c.id)));
+  const terminada = (c: Cita) => (venta ? FINALES.includes(c.estado) : vistoDe(c).k !== "s_pendiente");
   const visibles = (citas ?? []).filter((c) => c.estado !== "reagendada" && pasa(c)
-    && (todas || !FINALES.includes(c.estado) || Math.max(Date.parse(c.inicio), Date.parse(c.updated_at ?? c.inicio)) >= limite));
-  const ocultas = (citas ?? []).filter((c) => pasa(c) && FINALES.includes(c.estado) && Math.max(Date.parse(c.inicio), Date.parse(c.updated_at ?? c.inicio)) < limite).length;
-  const columna = (k: string) => visibles.filter((c) => c.estado === k).sort((a, b) => a.inicio.localeCompare(b.inicio));
+    && (todas || !terminada(c) || Math.max(Date.parse(c.inicio), Date.parse(c.updated_at ?? c.inicio)) >= limite));
+  const ocultas = (citas ?? []).filter((c) => pasa(c) && terminada(c) && Math.max(Date.parse(c.inicio), Date.parse(c.updated_at ?? c.inicio)) < limite).length;
+  const columna = (k: string) => visibles.filter((c) => vistoDe(c).k === k).sort((a, b) => a.inicio.localeCompare(b.inicio));
   const cambio = (n: Cita) => setCitas((cs) => cs!.map((x) => (x.id === n.id ? n : x)));
 
   const soltar = (estado: string) => {
     const c = (citas ?? []).find((x) => x.id === arrastro);
     setArrastro(null); setSobre(null);
-    if (c && c.estado !== estado) setPend({ cita: c, estado });
+    if (c && vistoDe(c).k !== estado) setPend({ cita: c, estado: ESTADOS_SIMPLES.find((e) => e.k === estado)?.guarda ?? estado });
   };
   const confirmar = async () => {
     if (!pend) return;
@@ -57,7 +65,7 @@ export function VistaPipeline() {
     try {
       await cambiarCita(pend.cita.id, { estado: pend.estado });
       cambio({ ...pend.cita, estado: pend.estado, updated_at: new Date().toISOString() });
-      aviso(`${pend.cita.nombre ?? "Llamada"}: ${estadoDe(pend.estado).t}`);
+      aviso(`${pend.cita.nombre ?? "Llamada"}: ${vistoDe({ ...pend.cita, estado: pend.estado }).t}`);
       setPend(null);
     } catch (e) { aviso("No se pudo cambiar: " + (e as Error).message); }
     setGuardando(false);
@@ -66,31 +74,35 @@ export function VistaPipeline() {
   return (
     <div className="pl">
       <div className="pl-bar">
-        <Filtros f={f} setF={setF} agendas={agendas} equipo={equipo} estados={COLUMNAS} />
+        <Filtros f={f} setF={setF} agendas={agendas} equipo={equipo} />
+        <ChipsTipo f={f} setF={setF} citas={(citas ?? []).filter((c) => c.estado !== "reagendada")} agendas={agendas} grabs={grabs} unico />
         <label className="pl-chk"><input type="checkbox" checked={todas} onChange={(e) => setTodas(e.target.checked)} /> Ver también las terminadas hace más de {DIAS_VISIBLE} días{ocultas ? ` (${ocultas})` : ""}</label>
         {editor && <span className="meta">Arrastra una tarjeta a otra columna para cambiar su estado.</span>}
       </div>
       {!citas ? <div className="empty">Cargando llamadas…</div> : (
         <div className="pl-cols">
           {columnas.map((k) => {
-            const e = estadoDe(k), lista = columna(k);
+            const e = info(k), lista = columna(k);
             return (
               <section key={k} className={"pl-col" + (sobre === k ? " sobre" : "")}
                 onDragOver={(ev) => { if (arrastro) { ev.preventDefault(); setSobre(k); } }} onDragLeave={() => setSobre((s) => (s === k ? null : s))} onDrop={(ev) => { ev.preventDefault(); soltar(k); }}>
                 <h3 style={{ background: tinte(e.color, 0.18), color: e.color, borderColor: e.color }}>
-                  <span style={{ textDecoration: k === "cancelada" ? "line-through" : undefined }}>{e.t}</span><b>{lista.length}</b>
+                  <span style={{ textDecoration: e.t === "Cancelada" ? "line-through" : undefined }}>{e.t}</span><b>{lista.length}</b>
                 </h3>
                 <div className="pl-lista">
                   {lista.map((c) => (
-                    <button key={c.id} type="button" className={"pl-card" + (k === "cancelada" ? " tachada" : "") + (c.cualifica === false ? " no" : "")} style={{ borderLeftColor: e.color }}
+                    <div key={c.id} className="pl-card-caja">
+                    <button type="button" className={"pl-card" + (e.t === "Cancelada" ? " tachada" : "") + (venta && c.cualifica === false ? " no" : "")} style={{ borderLeftColor: e.color }}
                       draggable={editor} onDragStart={(ev) => { ev.dataTransfer.setData("text/plain", c.id); setArrastro(c.id); }} onDragEnd={() => { setArrastro(null); setSobre(null); }}
                       onClick={() => setSel(c)}>
                       <b>{c.nombre ?? "Sin nombre"}</b>
                       <span>{cuando(c.inicio)}</span>
                       <span className="meta">{agendas.find((a) => a.id === c.agenda_id)?.nombre ?? "—"} · {equipo.find((p) => p.id === c.equipo_id)?.nombre.split(" ")[0] ?? "sin closer"}</span>
-                      {c.cualifica === false && <em className="pill warn">No cualifica</em>}
-                      {faltasLlamada(c, agendas).map((f) => <em key={f.k} className="cl-falta">{f.t}</em>)}
+                      {venta && c.cualifica === false && <em className="pill warn">No cualifica</em>}
+                      {faltasLlamada(c, agendas, grabs.get(c.id)).map((f) => <em key={f.k} className="cl-falta">{f.t}</em>)}
                     </button>
+                    <VerGrabacion g={grabs.get(c.id)} />
+                    </div>
                   ))}
                   {!lista.length && <p className="pl-vacia">—</p>}
                 </div>
@@ -103,7 +115,7 @@ export function VistaPipeline() {
       {pend && (
         <div className="gc-velo" onClick={() => !guardando && setPend(null)}>
           <div className="pl-conf" role="alertdialog" onClick={(e) => e.stopPropagation()}>
-            <p>¿Cambiar <b>{pend.cita.nombre ?? "esta llamada"}</b> de <b style={{ color: estadoDe(pend.cita.estado).color }}>{estadoDe(pend.cita.estado).t}</b> a <b style={{ color: estadoDe(pend.estado).color }}>{estadoDe(pend.estado).t}</b>?</p>
+            <p>¿Cambiar <b>{pend.cita.nombre ?? "esta llamada"}</b> de <b style={{ color: vistoDe(pend.cita).color }}>{vistoDe(pend.cita).t}</b> a <b style={{ color: vistoDe({ ...pend.cita, estado: pend.estado }).color }}>{vistoDe({ ...pend.cita, estado: pend.estado }).t}</b>?</p>
             {pend.estado === "cancelada" && <p className="fc-nota">Se avisará según los avisos del calendario y saldrá tachada en Google Calendar.</p>}
             {pend.estado === "no_asiste" && <p className="fc-nota">Se mandará el aviso de «No se presenta» si está activo en el calendario.</p>}
             <div className="bar">

@@ -900,3 +900,29 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 .vr-entrar:hover{background:#1558b0;color:#fff}
 .vr-franja{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 10px;padding:7px 12px;background:var(--soft);border-bottom:1px solid var(--line);color:var(--ink);font-size:13px}
 .vr-franja .vr-entrar{margin-top:0;font-size:13px;padding:6px 11px}
+
+/* Tipo de llamada: botones para filtrar, llamadas que no son de venta y acceso a la grabación */
+.gc-tipos{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
+.gc-tipo{--tc:var(--ink);border:1.5px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;padding:5px 12px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
+.gc-tipo b{color:var(--mut);font-size:12px}
+.gc-tipo:hover{border-color:var(--tc)}
+.gc-tipo.on{border-color:var(--tc);background:color-mix(in srgb,var(--tc) 14%,var(--bg));font-weight:800}
+.gc-tipo.on b{color:var(--ink)}
+.gc-tipo-pill{color:light-dark(var(--tc),color-mix(in srgb,var(--tc) 50%,#fff));border-color:var(--tc);background:color-mix(in srgb,var(--tc) 12%,var(--bg));white-space:nowrap}
+.gc-ev.otra{background:color-mix(in srgb,var(--tc) 15%,var(--bg));color:var(--ink);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--tc) 45%,transparent)}
+.gc-ev.otra:not(.mini){line-height:1.25;padding-top:1px;display:flex;flex-direction:column;justify-content:flex-start}
+.gc-ev.otra>b,.gc-ev.otra>small{overflow:hidden;text-overflow:ellipsis}
+.gc-ev.otra>small{font-size:10.5px;font-weight:700;color:light-dark(var(--tc),color-mix(in srgb,var(--tc) 50%,#fff))}
+.gc-ev.otra.mini .gc-tag{color:light-dark(var(--tc),color-mix(in srgb,var(--tc) 50%,#fff))!important}
+.gc-ev.otra.mini{box-shadow:none}
+.gc-rec{display:inline-flex;align-items:center;justify-content:center;flex:none;width:20px;height:18px;border-radius:5px;background:#1d1d1d;color:#fff;font-size:9px;text-decoration:none;box-shadow:0 0 0 1.5px #fff}
+a.gc-rec:hover{background:#d92d20}
+.gc-rec.suelto{position:absolute;right:9px;z-index:2}
+.gc-rec.suelto.tras-falta{right:28px}
+.gc-ev.con-rec:not(.mini){padding-right:28px}
+.gc-ev-fila{display:flex;align-items:center;gap:3px;min-width:0}
+.gc-ev-fila .gc-ev{flex:1;min-width:0}
+.ven-cita:has(>.ven-rec){display:flex;align-items:center}
+.ven-cita>.ven-rec{flex:none;margin-right:12px;white-space:nowrap}
+.pl-card-caja{display:flex;flex-direction:column;gap:4px}
+.pl-card-caja .pl-card{width:100%}

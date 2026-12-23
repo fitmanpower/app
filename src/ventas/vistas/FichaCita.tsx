@@ -20,7 +20,9 @@ import { ModalResultado } from "@/closer/ModalResultado";
 import { BloqueRevision, llamadaHecha } from "@/closer/Revision";
 import { cambiarCita, huecosParaMover, moverCita } from "../datos";
 import { supabase } from "@/lib/supabase";
-import { ESTADOS_ELEGIBLES, estadoDe, origenDe, type Agenda, type Cita, type Persona } from "../logica";
+import { ESTADOS_SIMPLES, estadoSimple, tipoCita, tipoInfo } from "../tipos";
+import { VerGrabacion } from "./VerGrabacion";
+import { ESTADOS_ELEGIBLES, estadoDe as estadoVenta, origenDe, type Agenda, type Cita, type Persona } from "../logica";
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const diaTxt = (d: string | Date) => cap(new Date(d).toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long" }));
@@ -32,11 +34,9 @@ const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart
 export const tinte = (hex: string, a = 0.16) => { const n = parseInt(hex.replace("#", ""), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
 const TIPO_HIST: Record<string, string> = { reagendada: "Cambio de hora", cancelada: "Cancelada", cambio_closer: "Cambio de closer", contactada: "Contactada por el closer" };
 
-/** Lo importante que falta de una llamada (en rojo). En calendarios que no son de venta solo cuenta el resultado. */
-export const faltasLlamada = (c: Pick<Cita, "estado" | "inicio" | "fin" | "agenda_id">, agendas: Agenda[]) => {
-  const venta = (agendas.find((a) => a.id === c.agenda_id)?.tipo ?? "leads") === "leads";
-  return faltas(c as Parameters<typeof faltas>[0]).filter((f) => venta || f.k === "resultado");
-};
+/** Lo importante que falta de una llamada de venta (en rojo). Las demás (contratación, equipo, clientes…) no llevan resultado: no les falta nada. */
+export const faltasLlamada = (c: Pick<Cita, "estado" | "inicio" | "fin" | "agenda_id">, agendas: Agenda[], grab?: Parameters<typeof tipoCita>[2]) =>
+  tipoCita(c, agendas, grab) === "leads" ? faltas(c as Parameters<typeof faltas>[0]) : [];
 
 /** La llamada con todo: lo de Calendarios y lo del closer (las dos cosas son la misma fila de mkt_citas). */
 export type Llamada = Cita & LlamadaCloser;
@@ -106,6 +106,9 @@ export function FichaCita({ cita, agendas, equipo, onCerrar, onCambio }: {
 
   const agenda = agendas.find((a) => a.id === c.agenda_id);
   const persona = (id: string | null | undefined) => equipo.find((p) => p.id === id);
+  // Solo las de venta llevan resultado, cierre, freno y revisión; el resto está pendiente o realizada.
+  const tipo = tipoCita(c, agendas, fivo), venta = tipo === "leads", infoTipo = tipoInfo(tipo);
+  const estadoDe = (k: string): { k: string; t: string; color: string; ayuda: string } => (venta ? estadoVenta(k) : estadoSimple(k));
   const est = estadoDe(c.estado);
   const enlace = (agenda?.enlaces ?? []).find((e) => e.slug === c.enlace);
   const closers = equipo.filter((p) => p.activo && (p.roles.includes("closer") || p.id === c.equipo_id));
@@ -123,8 +126,7 @@ export function FichaCita({ cita, agendas, equipo, onCerrar, onCambio }: {
   const oferta = ofertas.find((o) => o.id === c.oferta_id) ?? null;
   const ch = checksAlta(c);
   const r = fivo?.resumen;
-  // Lo importante que falta (en rojo). En calendarios que no son de venta solo cuenta el resultado.
-  const falta = faltasLlamada(c, agendas);
+  const falta = faltasLlamada(c, agendas, fivo);
 
   const aplicar = (n: Llamada) => { const x = { ...c, ...n, notas_closer: Array.isArray(n.notas_closer) ? n.notas_closer : c.notas_closer }; setC(x); onCambio(x); return x; };
   const guardar = useCallback(async (cambios: Record<string, unknown>) => {
@@ -133,7 +135,7 @@ export function FichaCita({ cita, agendas, equipo, onCerrar, onCambio }: {
   }, [c]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const elegirEstado = (k: string) => {
-    if (CON_PASO.includes(k)) return setPaso({ inicial: k as Resultado });
+    if (venta && CON_PASO.includes(k)) return setPaso({ inicial: k as Resultado });
     setPend({ tipo: "estado", estado: k });
   };
   const pedirMover = () => {
@@ -185,7 +187,7 @@ export function FichaCita({ cita, agendas, equipo, onCerrar, onCambio }: {
   const resumen = !pend ? null : pend.tipo === "estado" ? (
     <>¿Cambiar el estado de <b>{est.t}</b> a <b style={{ color: estadoDe(pend.estado).color }}>{estadoDe(pend.estado).t}</b>?
       {pend.estado === "cancelada" && <span className="fc-nota">Se avisará según los avisos del calendario y la llamada saldrá tachada en Google Calendar.</span>}
-      {pend.estado === "pendiente_reagenda" && <span className="fc-nota">Deja de ocupar la agenda y no recibe recordatorios. Cuando le pongas hora nueva (aquí o el lead con su enlace) vuelve a «Sin contactar». Mientras tanto, en las métricas cuenta como cancelada.</span>}
+      {venta && pend.estado === "pendiente_reagenda" && <span className="fc-nota">Deja de ocupar la agenda y no recibe recordatorios. Cuando le pongas hora nueva (aquí o el lead con su enlace) vuelve a «Sin contactar». Mientras tanto, en las métricas cuenta como cancelada.</span>}
       {pend.estado === "no_asiste" && <span className="fc-nota">Se mandará el aviso de «No se presenta» si está activo en el calendario.</span>}</>
   ) : (
     <>¿Mover la llamada?
@@ -194,6 +196,29 @@ export function FichaCita({ cita, agendas, equipo, onCerrar, onCambio }: {
       {pend.fuera && <span className="fc-nota">⚠️ Fuera del horario libre del closer: revisa que pueda.</span>}
       {pend.inicio !== new Date(c.inicio).toISOString() && <span className="fc-nota">Se avisará al lead de la nueva hora (según los avisos del calendario) y se moverá el evento de Google.</span>}
       {pend.equipo_id !== c.equipo_id && <span className="fc-nota">El evento pasa al Google Calendar del nuevo closer.</span>}</>
+  );
+
+  // La grabación: en las de venta va con lo del lead; en las demás es lo primero que se busca y va arriba.
+  const grabacion = (
+          <section className="vl-sec">
+            <h3>🎥 Grabación de la llamada<span className="sp" />{fivo && <Link href={`/llamadas/grabacion/${fivo.id}`} target="_blank" className="btn mini">Ver vídeo y transcripción ↗</Link>}</h3>
+            {!fivo ? <p className="meta">Esta llamada no tiene grabación.</p>
+              : !r?.resumen ? <p className="meta">{fivo.estado === "lista" ? "La grabación está, pero aún no tiene resumen." : fivo.estado === "programada" ? "Se grabará sola." : fivo.estado === "sin_grabacion" ? "No hay grabación." : "Recogiendo la grabación…"}
+                {fivo.estado === "programada" && grabExtra?.activacion?.ok === false && <span className="err"> ⚠ No se grabará: {grabExtra.activacion.motivo}</span>}</p>
+              : <>
+                <div className="cl-fivo-cab">
+                  {r.resultado && <b>{r.resultado}</b>}
+                  {r.temperatura && TEMPERATURA[r.temperatura] && <span className="cl-pill" style={{ color: TEMPERATURA[r.temperatura].c }}>{TEMPERATURA[r.temperatura].t}</span>}
+                  {fivo.analisis?.max ? <span className="cl-pill">Puntuación {Math.round(fivo.analisis.total)}/{fivo.analisis.max}</span> : null}
+                  {fivo.duracion_s ? <span className="cl-pill">{Math.round(fivo.duracion_s / 60)} min</span> : null}
+                </div>
+                <p>{r.resumen}</p>
+                {!!r.objeciones?.length && <><h4>Objeciones</h4><ul>{r.objeciones.map((x, i) => <li key={i}>{x}</li>)}</ul></>}
+                {!!r.siguientes?.length && <><h4>Siguientes pasos</h4><ul>{r.siguientes.map((x, i) => <li key={i}>{x}</li>)}</ul></>}
+                {r.nota && <><h4>Feedback</h4><p>{r.nota}</p></>}
+                {!!fivo.analisis?.criterios?.length && <><h4>Feedback por criterio</h4><ul>{fivo.analisis.criterios.map((k) => <li key={k.id}><b>{k.nombre}</b> {k.puntos}/{k.max}: {k.porque}</li>)}</ul></>}
+              </>}
+          </section>
   );
 
   return (
@@ -210,9 +235,11 @@ export function FichaCita({ cita, agendas, equipo, onCerrar, onCambio }: {
           </div>
           <div className="vl-acc">
             <span className="vl-estado" style={{ background: tinte(est.color), color: est.color, borderColor: est.color }}><i style={{ background: est.color }} />{est.t}</span>
-            {sinConfirmar(c) && <span className="cl-sin-conf">Sin confirmar por el setter</span>}
+            <span className="pill gc-tipo-pill" style={{ "--tc": infoTipo.color } as React.CSSProperties}>{infoTipo.i} {infoTipo.t}</span>
+            {venta && sinConfirmar(c) && <span className="cl-sin-conf">Sin confirmar por el setter</span>}
             {falta.map((f) => <span key={f.k} className="cl-falta">{f.t}</span>)}
             <span className="sp" />
+            <VerGrabacion g={fivo} className="btn mini primary" />
             {c.telefono && <button type="button" className="btn mini frm-wa" onClick={abrirChat}>💬 WhatsApp</button>}
             {c.meet_url && <a className="btn mini" href={c.meet_url} target="_blank" rel="noreferrer">{/zoom\.us/.test(c.meet_url) ? "Zoom ↗" : "Meet ↗"}</a>}
             {editor && !mover && <button type="button" className="btn mini" disabled={!!pend} onClick={() => { setMover(true); setCloser(c.equipo_id ?? closers[0]?.id ?? ""); }}>📅 Cambiar hora / closer</button>}
@@ -278,7 +305,19 @@ export function FichaCita({ cita, agendas, equipo, onCerrar, onCambio }: {
           {/* ── Lo que se rellena ── */}
           <section className="vl-sec">
             <h3>Estado de la llamada</h3>
-            {puede ? (
+            {!venta && puede ? (
+              <div className="fc-estados">
+                {ESTADOS_SIMPLES.map((e) => {
+                  const on = e.k === estadoSimple(c.estado).k;
+                  return (
+                    <button key={e.k} type="button" className={"fc-est" + (on ? " on" : "")} disabled={on || !!pend || !listo} title={e.ayuda}
+                      style={on ? { background: tinte(e.color, 0.22), borderColor: e.color, color: e.color } : undefined} onClick={() => elegirEstado(e.guarda)}>
+                      <i style={{ background: e.color }} /><span style={{ textDecoration: e.k === "s_cancelada" ? "line-through" : undefined }}>{e.t}</span>{on && " ✓"}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : puede ? (
               <div className="fc-estados">
                 {(ESTADOS_ELEGIBLES.some((x) => x.k === c.estado) ? ESTADOS_ELEGIBLES : [...ESTADOS_ELEGIBLES, est]).map((e) => {
                   const on = e.k === c.estado;
@@ -292,19 +331,21 @@ export function FichaCita({ cita, agendas, equipo, onCerrar, onCambio }: {
                 })}
               </div>
             ) : <p className="meta">{est.t}{est.ayuda ? ` · ${est.ayuda}` : ""}</p>}
-            {c.estado === "en_fup" && <label className="vl-fila">Día del follow-up
+            {venta && c.estado === "en_fup" && <label className="vl-fila">Día del follow-up
               <input type="date" className="cl-input" value={aDia(c.fup_at)} disabled={!puede} onChange={(e) => guardar({ fup_at: deDia(e.target.value) }).catch(() => {})} /></label>}
-            {SIN_CIERRE.includes(c.estado) && c.resultado_motivo && <p className="cl-linea">{c.estado === "no_cerrada" ? "No compra" : "Motivo"}: <b>{c.resultado_motivo}</b>
+            {venta && SIN_CIERRE.includes(c.estado) && c.resultado_motivo && <p className="cl-linea">{c.estado === "no_cerrada" ? "No compra" : "Motivo"}: <b>{c.resultado_motivo}</b>
               {puede && <button type="button" className="fc-link vl-cambiar" onClick={() => setPaso({ inicial: c.estado as Resultado })}>Cambiar</button>}</p>}
-            {(cfg.tipos.length > 0 || c.tipo_lead) && <label className="vl-fila">Tipo de lead
+            {venta && (cfg.tipos.length > 0 || c.tipo_lead) && <label className="vl-fila">Tipo de lead
               <select className="cl-input vl-tipo" value={c.tipo_lead ?? ""} disabled={!puede} onChange={(e) => guardar({ tipo_lead: e.target.value }).catch(() => {})}>
                 <option value="">— Sin tipo —</option>
                 {[...cfg.tipos, ...(c.tipo_lead && !cfg.tipos.includes(c.tipo_lead) ? [c.tipo_lead] : [])].map((t) => <option key={t}>{t}</option>)}
               </select>{c.tipo_lead && cfg.lanzamientos[c.tipo_lead] && <span className="meta">→ se le repescará en <b>{cfg.lanzamientos[c.tipo_lead]}</b></span>}</label>}
-            {puede && sinResultado(c.estado) && new Date(c.inicio) < new Date() && <button type="button" className="btn mini primary vl-res" onClick={() => setPaso({ inicial: null })}>Poner cómo fue la llamada</button>}
+            {venta && puede && sinResultado(c.estado) && new Date(c.inicio) < new Date() && <button type="button" className="btn mini primary vl-res" onClick={() => setPaso({ inicial: null })}>Poner cómo fue la llamada</button>}
           </section>
 
-          {esCierre(c) && <section className="vl-sec">
+          {!venta && grabacion}
+
+          {venta && esCierre(c) && <section className="vl-sec">
             <h3>Cierre y alta<span className="sp" />{puede && <button type="button" className="btn mini" onClick={() => setPaso({ inicial: c.estado as Resultado })}>Editar datos del cierre</button>}</h3>
             <dl className="fc-dl vl-dl3">
               <div><dt>Oferta</dt><dd>{oferta?.nombre ?? "—"}</dd></div>
@@ -321,12 +362,12 @@ export function FichaCita({ cita, agendas, equipo, onCerrar, onCambio }: {
             {c.notas_coach && <p className="cl-nota-coach"><b>Notas para el coach:</b> {c.notas_coach}</p>}
           </section>}
 
-          <div className="vl-dos">
-            <section className="vl-sec">
+          <div className={venta ? "vl-dos" : undefined}>
+            {venta && <section className="vl-sec">
               <h3>Freno real</h3>
               <input className="cl-input" list="vl-frenos" value={freno} disabled={!puede} onChange={(e) => setFreno(e.target.value)} onBlur={guardarFreno} placeholder="Lo que de verdad le frena (no lo que dice)" />
               <datalist id="vl-frenos">{FRENOS.map((f) => <option key={f} value={f} />)}</datalist>
-            </section>
+            </section>}
             <section className="vl-sec">
               <h3>Notas de la llamada</h3>
               {puede && <div className="cl-nueva-nota">
@@ -341,43 +382,25 @@ export function FichaCita({ cita, agendas, equipo, onCerrar, onCambio }: {
             </section>
           </div>
 
-          <BloqueRevision citaId={c.id} hecha={llamadaHecha(c.estado)} grabacionId={fivo?.id ?? null} nombre={nombre} onCambio={() => onCambio(c)} />
+          {venta && <BloqueRevision citaId={c.id} hecha={llamadaHecha(c.estado)} grabacionId={fivo?.id ?? null} nombre={nombre} onCambio={() => onCambio(c)} />}
 
           {/* ── Todo lo del lead ── */}
-          <h2 className="vl-sep">Todo sobre {c.nombre || "el lead"}</h2>
+          <h2 className="vl-sep">Todo sobre {c.nombre || (venta ? "el lead" : "la llamada")}</h2>
 
-          <section className="vl-sec">
-            <h3>🎥 Grabación de la llamada<span className="sp" />{fivo && <Link href={`/llamadas/grabacion/${fivo.id}`} target="_blank" className="btn mini">Ver vídeo y transcripción ↗</Link>}</h3>
-            {!fivo ? <p className="meta">Esta llamada no tiene grabación.</p>
-              : !r?.resumen ? <p className="meta">{fivo.estado === "lista" ? "La grabación está, pero aún no tiene resumen." : fivo.estado === "programada" ? "Se grabará sola." : fivo.estado === "sin_grabacion" ? "No hay grabación." : "Recogiendo la grabación…"}
-                {fivo.estado === "programada" && grabExtra?.activacion?.ok === false && <span className="err"> ⚠ No se grabará: {grabExtra.activacion.motivo}</span>}</p>
-              : <>
-                <div className="cl-fivo-cab">
-                  {r.resultado && <b>{r.resultado}</b>}
-                  {r.temperatura && TEMPERATURA[r.temperatura] && <span className="cl-pill" style={{ color: TEMPERATURA[r.temperatura].c }}>{TEMPERATURA[r.temperatura].t}</span>}
-                  {fivo.analisis?.max ? <span className="cl-pill">Puntuación {Math.round(fivo.analisis.total)}/{fivo.analisis.max}</span> : null}
-                  {fivo.duracion_s ? <span className="cl-pill">{Math.round(fivo.duracion_s / 60)} min</span> : null}
-                </div>
-                <p>{r.resumen}</p>
-                {!!r.objeciones?.length && <><h4>Objeciones</h4><ul>{r.objeciones.map((x, i) => <li key={i}>{x}</li>)}</ul></>}
-                {!!r.siguientes?.length && <><h4>Siguientes pasos</h4><ul>{r.siguientes.map((x, i) => <li key={i}>{x}</li>)}</ul></>}
-                {r.nota && <><h4>Feedback</h4><p>{r.nota}</p></>}
-                {!!fivo.analisis?.criterios?.length && <><h4>Feedback por criterio</h4><ul>{fivo.analisis.criterios.map((k) => <li key={k.id}><b>{k.nombre}</b> {k.puntos}/{k.max}: {k.porque}</li>)}</ul></>}
-              </>}
-          </section>
+          {venta && grabacion}
 
           <section className="vl-sec">
             <h3>Llamada y contacto</h3>
             <dl className="fc-dl vl-dl3">
-              <div><dt>Closer</dt><dd>{persona(c.equipo_id)?.nombre ?? "—"}</dd></div>
-              <div><dt>Setter</dt><dd>{c.setter || "—"}</dd></div>
+              <div><dt>{venta ? "Closer" : "Quién la lleva"}</dt><dd>{persona(c.equipo_id)?.nombre ?? "—"}</dd></div>
+              {venta && <div><dt>Setter</dt><dd>{c.setter || "—"}</dd></div>}
               <div><dt>Calendario</dt><dd>{agenda?.nombre ?? "—"}{enlace ? ` · ${enlace.nombre}` : ""}</dd></div>
               <div><dt>Teléfono</dt><dd>{c.telefono ? <a href={`https://wa.me/${c.telefono.replace(/\D/g, "")}`} target="_blank" rel="noreferrer">{c.telefono}</a> : "—"}</dd></div>
               <div><dt>Email</dt><dd>{c.email ? <a href={`mailto:${c.email}`}>{c.email}</a> : "—"}</dd></div>
               {c.instagram && <div><dt>Instagram</dt><dd><a href={`https://instagram.com/${c.instagram.replace(/^@/, "")}`} target="_blank" rel="noreferrer">@{c.instagram.replace(/^@/, "")}</a></dd></div>}
               {c.momento && <div><dt>Momento del embudo</dt><dd>📍 {c.momento}</dd></div>}
               {(c.nota_lead != null || c.nota_frase) && <div><dt>Nota de lead</dt><dd>{c.nota_lead != null && <b>{String(c.nota_lead).replace(".", ",")}/10 </b>}<span className="meta">{c.nota_frase}</span></dd></div>}
-              <div><dt>Cualifica</dt><dd>{c.cualifica === false ? <span className="err">No: {c.motivos.join(" · ")}</span> : c.cualifica ? "Sí" : "—"}</dd></div>
+              {venta && <div><dt>Cualifica</dt><dd>{c.cualifica === false ? <span className="err">No: {c.motivos.join(" · ")}</span> : c.cualifica ? "Sí" : "—"}</dd></div>}
               {c.zona && <div><dt>Zona del lead</dt><dd>{c.zona.replace(/_/g, " ")}</dd></div>}
               {gestionar && <div><dt>Enlace del lead</dt><dd><button type="button" className="fc-link" onClick={() => { navigator.clipboard?.writeText(gestionar); aviso("Enlace copiado"); }}>Copiar enlace para cambiar o cancelar</button></dd></div>}
             </dl>

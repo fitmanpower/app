@@ -3,6 +3,7 @@ import { supabase } from "@/lib/supabase";
 import { fallo } from "@/marketing/datos/sesion";
 import type { Agenda, Cita, Formulario, Persona } from "./logica";
 import type { ReglasAtrib } from "./atribucion";
+import type { GrabCita, Grabs } from "./tipos";
 
 export const FN_AGENDA = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/mkt-agenda`;
 
@@ -112,6 +113,16 @@ export async function grabacionDeCita(cita: string) {
   return data as { id: string; estado: string; activacion: { ok?: boolean; motivo?: string } | null; motivo: string | null; duracion_s: number | null;
     /** Lo que sacó la IA de la grabación. */ resumen: { resumen?: string; resultado?: string; temperatura?: string; objeciones?: string[]; siguientes?: string[]; nota?: string; error?: string } | null;
     analisis: { total?: number; max?: number } | null } | null;
+}
+/** Grabación (y tipo de llamada) de varias llamadas del calendario; si hay más de una, la que ya está lista. */
+export async function leerGrabsCitas(citas: string[]): Promise<Grabs> {
+  const m: Grabs = new Map();
+  for (let i = 0; i < citas.length; i += 150) {
+    const { data, error } = await supabase().from("mkt_grabaciones").select("id,cita_id,estado,es_equipo,mkt_llamada_tipos(clave)").in("cita_id", citas.slice(i, i + 150));
+    fallo(error);
+    for (const g of (data ?? []) as unknown as GrabCita[]) if (!m.has(g.cita_id) || g.estado === "lista") m.set(g.cita_id, g);
+  }
+  return m;
 }
 export type Revision = {
   dias: { fecha: string; horas: import("./logica").HuecoRevisado[] }[]; closers: { id: string; nombre: string }[]; avisos: string[]; zona: string;

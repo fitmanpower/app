@@ -1,19 +1,20 @@
 "use client";
 // Vista de calendario al estilo Google Calendar: día / semana / mes, ocupa toda la pantalla sin scroll,
 // línea de «ahora», bloques de color por calendario y ficha de la cita al pulsar.
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useMarketing } from "@/marketing/Contexto";
 import { leerAgendas, leerCitas, leerEquipo, revisarCalendario, type Revision } from "../datos";
-import { ESTADOS_VISIBLES, aUtc, estadoDe, franjasDia, type Agenda, type Cita, type HuecoRevisado, type Persona } from "../logica";
-import { Filtros, pasaFiltros, useFiltros, verBloqueos } from "./Filtros";
-import { FichaCita, faltasLlamada } from "./FichaCita";
+import { ESTADOS_VISIBLES, aUtc, franjasDia, type Agenda, type Cita, type HuecoRevisado, type Persona } from "../logica";
+import { ESTADOS_SIMPLES, conVideo, tipoCita, tipoInfo } from "../tipos";
+import { ChipsTipo, Filtros, estadoVisto, pasaFiltros, useFiltros, useGrabs, veResto, veVentas, verBloqueos } from "./Filtros";
+import { FichaCita, faltasLlamada, tinte } from "./FichaCita";
+import { VerGrabacion } from "./VerGrabacion";
 import { NuevaLlamada } from "./NuevaLlamada";
 
 /** Bloqueo: hora ocupada en el Google Calendar de un closer, o día que ha cerrado. */
 type Bloqueo = { equipo_id: string; inicio: string; fin: string; tipo: "google" | "cerrado" };
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-const est = estadoDe;
 
 type Modo = "dia" | "semana" | "mes";
 const COLORES = ["#f9b900", "#039be5", "#33b679", "#8e24aa", "#e67c73", "#f4511e", "#3f51b5", "#616161"];
@@ -40,6 +41,7 @@ export function VistaSemana() {
   const [agendas, setAgendas] = useState<Agenda[]>([]);
   const [equipo, setEquipo] = useState<Persona[]>([]);
   const [f, setF] = useFiltros();
+  const grabs = useGrabs(citas);
   const quien = f.quien;
   const [verDisp, setVerDisp] = useState(false);
   const [sel, setSel] = useState<Cita | null>(null);
@@ -79,9 +81,8 @@ export function VistaSemana() {
   const durHueco = revision?.r?.reglas.duracion_min ?? 60;
 
   const color = (aid: string | null) => { const i = agendas.findIndex((x) => x.id === aid); return (i >= 0 && agendas[i].color) || COLORES[Math.max(0, i) % COLORES.length]; };
-  // Filtros: closers y orígenes elegidos (vacío = todos). El origen es el grupo del calendario (webinar, orgánico…).
-  const pasa = (c: Cita) => pasaFiltros(f, c, agendas);
-  const visibles = (citas ?? []).filter((c) => pasa(c) && c.estado !== "reagendada");
+  const enPie = (citas ?? []).filter((c) => c.estado !== "reagendada");
+  const visibles = enPie.filter((c) => pasaFiltros(f, c, agendas, grabs));
   const delDia = (d: Date) => visibles.filter((c) => new Date(c.inicio).toDateString() === d.toDateString());
   const nombre = (id: string) => equipo.find((p) => p.id === id)?.nombre.split(" ")[0] ?? "";
   // Bloqueos: lo ocupado en Google que no es una llamada de la app, y los días cerrados (excepción sin horas).
@@ -114,19 +115,27 @@ export function VistaSemana() {
   // Cambios hechos en la ficha: si la llamada se mueve fuera del rango visible, deja de verse aquí.
   const cambio = (n: Cita) => setCitas((cs) => cs!.map((x) => (x.id === n.id ? n : x)));
 
-  // Cada llamada se pinta con el color de su estado y lleva su etiqueta; la raya de la izquierda es el color del calendario.
+  // Las de venta van en color lleno (el de su estado) y la raya de la izquierda es el color del calendario.
+  // El resto va en fondo claro con el color de su tipo (contratación, equipo…) y solo dice si está pendiente o realizada.
   const evento = (c: Cita, estilo: React.CSSProperties, compacto = false) => {
-    const e = est(c.estado);
-    const fl = faltasLlamada(c, agendas);
-    return (
-      <button type="button" key={c.id} className={"gc-ev" + (compacto ? " mini" : "") + (c.estado === "cancelada" ? " tachada" : "") + (fl.length ? " con-falta" : "")}
-        style={{ ...estilo, background: e.color, color: claro(e.color) ? "#1d1d1d" : "#fff", borderLeft: compacto ? undefined : `4px solid ${color(c.agenda_id)}` }} onClick={(ev) => { ev.stopPropagation(); setSel(c); }}
-        title={`${e.t} · ${c.nombre ?? "Sin nombre"} · ${horaTxt(c.inicio)}${fl.length ? " · ⚠ " + fl.map((f) => f.t).join(" · ") : ""}`}>
+    const g = grabs.get(c.id), k = tipoCita(c, agendas, g), t = tipoInfo(k), venta = k === "leads", e = estadoVisto(c, k);
+    const fl = faltasLlamada(c, agendas, g);
+    const rec = conVideo(g);
+    const boton = (
+      <button type="button" key={c.id} className={"gc-ev" + (compacto ? " mini" : "") + (venta ? "" : " otra") + (e.t === "Cancelada" ? " tachada" : "") + (fl.length ? " con-falta" : "") + (rec ? " con-rec" : "")}
+        style={{ ...(compacto ? {} : estilo), ...(venta ? { background: e.color, color: compacto ? undefined : claro(e.color) ? "#1d1d1d" : "#fff", borderLeft: compacto ? undefined : `4px solid ${color(c.agenda_id)}` }
+          : { "--tc": t.color, borderLeft: compacto ? undefined : `4px solid ${t.color}` }) } as React.CSSProperties} onClick={(ev) => { ev.stopPropagation(); setSel(c); }}
+        title={`${t.t} · ${e.t} · ${c.nombre ?? "Sin nombre"} · ${horaTxt(c.inicio)}${fl.length ? " · ⚠ " + fl.map((f) => f.t).join(" · ") : ""}`}>
         {fl.length > 0 && <span className="gc-falta" aria-label={fl.map((f) => f.t).join(", ")}>!</span>}
-        {compacto ? <><i style={{ background: e.color }} />{horaTxt(c.inicio)} <b>{c.nombre ?? "Sin nombre"}</b><em className="gc-tag" style={{ color: e.color }}>{e.t}</em></>
+        {compacto ? <><i style={{ background: venta ? e.color : t.color }} />{!venta && <span aria-hidden>{t.i}</span>}{horaTxt(c.inicio)} <b>{c.nombre ?? "Sin nombre"}</b><em className="gc-tag" style={{ color: e.color }}>{e.t}</em></>
+          : !venta ? <><b><span aria-hidden>{t.i}</span> {c.nombre ?? "Sin nombre"}</b><small>{e.k === "s_realizada" ? "✓ " : ""}{e.t} · {t.t}</small></>
           : <><em className="gc-tag">{e.t}</em><b>{c.nombre ?? "Sin nombre"}</b><span>, {horaTxt(c.inicio)} – {horaTxt(c.fin)}</span></>}
       </button>
     );
+    if (!rec) return boton;
+    // El botón de la grabación va encima de la llamada (un enlace no puede ir dentro de un botón).
+    return compacto ? <div key={c.id} className="gc-ev-fila">{boton}<VerGrabacion g={g} corto className="gc-rec" /></div>
+      : <Fragment key={c.id}>{boton}<VerGrabacion g={g} corto className={"gc-rec suelto" + (fl.length ? " tras-falta" : "")} style={{ top: `calc(${estilo.top} + 2px)` }} /></Fragment>;
   };
   const bloque = (b: Bloqueo, i: number, estilo: React.CSSProperties, compacto = false) => (
     <div key={"b" + i} className={"gc-bloq" + (b.tipo === "cerrado" ? " cerrado" : "") + (compacto ? " mini" : "")} style={estilo}
@@ -175,8 +184,14 @@ export function VistaSemana() {
         </div>
       </div>
 
+      <ChipsTipo f={f} setF={setF} citas={enPie} agendas={agendas} grabs={grabs} />
+
       <div className="gc-ley">
-        {ESTADOS_VISIBLES.map((e) => <span key={e.k} style={{ textDecoration: e.k === "cancelada" ? "line-through" : undefined }}><i style={{ background: e.color }} />{e.t}</span>)}
+        {!veVentas(f) && ESTADOS_SIMPLES.map((e) => <span key={e.k} style={{ textDecoration: e.k === "s_cancelada" ? "line-through" : undefined }}>{e.t}</span>)}
+        {veVentas(f) && <b>Venta:</b>}
+        {veVentas(f) && ESTADOS_VISIBLES.map((e) => <span key={e.k} style={{ textDecoration: e.k === "cancelada" ? "line-through" : undefined }}><i style={{ background: e.color }} />{e.t}</span>)}
+        {veVentas(f) && veResto(f) && <span><i style={{ background: tinte("#4f46e5"), borderLeft: "3px solid #4f46e5" }} />Fondo claro: no es de venta (solo pendiente o realizada)</span>}
+        <span><b className="gc-rec">▶</b>Ver grabación</span>
         <span><i className="gc-ley-bloq" />Bloqueo (ocupado en Google o día cerrado)</span>
         {verDisp && <span><i className="gc-ley-disp" />Disponible (horario de cada closer)</span>}
         {verHuecos && <span className="gc-ley-hu">
