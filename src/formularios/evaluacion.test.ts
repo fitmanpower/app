@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { criteriosIA, evaluacionVigente, evaluaSola, limpiarEvaluacion, normalizar } from "./motor.ts";
+import { criteriosIA, evaluacionVigente, evaluaSola, limpiarEvaluacion, normalizar, pruebaCortada, textoParaIA } from "./motor.ts";
 
 const base = {
   preguntas: [
@@ -31,4 +31,38 @@ test("se evalúa sola solo si la evaluación está activa y en automático", () 
   assert.equal(evaluaSola(normalizar({ ...base, scorecard: { activa: false, auto: true, criterios: antiguos } })), false);
   assert.equal(evaluaSola(normalizar({ ...base, scorecard: { activa: true, criterios: antiguos } })), false);
   assert.equal(evaluaSola(normalizar(base)), false);
+});
+
+const evaluar = (x: object) => limpiarEvaluacion({ ...borrador.scorecard!, criterios: criteriosIA(borrador) }, x);
+
+test("la nota del 0 al 10 se pasa a los puntos de cada pregunta", () => {
+  const c = normalizar({ ...base, preguntas: [{ id: "a", tipo: "larga", titulo: "A", cfg: { manual: { max: 20 } } }], scorecard: { activa: true, criterios: [], fuente: "preguntas" } });
+  const ev = limpiarEvaluacion({ ...c.scorecard!, criterios: criteriosIA(c) }, { criterios: [{ id: "a", nota: 6, bien: "Cuenta un caso.", falta: "Sin datos." }] });
+  assert.equal(ev.total, 12);
+  assert.equal(ev.criterios[0].porque, "Cuenta un caso. Le falta: Sin datos.");
+});
+
+test("una línea roja grave, o menos de la mitad de los puntos, impide recomendar avanzar", () => {
+  const con = (nota: number, lineas_rojas: object[]) => evaluar({ recomendacion: "avanzar", lineas_rojas, criterios: [{ id: "experiencia", nota }] });
+  assert.equal(con(9, []).recomendacion, "avanzar");
+  assert.equal(con(9, [{ que: "x", gravedad: "revisar" }]).recomendacion, "avanzar");
+  assert.equal(con(4, []).recomendacion, "dudas");
+  const g = con(9, [{ que: "leve", gravedad: "revisar" }, { que: "seria", gravedad: "grave", en_scorecard: false }, { que: " " }]);
+  assert.equal(g.recomendacion, "dudas");
+  assert.deepEqual(g.lineasRojas, [{ que: "seria", gravedad: "grave", fuera: true }, { que: "leve", gravedad: "revisar" }]);
+});
+
+test("la IA se entera de lo que se dejó sin contestar", () => {
+  assert.match(textoParaIA(borrador, {}, {}, null, true), /No grabó el vídeo/);
+  assert.equal(textoParaIA(borrador, {}), "");
+});
+
+test("un roleplay sin respuesta del lead se cortó por la app; uno abandonado, no", () => {
+  const i = (roles: string, terminado = false) => ({ n: 1, terminado, mensajes: roles.split(" ").map((r) => ({ rol: r === "s" ? "setter" : "lead", t: "x" })) });
+  assert.equal(pruebaCortada([i("l s")]), true);
+  assert.equal(pruebaCortada([i("l s s", true), i("l", true)]), true);
+  assert.equal(pruebaCortada([i("l s l")]), false);
+  assert.equal(pruebaCortada([i("l")]), false);
+  assert.equal(pruebaCortada([i("l s l s", true)]), false);
+  assert.equal(pruebaCortada([i("l s"), i("l s l s l", true)]), false);
 });

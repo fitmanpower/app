@@ -75,6 +75,9 @@
 .sis-ia-det.alto{background:var(--rb)}
 .sis-ia-det.medio{background:var(--ab)}
 .sis-ia-det b{font-size:15px}
+.frm-lr ul{margin:6px 0 0;padding-left:16px;display:grid;gap:6px}
+.frm-lr li b{font-size:13px}
+.frm-lr q{display:block;font-style:italic;opacity:.8}
 .sis-ia-chip{font-size:11px;font-weight:800;padding:1px 6px;border-radius:99px;background:var(--rb);color:var(--r);margin-left:4px;white-space:nowrap}
 .sis-ia-chip.medio{background:var(--ab);color:var(--a)}
 @media (max-width:760px){

@@ -41,6 +41,8 @@ export function NotaIA({ ia, umbral, puntos }: { ia?: Ev | null; umbral?: number
     <span style={{ whiteSpace: "nowrap" }}>
       <span className={"frm-ia-nota est-" + r.color} title={`${r.t} · ${ia.resumen}`}>{puntos != null ? <>{n1(puntos)}<small> pts</small></> : <>{pct(ia)}<small>/100</small></>}</span>
       {g && nv !== "bajo" && <span className={"sis-ia-chip" + (nv === "medio" ? " medio" : "")} title={`Probabilidad de que lo haya escrito con IA: ${g.prob}%. ${g.porque}`}>🤖 {g.prob}%</span>}
+      {!!ia.lineasRojas?.length && <span className={"sis-ia-chip" + (ia.lineasRojas.some((x) => x.gravedad === "grave") ? "" : " medio")} title={"Líneas rojas:\n" + ia.lineasRojas.map((x) => "· " + x.que).join("\n")}>🚩 {ia.lineasRojas.length}</span>}
+      {ia.pruebaCortada && <span className="sis-ia-chip medio" title="El roleplay se le cortó por un fallo de la app: conviene que lo repita.">⚠️ prueba cortada</span>}
     </span>
   );
 }
@@ -101,6 +103,26 @@ export function BloqueIA({ ia, respuesta, empresa, editor, scorecard, onCambio, 
           <div>
             <b>{g.prob}%</b> de probabilidad de que lo haya rellenado con IA{g.descarta ? " · por eso la recomendación es descartar" : ""}
             {g.porque && <p className="sis-mut" style={{ color: "inherit" }}>{g.porque}</p>}
+          </div>
+        </div>
+      )}
+      {ia?.pruebaCortada && (
+        <div className="sis-ia-det medio">
+          <span aria-hidden>⚠️</span>
+          <div><b>El roleplay se le cortó por un fallo de la app.</b> El lead dejó de contestar y no pudo seguir. No le cuenta en contra, pero conviene que repita la prueba.</div>
+        </div>
+      )}
+      {!!ia?.lineasRojas?.length && (
+        <div className={"sis-ia-det frm-lr " + (ia.lineasRojas.some((x) => x.gravedad === "grave") ? "alto" : "medio")}>
+          <span aria-hidden>🚩</span>
+          <div>
+            <b>Líneas rojas</b>
+            <ul>{ia.lineasRojas.map((x, i) => (
+              <li key={i}>
+                <b>{x.gravedad === "grave" ? "Grave" : "A preguntar"}:</b> {x.que}{x.fuera ? <small> · no está en tu scorecard</small> : null}
+                {x.cita && <q>{x.cita}</q>}
+              </li>
+            ))}</ul>
           </div>
         </div>
       )}
