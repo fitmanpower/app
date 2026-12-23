@@ -152,7 +152,7 @@ export function Escenario({ fase, video, directo, seg, destacado, equipo, sinSon
 }
 
 /** Reproductor de grabación (replay) con controles normales: pausa, barra de tiempo, volumen y pantalla completa. */
-export function VideoReplay({ url }: { url: string }) {
+export function VideoReplay({ url, poster }: { url: string; poster?: string }) {
   const f = fuenteDe(url);
   if (!f) return <div className="sala-esc replay"><div className="sala-msg"><p>El enlace de la grabación no es válido.</p></div></div>;
   return (
@@ -166,7 +166,7 @@ export function VideoReplay({ url }: { url: string }) {
             allowFullScreen
           />
         ) : (
-          <video src={f.url} controls playsInline preload="metadata" />
+          <video src={f.url} poster={poster} controls playsInline preload="metadata" />
         )}
       </div>
     </div>

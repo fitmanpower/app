@@ -100,3 +100,8 @@ button.sl-cue{cursor:pointer}button.sl-cue:hover{background:var(--soft)}
 .sl-resumen ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:14px}
 .sl-resumen li.no{color:#c0392b}
 @media (max-width:860px){.sl-pasos{grid-template-columns:repeat(4,auto)}.sl-pasos span{display:none}.sl-pasos button[aria-current=step] span{display:inline}}
+
+/* Imagen de la espera */
+.sl-espera{flex-direction:row;align-items:center}
+.sl-espera>img{flex:none;width:min(38%,200px);aspect-ratio:16/9;object-fit:cover;border-radius:8px}
+.sl-espera>div{display:flex;flex-direction:column;gap:6px;min-width:0}

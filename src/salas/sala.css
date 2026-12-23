@@ -20,6 +20,21 @@
 .sala-cuenta span{display:flex;flex-direction:column;align-items:center;font-size:12px;color:#a9a9a9;min-width:46px}
 .sala-cuenta b{font-size:clamp(26px,7vw,38px);line-height:1.1;font-weight:800;color:#fff;font-variant-numeric:tabular-nums}
 
+/* Espera: miniatura y, al lado, título y cuenta atrás. Tamaños según el ancho del escenario. */
+.sala-espera{display:flex;flex-direction:column;align-items:center;gap:12px;width:100%}
+.sala-espera>div{display:flex;flex-direction:column;align-items:center;gap:12px;min-width:0}
+.sala-espera img{display:block;aspect-ratio:16/9;object-fit:cover;border-radius:10px;max-width:100%}
+.sala-aviso .sala-espera p{color:var(--mut)}
+.sala-aviso .sala-espera img{width:100%}
+.sala-msg .con-img{flex-direction:row;gap:4cqw;text-align:left}
+.sala-msg .con-img img{flex:none;width:46%}
+.sala-msg .con-img>div{flex:1;align-items:flex-start;gap:clamp(7px,2cqw,18px)}
+.sala-msg .con-img h2{font-size:clamp(15px,3.6cqw,36px)}
+.sala-msg .con-img p{font-size:clamp(12px,1.9cqw,18px)}
+.sala-msg .con-img .sala-cuenta{gap:clamp(7px,2cqw,18px);justify-content:flex-start}
+.sala-msg .con-img .sala-cuenta span{min-width:0;font-size:clamp(11px,1.6cqw,15px)}
+.sala-msg .con-img .sala-cuenta b{font-size:clamp(21px,5.2cqw,50px)}
+
 /* Vídeo + chat: en el móvil, uno encima del otro; en ordenador, al lado */
 .sala{display:flex;flex-direction:column;height:100dvh}
 .sala-izq{flex:none;display:flex;flex-direction:column;max-height:66dvh;overflow-y:auto}

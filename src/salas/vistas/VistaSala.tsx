@@ -1,10 +1,11 @@
 "use client";
 // Una clase: Preparar (vídeo, textos y guion por minutos), Fechas, Dirigir (en marcha) y Resultados.
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { subirImagen } from "@/landings/datos";
 import { useMarketing } from "@/marketing/Contexto";
-import { crearSesion, borrarSesion, enlaceClase, guardarSala, guardarSesion, leerSala, type Sala, type SesionFecha, type SesionFila } from "../datos";
-import { aSegundos, cuandoPedirNombre, finMomento, fuenteDe, hms, nuevoId, parsearNombres, type Ajustes, type AjustesIA, type AjustesParticipantesIA, type AjustesReplay, type MomentoParticipantesIA, type RitmoParticipantes } from "../modelo";
+import { crearSesion, borrarSesion, copiarMiniatura, enlaceClase, guardarSala, guardarSesion, leerSala, type Sala, type SesionFecha, type SesionFila } from "../datos";
+import { aSegundos, cuandoPedirNombre, finMomento, fuenteDe, hms, miniaturaPendiente, nuevoId, parsearNombres, type Ajustes, type AjustesIA, type AjustesParticipantesIA, type AjustesReplay, type MomentoParticipantesIA, type RitmoParticipantes } from "../modelo";
 import { Dirigir } from "./Dirigir";
 import { Guion } from "./Guion";
 import { Resultados } from "./Resultados";
@@ -104,6 +105,7 @@ function Preparar({ sala, guardar, sesiones, irA, copiar }: {
             if (v.trim() && !s) aviso("Escríbelo como 1:15:00 o 75:00"); else void g({ duracion_s: s });
           }} />
         </div>}
+        <ImagenEspera sala={sala} aj={aj} />
         {sala.modo !== "video" && <p className="frm-mut">El enlace del directo (StreamYard / YouTube Live) se pone en cada fecha.</p>}
         <div className="sl-box">
           <b>📅 Fecha</b>
@@ -198,6 +200,50 @@ function Preparar({ sala, guardar, sesiones, irA, copiar }: {
         {paso < PASOS.length - 1 && <button type="button" className="btn primary" onClick={() => ir(paso + 1)}>Siguiente →</button>}
       </div>
     </section>
+  );
+}
+
+/** Imagen que se ve antes de empezar: la miniatura del vídeo de YouTube, que se copia sola, u otra subida a mano. */
+function ImagenEspera({ sala, aj }: { sala: Sala; aj: (c: Partial<Ajustes>) => Promise<boolean> }) {
+  const { editor, aviso } = useMarketing();
+  const [va, setVa] = useState(false);
+  const [falla, setFalla] = useState<string | null>(null);
+  const a = sala.ajustes, guardar = useRef(aj), intentado = useRef<string | null>(null), fichero = useRef<HTMLInputElement>(null);
+  const actual = useRef(sala);
+  useEffect(() => { guardar.current = aj; actual.current = sala; });
+  const pendiente = editor ? miniaturaPendiente(sala) : null;
+  useEffect(() => {
+    if (!pendiente || intentado.current === pendiente) return;
+    intentado.current = pendiente;
+    copiarMiniatura(sala.empresa_id, pendiente)
+      // Si mientras tanto se ha cambiado el vídeo o se ha subido otra imagen, manda eso.
+      .then((miniatura) => { setFalla(null); if (miniaturaPendiente(actual.current) === pendiente) return guardar.current({ miniatura, miniatura_de: pendiente }); })
+      .catch((e) => {
+        setFalla((e as Error).message);
+        // La que había era de otro vídeo.
+        if (actual.current.ajustes.miniatura && miniaturaPendiente(actual.current) === pendiente) void guardar.current({ miniatura: undefined });
+      });
+  }, [pendiente, sala.empresa_id]);
+  const subir = async (f: File | undefined) => {
+    if (!f) return;
+    setVa(true);
+    try { await guardar.current({ miniatura: await subirImagen(sala.empresa_id, f), miniatura_de: "propia" }); setFalla(null); } catch (e) { aviso((e as Error).message); }
+    setVa(false);
+  };
+  const deYoutube = sala.modo !== "directo" && fuenteDe(sala.video)?.tipo === "youtube";
+  return (
+    <div className="sl-box sl-espera">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      {a.miniatura && <img src={a.miniatura} alt="Imagen de la espera" />}
+      <div><b>🖼️ Imagen de la espera</b>
+        <span className="frm-mut">{falla && !a.miniatura ? falla : "Se ve antes de empezar, al lado del título y la cuenta atrás." + (deYoutube ? "" : " Con un vídeo de YouTube se pone sola su miniatura.")}</span>
+        <div className="sl-acc">
+          <input ref={fichero} type="file" accept="image/*" hidden onChange={(e) => { void subir(e.target.files?.[0]); e.target.value = ""; }} />
+          <button type="button" className="btn mini" disabled={va} onClick={() => fichero.current?.click()}>{va ? "Subiendo…" : a.miniatura ? "Cambiar imagen" : "Subir imagen"}</button>
+          {deYoutube && (a.miniatura_de === "propia" || a.miniatura_de === "quitada") && <button type="button" className="btn mini" onClick={() => { intentado.current = null; void aj({ miniatura_de: undefined }); }}>Usar la del vídeo</button>}
+          {a.miniatura && <button type="button" className="btn mini ghost" onClick={() => aj({ miniatura: undefined, miniatura_de: "quitada" })}>Quitar</button>}
+        </div></div>
+    </div>
   );
 }
 
