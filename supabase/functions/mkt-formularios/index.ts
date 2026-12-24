@@ -579,7 +579,7 @@ async function recordatorios(req: Request) {
           } else {
             ok = x.tipo === "email"
               ? await email(db, f.empresa_id, para, rellenar(x.asunto || `Termina «${f.nombre}»`, c, r.respuestas ?? {}, vars), texto, x.envio)
-              : await whatsapp(db, f.empresa_id, para, texto, x.numero);
+              : await whatsapp(db, f.empresa_id, para, texto, x.numero, x.modo === "ia");
             if (!ok) err = x.tipo === "email" ? "No se pudo enviar el email (revisa Gmail o el gestor de envíos en Conexiones)" : "No se pudo enviar el WhatsApp (revisa el número en Conexiones)";
           }
         } catch (e) { err = (e as Error).message?.slice(0, 200) ?? "Error"; }

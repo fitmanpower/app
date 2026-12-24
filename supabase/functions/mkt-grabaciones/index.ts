@@ -723,8 +723,9 @@ Deno.serve(async (req) => {
         if (!j.refresh_token) throw new Error("Zoom no dio permiso: " + (j.reason ?? j.error ?? r.status));
         const yo = await getJ(`${ZOOM}/users/me`, j.access_token);
         const email = yo.j.email ?? null;
-        await db.from("mkt_credenciales").upsert({ empresa_id: e.empresa_id, herramienta: e.herramienta, secreto: j.refresh_token,
-          datos: { email, access: j.access_token, expira: Date.now() + Number(j.expires_in ?? 3600) * 1000, zoom_id: yo.j.id ?? null }, updated_at: new Date().toISOString() });
+        const { error: e1 } = await db.rpc("mkt_credencial_poner", { eid: e.empresa_id, herr: e.herramienta, p_secreto: j.refresh_token,
+          p_datos: { email, access: j.access_token, expira: Date.now() + Number(j.expires_in ?? 3600) * 1000, zoom_id: yo.j.id ?? null } });
+        if (e1) throw new Error(e1.message);
         const { data: p } = await db.from("mkt_equipo").select("video").eq("id", pid).maybeSingle();
         await db.from("mkt_equipo").update({ video: { ...(p?.video ?? {}), proveedor: "zoom", zoom: { conectado: true, email } } }).eq("id", pid);
         return volver("zoom=1");

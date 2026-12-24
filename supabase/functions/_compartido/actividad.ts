@@ -56,7 +56,8 @@ async function tokenPagina(igId: string): Promise<string> {
 }
 
 /** Por dónde estaba hablando con nosotros: el último mensaje de su conversación (Instagram o WhatsApp, sin grupos ni notas).
- *  En WhatsApp dice también desde qué número (id de la conexión «wa_…»); en Instagram, si escribió en las últimas 24 h. */
+ *  En WhatsApp dice también desde qué número (id de la conexión «wa_…»); en Instagram, si escribió en las últimas 24 h.
+ *  Los números oficiales en modo prueba no cuentan: por ellos no salen automatizaciones y el lead se quedaría sin su aviso. */
 export async function ultimoCanal(db: SupabaseClient, eid: string, ct: ContactoLead): Promise<{ canal: "IG" | "WA"; numero?: string; ig24h?: boolean } | null> {
   const pid = await personaDe(db, eid, ct, false);
   if (!pid) return null;
@@ -64,7 +65,9 @@ export async function ultimoCanal(db: SupabaseClient, eid: string, ct: ContactoL
   const f = [`persona_id.eq.${pid}`, per?.ig_id && /^[\w-]+$/.test(per.ig_id) ? `contacto.eq.${per.ig_id}` : null].filter(Boolean).join(",");
   const { data: ms } = await db.from("mkt_mensajes").select("canal,numero,at,nos").eq("empresa_id", eid).in("canal", ["IG", "WA"]).or(f)
     .not("contacto", "like", "%@g.us").is("borrado_at", null).order("at", { ascending: false }).limit(30);
-  const m = ms?.[0];
+  const { data: ofi } = ms?.some((x) => x.canal === "WA") ? await db.from("mkt_wa_oficial").select("numero").eq("empresa_id", eid).eq("prueba", true) : { data: null };
+  const prueba = new Set((ofi ?? []).map((x) => x.numero as string));
+  const m = ms?.find((x) => !prueba.has(x.numero));
   if (!m) return null;
   if (m.canal === "WA") return { canal: "WA", ...(typeof m.numero === "string" && m.numero ? { numero: m.numero } : {}) };
   const ultLead = Date.parse(ms!.find((x) => x.canal === "IG" && !x.nos)?.at ?? per?.msg_lead_at ?? "") || 0;

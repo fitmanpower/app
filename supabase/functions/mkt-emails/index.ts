@@ -352,7 +352,7 @@ Deno.serve(async (req) => {
       if (!REGIONES.includes(region)) throw new Error("Región no válida");
       await new Aws(region, access_key, secreto).ses("GET", "/account");
       await ajustes(eid);
-      const { error } = await db.from("mkt_credenciales").upsert({ empresa_id: eid, herramienta: "ses", secreto, datos: { access_key, region }, updated_at: new Date().toISOString() }, { onConflict: "empresa_id,herramienta" });
+      const { error } = await db.rpc("mkt_credencial_poner", { eid, herr: "ses", p_secreto: secreto, p_datos: { access_key, region } });
       if (error) throw new Error(error.message);
       return json(await leerEstado(eid));
     }

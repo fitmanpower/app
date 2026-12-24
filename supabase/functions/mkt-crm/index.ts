@@ -2,7 +2,8 @@
 //   POST ?accion=conversacion  (JWT de un miembro, body {empresa, persona}) lee en directo de Instagram las conversaciones de esa persona.
 //                              y los guarda en mkt_mensajes (la bandeja los muestra y recibe los nuevos por el webhook mkt-ig-webhook).
 //   POST ?accion=enviar        (JWT de un miembro que puede editar, body {empresa, persona, texto}) escribe al lead por Instagram.
-//                              Con canal 'WA' (y persona o grupo) escribe por WhatsApp desde nuestro servidor Evolution.
+//                              Con canal 'WA' (y persona o grupo) escribe por WhatsApp desde el número al que escribió la persona.
+//                              numero = el que enseña la pantalla: si ya no es ese, no se envía. plantilla = {nombre, idioma, valores} (API oficial).
 //                              Meta solo deja escribir en las 24 h siguientes a su último mensaje (hasta 7 días con la etiqueta HUMAN_AGENT).
 //                              Con telefono (sin persona) empieza una conversación nueva. uso = setting | closer elige el número de ese apartado;
 //                              desde Closer solo se escribe a quien ha agendado una llamada con ese closer.
@@ -16,6 +17,7 @@
 // (código en la PR 28, commit 3aa3a63: accion=sheet con una credencial «sheets» de Google).
 // Despliegue con verify_jwt = false: la función valida el JWT o la clave del cron.
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { enviarOficial } from "./wa-oficial.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const G = "https://graph.facebook.com/v23.0";
@@ -135,22 +137,11 @@ async function miEquipo(eid: string, uid: string): Promise<string[]> {
   const { data } = await db.from("mkt_equipo").select("id").eq("empresa_id", eid).eq("user_id", uid);
   return (data ?? []).map((e: any) => String(e.id));
 }
-/** Setting escribe por los números de setting; Closer por el suyo (o cualquiera de closer); los grupos, por el que ya está en el grupo. */
-async function elegirNumero(eid: string, uid: string, contacto: string, uso: string) {
+/** Un grupo, por el número que ya está en él; si no se sabe, por el principal. */
+async function numeroGrupo(eid: string, grupo: string) {
   const evos = await numerosEvo(eid);
-  let cand = evos;
-  if (uso === "closer") {
-    cand = evos.filter((n) => usoDe(n) === "closer");
-    if (!cand.length) throw new Error("No hay ningún número de closer conectado (Conexiones › WhatsApp, uso «Closer»)");
-    const eq = await miEquipo(eid, uid);
-    const mios = cand.filter((n) => eq.includes(String(n.datos?.equipo_id ?? "")));
-    if (mios.length) cand = mios;
-  } else if (!contacto.endsWith("@g.us")) {
-    cand = evos.filter((n) => usoDe(n) === "setting");
-    if (!cand.length) throw new Error("No hay ningún número de setting conectado (Conexiones › WhatsApp)");
-  }
-  const { data: ult } = await db.from("mkt_mensajes").select("numero").eq("empresa_id", eid).eq("canal", "WA").eq("contacto", contacto).not("numero", "is", null).order("at", { ascending: false }).limit(1);
-  return cand.find((x) => x.herramienta === ult?.[0]?.numero) ?? cand.find((x) => x.datos?.principal) ?? cand[0] ?? null;
+  const { data: ult } = await db.from("mkt_mensajes").select("numero").eq("empresa_id", eid).eq("canal", "WA").eq("contacto", grupo).not("numero", "is", null).order("at", { ascending: false }).limit(1);
+  return evos.find((x) => x.herramienta === ult?.[0]?.numero) ?? evos.find((x) => x.datos?.principal) ?? evos[0] ?? null;
 }
 /** El closer solo escribe a quien ha agendado con él (los administradores, a quien haya agendado con cualquiera). */
 async function puedeCloser(eid: string, uid: string, pid: string | null) {
@@ -203,6 +194,7 @@ Deno.serve(async (req) => {
       if (!m) return json({ error: "Mensaje no encontrado" }, 404);
       const { data: nums } = await db.from("mkt_credenciales").select("herramienta,datos").eq("empresa_id", eid).like("herramienta", "wa\\_%");
       const evos = (nums ?? []).filter((n: any) => n.datos?.modo === "evo" && n.datos?.instancia);
+      if ((nums ?? []).some((n: any) => n.herramienta === m.numero && n.datos?.modo === "api")) return json({ error: "En los números por API oficial aún no se puede reaccionar desde la app" }, 400);
       const n = evos.find((x: any) => x.herramienta === m.numero) ?? evos.find((x: any) => x.datos?.instancia === m.conv_id) ?? evos.find((x: any) => x.datos?.principal) ?? evos[0];
       if (!n) return json({ error: "No hay ningún número de WhatsApp en el servidor propio" }, 400);
       const { data: sv } = await db.from("mkt_credenciales").select("secreto,datos").eq("empresa_id", eid).eq("herramienta", "evolution").maybeSingle();
@@ -233,6 +225,7 @@ Deno.serve(async (req) => {
       if (!m.nos && !c.endsWith("@g.us")) return json({ error: "WhatsApp solo deja borrar para todos tus propios mensajes" }, 400);
       const { data: nums } = await db.from("mkt_credenciales").select("herramienta,datos").eq("empresa_id", eid).like("herramienta", "wa\\_%");
       const evos = (nums ?? []).filter((n: any) => n.datos?.modo === "evo" && n.datos?.instancia);
+      if ((nums ?? []).some((n: any) => n.herramienta === m.numero && n.datos?.modo === "api")) return json({ error: "WhatsApp no deja borrar mensajes enviados por la API oficial" }, 400);
       const n = evos.find((x: any) => x.herramienta === m.numero) ?? evos.find((x: any) => x.datos?.instancia === m.conv_id) ?? evos.find((x: any) => x.datos?.principal) ?? evos[0];
       if (!n) return json({ error: "No hay ningún número de WhatsApp en el servidor propio" }, 400);
       const { data: sv } = await db.from("mkt_credenciales").select("secreto,datos").eq("empresa_id", eid).eq("herramienta", "evolution").maybeSingle();
@@ -248,11 +241,11 @@ Deno.serve(async (req) => {
       return json({ ok: true, borrado: ahora });
     }
     if (accion === "enviar" && body.canal === "WA") {
-      // WhatsApp por nuestro servidor (Evolution): a una persona (por su teléfono) o a un grupo.
+      // WhatsApp, a una persona (por su teléfono) o a un grupo: por nuestro servidor (Evolution) o, si es un número oficial, por mkt-wa-oficial.
       const eid = String(body.empresa ?? ""), pid = String(body.persona ?? ""), grupo = String(body.grupo ?? ""), texto = String(body.texto ?? "").trim();
       const uso = ["closer", "soporte"].includes(String(body.uso)) ? String(body.uso) : "setting";
       const uid = await miembro(req, eid, true);
-      if (!texto) return json({ error: "Escribe un mensaje" }, 400);
+      if (!texto && !body.plantilla) return json({ error: "Escribe un mensaje" }, 400);
       if (texto.length > 4000) return json({ error: "Mensaje demasiado largo" }, 400);
       let contacto = "", persona: string | null = null;
       if (grupo) {
@@ -275,16 +268,39 @@ Deno.serve(async (req) => {
         if (contacto.length < 8) return json({ error: "Esta persona no tiene teléfono" }, 400);
       }
       if (uso === "closer" && !grupo && !(await puedeCloser(eid, uid, persona))) return json({ error: "Desde Closer solo se puede escribir a personas que han agendado una llamada contigo" }, 403);
-      // Por el número de su apartado: el mismo que la última vez si es de ese apartado; si no, el principal.
-      const n = await elegirNumero(eid, uid, contacto, uso);
-      if (!n) return json({ error: "No hay ningún número de WhatsApp en el servidor propio (Conexiones › WhatsApp)" }, 400);
-      const { data: sv } = await db.from("mkt_credenciales").select("secreto,datos").eq("empresa_id", eid).eq("herramienta", "evolution").maybeSingle();
-      if (!sv?.datos?.url) return json({ error: "Servidor de WhatsApp sin conectar" }, 400);
       // Respuesta citando un mensaje concreto (como «Responder» en WhatsApp).
       const citaMid = String(body.cita ?? "");
       const { data: cm } = citaMid.startsWith("wa:")
         ? await db.from("mkt_mensajes").select("mid,texto,nos,autor,autor_tel,contacto,transcripcion").eq("empresa_id", eid).eq("mid", citaMid).maybeSingle()
         : { data: null };
+      const cita = cm ? { mid: cm.mid, texto: String(cm.transcripcion || cm.texto || "Mensaje").slice(0, 300), autor: cm.nos ? null : (cm.autor_tel || null), n: cm.nos ? null : (cm.autor || null), nos: !!cm.nos } : null;
+      // Desde qué número: en un grupo, el que está en él. A una persona, el número al que escribió (mkt_wa_desde); si ese no puede, error: nunca otro.
+      // Al empezar una conversación nueva se puede elegir otro a mano (nueva + numero).
+      let n: NumWa | null = null;
+      if (grupo) n = await numeroGrupo(eid, contacto);
+      else {
+        const pedido = String(body.numero ?? "");
+        const { data: d, error } = await db.rpc("mkt_wa_desde", { eid, p_contacto: contacto, p_uso: uso, p_uid: uid });
+        if (error) return json({ error: `No se ha enviado: ${error.message}` }, 400);
+        const elegido = body.nueva && pedido ? pedido : null;
+        if (!elegido && d.error) return json({ error: d.error }, 400);
+        if (!elegido && pedido && pedido !== d.numero) return json({ error: `No se ha enviado: esta conversación va ahora por «${d.nombre}»${d.telefono ? ` (${d.telefono})` : ""}. Revisa el número y vuelve a pulsar Enviar`, codigo: "numero" }, 409);
+        const { data: c } = await db.from("mkt_credenciales").select("herramienta,datos").eq("empresa_id", eid).eq("herramienta", elegido ?? d.numero).maybeSingle();
+        n = c as NumWa | null;
+        if (n && usoDe(n) !== (uso === "closer" ? "closer" : "setting")) return json({ error: "Ese número no es de este apartado" }, 400);
+        if (n && !(n.datos?.modo === "api" || (n.datos?.modo === "evo" && n.datos?.instancia))) n = null;
+      }
+      if (!n) return json({ error: "Ese número de WhatsApp no está conectado (Conexiones › WhatsApp)" }, 400);
+      if (n.datos?.modo === "api") {
+        const pl = body.plantilla as { nombre?: string; idioma?: string; valores?: unknown[] } | undefined;
+        const r = await enviarOficial(db, { eid, numero: n.herramienta, tel: contacto, origen: "manual", uid, clave: String(body.clave || crypto.randomUUID()), persona, cita,
+          contenido: pl?.nombre ? { tipo: "plantilla", nombre: String(pl.nombre), idioma: String(pl.idioma ?? "es"), valores: (pl.valores ?? []).map(String) } : { tipo: "texto", texto } });
+        // Si el intento ya está en el chat (fallido o para revisar) se devuelve tal cual, con su motivo.
+        return r.mensaje ? json({ ok: r.ok, mensaje: r.mensaje }) : json({ error: r.error, codigo: r.codigo }, 400);
+      }
+      if (body.plantilla) return json({ error: "Las plantillas son solo para números por API oficial" }, 400);
+      const { data: sv } = await db.from("mkt_credenciales").select("secreto,datos").eq("empresa_id", eid).eq("herramienta", "evolution").maybeSingle();
+      if (!sv?.datos?.url) return json({ error: "Servidor de WhatsApp sin conectar" }, 400);
       const quoted = cm ? { key: { id: cm.mid.slice(3), fromMe: !!cm.nos, remoteJid: contacto.includes("@") ? contacto : `${contacto}@s.whatsapp.net`, ...(cm.autor_tel ? { participant: `${cm.autor_tel}@s.whatsapp.net` } : {}) }, message: { conversation: String(cm.texto ?? "") } } : undefined;
       const r = await fetch(`${String(sv.datos.url).replace(/\/+$/, "")}/message/sendText/${encodeURIComponent(n.datos.instancia)}`, {
         method: "POST", headers: { apikey: sv.secreto, "content-type": "application/json" }, body: JSON.stringify({ number: contacto, text: texto, ...(quoted ? { quoted } : {}) }),
@@ -293,7 +309,7 @@ Deno.serve(async (req) => {
       if (!r.ok) return json({ error: `WhatsApp: ${String(j?.response?.message ?? j?.message ?? r.status).slice(0, 200)}` }, 400);
       const fila = { mid: `wa:${j?.key?.id ?? crypto.randomUUID()}`, empresa_id: eid, canal: "WA", contacto, numero: n.herramienta, conv_id: n.datos.instancia,
         persona_id: persona, at: new Date().toISOString(), nos: true, texto, origen: "app", enviado_por: uid, estado: "enviado",
-        cita: cm ? { mid: cm.mid, texto: String(cm.transcripcion || cm.texto || "Mensaje").slice(0, 300), autor: cm.nos ? null : (cm.autor_tel || null), n: cm.nos ? null : (cm.autor || null), nos: !!cm.nos } : null };
+        cita };
       await db.from("mkt_mensajes").upsert(fila, { onConflict: "mid", ignoreDuplicates: true });
       // Si el aviso de WhatsApp llegó antes, el mensaje ya estaba como «fuera de la app»: se apunta quién lo envió.
       await db.from("mkt_mensajes").update({ origen: "app", enviado_por: uid }).eq("mid", fila.mid).is("enviado_por", null);

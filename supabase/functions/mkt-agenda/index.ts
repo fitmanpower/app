@@ -19,6 +19,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { MENSAJE_GRACIAS, TITULO_GRACIAS, paginaFin, type ResultadoReserva, CON_RESULTADO, porcentajesCierre, modoDe, PASOS_DEFECTO, pasosDe, type Prellamada, ACTIVAS, POR_REAGENDAR, aplica, enSilencio, envioRecordatorio, estadoDe, calcularHuecos, revisarHuecos, coachEnEquipo, conEnlace, conTelefono, elegirCloser, formPublico, motivosNoCualifica, notificacionesDe, origenDe, rellenar, textoDefecto, tituloAviso, tituloEvento, type AdjuntoFlujo, type Agenda, type Formulario, type Momento, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
 import { activarMeet, apuntarGrabacion, codigoMeet, crearZoom, proveedorDe } from "./video.ts";
 import { atribuir, reglasCompletas, type MensajeAtrib } from "./atribucion.ts";
+import { avisoOficial, enPrueba } from "./wa-oficial.ts";
 
 /** Atribución automática: con las reglas del calendario, mira quién escribió al lead antes de reservar
  *  (mensajes enviados desde la app guardan enviado_por) y guarda el resultado en mkt_citas.atribucion. */
@@ -353,30 +354,23 @@ async function slack(eid: string, texto: string, webhook?: string) {
 // ───── WhatsApp: números conectados en Conexiones (credenciales «wa_…»): API oficial de Meta, vinculado por QR (Whapi) o servidor propio (Evolution) ─────
 /** desde: "closer" (el número de ese closer; si no tiene, el de la empresa), "empresa" o el id de un número concreto. */
 /** media: en vez de texto, manda una imagen, vídeo o documento (con el texto como pie, si lo hay). */
-async function whatsapp(eid: string, desde: string, para: string, texto: string, closer?: Persona | null, media?: AdjuntoFlujo) {
+/** Un número oficial solo se usa si se ha elegido (a él, a su persona o como principal) y, en modo prueba, solo si se ha elegido a él. */
+async function whatsapp(eid: string, desde: string, para: string, texto: string, closer?: Persona | null, media?: AdjuntoFlujo, escritoPorIA = false) {
   const to = para.replace(/\D/g, "");
   if (to.length < 8) return false;
   const { data: nums } = await db.from("mkt_credenciales").select("herramienta,secreto,datos").eq("empresa_id", eid).like("herramienta", "wa\\_%");
   const lista = (nums ?? []) as { herramienta: string; secreto: string; datos: Record<string, any> }[];
+  const prueba = lista.some((x) => x.datos?.modo === "api") ? await enPrueba(db, eid) : new Set<string>();
+  const libres = lista.filter((x) => !prueba.has(x.herramienta)), qr = lista.filter((x) => x.datos?.modo !== "api");
   const n = (desde.startsWith("wa_") && lista.find((x) => x.herramienta === desde))
-    || (desde === "closer" && closer && lista.find((x) => x.datos?.equipo_id === closer.id))
-    || lista.find((x) => x.datos?.principal) || lista.find((x) => !x.datos?.equipo_id) || lista[0];
+    || (desde === "closer" && closer && libres.find((x) => x.datos?.equipo_id === closer.id))
+    || libres.find((x) => x.datos?.principal) || qr.find((x) => !x.datos?.equipo_id) || qr[0];
   if (!n) return false;
   const d = n.datos ?? {};
+  // Número oficial: lo envía mkt-wa-oficial (cuenta que paga, modo prueba, 24 h y plantilla). «revisar» = puede haber salido: no se manda por otro lado.
   if (d.modo === "api") {
-    // Fuera de las 24 h de conversación, Meta solo deja mandar plantillas aprobadas: el texto va en la variable {{1}}.
-    const tipoApi = media ? (media.tipo === "imagen" ? "image" : media.tipo === "video" ? "video" : "document") : null;
-    const cuerpo = media
-      ? { type: tipoApi, [tipoApi!]: { link: media.url, ...(texto ? { caption: texto } : {}), ...(tipoApi === "document" ? { filename: media.nombre || "archivo" } : {}) } }
-      : d.plantilla
-      ? { type: "template", template: { name: d.plantilla, language: { code: d.idioma || "es" }, components: [{ type: "body", parameters: [{ type: "text", text: texto.replace(/\s*\n+\s*/g, " · ").replace(/ {4,}/g, " ").slice(0, 1000) }] }] } }
-      : { type: "text", text: { body: texto, preview_url: true } };
-    const r = await fetch(`https://graph.facebook.com/v23.0/${encodeURIComponent(d.phone_number_id)}/messages`, {
-      method: "POST", headers: { authorization: `Bearer ${n.secreto}`, "content-type": "application/json" },
-      body: JSON.stringify({ messaging_product: "whatsapp", to, ...cuerpo }),
-    });
-    if (!r.ok) { console.error("whatsapp api", r.status, (await r.text()).slice(0, 200)); return false; }
-    return true;
+    const r = await avisoOficial(db, { eid, numero: n.herramienta, tel: to, origen: "calendarios", texto, media, ia: escritoPorIA });
+    return r.ok || r.codigo === "revisar";
   }
   if (d.modo === "evo") {
     // Nuestro servidor Evolution: la credencial «evolution» guarda la dirección y la API key.
@@ -690,7 +684,7 @@ async function avisar(momento: Momento, citaId: string, extra: { antes?: string;
       } else if (n.canal === "whatsapp") {
         const para = aLead ? cita.telefono : eq?.telefono;
         const conEnlace = n.enlaces && gestionar ? `${texto}\n\nCambiar la hora o cancelar: ${gestionar}` : texto;
-        if (para) ok = await whatsapp(cita.empresa_id, n.desde || "empresa", para, conEnlace, closer);
+        if (para) ok = await whatsapp(cita.empresa_id, n.desde || "empresa", para, conEnlace, closer, undefined, n.modo === "ia" && aLead);
       }
     } catch (e) { console.error("aviso", n.id, e); }
     out[n.id] = ok;
@@ -721,7 +715,7 @@ const flujos = motorFlujos({
   db: db as any,
   contexto: async (id) => { const c = await contextoCita(id); return c ? { cita: c.cita, agenda: c.agenda, closer: c.closer } : null; },
   variables: variablesCita,
-  whatsapp: (eid, desde, para, texto, closer, media) => whatsapp(eid, desde, para, texto, closer, media),
+  whatsapp: (eid, desde, para, texto, closer, media, porIA) => whatsapp(eid, desde, para, texto, closer, media, porIA),
   email: (eid, para, asunto, texto, closer, desde) => email(eid, para, asunto, emailLead(texto, null, null, null), desde || "admin", closer),
 });
 /** Empieza los flujos sin hacer esperar a quien llama (el lead o el panel). */

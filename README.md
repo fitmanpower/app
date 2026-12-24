@@ -83,6 +83,20 @@ en su cabecera): el árbol de pasos se aplana al guardar y `mkt_em_tick` mueve a
 que añadirlo también en SQL (`mkt_em_mover` o `mkt_em_regla`).
 El cupo diario, las bajas y el freno por rebotes o quejas están en SQL. Direcciones públicas: `/ec` clic, `/eo` apertura, `/eb` baja.
 
+## WhatsApp por la API oficial de Meta
+La función `mkt-wa-oficial` (desplegar con `verify_jwt = false`; explicada en su cabecera) es el único sitio que envía por la API oficial.
+Calendarios, Formularios, Comunidades y Conversaciones se lo piden con `_compartido/wa-oficial.ts` (después de cambiarlo, `npm run copiar-wa-oficial`).
+También es el webhook de Meta: recibe mensajes y estados. No llames a Graph `/messages` desde otra función.
+
+- El permiso para enviar lo da SQL (`mkt_wa_oficial_autorizar`, migración `20270111_mkt_wa_oficial.sql`): cuenta que paga, modo prueba, teléfonos
+  autorizados, 24 h y repetidos. Todo número nuevo empieza en modo prueba.
+- Un envío sin respuesta clara de Meta queda en «revisar» y no se repite solo.
+- El número 623 también está en la cuenta de Funnelchat: no lo registres, no lo des de baja, no cambies su PIN y no toques las suscripciones de esa cuenta.
+
+## Tokens de las conexiones
+Se guardan cifrados en Supabase Vault. `mkt_credenciales` es una vista solo para el servidor que los descifra al leer y los cifra al escribir;
+la tabla es `mkt_credenciales_cifradas`. En una vista no funciona `upsert`: para crear o cambiar una credencial usa la rpc `mkt_credencial_poner`.
+
 ## Clases en directo (sala propia)
 Panel `/salas` y sala pública `/clase/<slug>` (código en `src/salas`, migración `20270102_mkt_salas.sql`). `mkt_salas` es la clase, que se reutiliza; `mkt_sala_sesiones`,
 cada fecha. Qué sale en cada segundo se calcula en `src/salas/modelo.ts`, y cuándo acaba también en SQL (`mkt_sala_fin`): si cambia uno, cambia el otro.

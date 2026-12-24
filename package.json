@@ -13,6 +13,7 @@
     "copiar-video": "cp supabase/functions/mkt-grabaciones/video.ts supabase/functions/mkt-agenda/video.ts",
     "copiar-emails": "cp src/emails/email.ts supabase/functions/mkt-emails/email.ts",
     "copiar-ia": "for f in agenda asistente formularios grabaciones ia-captura ia-clasificar ia-embudo pantallas salas-ia wa-webhook; do cp supabase/functions/_compartido/ia.ts supabase/functions/_compartido/gemini-modelos.ts supabase/functions/mkt-$f/; done",
+    "copiar-wa-oficial": "for f in agenda comunidades conexiones crm formularios wa-oficial wa-webhook; do cp supabase/functions/_compartido/wa-oficial.ts supabase/functions/mkt-$f/; done",
     "copiar-tablas-asistente": "cp src/asistente/tablas.ts supabase/functions/mkt-asistente/tablas.ts"
   },
   "dependencies": {

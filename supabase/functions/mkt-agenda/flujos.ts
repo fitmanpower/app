@@ -14,7 +14,7 @@ export type DepsFlujos = {
   contexto: (citaId: string) => Promise<{ cita: any; agenda: Agenda | null; closer: Persona | null } | null>;
   /** Variables de los textos ({nombre}, {cuando}, {meet}…) para esa llamada. */
   variables: (citaId: string) => Promise<Record<string, string>>;
-  whatsapp: (eid: string, desde: string, para: string, texto: string, closer?: Persona | null, media?: AdjuntoFlujo) => Promise<boolean>;
+  whatsapp: (eid: string, desde: string, para: string, texto: string, closer?: Persona | null, media?: AdjuntoFlujo, porIA?: boolean) => Promise<boolean>;
   email: (eid: string, para: string, asunto: string, texto: string, closer?: Persona | null, desde?: string | null) => Promise<boolean>;
 };
 
@@ -145,8 +145,8 @@ ${p.ia?.instrucciones ? `\nQUÉ TIENE QUE DECIR:\n${rellenar(p.ia.instrucciones,
       ok = true;
     } else {
       if (!dest.telefono) return { ok: false, detalle: "No tiene teléfono" };
-      if (texto.trim()) ok = await d.whatsapp(eid, desde, dest.telefono, texto, quien);
-      for (const a of p.adjuntos ?? []) ok = (await d.whatsapp(eid, desde, dest.telefono, "", quien, a)) || ok;
+      if (texto.trim()) ok = await d.whatsapp(eid, desde, dest.telefono, texto, quien, undefined, p.modo === "ia");
+      for (const a of p.adjuntos ?? []) ok = (await d.whatsapp(eid, desde, dest.telefono, "", quien, a, p.modo === "ia")) || ok;
     }
     const nombreCanal = canal === "email" ? "email" : canal === "instagram" ? "Instagram" : "WhatsApp";
     return { ok, detalle: ok ? `${nombreCanal} a ${p.para === "lead" ? "el lead" : p.para}${p.modo === "ia" ? " (escrito por la IA)" : ""}: «${texto.slice(0, 600)}»${p.adjuntos?.length ? ` + ${p.adjuntos.length} archivo(s)` : ""}` : `No se pudo mandar por ${nombreCanal}` };

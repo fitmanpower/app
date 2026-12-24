@@ -809,6 +809,15 @@ td.v i.aviso { font-style: normal; color: #c0392b; margin-left: 4px; cursor: hel
 .wa-2 select{padding:10px 12px;border:1px solid var(--line);border-radius:8px;font:inherit}
 .wa-ck{flex-direction:row!important;align-items:center;gap:8px!important;align-self:end;padding-bottom:10px}
 .wa-ck input{width:16px!important;height:16px;margin:0;flex:none}
+.wa-oficial{display:flex;flex-direction:column;gap:14px;border-top:1px solid var(--line);padding-top:14px}
+.wa-oficial section{display:flex;flex-direction:column;gap:8px}
+.wa-oficial h4{margin:0;font-size:14px}
+.wa-oficial .pasos{margin:0}
+.wa-oficial section>label{display:flex;flex-direction:column;gap:4px;font-size:12.5px}
+.wa-autorizado{display:flex;justify-content:space-between;align-items:center;gap:8px;border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:13px}
+.wa-copia{display:flex;gap:6px;align-items:center}
+.wa-copia input{flex:1;min-width:0}
+.wa-confirmar{display:flex;flex-direction:column;gap:8px;border:1px solid var(--r);border-radius:10px;padding:10px 12px}
 .wa-qr{display:flex;flex-direction:column;align-items:center;gap:6px;border:1px dashed var(--line);border-radius:10px;padding:12px}
 .wa-qr img{width:240px;height:240px;image-rendering:pixelated}
 @media (max-width:560px){.wa-modos,.wa-2{grid-template-columns:1fr}}
@@ -846,3 +855,4 @@ td.v i.aviso { font-style: normal; color: #c0392b; margin-left: 4px; cursor: hel
 .wa-acc{display:flex;gap:6px;flex-wrap:wrap}
 .wa-est{font-style:normal;font-size:11px;font-weight:600;padding:1px 7px;border-radius:99px;margin-left:6px;background:#fee4e2;color:#b42318}
 .wa-est.ok{background:#dcfae6;color:#067647}
+.wa-est.prueba{background:#fef0c7;color:#93370d}
