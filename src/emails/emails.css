@@ -14,7 +14,7 @@
 .em-vacio{padding:32px 16px;text-align:center;border:1px dashed var(--line);border-radius:12px;color:var(--mut)}
 .em label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-weight:700;color:var(--mut);margin:0 0 12px}
 .em input:not([type=checkbox]),.em select,.em textarea{font:inherit;font-size:14px;font-weight:500;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-height:40px;max-width:100%}
-.em label input:not([type=checkbox]),.em label select,.em label textarea,.em-bloque>input,.em-bloque>select,.em-bloque>textarea{width:100%}
+.em label input:not([type=checkbox]),.em label select,.em label textarea{width:100%}
 .em textarea{resize:vertical;line-height:1.5}
 .em .em-check{flex-direction:row;align-items:flex-start;gap:8px;color:var(--ink);font-weight:500;font-size:13.5px;margin:0 0 8px}
 .em-check input{margin:2px 0 0;flex:none;width:16px;height:16px}
@@ -24,20 +24,14 @@
 .em-plantillas{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:10px;margin:0 0 10px}
 .em-plantillas button{display:flex;flex-direction:column;gap:4px;text-align:left;border:1px solid var(--line);border-radius:10px;padding:14px;background:var(--bg);color:var(--ink);font:inherit;cursor:pointer}
 .em-plantillas button:hover{border-color:var(--ink)}.em-plantillas span{font-size:12.5px;color:var(--mut)}
+.em-nombre{font-size:18px!important;font-weight:800!important;flex:1 1 260px;border-color:transparent!important}.em-nombre:hover,.em-nombre:focus{border-color:var(--line)!important}
 .em-scroll{overflow-x:auto;margin:12px 0}
 .em-tabla{width:100%;border-collapse:collapse;font-size:13.5px}
 .em-tabla th{text-align:left;font-size:12px;color:var(--mut);padding:6px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
 .em-tabla td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top;font-variant-numeric:tabular-nums}
 .em-tabla small{display:block;color:var(--mut);font-size:12px;margin-top:2px}.em-url{word-break:break-all}
 .em-tabla .pill{padding:2px 9px;font-size:12px;white-space:nowrap}.em-acc{display:flex;gap:4px;justify-content:flex-end}
-.em-nombre{font-size:18px!important;font-weight:800!important;flex:1 1 260px;border-color:transparent!important}.em-nombre:hover,.em-nombre:focus{border-color:var(--line)!important}
-.em-editor{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;margin-top:14px;align-items:start}
-.em-bloque{display:flex;flex-direction:column;gap:8px;border:1px solid var(--line);border-radius:10px;padding:8px 12px 12px;margin:0 0 10px}
-.em-bloque-cab{display:flex;align-items:center;gap:2px;font-size:12.5px;color:var(--mut)}.em-bloque img{max-width:200px;border-radius:8px}
 .em-fallos{list-style:none;margin:0 0 12px;padding:0;display:flex;flex-direction:column;gap:6px;font-size:13.5px}
-.em-previa{position:sticky;top:12px;margin-top:0}
-.em-previa iframe{display:block;width:100%;height:min(68vh,720px);border:1px solid var(--line);border-radius:12px;background:#fff;margin:0 auto}
-.em-buzon{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin:0 0 10px;font-size:13.5px}.em-buzon small{color:var(--mut)}
 .em-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:12px 0}
 .em-kpis>div{display:flex;flex-direction:column;background:var(--soft);border-radius:10px;padding:10px 12px}.em-kpis b{font-size:19px}.em-kpis small{color:var(--mut);font-size:12px}.em-kpis .mal b{color:var(--r)}
 .em-paso{border:1px solid var(--line);border-radius:12px;margin:0 0 10px}
@@ -45,7 +39,6 @@
 .em-paso-c{padding:0 16px 16px;font-size:14px}.em-paso-c ol{padding-left:20px;line-height:1.6}
 .em-copiar{border:0;background:var(--soft);color:var(--ink);border-radius:6px;padding:5px 8px;font:inherit;font-size:12.5px;text-align:left;cursor:pointer}.em-copiar code{word-break:break-all}
 .em details p{font-size:13.5px}.em summary{cursor:pointer;font-size:13px;margin:0 0 10px}
-@media(max-width:900px){.em-editor{grid-template-columns:minmax(0,1fr)}.em-previa{position:static}}
 .em-grande{font-size:26px}.em-enlace{border:0;background:none;color:inherit;font:inherit;text-decoration:underline;text-align:left;cursor:pointer;padding:0}
 /* Condiciones en frases */
 .em .em-reglas,.em .em-plano{border:0;padding:0;margin:0 0 12px;min-width:0}

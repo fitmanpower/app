@@ -11,7 +11,7 @@ import {
 } from "./datosSecuencias";
 import { EditorReglas, Elegir } from "./EditorReglas";
 import { Flujo, type Mandos } from "./Flujo";
-import { nuevoId } from "./plantillas";
+import { bloqueEstilo, ESTILO_MARCA, marcaUsada, nuevoId } from "./plantillas";
 import { urlOk, type Evento } from "./email";
 import { lanzActual, leerEmbudosLanz } from "@/marketing/embudos/lanzamientos";
 import type { Catalogo } from "./reglas";
@@ -95,7 +95,7 @@ function Editor({ d, releer }: { d: Todo; releer: () => Promise<void> }) {
   const mal = fallos.filter((f) => f.nivel === "mal");
 
   const nuevoEmail = async (de?: Campana) => {
-    const x = { nombre: de ? `${de.nombre} (copia)` : `Email ${emailsEn(c.pasos).length + 1}`, asunto: de?.asunto ?? "", previo: de?.previo ?? "", bloques: de?.bloques ?? [{ id: nuevoId(), t: "texto" as const, texto: "" }] };
+    const x = { nombre: de ? `${de.nombre} (copia)` : `Email ${emailsEn(c.pasos).length + 1}`, asunto: de?.asunto ?? "", previo: de?.previo ?? "", bloques: de?.bloques ?? [bloqueEstilo(marcaUsada([...emails.values()].reverse()) ?? ESTILO_MARCA), { id: nuevoId(), t: "texto" as const, texto: "" }] };
     const cid = await crearCampana(eid, { ...x, secuencia_id: s.id });
     setEmails((m) => new Map(m).set(cid, { ...x, id: cid, enviados: 0 } as Campana)); return cid;
   };
