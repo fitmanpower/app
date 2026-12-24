@@ -174,6 +174,7 @@ function EditorRegla({ d, c, r: inicial, onCerrar, onGuardar }: { d: Datos; c: C
     if (r.accion === "etiqueta" && !r.valor?.trim()) return aviso("Pon la etiqueta");
     if (r.accion === "privado" && !r.valor?.trim()) return aviso("Escribe el mensaje");
     if (r.accion === "privado" && r.via === "api" && !deVia.length) return aviso("No hay ningún número de la API oficial conectado (Configuración › Conexiones › WhatsApp)");
+    if (r.accion === "privado" && r.via === "api" && !deVia.some((n) => n.numero === r.numero)) return aviso("Elige el número oficial desde el que se envía: la app no lo elige sola");
     if (r.accion === "webhook" && !/^https:\/\//.test(r.valor ?? "")) return aviso("La dirección del webhook tiene que empezar por https://");
     if (r.cuando === "fecha" && !r.at) return aviso("Pon la fecha y hora");
     if (r.accion === "nombre" && !r.valor?.trim()) return aviso("Pon el nombre nuevo");
@@ -212,7 +213,7 @@ function EditorRegla({ d, c, r: inicial, onCerrar, onGuardar }: { d: Datos; c: C
           </div>
           <label>Número
             <select value={r.numero ?? ""} onChange={(e) => set({ numero: e.target.value })}>
-              <option value="">{r.via === "api" ? "El de la API oficial" : "El de la campaña (o el principal)"}</option>
+              <option value="">{r.via === "api" ? "Elige el número oficial…" : "El de la campaña (o el principal)"}</option>
               {deVia.map((n) => <option key={n.numero} value={n.numero}>{n.nombre}</option>)}
             </select>
             {r.via === "api" && !deVia.length && <small className="sis-mut">⚠ No hay ningún número de la API oficial conectado. Añádelo en Configuración › Conexiones › WhatsApp (modo API).</small>}

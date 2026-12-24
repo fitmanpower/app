@@ -6,6 +6,7 @@
 //   GET  /callback                        vuelta de Meta/Google: guarda el token y redirige a la app
 // Las credenciales viven en mkt_credenciales (solo service role). Despliegue con verify_jwt = false: la función valida el JWT.
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { pedirOficial } from "./wa-oficial.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const YO = Deno.env.get("SUPABASE_URL")! + "/functions/v1/mkt-conexiones";
@@ -47,6 +48,10 @@ async function usuario(req: Request, eid: string, admin: boolean) {
 async function cred(eid: string, h: string) {
   const { data } = await db.from("mkt_credenciales").select("secreto,datos").eq("empresa_id", eid).eq("herramienta", h).maybeSingle();
   return data as { secreto: string; datos: Record<string, any> } | null;
+}
+async function ponerCred(eid: string, herr: string, secreto: string, datos: Record<string, unknown>) {
+  const { error } = await db.rpc("mkt_credencial_poner", { eid, herr, p_secreto: secreto, p_datos: datos });
+  if (error) throw new Error(error.message);
 }
 async function estado(eid: string, h: string, est: string, detalle: string, cfg: Record<string, unknown> = {}) {
   await db.from("mkt_conexiones").upsert({ empresa_id: eid, herramienta: h, estado: est, detalle, cfg, updated_at: new Date().toISOString() });
@@ -350,7 +355,7 @@ async function evoInstancias(eid: string) {
 }
 /** Datos visibles en la app (sin el token): se copian a mkt_conexiones.cfg. */
 const waPublico = (d: Record<string, any>) => ({ nombre: d.nombre ?? "", numero: d.numero ?? "", modo: d.modo === "api" || d.modo === "evo" ? d.modo : "qr", instancia: d.instancia ?? "", equipo_id: d.equipo_id || null,
-  principal: !!d.principal, phone_number_id: d.phone_number_id ?? "", plantilla: d.plantilla ?? "", idioma: d.idioma ?? "es" });
+  principal: !!d.principal, phone_number_id: d.phone_number_id ?? "", waba_id: d.waba_id ?? "", plantilla: d.plantilla ?? "", idioma: d.idioma ?? "es" });
 async function probarWhatsapp(eid: string, c: { secreto: string; datos: Record<string, any>; herramienta?: string }) {
   const d = c.datos ?? {};
   if (d.modo === "evo") {
@@ -368,9 +373,10 @@ async function probarWhatsapp(eid: string, c: { secreto: string; datos: Record<s
     return { detalle: `Servidor propio · ${i.numero ? "+" + i.numero : i.nombre}${i.perfil ? ` (${i.perfil})` : ""}${w.ok ? " · mensajes en Conversaciones" : (w as { global?: boolean }).global ? " · mensajes por el webhook global" : ` · sin mensajes en la app: ${w.motivo}`}`, cfg: { ...waPublico(d), conectado: true, bandeja: w.ok } };
   }
   if (d.modo === "api") {
-    if (!d.phone_number_id) throw new Error("Falta el Phone number ID");
-    const j = await getJ(`${G}/${encodeURIComponent(d.phone_number_id)}?fields=display_phone_number,verified_name,quality_rating&access_token=${encodeURIComponent(c.secreto)}`);
-    return { detalle: `WhatsApp oficial · ${j.verified_name ?? ""} ${j.display_phone_number ?? ""}`.trim(), cfg: { ...waPublico(d), conectado: true } };
+    // Lo comprueba (solo con consultas) y lo activa mkt-wa-oficial: token, cuenta que paga, número y que no llegue a la cuenta de Funnelchat.
+    const r = await pedirOficial(db, "comprobar", { eid, numero: c.herramienta });
+    if (!r.ok) throw new Error(r.error);
+    return { detalle: [r.detalle, ...r.avisos].join(" · "), cfg: { ...waPublico(d), conectado: true, recibe: r.recibe } };
   }
   const r = await fetch(`${WHAPI}/health?wakeup=true`, { headers: { authorization: `Bearer ${c.secreto}` } });
   const j = await r.json().catch(() => ({}));
@@ -516,7 +522,7 @@ Deno.serve(async (req) => {
         const corto = await getJ(`${G}/oauth/access_token?client_id=${app.datos.app_id}&redirect_uri=${encodeURIComponent(CALLBACK)}&client_secret=${encodeURIComponent(app.secreto)}&code=${encodeURIComponent(code)}`);
         const largo = await getJ(`${G}/oauth/access_token?grant_type=fb_exchange_token&client_id=${app.datos.app_id}&client_secret=${encodeURIComponent(app.secreto)}&fb_exchange_token=${encodeURIComponent(corto.access_token)}`);
         const caduca = largo.expires_in ? new Date(Date.now() + largo.expires_in * 1000).toISOString() : null;
-        await db.from("mkt_credenciales").upsert({ empresa_id: e.empresa_id, herramienta: "meta", secreto: largo.access_token, datos: { caduca, por: e.user_id }, updated_at: new Date().toISOString() });
+        await ponerCred(e.empresa_id, "meta", largo.access_token, { caduca, por: e.user_id });
       } else if (String(e.herramienta).startsWith("gcal:")) {
         // Google Calendar de un closer (agenda de Ventas).
         const app = await cred(e.empresa_id, "google_app");
@@ -530,7 +536,7 @@ Deno.serve(async (req) => {
         let email: string | null = null;
         try { email = JSON.parse(atob(String(j.id_token).split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).email ?? null; } catch { /* sin email */ }
         const pid = String(e.herramienta).slice(5);
-        await db.from("mkt_credenciales").upsert({ empresa_id: e.empresa_id, herramienta: e.herramienta, secreto: j.refresh_token, datos: { email }, updated_at: new Date().toISOString() });
+        await ponerCred(e.empresa_id, e.herramienta, j.refresh_token, { email });
         // Si vuelve a conectar la misma cuenta, se mantienen el calendario elegido y los de conflictos.
         const { data: antes } = await db.from("mkt_equipo").select("google").eq("id", pid).maybeSingle();
         const g0 = (antes?.google ?? {}) as GoogleCfg;
@@ -548,7 +554,7 @@ Deno.serve(async (req) => {
         });
         if (!j.refresh_token) throw new Error("Google no devolvió permiso permanente: quita el acceso de la app en tu cuenta de Google y vuelve a conectar");
         if (e.herramienta === "sheets" && !String(j.scope ?? "").includes("spreadsheets")) throw new Error("Hay que marcar la casilla de permiso para ver tus hojas de cálculo");
-        await db.from("mkt_credenciales").upsert({ empresa_id: e.empresa_id, herramienta: e.herramienta === "sheets" ? "sheets" : "youtube", secreto: j.refresh_token, datos: { por: e.user_id }, updated_at: new Date().toISOString() });
+        await ponerCred(e.empresa_id, e.herramienta === "sheets" ? "sheets" : "youtube", j.refresh_token, { por: e.user_id });
       }
       const c = (await cred(e.empresa_id, e.herramienta))!;
       const r = await PROBAR[e.herramienta](e.empresa_id, c);

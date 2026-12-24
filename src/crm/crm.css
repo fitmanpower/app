@@ -505,3 +505,15 @@ main.cv-main{padding:0;max-width:none;margin:0}
 .seg-aviso{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 10px;margin:0 0 6px;border-radius:10px;background:color-mix(in srgb,#f5c518 18%,var(--bg));border:1px solid color-mix(in srgb,#f5c518 45%,var(--line,#e5e7eb));font-size:13px;color:var(--ink)}
 .seg-aviso span{flex:1 1 240px}
 .seg-aviso .err{flex-basis:100%}
+
+/* WhatsApp por la API oficial: desde qué número se envía, plantillas y envíos fallidos o por revisar */
+.wa-desde{font-size:11.5px;color:var(--mut)}
+.wa-desde em{white-space:nowrap;font-style:normal;font-weight:700;margin-left:6px;padding:1px 7px;border-radius:99px;background:var(--y);color:#1d1d1d}
+.wa-plantilla{display:flex;flex-direction:column;gap:8px;max-height:45vh;overflow:auto;align-items:stretch}
+.wa-plantilla label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-weight:600}
+.wa-plantilla select,.wa-plantilla input{font:inherit;font-weight:400;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:inherit;min-width:0;width:100%}
+.wa-plantilla-vista{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;padding:8px 10px;border:1px dashed var(--line);border-radius:8px}
+.wa-plantilla .btn{align-self:flex-end}
+.wa-mal{display:block;font-size:11.5px;font-weight:600;color:#c62828;margin-top:2px;overflow-wrap:anywhere}
+.wa-mal.revisar{color:#a15c00}
+.cv-nueva select{font:inherit;font-weight:400;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:inherit}

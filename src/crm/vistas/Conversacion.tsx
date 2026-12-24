@@ -10,6 +10,7 @@ import { IcoCarita, IcoCheck, IcoNota, IcoPapelera, IcoChincheta, IcoChispa, Ico
 import { Avatar } from "./PanelChat";
 import { BotonEmojis } from "./Emojis";
 import { AdjuntoWa, esAdjuntoWa, esEtiquetaArchivo, Grabadora, ResumenChat, TextoNota, Transcripcion } from "./WaExtras";
+import { EnviaDesde, EnviarPlantilla, useOficiales, useSalida, ventanaWa } from "./WaOficial";
 import { veMensaje, type FiltroNumeros, type Uso, anclarMensaje, borrarMensaje, enviarArchivo, reaccionarMensaje, enviarMensaje, escucharGrupos, nuevaNota, escucharMensajes, grupoLeido, leerConversaciones, nombresEquipo, leerMensajes, leerMensajesGrupo, marcarLeido, type MensajeGuardado } from "../datos";
 
 type Fuente = { k: string; t: string; tipo: "ig" } | { k: string; t: string; tipo: "doc"; url: string };
@@ -29,11 +30,14 @@ const REACCIONES = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 const clave = (m: MensajeGuardado) => m.mid || `${m.at}|${m.nos}|${m.texto}`;
 /** Reacciones que antes se guardaban como mensaje suelto: ahora van debajo del mensaje reaccionado. */
 const esReaccionSuelta = (m: MensajeGuardado) => m.canal === "WA" && !m.adjunto && /^Reacción /.test(m.texto ?? "");
+/** Por la API oficial el mensaje se apunta antes de enviarlo y su id cambia al salir: mientras tanto no se enseña (ya está la copia «Enviando…»).
+ *  Si lleva más de 2 minutos así, no se sabe si salió. */
+const enCamino = (m: MensajeGuardado) => m.estado === "enviando" && Date.now() - Date.parse(m.at) < 120e3;
 /** Une mensajes sin repetir, en orden. */
 const unir = (a: MensajeGuardado[], b: MensajeGuardado[]) => {
   const mapa = new Map(a.map((m) => [clave(m), m]));
   for (const m of b) {
-    if (esReaccionSuelta(m)) continue;
+    if (esReaccionSuelta(m) || enCamino(m)) continue;
     // Cuando llega el mensaje real, se quita su copia «enviando…» de la pantalla.
     if (m.nos && !m.mid?.startsWith("local:")) for (const [k, x] of mapa) if (x.mid?.startsWith("local:") && !x.fallo && x.texto === m.texto) mapa.delete(k);
     mapa.set(clave(m), { ...mapa.get(clave(m)), ...m });
@@ -178,7 +182,12 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
   const canal: "IG" | "WA" = grupo ? "WA" : via ?? (ultimoLead?.canal === "WA" && tieneWa ? "WA" : tieneIg ? "IG" : "WA");
   const mezcla = !grupo && (msgs ?? []).some((m) => m.canal === "WA") && (msgs ?? []).some((m) => (m.canal ?? "IG") === "IG");
   const ultLead = [...(msgs ?? [])].reverse().find((m) => !m.nos && (m.canal ?? "IG") === "IG")?.at ?? null;
-  const v = canal === "WA" ? { puede: true, txt: "" } : ventana(ultLead);
+  // WhatsApp: se contesta desde el número al que escribió la persona; el servidor lo comprueba otra vez al enviar.
+  const { salida, repetir } = useSalida(sesion.empresaId, canal === "WA" && !grupo ? personaId : null, uso, nMsgs);
+  const oficiales = useOficiales(sesion.empresaId);
+  const esOficial = (m: MensajeGuardado) => oficiales.some((o) => o.numero === m.numero);
+  const sinIA = (m: MensajeGuardado) => oficiales.some((o) => o.numero === m.numero && o.prueba);
+  const v = canal === "WA" ? ventanaWa(grupo ? null : salida) : { ...ventana(ultLead), plantilla: false };
   const destino = grupo ? { grupo: grupo.jid, uso } : { persona: personaId, uso };
   // Soporte: la clienta del grupo y su llamada de seguimiento (botón 📅 y aviso la semana antes; solo lo ve el equipo).
   const seg = useSeguimientoGrupo(sesion.empresaId, uso === "soporte" ? grupo : undefined);
@@ -187,10 +196,10 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
     if (enviando) return;
     setEnviando(true);
     try {
-      const m = await enviarArchivo(sesion.empresaId, destino, f, { nombre, texto: audio ? "" : texto.trim(), audio });
+      const m = await enviarArchivo(sesion.empresaId, destino, f, { nombre, texto: audio ? "" : texto.trim(), audio, numero: grupo ? undefined : salida?.numero, clave: crypto.randomUUID() });
       setMsgs((x) => unir(x ?? [], [m]));
       if (!audio) setTexto("");
-    } catch (e) { aviso((e as Error).message); }
+    } catch (e) { aviso((e as Error).message); repetir(); }
     setEnviando(false);
   };
   // Anclados: los ve todo el equipo arriba del chat (el más reciente primero).
@@ -218,11 +227,18 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
       cita: cita ? { mid: cita.mid, texto: cita.transcripcion || cita.texto || "Mensaje", autor: cita.autor_tel ?? null, n: cita.autor ?? null, nos: cita.nos } : null, envio: { t, nota: esNota, cita: cita ?? null } };
     setMsgs((x) => unir((x ?? []).filter((y) => y.mid !== local.mid), [local]));
     try {
-      const m = esNota ? await nuevaNota(sesion.empresaId, destino, t) : await enviarMensaje(sesion.empresaId, personaId, t, canal, grupo?.jid, cita?.mid, uso);
+      const m = esNota ? await nuevaNota(sesion.empresaId, destino, t) : await enviarMensaje(sesion.empresaId, personaId, t, canal, grupo?.jid, cita?.mid, uso, canal === "WA" && !grupo ? { numero: salida?.numero, clave: local.mid } : {});
       setMsgs((x) => unir((x ?? []).filter((y) => y.mid !== local.mid), [m]));
     } catch (e) {
       setMsgs((x) => (x ?? []).map((y) => (y.mid === local.mid ? { ...y, fallo: (e as Error).message } : y)));
+      repetir(); // quizá ha cambiado el número o se ha cerrado la ventana de 24 h
     }
+  };
+  const mandarPlantilla = async (plantilla: { nombre: string; idioma: string; valores: string[] }) => {
+    try {
+      const m = await enviarMensaje(sesion.empresaId, personaId, "", "WA", undefined, undefined, uso, { numero: salida?.numero, clave: crypto.randomUUID(), plantilla });
+      setMsgs((x) => unir(x ?? [], [m]));
+    } catch (e) { aviso((e as Error).message); repetir(); }
   };
   const enviar = async () => {
     const t0 = texto.trim();
@@ -258,7 +274,7 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
       {f.tipo === "doc" ? <iframe className="crm-doc" src={vistaDoc(f.url)} title={f.t} /> : (
         <>
           <ResumenChat key={grupo?.jid ?? personaId} empresa={sesion.empresaId} persona={grupo ? undefined : personaId} grupo={grupo?.jid}
-            mensajes={msgs ? msgs.filter((m) => m.canal !== "NOTA").length : null} orden={resumir}
+            mensajes={msgs ? msgs.filter((m) => m.canal !== "NOTA" && !sinIA(m)).length : null} orden={resumir}
             alNota={(n) => setMsgs((x) => unir((x ?? []).map((y) => (y.origen === "ia" && y.anclado_at ? { ...y, anclado_at: null } : y)), [n]))} />
           {!!anclados.length && (() => {
             const a = anclados[verAnclado % anclados.length];
@@ -295,15 +311,15 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
                   <div id={"m-" + m.mid} className={"crm-msg" + (m.canal === "NOTA" ? " nota" : m.nos ? " nos" : "") + (seguido ? " seguido" : "") + (media ? " con-media" : "") + (m.anclado_at ? " anclado" : "")}
                     title={esDeSetter(m) ? "Conversación del setter (" + ((m.canal ?? "IG") === "IG" ? "Instagram" : "WhatsApp de setting") + ")" : undefined}
                     style={color ? ({ "--c": color } as CSSProperties) : undefined}>
-                    {editor && canal === "WA" && m.mid?.startsWith("wa:") && <button type="button" className="wa-pin wa-resp" onClick={() => setRespondiendo(m)} title="Responder a este mensaje" aria-label="Responder"><IcoResponder t={14} /></button>}
-                    {editor && m.canal === "WA" && m.mid?.startsWith("wa:") && <button type="button" className="wa-pin wa-reac-btn" onClick={() => setEligiendo(eligiendo === m.mid ? null : m.mid)} title="Reaccionar" aria-label="Reaccionar" aria-expanded={eligiendo === m.mid}><IcoCarita t={14} /></button>}
+                    {editor && canal === "WA" && m.mid?.startsWith("wa:") && !m.mid.startsWith("wa:envio:") && <button type="button" className="wa-pin wa-resp" onClick={() => setRespondiendo(m)} title="Responder a este mensaje" aria-label="Responder"><IcoResponder t={14} /></button>}
+                    {editor && m.canal === "WA" && m.mid?.startsWith("wa:") && !esOficial(m) && <button type="button" className="wa-pin wa-reac-btn" onClick={() => setEligiendo(eligiendo === m.mid ? null : m.mid)} title="Reaccionar" aria-label="Reaccionar" aria-expanded={eligiendo === m.mid}><IcoCarita t={14} /></button>}
                     {eligiendo === m.mid && (
                       <div className="wa-elegir" role="menu" aria-label="Elegir reacción">
                         {REACCIONES.map((e) => <button key={e} type="button" role="menuitem" className={m.reacciones?.nos?.e === e ? "on" : ""} onClick={() => void reaccionar(m, e)} title={m.reacciones?.nos?.e === e ? "Quitar reacción" : "Reaccionar " + e}>{e}</button>)}
                         <button type="button" className="x" onClick={() => setEligiendo(null)} aria-label="Cerrar">×</button>
                       </div>
                     )}
-                    {editor && !m.borrado_at && (m.canal === "NOTA" ? !m.mid.startsWith("local") : m.canal === "WA" && m.mid?.startsWith("wa:") && (m.nos || grupo)) && <button type="button" className="wa-pin wa-borrar" onClick={() => void borrar(m)} title={m.canal === "NOTA" ? "Borrar nota" : "Eliminar para todos"} aria-label="Borrar mensaje"><IcoPapelera t={14} /></button>}
+                    {editor && !m.borrado_at && (m.canal === "NOTA" ? !m.mid.startsWith("local") : m.canal === "WA" && m.mid?.startsWith("wa:") && !esOficial(m) && (m.nos || grupo)) && <button type="button" className="wa-pin wa-borrar" onClick={() => void borrar(m)} title={m.canal === "NOTA" ? "Borrar nota" : "Eliminar para todos"} aria-label="Borrar mensaje"><IcoPapelera t={14} /></button>}
                     {editor && m.mid && !m.mid.startsWith("local") && <button type="button" className="wa-pin" onClick={() => anclar(m, !m.anclado_at)} title={m.anclado_at ? "Desanclar" : "Anclar para todo el equipo"} aria-label={m.anclado_at ? "Desanclar" : "Anclar"}><IcoChincheta t={14} /></button>}
                     {m.canal === "NOTA" && <span className="x">{m.origen === "ia" ? <><IcoChispa t={12} /> Resumen IA · nota interna</> : m.origen === "lead" ? <><IcoNota t={12} /> Lo que ha hecho el lead · nota interna</> : <><IcoNota t={12} /> Nota interna · {autorNos(m)}</>}</span>}
                     {nombre && !seguido && <span className="autor">{nombre}{m.autor && m.autor_tel ? <small> +{m.autor_tel}</small> : null}</span>}
@@ -320,14 +336,16 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
                       );
                     })()}
                     {m.borrado_at ? <i className="wa-borrado"><IcoPapelera t={14} /> Se eliminó este mensaje</i> : <>
-                    {media && m.adjunto ? <AdjuntoWa empresa={sesion.empresaId} mid={m.mid} adjunto={m.adjunto} nos={m.nos} transcripcion={m.transcripcion} /> : m.adjunto && (/\.(jpe?g|png|webp|gif)|fbcdn|cdninstagram|lookaside/.test(m.adjunto) ? <img src={m.adjunto} alt="Adjunto" loading="lazy" /> : <a href={m.adjunto} target="_blank" rel="noreferrer">Adjunto ↗</a>)}
-                    {texto ? (m.canal === "NOTA" ? <span className="t"><TextoNota t={texto} /></span> : <>{(() => { const v = videoDe(texto); return v ? <VideoEnlace v={v} /> : null; })()}<span className="t">{conEnlaces(texto)}</span>{videoDe(texto) && !m.mid.startsWith("local:") && <Transcripcion empresa={sesion.empresaId} mid={m.mid} inicial={m.transcripcion} video />}</>) : !m.adjunto && <i>(sin texto)</i>}
+                    {media && m.adjunto ? <AdjuntoWa empresa={sesion.empresaId} mid={m.mid} adjunto={m.adjunto} nos={m.nos} transcripcion={m.transcripcion} sinIA={sinIA(m)} /> : m.adjunto && (/\.(jpe?g|png|webp|gif)|fbcdn|cdninstagram|lookaside/.test(m.adjunto) ? <img src={m.adjunto} alt="Adjunto" loading="lazy" /> : <a href={m.adjunto} target="_blank" rel="noreferrer">Adjunto ↗</a>)}
+                    {texto ? (m.canal === "NOTA" ? <span className="t"><TextoNota t={texto} /></span> : <>{(() => { const v = videoDe(texto); return v ? <VideoEnlace v={v} /> : null; })()}<span className="t">{conEnlaces(texto)}</span>{videoDe(texto) && !m.mid.startsWith("local:") && !sinIA(m) && <Transcripcion empresa={sesion.empresaId} mid={m.mid} inicial={m.transcripcion} video />}</>) : !m.adjunto && <i>(sin texto)</i>}
                     </>}
                     {m.mid?.startsWith("local:") && (m.fallo
                       ? <button type="button" className="wa-fallo" onClick={() => m.envio && void mandar(m.envio.t, m.envio.nota, m.envio.cita, m.mid)} title={m.fallo}>No se envió · Reintentar</button>
                       : <span className="wa-enviando">Enviando…</span>)}
+                    {m.estado === "fallido" && <span className="wa-mal">No se ha entregado. {m.error}</span>}
+                    {(m.estado === "revisar" || m.estado === "enviando") && <span className="wa-mal revisar">Para revisar. {m.error || "No se sabe si salió: compruébalo antes de volver a escribirle"}</span>}
                     <span className="h">{mezcla && m.canal !== "NOTA" ? ((m.canal ?? "IG") === "WA" ? "WhatsApp · " : "Instagram · ") : ""}{m.nos && m.canal !== "NOTA" ? <span className="quien">{autorNos(m)} · </span> : null}{hora(m.at)}
-                      {m.nos && m.canal !== "NOTA" && m.estado && !m.mid.startsWith("local:") && !m.borrado_at && (
+                      {m.nos && m.canal !== "NOTA" && m.estado && !["fallido", "revisar", "enviando"].includes(m.estado) && !m.mid.startsWith("local:") && !m.borrado_at && (
                         <span className={"wa-check" + (m.estado === "leido" ? " leido" : "")} title={m.estado === "leido" ? "Leído" : m.estado === "entregado" ? "Entregado" : "Enviado"} aria-label={m.estado === "leido" ? "Leído" : m.estado === "entregado" ? "Entregado" : "Enviado"}>
                           <IcoCheck doble={m.estado !== "enviado"} />
                         </span>
@@ -351,7 +369,9 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
                   {(["IG", "WA"] as const).map((k) => <button key={k} type="button" className={"crm-bd-chip" + (canal === k ? " on" : "")} onClick={() => setVia(k)}>{k === "IG" ? "Instagram" : "WhatsApp"}</button>)}
                 </div>
               )}
+              {!nota && canal === "WA" && !grupo && <EnviaDesde s={salida} />}
               {!nota && v.txt && <div className={"crm-ventana" + (v.puede ? "" : " no")}>{v.txt}</div>}
+              {!nota && v.plantilla && salida?.numero && <EnviarPlantilla key={salida.numero} empresa={sesion.empresaId} numero={salida.numero} alEnviar={mandarPlantilla} />}
               {respondiendo && !nota && canal === "WA" && (
                 <div className="wa-respondiendo" style={!respondiendo.nos ? ({ "--q": colorDe(respondiendo.autor_tel || respondiendo.autor || respondiendo.contacto || "lead") } as CSSProperties) : undefined}>
                   <div><b>{respondiendo.nos ? "Tú" : respondiendo.autor || titulo || "Contacto"}</b><span>{(respondiendo.transcripcion || respondiendo.texto || "Mensaje").slice(0, 160)}</span></div>
@@ -366,7 +386,7 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
                 <div className={"wa-extras" + (extras ? " abierto" : "")}>
                 <button type="button" className={"wa-icono" + (nota ? " on" : "")} onClick={() => setNota(!nota)} title={nota ? "Volver a escribir un mensaje" : "Escribir una nota interna (no se envía)"} aria-label="Nota interna"><IcoNota /></button>
                 {canal === "WA" && !nota && <>
-                  <button type="button" className="wa-icono" disabled={enviando} onClick={() => archivoRef.current?.click()} title="Enviar foto, vídeo o documento" aria-label="Adjuntar"><IcoClip /></button>
+                  <button type="button" className="wa-icono" disabled={enviando || !v.puede} onClick={() => archivoRef.current?.click()} title="Enviar foto, vídeo o documento" aria-label="Adjuntar"><IcoClip /></button>
                   <input ref={archivoRef} type="file" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void subir(f, f.name); }} />
                 </>}
                 {!nota && !grupo && <BotonEnlaceReserva empresa={sesion.empresaId} personaId={personaId} canal={canal} disabled={!v.puede}
@@ -375,12 +395,12 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
                 <BotonEmojis disabled={!v.puede && !nota} alElegir={ponerEmoji} />
                 </div>
                 <textarea ref={cajaTexto} onFocus={() => setExtras(false)} value={texto} onChange={(e) => setTexto(e.target.value)}
-                  placeholder={nota ? "Escribe la nota" : v.puede ? "Escribe un mensaje" : "No se puede escribir ahora"}
+                  placeholder={nota ? "Escribe la nota" : v.puede ? "Escribe un mensaje" : v.plantilla ? "Solo plantillas" : "No se puede escribir ahora"}
                   disabled={!v.puede && !nota} rows={Math.min(6, Math.max(1, texto.split("\n").length))} maxLength={nota || canal === "WA" ? 4000 : 1000}
                   onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviar(); } }} />
                 {texto.trim() || nota || canal !== "WA"
                   ? <button type="button" className="wa-redondo" onClick={enviar} disabled={(!v.puede && !nota) || !texto.trim()} title={nota ? "Guardar nota" : "Enviar"} aria-label={nota ? "Guardar nota" : "Enviar"}>{nota ? <IcoNota /> : <IcoEnviar />}</button>
-                  : <Grabadora disabled={enviando} alTerminar={(b) => void subir(b, `audio.${b.type.includes("ogg") ? "ogg" : b.type.includes("mp4") ? "m4a" : "webm"}`, true)} />}
+                  : <Grabadora disabled={enviando || !v.puede} oficial={salida?.modo === "api"} alTerminar={(b) => void subir(b, `audio.${b.type.includes("ogg") ? "ogg" : b.type.includes("mp4") ? "m4a" : "webm"}`, true)} />}
               </div>
             </div>
           )}

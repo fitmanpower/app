@@ -1,5 +1,5 @@
 "use client";
-import { leerNumerosUso } from "@/crm/datos";
+import { leerNumerosUso, leerOficiales } from "@/crm/datos";
 // Conexiones › WhatsApp: varios números, cada uno conectado por la API oficial de Meta, vinculado por QR (Whapi.Cloud)
 // o vinculado por QR en nuestro propio servidor Evolution API (credencial «evolution»: dirección + API key).
 // Cada número es una credencial «wa_xxxxxxxx»; lo visible (nombre, número, modo, de quién…) queda en mkt_conexiones.cfg.
@@ -8,11 +8,12 @@ import { supabase } from "@/lib/supabase";
 import { fallo } from "../../datos/sesion";
 import { leerEquipo } from "@/ventas/datos";
 import { importarHistorial } from "@/crm/datos";
+import { recepcionOficial, WhatsappOficial } from "./WhatsappOficial";
 import type { Persona } from "@/ventas/logica";
 
 type Numero = {
   id: string; estado: string; detalle: string;
-  cfg: { nombre?: string; numero?: string; modo?: "api" | "qr" | "evo"; instancia?: string; equipo_id?: string | null; principal?: boolean; uso?: "setting" | "closer" | "soporte"; phone_number_id?: string; plantilla?: string; idioma?: string; conectado?: boolean };
+  cfg: { nombre?: string; numero?: string; modo?: "api" | "qr" | "evo"; instancia?: string; equipo_id?: string | null; principal?: boolean; uso?: "setting" | "closer" | "soporte"; /** Número oficial en modo prueba. */ prueba?: boolean; phone_number_id?: string; waba_id?: string; recibe?: boolean; plantilla?: string; idioma?: string; conectado?: boolean };
 };
 type Instancia = { nombre: string; numero: string; perfil: string; estado: string };
 type Servidor = { estado: string; detalle: string; url: string; instancias: Instancia[]; webhook_global?: string } | null;
@@ -41,8 +42,9 @@ export function WhatsappNumeros({ empresa, admin, onCambio, extra }: { empresa: 
   const leer = useCallback(() => Promise.all([
     supabase().from("mkt_conexiones").select("herramienta,estado,detalle,cfg").eq("empresa_id", empresa).like("herramienta", "wa\\_%"),
     leerNumerosUso(empresa).catch(() => []),
-  ]).then(([{ data }, usos]) => ((data ?? []) as { herramienta: string; estado: string; detalle: string; cfg: Numero["cfg"] }[])
-      .filter((x) => x.estado !== "pendiente").map((x) => ({ id: x.herramienta, estado: x.estado, detalle: x.detalle, cfg: { ...(x.cfg ?? {}), uso: usos.find((u) => u.numero === x.herramienta)?.uso ?? "setting" } }))), [empresa]);
+    leerOficiales(empresa).catch(() => []),
+  ]).then(([{ data }, usos, oficiales]) => ((data ?? []) as { herramienta: string; estado: string; detalle: string; cfg: Numero["cfg"] }[])
+      .filter((x) => x.estado !== "pendiente").map((x) => ({ id: x.herramienta, estado: x.estado, detalle: x.detalle, cfg: { ...(x.cfg ?? {}), uso: usos.find((u) => u.numero === x.herramienta)?.uso ?? "setting", prueba: oficiales.some((o) => o.numero === x.herramienta && o.prueba) } }))), [empresa]);
   const cargar = useCallback(() => { leer().then((l) => { setLista(l); onCambio(); }); }, [leer, onCambio]);
   useEffect(() => {
     leer().then(setLista);
@@ -74,7 +76,7 @@ export function WhatsappNumeros({ empresa, admin, onCambio, extra }: { empresa: 
         <div key={n.id} className="wa-fila">
           <button type="button" className="wa-num" onClick={() => admin && setEditando(n)} title={admin ? "Editar" : ""}>
             <span className={"wa-punto " + (conectado(n) ? "ok" : "mal")} />
-            <span className="wa-txt"><b>{n.cfg.nombre || n.cfg.numero || "Número sin nombre"} <em className={"wa-est " + (conectado(n) ? "ok" : "mal")}>{estadoTxt(n)}</em></b>
+            <span className="wa-txt"><b>{n.cfg.nombre || n.cfg.numero || "Número sin nombre"} <em className={"wa-est " + (conectado(n) ? "ok" : "mal")}>{estadoTxt(n)}</em>{n.cfg.prueba && <em className="wa-est prueba">Modo prueba</em>}</b>
               <small>{n.cfg.numero || "sin teléfono aún"} · {quien(n)}{n.cfg.principal ? " · principal" : ""} · {n.cfg.modo === "api" ? "API oficial: solo chats" : n.cfg.modo === "evo" ? "QR servidor propio: chats y grupos" : "QR Whapi (antiguo)"}</small>
               {!conectado(n) && n.detalle && <small>{n.detalle}</small>}</span>
           </button>
@@ -95,7 +97,7 @@ export function WhatsappNumeros({ empresa, admin, onCambio, extra }: { empresa: 
           ))}
         </div>
       )}
-      {admin && <button type="button" className="btn ghost" onClick={() => setEditando({ id: nuevoId(), estado: "nuevo", detalle: "", cfg: { modo: "api", principal: !lista.length, idioma: "es" } })}>+ Añadir número por API oficial de Meta (solo chats, no grupos)</button>}
+      {admin && <button type="button" className="btn ghost" onClick={() => setEditando({ id: nuevoId(), estado: "nuevo", detalle: "", cfg: { modo: "api", principal: false, idioma: "es" } })}>+ Añadir número por API oficial de Meta (solo chats, no grupos)</button>}
       <p className="meta" style={{ margin: 0 }}>Pulsa un número para cambiar su nombre, de quién es o para qué se usa. Cada persona del equipo también puede conectar el suyo desde Mi agenda.</p>
       {admin && <ServidorEvolution empresa={empresa} servidor={servidor} onCambio={leerServidor} />}
     </div>
@@ -229,7 +231,11 @@ function EditarNumero({ n, empresa, equipo, servidor, onVolver }: { n: Numero; e
   const [ocupado, setOcupado] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
   const [qr, setQr] = useState<string | null>(null);
-  const nuevo = n.estado === "nuevo";
+  const [guardado, setGuardado] = useState(n.estado !== "nuevo"); // al guardar uno nuevo se sigue en la misma pantalla
+  const nuevo = !guardado;
+  const [version, setVersion] = useState(0);
+  const [prueba, setPrueba] = useState(true); // número oficial en modo prueba: no puede ser el principal
+  const alCambiarPrueba = useCallback((p: boolean) => { setPrueba(p); if (p) setC((x) => (x.modo === "api" && x.principal ? { ...x, principal: false } : x)); }, []);
   const api = c.modo === "api";
   const evo = c.modo === "evo";
   const [nuevaInst, setNuevaInst] = useState("");
@@ -253,8 +259,8 @@ function EditarNumero({ n, empresa, equipo, servidor, onVolver }: { n: Numero; e
         await llamar("evo_crear", n.id, empresa, { instancia });
         setC({ ...c, instancia });
       }
-      const datos = { nombre: c.nombre?.trim() ?? "", numero: c.numero?.trim() ?? "", modo: c.modo ?? "qr", instancia: evo ? instancia : "", equipo_id: c.equipo_id || "", principal: c.principal ? "1" : "", uso: c.uso || "setting",
-        phone_number_id: c.phone_number_id?.trim() ?? "", plantilla: c.plantilla?.trim() ?? "", idioma: c.idioma?.trim() || "es" };
+      const datos = { nombre: c.nombre?.trim() ?? "", numero: c.numero?.trim() ?? "", modo: c.modo ?? "qr", instancia: evo ? instancia : "", equipo_id: c.equipo_id || "", principal: c.principal && !(api && prueba) ? "1" : "", uso: c.uso || "setting",
+        phone_number_id: c.phone_number_id?.trim() ?? "", waba_id: c.waba_id?.trim() ?? "", plantilla: c.plantilla?.trim() ?? "", idioma: c.idioma?.trim() || "es" };
       if (!token.trim() && nuevo && !evo) throw new Error("Pega el token");
       if (token.trim() || (evo && nuevo)) {
         // En el servidor propio el número no tiene token propio: la API key es la del servidor.
@@ -265,7 +271,9 @@ function EditarNumero({ n, empresa, equipo, servidor, onVolver }: { n: Numero; e
         const { error } = await supabase().rpc("mkt_guardar_datos_credencial", { eid: empresa, herr: n.id, nuevos: datos });
         fallo(error);
       }
+      setGuardado(true);
       const r = await llamar("probar", n.id, empresa);
+      setVersion((x) => x + 1);
       if (r.ok) setMsg({ ok: true, t: r.detalle ?? "Conectado" });
       else if (r.qr && !api) await verQr();
       else setMsg({ ok: false, t: r.detalle ?? "No ha funcionado" });
@@ -281,9 +289,14 @@ function EditarNumero({ n, empresa, equipo, servidor, onVolver }: { n: Numero; e
     } catch (e) { setMsg({ ok: false, t: (e as Error).message }); }
   };
   const quitar = async () => {
+    if (api && !window.confirm("¿Quitar este número de la app? Se borra su token y la app deja de recibir sus mensajes. El número sigue igual en Meta y en Funnelchat.")) return;
     setOcupado(true);
-    try { const { error } = await supabase().rpc("mkt_guardar_credencial", { eid: empresa, herr: n.id, secreto: "", datos: {} }); fallo(error); onVolver(); }
-    catch (e) { setMsg({ ok: false, t: (e as Error).message }); setOcupado(false); }
+    try {
+      // Primero se deja de recibir (hace falta el token). Si Meta no contesta, se quita igual: la app ignora esos avisos.
+      if (api) await recepcionOficial(empresa, n.id, false).catch(() => {});
+      const { error } = await supabase().rpc("mkt_guardar_credencial", { eid: empresa, herr: n.id, secreto: "", datos: {} });
+      fallo(error); onVolver();
+    } catch (e) { setMsg({ ok: false, t: (e as Error).message }); setOcupado(false); }
   };
 
   return (
@@ -305,17 +318,18 @@ function EditarNumero({ n, empresa, equipo, servidor, onVolver }: { n: Numero; e
           <option value="setting">Setting: chats con leads (Conversaciones)</option>
           <option value="closer">Closer: prellamadas y follow-ups, solo con quien ha agendado</option>
           <option value="soporte">Coach: grupos de soporte con clientas</option></select></label>}
-        <label className="wa-ck"><input type="checkbox" checked={!!c.principal} onChange={(e) => setC({ ...c, principal: e.target.checked })} />Número principal de la empresa</label>
+        <label className="wa-ck"><input type="checkbox" checked={!!c.principal && !(api && prueba)} disabled={api && prueba} onChange={(e) => setC({ ...c, principal: e.target.checked })} />Número principal de la empresa{api && prueba ? " (no disponible en modo prueba)" : ""}</label>
       </div>
       {api ? (
         <>
           <ol className="pasos">
-            <li>En <a href="https://business.facebook.com/wa/manage/phone-numbers/" target="_blank" rel="noopener noreferrer">WhatsApp Manager ↗</a> añade el número y copia su <b>Phone number ID</b>.</li>
-            <li>En <b>Configuración del negocio › Usuarios del sistema</b>, genera un <b>token permanente</b> con permiso <code>whatsapp_business_messaging</code> y pégalo abajo.</li>
+            <li>En <a href="https://business.facebook.com/wa/manage/phone-numbers/" target="_blank" rel="noopener noreferrer">WhatsApp Manager ↗</a> copia el <b>Phone number ID</b> del número y el <b>ID de la cuenta de WhatsApp</b> que debe pagar los mensajes.</li>
+            <li>En <b>Configuración del negocio › Usuarios del sistema</b>, da acceso solo a esa cuenta de WhatsApp y genera un <b>token permanente</b> para la app de Meta de Conexiones, con los permisos <code>whatsapp_business_messaging</code> y <code>whatsapp_business_management</code>. Pégalo abajo.</li>
             <li>Para avisos fuera de una conversación, crea una plantilla de tipo <b>Utilidad</b> con una variable, por ejemplo «Hola, te escribimos de FitManPower: {"{{1}}"}», y escribe su nombre abajo.</li>
           </ol>
           <div className="wa-2">
             <label>Phone number ID<input type="text" value={c.phone_number_id ?? ""} onChange={(e) => setC({ ...c, phone_number_id: e.target.value })} /></label>
+            <label>ID de la cuenta de WhatsApp (la que paga)<input type="text" inputMode="numeric" value={c.waba_id ?? ""} onChange={(e) => setC({ ...c, waba_id: e.target.value })} /></label>
             <label>Plantilla (opcional)<input type="text" value={c.plantilla ?? ""} placeholder="aviso_llamada" onChange={(e) => setC({ ...c, plantilla: e.target.value })} /></label>
             <label>Idioma de la plantilla<input type="text" value={c.idioma ?? "es"} onChange={(e) => setC({ ...c, idioma: e.target.value })} /></label>
           </div>
@@ -348,11 +362,12 @@ function EditarNumero({ n, empresa, equipo, servidor, onVolver }: { n: Numero; e
       {qr && <div className="wa-qr"><img src={qr} alt="Código QR para vincular WhatsApp" /><p className="meta">Escanéalo desde WhatsApp › Dispositivos vinculados. Se comprueba solo cada pocos segundos. <button type="button" className="btn ghost" onClick={verQr}>Nuevo QR</button></p></div>}
       {msg && <p className={msg.ok ? "con-ok" : "con-mal"}>{msg.ok ? "✓ " : ""}{msg.t}</p>}
       <div className="acciones">
-        <button className="btn primary" type="submit" disabled={ocupado || (!evo && !c.numero?.trim()) || (api && !c.phone_number_id?.trim())}>{ocupado ? "Guardando…" : "Guardar"}</button>
+        <button className="btn primary" type="submit" disabled={ocupado || (!evo && !c.numero?.trim()) || (api && (!c.phone_number_id?.trim() || !c.waba_id?.trim()))}>{ocupado ? "Guardando…" : "Guardar"}</button>
         {!nuevo && !api && <button className="btn ghost" type="button" onClick={verQr}>Mostrar QR</button>}
         {!nuevo && <button className="btn ghost danger" type="button" disabled={ocupado} onClick={quitar}>Quitar número</button>}
       </div>
-      {!evo && <p className="meta">🔒 El token se guarda cifrado en el servidor.</p>}
+      {!evo && <p className="meta">🔒 El token se guarda cifrado en el servidor.{api ? " Al guardar se comprueba, solo con consultas, que llega a la cuenta que paga y no a la de Funnelchat. No se envía ni se registra nada." : ""}</p>}
+      {api && !nuevo && <WhatsappOficial empresa={empresa} numero={n.id} recibe={!!n.cfg.recibe} version={version} onCambio={alCambiarPrueba} />}
     </form>
   );
 }

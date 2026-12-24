@@ -16,6 +16,7 @@
 //   POST ?accion=probar_alerta (JWT admin, {empresa}) manda una alerta de prueba al webhook externo
 // Despliegue con verify_jwt = false: la función valida el JWT o la clave del cron.
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { avisoOficial } from "./wa-oficial.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type, apikey, x-client-info, x-sync-key" };
@@ -589,18 +590,11 @@ async function ejecutarPasos(t0: number) {
 /** Hora en Madrid (0-23). */
 const horaMadrid = (d = new Date()) => Number(new Intl.DateTimeFormat("es-ES", { hour: "numeric", hourCycle: "h23", timeZone: "Europe/Madrid" }).format(d));
 
-async function enviarPrivado(eid: string, n: { herramienta: string; secreto: string; datos: Record<string, any> }, tel: string, texto: string, plantilla?: string) {
+async function enviarPrivado(eid: string, n: { herramienta: string; secreto: string; datos: Record<string, any> }, tel: string, texto: string, plantilla: string | undefined, clave: string) {
   const d = n.datos ?? {};
   if (d.modo === "api") {
-    const tpl = plantilla || d.plantilla;
-    const cuerpo = tpl
-      ? { type: "template", template: { name: tpl, language: { code: d.idioma || "es" }, components: [{ type: "body", parameters: [{ type: "text", text: texto.replace(/\s*\n+\s*/g, " · ").slice(0, 1000) }] }] } }
-      : { type: "text", text: { body: texto, preview_url: true } };
-    const r = await fetch(`https://graph.facebook.com/v23.0/${encodeURIComponent(d.phone_number_id)}/messages`, {
-      method: "POST", headers: { authorization: `Bearer ${n.secreto}`, "content-type": "application/json" },
-      body: JSON.stringify({ messaging_product: "whatsapp", to: tel, ...cuerpo }), signal: AbortSignal.timeout(20000),
-    });
-    if (!r.ok) throw new Error(`API de WhatsApp ${r.status}: ${(await r.text()).slice(0, 200)}`);
+    const r = await avisoOficial(db, { eid, numero: n.herramienta, tel, origen: "comunidades", texto, plantilla, clave });
+    if (!r.ok) throw Object.assign(new Error(r.error), { definitivo: true });
     return;
   }
   const s = await servidor(eid);
@@ -628,8 +622,14 @@ async function procesarPrivados(t0: number) {
     const ns = creds.get(p.empresa_id)!;
     const api = p.via === "api";
     const n = ns.find((x: any) => x.herramienta === (p.numero || r.numero) && (api ? x.datos?.modo === "api" : x.datos?.modo === "evo"))
-      ?? (api ? ns.find((x: any) => x.datos?.modo === "api") : ns.find((x: any) => x.herramienta === c.numero && x.datos?.modo === "evo") ?? ns.find((x: any) => x.datos?.modo === "evo" && x.datos?.principal) ?? ns.find((x: any) => x.datos?.modo === "evo"));
-    if (!n) { await db.from("mkt_com_privados").update({ estado: "fallido", error: api ? "No hay número de la API oficial conectado" : "No hay número conectado por QR" }).eq("id", p.id); continue; }
+      ?? (api ? null : // un número oficial no se elige solo
+        ns.find((x: any) => x.herramienta === c.numero && x.datos?.modo === "evo") ?? ns.find((x: any) => x.datos?.modo === "evo" && x.datos?.principal) ?? ns.find((x: any) => x.datos?.modo === "evo"));
+    if (!n) {
+      const error = api ? "Nadie ha elegido el número oficial (o ya no está conectado). Elígelo en la automatización de la campaña" : "No hay número conectado por QR";
+      await db.from("mkt_com_privados").update({ estado: "fallido", error }).eq("id", p.id);
+      if (api) await log(p.empresa_id, "aviso", "privado", `«${c.nombre}»: no se ha mandado un privado de bienvenida. ${error}`, { campana: c.id, privado: p.id });
+      continue;
+    }
     if (!api) {
       if (r.horario !== false) { const h = horaMadrid(); if (h < 9 || h >= 21) { await pospone(30); continue; } }
       if ((usados.get(n.herramienta) ?? 0) >= 1) continue;
@@ -647,12 +647,13 @@ async function procesarPrivados(t0: number) {
     if (p.persona_id) { const { data: per } = await db.from("mkt_personas").select("nombre").eq("id", p.persona_id).maybeSingle(); nombre = String(per?.nombre ?? "").split(" ")[0]; }
     const texto = rellenar(String(r.valor ?? ""), varsDe(c)).replace(/\{\s*nombre\s*\}/gi, nombre).replace(/\{\s*campa(ñ|n)a\s*\}/gi, c.nombre).replace(/ {2,}/g, " ").replace(/ ([,.!?])/g, "$1").trim();
     try {
-      await enviarPrivado(p.empresa_id, n, p.tel, texto, r.plantilla);
+      await enviarPrivado(p.empresa_id, n, p.tel, texto, r.plantilla, `com:${p.id}`);
       await db.from("mkt_com_privados").update({ estado: "enviado", enviado_at: new Date().toISOString(), error: null }).eq("id", p.id);
       hechos++;
     } catch (e) {
       const err = String((e as Error).message ?? e).slice(0, 300);
-      if (p.intentos + 1 >= 3) {
+      // La API oficial ha dicho que no, o no se sabe si salió: no se reintenta solo.
+      if (p.intentos + 1 >= 3 || (e as { definitivo?: boolean }).definitivo) {
         await db.from("mkt_com_privados").update({ estado: "fallido", error: err }).eq("id", p.id);
         await log(p.empresa_id, "aviso", "privado", `«${c.nombre}»: no se pudo mandar un privado de bienvenida: ${err}`, { campana: c.id, privado: p.id });
       } else await db.from("mkt_com_privados").update({ estado: "pendiente", error: err, proximo_at: new Date(Date.now() + 5 * 60000 * (p.intentos + 1)).toISOString() }).eq("id", p.id);

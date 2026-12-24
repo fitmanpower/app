@@ -14,6 +14,7 @@
 // Despliegue con verify_jwt = false: Evolution no manda JWT; la función comprueba el token.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { ia, juntar, LimiteIA, transcribir, verVideo } from "./ia.ts";
+import { enPrueba, enviarOficial, pedirOficial } from "./wa-oficial.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const ok = () => new Response("ok");
@@ -576,8 +577,9 @@ async function acciones(req: Request, accion: string, eid: string, body: any): P
     const adj = String(m?.adjunto ?? "");
     if (!adj) return json({ error: "Este mensaje no tiene archivo" }, 404);
     await asegurarBucket();
-    if (!adj.startsWith("st:") && !adj.startsWith("evo:")) return json({ url: adj }); // enlace normal (Instagram)
-    const ruta = await copiarMedia(eid, mid, adj);
+    const meta = adj.startsWith("meta:"); // recibido por la API oficial y aún sin copiar
+    if (!adj.startsWith("st:") && !adj.startsWith("evo:") && !meta) return json({ url: adj }); // enlace normal (Instagram)
+    const ruta = meta ? (await pedirOficial(db, "media", { eid, mid }, 90000)).ruta as string | null : await copiarMedia(eid, mid, adj);
     if (!ruta) return json({ error: "El servidor ya no tiene este archivo" }, 404);
     const { data: f, error } = await db.storage.from(BUCKET).createSignedUrl(ruta, 3600);
     if (error) throw new Error(error.message);
@@ -613,10 +615,6 @@ async function acciones(req: Request, accion: string, eid: string, body: any): P
       contacto = u?.[0]?.contacto ?? String(per.telefono ?? "").replace(/\D/g, "");
       if (contacto.length < 8) return json({ error: "Esta persona no tiene teléfono" }, 400);
     }
-    const { data: ult } = await db.from("mkt_mensajes").select("numero").eq("empresa_id", eid).eq("canal", "WA").eq("contacto", contacto).not("numero", "is", null).order("at", { ascending: false }).limit(1);
-    // Por el número del apartado desde el que se envía: Closer, el del closer (solo a quien ha agendado con él); Setting, los de setting.
-    const usoDe = (x: { datos: Record<string, any> }) => String(x.datos?.uso || "setting");
-    let evos = await numeros(eid);
     if (body.uso === "closer" && !grupo) {
       const { data: rol } = await db.from("mkt_miembros").select("rol").eq("empresa_id", eid).eq("user_id", uid).maybeSingle();
       const { data: eq } = await db.from("mkt_equipo").select("id").eq("empresa_id", eid).eq("user_id", uid);
@@ -625,17 +623,28 @@ async function acciones(req: Request, accion: string, eid: string, body: any): P
       if (rol?.rol !== "admin") cq = cq.in("equipo_id", mio.length ? mio : ["00000000-0000-0000-0000-000000000000"]);
       const { data: cita } = await cq;
       if (!persona || !cita?.length) return json({ error: "Desde Closer solo se puede escribir a personas que han agendado una llamada contigo" }, 403);
-      evos = evos.filter((x) => usoDe(x) === "closer");
-      if (!evos.length) return json({ error: "No hay ningún número de closer conectado (Conexiones › WhatsApp, uso «Closer»)" }, 400);
-      const mios = evos.filter((x) => mio.includes(String(x.datos?.equipo_id ?? "")));
-      if (mios.length) evos = mios;
-    } else if (!grupo) {
-      evos = evos.filter((x) => usoDe(x) === "setting");
     }
-    const n = evos.find((x) => x.herramienta === ult?.[0]?.numero) ?? evos.find((x) => x.datos?.principal) ?? evos[0];
-    if (!n) return json({ error: "No hay ningún número de WhatsApp en el servidor propio" }, 400);
+    // En un grupo, por el número que está en él. A una persona, por el número al que escribió; si ese no puede, error: nunca otro.
+    let n: { herramienta: string; datos: Record<string, any> } | undefined;
+    if (grupo) {
+      const evos = await numeros(eid);
+      const { data: ult } = await db.from("mkt_mensajes").select("numero").eq("empresa_id", eid).eq("canal", "WA").eq("contacto", contacto).not("numero", "is", null).order("at", { ascending: false }).limit(1);
+      n = evos.find((x) => x.herramienta === ult?.[0]?.numero) ?? evos.find((x) => x.datos?.principal) ?? evos[0];
+    } else {
+      const { data: d, error } = await db.rpc("mkt_wa_desde", { eid, p_contacto: contacto, p_uso: body.uso === "closer" ? "closer" : "setting", p_uid: uid });
+      if (error || d.error) return json({ error: d?.error ?? `No se ha enviado: ${error?.message}` }, 400);
+      if (body.numero && body.numero !== d.numero) return json({ error: `No se ha enviado: esta conversación va ahora por «${d.nombre}»${d.telefono ? ` (${d.telefono})` : ""}. Revisa el número y vuelve a enviarlo`, codigo: "numero" }, 409);
+      const { data: c } = await db.from("mkt_credenciales").select("herramienta,datos").eq("empresa_id", eid).eq("herramienta", d.numero).maybeSingle();
+      n = c ?? undefined;
+    }
+    if (!n) return json({ error: "Ese número de WhatsApp no está conectado (Conexiones › WhatsApp)" }, 400);
     const { data: f, error: e1 } = await db.storage.from(BUCKET).createSignedUrl(ruta, 3600);
     if (e1) throw new Error(e1.message);
+    if (n.datos?.modo === "api") {
+      const r = await enviarOficial(db, { eid, numero: n.herramienta, tel: contacto, origen: "manual", uid, clave: String(body.clave || crypto.randomUUID()), persona,
+        contenido: { tipo: "media", url: f.signedUrl, mime, nombre, texto, adjunto: `st:${ruta}|${mime}|${nombre.replace(/\|/g, " ")}`, voz: !!body.audio } });
+      return r.mensaje ? json({ ok: r.ok, mensaje: r.mensaje }) : json({ error: r.error, codigo: r.codigo }, 400);
+    }
     const s = await servidor(eid);
     const inst = encodeURIComponent(n.datos.instancia);
     const j = body.audio
@@ -688,9 +697,10 @@ async function acciones(req: Request, accion: string, eid: string, body: any): P
   if (accion === "transcribir") {
     await miembro(req, eid);
     const mid = String(body.mid ?? "");
-    const { data: m } = await db.from("mkt_mensajes").select("mid,adjunto,texto,transcripcion").eq("empresa_id", eid).eq("mid", mid).maybeSingle();
+    const { data: m } = await db.from("mkt_mensajes").select("mid,adjunto,texto,transcripcion,numero").eq("empresa_id", eid).eq("mid", mid).maybeSingle();
     if (!m) return json({ error: "Mensaje no encontrado" }, 404);
     if (m.transcripcion) return json({ transcripcion: m.transcripcion });
+    if (m.numero && (await enPrueba(db, eid)).has(m.numero)) return json({ error: "Número en modo prueba: sin IA" }, 400);
     if (!m.adjunto && videoEnlazado(m.texto)) return json({ transcripcion: await resumirVideoMensaje(eid, mid, String(m.texto)) });
     if (!String(m.adjunto ?? "").replace(/^(evo|st):/, "").split("|")[1]?.startsWith("audio/")) return json({ error: "No es un audio" }, 400);
     const texto = await transcribirMensaje(eid, mid, String(m.adjunto));
@@ -712,10 +722,11 @@ async function acciones(req: Request, accion: string, eid: string, body: any): P
 async function hacerResumen(eid: string, d: { grupo?: string; pid?: string }, uid: string | null) {
   const grupo = d.grupo ?? "", pid = d.pid ?? "";
   if (!grupo && !pid) return null;
-  let q = db.from("mkt_mensajes").select("at,nos,texto,canal,autor,transcripcion,origen").eq("empresa_id", eid).is("borrado_at", null).order("at", { ascending: false }).limit(400);
+  const prueba = await enPrueba(db, eid); // los números en modo prueba no pasan por la IA
+  let q = db.from("mkt_mensajes").select("at,nos,texto,canal,autor,transcripcion,origen,numero").eq("empresa_id", eid).is("borrado_at", null).order("at", { ascending: false }).limit(400);
   q = grupo ? q.eq("contacto", grupo) : q.eq("persona_id", pid);
   const { data: msgs } = await q;
-  const lista = (msgs ?? []).reverse().filter((m: any) => m.origen !== "ia");
+  const lista = (msgs ?? []).reverse().filter((m: any) => m.origen !== "ia" && !prueba.has(m.numero));
   const reales = lista.filter((m: any) => m.canal !== "NOTA");
   if (!reales.length) return null;
   // Grupos: el resumen parte del anterior y marca qué mensajes son nuevos desde entonces.
@@ -779,13 +790,14 @@ async function resumenNoche(): Promise<Record<string, number>> {
  *  Si un audio falla por él mismo se deja para más tarde (mkt_ia_cola), hasta 6 veces; si no hay ninguna IA libre, se para y sigue en la próxima. */
 async function transcribirPendientes(): Promise<Record<string, unknown>> {
   const t0 = Date.now(), ahora = new Date().toISOString();
-  const [{ data: ms }, { data: cola }] = await Promise.all([
-    db.from("mkt_mensajes").select("mid,empresa_id,adjunto").like("adjunto", "%|audio/%").is("transcripcion", null).is("borrado_at", null)
+  const [prueba, { data: ms }, { data: cola }] = await Promise.all([
+    enPrueba(db),
+    db.from("mkt_mensajes").select("mid,empresa_id,adjunto,numero").like("adjunto", "%|audio/%").is("transcripcion", null).is("borrado_at", null)
       .gte("at", new Date(t0 - 7 * 864e5).toISOString()).lt("at", new Date(t0 - 3 * 60e3).toISOString()).order("at", { ascending: false }).limit(1000),
     db.from("mkt_ia_cola").select("mid,intentos,proximo").gt("updated_at", new Date(t0 - 8 * 864e5).toISOString()).limit(1000),
   ]);
   const previos = new Map((cola ?? []).map((c: any) => [c.mid as string, c as { intentos: number; proximo: string }]));
-  const lista = (ms ?? []).filter((m: any) => { const c = previos.get(m.mid); return !c || (c.intentos < 6 && Date.parse(c.proximo) <= t0); }) as { mid: string; empresa_id: string; adjunto: string }[];
+  const lista = (ms ?? []).filter((m: any) => { if (prueba.has(m.numero) || String(m.adjunto).startsWith("meta:")) return false; const c = previos.get(m.mid); return !c || (c.intentos < 6 && Date.parse(c.proximo) <= t0); }) as { mid: string; empresa_id: string; adjunto: string }[];
   let hechos = 0, fallos = 0, i = 0, parar = false;
   const obrero = async () => {
     while (!parar && i < lista.length && Date.now() - t0 < 45e3) {

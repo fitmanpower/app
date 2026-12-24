@@ -4,8 +4,9 @@ import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "re
 import { IcoChispa, IcoMicro, IcoPapelera, IcoParar, IcoPausa, IcoPersona, IcoPlay } from "./Iconos";
 import { leerResumen, pedirResumen, transcribirAudio, urlArchivo, type MensajeGuardado, type ResumenIA } from "../datos";
 
-/** adjunto = «evo:<instancia>|<tipo>|<nombre>|<segundos>» (llegó por WhatsApp) o «st:<ruta>|<tipo>|<nombre>» (enviado desde la app). */
-export const esAdjuntoWa = (a?: string | null) => !!a && (a.startsWith("evo:") || a.startsWith("st:"));
+/** adjunto = «evo:<instancia>|<tipo>|<nombre>|<segundos>» (llegó por WhatsApp), «meta:<id>|<tipo>|<nombre>» (por la API oficial)
+ *  o «st:<ruta>|<tipo>|<nombre>» (ya copiado, o enviado desde la app). */
+export const esAdjuntoWa = (a?: string | null) => !!a && /^(evo|st|meta):/.test(a);
 /** Textos que pone el servidor cuando el mensaje es solo un archivo: con el archivo a la vista sobran. */
 export const esEtiquetaArchivo = (t?: string | null) => !!t && /^(📷 Foto|🎥 Vídeo|🎤 Audio|🎵 Audio|📄 .*|Sticker)$/.test(t);
 
@@ -39,7 +40,7 @@ function useArchivo(empresa: string, mid: string, solo: boolean) {
 }
 
 /** Nota de voz o audio con el aspecto de WhatsApp: botón redondo, onda, tiempo y velocidad. */
-function AudioWa({ empresa, mid, segundos, nos, transcripcion }: { empresa: string; mid: string; segundos: number; nos?: boolean; transcripcion?: string | null }) {
+function AudioWa({ empresa, mid, segundos, nos, transcripcion, sinIA }: { empresa: string; mid: string; segundos: number; nos?: boolean; transcripcion?: string | null; sinIA?: boolean }) {
   const a = useArchivo(empresa, mid, false);
   const ref = useRef<HTMLAudioElement>(null);
   const [sonando, setSonando] = useState(false);
@@ -84,7 +85,7 @@ function AudioWa({ empresa, mid, segundos, nos, transcripcion }: { empresa: stri
       <audio ref={ref} preload="none" onPlay={() => { setSonando(true); setOido(true); }} onPause={() => setSonando(false)}
         onEnded={() => { setSonando(false); setT(0); }} onTimeUpdate={(e) => setT(e.currentTarget.currentTime)}
         onLoadedMetadata={(e) => Number.isFinite(e.currentTarget.duration) && setDur(e.currentTarget.duration)} />
-      <Transcripcion empresa={empresa} mid={mid} inicial={transcripcion} />
+      {!sinIA && <Transcripcion empresa={empresa} mid={mid} inicial={transcripcion} />}
     </div>
   );
 }
@@ -136,10 +137,11 @@ function VerFoto({ url, alCerrar }: { url: string; alCerrar: () => void }) {
   );
 }
 
-export function AdjuntoWa({ empresa, mid, adjunto, nos, transcripcion }: { empresa: string; mid: string; adjunto: string; nos?: boolean; transcripcion?: string | null }) {
-  const [, mime = "", nombre = "", seg = ""] = adjunto.replace(/^(evo|st):/, "").split("|");
+/** sinIA: número en modo prueba, no se transcribe. */
+export function AdjuntoWa({ empresa, mid, adjunto, nos, transcripcion, sinIA }: { empresa: string; mid: string; adjunto: string; nos?: boolean; transcripcion?: string | null; sinIA?: boolean }) {
+  const [, mime = "", nombre = "", seg = ""] = adjunto.replace(/^(evo|st|meta):/, "").split("|");
   const tipo = mime === "image/webp" && !nombre ? "sticker" : mime.startsWith("image/") ? "img" : mime.startsWith("audio/") ? "audio" : mime.startsWith("video/") ? "video" : "doc";
-  if (tipo === "audio") return <AudioWa empresa={empresa} mid={mid} segundos={Number(seg) || 0} nos={nos} transcripcion={transcripcion} />;
+  if (tipo === "audio") return <AudioWa empresa={empresa} mid={mid} segundos={Number(seg) || 0} nos={nos} transcripcion={transcripcion} sinIA={sinIA} />;
   return <ArchivoWa empresa={empresa} mid={mid} tipo={tipo} nombre={nombre} mime={mime} segundos={Number(seg) || 0} />;
 }
 
@@ -237,8 +239,8 @@ export function TextoNota({ t }: { t: string }) {
   return <div className="nota-md">{bloques}</div>;
 }
 
-/** Botón para grabar una nota de voz. Al parar, devuelve el audio. */
-export function Grabadora({ alTerminar, disabled }: { alTerminar: (b: Blob) => void; disabled?: boolean }) {
+/** Botón para grabar una nota de voz. Al parar, devuelve el audio. oficial: la API de Meta no admite WebM, se graba en OGG o MP4 (AAC). */
+export function Grabadora({ alTerminar, disabled, oficial }: { alTerminar: (b: Blob) => void; disabled?: boolean; oficial?: boolean }) {
   const [rec, setRec] = useState<MediaRecorder | null>(null);
   const [seg, setSeg] = useState(0);
   const cancelado = useRef(false);
@@ -250,7 +252,8 @@ export function Grabadora({ alTerminar, disabled }: { alTerminar: (b: Blob) => v
   const empezar = async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const tipo = ["audio/ogg;codecs=opus", "audio/webm;codecs=opus", "audio/mp4"].find((t) => MediaRecorder.isTypeSupported(t)) ?? "";
+      const tipo = (oficial ? ["audio/ogg;codecs=opus", "audio/mp4;codecs=mp4a.40.2"] : ["audio/ogg;codecs=opus", "audio/webm;codecs=opus", "audio/mp4"]).find((t) => MediaRecorder.isTypeSupported(t)) ?? "";
+      if (oficial && !tipo) { stream.getTracks().forEach((t) => t.stop()); alert("Este navegador no graba en un formato que admita la API oficial de WhatsApp. Actualízalo o usa Chrome, Edge o Firefox."); return; }
       const r = new MediaRecorder(stream, tipo ? { mimeType: tipo } : undefined);
       const trozos: Blob[] = [];
       r.ondataavailable = (e) => e.data.size && trozos.push(e.data);

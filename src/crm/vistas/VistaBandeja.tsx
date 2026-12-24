@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { MiWhatsapp } from "./MiWhatsapp";
+import { EnviarPlantilla, useOficiales } from "./WaOficial";
 import { crearGrupo, leerCloser, leerNumerosUso, nuevaConversacion, type FiltroNumeros, type NumeroUso, type Uso, escucharGrupos, escucharMensajes, grupoNoLeido, leerBandeja, marcarNoLeido, leerEtiquetas, leerGrupos, pedirFotos, type FiltroBandeja, type GrupoWa } from "../datos";
 import { nombreDe, type PersonaCrm } from "../tipos";
 import { useRetraso } from "./Cabecera";
@@ -236,7 +237,16 @@ function NuevaConversacion({ modo, alCerrar, alCrear }: { modo: Uso; alCerrar: (
   const [error, setError] = useState("");
   const [ocupado, setOcupado] = useState(false);
   const grupo = modo === "soporte";
+  // Por un número oficial (API de Meta) solo se puede empezar con una plantilla aprobada, y hay que elegirlo a mano.
+  const [desde, setDesde] = useState("");
+  const oficiales = useOficiales(sesion.empresaId).filter((o) => o.activo && o.uso === modo);
   const listo = grupo ? !!nombre.trim() && tel.replace(/\D/g, "").length >= 9 : tel.replace(/\D/g, "").length >= 9 && !!texto.trim();
+  const conPlantilla = async (plantilla: { nombre: string; idioma: string; valores: string[] }) => {
+    setError("");
+    if (tel.replace(/\D/g, "").length < 9) { setError("Pon el teléfono con prefijo"); return; }
+    try { const m = await nuevaConversacion(sesion.empresaId, tel, "", modo, { numero: desde, clave: crypto.randomUUID(), plantilla }); alCrear({ persona: m.persona_id ?? undefined }); }
+    catch (e) { setError((e as Error).message); }
+  };
   const crear = async () => {
     setOcupado(true); setError("");
     try {
@@ -247,7 +257,7 @@ function NuevaConversacion({ modo, alCerrar, alCrear }: { modo: Uso; alCerrar: (
   };
   return (
     <div className="crm-modal" role="dialog" aria-modal="true" aria-label={grupo ? "Nuevo grupo" : "Nueva conversación"} onClick={alCerrar}>
-      <form className="crm-modal-caja cv-nueva" onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); if (listo && !ocupado) void crear(); }}>
+      <form className="crm-modal-caja cv-nueva" onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); if (listo && !ocupado && (grupo || !desde)) void crear(); }}>
         <h2>{grupo ? "Nuevo grupo de soporte" : "Nueva conversación de WhatsApp"}</h2>
         {grupo ? <>
           <p className="meta">Se crea desde el número principal de la empresa, con la clienta y su coach.</p>
@@ -257,12 +267,20 @@ function NuevaConversacion({ modo, alCerrar, alCrear }: { modo: Uso; alCerrar: (
         </> : <>
           {modo === "closer" && <p className="meta">Solo puedes escribir a personas que han agendado una llamada contigo.</p>}
           <label>Teléfono (con prefijo)<input type="tel" value={tel} onChange={(e) => setTel(e.target.value)} placeholder="+34 600 000 000" autoFocus /></label>
-          <label>Mensaje<textarea rows={3} value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Hola…" /></label>
+          {oficiales.length > 0 && <label>Desde
+            <select value={desde} onChange={(e) => setDesde(e.target.value)}>
+              <option value="">El número de siempre (por QR)</option>
+              {oficiales.map((o) => <option key={o.numero} value={o.numero}>{o.nombre || o.telefono} · API oficial{o.prueba ? " (modo prueba)" : ""}</option>)}
+            </select></label>}
+          {desde ? <>
+            <p className="meta">Por la API oficial solo se puede empezar con una plantilla aprobada. Cuando la persona conteste, podrás escribirle libremente durante 24 h.</p>
+            <EnviarPlantilla key={desde} empresa={sesion.empresaId} numero={desde} alEnviar={conPlantilla} />
+          </> : <label>Mensaje<textarea rows={3} value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Hola…" /></label>}
         </>}
         {error && <p className="error">{error}</p>}
         <div className="cv-nueva-pie">
           <button type="button" className="btn ghost" onClick={alCerrar}>Cancelar</button>
-          <button type="submit" className="btn primary" disabled={!listo || ocupado}>{ocupado ? "Un momento…" : grupo ? "Crear grupo" : "Enviar"}</button>
+          <button type="submit" className="btn primary" disabled={!listo || ocupado} hidden={!grupo && !!desde}>{ocupado ? "Un momento…" : grupo ? "Crear grupo" : "Enviar"}</button>
         </div>
       </form>
     </div>
