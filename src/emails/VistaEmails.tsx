@@ -5,7 +5,9 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { crearCampana, fecha, leerAjustes, leerCampanas, leerResumen, nf, pct, reanudarEnvios, type Ajustes, type Campana, type EstadoCampana, type Resumen } from "./datos";
-import { PLANTILLAS } from "./plantillas";
+import { bloquesDe, marcaUsada, PLANTILLAS } from "./plantillas";
+import { Galeria } from "./editor/Vista";
+import "./editor/editor.css";
 import { Contactos } from "./Contactos";
 import { Entregabilidad } from "./Entregabilidad";
 import { Limpieza } from "./Limpieza";
@@ -41,12 +43,12 @@ export function VistaEmails() {
       {aj?.pausado_motivo && <div className="em-alerta mal" role="alert"><b>Los envíos están parados.</b> {aj.pausado_motivo}
         {admin && <button type="button" className="btn mini" onClick={async () => { if (!window.confirm("¿Reanudar los envíos? Hazlo solo si ya has arreglado el motivo.")) return; try { await reanudarEnvios(eid); await leer(); aviso("Envíos reanudados"); } catch (e) { aviso((e as Error).message); } }}>Reanudar</button>}</div>}
       {!aj?.listo && v !== "ajustes" && <div className="em-alerta">Aún no se puede enviar: falta conectar Amazon SES. Mientras tanto puedes preparar newsletters y secuencias. <button type="button" className="btn mini" onClick={() => router.push("/emails?v=ajustes")}>Ver qué falta</button></div>}
-      {v === "contactos" ? <Contactos alCambiar={leer} /> : v === "ajustes" ? <Entregabilidad alCambiar={leer} /> : v === "secuencias" ? <Secuencias /> : v === "segmentos" ? <Segmentos /> : v === "limpieza" ? <Limpieza aj={aj} alCambiar={leer} /> : <Newsletter />}
+      {v === "contactos" ? <Contactos alCambiar={leer} /> : v === "ajustes" ? <Entregabilidad alCambiar={leer} /> : v === "secuencias" ? <Secuencias /> : v === "segmentos" ? <Segmentos /> : v === "limpieza" ? <Limpieza aj={aj} alCambiar={leer} /> : <Newsletter aj={aj} />}
     </main>
   );
 }
 
-function Newsletter() {
+function Newsletter({ aj }: { aj: Ajustes | null }) {
   const { sesion, editor, aviso } = useMarketing();
   const router = useRouter();
   const [lista, setLista] = useState<Campana[] | null>(null);
@@ -60,7 +62,7 @@ function Newsletter() {
   const crear = async (k: string) => {
     const p = PLANTILLAS.find((x) => x.k === k)!;
     setCreando(true);
-    try { router.push(`/emails/${await crearCampana(sesion.empresaId, { nombre: nombre.trim() || "Newsletter sin nombre", asunto: p.asunto, previo: p.previo, bloques: p.bloques() })}`); setNueva(false); setNombre(""); }
+    try { router.push(`/emails/${await crearCampana(sesion.empresaId, { nombre: nombre.trim() || "Newsletter sin nombre", asunto: p.asunto, previo: p.previo, bloques: bloquesDe(p, marcaUsada(lista ?? [])) })}`); setNueva(false); setNombre(""); }
     catch (e) { aviso("No se pudo crear: " + (e as Error).message); }
     setCreando(false);   // Next guarda esta pantalla al salir: si no, al volver seguiría bloqueada
   };
@@ -71,7 +73,8 @@ function Newsletter() {
       {editor && !nueva && <button type="button" className="btn primary" onClick={() => setNueva(true)}>+ Nueva newsletter</button>}
       {nueva && <div className="em-caja">
         <label>Nombre (solo lo ves tú)<input value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Webinar enero · invitación" autoFocus /></label>
-        <div className="em-plantillas">{PLANTILLAS.map((p) => <button key={p.k} type="button" disabled={creando} onClick={() => crear(p.k)}><b>{p.t}</b><span>{p.d}</span></button>)}</div>
+        <b className="em-elige">Elige un diseño para empezar</b>
+        <Galeria aj={aj} estilo={marcaUsada(lista)} ocupado={creando} elegir={crear} />
         <button type="button" className="btn ghost" onClick={() => setNueva(false)}>Cancelar</button>
       </div>}
       {!lista.length ? !nueva && <p className="em-vacio">Aún no hay newsletters. Crea la primera y mándate una prueba.</p> : (

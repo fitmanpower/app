@@ -55,6 +55,9 @@ export function enLinea(s: string): Nodo[] {
       const m = /^(?:https?:\/\/|www\.)[^\s<>"']+[^\s<>"'.,;:!?)\]]/i.exec(s.slice(i));
       if (m) { vaciar(); out.push({ t: "a", url: /^https?:/i.test(m[0]) ? m[0] : "https://" + m[0], h: [{ t: "txt", v: m[0] }] }); i += m[0].length; continue; }
     }
+    // Negrita y cursiva a la vez: ***texto***
+    const bi = /^\*{3}([^\s*](?:[^*]*[^\s*])?)\*{3}/.exec(s.slice(i));
+    if (bi) { vaciar(); out.push({ t: "b", h: [{ t: "i", h: enLinea(bi[1]) }] }); i += bi[0].length; continue; }
     let hecho = false;
     for (const [mk, t] of MARCAS) {
       if (!s.startsWith(mk, i)) continue;

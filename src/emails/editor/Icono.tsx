@@ -1,0 +1,11 @@
+// Iconos de línea del editor de emails (24×24, heredan el color del texto).
+const D = {
+  volver: "M19 12H5m6-6-6 6 6 6", deshacer: "M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3", rehacer: "m15 14 5-5-5-5M20 9H10a6 6 0 0 0 0 12h3", ok: "m5 12 5 5 9-10", mas: "M12 5v14M5 12h14", cerrar: "M6 6l12 12M18 6 6 18",
+  subir: "M12 19V5m-6 6 6-6 6 6", bajar: "M12 5v14m-6-6 6 6 6-6", duplicar: "M9 9h11v11H9zM5 15H4V4h11v1", borrar: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5", agarrar: "M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01", ajustes: "M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4",
+  titulo: "M5 5h14M12 5v14M9 19h6", texto: "M4 6h16M4 11h16M4 16h10", boton: "M4 8h16v8H4zM9 12h6", imagen: "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 9h.01", video: "M4 5h16v14H4zM10 9l5 3-5 3z", lado: "M4 6h7v12H4zM14 8h6M14 12h6M14 16h4", destacado: "M5 5v14M9 7h11v10H9z", testimonio: "M9 8H5v5h4zm0 0v4c0 2-1 4-3 5M19 8h-4v5h4zm0 0v4c0 2-1 4-3 5",
+  redes: "M8 12a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0ZM21 6a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0ZM21 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0ZM8 11l8-4M8 13l8 4", linea: "M4 12h16", espacio: "M4 5h16M4 19h16M12 8v8m-2-6 2-2 2 2m-4 4 2 2 2-2", enlace: "M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1",
+  vinetas: "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01", numeros: "M10 6h10M10 12h10M10 18h10M4 5l1.500-1v5M4 15h2.500L4 19h2.500", izq: "M4 6h16M4 11h10M4 16h13", centro: "M4 6h16M7 11h10M5.500 16h13", der: "M4 6h16M10 11h10M7 16h13", persona: "M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 20c1-4 4-6 8-6s7 2 8 6",
+  lapiz: "M4 20l1-4L16 5l3 3L8 19zM14 7l3 3", movil: "M7 3h10v18H7zM11 18h2", pantalla: "M3 5h18v11H3zM9 20h6M12 16v4", paleta: "M12 3a9 9 0 1 0 0 18c1.500 0 2-1 1.500-2.200C13 17 14 16 15.500 16H18c2 0 3-1.500 3-4 0-5-4-9-9-9ZM7.500 11h.01M11 7.500h.01M15.500 8.500h.01", bloques: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM16.500 13v7M13 16.500h7", enviar: "M21 3 10 14M21 3l-7 18-4-7-7-4z",
+};
+export type NombreIcono = keyof typeof D;
+export const Icono = ({ n, s = 18 }: { n: NombreIcono; s?: number }) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={/agarrar/.test(n) ? 3 : 1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={D[n]} /></svg>;
