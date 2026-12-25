@@ -1,7 +1,7 @@
 // Comunidades de WhatsApp (nuestro «Sendflow»): grupos de campañas en el servidor propio (Evolution API), envíos con cola
 // anti-bloqueo, comprobación de los números y repaso de miembros. Los datos y las cuentas están en SQL (mkt_com_*).
 //   POST ?accion=tick         (cron, x-sync-key) envíos que tocan → cola; manda la cola con pausas aleatorias; comprueba números (5 min),
-//                             repasa miembros (10 min) y manda las alertas al webhook externo.
+//                             repasa miembros (10 min), manda las alertas al webhook externo y los eventos a Meta.
 //   POST ?accion=estado       (JWT miembro, {empresa}) números y su semáforo (comprueba al momento)
 //   POST ?accion=sincronizar  (JWT editor, {empresa, numero?}) lista los grupos que ya existen en cada número
 //   POST ?accion=vincular     (JWT editor, {empresa, campana, grupos[]}) vincula grupos a una campaña: enlace de invitación y miembros actuales
@@ -735,6 +735,8 @@ async function tokenPixel(eid: string, pixel: string): Promise<string | null> {
 }
 
 async function enviarEventosMeta(t0: number): Promise<number> {
+  // IP, fbc y fbp de los clics que no acabaron en evento (no entraron, o por un enlace que no cuenta): fuera a los 3 días.
+  await db.from("mkt_com_clics").update({ meta: null }).not("meta", "is", null).lt("at", new Date(Date.now() - 3 * 86400000).toISOString());
   const { data: evs } = await db.from("mkt_com_eventos").select("id,empresa_id,campana_id,tel,at,persona_id,clic_id")
     .eq("meta_estado", "pendiente").order("id").limit(100);
   if (!evs?.length) return 0;
