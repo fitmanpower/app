@@ -18,6 +18,7 @@ const POR_TABLA: [RegExp, string[]][] = [
   [/^mkt_frm_/, ["formularios"]],
   [/^mkt_em_/, ["emails"]],
   [/^mkt_(agendas|citas|formularios|equipo|grupos_equipo)$/, ["calendarios", "mi_agenda"]],
+  [/^mkt_fin_/, ["finanzas"]],
   [/^mkt_cl_/, ["clientes"]],
   [/^mkt_(personas|mensajes|crm_llamadas|wa_numeros_hist)$/, ["crm_todos", "crm_setting", "crm_llamadas", "crm_clientes", "conversaciones", "conv_closer", "soporte"]],
   [/^mkt_(grabaciones|llamada_tipos|llamada_automatizaciones)$/, ["crm_grabaciones"]],
@@ -34,6 +35,8 @@ export function puedeVerTabla(t: string, rol: string, apartados: string[]): bool
 /** Para qué sirve cada tabla (lo lee la IA para saber dónde buscar). */
 export const DESCRIPCION: Record<string, string> = {
   mkt_empresas: "La empresa: pasos del proceso de contenidos, listas, plantilla semanal, ajustes del perfil",
+  mkt_fin_pagos: "Registro de pagos (espejo del Sheet de Finanzas, pestaña Ingresos; solo lectura). recibido=false es una previsión; las devoluciones van en negativo. LTV de un cliente = suma de recaudado con recibido=true",
+  mkt_fin_clientes: "Clientes del registro de pagos (no_cliente=true no cuenta para el LTV)", mkt_fin_alias: "Formas de escribir el nombre de cada cliente en el Sheet",
   mkt_piezas: "Calendario de contenidos de Instagram: cada reel/post/story planificado o publicado, con guion, gancho, CTA y métricas",
   mkt_ig_media: "Publicaciones de Instagram sincronizadas desde Meta, con métricas y análisis de IA",
   mkt_ig_media_dia: "Métricas diarias de cada publicación", mkt_ig_cuentas: "Cuentas de Instagram conectadas",

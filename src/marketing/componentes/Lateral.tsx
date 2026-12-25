@@ -125,6 +125,9 @@ export function Lateral() {
             {item(m, "Métricas", ruta.startsWith("/metricas"), <span className="lat-ico" aria-hidden>📊</span>)}
           </> : null; })()}
 
+          {ve("/finanzas") && <div className="lat-sec">Finanzas</div>}
+          {item("/finanzas", "Pagos y LTV", ruta.startsWith("/finanzas"), <span className="lat-ico" aria-hidden>💶</span>)}
+
           {(ve("/marketing/hoy") || ve("/comunidades") || ve("/emails") || ve("/salas")) && <div className="lat-sec">Marketing</div>}
           {item("/marketing/instagram", "Instagram", IG.includes(ruta), <span className="lat-ico" aria-hidden><LogoIg /></span>)}
           {item("/comunidades", "Comunidades de WhatsApp", ruta.startsWith("/comunidades"), <span className="lat-ico" aria-hidden><IconoComunidad size={16} /></span>)}

@@ -186,3 +186,62 @@ export function leerLlamadas(filas: Celda[][]): Fila[] {
   }
   return s.filas();
 }
+
+// ───────────── Finanzas › Ingresos (un pago por fila) → espejo en mkt_fin_pagos ─────────────
+export type PagoHoja = {
+  clave: string; fila: number; id_hoja: string | null; cliente: string; alias: string; notion: string | null; nombre: string | null; fecha: string | null;
+  recibido: boolean; notas: string | null; primer_pago: string | null; duracion: number | null; recaudado: number | null; contratado: number | null;
+  metodo: string | null; tipo: string | null; examen_iva: string | null; sin_iva: string | null; factura: string | null;
+  setter: string | null; closer: string | null; coach: string | null; empresa: string | null;
+};
+/** Nombre de cliente sin enlaces, tildes, signos ni mayúsculas: dos pagos con el mismo alias son de la misma persona. */
+export const aliasCliente = (s: string) => s.replace(/\(?https?:\/\/[^\s)]*\)?/g, " ").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+  .replace(/[^a-z0-9]+/g, " ").trim();
+const diaIso = (c: Celda): string | null => {
+  if (typeof c === "number") return c > 20000 && c < 80000 ? new Date(Date.UTC(1899, 11, 30) + Math.floor(c) * 86400e3).toISOString().slice(0, 10) : null;
+  const s = String(c ?? "").trim();
+  let m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
+  if (m) {
+    const [d, mes, a] = [Number(m[1]), Number(m[2]), Number(m[3]) < 100 ? Number(m[3]) + 2000 : Number(m[3])];
+    const f = new Date(Date.UTC(a, mes - 1, d));
+    return f.getUTCMonth() === mes - 1 && f.getUTCDate() === d ? f.toISOString().slice(0, 10) : null;
+  }
+  m = s.match(/^\d{4}-\d{2}-\d{2}/);
+  return m ? m[0] : null;
+};
+
+/** Cada fila con cliente o importe, tal como está en el Sheet. `clave` identifica el pago aunque se muevan las filas. */
+export function leerIngresos(filas: Celda[][]): PagoHoja[] {
+  if (!filas.length) throw new Error("Pestaña Ingresos vacía");
+  const ix = indices(filas[0]);
+  const col = {
+    id: ix("id"), cliente: ix("cliente"), nombre: ix("nombre"), fecha: ix("fecha"), recibido: ix("recibido"), notas: ix("notas"), primer: ix("primer_pago"),
+    duracion: ix("duracion"), recaudado: ix("recaudado"), contratado: ix("contratado"), metodo: ix("metodo_pago"), tipo: ix("tipo"), examen: ix("examen_iva"),
+    siniva: ix("sin_iva"), factura: ix("factura"), setter: ix("setter"), closer: ix("closer"), coach: ix("coach"), empresa: ix("empresa"),
+  };
+  if (col.cliente < 0 || col.fecha < 0 || col.recaudado < 0 || col.recibido < 0) throw new Error("Pestaña Ingresos: faltan las columnas «Cliente», «Fecha», «Recibido?» o «Recaudado»");
+  const vistas = new Map<string, number>();
+  const out: PagoHoja[] = [];
+  filas.forEach((f, i) => {
+    if (!i) return;
+    const txt = (j: number) => (j < 0 ? null : String(f[j] ?? "").trim() || null);
+    const num = (j: number) => (j < 0 ? null : numero(f[j]));
+    const bruto = txt(col.cliente) ?? "";
+    const recaudado = num(col.recaudado), contratado = num(col.contratado);
+    if (!bruto && recaudado == null) return;
+    const enlace = bruto.match(/https?:\/\/[^\s)]+/)?.[0] ?? null;
+    const cliente = bruto.replace(/\(?https?:\/\/[^\s)]*\)?/g, " ").replace(/\s+/g, " ").trim() || (enlace ? "Sin nombre (enlace de Notion)" : "Sin nombre");
+    const alias = aliasCliente(bruto) || (enlace ? "enlace " + aliasCliente(enlace.replace(/^https?:\/\//, "").replace(/\?.*$/, "")) : "sin nombre");
+    const fecha = diaIso(f[col.fecha]);
+    const base = txt(col.id) ?? `sin-id|${alias}|${fecha ?? ""}|${recaudado ?? ""}|${slug(txt(col.nombre) ?? "")}`;
+    const n = (vistas.get(base) ?? 0) + 1;
+    vistas.set(base, n);
+    out.push({
+      clave: n > 1 ? `${base}#${n}` : base, fila: i + 1, id_hoja: txt(col.id), cliente, alias, notion: enlace, nombre: txt(col.nombre), fecha,
+      recibido: si(f[col.recibido]), notas: txt(col.notas), primer_pago: txt(col.primer), duracion: num(col.duracion), recaudado, contratado,
+      metodo: txt(col.metodo), tipo: txt(col.tipo), examen_iva: txt(col.examen), sin_iva: txt(col.siniva), factura: txt(col.factura),
+      setter: txt(col.setter), closer: txt(col.closer), coach: txt(col.coach), empresa: txt(col.empresa),
+    });
+  });
+  return out;
+}
