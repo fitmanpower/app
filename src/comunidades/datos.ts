@@ -316,6 +316,17 @@ export type CfgGrupo = { nombre?: string; descripcion?: string; foto?: string | 
   reserva?: number; creador?: string | null; emisores?: string[] };
 /** Crea ya los grupos que falten para tener el que se llena + los de reserva. */
 export const reponerGrupos = (eid: string, campana: string) => accion<{ creados: string[] }>("reponer", { empresa: eid, campana }).then((r) => r.creados);
+/** Evento a Meta cuando alguien entra en un grupo de la campaña (se guarda en campana.auto.meta). origenes: ids de enlace o «principal»; vacío = todos. */
+export type CfgMeta = { activo?: boolean; pixel_id?: string; evento?: string; valor?: number | null; test_code?: string; origenes?: string[] };
+export const cfgMeta = (c: Campana): CfgMeta => (c.auto?.meta && typeof c.auto.meta === "object" ? c.auto.meta : {}) as CfgMeta;
+export const probarMeta = (eid: string, campana: string) => accion<{ ok: boolean }>("probar_meta", { empresa: eid, campana });
+/** Métricas por enlace: clics, entradas, siguen en el grupo, agendas, ventas y eventos mandados a Meta. */
+export type Origen = { id: string; origen: string; principal: boolean; clics: number; entradas: number; siguen: number; agendas: number; ventas: number; meta_ok: number; meta_error: number };
+export async function leerOrigenes(eid: string, cid: string): Promise<Origen[] | null> {
+  const { data, error } = await supabase().rpc("mkt_com_origenes", { eid, cid });
+  if (error) return null; // aún sin la función nueva en la base de datos
+  return (data ?? []) as Origen[];
+}
 export const cfgGrupo = (c: Campana): CfgGrupo => (c.auto?.grupo && typeof c.auto.grupo === "object" ? c.auto.grupo : {}) as CfgGrupo;
 
 /** Variables que se pueden usar en mensajes, nombres y descripciones: {{campana}}, {{fecha_…}}/{{hora_…}} de cada fecha clave y las propias. */

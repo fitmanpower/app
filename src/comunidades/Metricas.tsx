@@ -3,16 +3,19 @@
 // fotos de cada hito, ranking de mensajes (CTR y bajas) y evolución de miembros con los hitos marcados.
 import { useEffect, useMemo, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
-import { fechaHora, leerEmbudo, num, pct, type Campana, type Embudo } from "./datos";
+import { cfgMeta, fechaHora, leerEmbudo, leerOrigenes, num, pct, type Campana, type Embudo, type Origen } from "./datos";
 import type { Datos } from "./VistaComunidades";
 
 export function Metricas({ c }: { d: Datos; c: Campana }) {
   const { sesion, aviso } = useMarketing();
   const cid = c.id;
-  const [datos, setDatos] = useState<{ cid: string; emb: Embudo | null } | null>(null);
+  const [datos, setDatos] = useState<{ cid: string; emb: Embudo | null; ori: Origen[] | null } | null>(null);
   useEffect(() => {
-    leerEmbudo(sesion.empresaId, cid).then((emb) => setDatos({ cid, emb }), (e) => { setDatos({ cid, emb: null }); aviso((e as Error).message); });
+    Promise.all([leerEmbudo(sesion.empresaId, cid), leerOrigenes(sesion.empresaId, cid)])
+      .then(([emb, ori]) => setDatos({ cid, emb, ori }), (e) => { setDatos({ cid, emb: null, ori: null }); aviso((e as Error).message); });
   }, [cid, sesion.empresaId, aviso]);
+  const ori = datos?.cid === cid ? datos.ori : null;
+  const conMeta = !!cfgMeta(c).activo || !!ori?.some((o) => o.meta_ok || o.meta_error);
   const cargando = datos?.cid !== cid;
   const emb = datos?.cid === cid ? datos.emb : null;
   const m = emb?.metricas;
@@ -55,11 +58,24 @@ export function Metricas({ c }: { d: Datos; c: Campana }) {
           <div className="com-dos">
             <div className="sis-sec">
               <h3>Por origen</h3>
-              <table className="com-tabla">
-                <thead><tr><th>Origen</th><th>Clics</th><th>Entradas</th><th>Clic → entrada</th></tr></thead>
-                <tbody>{emb.origenes.map((o) => <tr key={o.origen}><td>{o.origen}</td><td>{num(o.clics)}</td><td>{num(o.entradas)}</td><td>{pct(o.clics ? o.entradas / o.clics : null)}</td></tr>)}</tbody>
-              </table>
-              <small className="sis-mut">WhatsApp no dice de qué enlace viene cada persona: cada entrada se asigna al clic más reciente sin asignar (estimado).</small>
+              {ori ? (
+                <table className="com-tabla">
+                  <thead><tr><th>Enlace</th><th>Clics</th><th>Entradas</th><th>Clic → entrada</th><th>Siguen</th><th>Agendas</th><th>Ventas</th>{conMeta && <th>A Meta</th>}</tr></thead>
+                  <tbody>{ori.map((o) => (
+                    <tr key={o.id}><td>{o.origen}</td><td>{num(o.clics)}</td><td>{num(o.entradas)}</td><td>{pct(o.clics ? o.entradas / o.clics : null)}</td>
+                      <td>{num(o.siguen)}<small>{pct(o.entradas ? o.siguen / o.entradas : null)}</small></td>
+                      <td>{num(o.agendas)}<small>{pct(o.entradas ? o.agendas / o.entradas : null)}</small></td>
+                      <td>{num(o.ventas)}<small>{pct(o.entradas ? o.ventas / o.entradas : null)}</small></td>
+                      {conMeta && <td>{num(o.meta_ok)}{o.meta_error ? <small>{num(o.meta_error)} con error</small> : null}</td>}</tr>
+                  ))}</tbody>
+                </table>
+              ) : (
+                <table className="com-tabla">
+                  <thead><tr><th>Origen</th><th>Clics</th><th>Entradas</th><th>Clic → entrada</th></tr></thead>
+                  <tbody>{emb.origenes.map((o) => <tr key={o.origen}><td>{o.origen}</td><td>{num(o.clics)}</td><td>{num(o.entradas)}</td><td>{pct(o.clics ? o.entradas / o.clics : null)}</td></tr>)}</tbody>
+                </table>
+              )}
+              <small className="sis-mut">WhatsApp no dice de qué enlace viene cada persona: cada entrada se asigna al clic más reciente sin asignar (estimado). Siguen = aún en el grupo. Agendas y ventas = de esas personas, después de entrar. Crea un enlace por origen (Email, Anuncios…) en la pestaña Grupos.</small>
             </div>
             <div className="sis-sec">
               <h3>Fotos en cada hito</h3>
