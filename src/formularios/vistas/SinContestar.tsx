@@ -86,8 +86,8 @@ export function BotonWa({ w, ultimo, nombre, telefono, extraTitulo, onAbrir, onN
         <span className="wa-globo-txt">{ultimo?.texto ? `«${ultimo.texto}»` : "Te ha escrito"}</span>
         <small>{hace(ultimo?.at ?? w?.msg_at)}</small>
       </button>}
-      {pend && w && onNoContestar && <button type="button" className="wa-no-cont" disabled={g} title="Quita el aviso hasta que vuelva a escribir"
-        onClick={() => { setG(true); onNoContestar(w.id); }}>✓ No hace falta contestar</button>}
+      {pend && w && onNoContestar && <button type="button" className="wa-no-cont" disabled={g} title="No hace falta contestar: quita el aviso hasta que vuelva a escribir"
+        onClick={() => { setG(true); onNoContestar(w.id); }}>✓ No hace falta</button>}
     </div>
   );
 }

@@ -11,6 +11,7 @@ import type { Reunion } from "@/ventas/reunion";
 import { FranjaReunion } from "@/ventas/vistas/EnlaceReunion";
 import { Enlazado } from "./Enlazado";
 import { leerConversacionesTel, tel9De, type ConvTel } from "../datos";
+import { porContestar } from "./SinContestar";
 
 type Msg = { mid: string; at: string; nos: boolean; texto: string | null; transcripcion?: string | null; adjunto?: { tipo?: string } | null; fallo?: string };
 
@@ -22,12 +23,14 @@ export const telWa = (t: string) => {
 };
 const hora = (s: string) => new Date(s).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
-export default function ChatWhatsApp({ empresa, telefono, nombre, conv, onCerrar, uso = "setting", filtroNum, verSetter, reunion }: { empresa: string; telefono: string; nombre?: string | null;
+export default function ChatWhatsApp({ empresa, telefono, nombre, conv, onCerrar, uso = "setting", filtroNum, verSetter, reunion, onNoContestar }: { empresa: string; telefono: string; nombre?: string | null;
   /** Desde qué apartado se escribe: elige el número (Closer = el número del closer). */ uso?: Uso; filtroNum?: FiltroNumeros; /** Ver también lo que habló antes el setter (otro fondo). */ verSetter?: boolean;
   /** Ficha del CRM de ese teléfono, si ya se conoce (la lista de respuestas la tiene). */ conv?: ConvTel | null;
-  /** Su llamada agendada: arriba del chat sale cuándo es y el botón para entrar. */ reunion?: Reunion | null; onCerrar: () => void }) {
+  /** Su llamada agendada: arriba del chat sale cuándo es y el botón para entrar. */ reunion?: Reunion | null; onCerrar: () => void;
+  /** Quita el aviso de «por contestar» (sale arriba si lo último lo escribió el lead). */ onNoContestar?: (pid: string) => void }) {
   const tel = telWa(telefono);
   const [persona, setPersona] = useState<ConvTel | null | undefined>(conv ?? undefined);
+  const [sinAviso, setSinAviso] = useState(false);
   useEffect(() => {
     if (conv) return;
     let vivo = true;
@@ -65,6 +68,8 @@ export default function ChatWhatsApp({ empresa, telefono, nombre, conv, onCerrar
           <div className="frm-chat-barra">
             <small>+{tel}</small>
             <span className="sp" />
+            {onNoContestar && !sinAviso && porContestar(persona) && <button type="button" className="wa-no-cont" title="Quita el aviso hasta que vuelva a escribir"
+              onClick={() => { setSinAviso(true); onNoContestar(persona.id); }}>✓ No hace falta contestar</button>}
             <Link href={`/conversaciones?p=${persona.id}`} className="btn mini ghost" title="Abrir esta conversación en Conversaciones">Abrir en Conversaciones ↗</Link>
             <button type="button" className="btn mini" onClick={onCerrar} aria-label="Cerrar">✕</button>
           </div>
