@@ -618,7 +618,7 @@ function PorDias({ f, emb, ed, sel, onElegir }: { f: Flujo; emb: Embudo; ed: Edi
   );
 }
 
-/** Tipos de lead a los que va esta repesca (los de Prellamadas › Ofertas y equipo). Se guardan como «a|b». */
+/** Tipos de lead a los que va esta repesca (los de Llamadas de venta › Ofertas y equipo). Se guardan como «a|b». */
 function TiposRepesca({ empresaId, valor, onCambio }: { empresaId: string; valor: string; onCambio: (v: string) => void }) {
   const [cfg, setCfg] = useState<RepescaCfg | null>(null);
   useEffect(() => { let vivo = true; leerRepescaCfg(empresaId).then((c) => { if (vivo) setCfg(c); }, () => {}); return () => { vivo = false; }; }, [empresaId]);
@@ -630,7 +630,7 @@ function TiposRepesca({ empresaId, valor, onCambio }: { empresaId: string; valor
       <div className="rp-chips">
         {tipos.map((t) => <button key={t} type="button" aria-pressed={sel.includes(t)} onClick={() => onCambio((sel.includes(t) ? sel.filter((x) => x !== t) : [...sel, t]).join("|"))}>
           {t}{cfg?.lanzamientos[t] ? <small> → {cfg.lanzamientos[t]}</small> : null}</button>)}
-        {cfg && !tipos.length && <span className="meta">Aún no hay tipos de lead (se ponen en Prellamadas › Ofertas y equipo).</span>}
+        {cfg && !tipos.length && <span className="meta">Aún no hay tipos de lead (se ponen en Llamadas de venta › Ofertas y equipo).</span>}
       </div>
       <small className="meta">Los closers eligen este embudo y la fecha de la edición al crear la repesca; sus métricas salen aquí solas.</small>
     </div>

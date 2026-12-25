@@ -150,7 +150,7 @@ function historial(p: PersonaCrm, todo: TodoPersona): Evento[] {
   return ev.filter((e) => e.at).sort((a, b) => b.at.localeCompare(a.at));
 }
 
-/** incrustada: dentro de la ventana de una llamada (Prellamadas y Calendarios): sin cabecera ni «volver»; el formulario ya sale arriba. */
+/** incrustada: dentro de la ventana de una llamada (Llamadas de venta y Calendarios): sin cabecera ni «volver»; el formulario ya sale arriba. */
 export function Ficha({ id, incrustada }: { id: string; incrustada?: boolean }) {
   const { sesion, editor, aviso } = useMarketing();
   const vistas = useApartadosCrm();

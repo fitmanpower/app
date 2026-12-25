@@ -1,6 +1,6 @@
 "use client";
-// Ventana de una llamada: la misma en Calendarios (semana, lista, pipeline) y en Prellamadas.
-// Arriba lo que se rellena (estado, follow-up, cierre y alta, freno, notas, revisión) y las acciones (WhatsApp, cambiar hora o closer);
+// Ventana de una llamada: la misma en Calendarios (semana, lista, pipeline) y en Llamadas de venta.
+// Arriba lo que se rellena (estado, follow-up, cierre y alta, notas, revisión) y las acciones (WhatsApp, cambiar hora o closer);
 // debajo todo lo del lead: la grabación, los datos de la llamada, el formulario, el origen y su ficha del CRM con conversaciones e historial.
 // Cada cambio de estado pide confirmación; los que piden datos (cerrada, reserva, follow-up, no cerrada) abren el paso guiado.
 import "@/crm/crm.css";
@@ -15,7 +15,7 @@ import { leerNumerosUso, type NumeroUso } from "@/crm/datos";
 import ChatWhatsApp from "@/formularios/vistas/ChatWhatsApp";
 import { leerConversacionesTel, tel9De, type ConvTel } from "@/formularios/datos";
 import { crearOferta, guardarLlamada, leerFivo, leerOfertas, leerRepescaCfg, leerVisibles, type FivoCita, type LlamadaCloser, type Oferta, type RepescaCfg, type Resultado, type Visibles } from "@/closer/datos";
-import { aDia, checksAlta, CHECKS_ALTA, CON_PASO, SIN_CIERRE, deDia, esCierre, euros, faltas, fechaCorta, FRENOS, sinConfirmar, sinResultado, type CheckAlta } from "@/closer/logica";
+import { aDia, checksAlta, CHECKS_ALTA, CON_DIA, CON_MOTIVO, CON_PASO, deDia, esCierre, euros, faltas, fechaCorta, sinConfirmar, sinResultado, type CheckAlta } from "@/closer/logica";
 import { ModalResultado } from "@/closer/ModalResultado";
 import { BloqueRevision, llamadaHecha } from "@/closer/Revision";
 import { cambiarCita, huecosParaMover, moverCita } from "../datos";
@@ -41,7 +41,7 @@ export const faltasLlamada = (c: Pick<Cita, "estado" | "inicio" | "fin" | "agend
 /** La llamada con todo: lo de Calendarios y lo del closer (las dos cosas son la misma fila de mkt_citas). */
 export type Llamada = Cita & LlamadaCloser;
 /** Estados que se rellenan en el paso guiado (resultado, motivo, cierre y alta). */
-const RESULTADOS_PASO = [...CON_PASO, "pendiente_reagenda"];
+const RESULTADOS_PASO = CON_PASO;
 type Pendiente = { tipo: "estado"; estado: string } | { tipo: "mover"; inicio: string; equipo_id: string; fuera: boolean; motivo: string };
 
 async function leerLlamada(id: string): Promise<Llamada> {
@@ -66,10 +66,9 @@ export function FichaCita({ cita, agendas, equipo, onCerrar, onCambio }: {
   const [fivo, setFivo] = useState<FivoCita | null>(null);
   const [grabExtra, setGrabExtra] = useState<{ activacion: { ok?: boolean; motivo?: string } | null } | null>(null);
   const [pend, setPend] = useState<Pendiente | null>(null);
-  const [paso, setPaso] = useState<{ inicial: Resultado | null } | null>(null);
+  const [paso, setPaso] = useState<{ inicial: Resultado | null; fup?: string } | null>(null);
   const [guardando, setGuardando] = useState(false);
   const [nota, setNota] = useState("");
-  const [freno, setFreno] = useState(inicial.freno ?? "");
   const [chat, setChat] = useState(false);
   const [conv, setConv] = useState<ConvTel | null>(null);
   const [numeros, setNumeros] = useState<NumeroUso[]>([]);
@@ -86,7 +85,7 @@ export function FichaCita({ cita, agendas, equipo, onCerrar, onCambio }: {
 
   // Datos completos de la llamada, quién puede cambiarla, ofertas y grabación.
   useEffect(() => {
-    leerLlamada(inicial.id).then((x) => { setC(x); setFreno(x.freno ?? ""); setListo(true); }, (e) => { aviso("No se pudo leer la llamada: " + e.message); setListo(true); });
+    leerLlamada(inicial.id).then((x) => { setC(x); setListo(true); }, (e) => { aviso("No se pudo leer la llamada: " + e.message); setListo(true); });
     leerVisibles(eid).then(setVis, () => setVis({ admin: false, yo: [], ids: [] }));
     leerOfertas(eid).then(setOfertas, () => {});
     leerRepescaCfg(eid).then(setCfg, () => {});
@@ -108,7 +107,7 @@ export function FichaCita({ cita, agendas, equipo, onCerrar, onCambio }: {
 
   const agenda = agendas.find((a) => a.id === c.agenda_id);
   const persona = (id: string | null | undefined) => equipo.find((p) => p.id === id);
-  // Solo las de venta llevan resultado, cierre, freno y revisión; el resto está pendiente o realizada.
+  // Solo las de venta llevan resultado, cierre y revisión; el resto está pendiente o realizada.
   const tipo = tipoCita(c, agendas, fivo), venta = tipo === "leads", infoTipo = tipoInfo(tipo);
   const estadoDe = (k: string): { k: string; t: string; color: string; ayuda: string } => (venta ? estadoVenta(k) : estadoSimple(k));
   const est = estadoDe(c.estado);
@@ -152,7 +151,7 @@ export function FichaCita({ cita, agendas, equipo, onCerrar, onCambio }: {
     try {
       if (pend.tipo === "estado") {
         // Quien edita sin ser closer de la llamada también puede: la rpc lo permite a los editores; si no, se guarda directo.
-        try { await guardar({ estado: pend.estado, ...(pend.estado !== "en_fup" ? { fup_at: "" } : {}) }); }
+        try { await guardar({ estado: pend.estado, ...(!CON_DIA.includes(pend.estado) ? { fup_at: "" } : {}) }); }
         catch { await cambiarCita(c.id, { estado: pend.estado }); aplicar({ ...c, estado: pend.estado }); }
         aviso(`Estado: ${estadoDe(pend.estado).t}`);
       } else {
@@ -169,7 +168,6 @@ export function FichaCita({ cita, agendas, equipo, onCerrar, onCambio }: {
     setGuardando(true);
     try { await guardar({ nota_nueva: nota.trim() }); setNota(""); } catch { /* ya avisado */ } finally { setGuardando(false); }
   };
-  const guardarFreno = () => { if ((c.freno ?? "") !== freno) guardar({ freno }).catch(() => {}); };
   const tocarCheck = (k: CheckAlta) => {
     if (k === "pago") guardar({ pago_ok: !c.pago_ok }).catch(() => {});
     if (k === "grupo") guardar({ grupo_wa: !c.grupo_wa }).catch(() => {});
@@ -333,7 +331,7 @@ export function FichaCita({ cita, agendas, equipo, onCerrar, onCambio }: {
                 })}
               </div>
             ) : <p className="meta">{est.t}{est.ayuda ? ` · ${est.ayuda}` : ""}</p>}
-            {/* Igual que en Prellamadas: poner día de follow-up pasa la llamada a «En follow-up» (si no es ya una venta). */}
+            {/* Igual que en Llamadas de venta: poner día de follow-up a una llamada que no está en follow-up abre el paso (pide qué queda). */}
             {venta && <div className="vl-rellenar">
               {puede && <button type="button" className={"btn mini" + (sinResultado(c.estado) && new Date(c.inicio) < new Date() ? " primary" : "")} disabled={!listo || !!pend}
                 onClick={() => setPaso({ inicial: sinResultado(c.estado) || !RESULTADOS_PASO.includes(c.estado) ? null : c.estado as Resultado })}>
@@ -341,11 +339,11 @@ export function FichaCita({ cita, agendas, equipo, onCerrar, onCambio }: {
               <label className="vl-fila">Día del follow-up
                 <input type="date" className="cl-input" value={aDia(c.fup_at)} disabled={!puede || !listo} onChange={(e) => {
                   const v = e.target.value;
-                  guardar({ fup_at: deDia(v), ...(v && !esCierre(c) && c.estado !== "en_fup" ? { estado: "en_fup" } : {}) }).catch(() => {});
+                  if (v && !esCierre(c) && !CON_DIA.includes(c.estado)) return setPaso({ inicial: "en_fup", fup: v });
+                  guardar({ fup_at: deDia(v) }).catch(() => {});
                 }} /></label>
             </div>}
-            {venta && SIN_CIERRE.includes(c.estado) && c.resultado_motivo && <p className="cl-linea">{c.estado === "no_cerrada" ? "No compra" : "Motivo"}: <b>{c.resultado_motivo}</b>
-              {puede && <button type="button" className="fc-link vl-cambiar" onClick={() => setPaso({ inicial: c.estado as Resultado })}>Cambiar</button>}</p>}
+            {venta && (CON_MOTIVO.includes(c.estado) || c.estado === "no_cerrada") && c.resultado_motivo && <p className="cl-linea">Motivo: <b>{c.resultado_motivo}</b></p>}
             {venta && (cfg.tipos.length > 0 || c.tipo_lead) && <label className="vl-fila">Tipo de lead
               <select className="cl-input vl-tipo" value={c.tipo_lead ?? ""} disabled={!puede} onChange={(e) => guardar({ tipo_lead: e.target.value }).catch(() => {})}>
                 <option value="">— Sin tipo —</option>
@@ -363,6 +361,7 @@ export function FichaCita({ cita, agendas, equipo, onCerrar, onCambio }: {
               <div><dt>Contratado</dt><dd>{euros(c.contratado)}</dd></div>
               <div><dt>Recolectado</dt><dd>{euros(c.recolectado)}</dd></div>
               <div><dt>Comisión estimada</dt><dd>{euros(c.comision)}</dd></div>
+              {c.tiempo_extra && <div><dt>Tiempo extra</dt><dd>{c.tiempo_extra}</dd></div>}
               <div><dt>Inicio</dt><dd>{c.inicio_programa ? fechaCorta(c.inicio_programa) : "—"}</dd></div>
               <div><dt>Coach</dt><dd>{c.coach || "—"}</dd></div>
             </dl>
@@ -372,18 +371,14 @@ export function FichaCita({ cita, agendas, equipo, onCerrar, onCambio }: {
             {c.notas_coach && <p className="cl-nota-coach"><b>Notas para el coach:</b> {c.notas_coach}</p>}
           </section>}
 
-          <div className={venta ? "vl-dos" : undefined}>
-            {venta && <section className="vl-sec">
-              <h3>Freno real</h3>
-              <input className="cl-input" list="vl-frenos" value={freno} disabled={!puede} onChange={(e) => setFreno(e.target.value)} onBlur={guardarFreno} placeholder="Lo que de verdad le frena (no lo que dice)" />
-              <datalist id="vl-frenos">{FRENOS.map((f) => <option key={f} value={f} />)}</datalist>
-            </section>}
+          <div>
             <section className="vl-sec">
               <h3>Notas de la llamada</h3>
               {puede && <div className="cl-nueva-nota">
                 <textarea rows={2} value={nota} onChange={(e) => setNota(e.target.value)} placeholder="Escribe una nota…" />
                 <button type="button" className="btn mini primary" onClick={anadirNota} disabled={guardando || !nota.trim()}>Añadir</button>
               </div>}
+              {c.freno && <p className="meta">Freno (apuntado antes): {c.freno}</p>}
               {!c.notas_closer.length ? <p className="meta">Aún no hay notas.</p> : (
                 <ul className="cl-notas">{[...c.notas_closer].reverse().map((n, i) => (
                   <li key={i}><small>{fechaHora(n.t)}{n.quien ? " · " + n.quien : ""}</small><p>{n.texto}</p></li>
@@ -455,7 +450,7 @@ export function FichaCita({ cita, agendas, equipo, onCerrar, onCambio }: {
         </div>
       </div>
 
-      {paso && <ModalResultado llamada={c} ofertas={ofertas} coaches={coaches} cfg={cfg} onCrearOferta={admin ? async (o) => { const n = await crearOferta(eid, { ...o, orden: ofertas.length }); setOfertas((x) => [...x, n]); return n; } : undefined} inicial={paso.inicial} otros={sinResultado(c.estado) || !paso.inicial}
+      {paso && <ModalResultado llamada={c} ofertas={ofertas} coaches={coaches} cfg={cfg} onCrearOferta={admin ? async (o) => { const n = await crearOferta(eid, { ...o, orden: ofertas.length }); setOfertas((x) => [...x, n]); return n; } : undefined} inicial={paso.inicial} fupInicial={paso.fup} otros={sinResultado(c.estado) || !paso.inicial}
         titulo={paso.inicial ? undefined : "¿Cómo fue la llamada?"} onCerrar={() => setPaso(null)}
         onGuardar={async (cambios) => { await guardar(cambios); setPaso(null); }} />}
       {chat && c.telefono && <ChatWhatsApp empresa={eid} telefono={c.telefono} nombre={c.nombre} conv={conv} uso="closer" filtroNum={numeros.length ? filtroNum : undefined} verSetter reunion={c} onCerrar={() => setChat(false)} />}

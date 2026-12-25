@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { comprobarNumero, conectarMiWhatsapp, leerMiNumero, type MiNumero, type Uso } from "../datos";
 
-const USO: Record<Uso, string> = { setting: "Setting · Conversaciones", closer: "Closer · Prellamadas y follow-ups (solo quien ha agendado)", soporte: "Servicio · Soporte (grupos con clientas)" };
+const USO: Record<Uso, string> = { setting: "Setting · Conversaciones", closer: "Closer · Llamadas de venta y follow-ups (solo quien ha agendado)", soporte: "Servicio · Soporte (grupos con clientas)" };
 
 export function MiWhatsapp({ empresa, compacto }: { empresa: string; compacto?: boolean }) {
   const [yo, setYo] = useState<MiNumero | null | undefined>(undefined);

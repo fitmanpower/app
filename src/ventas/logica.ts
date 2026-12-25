@@ -428,7 +428,7 @@ export const ESTADOS_CITA: { k: string; t: string; color: string; google: string
   { k: "confirmada", t: "Confirmada por setter", color: "#eab308", google: "5", ayuda: "El setter le escribió y confirmó la llamada" },
   { k: "contactada", t: "Contactada por closer", color: "#8b5cf6", google: "3", ayuda: "El closer ya le ha contactado" },
   { k: "pendiente_reagenda", t: "Pendiente de reagenda", color: "#06b6d4", google: "7", ayuda: "Hay que buscarle otra hora. Mientras no se reagende, en las métricas cuenta como cancelada", metrica: "cancelada" },
-  { k: "no_cualifica_pre", t: "No cualifica", color: "#a16207", google: "1", ayuda: "La cancelamos nosotros antes de la llamada porque no cualifica" },
+  { k: "no_cualifica_pre", t: "No cualifica (prellamada)", color: "#a16207", google: "1", ayuda: "La cancelamos nosotros antes de la llamada porque no cualifica (el motivo va en las notas)" },
   { k: "cancelada", t: "Cancelada", color: "#9ca3af", google: "8", ayuda: "La canceló el lead (sale tachada)" },
   // Después de la llamada
   { k: "no_asiste", t: "No asiste", color: "#9ca3af", google: "8", ayuda: "No se presentó y no avisó" },
@@ -439,7 +439,7 @@ export const ESTADOS_CITA: { k: string; t: string; color: string; google: string
   { k: "cerrada", t: "Cerrada", color: "#16a34a", google: "10", ayuda: "Llamada hecha y venta cerrada (pagada)" },
   { k: "no_cerrada", t: "No cerrada", color: "#dc2626", google: "11", ayuda: "Llamada hecha sin venta (con el motivo)" },
   { k: "devolucion", t: "Devolución", color: "#7c2d12", google: "11", ayuda: "Compró y se le devolvió el dinero: no cuenta como venta" },
-  { k: "realizada_no_cualifica", t: "No cualifica tras la llamada", color: "#db2777", google: "4", ayuda: "Llamada hecha, pero no cualificaba" },
+  { k: "realizada_no_cualifica", t: "No cualifica (tras la llamada)", color: "#db2777", google: "4", ayuda: "Llamada hecha, pero no cualificaba (el motivo va en las notas)" },
   { k: "reagendada", t: "Reagendada", color: "#9ca3af", google: "8", ayuda: "Estado antiguo", oculto: true },
 ];
 export const estadoDe = (k: string) => ESTADOS_CITA.find((e) => e.k === k) ?? { k, t: k, color: "#667085", google: "8", ayuda: "", oculto: true };

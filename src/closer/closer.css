@@ -1,4 +1,4 @@
-/* Panel de closers (Prellamadas). Reutiliza la tabla, filtros y panel lateral de Formularios (panel.css). */
+/* Panel de closers (Llamadas de venta). Reutiliza la tabla, filtros y panel lateral de Formularios (panel.css). */
 main.cl-main{max-width:none}
 .cl-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:0 0 10px}
 .cl-kpi{border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:2px;background:var(--bg)}
@@ -154,7 +154,7 @@ button.cl-rev:hover{background:var(--soft)}
 tr.cl-con-falta>td:first-child{box-shadow:inset 3px 0 0 light-dark(#d92d20,#f97066)}
 .cl-estado-sel.falta{outline:2px solid light-dark(#d92d20,#f97066);outline-offset:1px}
 
-/* Ventana de una llamada (Prellamadas y Calendarios) */
+/* Ventana de una llamada (Llamadas de venta y Calendarios) */
 .vl-fondo{position:fixed;inset:0;z-index:140;background:rgba(0,0,0,.4);display:flex;align-items:flex-start;justify-content:center;padding:3vh 16px;overflow:auto}
 .vl{background:var(--bg);color:var(--ink);border-radius:16px;width:min(1180px,100%);box-shadow:0 24px 70px rgba(0,0,0,.3);display:flex;flex-direction:column;max-height:94vh}
 .vl-cab{padding:16px 20px 12px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:10px;position:sticky;top:0;background:var(--bg);border-radius:16px 16px 0 0;z-index:4}
@@ -263,3 +263,18 @@ tr.cl-con-falta>td:first-child{box-shadow:inset 3px 0 0 light-dark(#d92d20,#f970
 .rp-sin{justify-self:start;width:auto}
 .rp-aviso{font-size:12.5px;margin:0}
 .rp-kpis small.rp-como{font-size:11px;font-style:italic}
+/* Llamadas de venta: nuevas agendas en rojo, nota rápida en la tabla y cierre con forma de pago en botones */
+.cl-hoy button.cl-nuevas{border-color:#dc2626;color:#b91c1c;font-weight:700}
+.cl-nota-rapida{display:block;width:100%;box-sizing:border-box;margin-top:4px;border:1px dashed var(--line);border-radius:8px;padding:5px 8px;font:inherit;font-size:12.5px;background:var(--bg);color:var(--ink)}
+.cl-nota-rapida:focus{border-style:solid;border-color:var(--ink);outline:none}
+.cl-lbl{display:block;font-size:12.5px;font-weight:700;color:var(--mut);margin-bottom:4px}
+.cl-pagos{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.cl-pagos button{border:1px solid var(--line);border-radius:999px;padding:6px 12px;background:var(--bg);color:var(--ink);font:inherit;font-size:13px;cursor:pointer;min-height:34px}
+.cl-pagos button[aria-checked=true],.cl-pagos button[aria-pressed=true]{border-color:var(--ink);background:var(--soft);font-weight:700}
+.cl-pagos button.fc-link{border:0;background:none;padding:0 4px}
+.cl-pagos-otra{margin-top:6px;max-width:220px;min-height:34px;border:1px solid var(--line);border-radius:8px;padding:6px 8px;font:inherit;background:var(--bg);color:var(--ink)}
+.cl-pagos .cl-pagos-otra{margin-top:0;width:110px}
+.cl-cobro{margin:0;font-size:13.5px;display:flex;flex-wrap:wrap;gap:6px;align-items:baseline}
+.cl-cobro .fc-link{margin-left:6px}
+.cl-oblig li small.cl-falta-txt{color:light-dark(#a1261b,#ea8d85);font-weight:700}
+.cl-modal-c>.cl-nota{margin-top:10px}
