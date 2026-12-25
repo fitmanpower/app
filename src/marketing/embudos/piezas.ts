@@ -173,7 +173,7 @@ export function metricasPiezas(f: Flujo): Metrica[] {
         break;
       }
       case "repesca": {
-        const ayuda = "Sale solo de las repescas que los closers asocian a esta edición en Prellamadas › Repescas.";
+        const ayuda = "Sale solo de las repescas que los closers asocian a esta edición en Llamadas de venta › Repescas.";
         const t = add(k("repesca_repescables"), "Repescables", { fuente: "repesca.total", ayuda: "Leads que no cerraron y entran en esta repesca. " + ayuda });
         const e = add(k("repesca_escritos"), "Les ha escrito el closer", { fuente: "repesca.escritos", rel: [{ k: t, t: "de los repescables" }], color: "pct", mejor: "alto", ayuda });
         const r = add(k("repesca_responden"), "Responden", { fuente: "repesca.responden", rel: [{ k: e, t: "de los escritos" }], color: "pct", mejor: "alto", ayuda });

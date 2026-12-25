@@ -8,20 +8,25 @@ import { ACTIVAS, HECHAS, VENTAS } from "@/ventas/logica";
 export const RESULTADOS: { k: Resultado; t: string; d: string }[] = [
   { k: "cerrada", t: "Cerrada", d: "Pagado el programa completo" },
   { k: "reserva", t: "Reserva", d: "Ha pagado la señal" },
-  { k: "en_fup", t: "En follow-up", d: "Hay que volver a hablar (pon el día)" },
-  { k: "no_cerrada", t: "No cerrada", d: "No compra (pon el motivo)" },
+  { k: "en_fup", t: "En follow-up", d: "Hay que volver a hablar (pon el día y qué queda)" },
+  { k: "no_cerrada", t: "No cerrada", d: "No compra" },
 ];
 /** Otros finales que se pueden poner desde el aviso de llamadas sin resultado. */
 export const OTROS_FINALES: { k: Resultado; t: string }[] = [
   { k: "no_asiste", t: "No asiste" },
-  { k: "realizada_no_cualifica", t: "No cualifica tras la llamada" },
+  { k: "realizada_no_cualifica", t: "No cualifica (tras la llamada)" },
   { k: "pendiente_reagenda", t: "Pendiente de reagenda" },
   { k: "devolucion", t: "Devolución" },
 ];
-/** Resultados que no son cierre: piden motivo y tipo de lead (para saber en qué lanzamiento repescarle). */
-export const SIN_CIERRE = ["en_fup", "no_cerrada", "no_asiste", "realizada_no_cualifica", "devolucion"];
+/** Resultados de una llamada hecha que no son cierre: piden el tipo de lead (para saber en qué lanzamiento repescarle).
+ *  «No asiste» no pide nada: si no vino, no hay nada que rellenar. */
+export const SIN_CIERRE = ["en_fup", "no_cerrada", "realizada_no_cualifica", "devolucion"];
+/** Piden el motivo, que queda en las notas (no cualifica, antes o después de la llamada, y cancelada). */
+export const CON_MOTIVO = ["no_cualifica_pre", "realizada_no_cualifica", "cancelada"];
+/** Piden día de follow-up (pendiente de reagenda: para volver a escribirle; cuenta como cancelada en las métricas). */
+export const CON_DIA = ["en_fup", "pendiente_reagenda"];
 /** Elegir uno de estos en el desplegable abre el paso guiado (piden datos). */
-export const CON_PASO = ["cerrada", "reserva", ...SIN_CIERRE];
+export const CON_PASO = ["cerrada", "reserva", ...SIN_CIERRE, "pendiente_reagenda", "no_cualifica_pre", "cancelada"];
 export const esPendiente = (e: string) => ACTIVAS.includes(e);
 export const esHecha = (e: string) => HECHAS.includes(e);
 /** Sin resultado: aún «por hacer» o «Falta resultado» (la grabación dice que se hizo). */
@@ -41,6 +46,21 @@ export function faltaResultado(l: Pick<LlamadaCloser, "estado" | "inicio">): boo
 }
 
 export const METODOS_PAGO = ["Tarjeta", "Transferencia", "Bizum", "PayPal", "Financiado", "Pago en plazos (nuestro)", "Otro"];
+/** Forma de pago del programa (lo más simple): cuánto se cobra hoy sale solo del precio. */
+export const FORMAS_PAGO: { k: string; t: string; plazos: number }[] = [
+  { k: "Pago único", t: "Pago único", plazos: 1 },
+  { k: "2 plazos", t: "2 plazos", plazos: 2 },
+  { k: "3 plazos", t: "3 plazos", plazos: 3 },
+  { k: "6 plazos", t: "6 plazos", plazos: 6 },
+  { k: "Financiado", t: "Financiado (Sequra, Aplazame…)", plazos: 1 },
+];
+export const TIEMPOS_EXTRA = ["+1 semana", "+2 semanas", "+4 semanas", "+8 semanas", "+3 meses"];
+/** Próximo lunes (el programa empieza siempre en lunes). */
+export function proximoLunes(d = new Date()): string {
+  const x = new Date(d); x.setHours(12, 0, 0, 0);
+  x.setDate(x.getDate() + (((8 - x.getDay()) % 7) || 7));
+  return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
+}
 export const FRENOS = ["Dinero", "Pareja / familia", "Tiempo", "Miedo a no conseguirlo", "Confianza en nosotros", "Lo tiene que pensar", "Ya probó antes y no funcionó", "Salud / médico", "Otro"];
 export const MOTIVOS_NO_ENTRA = ["No le encaja el precio", "No es el momento", "No cree que funcione", "Prefiere otra opción", "No cualifica", "Otro"];
 
@@ -71,7 +91,7 @@ export function fupEstado(s: string | null | undefined): "vencido" | "hoy" | "fu
   if (f <= finDia()) return "hoy";
   return "futuro";
 }
-export const fupAbierto = (l: LlamadaCloser) => l.estado === "en_fup" && !!l.fup_at;
+export const fupAbierto = (l: Pick<LlamadaCloser, "estado" | "fup_at">) => CON_DIA.includes(l.estado) && !!l.fup_at;
 
 // ───── Lo importante que falta (sale en rojo) ─────
 type ParaFaltas = Pick<LlamadaCloser, "estado" | "inicio" | "fup_at" | "resultado_motivo" | "tipo_lead" | "contratado" | "recolectado" | "pago_ok" | "inicio_programa" | "coach" | "grupo_wa"> & { fin?: string | null };
@@ -85,16 +105,27 @@ export function faltas(l: Partial<ParaFaltas> & Pick<ParaFaltas, "estado" | "ini
     const no = CHECKS_ALTA.filter((c) => !ch[c.k]).map((c) => c.t);
     if (no.length) out.push({ k: "alta", t: "Falta alta: " + no.join(", ") });
   }
-  if (l.estado === "en_fup") {
+  if (CON_DIA.includes(l.estado)) {
     if (!l.fup_at) out.push({ k: "fup", t: "Falta día de follow-up" });
     else if (fupEstado(l.fup_at) === "vencido") out.push({ k: "fup", t: "Follow-up vencido" });
   }
-  // Motivo y tipo de lead en los resultados que no son cierre (solo llamadas del último mes: las antiguas no se rellenaban).
-  if (SIN_CIERRE.includes(l.estado) && new Date(l.inicio).getTime() > Date.now() - 30 * 864e5) {
-    if (!l.resultado_motivo?.trim()) out.push({ k: "motivo", t: l.estado === "no_cerrada" ? "Falta motivo de no compra" : "Falta motivo" });
-    if (!l.tipo_lead?.trim()) out.push({ k: "tipo", t: "Falta tipo de lead" });
-  } else if (l.estado === "no_cerrada" && !l.resultado_motivo?.trim()) out.push({ k: "motivo", t: "Falta motivo de no compra" });
+  // Tipo de lead en los resultados que no son cierre (solo llamadas del último mes: las antiguas no se rellenaban).
+  if (SIN_CIERRE.includes(l.estado) && new Date(l.inicio).getTime() > Date.now() - 30 * 864e5 && !l.tipo_lead?.trim()) out.push({ k: "tipo", t: "Falta tipo de lead" });
   return out;
+}
+/** Lo que el closer tiene que rellenar (sin lo del alta que se pone solo: pago completo y grupo de WhatsApp). */
+export function faltasCloser(l: LlamadaCloser): { k: string; t: string }[] {
+  return faltas(l).flatMap((f) => {
+    if (f.k !== "alta") return [f];
+    const no = [...(!l.inicio_programa ? ["Inicio"] : []), ...(!l.coach?.trim() ? ["Coach"] : []), ...(!l.pago_metodo ? ["Forma de pago"] : [])];
+    return no.length ? [{ k: "alta", t: "Falta: " + no.join(", ") }] : [];
+  });
+}
+/** Llamadas propias de días anteriores (último mes) a las que les falta algo: salen en la ventana del día siguiente. */
+export function porCompletar(l: LlamadaCloser): boolean {
+  const i = new Date(l.inicio).getTime();
+  // Un follow-up vencido no es un dato que falte: sale en rojo en la tabla, pero no bloquea.
+  return i < inicioDia().getTime() && i > Date.now() - 30 * 864e5 && faltasCloser(l).some((f) => f.t !== "Follow-up vencido");
 }
 
 // ───── Periodos ─────
@@ -140,7 +171,7 @@ export function metricas(ls: LlamadaCloser[], desde: Date, hasta: Date): Metrica
 export type Chip = "hoy" | "nuevas" | "prellamada" | "fups" | "sin_resultado" | "pagos" | "alta" | "sin_confirmar" | "historico";
 export const CHIPS: { k: Chip; t: string; ayuda: string }[] = [
   { k: "hoy", t: "Hoy", ayuda: "Llamadas de hoy y follow-ups para hoy" },
-  { k: "nuevas", t: "Nuevas agendas", ayuda: "Reservadas en las últimas 48 horas" },
+  { k: "nuevas", t: "Nuevas agendas", ayuda: "Confirmadas por el setter y el closer aún no les ha escrito" },
   { k: "prellamada", t: "Prellamada", ayuda: "Llamadas en las próximas 24 horas" },
   { k: "fups", t: "Follow-ups", ayuda: "En FUp, los vencidos y los de hoy primero" },
   { k: "sin_resultado", t: "Sin resultado", ayuda: "Llamadas que ya pasaron y no tienen resultado" },
@@ -158,7 +189,7 @@ export function cumpleChip(c: Chip | null, l: LlamadaCloser): boolean {
   switch (c) {
     case null: case "historico": return true;
     case "hoy": return esHoy(l.inicio) || (fupAbierto(l) && fupEstado(l.fup_at) !== "futuro");
-    case "nuevas": return new Date(l.created_at).getTime() >= ahora - 48 * 3600e3;
+    case "nuevas": return l.estado === "confirmada" && new Date(l.fin || l.inicio).getTime() >= ahora;
     case "prellamada": return i >= ahora && i <= ahora + 24 * 3600e3 && esPendiente(l.estado);
     case "fups": return fupAbierto(l);
     case "sin_resultado": return new Date(l.fin || l.inicio).getTime() < ahora && sinResultado(l.estado);

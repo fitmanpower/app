@@ -3,6 +3,7 @@
 //        1) Repasa las próximas reuniones de cada persona (Meet en su Google Calendar, Zoom en su cuenta) y les deja la grabación automática.
 //        2) Recoge la grabación y la transcripción de las que ya acabaron, las etiqueta (closer/coach, lead o clienta y su semana,
 //           reunión de equipo) y la IA las analiza según su tipo (resumen, puntuación, puntos a comprobar y métricas).
+//           En las llamadas de venta sin resultado, la IA dice también cómo acabaron y se apunta en la llamada (venta.ts).
 //        3) Marca las que no se grabaron (o a las que no entró nadie).
 //        También apunta las reuniones SIN calendario que se grabaron (Meet abierto «sin más» con la grabación automática de Workspace,
 //        reuniones instantáneas de Zoom con la grabación en la nube por defecto de la cuenta) de las últimas 48 h.
@@ -19,6 +20,7 @@
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { ia, json as jsonIA, LimiteIA } from "./ia.ts";
 import { automatizar } from "./auto.ts";
+import { citaVenta, completarVenta, pideVenta, type CitaVenta } from "./venta.ts";
 import { extFin, extInicio, extParte, extYo, FalloExt, recogerExtension, urlAudio } from "./ext.ts";
 import { activarMeet, activarZoom, codigoMeet, MEET, proveedorDe, tokenGoogle, tokenZoom, ZOOM, type VideoCfg } from "./video.ts";
 
@@ -423,7 +425,7 @@ const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, 
 const str = (v: unknown, n = 2000) => (typeof v === "string" ? v.trim().slice(0, n) : "");
 const lista = (v: unknown, n = 8) => (Array.isArray(v) ? v.map((x) => str(x, 300)).filter(Boolean).slice(0, n) : []);
 
-async function analizar(g: Grab, tipos: Tipo[], eq: Persona[], ctx: Awaited<ReturnType<typeof etiquetar>>) {
+async function analizar(g: Grab, tipos: Tipo[], eq: Persona[], ctx: Awaited<ReturnType<typeof etiquetar>>, venta: CitaVenta | null = null) {
   const lineas = g.transcripcion ?? [];
   if (!lineas.length) return null;
   let texto = lineas.map((l) => `[${mmss(l.s)}] ${l.q}: ${l.t}`).join("\n");
@@ -435,6 +437,7 @@ async function analizar(g: Grab, tipos: Tipo[], eq: Persona[], ctx: Awaited<Retu
     ctx.es_equipo ? "Solo hay gente del equipo (reunión interna)." : "",
     g.titulo ? `Título en el calendario: ${g.titulo}.` : "",
   ].filter(Boolean).join("\n");
+  const pv = venta ? pideVenta(venta) : null;
   const activos = tipos.filter((t) => t.activo);
   let tipo = activos.find((t) => t.id === g.tipo_id) ?? null;
   // Sin tipo (no viene de un calendario de la app): la IA elige entre los tipos configurados.
@@ -462,6 +465,7 @@ async function analizar(g: Grab, tipos: Tipo[], eq: Persona[], ctx: Awaited<Retu
     temperatura: "caliente | templado | frio | null (interés de la otra persona)",
     nota: "nota de 2-4 frases para el CRM, para que cualquiera del equipo sepa qué pasó",
     momentos: [{ en: "m:ss (la marca de la línea donde empieza)", t: "capítulo: de qué se habla desde ahí (5-10 en total, en orden)" }],
+    ...(pv ? { venta: pv.forma } : {}),
     ...(tipo?.criterios.length ? { criterios: tipo.criterios.map((k) => ({ id: k.id, puntos: `0-${k.max}`, porque: "1-2 frases" })) } : {}),
     ...(tipo?.comprobar.length ? { comprobar: tipo.comprobar.map((k) => ({ id: k.id, ok: "true | false", en: "m:ss de la línea donde se ve, o null", evidencia: "frase corta" })) } : {}),
     ...(tipo?.metricas.length ? { metricas: Object.fromEntries(tipo.metricas.map((m) => [m.id, m.tipo === "numero" ? "número o null" : m.tipo === "si_no" ? "true | false | null" : m.tipo === "opcion" ? `una de: ${(m.opciones ?? []).join(" / ")} o null` : "texto o null"])) } : {}),
@@ -471,7 +475,7 @@ async function analizar(g: Grab, tipos: Tipo[], eq: Persona[], ctx: Awaited<Retu
     tipo?.comprobar.length ? "Puntos a comprobar (¿se hizo?):\n" + tipo.comprobar.map((k) => `- ${k.id}: ${k.texto}`).join("\n") : "",
     tipo?.metricas.length ? "Métricas a rellenar:\n" + tipo.metricas.map((m) => `- ${m.id} · ${m.nombre}: ${m.que ?? ""}`).join("\n") : "",
   ].filter(Boolean).join("\n\n");
-  const r = await ia(db, g.empresa_id, sistema, [{ rol: "user", t: `${quien}\n\n${guia}\n\nTranscripción:\n${texto}\n\nDevuelve un JSON con esta forma:\n${JSON.stringify(pide, null, 1)}` }],
+  const r = await ia(db, g.empresa_id, sistema, [{ rol: "user", t: `${quien}${pv ? "\n" + pv.texto : ""}\n\n${guia}\n\nTranscripción:\n${texto}\n\nDevuelve un JSON con esta forma:\n${JSON.stringify(pide, null, 1)}` }],
     { json: true, max: 8000, esfuerzo: "medium" });
   const o = jsonIA<Record<string, any>>(r.texto);
   const dur = Math.max(...lineas.map((l) => l.s), 0);
@@ -504,7 +508,7 @@ async function analizar(g: Grab, tipos: Tipo[], eq: Persona[], ctx: Awaited<Retu
     const max = crit.reduce((s, k) => s + k.max, 0);
     analisis = { tipo_id: tipo.id, total: Math.round(crit.reduce((s, k) => s + k.puntos, 0) * 10) / 10, max, criterios: crit, comprobar: comp, metricas: met, at: new Date().toISOString(), modelo: r.modelo };
   }
-  return { tipo_id: tipo?.id ?? g.tipo_id, resumen, analisis, modelo: r.modelo };
+  return { tipo_id: tipo?.id ?? g.tipo_id, resumen, analisis, modelo: r.modelo, venta: o.venta && typeof o.venta === "object" ? o.venta as Record<string, any> : null };
 }
 
 /** Etiqueta y analiza una grabación ya recogida. */
@@ -513,8 +517,11 @@ async function procesar(g: Grab, eq: Persona[], tipos: Tipo[]) {
   const base = { persona_id: ctx.persona_id, cliente_id: ctx.cliente_id, semana: ctx.semana, es_equipo: ctx.es_equipo, equipo_ids: ctx.equipo_ids, grupo_id: ctx.grupo_id };
   await db.from("mkt_grabaciones").update(base).eq("id", g.id);
   try {
-    const a = await analizar({ ...g, ...base }, tipos, eq, ctx);
+    // Llamada de venta aún sin resultado: la IA dice también cómo acabó y se apunta en la llamada.
+    const cv = await citaVenta(db, g.cita_id, tipos.find((t) => t.id === g.tipo_id)?.clave ?? null).catch(() => null);
+    const a = await analizar({ ...g, ...base }, tipos, eq, ctx, cv);
     if (a) await db.from("mkt_grabaciones").update({ tipo_id: a.tipo_id, resumen: a.resumen, analisis: a.analisis, resumen_modelo: a.modelo }).eq("id", g.id);
+    if (a && cv) await completarVenta(db, cv, a.venta, g.id, a.resumen.resultado).catch((e) => console.error("resultado de venta", g.id, e));
     // Automatizaciones (Llamadas › Automatizaciones): CRM, estado de la llamada, alta, informes, Slack…
     if (a) {
       const tipo = tipos.find((t) => t.id === a.tipo_id) ?? null;
