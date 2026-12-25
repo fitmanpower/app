@@ -226,16 +226,20 @@ export async function borrarRespuesta(id: string) {
 }
 
 /** Conversación de WhatsApp de cada teléfono (por sus 9 últimas cifras): la persona del CRM, su foto y lo que tiene sin leer. */
-export type ConvTel = { id: string; nombre: string | null; foto: string | null; foto_at: string | null; sin_leer: number; msg_at: string | null; msg_nos: boolean | null; ig_id: string | null };
+export type ConvTel = { id: string; nombre: string | null; foto: string | null; foto_at: string | null; sin_leer: number; msg_at: string | null; msg_nos: boolean | null; ig_id: string | null;
+  /** «No hace falta contestar» marcado hasta este mensaje (si escribe después, vuelve a salir). */ no_contestar_at?: string | null };
 export const tel9De = (t?: string | null) => { const d = String(t ?? "").replace(/\D/g, ""); return d.length >= 9 ? d.slice(-9) : null; };
+let conNoCont = true, noContProbado = false;
 export async function leerConversacionesTel(eid: string, tels: (string | null | undefined)[]): Promise<Map<string, ConvTel>> {
   const t9 = [...new Set(tels.map(tel9De).filter((x): x is string => !!x))];
   const m = new Map<string, ConvTel>();
+  // «No hace falta contestar» (si la base de datos aún no lo tiene, se lee sin él).
+  if (!noContProbado) { const { error } = await supabase().from("mkt_personas").select("no_contestar_at").limit(1); conNoCont = !error; noContProbado = !error; }
   for (let i = 0; i < t9.length; i += 200) {
-    const { data, error } = await supabase().from("mkt_personas").select("id,nombre,foto,foto_at,sin_leer,msg_at,msg_nos,ig_id,tel9")
+    const { data, error } = await supabase().from("mkt_personas").select("id,nombre,foto,foto_at,sin_leer,msg_at,msg_nos,ig_id,tel9" + (conNoCont ? ",no_contestar_at" : ""))
       .eq("empresa_id", eid).in("tel9", t9.slice(i, i + 200));
     fallo(error);
-    for (const p of (data ?? []) as (ConvTel & { tel9: string })[]) {
+    for (const p of (data ?? []) as unknown as (ConvTel & { tel9: string })[]) {
       const ya = m.get(p.tel9);
       // Si hay dos fichas con el mismo teléfono, vale la que tiene la conversación más reciente.
       if (!ya || (p.msg_at ?? "") > (ya.msg_at ?? "")) m.set(p.tel9, { ...p, sin_leer: p.sin_leer ?? 0 });

@@ -16,8 +16,8 @@ import { EnlaceReunion } from "@/ventas/vistas/EnlaceReunion";
 import { Enlazado } from "./Enlazado";
 import { NotaHumana, NotaIA, totalesPreguntas } from "./EvaluacionIA";
 import { leerEvaluaciones, type EvalHumana } from "@/sistemas/datos";
-import { Avatar } from "@/crm/vistas/PanelChat";
 import { descarteDe, verEstado, type EstadoDef } from "../estados";
+import { BotonWa, esperaDesde, FiltroPorContestar, noHaceFaltaContestar, porContestar, useUltimos } from "./SinContestar";
 import { esPantalla, evaluacionVigente, extrasDe, normalizar, textoValor, type Contenido, type Pregunta, type Respuestas } from "../motor";
 
 const fecha = (d: string) => new Date(d).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -26,12 +26,12 @@ const corta = (d: string) => new Date(d).toLocaleString("es-ES", { weekday: "sho
 type Col = "n" | "persona" | "puntos" | "ia" | "estado" | "com" | "wa" | "llamada" | "lpuntos" | "fecha";
 type FiltroWa = "todas" | "sin_leer" | "sin_responder" | "con" | "sin";
 const FILTROS_WA: { k: FiltroWa; t: string }[] = [
-  { k: "sin_leer", t: "Con mensajes sin leer" }, { k: "sin_responder", t: "Esperando respuesta nuestra" },
+  { k: "sin_leer", t: "Con mensajes sin leer" }, { k: "sin_responder", t: "Por contestar" },
   { k: "con", t: "Con conversación" }, { k: "sin", t: "Sin conversación" },
 ];
 /** Qué pasa con su WhatsApp: sin leer, nos ha escrito lo último (falta responder), hay conversación o no. */
 const cumpleWa = (k: FiltroWa, w?: ConvTel) => k === "todas" || (k === "sin_leer" ? (w?.sin_leer ?? 0) > 0
-  : k === "sin_responder" ? !!w?.msg_at && w.msg_nos === false : k === "con" ? !!w?.msg_at : !w?.msg_at);
+  : k === "sin_responder" ? porContestar(w) : k === "con" ? !!w?.msg_at : !w?.msg_at);
 
 /** ¿Le falta puntuación a mano? (preguntas con «puntuar en la revisión» respondidas y sin nota). */
 export const faltaRevisar = (c: Contenido, r: RespuestaFila) =>
@@ -90,6 +90,12 @@ export function VistaRespuestas({ id }: { id: string }) {
   const [evaluando, setEvaluando] = useState<{ hechas: number; total: number } | null>(null);
   const [convs, setConvs] = useState<Map<string, ConvTel>>(new Map());
   const waDe = (r: RespuestaFila) => convs.get(tel9De(r.telefono) ?? "");
+  const ultimos = useUltimos(convs);
+  const noContestar = (pid: string) => noHaceFaltaContestar(pid).then((at) => setConvs((m) => {
+    const n = new Map(m);
+    for (const [k, w] of n) if (w.id === pid) n.set(k, { ...w, sin_leer: 0, no_contestar_at: at });
+    return n;
+  }), (e) => aviso("No se pudo quitar el aviso: " + (e as Error).message));
 
   const leer = () => Promise.all([leerFormulario(id), leerRespuestas(id)]).then(([x, r]) => {
     setF(x); setRs(r);
@@ -164,8 +170,13 @@ export function VistaRespuestas({ id }: { id: string }) {
         default: return new Date(r.completada_at ?? r.created_at).getTime();
       }
     };
+    // «Por contestar»: primero quien tiene la llamada hoy y luego el que más lleva esperando.
+    if (fWa === "sin_responder") {
+      const hoy = (r: RespuestaFila) => { const x = sit.get(r.id); return x?.fecha && new Date(x.fecha).toDateString() === new Date().toDateString() ? 1 : 0; };
+      return [...l].sort((a, b) => hoy(b) - hoy(a) || esperaDesde(waDe(a)) - esperaDesde(waDe(b)));
+    }
     return [...l].sort((a, b) => { const x = val(a), y = val(b); const d = x < y ? -1 : x > y ? 1 : 0; return orden.asc ? d : -d; });
-  }, [rs, c, f, q, estado, fase, pruebas, fLlamada, fCom, fWa, fIA, convs, minPuntos, orden, sit, contratacion, umbralIA, cb, porPreguntas, grabs]);
+  }, [rs, c, f, q, estado, fase, pruebas, fLlamada, fCom, fWa, fIA, convs, minPuntos, orden, sit, contratacion, umbralIA, cb, porPreguntas, grabs]); // eslint-disable-line react-hooks/exhaustive-deps
   const cuentasWa = useMemo(() => {
     const m: Record<string, number> = {};
     for (const r of rs ?? []) if (r.fase === fase && (pruebas || !r.params?.prueba)) for (const x of FILTROS_WA) if (cumpleWa(x.k, convs.get(tel9De(r.telefono) ?? ""))) m[x.k] = (m[x.k] ?? 0) + 1;
@@ -260,6 +271,7 @@ export function VistaRespuestas({ id }: { id: string }) {
         <label className="frm-check"><input type="checkbox" checked={pruebas} onChange={(e) => setPruebas(e.target.checked)} /> Ver pruebas</label>
       </div>
       <div className="frm-filtros frm-filtros2">
+        {contratacion && <FiltroPorContestar n={cuentasWa.sin_responder ?? 0} activo={fWa === "sin_responder"} onClick={() => setFWa((x) => (x === "sin_responder" ? "todas" : "sin_responder"))} />}
         {contratacion && <label>Llamada<select value={fLlamada} onChange={(e) => setFLlamada(e.target.value as EstadoLlamada | "todas")}>
           <option value="todas">Todas</option>{ESTADOS_LLAMADA.map((e) => <option key={e.k} value={e.k}>{e.t} ({cuentasLlamada[e.k] ?? 0})</option>)}</select></label>}
         {contratacion && <label>WhatsApp<select value={fWa} onChange={(e) => setFWa(e.target.value as FiltroWa)}>
@@ -295,8 +307,9 @@ export function VistaRespuestas({ id }: { id: string }) {
               {lista.map((r, i) => {
                 const s = sit.get(r.id);
                 const ll = ESTADOS_LLAMADA.find((e) => e.k === s?.estado);
+                const urgente = porContestar(waDe(r)) && !!s?.fecha && s.estado !== "sin_agendar" && new Date(s.fecha).toDateString() === new Date().toDateString();
                 return (
-                <tr key={r.id} className={(r.estado === descarteDe(f.estados) ? "elim" : "") + (abierta === r.id ? " sel" : "")}
+                <tr key={r.id} className={(r.estado === descarteDe(f.estados) ? "elim" : "") + (abierta === r.id ? " sel" : "") + (urgente ? " wa-urgente" : "")}
                   onClick={(e) => { if ((e.target as HTMLElement).closest("a,button,select,input,label")) return; setAbierta(r.id); }}>
                   <td className="mut">{i + 1}</td>
                   <td><Link href={`/formularios/${id}/respuestas/${r.id}`} className="frm-persona" onClick={(e) => { if (!e.metaKey && !e.ctrlKey) { e.preventDefault(); setAbierta(r.id); } }}><b>{r.nombre || r.email || "Sin nombre"}</b>
@@ -316,14 +329,9 @@ export function VistaRespuestas({ id }: { id: string }) {
                   {contratacion && <td className="frm-celda-txt" title={r.nota || ""}>{r.nota?.trim() ? <Enlazado texto={r.nota} /> : <span className="mut">—</span>}</td>}
                   {contratacion && <td>{r.telefono ? (() => {
                     const w = waDe(r);
-                    const n = w?.sin_leer ?? 0;
-                    const titulo = n ? `${n} ${n === 1 ? "mensaje" : "mensajes"} sin leer` : w?.msg_at ? (w.msg_nos === false ? "Te ha escrito: falta responder" : "Conversación al día") : "Aún no habéis hablado";
-                    return (
-                      <button type="button" className={"btn mini frm-wa" + (n ? " nuevo" : w?.msg_nos === false ? " pendiente" : "")} onClick={() => setChat({ rid: r.id, telefono: r.telefono!, nombre: r.nombre })} title={titulo + " · " + r.telefono}>
-                        {w?.foto ? <Avatar mini nombre={r.nombre || "?"} foto={w.foto} /> : <span aria-hidden="true">💬</span>} WhatsApp
-                        {n > 0 ? <span className="frm-wa-bola" aria-label={titulo}>{n > 99 ? "99+" : n}</span> : w?.msg_nos === false ? <span className="frm-wa-bola punto" aria-label={titulo} /> : null}
-                      </button>);
-                  })() : <span className="mut">—</span>}</td>}
+                    return <BotonWa w={w} ultimo={w ? ultimos.get(w.id) : undefined} nombre={r.nombre} telefono={r.telefono}
+                      onAbrir={() => setChat({ rid: r.id, telefono: r.telefono!, nombre: r.nombre })} onNoContestar={noContestar} />;
+                  })() : <span className="mut">—</span>}{urgente && <small className="wa-urgente-txt">Llamada hoy</small>}</td>}
                   {contratacion && <td>{r.fase === "completa" && ll ? <>{editor
                     ? <select className={"frm-ll-sel ll-" + ll.color} value={r.llamada?.estado ?? s!.estado} onChange={(e) => cambiarLlamada(r, e.target.value as EstadoLlamada | "")} title={s?.deCalendario ? "Viene de Calendarios: cámbialo si quieres ponerlo a mano" : "Situación de la llamada"}>
                         {r.llamada?.estado && <option value="">↺ Según Calendarios</option>}

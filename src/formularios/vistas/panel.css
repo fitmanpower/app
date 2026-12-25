@@ -404,3 +404,19 @@ button.frm-wa{cursor:pointer}
 .frm-grab-barra i{display:block;height:100%;border-radius:99px}
 .frm-grab details summary{cursor:pointer;font-size:13px;font-weight:700}
 .frm-grab ul{margin:6px 0 0;padding-left:18px}
+/* Mensajes de WhatsApp por contestar (Llamadas de venta y Respuestas): globo con el último mensaje y botón de arriba */
+.wa-celda{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:190px;max-width:240px}
+.wa-globo{display:flex;flex-direction:column;align-items:flex-start;gap:1px;max-width:220px;border:0;border-radius:10px 10px 10px 2px;background:light-dark(#dcf8c6,#1f4d2b);color:var(--ink);padding:5px 9px;font:inherit;font-size:12.5px;text-align:left;cursor:pointer}
+.wa-globo:hover{filter:brightness(.97)}
+.wa-globo-txt{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
+.wa-globo small{font-size:11px;color:var(--mut)}
+.wa-no-cont{border:0;background:none;padding:0;font:inherit;font-size:11.5px;color:var(--mut);text-decoration:underline;cursor:pointer}
+.wa-no-cont:disabled{opacity:.5}
+.wa-filtro{border:1px solid var(--line);background:var(--soft);border-radius:999px;padding:6px 12px;font:inherit;font-size:13px;color:var(--ink);cursor:pointer;white-space:nowrap}
+.wa-filtro b{font-size:14px;margin-left:2px}
+.wa-filtro.hay{border-color:#dc2626;color:#b91c1c;font-weight:700}
+.wa-filtro.hay b{color:#fff;background:#dc2626;border-radius:999px;padding:0 7px}
+.wa-filtro[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+tr.wa-urgente>td{background:light-dark(#fff4e5,#3a2a12)}
+tr.wa-urgente>td:first-child{box-shadow:inset 4px 0 0 #f97316}
+.wa-urgente-txt{display:inline-block;margin-top:3px;font-size:11px;font-weight:800;color:#c2410c;text-transform:uppercase;letter-spacing:.02em}
