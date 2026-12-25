@@ -12,6 +12,9 @@ main.cl-main{max-width:none}
 .cl-hoy b.rojo,.cl-badge.rojo{color:#fff;background:#dc2626;border-radius:999px;padding:0 7px}
 .cl-hoy b.naranja,.cl-badge.naranja{color:#fff;background:#f97316;border-radius:999px;padding:0 7px}
 .cl-chips{flex-wrap:wrap}
+.cl-chips button{white-space:nowrap}
+@media (max-width:760px){.cl-chips{flex-wrap:nowrap;overflow-x:auto;max-width:100%;scrollbar-width:none;-webkit-overflow-scrolling:touch}.cl-chips::-webkit-scrollbar{display:none}.cl-chips button{flex:none}
+  .cl-kpis{display:flex;overflow-x:auto;gap:8px;scrollbar-width:none}.cl-kpis::-webkit-scrollbar{display:none}.cl-kpi{flex:none;min-width:118px;padding:8px 10px}.cl-kpi b{font-size:20px}.cl-kpi small{display:none}}
 .frm-seg button .cl-badge{opacity:1;margin-left:4px;font-size:11.5px;font-weight:800}
 .cl-tabla td{vertical-align:top}
 .cl-lead{border:0;background:none;padding:0;font:inherit;color:inherit;text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:2px}

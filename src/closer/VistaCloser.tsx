@@ -11,7 +11,7 @@ import { ESTADOS_CITA, ESTADOS_ELEGIBLES, ESTADOS_VISIBLES, estadoDe } from "@/v
 import { leerNumerosUso, type FiltroNumeros, type NumeroUso } from "@/crm/datos";
 import ChatWhatsApp from "@/formularios/vistas/ChatWhatsApp";
 import { leerConversacionesTel, tel9De, type ConvTel } from "@/formularios/datos";
-import { BotonWa, esperaDesde, FiltroPorContestar, noHaceFaltaContestar, porContestar, useUltimos } from "@/formularios/vistas/SinContestar";
+import { BotonWa, esperaDesde, noHaceFaltaContestar, porContestar, useUltimos } from "@/formularios/vistas/SinContestar";
 import { crearOferta, guardarLlamada, inicioWebinar, leerFivo, leerLlamadasCloser, leerOfertas, leerRepescaCfg, leerVisibles, type RepescaCfg, type Agenda, type FivoCita, type LlamadaCloser, type Oferta, type Persona, type Resultado, type Visibles } from "./datos";
 import {
   aDia, CHIPS, checksAlta, CHECKS_ALTA, CON_DIA, CON_PASO, cumpleChip, deDia, esCierre, esHoy, esPendiente, euros, faltaResultado, faltas, faltasCloser, fechaHora, fupAbierto, fupEstado,
@@ -29,6 +29,8 @@ import { leerRevisiones, type Revision } from "./datos";
 type Col = "lead" | "wa" | "fecha" | "estado" | "fup";
 type Modal = { id: string; inicial: Resultado | null; titulo?: string; otros?: boolean; fup?: string; exigir?: boolean };
 const DIAS_ATRAS = 120;
+/** Nombres cortos de las pestañas (el nombre largo sale al pasar por encima). */
+const CORTO: Partial<Record<Chip, string>> = { nuevas: "Nuevas", fups: "FUps", pagos: "Pagos", alta: "Alta", sin_confirmar: "Sin confirmar" };
 
 export function VistaCloser() {
   const { sesion, aviso } = useMarketing();
@@ -146,11 +148,8 @@ export function VistaCloser() {
   const rango = useMemo(() => rangoPeriodo(periodo, webinar?.desde ?? null), [periodo, webinar]);
   const m = useMemo(() => metricas(base, rango.desde, rango.hasta), [base, rango]);
   const cont = useMemo(() => ({
-    hoy: base.filter((l) => esHoy(l.inicio) && !["cancelada", "pendiente_reagenda"].includes(l.estado)).length,
     fupHoy: base.filter((l) => fupAbierto(l) && fupEstado(l.fup_at) === "hoy").length,
     fupVencidos: base.filter((l) => fupAbierto(l) && fupEstado(l.fup_at) === "vencido").length,
-    alta: base.filter((l) => cumpleChip("alta", l)).length,
-    nuevas: base.filter((l) => cumpleChip("nuevas", l)).length,
     porRevisar: base.filter((l) => { const r = revs.get(l.id); return !!r && r.estado === "pendiente" && esRevisor(r); }).length,
     revisadas: base.filter((l) => { const r = revs.get(l.id); return !!r && r.estado === "respondida" && !r.visto_at && r.pedido_por === sesion.userId; }).length,
   }), [base, revs, esRevisor, sesion.userId]);
@@ -267,27 +266,24 @@ export function VistaCloser() {
         <div className="cl-kpi"><span>Comisión estimada</span><b>{euros(m.comision)}</b></div>
       </div>
 
-      <div className="cl-hoy">
-        <FiltroPorContestar n={porCont.length} activo={soloWa} onClick={() => { setSoloWa((x) => !x); setSoloRev(false); }} />
-        <button type="button" className={cont.nuevas ? "cl-nuevas" : ""} onClick={() => { setChip("nuevas"); setSoloRev(false); }} title="Confirmadas por el setter: escríbeles"><b className={cont.nuevas ? "rojo" : ""}>{cont.nuevas}</b> nuevas agendas</button>
-        <button type="button" onClick={() => { setChip("hoy"); setSoloRev(false); setSoloWa(false); }}><b>{cont.hoy}</b> llamadas hoy</button>
-        <button type="button" onClick={() => { setChip("fups"); setSoloRev(false); setSoloWa(false); }}><b className={cont.fupHoy ? "naranja" : ""}>{cont.fupHoy}</b> FUps hoy · <b className={cont.fupVencidos ? "rojo" : ""}>{cont.fupVencidos}</b> vencidos</button>
-        <button type="button" onClick={() => { setChip("alta"); setSoloRev(false); setSoloWa(false); }}><b className={cont.alta ? "naranja" : ""}>{cont.alta}</b> cierres con datos pendientes</button>
-        {(cont.porRevisar > 0 || cont.revisadas > 0 || soloRev) && <button type="button" aria-pressed={soloRev} onClick={() => { setSoloRev((x) => !x); setSoloWa(false); }}
-          title="Llamadas que te han pedido revisar y respuestas a tus revisiones que aún no has visto">
-          {cont.porRevisar > 0 && <><b className="naranja">{cont.porRevisar}</b> por revisar</>}{cont.porRevisar > 0 && cont.revisadas > 0 && " · "}
-          {cont.revisadas > 0 && <><b className="naranja">{cont.revisadas}</b> revisadas sin ver</>}{!cont.porRevisar && !cont.revisadas && "Revisiones"}{soloRev && " ✕"}</button>}
-      </div>
-
+      {/* Una sola fila de pestañas cortas (en el móvil se desliza de lado): cada una con su número solo si hay algo, en color si toca actuar. */}
       <div className="frm-filtros">
-        <div className="frm-seg cl-chips">
-          {CHIPS.map((c) => (
-            <button key={c.k} type="button" aria-pressed={chip === c.k} title={c.ayuda} onClick={() => { setChip((x) => (x === c.k ? null : c.k)); setOrden(null); setSoloRev(false); setSoloWa(false); }}>
-              {c.t}{c.k === "fups" ? <>{cont.fupVencidos > 0 && <span className="cl-badge rojo">{cont.fupVencidos}</span>}{cont.fupHoy > 0 && <span className="cl-badge naranja">{cont.fupHoy}</span>}{!cont.fupVencidos && !cont.fupHoy && <span>{cuentasChip.fups}</span>}</>
-                : c.k === "nuevas" && cuentasChip.nuevas > 0 ? <span className="cl-badge rojo">{cuentasChip.nuevas}</span>
-                : c.k !== "historico" && <span>{cuentasChip[c.k]}</span>}
+        <div className="frm-seg cl-chips" role="tablist" aria-label="Qué ver">
+          <button type="button" aria-pressed={soloWa} title="Leads que te han escrito y aún no les has contestado (el que más lleva esperando, primero)"
+            onClick={() => { setSoloWa((x) => !x); setSoloRev(false); }}>💬 Por contestar{porCont.length > 0 && <span className="cl-badge rojo">{porCont.length}</span>}</button>
+          {CHIPS.map((c) => {
+            const n = cuentasChip[c.k];
+            const color = c.k === "nuevas" ? "rojo" : c.k === "alta" || c.k === "sin_resultado" ? "naranja" : "";
+            return (
+            <button key={c.k} type="button" aria-pressed={!soloWa && !soloRev && chip === c.k} title={c.ayuda} onClick={() => { setChip((x) => (x === c.k && !soloWa && !soloRev ? null : c.k)); setOrden(null); setSoloRev(false); setSoloWa(false); }}>
+              {CORTO[c.k] ?? c.t}{c.k === "fups" ? <>{cont.fupVencidos > 0 && <span className="cl-badge rojo" title="Vencidos">{cont.fupVencidos}</span>}{cont.fupHoy > 0 && <span className="cl-badge naranja" title="Para hoy">{cont.fupHoy}</span>}{!cont.fupVencidos && !cont.fupHoy && n > 0 && <span>{n}</span>}</>
+                : c.k !== "historico" && n > 0 && (color ? <span className={"cl-badge " + color}>{n}</span> : <span>{n}</span>)}
             </button>
-          ))}
+            );
+          })}
+          {(cont.porRevisar > 0 || cont.revisadas > 0 || soloRev) && <button type="button" aria-pressed={soloRev} onClick={() => { setSoloRev((x) => !x); setSoloWa(false); }}
+            title="Llamadas que te han pedido revisar y respuestas a tus revisiones que aún no has visto">
+            🔎 Revisiones{cont.porRevisar + cont.revisadas > 0 && <span className="cl-badge naranja">{cont.porRevisar + cont.revisadas}</span>}</button>}
         </div>
         <input type="search" className="frm-buscar" placeholder="Buscar nombre, teléfono, nota…" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
@@ -396,7 +392,7 @@ export function VistaCloser() {
       {enFicha && <FichaCita key={enFicha.id} cita={enFicha} agendas={agendas} equipo={equipo} onCerrar={() => { setFicha(null); leerRevs(); leerWa(); }}
         onCambio={(n) => actualizar(n)} />}
       {chat?.telefono && <ChatWhatsApp empresa={eid} telefono={chat.telefono} nombre={chat.nombre} conv={convs.get(tel9De(chat.telefono) ?? "") ?? null}
-        uso="closer" filtroNum={filtroNumDe(chat)} verSetter reunion={ls.find((l) => l.id === chat.id) ?? chat} onCerrar={() => { setChat(null); leerWa(); leer(); }} />}
+        uso="closer" filtroNum={filtroNumDe(chat)} verSetter reunion={ls.find((l) => l.id === chat.id) ?? chat} onCerrar={() => { setChat(null); leerWa(); leer(); }} onNoContestar={noContestar} />}
       {pedirRev && <ModalPedirRevision citaId={pedirRev.id} nombre={pedirRev.nombre || pedirRev.email || "Sin nombre"} onCerrar={() => setPedirRev(null)}
         onListo={() => { setPedirRev(null); leerRevs(); aviso("Revisión pedida: le llegará a tu head closer"); }} />}
       {ajustes && <Ajustes eid={eid} ofertas={ofertas} equipo={equipo} cfg={cfg} onCerrar={() => setAjustes(false)} onCambio={leerBase} />}
