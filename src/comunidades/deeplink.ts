@@ -79,3 +79,16 @@ export function paginaBot(titulo: string, url: string): string {
   const t = esc(titulo);
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${t}</title><meta property="og:type" content="website"><meta property="og:title" content="${t}"><meta property="og:description" content="Únete al grupo de WhatsApp."><meta property="og:url" content="${esc(url)}"><meta name="twitter:card" content="summary"><meta name="robots" content="noindex"></head><body>${t}</body></html>`;
 }
+
+/** Datos del clic para el evento de Meta: IP, fbc (cookie _fbc o el fbclid que añade el anuncio), fbp y la dirección sin parámetros. */
+export function datosMeta(req: Request, ahora = Date.now()): { ip?: string; fbc?: string; fbp?: string; url: string } {
+  const u = new URL(req.url);
+  const galleta = (n: string) => {
+    const m = (req.headers.get("cookie") ?? "").match(new RegExp(`(?:^|;\\s*)${n}=([^;]+)`));
+    return m ? decodeURIComponent(m[1]).slice(0, 300) : undefined;
+  };
+  const fbclid = u.searchParams.get("fbclid")?.trim();
+  const fbc = galleta("_fbc") ?? (fbclid && /^[\w-]{10,500}$/.test(fbclid) ? `fb.1.${ahora}.${fbclid}` : undefined);
+  const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || req.headers.get("x-real-ip") || undefined;
+  return { ...(ip ? { ip: ip.slice(0, 60) } : {}), ...(fbc ? { fbc } : {}), ...(galleta("_fbp") ? { fbp: galleta("_fbp") } : {}), url: `${u.origin}${u.pathname}` };
+}

@@ -14,9 +14,11 @@
 //   POST ?accion=ver_media    (JWT miembro, {empresa, ruta}) enlace temporal para escuchar/ver un archivo de un envío
 //   POST ?accion=reintentar   (JWT editor, {empresa, cola}) vuelve a poner en cola un envío fallido o «revisar» (decisión de una persona)
 //   POST ?accion=probar_alerta (JWT admin, {empresa}) manda una alerta de prueba al webhook externo
+//   POST ?accion=probar_meta  (JWT editor, {empresa, campana}) manda un evento de prueba al píxel de la campaña (con su código de prueba)
 // Despliegue con verify_jwt = false: la función valida el JWT o la clave del cron.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { avisoOficial } from "./wa-oficial.ts";
+import { cfgMeta, eventoMeta, mandarMeta } from "./meta.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type, apikey, x-client-info, x-sync-key" };
@@ -726,6 +728,47 @@ async function notificar(eid: string, url: string | null) {
   await db.from("mkt_com_log").update({ notificado: true }).in("id", al.map((x: any) => x.id));
 }
 
+// ─────────────────────────────── eventos a Meta (entradas en grupos de campañas con ⚙ Ajustes › Meta)
+async function tokenPixel(eid: string, pixel: string): Promise<string | null> {
+  const { data } = await db.from("mkt_credenciales").select("herramienta,secreto").eq("empresa_id", eid).in("herramienta", [`pixel_${pixel}`, "meta"]);
+  return (data ?? []).find((x: any) => x.herramienta === `pixel_${pixel}`)?.secreto ?? (data ?? []).find((x: any) => x.herramienta === "meta")?.secreto ?? null;
+}
+
+async function enviarEventosMeta(t0: number): Promise<number> {
+  const { data: evs } = await db.from("mkt_com_eventos").select("id,empresa_id,campana_id,tel,at,persona_id,clic_id")
+    .eq("meta_estado", "pendiente").order("id").limit(100);
+  if (!evs?.length) return 0;
+  const camps = new Map<string, any>();
+  let n = 0;
+  for (const ev of evs as any[]) {
+    if (Date.now() - t0 > 110000) break;
+    const marcar = (estado: string, error?: string) => db.from("mkt_com_eventos").update({ meta_estado: estado, meta_at: new Date().toISOString(), meta_error: error ?? null }).eq("id", ev.id);
+    if (!camps.has(ev.campana_id)) {
+      const { data: c } = await db.from("mkt_com_campanas").select("id,slug,auto").eq("id", ev.campana_id).maybeSingle();
+      camps.set(ev.campana_id, c);
+    }
+    const c = camps.get(ev.campana_id);
+    const cfg = cfgMeta(c?.auto);
+    const pixel = String(cfg.pixel_id ?? "").replace(/\D/g, "");
+    if (!c || !cfg.activo || !pixel) { await marcar("error", "La campaña ya no manda eventos a Meta"); continue; }
+    if (Date.now() - Date.parse(ev.at) > 6.9 * 86400000) { await marcar("error", "Más de 7 días: Meta ya no lo acepta"); continue; }
+    const token = await tokenPixel(ev.empresa_id, pixel);
+    if (!token) { await marcar("error", "Falta el token del píxel (Calendarios › Enviar a píxeles) o conectar Meta"); continue; }
+    const { data: k } = ev.clic_id ? await db.from("mkt_com_clics").select("ua,meta").eq("id", ev.clic_id).maybeSingle() : { data: null };
+    const { data: pe } = ev.persona_id ? await db.from("mkt_personas").select("nombre,email").eq("id", ev.persona_id).maybeSingle() : { data: null };
+    const e = await eventoMeta(cfg, { id: ev.id, tel: ev.tel, at: ev.at, persona_id: ev.persona_id, slug: c.slug }, k ? { ...(k.meta ?? {}), ua: k.ua } : null, pe);
+    if (!e) { await marcar("sin_datos", "WhatsApp no dio el teléfono y no hay datos del clic"); continue; }
+    const err = await mandarMeta(pixel, token, [e], cfg.test_code);
+    await marcar(err ? "error" : "ok", err ?? undefined);
+    if (!err) {
+      n++;
+      // Los datos del clic (IP, fbc, fbp) solo hacían falta para esto.
+      if (ev.clic_id) await db.from("mkt_com_clics").update({ meta: null }).eq("id", ev.clic_id);
+    } else console.error("com meta", ev.id, err);
+  }
+  return n;
+}
+
 async function tick() {
   const t0 = Date.now();
   await ejecutarPasos(t0).catch((e) => console.error("com pasos", e));
@@ -734,6 +777,7 @@ async function tick() {
   const { data: emps } = await db.from("mkt_com_ajustes").select("*");
   await automatizaciones().catch((e) => console.error("com auto", e));
   const privados = await procesarPrivados(t0).catch((e) => { console.error("com privados", e); return 0; });
+  const meta = await enviarEventosMeta(t0).catch((e) => { console.error("com meta", e); return 0; });
   for (const a of (emps ?? []) as Ajustes[]) {
     try {
       if (!a.salud_at || Date.now() - Date.parse(a.salud_at) > 4.5 * 60000) await comprobarNumeros(a.empresa_id);
@@ -752,7 +796,7 @@ async function tick() {
     } catch (e) { console.error("com tick", a.empresa_id, e); }
     await notificar(a.empresa_id, a.alerta_webhook).catch(() => {});
   }
-  return { ...r, privados };
+  return { ...r, privados, meta };
 }
 
 // ─────────────────────────────── entrada
@@ -767,6 +811,22 @@ Deno.serve(async (req) => {
       const { data: k } = await db.from("mkt_config").select("valor").eq("clave", "sync_key").maybeSingle();
       if (!k?.valor || req.headers.get("x-sync-key") !== k.valor) return json({ error: "No autorizado" }, 401);
       return json(await tick());
+    }
+    if (accion === "probar_meta") {
+      await miembro(req, eid, "editar");
+      const { data: c } = await db.from("mkt_com_campanas").select("id,slug,auto").eq("id", String(body.campana ?? "")).eq("empresa_id", eid).maybeSingle();
+      if (!c) throw new Error("No encuentro la campaña");
+      const cfg = cfgMeta(c.auto);
+      const pixel = String(cfg.pixel_id ?? "").replace(/\D/g, "");
+      if (!pixel) throw new Error("Pon el id del píxel y guarda");
+      if (!cfg.test_code?.trim()) throw new Error("Pon el código de prueba (Administrador de eventos › Probar eventos) y guarda, para que no cuente como una entrada real");
+      const token = await tokenPixel(eid, pixel);
+      if (!token) throw new Error("Falta el token de ese píxel: guárdalo en un calendario (Enviar a píxeles) o conecta Meta en Conexiones");
+      const e = await eventoMeta(cfg, { id: Date.now(), tel: "34600000000", at: new Date().toISOString(), persona_id: null, slug: c.slug },
+        { ua: req.headers.get("user-agent") ?? "Mozilla/5.0", ip: (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || undefined }, null);
+      const err = await mandarMeta(pixel, token, [{ ...e!, event_id: `com_prueba_${Date.now()}` }], cfg.test_code);
+      if (err) throw new Error(err);
+      return json({ ok: true });
     }
     if (accion === "estado") {
       await miembro(req, eid);

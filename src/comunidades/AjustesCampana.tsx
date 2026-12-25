@@ -4,6 +4,7 @@
 // También las variables de texto de la campaña ({{enlace_clase_1}}, {{fecha_clase_1}}…) para mensajes, nombres y descripciones.
 import { useEffect, useState } from "react";
 import { VarsCampana } from "./VarsCampana";
+import { MetaCampana } from "./MetaCampana";
 import { useMarketing } from "@/marketing/Contexto";
 import {
   cambioMasivo, cfgGrupo, claveDe, crearGrupos, heredada, guardarCampana, leerTodosNumeros, reponerGrupos, subirArchivo, topeDe, varsCampana,
@@ -149,6 +150,8 @@ export function AjustesCampana({ d, c }: { d: Datos; c: Campana }) {
         </label>
         <small className="sis-mut">Recomendado: desde Instagram, Facebook o TikTok entra más gente porque se salta la página web de WhatsApp. En el ordenador siempre va a la web.</small>
       </div>
+
+      <MetaCampana d={d} c={c} />
 
       <div className="sis-sec">
         <h3>📱 Números</h3>

@@ -3,9 +3,10 @@
 // Deep linking (campaña con deep_linking_enabled, por defecto activo): en el móvil sirve una página puente que abre la app
 // de WhatsApp directamente (también desde los navegadores internos de Instagram, Facebook y TikTok); en el ordenador, 302.
 // A los bots de vista previa solo se les dan metadatos: ni cuentan como clic ni hacen rotar.
-// Del clic se guarda el user-agent, la plataforma y si venía de un navegador interno; nada más de la persona.
+// Del clic se guarda el user-agent, la plataforma y si venía de un navegador interno. Si la campaña manda eventos a Meta
+// (⚙ Ajustes › Meta), también la IP, fbc (del fbclid que pone el anuncio) y fbp, para emparejar la entrada con el anuncio.
 import { createClient } from "@supabase/supabase-js";
-import { appInterna, decidir, esBot, paginaBot, paginaPuente, plataforma } from "@/comunidades/deeplink";
+import { appInterna, datosMeta, decidir, esBot, paginaBot, paginaPuente, plataforma } from "@/comunidades/deeplink";
 
 const SIN_CACHE = { "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0", Pragma: "no-cache", "X-Robots-Tag": "noindex" };
 type Info = { url: string | null; nombre?: string | null; deep_linking?: boolean } | null;
@@ -22,7 +23,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ slug
 
   // El clic se apunta (dentro de la función) antes de responder.
   let info: Info = null;
-  const r = await sb.rpc("mkt_com_rotar_info", { s: slug, contar, p_ua: contar ? ua.slice(0, 400) : null, p_plataforma: p, p_in_app: !!app, p_app: app });
+  const args = { s: slug, contar, p_ua: contar ? ua.slice(0, 400) : null, p_plataforma: p, p_in_app: !!app, p_app: app };
+  let r = await sb.rpc("mkt_com_rotar_info", { ...args, p_meta: contar ? datosMeta(request) : null });
+  // Mientras no esté la función nueva en la base de datos: la de antes, sin los datos para Meta.
+  if (r.error) r = await sb.rpc("mkt_com_rotar_info", args);
   if (!r.error) info = r.data as Info;
   else {
     // Mientras no esté la función nueva en la base de datos: el rotador de siempre.
