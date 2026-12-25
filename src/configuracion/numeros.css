@@ -1,0 +1,25 @@
+/* Configuración › Números de WhatsApp */
+.nums{display:flex;flex-direction:column;gap:28px;max-width:860px}
+.nums-cab{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.nums-cab h1{margin:0;font-size:22px}
+.nums section{display:flex;flex-direction:column;gap:10px}
+.nums h2{margin:0;font-size:16px}
+.nums section>.meta{margin:0 0 2px;font-size:13px}
+.nums-n{border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:var(--bg);display:flex;flex-direction:column;gap:12px}
+.nums-n header{display:flex;align-items:flex-start;gap:10px}
+.nums-n header>div{display:flex;flex-direction:column;min-width:0;margin-right:auto}
+.nums-n header small{color:var(--mut);font-size:12.5px}
+.nums-n .wa-est{margin:0}
+.nums-campos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.nums-campos label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--mut)}
+.nums-campos select,.nums-campos input{font:inherit;font-size:14px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:0 10px;min-height:38px;width:100%;box-sizing:border-box}
+.nums-uso{font-size:14px;color:var(--ink);min-height:38px;display:flex;flex-wrap:wrap;align-items:center;gap:0 6px}
+.nums-uso small{color:var(--mut)}
+.nums-n ul{margin:0;padding-left:18px;font-size:13px;color:var(--mut)}
+.nums-faltan{margin:0;font-size:13px}
+.nums-reglas{margin:0;border:1px solid var(--line);border-radius:12px}
+.nums-reglas>div{display:grid;grid-template-columns:230px 1fr;gap:4px 16px;padding:10px 16px;font-size:14px}
+.nums-reglas>div+div{border-top:1px solid var(--line)}
+.nums-reglas dt{font-weight:600}
+.nums-reglas dd{margin:0;color:var(--mut)}
+@media(max-width:700px){.nums-campos,.nums-reglas>div{grid-template-columns:1fr}.nums-campos select,.nums-campos input{font-size:16px}}

@@ -1,5 +1,6 @@
 "use client";
-import { leerNumerosUso, leerOficiales } from "@/crm/datos";
+import Link from "next/link";
+import { leerMiNumero, leerNumerosUso, leerOficiales } from "@/crm/datos";
 // Conexiones › WhatsApp: varios números, cada uno conectado por la API oficial de Meta, vinculado por QR (Whapi.Cloud)
 // o vinculado por QR en nuestro propio servidor Evolution API (credencial «evolution»: dirección + API key).
 // Cada número es una credencial «wa_xxxxxxxx»; lo visible (nombre, número, modo, de quién…) queda en mkt_conexiones.cfg.
@@ -43,8 +44,9 @@ export function WhatsappNumeros({ empresa, admin, onCambio, extra }: { empresa: 
     supabase().from("mkt_conexiones").select("herramienta,estado,detalle,cfg").eq("empresa_id", empresa).like("herramienta", "wa\\_%"),
     leerNumerosUso(empresa).catch(() => []),
     leerOficiales(empresa).catch(() => []),
-  ]).then(([{ data }, usos, oficiales]) => ((data ?? []) as { herramienta: string; estado: string; detalle: string; cfg: Numero["cfg"] }[])
-      .filter((x) => x.estado !== "pendiente").map((x) => ({ id: x.herramienta, estado: x.estado, detalle: x.detalle, cfg: { ...(x.cfg ?? {}), uso: usos.find((u) => u.numero === x.herramienta)?.uso ?? "setting", prueba: oficiales.some((o) => o.numero === x.herramienta && o.prueba) } }))), [empresa]);
+    admin ? null : leerMiNumero(empresa).catch(() => null), // quien no es administrador solo ve el suyo
+  ]).then(([{ data }, usos, oficiales, mio]) => ((data ?? []) as { herramienta: string; estado: string; detalle: string; cfg: Numero["cfg"] }[])
+      .filter((x) => x.estado !== "pendiente" && (admin || x.herramienta === mio?.numero)).map((x) => ({ id: x.herramienta, estado: x.estado, detalle: x.detalle, cfg: { ...(x.cfg ?? {}), uso: usos.find((u) => u.numero === x.herramienta)?.uso ?? "setting", prueba: oficiales.some((o) => o.numero === x.herramienta && o.prueba) } }))), [empresa, admin]);
   const cargar = useCallback(() => { leer().then((l) => { setLista(l); onCambio(); }); }, [leer, onCambio]);
   useEffect(() => {
     leer().then(setLista);
@@ -98,7 +100,7 @@ export function WhatsappNumeros({ empresa, admin, onCambio, extra }: { empresa: 
         </div>
       )}
       {admin && <button type="button" className="btn ghost" onClick={() => setEditando({ id: nuevoId(), estado: "nuevo", detalle: "", cfg: { modo: "api", principal: false, idioma: "es" } })}>+ Añadir número por API oficial de Meta (solo chats, no grupos)</button>}
-      <p className="meta" style={{ margin: 0 }}>Pulsa un número para cambiar su nombre, de quién es o para qué se usa. Cada persona del equipo también puede conectar el suyo desde Mi agenda.</p>
+      {admin && <p className="meta" style={{ margin: 0 }}>Para qué se usa cada uno y quién puede usarlo, en <Link href="/configuracion/numeros">Números de WhatsApp</Link>. Cada persona del equipo conecta el suyo desde Mi agenda.</p>}
       {admin && <ServidorEvolution empresa={empresa} servidor={servidor} onCambio={leerServidor} />}
     </div>
   );

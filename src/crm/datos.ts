@@ -188,6 +188,12 @@ export async function leerBandeja(eid: string, f: FiltroBandeja): Promise<Person
   fallo(error);
   return (data ?? []) as PersonaCrm[];
 }
+/** Bandeja de Setting de quien no es administrador: Instagram y los chats de su propio número, nunca los de los números de empresa. */
+export async function leerBandejaMia(eid: string, f: FiltroBandeja): Promise<PersonaCrm[]> {
+  const { data, error } = await supabase().rpc("mkt_bandeja_mia", { eid, q: limpio(f.q ?? ""), filtro: f.filtro ?? "todas", etiqueta: f.etiqueta ?? "", pagina: f.pagina ?? 0 });
+  fallo(error);
+  return (data ?? []) as PersonaCrm[];
+}
 export type MensajeGuardado = Mensaje & { mid: string; origen?: string; enviado_por?: string | null; persona_id?: string | null; canal?: string; contacto?: string; autor?: string | null; autor_tel?: string | null; transcripcion?: string | null; anclado_at?: string | null; borrado_at?: string | null; numero?: string | null;
   /** Solo los nuestros: enviado (un check), entregado (dos grises) o leido (dos azules). Por la API oficial, además: enviando, fallido o revisar (no se sabe si salió). */
   estado?: "enviado" | "entregado" | "leido" | "enviando" | "fallido" | "revisar" | null; /** Motivo si falló o hay que revisarlo. */ error?: string | null;

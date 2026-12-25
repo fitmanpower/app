@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { MiWhatsapp } from "./MiWhatsapp";
 import { EnviarPlantilla, useOficiales } from "./WaOficial";
-import { crearGrupo, leerCloser, leerNumerosUso, nuevaConversacion, type FiltroNumeros, type NumeroUso, type Uso, escucharGrupos, escucharMensajes, grupoNoLeido, leerBandeja, marcarNoLeido, leerEtiquetas, leerGrupos, pedirFotos, type FiltroBandeja, type GrupoWa } from "../datos";
+import { crearGrupo, leerCloser, leerNumerosUso, nuevaConversacion, type FiltroNumeros, type NumeroUso, type Uso, escucharGrupos, escucharMensajes, grupoNoLeido, leerBandeja, leerBandejaMia, marcarNoLeido, leerEtiquetas, leerGrupos, pedirFotos, type FiltroBandeja, type GrupoWa } from "../datos";
 import { nombreDe, type PersonaCrm } from "../tipos";
 import { useRetraso } from "./Cabecera";
 import { Conversacion } from "./Conversacion";
@@ -46,7 +46,10 @@ const cuando = (d: string | null | undefined) => {
 };
 
 export function VistaBandeja({ modo = "setting" }: { modo?: Uso }) {
-  const { sesion, aviso, editor } = useMarketing();
+  const { sesion, aviso, editor, admin } = useMarketing();
+  // Los números de empresa son de los administradores: el resto ve Instagram y los chats de su número.
+  const mia = !admin && modo === "setting";
+  const [novedad, setNovedad] = useState(0);
   const base = BASE[modo];
   const router = useRouter();
   const params = useSearchParams();
@@ -94,18 +97,25 @@ export function VistaBandeja({ modo = "setting" }: { modo?: Uso }) {
   useEffect(() => {
     if (filtro === "grupos") return;
     let vivo = true;
-    const leer = modo === "closer" ? leerCloser(sesion.empresaId, { q: qd, sinLeer: filtro === "sin_leer", pagina }) : leerBandeja(sesion.empresaId, { q: qd, filtro, pagina, etiqueta: etq });
+    const leer = modo === "closer" ? leerCloser(sesion.empresaId, { q: qd, sinLeer: filtro === "sin_leer", pagina }) : (mia ? leerBandejaMia : leerBandeja)(sesion.empresaId, { q: qd, filtro, pagina, etiqueta: etq });
     leer.then((r) => {
       if (!vivo) return;
       setHayMas(r.length >= 50);
       setLista((x) => (pagina ? [...(x ?? []), ...r.filter((p) => !x?.some((y) => y.id === p.id))] : r));
     }, (e) => aviso("No se pudo leer la bandeja: " + e.message));
     return () => { vivo = false; };
-  }, [sesion.empresaId, qd, filtro, pagina, etq, aviso, modo]);
+  }, [sesion.empresaId, qd, filtro, pagina, etq, aviso, modo, mia, novedad]);
 
   // En directo: cuando cambia el último mensaje de alguien, sube arriba (o entra en la lista).
-  useEffect(() => escucharMensajes(sesion.empresaId, null, () => {}, (p) => {
-    if (!p.msg_at) return;
+  // En la bandeja propia no vale el aviso de la persona (su último mensaje puede ser de un número de empresa): con cada mensaje suyo se vuelve a leer.
+  const espera = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (espera.current) clearTimeout(espera.current); }, []);
+  useEffect(() => escucharMensajes(sesion.empresaId, null, () => {
+    if (!mia) return;
+    if (espera.current) clearTimeout(espera.current);
+    espera.current = setTimeout(() => { setPagina(0); setNovedad((n) => n + 1); }, 800);
+  }, (p) => {
+    if (!p.msg_at || mia) return;
     setLista((x) => {
       if (!x) return x;
       const resto = x.filter((y) => y.id !== p.id);
@@ -114,7 +124,7 @@ export function VistaBandeja({ modo = "setting" }: { modo?: Uso }) {
       // En Closer solo están las personas con llamada agendada: no entra nadie nuevo por un mensaje.
       return (ok && modo !== "closer") || x.some((y) => y.id === p.id) ? [p, ...resto].sort((a, b) => (b.msg_at ?? "").localeCompare(a.msg_at ?? "")) : x;
     });
-  }), [sesion.empresaId, filtro, qd, etq, modo]);
+  }), [sesion.empresaId, filtro, qd, etq, modo, mia]);
 
   const persona = lista?.find((p) => p.id === sel) ?? null;
   const abrir = (id: string) => router.replace(`${base}?p=${id}`, { scroll: false });
@@ -160,7 +170,7 @@ export function VistaBandeja({ modo = "setting" }: { modo?: Uso }) {
       <section className="cv-lista" aria-label="Conversaciones">
         <div className="cv-lista-cab">
           <div className="cv-titulo">{modo === "closer" && <a href="/closer" className="btn ghost mini" title="Volver al panel de llamadas">←</a>}<h1>{TITULO[modo]}</h1>{editor && <button type="button" className="btn primary" onClick={() => setNueva(true)}>{modo === "soporte" ? "+ Nuevo grupo" : "+ Nueva"}</button>}</div>
-          {modo !== "setting" && <MiWhatsapp empresa={sesion.empresaId} compacto />}
+          {(modo !== "setting" || !admin) && <MiWhatsapp empresa={sesion.empresaId} compacto />}
           <input type="search" placeholder={filtro === "grupos" ? "Buscar grupo" : "Buscar nombre, @usuario o teléfono"} value={q} onChange={(e) => { setPagina(0); setQ(e.target.value); }} />
           <div className="crm-bd-chips">
             {modo === "soporte" && <>
@@ -191,7 +201,7 @@ export function VistaBandeja({ modo = "setting" }: { modo?: Uso }) {
               </button>
             </li>
           ))}
-          {grupos && !grupos.length && <li><p className="crm-vacio">{qd || etq ? "Nada con este filtro." : "Aún no hay mensajes de grupos. Llegan en cuanto un número del servidor propio está conectado."}</p></li>}
+          {grupos && !grupos.length && <li><p className="crm-vacio">{qd || etq ? "Nada con este filtro." : admin ? "Aún no hay mensajes de grupos. Llegan en cuanto un número del servidor propio está conectado." : "Aquí salen los grupos en los que está tu número de WhatsApp, en cuanto alguien escribe en ellos."}</p></li>}
         </ul> : <ul>
           {lista?.map((p) => (
             <li key={p.id}>

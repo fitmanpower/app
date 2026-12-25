@@ -52,6 +52,14 @@ async function miembro(req: Request, eid: string, rol: "ver" | "editar" | "admin
   if (!m || (rol === "editar" && m.rol === "lector") || (rol === "admin" && m.rol !== "admin")) throw new Error("Sin acceso");
   return data.user.id;
 }
+const AJENO = "Este chat no es de tu número de WhatsApp";
+/** Quien no es administrador solo ve los chats de su número (misma regla que la política de mkt_mensajes). */
+async function veMensaje(eid: string, uid: string, mid: string) {
+  return (await db.rpc("mkt_wa_ve_mensaje", { eid, p_uid: uid, p_mid: mid })).data === true;
+}
+async function esAdmin(eid: string, uid: string) {
+  return (await db.rpc("mkt_wa_es_admin", { eid, p_uid: uid })).data === true;
+}
 async function servidor(eid: string) {
   const { data: sv } = await db.from("mkt_credenciales").select("secreto,datos").eq("empresa_id", eid).eq("herramienta", "evolution").maybeSingle();
   if (!sv?.secreto || !sv.datos?.url) throw new Error("Servidor de WhatsApp sin conectar");
@@ -571,8 +579,9 @@ async function acciones(req: Request, accion: string, eid: string, body: any): P
 
   // Foto, audio, vídeo o documento de un mensaje: se copia a Storage la primera vez y se da un enlace de 1 hora.
   if (accion === "media") {
-    await miembro(req, eid);
+    const uid = await miembro(req, eid);
     const mid = String(body.mid ?? "");
+    if (!(await veMensaje(eid, uid, mid))) return json({ error: AJENO }, 403);
     const { data: m } = await db.from("mkt_mensajes").select("mid,adjunto").eq("empresa_id", eid).eq("mid", mid).maybeSingle();
     const adj = String(m?.adjunto ?? "");
     if (!adj) return json({ error: "Este mensaje no tiene archivo" }, 404);
@@ -628,8 +637,13 @@ async function acciones(req: Request, accion: string, eid: string, body: any): P
     let n: { herramienta: string; datos: Record<string, any> } | undefined;
     if (grupo) {
       const evos = await numeros(eid);
-      const { data: ult } = await db.from("mkt_mensajes").select("numero").eq("empresa_id", eid).eq("canal", "WA").eq("contacto", contacto).not("numero", "is", null).order("at", { ascending: false }).limit(1);
-      n = evos.find((x) => x.herramienta === ult?.[0]?.numero) ?? evos.find((x) => x.datos?.principal) ?? evos[0];
+      const { data: dentro } = await db.rpc("mkt_wa_grupo_desde", { eid, p_uid: uid, p_jid: contacto });
+      n = evos.find((x) => x.herramienta === dentro);
+      if (!n) {
+        // Quien no es administrador, solo por su número.
+        if (await esAdmin(eid, uid)) n = evos.find((x) => x.datos?.principal) ?? evos[0];
+        else return json({ error: "Tu número de WhatsApp no está en este grupo: pide que lo añadan para poder escribir" }, 403);
+      }
     } else {
       const { data: d, error } = await db.rpc("mkt_wa_desde", { eid, p_contacto: contacto, p_uso: body.uso === "closer" ? "closer" : "setting", p_uid: uid });
       if (error || d.error) return json({ error: d?.error ?? `No se ha enviado: ${error?.message}` }, 400);
@@ -695,8 +709,9 @@ async function acciones(req: Request, accion: string, eid: string, body: any): P
 
   // Transcripción de una nota de voz: se hace una vez y se guarda en el mensaje.
   if (accion === "transcribir") {
-    await miembro(req, eid);
+    const uid = await miembro(req, eid);
     const mid = String(body.mid ?? "");
+    if (!(await veMensaje(eid, uid, mid))) return json({ error: AJENO }, 403);
     const { data: m } = await db.from("mkt_mensajes").select("mid,adjunto,texto,transcripcion,numero").eq("empresa_id", eid).eq("mid", mid).maybeSingle();
     if (!m) return json({ error: "Mensaje no encontrado" }, 404);
     if (m.transcripcion) return json({ transcripcion: m.transcripcion });
@@ -710,6 +725,11 @@ async function acciones(req: Request, accion: string, eid: string, body: any): P
   // Resumen con IA de la conversación (persona: WhatsApp + Instagram; o un grupo).
   if (accion === "resumen") {
     const uid = await miembro(req, eid);
+    // El resumen sale de toda la conversación: quien no es administrador, solo si puede verla entera.
+    if (!(await esAdmin(eid, uid))) {
+      const { data: ve } = body.grupo ? await db.rpc("mkt_wa_ve_grupo", { eid, p_uid: uid, p_jid: String(body.grupo) }) : { data: !((await db.rpc("mkt_wa_personas_ajenas", { p_uid: uid })).data ?? [null]).includes(String(body.persona ?? "")) };
+      if (ve !== true) return json({ error: "Esta conversación tiene mensajes de otros números: el resumen lo puede pedir un administrador" }, 403);
+    }
     const r = await hacerResumen(eid, { grupo: String(body.grupo ?? ""), pid: String(body.persona ?? "") }, uid);
     if (!r) return json({ error: "Aún no hay mensajes para resumir" }, 400);
     return json({ ok: true, ...r });
