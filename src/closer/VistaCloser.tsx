@@ -9,9 +9,9 @@ import { useMarketing } from "@/marketing/Contexto";
 import { leerAgendas, leerEquipo } from "@/ventas/datos";
 import { ESTADOS_CITA, ESTADOS_ELEGIBLES, ESTADOS_VISIBLES, estadoDe } from "@/ventas/logica";
 import { leerNumerosUso, type FiltroNumeros, type NumeroUso } from "@/crm/datos";
-import { Avatar } from "@/crm/vistas/PanelChat";
 import ChatWhatsApp from "@/formularios/vistas/ChatWhatsApp";
 import { leerConversacionesTel, tel9De, type ConvTel } from "@/formularios/datos";
+import { BotonWa, esperaDesde, FiltroPorContestar, noHaceFaltaContestar, porContestar, useUltimos } from "@/formularios/vistas/SinContestar";
 import { crearOferta, guardarLlamada, inicioWebinar, leerFivo, leerLlamadasCloser, leerOfertas, leerRepescaCfg, leerVisibles, type RepescaCfg, type Agenda, type FivoCita, type LlamadaCloser, type Oferta, type Persona, type Resultado, type Visibles } from "./datos";
 import {
   aDia, CHIPS, checksAlta, CHECKS_ALTA, CON_DIA, CON_PASO, cumpleChip, deDia, esCierre, esHoy, esPendiente, euros, faltaResultado, faltas, faltasCloser, fechaHora, fupAbierto, fupEstado,
@@ -61,6 +61,7 @@ export function VistaCloser() {
   const [revs, setRevs] = useState<Map<string, Revision>>(new Map());
   const [pedirRev, setPedirRev] = useState<LlamadaCloser | null>(null);
   const [soloRev, setSoloRev] = useState(false);
+  const [soloWa, setSoloWa] = useState(false);
   const esRevisor = useEsRevisor();
 
   const historico = chip === "historico";
@@ -104,6 +105,25 @@ export function VistaCloser() {
     const t = setInterval(() => { if (document.visibilityState === "visible") leerWa(); }, 20000);
     return () => clearInterval(t);
   }, [leerWa]);
+  const ultimos = useUltimos(convs);
+  const waDe = (l: LlamadaCloser) => convs.get(tel9De(l.telefono) ?? "");
+  const noContestar = (pid: string) => noHaceFaltaContestar(pid).then((at) => setConvs((m) => {
+    const n = new Map(m);
+    for (const [k, w] of n) if (w.id === pid) n.set(k, { ...w, sin_leer: 0, no_contestar_at: at });
+    return n;
+  }), (e) => aviso("No se pudo quitar el aviso: " + (e as Error).message));
+  // Por contestar: una vez por persona (si tiene varias llamadas, la más cercana a hoy).
+  const porCont = useMemo(() => {
+    const m = new Map<string, LlamadaCloser>();
+    const hoy = Date.now();
+    for (const l of base) {
+      const w = convs.get(tel9De(l.telefono) ?? "");
+      if (!w || !porContestar(w)) continue;
+      const ya = m.get(w.id);
+      if (!ya || Math.abs(new Date(l.inicio).getTime() - hoy) < Math.abs(new Date(ya.inicio).getTime() - hoy)) m.set(w.id, l);
+    }
+    return [...m.values()];
+  }, [base, convs]);
   const idsClave = useMemo(() => base.filter((l) => new Date(l.inicio) < new Date()).map((l) => l.id).sort().join(","), [base]);
   useEffect(() => { if (idsClave) leerFivo(idsClave.split(",")).then(setFivo, () => {}); }, [idsClave]);
   // Revisiones pedidas (la última de cada llamada). Avisa al menú para que actualice su contador.
@@ -144,6 +164,8 @@ export function VistaCloser() {
     const ahora = new Date();
     const hace = new Date(); hace.setDate(hace.getDate() - DIAS_ATRAS);
     const deRev = (x: LlamadaCloser) => { const r = revs.get(x.id); return !!r && (r.estado === "pendiente" ? esRevisor(r) : !r.visto_at && r.pedido_por === sesion.userId); };
+    // «Por contestar»: de cualquier pestaña; primero quien tiene llamada hoy y luego el que más lleva esperando.
+    if (soloWa) return [...porCont].sort((a, b) => (esHoy(b.inicio) ? 1 : 0) - (esHoy(a.inicio) ? 1 : 0) || esperaDesde(waDe(a)) - esperaDesde(waDe(b)));
     const l = base.filter((x) => (soloRev ? deRev(x) : cumpleChip(chip, x)) && (!fEstado || x.estado === fEstado)
       && (chip !== null || historico || new Date(x.inicio) >= hace)
       && (!t || [x.nombre, x.email, x.telefono, x.instagram, x.setter, x.freno, ...x.notas_closer.map((n) => n.texto)].some((v) => String(v ?? "").toLowerCase().includes(t))));
@@ -167,7 +189,7 @@ export function VistaCloser() {
       }
       const x = val(a, o.k), y = val(b, o.k); const d = x < y ? -1 : x > y ? 1 : 0; return o.asc ? d : -d;
     });
-  }, [base, chip, fEstado, q, orden, convs, historico, soloRev, revs, esRevisor, sesion.userId]);
+  }, [base, chip, fEstado, q, orden, convs, historico, soloRev, revs, esRevisor, sesion.userId, soloWa, porCont]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const actualizar = (n: LlamadaCloser) => setLs((x) => x?.map((y) => (y.id === n.id ? n : y)) ?? null);
   const guardar = async (l: LlamadaCloser, cambios: Record<string, unknown>) => {
@@ -246,11 +268,12 @@ export function VistaCloser() {
       </div>
 
       <div className="cl-hoy">
+        <FiltroPorContestar n={porCont.length} activo={soloWa} onClick={() => { setSoloWa((x) => !x); setSoloRev(false); }} />
         <button type="button" className={cont.nuevas ? "cl-nuevas" : ""} onClick={() => { setChip("nuevas"); setSoloRev(false); }} title="Confirmadas por el setter: escríbeles"><b className={cont.nuevas ? "rojo" : ""}>{cont.nuevas}</b> nuevas agendas</button>
-        <button type="button" onClick={() => { setChip("hoy"); setSoloRev(false); }}><b>{cont.hoy}</b> llamadas hoy</button>
-        <button type="button" onClick={() => { setChip("fups"); setSoloRev(false); }}><b className={cont.fupHoy ? "naranja" : ""}>{cont.fupHoy}</b> FUps hoy · <b className={cont.fupVencidos ? "rojo" : ""}>{cont.fupVencidos}</b> vencidos</button>
-        <button type="button" onClick={() => { setChip("alta"); setSoloRev(false); }}><b className={cont.alta ? "naranja" : ""}>{cont.alta}</b> cierres con datos pendientes</button>
-        {(cont.porRevisar > 0 || cont.revisadas > 0 || soloRev) && <button type="button" aria-pressed={soloRev} onClick={() => setSoloRev((x) => !x)}
+        <button type="button" onClick={() => { setChip("hoy"); setSoloRev(false); setSoloWa(false); }}><b>{cont.hoy}</b> llamadas hoy</button>
+        <button type="button" onClick={() => { setChip("fups"); setSoloRev(false); setSoloWa(false); }}><b className={cont.fupHoy ? "naranja" : ""}>{cont.fupHoy}</b> FUps hoy · <b className={cont.fupVencidos ? "rojo" : ""}>{cont.fupVencidos}</b> vencidos</button>
+        <button type="button" onClick={() => { setChip("alta"); setSoloRev(false); setSoloWa(false); }}><b className={cont.alta ? "naranja" : ""}>{cont.alta}</b> cierres con datos pendientes</button>
+        {(cont.porRevisar > 0 || cont.revisadas > 0 || soloRev) && <button type="button" aria-pressed={soloRev} onClick={() => { setSoloRev((x) => !x); setSoloWa(false); }}
           title="Llamadas que te han pedido revisar y respuestas a tus revisiones que aún no has visto">
           {cont.porRevisar > 0 && <><b className="naranja">{cont.porRevisar}</b> por revisar</>}{cont.porRevisar > 0 && cont.revisadas > 0 && " · "}
           {cont.revisadas > 0 && <><b className="naranja">{cont.revisadas}</b> revisadas sin ver</>}{!cont.porRevisar && !cont.revisadas && "Revisiones"}{soloRev && " ✕"}</button>}
@@ -259,7 +282,7 @@ export function VistaCloser() {
       <div className="frm-filtros">
         <div className="frm-seg cl-chips">
           {CHIPS.map((c) => (
-            <button key={c.k} type="button" aria-pressed={chip === c.k} title={c.ayuda} onClick={() => { setChip((x) => (x === c.k ? null : c.k)); setOrden(null); setSoloRev(false); }}>
+            <button key={c.k} type="button" aria-pressed={chip === c.k} title={c.ayuda} onClick={() => { setChip((x) => (x === c.k ? null : c.k)); setOrden(null); setSoloRev(false); setSoloWa(false); }}>
               {c.t}{c.k === "fups" ? <>{cont.fupVencidos > 0 && <span className="cl-badge rojo">{cont.fupVencidos}</span>}{cont.fupHoy > 0 && <span className="cl-badge naranja">{cont.fupHoy}</span>}{!cont.fupVencidos && !cont.fupHoy && <span>{cuentasChip.fups}</span>}</>
                 : c.k === "nuevas" && cuentasChip.nuevas > 0 ? <span className="cl-badge rojo">{cuentasChip.nuevas}</span>
                 : c.k !== "historico" && <span>{cuentasChip[c.k]}</span>}
@@ -290,13 +313,13 @@ export function VistaCloser() {
             <tbody>
               {lista.map((l) => {
                 const w = convs.get(tel9De(l.telefono) ?? "");
-                const n = w?.sin_leer ?? 0;
                 const est = estadoDe(l.estado);
                 const fe = fupEstado(l.fup_at);
                 const pasada = new Date(l.fin || l.inicio) < new Date();
                 // Aviso de WhatsApp: mensajes sin leer, o (llamada pendiente) nadie le ha escrito desde que reservó: falta primer toque / prellamada.
-                const sinToque = esPendiente(l.estado) && !pasada && (!w?.msg_at || new Date(w.msg_at) < new Date(l.created_at) || w.msg_nos === false);
-                const tituloWa = n ? `${n} ${n === 1 ? "mensaje" : "mensajes"} sin leer` : sinToque ? (w?.msg_nos === false ? "Te ha escrito: falta responder" : "Falta el primer toque / prellamada") : w?.msg_at ? "Conversación al día" : "Aún no habéis hablado";
+                const sinToque = esPendiente(l.estado) && !pasada && (!w?.msg_at || new Date(w.msg_at) < new Date(l.created_at));
+                // Ha escrito y tiene la llamada hoy: suele ser para cambiar la hora o avisar de que no viene.
+                const urgente = porContestar(w) && esHoy(l.inicio);
                 const ult = l.notas_closer[l.notas_closer.length - 1];
                 const fv = fivo.get(l.id);
                 const ch = checksAlta(l);
@@ -304,18 +327,16 @@ export function VistaCloser() {
                 const fl = faltas(l);
                 const ok = puede(l);
                 return (
-                  <tr key={l.id} className={(ficha === l.id ? "sel" : "") + (["cancelada", "pendiente_reagenda", "reagendada"].includes(l.estado) ? " elim" : "") + (fl.length ? " cl-con-falta" : "")}
+                  <tr key={l.id} className={(ficha === l.id ? "sel" : "") + (["cancelada", "pendiente_reagenda", "reagendada"].includes(l.estado) ? " elim" : "") + (fl.length ? " cl-con-falta" : "") + (urgente ? " wa-urgente" : "")}
                     onClick={(e) => { if ((e.target as HTMLElement).closest("a,button,select,input,label")) return; setFicha(l.id); }}>
                     <td><button type="button" className="cl-lead" onClick={() => setFicha(l.id)}>
                       <b className="cl-lead-nombre" title="Abrir la llamada con toda la información del lead">{l.nombre || l.email || "Sin nombre"}</b>
                       <span>{[l.telefono, l.email].filter(Boolean).join(" · ")}</span>
                       <span className="cl-chips-lead"><span className="cl-origen" title={l.enlace ? "Enlace: " + l.enlace : undefined}>{origenDe(l)}</span>{l.setter && <span className="cl-setter">Setter: {l.setter}</span>}{verCloser && (!fCloser || (fCloser === "mias" && vis.ids.length > 1)) && <span className="cl-setter">Closer: {nombreCloser(l.equipo_id)}</span>}</span>
                     </button></td>
-                    <td>{l.telefono ? (
-                      <button type="button" className={"btn mini frm-wa" + (n ? " nuevo" : sinToque ? " pendiente" : "")} onClick={() => setChat(l)} title={tituloWa + " · " + l.telefono}>
-                        {w?.foto ? <Avatar mini nombre={l.nombre || "?"} foto={w.foto} /> : <span aria-hidden="true">💬</span>} WhatsApp
-                        {n > 0 ? <span className="frm-wa-bola" aria-label={tituloWa}>{n > 99 ? "99+" : n}</span> : sinToque ? <span className="frm-wa-bola punto" aria-label={tituloWa} /> : null}
-                      </button>) : <span className="mut">—</span>}</td>
+                    <td>{l.telefono ? <BotonWa w={w} ultimo={w ? ultimos.get(w.id) : undefined} nombre={l.nombre} telefono={l.telefono}
+                      extraTitulo={sinToque ? "Falta el primer toque / prellamada" : undefined} onAbrir={() => setChat(l)} onNoContestar={noContestar} />
+                      : <span className="mut">—</span>}{urgente && <small className="wa-urgente-txt">Llamada hoy</small>}</td>
                     <td className="cl-fecha"><b className={esHoy(l.inicio) ? "cl-hoy-txt" : ""}>{fechaHora(l.inicio)}</b>
                       <EnlaceReunion cita={l} />
                       {!!fl.length && <span className="cl-faltas">{fl.map((f) => <span key={f.k} className="cl-falta">{f.t}</span>)}</span>}
