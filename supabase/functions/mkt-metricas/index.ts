@@ -3,11 +3,12 @@
 // Fuente oficial de cada cosa (una sola por métrica):
 //   · Cuadro de mandos › CEO          → crecimiento, servicio, resumen de ventas y marketing por mes, y objetivos
 //   · Finanzas (oficial) › GLOBAL     → facturación, gastos, beneficio, recolectado vs contratado, CAC
+//   · Finanzas (oficial) › Ingresos   → registro de pagos (espejo en mkt_fin_pagos, apartado Finanzas)
 //   · Marketing y ventas › Setter KPI y Setter KPI IA → setting por setter y sistema de captación
 //   · Marketing y ventas › 📞 Llamadas → closing por closer, setter y sistema (no se importa nada al CRM)
 // Acceso: credencial «sheets» (Google, permiso spreadsheets.readonly) que se conecta en Configuración › Conexiones.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { leerCeo, leerFinanzas, leerLlamadas, leerSetter, type Fila } from "./hojas.ts";
+import { leerCeo, leerFinanzas, leerIngresos, leerLlamadas, leerSetter, type Fila } from "./hojas.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type, apikey, x-client-info, x-sync-key" };
@@ -81,6 +82,12 @@ async function sync(eid: string) {
     await guardar(eid, "hoja_finanzas", f, [...new Set(f.map((x) => x.anio))]);
     return f.length;
   });
+  await paso("pagos", async () => {
+    const [g] = await rangos(t, libros.finanzas, ["Ingresos!A1:Z20000"]);
+    const { data, error } = await db.rpc("mkt_fin_sincronizar", { eid, filas: leerIngresos(g) });
+    if (error) throw new Error(error.message);
+    return Number(data);
+  });
   await paso("setting", async () => {
     const hs = await rangos(t, libros.ventas, ["'💬  Setter KPI'!A1:K20000", "'Setter KPI IA'!A1:K20000"]);
     const f = leerSetter(hs);
@@ -97,7 +104,7 @@ async function sync(eid: string) {
   const detalle = errores.length
     ? `Con fallos: ${errores.map(([k, v]) => `${k} (${String(v).slice(7)})`).join(" · ")}`
     : `Sheets leídos · ${Object.values(res).reduce((s: number, v) => s + Number(v), 0)} valores`;
-  await db.from("mkt_conexiones").upsert({ empresa_id: eid, herramienta: "sheets", estado: errores.length === 4 ? "error" : "ok", detalle: detalle.slice(0, 300),
+  await db.from("mkt_conexiones").upsert({ empresa_id: eid, herramienta: "sheets", estado: errores.length === Object.keys(res).length ? "error" : "ok", detalle: detalle.slice(0, 300),
     cfg: { ...((cx?.cfg as object) ?? {}), libros, leido_at: new Date().toISOString(), resultado: res }, updated_at: new Date().toISOString() });
   return res;
 }

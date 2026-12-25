@@ -32,6 +32,8 @@ export const APARTADOS: Apartado[] = [
   { k: "pantallas", t: "Grabaciones de pantalla", rutas: ["/grabaciones-pantalla"] },
   // Sistemas del negocio: SOPs, playbooks y scorecards (cada documento puede ser solo para algunos puestos).
   { k: "sistemas", t: "Sistemas (SOPs, playbooks, scorecards)", rutas: ["/sistemas"] },
+  // Finanzas: registro de pagos, clientes y LTV. De partida, solo administradores.
+  { k: "finanzas", t: "Finanzas (pagos, clientes y LTV)", rutas: ["/finanzas"] },
   // Métricas: un panel por área. CEO y Finanzas, de partida solo administradores; setters y closers ven solo sus números.
   { k: "metricas_ceo", t: "Métricas · CEO (resumen de todo)", rutas: ["/metricas"] },
   { k: "metricas_finanzas", t: "Métricas · Finanzas", rutas: ["/metricas/finanzas"] },
