@@ -55,37 +55,36 @@ export function Metricas({ c }: { d: Datos; c: Campana }) {
             <p className="sis-mut">Agendas y ventas = personas que entraron en la campaña y después reservaron una llamada o compraron (cruzado por teléfono y email con el CRM).</p>
           </div>
 
-          <div className="com-dos">
-            <div className="sis-sec">
-              <h3>Por origen</h3>
-              {ori ? (
-                <table className="com-tabla">
-                  <thead><tr><th>Enlace</th><th>Clics</th><th>Entradas</th><th>Clic → entrada</th><th>Siguen</th><th>Agendas</th><th>Ventas</th>{conMeta && <th>A Meta</th>}</tr></thead>
-                  <tbody>{ori.map((o) => (
-                    <tr key={o.id}><td>{o.origen}</td><td>{num(o.clics)}</td><td>{num(o.entradas)}</td><td>{pct(o.clics ? o.entradas / o.clics : null)}</td>
-                      <td>{num(o.siguen)}<small>{pct(o.entradas ? o.siguen / o.entradas : null)}</small></td>
-                      <td>{num(o.agendas)}<small>{pct(o.entradas ? o.agendas / o.entradas : null)}</small></td>
-                      <td>{num(o.ventas)}<small>{pct(o.entradas ? o.ventas / o.entradas : null)}</small></td>
-                      {conMeta && <td>{num(o.meta_ok)}{o.meta_error ? <small>{num(o.meta_error)} con error</small> : null}</td>}</tr>
-                  ))}</tbody>
-                </table>
-              ) : (
-                <table className="com-tabla">
-                  <thead><tr><th>Origen</th><th>Clics</th><th>Entradas</th><th>Clic → entrada</th></tr></thead>
-                  <tbody>{emb.origenes.map((o) => <tr key={o.origen}><td>{o.origen}</td><td>{num(o.clics)}</td><td>{num(o.entradas)}</td><td>{pct(o.clics ? o.entradas / o.clics : null)}</td></tr>)}</tbody>
-                </table>
-              )}
-              <small className="sis-mut">WhatsApp no dice de qué enlace viene cada persona: cada entrada se asigna al clic más reciente sin asignar (estimado). Siguen = aún en el grupo. Agendas y ventas = de esas personas, después de entrar. Crea un enlace por origen (Email, Anuncios…) en la pestaña Grupos.</small>
-            </div>
-            <div className="sis-sec">
-              <h3>Fotos en cada hito</h3>
-              {!emb.hitos.length ? <p className="sis-mut">Se guardan solas al llegar la fecha y hora de cada hito.</p> : (
-                <table className="com-tabla">
-                  <thead><tr><th>Hito</th><th>Activos</th><th>Entradas</th><th>Bajas</th><th>Retención</th></tr></thead>
-                  <tbody>{emb.hitos.map((h) => <tr key={h.hito}><td>{h.nombre}<small>{fechaHora(h.at)}</small></td><td>{num(h.activos)}</td><td>{num(h.entradas)}</td><td>{num(h.bajas)}</td><td>{pct(h.retencion)}</td></tr>)}</tbody>
-                </table>
-              )}
-            </div>
+          <div className="sis-sec">
+            <h3>Por origen</h3>
+            {ori ? (
+              <table className="com-tabla">
+                <thead><tr><th>Enlace</th><th>Clics</th><th>Entradas</th><th>Clic → entrada</th><th>Siguen</th><th>Agendas</th><th>Ventas</th>{conMeta && <th>A Meta</th>}</tr></thead>
+                <tbody>{ori.map((o) => (
+                  <tr key={o.id}><td>{o.origen}</td><td>{num(o.clics)}</td><td>{num(o.entradas)}</td><td>{pct(o.clics ? o.entradas / o.clics : null)}</td>
+                    <td>{num(o.siguen)}<small>{pct(o.entradas ? o.siguen / o.entradas : null)}</small></td>
+                    <td>{num(o.agendas)}<small>{pct(o.entradas ? o.agendas / o.entradas : null)}</small></td>
+                    <td>{num(o.ventas)}<small>{pct(o.entradas ? o.ventas / o.entradas : null)}</small></td>
+                    {conMeta && <td>{num(o.meta_ok)}{o.meta_error ? <small>{num(o.meta_error)} con error</small> : null}</td>}</tr>
+                ))}</tbody>
+              </table>
+            ) : (
+              <table className="com-tabla">
+                <thead><tr><th>Origen</th><th>Clics</th><th>Entradas</th><th>Clic → entrada</th></tr></thead>
+                <tbody>{emb.origenes.map((o) => <tr key={o.origen}><td>{o.origen}</td><td>{num(o.clics)}</td><td>{num(o.entradas)}</td><td>{pct(o.clics ? o.entradas / o.clics : null)}</td></tr>)}</tbody>
+              </table>
+            )}
+            <small className="sis-mut">WhatsApp no dice de qué enlace viene cada persona: cada entrada se asigna al clic más reciente sin asignar (estimado). Siguen = aún en el grupo. Agendas y ventas = de esas personas, después de entrar. Crea un enlace por origen (Email, Anuncios…) en la pestaña Grupos.</small>
+          </div>
+
+          <div className="sis-sec">
+            <h3>Fotos en cada hito</h3>
+            {!emb.hitos.length ? <p className="sis-mut">Se guardan solas al llegar la fecha y hora de cada hito.</p> : (
+              <table className="com-tabla">
+                <thead><tr><th>Hito</th><th>Activos</th><th>Entradas</th><th>Bajas</th><th>Retención</th></tr></thead>
+                <tbody>{emb.hitos.map((h) => <tr key={h.hito}><td>{h.nombre}<small>{fechaHora(h.at)}</small></td><td>{num(h.activos)}</td><td>{num(h.entradas)}</td><td>{num(h.bajas)}</td><td>{pct(h.retencion)}</td></tr>)}</tbody>
+              </table>
+            )}
           </div>
 
           <div className="sis-sec">
