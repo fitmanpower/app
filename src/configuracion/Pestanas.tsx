@@ -8,6 +8,7 @@ const PESTANAS = [
   { href: "/configuracion/usuarios", t: "Usuarios", soloAdmin: true },
   { href: "/configuracion/puesta-en-marcha", t: "Puesta en marcha", soloAdmin: true },
   { href: "/configuracion/origenes", t: "Orígenes de leads", soloAdmin: true },
+  { href: "/configuracion/numeros", t: "Números de WhatsApp", soloAdmin: true },
   { href: "/configuracion/claves-api", t: "Claves API", soloAdmin: true },
   { href: "/configuracion/conexiones", t: "Conexiones", soloAdmin: false },
 ];

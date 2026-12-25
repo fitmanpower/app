@@ -176,7 +176,9 @@ Deno.serve(async (req) => {
     }
     const eid = String(body.empresa ?? ""), numero = String(body.numero ?? "");
     if (accion === "plantillas") {
-      await miembro(req, eid);
+      const uid = await miembro(req, eid);
+      const { data: suyo } = await db.rpc("mkt_wa_numeros_propios", { eid, p_uid: uid });
+      if (!((suyo ?? []) as string[]).includes(numero)) await miembro(req, eid, true); // los de empresa, solo administradores
       const n = await numeroOficial(db, eid, numero);
       if (!n) return json({ error: "Ese número no está conectado por la API oficial" }, 400);
       return json({ plantillas: await plantillasOficiales(db, n) });

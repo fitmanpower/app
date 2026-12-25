@@ -50,7 +50,7 @@ export function MiWhatsapp({ empresa, compacto }: { empresa: string; compacto?: 
     <section className={compacto ? "mi-wa compacto" : "gd-card mi-wa"}>
       {!compacto && <h3>Mi WhatsApp</h3>}
       {conectado
-        ? <p className="meta"><span className="wa-punto ok" /> Conectado{yo.telefono ? ` · ${yo.telefono}` : ""}. Se usa en {uso ? USO[uso] : "Conversaciones"}.</p>
+        ? <p className="meta"><span className="wa-punto ok" /> Conectado{yo.telefono ? ` · ${yo.telefono}` : ""}. Es tu número personal y se usa en {uso ? USO[uso] : "Conversaciones"}.</p>
         : <p className="meta">{yo.numero ? "Tu número no está vinculado." : "Conecta tu número de WhatsApp para escribir desde la app."} Se usará en {uso ? USO[uso] : "Conversaciones"}, según tu puesto.</p>}
       {!conectado && !qr && <button type="button" className="btn primary" disabled={ocupado} onClick={vincular}>{ocupado ? "Preparando…" : yo.numero ? "Vincular de nuevo" : "Conectar mi WhatsApp"}</button>}
       {qr && <div className="wa-qr"><img src={qr} alt="Código QR para vincular tu WhatsApp" /><p className="meta">En tu móvil abre WhatsApp › Dispositivos vinculados › Vincular un dispositivo y escanéalo. Se comprueba solo. <button type="button" className="btn ghost" onClick={vincular}>Nuevo QR</button></p></div>}
