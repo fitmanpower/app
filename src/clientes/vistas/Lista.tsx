@@ -3,6 +3,7 @@
 import { fd } from "../base";
 import { clientForm } from "../acciones";
 import { R, useKit } from "../kit";
+import { useProgramas } from "../programas";
 import { Pagina } from "../Marco";
 import { Icono, Meter, Pestanas, Tabla, Who } from "../ui";
 import { Vacio } from "./Inicio";
@@ -11,6 +12,8 @@ import { TablaLeads } from "./Leads";
 export default function Lista() {
   const k = useKit();
   const { d, S, ui, setUi } = k;
+  const programas = useProgramas(k.empresaId);
+  const prof = (c: { id: string; coachId?: unknown }) => S.team[c.coachId as string]?.name || programas.get(c.id)?.[0]?.coach || "";
   const all = d.arr("clients");
   const groups: Record<string, ReturnType<typeof d.arr>> = {
     activos: all.filter((c) => !c.status || c.status === "activo"),
@@ -32,8 +35,8 @@ export default function Lista() {
       cols={[
         { l: "Cliente", v: (c) => <Who c={c} sub={c.email} />, s: (c) => c.name.toLowerCase() },
         { l: "Etiquetas", v: (c) => (c.tags || []).length ? (c.tags as string[]).map((t) => <span key={t} className="pill">{t}</span>) : <span className="muted">—</span> },
-        { l: "Profesional", v: (c) => S.team[c.coachId]?.name || "Yo", s: (c) => S.team[c.coachId]?.name || "" },
-        { l: "Plan", v: (c) => { const lp = d.lastPay(c.id); return lp ? S.products[lp.productId]?.name || lp.concept : "—"; } },
+        { l: "Profesional", v: (c) => prof(c) || "Yo", s: prof },
+        { l: "Plan", v: (c) => { const lp = d.lastPay(c.id); return lp ? S.products[lp.productId]?.name || lp.concept : programas.get(c.id)?.[0]?.programa || "—"; } },
         { l: "Estado del plan", v: (c) => { const [s, x] = d.planState(c); return <span className={"pill " + x}>{s}</span>; }, s: (c) => d.planState(c)[0] },
         { l: "Último pago", v: (c) => fd(d.lastPay(c.id)?.date), s: (c) => d.lastPay(c.id)?.date || "" },
         { l: "Cumplimiento", v: (c) => <Meter v={d.compliance(c.id)} />, s: (c) => d.compliance(c.id) ?? -1 },

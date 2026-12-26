@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { leerIngresos } from "../../supabase/functions/mkt-metricas/hojas.ts";
+import { leerIngresos, peticionIngresos } from "../../supabase/functions/mkt-metricas/hojas.ts";
 import { comprasDe, fichas, posiblesDuplicados, resumen, type Cliente, type Pago } from "./logica.ts";
 
 let fila = 1;
@@ -57,4 +57,17 @@ test("lectura del Sheet: enlaces de Notion fuera del nombre, fechas de serie, te
   assert.deepEqual(r.map((x) => [x.clave.split("|")[0], x.fila, x.cliente, x.alias, x.fecha, x.recibido, x.recaudado]), [
     ["x", 2, "Ana Pérez", "ana perez", "2025-12-09", true, 397], ["x#2", 3, "ANA PEREZ", "ana perez", "2026-01-03", false, 46.93], ["sin-id", 5, "Eva", "eva", "2025-12-10", false, 1]]);
   assert.equal(r[0].duracion, 25);
+});
+
+test("escribir en Ingresos: cada valor en su columna, sin rellenar las que no conoce, y nada si falta una esencial", () => {
+  const cab = ["ID", "Cliente", "Nombre", "Fecha", "Recibido?", "Metodo pago", "Recaudado", "AÑO", "Aux. Recolectado / Contratado"];
+  const pet = peticionIngresos(cab, [{ id: "app-1", cliente: "=Ana", nombre: null, fecha: "2026-12-26", recibido: true, metodo_pago: "Hotmart", recaudado: 12.5, ano: 2026 }], 7);
+  const { rows, sheetId } = pet.requests[0].appendCells;
+  assert.equal(sheetId, 7);
+  assert.deepEqual(rows[0].values.map((v) => (v as { userEnteredValue?: object }).userEnteredValue ?? null), [
+    { stringValue: "app-1" }, { stringValue: "=Ana" }, null, { numberValue: 46382 }, { boolValue: true }, { stringValue: "Hotmart" }, { numberValue: 12.5 }, { numberValue: 2026 }, null]);
+  // Lo escrito se vuelve a leer igual.
+  const [leido] = leerIngresos([cab, ["app-1", "Ana", "", 46382, true, "Hotmart", 12.5, 2026, ""]]);
+  assert.deepEqual([leido.clave, leido.fecha, leido.recibido, leido.recaudado, leido.metodo], ["app-1", "2026-12-26", true, 12.5, "Hotmart"]);
+  assert.throws(() => peticionIngresos(cab.slice(1), [], 7), /«id»/);
 });

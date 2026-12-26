@@ -8,6 +8,7 @@ import { assignProgram, checkForm, clientForm, completeTask, delCheck, delMetric
 import { R, useKit, type Kit } from "../kit";
 import { ACAT, logros, Pregunta } from "../logros";
 import { Pagina } from "../Marco";
+import { duracion, fin, useProgramas } from "../programas";
 import { FichaNutricion } from "../nutri/Ficha";
 import { FotosProgreso } from "./FotosProgreso";
 import { semanaDe, semanasLlamada } from "../seguimiento";
@@ -144,14 +145,25 @@ function sendForm(k: Kit, c: any) {
 
 function Informacion({ k, c }: { k: Kit; c: any }) {
   const { S, d, ui, setUi } = k;
+  const programas = useProgramas(k.empresaId).get(c.id) ?? [];
   const t = ui.ctab.info || "general";
   const id = c.id;
   let b: React.ReactNode = null;
   if (t === "general") b = (
     <div className="grid g2">
+      {programas.length > 0 && <div className="card" style={{ gridColumn: "1 / -1" }}><h2>Programa</h2><ul className="list">{programas.map((p) => {
+        const acaba = fin(p);
+        return (
+          <li key={p.id} style={{ alignItems: "flex-start" }}>
+            <div className="grow"><b>{p.programa}</b>{p.estado === "devolucion" && <span className="pill bad" style={{ marginLeft: 8 }}>Devolución</span>}
+              <div className="muted">{[duracion(p), p.inicio ? "empieza el " + fdy(p.inicio) : "sin fecha de inicio", acaba && `acaba el ${fdy(acaba)}${p.tiempo_extra ? " (sin el tiempo extra)" : ""}`, p.coach && "coach " + p.coach, "comprado el " + fdy(p.fecha)].filter(Boolean).join(" · ")}</div>
+              {p.notas_coach && <p style={{ whiteSpace: "pre-wrap", margin: "8px 0 0" }}><b>Notas del closer</b><br />{p.notas_coach}</p>}</div>
+            <Link className="s hbtn" href={"/crm/persona/" + p.persona_id}>Ver venta</Link>
+          </li>);
+      })}</ul></div>}
       <div className="card"><h2>Datos personales</h2><table><tbody>
         {([["Email", c.email], ["Teléfono", c.phone], ["Objetivo", c.goal], ["Fecha de nacimiento", c.birth && fdy(c.birth)], ["Edad", c.age && c.age + " años"], ["Altura", c.height && c.height + " cm"],
-          ["Sexo", c.sex === "m" ? "Mujer" : c.sex === "h" ? "Hombre" : ""], ["Alta", c.start && fdy(c.start)], ["Profesional", S.team[c.coachId]?.name || "Yo"],
+          ["Sexo", c.sex === "m" ? "Mujer" : c.sex === "h" ? "Hombre" : ""], ["Alta", c.start && fdy(c.start)], ["Profesional", S.team[c.coachId]?.name || programas[0]?.coach || "Yo"],
           ["Estado", ({ pausado: "Pausado", archivado: "Archivado" } as Record<string, string>)[c.status] || "Activo"]] as [string, any][]).map(([x, v]) => (
           <tr key={x}><td className="muted" style={{ width: "40%" }}>{x}</td><td>{v || "—"}</td></tr>))}
       </tbody></table></div>

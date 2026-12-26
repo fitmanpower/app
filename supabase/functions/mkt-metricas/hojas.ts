@@ -245,3 +245,16 @@ export function leerIngresos(filas: Celda[][]): PagoHoja[] {
   });
   return out;
 }
+
+// ───────────── Escribir en Ingresos: añade filas debajo de la última con datos, sin tocar ninguna de las que hay ─────────────
+/** Petición «appendCells» de Sheets. Cada pago trae sus valores con el nombre de la columna («recaudado», «metodo_pago»…). */
+export function peticionIngresos(cabecera: Celda[], pagos: Record<string, unknown>[], hoja: number) {
+  const cols = cabecera.map((c) => slug(String(c ?? "").split("\n")[0]));
+  for (const c of ["id", "cliente", "fecha", "recibido", "recaudado"]) if (!cols.includes(c)) throw new Error(`Pestaña Ingresos: falta la columna «${c}», no se escribe nada`);
+  const celda = (col: string, v: unknown) => {
+    if (v == null || v === "") return {};
+    if (col === "fecha") return { userEnteredValue: { numberValue: Math.round(Date.parse(String(v).slice(0, 10) + "T00:00:00Z") / 86400000) + 25569 }, userEnteredFormat: { numberFormat: { type: "DATE", pattern: "d/m/yyyy" } } };
+    return { userEnteredValue: typeof v === "number" ? { numberValue: v } : typeof v === "boolean" ? { boolValue: v } : { stringValue: String(v) } };
+  };
+  return { requests: [{ appendCells: { sheetId: hoja, rows: pagos.map((p) => ({ values: cols.map((c) => celda(c, p[c])) })), fields: "userEnteredValue,userEnteredFormat.numberFormat" } }] };
+}

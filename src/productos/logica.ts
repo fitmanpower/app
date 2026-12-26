@@ -120,3 +120,13 @@ export function cuentas(c: Pick<Compra, "contratado" | "estado">, cobros: Cobro[
     proximo: [...pend].sort((a, b) => a.vence.localeCompare(b.vence))[0] ?? null,
   };
 }
+
+/** Lo que se sabe de un pago cobrado en el Sheet de Finanzas (lo calcula mkt_fin_casar). */
+export type EstadoHoja = "ok" | "doble" | "previsto" | "duda" | "apuntado" | "falta";
+/** Días que se dan para que un pago cobrado aparezca en el Sheet antes de avisar de que falta. */
+export const DIAS_FINANZAS = 3;
+/** Pagos que alguien tiene que mirar: repetidos, dudosos, o que siguen sin aparecer. */
+export function revisarEnFinanzas(x: { estado: EstadoHoja; cobrado_el: string }, hoy: string): boolean {
+  if (x.estado === "ok" || x.estado === "previsto") return false;
+  return x.estado === "doble" || x.estado === "duda" || (Date.parse(hoy) - Date.parse(x.cobrado_el)) / 86400_000 > DIAS_FINANZAS;
+}

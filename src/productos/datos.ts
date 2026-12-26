@@ -1,7 +1,7 @@
 // Lectura y guardado del catálogo (mkt_productos, mkt_ofertas, mkt_oferta_formas) y de los programas y cobros de cada cliente (mkt_compras, mkt_cobros).
 import { supabase } from "@/lib/supabase";
 import { fallo } from "@/marketing/datos/sesion";
-import type { Catalogo, CobroCfg, Cobro, Compra, Forma, OfertaCat, Producto } from "./logica";
+import type { EstadoHoja, Catalogo, CobroCfg, Cobro, Compra, Forma, OfertaCat, Producto } from "./logica";
 
 const n = (v: unknown) => (v == null ? null : Number(v));
 
@@ -66,6 +66,17 @@ export async function crearCompra(personaId: string, p: Record<string, unknown>)
 export async function estadoCompra(id: string, estado: "activa" | "devolucion" | "borrar") { const { error } = await supabase().rpc("mkt_compra_estado", { p_id: id, p_estado: estado }); fallo(error); }
 export async function guardarCobro(compraId: string, id: string | null, p: Record<string, unknown>): Promise<string> { const { data, error } = await supabase().rpc("mkt_cobro_guardar", { p_compra: compraId, p_id: id, p }); fallo(error); return data as string; }
 export async function borrarCobro(id: string) { const { error } = await supabase().rpc("mkt_cobro_borrar", { p_id: id }); fallo(error); }
+
+// ───── Su fila en el Sheet de Finanzas ─────
+export type EnFinanzas = { cobro_id: string; persona_id: string; persona: string; concepto: string; importe: number; cobrado_el: string; estado: EstadoHoja; fila: number | null; fecha_hoja: string | null };
+/** Cobros de los últimos 120 días con su fila del Sheet, si la tienen. Sin persona, los de toda la empresa. */
+export async function leerEnFinanzas(eid: string, personaId?: string): Promise<EnFinanzas[]> {
+  const { data, error } = await supabase().rpc("mkt_cobros_en_finanzas", { p_empresa: eid, p_persona: personaId ?? null });
+  return error ? [] : (data as EnFinanzas[]); // mientras se publica, la función puede no estar todavía
+}
+
+/** «No es esa fila»: la app apunta el pago en su próxima pasada. */
+export async function apuntarIgual(cobroId: string) { const { error } = await supabase().rpc("mkt_fin_apuntar_igual", { p_cobro: cobroId }); fallo(error); }
 
 // ───── Comprobantes de pago (archivo privado) ─────
 export type Comprobante = { id: string; cita_id: string | null; compra_id: string | null; cobro_id: string | null; ruta: string; nombre: string };

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cuentas, formaDeCodigo, importes, importesMedida, nombreCorto, opcionesCuotas, precioBase, textoPlan, vigente, type Cobro, type Forma, type OfertaCat } from "./logica.ts";
+import { cuentas, formaDeCodigo, importes, importesMedida, nombreCorto, opcionesCuotas, precioBase, textoPlan, vigente, type Cobro, type Forma, type OfertaCat, revisarEnFinanzas } from "./logica.ts";
 
 const forma = (f: Partial<Forma>): Forma => ({ id: "f", empresa_id: "e", oferta_id: "o", nombre: "x", tipo: "unico", transferencia: false, enlace: null, precio: null, reserva: 0, cuotas: [], pagos: [], max_cuotas: null, nota: null, activa: true, orden: 0, ...f });
 
@@ -54,4 +54,10 @@ test("a medida: suma los pagos y la reserva, y al reabrir la venta conserva lo c
   assert.deepEqual(importesMedida(ps, 100), { contratado: 1000.5, recolectado: 600.5 });
   assert.deepEqual(importesMedida(ps, 0, { pagos: ps, recolectado: 900.5 }), { contratado: 900.5, recolectado: 900.5 });
   assert.equal(importesMedida(ps.map((p) => ({ ...p, cobrado: true })), 0, { pagos: ps, recolectado: 500.5 }).recolectado, 900.5);
+});
+
+test("pagos por revisar en Finanzas: repetidos y dudosos siempre, los que faltan pasados tres días", () => {
+  const f = (estado: Parameters<typeof revisarEnFinanzas>[0]["estado"], hoy: string) => revisarEnFinanzas({ estado, cobrado_el: "2026-12-01" }, hoy);
+  assert.deepEqual([f("falta", "2026-12-04"), f("falta", "2026-12-05"), f("apuntado", "2026-12-05")], [false, true, true]);
+  assert.deepEqual([f("doble", "2026-12-01"), f("duda", "2026-12-01"), f("ok", "2026-12-30"), f("previsto", "2026-12-30")], [true, true, false, false]);
 });
