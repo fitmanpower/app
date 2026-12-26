@@ -9,6 +9,7 @@ import { SoltarComprobante, VerComprobantes } from "./Comprobantes";
 import { borrarCobro, borrarComprobante, crearCompra, estadoCompra, guardarCobro, leerCatalogo, leerCompras, leerComprobantes, subirComprobantes, type Comprobante } from "./datos";
 import { ElegirOferta, type Eleccion } from "./ElegirOferta";
 import { cuentas, euros, type Catalogo, type Cobro, type Compra } from "./logica";
+import { PagosRecibidos } from "./PagosRecibidos";
 import "./productos.css";
 
 const dia = (s: string | null) => (s ? new Date(s + "T12:00").toLocaleDateString("es-ES", { day: "numeric", month: "short", year: "numeric" }) : "");
@@ -100,6 +101,7 @@ export function ProgramasPersona({ personaId, eid }: { personaId: string; eid: s
   return (
     <section className="crm-sec">
       <h2>💳 Programas y pagos<span className="sp" /><button type="button" className="btn mini" onClick={() => setAb({ t: "programa" })}>＋ Programa</button></h2>
+      <PagosRecibidos eid={eid} personaId={personaId} compras={d?.compras} onPagos={() => void leer()} onCambio={() => void leer()} />
       {error ? <p className="crm-pronto">No se pudieron cargar: {error}</p> : !d ? <p className="crm-pronto">Cargando…</p> : !d.compras.length ? <p className="crm-pronto">Sin programas. Al cerrar una venta aparece aquí solo; las renovaciones se añaden con «＋ Programa».</p> : d.compras.map((c) => {
         const cs = d.cobros.filter((x) => x.compra_id === c.id).sort((a, b) => (a.cobrado_el ?? a.vence).localeCompare(b.cobrado_el ?? b.vence) || Number(b.concepto === "Reserva") - Number(a.concepto === "Reserva") || a.concepto.localeCompare(b.concepto, "es"));
         const k = cuentas(c, cs, hoy);

@@ -107,3 +107,30 @@ export async function borrarComprobante(c: Comprobante) {
   if (error) throw new Error(error.message);
   const r = await sb.from("mkt_comprobantes").delete().eq("id", c.id); fallo(r.error);
 }
+
+// ───── Pagos que avisan solos (Hotmart) ─────
+export type PagoRecibido = {
+  id: string; origen: string; estado: "pagado" | "devuelto" | "devuelto_parte"; importe: number; moneda: string; fecha: string;
+  producto: string | null; codigo: string | null; nombre: string | null; email: string | null; telefono: string | null; persona_id: string | null; cobro_id: string | null;
+};
+const PAGO = "id,origen,estado,importe,moneda,fecha,producto,codigo,nombre,email,telefono,persona_id,cobro_id";
+export async function leerPagos(personaId: string): Promise<PagoRecibido[]> {
+  const { data, error } = await supabase().from("mkt_pagos_recibidos").select(PAGO).eq("persona_id", personaId).order("fecha", { ascending: false }).order("created_at", { ascending: false }).limit(50);
+  return error ? [] : (data as PagoRecibido[]); // mientras se publica, la tabla puede no estar todavía
+}
+/** Los de los últimos 30 días que no se sabe de quién son. */
+export async function leerPagosSinDueno(eid: string): Promise<PagoRecibido[]> {
+  const desde = new Date(Date.now() - 30 * 86400_000).toISOString().slice(0, 10);
+  const { data, error } = await supabase().from("mkt_pagos_recibidos").select(PAGO).eq("empresa_id", eid).is("persona_id", null).eq("estado", "pagado").gte("fecha", desde)
+    .order("created_at", { ascending: false }).limit(300);
+  fallo(error);
+  return (data ?? []) as PagoRecibido[];
+}
+export async function asignarPago(id: string, personaId: string | null, compraId?: string) {
+  const { error } = await supabase().rpc("mkt_pago_asignar", { p_pago: id, p_persona: personaId, p_compra: compraId ?? null });
+  fallo(error);
+}
+export async function hotmartConectado(eid: string): Promise<boolean> {
+  const { data } = await supabase().from("mkt_conexiones").select("estado").eq("empresa_id", eid).eq("herramienta", "hotmart").maybeSingle();
+  return data?.estado === "ok";
+}

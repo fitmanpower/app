@@ -33,6 +33,11 @@ export const vigente = (o: Pick<OfertaCat, "activa" | "hasta">, hoy: string) => 
 export const precioBase = (p: Pick<Producto, "nombre">, os: OfertaCat[]) => os.find((o) => o.nombre === p.nombre) ?? os.find((o) => o.publico === "nueva") ?? os[0] ?? null;
 /** Nombre de otro precio sin el del producto delante: «Programa · Renovación» → «Renovación». */
 export const nombreCorto = (p: Pick<Producto, "nombre">, o: Pick<OfertaCat, "nombre">) => (o.nombre.startsWith(p.nombre + " · ") ? o.nombre.slice(p.nombre.length + 3) : o.nombre);
+/** Forma de pago cuyo enlace de Hotmart lleva ese código de oferta («off=»). null si no hay o si lo comparten varias. */
+export function formaDeCodigo(fs: Forma[], codigo: string | null): Forma | null {
+  const xs = codigo ? fs.filter((f) => f.activa && f.enlace?.match(/[?&]off=([^&#]+)/)?.[1] === codigo) : [];
+  return xs.length === 1 ? xs[0] : null;
+}
 /** Números de cuotas que se pueden elegir: los de la lista o, si solo hay un máximo, de 2 al máximo. */
 export function opcionesCuotas(f: Pick<Forma, "tipo" | "cuotas" | "max_cuotas">): number[] {
   if (f.tipo !== "cuotas") return [];

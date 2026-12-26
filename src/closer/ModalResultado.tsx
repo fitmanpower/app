@@ -4,11 +4,12 @@
 // · En follow-up: día y qué queda pendiente. · Pendiente de reagenda: día para volver a escribirle (cuenta como cancelada).
 // · No cerrada, no cualifica, devolución: tipo de lead (para saber en qué lanzamiento repescarle) y notas.
 // · No cualifica (antes o después de la llamada) y cancelada: el motivo, que queda en las notas.
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { SoltarComprobante } from "@/productos/Comprobantes";
-import { leerCatalogo, leerComprobantes, subirComprobantes, type Comprobante } from "@/productos/datos";
+import { leerCatalogo, leerComprobantes, subirComprobantes, type Comprobante, type PagoRecibido } from "@/productos/datos";
 import { ElegirOferta, type Eleccion } from "@/productos/ElegirOferta";
-import type { Catalogo } from "@/productos/logica";
+import { formaDeCodigo, opcionesCuotas, type Catalogo, type Forma } from "@/productos/logica";
+import { PagosRecibidos } from "@/productos/PagosRecibidos";
 import "@/productos/productos.css";
 import type { LlamadaCloser, RepescaCfg, Resultado } from "./datos";
 import { aDia, CON_DIA, CON_MOTIVO, deDia, esCierre, euros, OTROS_FINALES, proximoLunes, RESULTADOS, SIN_CIERRE, TIEMPOS_EXTRA } from "./logica";
@@ -29,10 +30,20 @@ export function ModalResultado({ llamada: l, coaches, inicial, titulo, otros, cf
   const [catalogo, setCatalogo] = useState<Catalogo | null>(null);
   const [errorCat, setErrorCat] = useState<string | null>(null);
   const [eleccion, setEleccion] = useState<Eleccion | null>(null);
-  useEffect(() => { leerCatalogo(l.empresa_id).then(setCatalogo, (e) => setErrorCat((e as Error).message)); }, [l.empresa_id]);
   const [archivos, setArchivos] = useState<File[]>([]);
   const [comps, setComps] = useState<Comprobante[]>([]);
   useEffect(() => { void leerComprobantes({ citas: [l.id] }).then(setComps); }, [l.id]);
+  // Si ya ha llegado su pago de Hotmart, se elige solo el producto y la forma de pago de ese enlace (si el closer no ha elegido nada).
+  const pagos = useRef<PagoRecibido[]>([]);
+  const [sugerida, setSugerida] = useState<Forma | null>(null);
+  const elegido = useRef(!!l.oferta_id);
+  const sugerir = useCallback((c: Catalogo | null) => {
+    if (!c || elegido.current) return;
+    const reservas = new Set(c.ofertas.filter((o) => c.productos.find((p) => p.id === o.producto_id)?.tipo === "reserva").map((o) => o.id));
+    const f = pagos.current.filter((p) => p.estado === "pagado" && !p.cobro_id).map((p) => formaDeCodigo(c.formas, p.codigo)).find((x) => x && !reservas.has(x.oferta_id));
+    if (f) { elegido.current = true; setSugerida(f); }
+  }, []);
+  useEffect(() => { leerCatalogo(l.empresa_id).then((c) => { setCatalogo(c); sugerir(c); }, (e) => setErrorCat((e as Error).message)); }, [l.empresa_id, sugerir]);
   const [extra, setExtra] = useState(l.tiempo_extra ?? "");
   const [verExtra, setVerExtra] = useState(!!l.tiempo_extra);
   const [inicio, setInicio] = useState(l.inicio_programa ?? proximoLunes());
@@ -124,11 +135,13 @@ export function ModalResultado({ llamada: l, coaches, inicial, titulo, otros, cf
         {cierre && <div className="cl-campos">
           {!catalogo ? <p className="cl-ancho cl-auto">{errorCat ? "No se pudieron cargar los productos: " + errorCat : "Cargando productos…"}</p>
             : !catalogo.ofertas.length ? <p className="cl-ancho cl-aviso">Aún no hay productos: se crean en el apartado Productos. Puedes guardar el cierre y poner el producto después.</p>
-            : <ElegirOferta key={res} catalogo={catalogo} modo={res === "reserva" ? "reserva" : "cierre"} primero="nueva" onCambio={setEleccion} inicial={{
+            : <ElegirOferta key={res + (sugerida?.id ?? "")} catalogo={catalogo} modo={res === "reserva" ? "reserva" : "cierre"} primero="nueva" onCambio={(e) => { if (e.oferta_id) elegido.current = true; setEleccion(e); }} inicial={sugerida ? {
+              oferta_id: sugerida.oferta_id, forma_id: sugerida.id, cuotas: opcionesCuotas(sugerida).length === 1 ? opcionesCuotas(sugerida)[0] : null, reservado: sugerida.reserva } : {
               oferta_id: l.oferta_id, forma_id: l.forma_id, cuotas: l.cuotas, forma: l.pago_metodo,
               // Lo guardado manda si la venta ya estaba cerrada; al pasar de reserva a cierre se calcula y se descuenta la reserva.
               contratado: l.estado === "cerrada" ? l.contratado : null, recolectado: l.estado === res ? l.recolectado : null,
               reservado: l.estado === "reserva" ? Number(l.recolectado) || 0 : catalogo.formas.find((f) => f.id === l.forma_id)?.reserva ?? 0 }} />}
+          {l.persona_id && <PagosRecibidos eid={l.empresa_id} personaId={l.persona_id} alCerrar onPagos={(ps) => { pagos.current = ps; sugerir(catalogo); }} />}
           <SoltarComprobante archivos={archivos} onCambio={setArchivos} guardados={comps} />
           <div className="cl-ancho">
             {!verExtra ? <button type="button" className="fc-link" onClick={() => setVerExtra(true)}>＋ Tiempo extra de programa</button> : <>
