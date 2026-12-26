@@ -281,3 +281,6 @@ tr.cl-con-falta>td:first-child{box-shadow:inset 3px 0 0 light-dark(#d92d20,#f970
 .cl-cobro .fc-link{margin-left:6px}
 .cl-oblig li small.cl-falta-txt{color:light-dark(#a1261b,#ea8d85);font-weight:700}
 .cl-modal-c>.cl-nota{margin-top:10px}
+/* Periodo personalizado: desde / hasta */
+.cl-pers{display:inline-flex;align-items:center;gap:6px;padding:0 6px}
+.cl-pers input{font:inherit;font-size:13px;padding:3px 6px;border:1px solid var(--line, #ddd);border-radius:6px;background:var(--bg, #fff);color:inherit}

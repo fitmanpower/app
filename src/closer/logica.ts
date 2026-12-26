@@ -121,12 +121,17 @@ export function porCompletar(l: LlamadaCloser): boolean {
 }
 
 // ───── Periodos ─────
-export type Periodo = "hoy" | "semana" | "mes" | "historico";
+export type Periodo = "hoy" | "semana" | "mes" | "historico" | "personalizado";
 export const PERIODOS: { k: Periodo; t: string }[] = [
-  { k: "hoy", t: "Hoy" }, { k: "semana", t: "Esta semana" }, { k: "mes", t: "Este mes" }, { k: "historico", t: "Histórico" },
+  { k: "hoy", t: "Hoy" }, { k: "semana", t: "Esta semana" }, { k: "mes", t: "Este mes" }, { k: "historico", t: "Histórico" }, { k: "personalizado", t: "Personalizado" },
 ];
-export function rangoPeriodo(p: Periodo): { desde: Date; hasta: Date } {
+/** `pers` = días «AAAA-MM-DD» elegidos en Personalizado (ambos incluidos). */
+export function rangoPeriodo(p: Periodo, pers?: { desde: string; hasta: string }): { desde: Date; hasta: Date } {
   const hoy = inicioDia();
+  if (p === "personalizado" && pers?.desde && pers?.hasta) {
+    const d = new Date(pers.desde + "T00:00:00"), h = new Date(pers.hasta + "T00:00:00"); h.setDate(h.getDate() + 1);
+    return d <= h ? { desde: d, hasta: h } : { desde: h, hasta: d };
+  }
   if (p === "historico") return { desde: new Date(0), hasta: new Date(hoy.getFullYear() + 5, 0, 1) };
   if (p === "hoy") return { desde: hoy, hasta: finDia() };
   if (p === "semana") { const d = new Date(hoy); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); const h = new Date(d); h.setDate(h.getDate() + 7); return { desde: d, hasta: h }; }

@@ -49,6 +49,7 @@ export function VistaCloser() {
   const [fivo, setFivo] = useState<Map<string, FivoCita>>(new Map());
 
   const [periodo, setPeriodo] = useState<Periodo>("semana");
+  const [pers, setPers] = useState(() => { const h = aDia(new Date().toISOString()); return { desde: h.slice(0, 8) + "01", hasta: h }; });
   const [chip, setChip] = useState<Chip | null>("hoy");
   const [q, setQ] = useState("");
   const [fOrigen, setFOrigen] = useState("");
@@ -79,9 +80,10 @@ export function VistaCloser() {
     const ini = new Date(); ini.setDate(ini.getDate() - DIAS_ATRAS);
     // El mes entero entra en las métricas aunque DIAS_ATRAS sea menor.
     const mes = new Date(); mes.setDate(1); mes.setHours(0, 0, 0, 0);
-    const desde = historico ? null : new Date(Math.min(ini.getTime(), mes.getTime())).toISOString();
+    const p = periodo === "personalizado" && pers.desde ? new Date(pers.desde + "T00:00:00").getTime() : Infinity;
+    const desde = historico ? null : new Date(Math.min(ini.getTime(), mes.getTime(), p)).toISOString();
     leerLlamadasCloser(eid, ventas, desde).then(setLs, (e) => setError(String(e.message ?? e)));
-  }, [eid, ventas, vis, historico]);
+  }, [eid, ventas, vis, historico, periodo === "personalizado" ? pers.desde : ""]); // eslint-disable-line react-hooks/exhaustive-deps
   // Sin botón «Actualizar»: se vuelve a leer sola cada minuto y al volver a la pestaña.
   useEffect(() => {
     leer();
@@ -161,7 +163,7 @@ export function VistaCloser() {
   const nombreCloser = (id: string | null) => equipo.find((p) => p.id === id)?.nombre ?? "Sin closer";
   const coaches = useMemo(() => [...new Set([...equipo.filter((p) => p.roles?.includes("coach")).map((p) => p.nombre), ...mias.map((l) => l.coach).filter(Boolean) as string[]])].sort(), [equipo, mias]);
 
-  const rango = useMemo(() => rangoPeriodo(periodo), [periodo]);
+  const rango = useMemo(() => rangoPeriodo(periodo, pers), [periodo, pers]);
   const m = useMemo(() => metricas(base, rango.desde, rango.hasta), [base, rango]);
   const cont = useMemo(() => ({
     fupHoy: base.filter((l) => fupAbierto(l) && fupEstado(l.fup_at) === "hoy").length,
@@ -184,7 +186,9 @@ export function VistaCloser() {
     // «Por contestar»: de cualquier pestaña; primero quien tiene llamada hoy y luego el que más lleva esperando.
     if (soloWa) return [...porCont].sort((a, b) => (esHoy(b.inicio) ? 1 : 0) - (esHoy(a.inicio) ? 1 : 0) || esperaDesde(waDe(a)) - esperaDesde(waDe(b)));
     const l = base.filter((x) => (soloRev ? deRev(x) : cumpleChip(chip, x)) && (!fEstado || x.estado === fEstado)
-      && (chip !== null || historico || new Date(x.inicio) >= hace)
+      && (chip !== null || historico || periodo === "personalizado" || new Date(x.inicio) >= hace)
+      // Personalizado: la tabla también se queda solo con las llamadas de esas fechas.
+      && (periodo !== "personalizado" || (new Date(x.inicio) >= rango.desde && new Date(x.inicio) < rango.hasta))
       && (!t || [x.nombre, x.email, x.telefono, x.instagram, x.setter, x.freno, ...x.notas_closer.map((n) => n.texto)].some((v) => String(v ?? "").toLowerCase().includes(t))));
     const val = (x: LlamadaCloser, k: Col): number | string => {
       switch (k) {
@@ -206,7 +210,7 @@ export function VistaCloser() {
       }
       const x = val(a, o.k), y = val(b, o.k); const d = x < y ? -1 : x > y ? 1 : 0; return o.asc ? d : -d;
     });
-  }, [base, chip, fEstado, q, orden, convs, historico, soloRev, revs, esRevisor, sesion.userId, soloWa, porCont]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [base, chip, fEstado, q, orden, convs, historico, periodo, rango, soloRev, revs, esRevisor, sesion.userId, soloWa, porCont]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const actualizar = (n: LlamadaCloser) => setLs((x) => x?.map((y) => (y.id === n.id ? n : y)) ?? null);
   const guardar = async (l: LlamadaCloser, cambios: Record<string, unknown>) => {
@@ -260,7 +264,12 @@ export function VistaCloser() {
         </div>
         {vista !== "repescas" && <div className="frm-seg" role="tablist" aria-label="Periodo">
           {PERIODOS.map((p) => <button key={p.k} type="button" role="tab" aria-selected={periodo === p.k} onClick={() => setPeriodo(p.k)}
-            title={p.k === "historico" ? "Todas las llamadas, también las antiguas" : undefined}>{p.t}</button>)}
+            title={p.k === "historico" ? "Todas las llamadas, también las antiguas" : p.k === "personalizado" ? "Elige desde y hasta qué día" : undefined}>{p.t}</button>)}
+          {periodo === "personalizado" && <span className="cl-pers">
+            <input type="date" aria-label="Desde" value={pers.desde} onChange={(e) => setPers((x) => ({ ...x, desde: e.target.value }))} />
+            <span>a</span>
+            <input type="date" aria-label="Hasta" value={pers.hasta} onChange={(e) => setPers((x) => ({ ...x, hasta: e.target.value }))} />
+          </span>}
         </div>}
         <span className="sp" />
         <Link href="/closer/chats" className="btn mini">Bandeja de WhatsApp</Link>
