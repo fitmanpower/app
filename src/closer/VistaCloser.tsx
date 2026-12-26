@@ -178,6 +178,7 @@ export function VistaCloser() {
   const pendientes = useMemo(() => mias.filter((l) => !!l.equipo_id && !!vis?.yo.includes(l.equipo_id) && (faltaResultado(l) || porCompletar(l)))
     .sort((a, b) => new Date(a.inicio).getTime() - new Date(b.inicio).getTime()), [mias, vis]);
   const cuentasChip = useMemo(() => Object.fromEntries(CHIPS.map((c) => [c.k, base.filter((l) => cumpleChip(c.k, l)).length])) as Record<Chip, number>, [base]);
+  const enPeriodo = useMemo(() => base.filter((l) => { const i = new Date(l.inicio); return i >= rango.desde && i < rango.hasta; }).length, [base, rango]);
   // Cuántas de cada pestaña piden escribir hoy (en rojo).
   const tocaChip = useMemo(() => Object.fromEntries(CHIPS.map((c) => [c.k, base.filter((l) => cumpleChip(c.k, l) && (!!tocaDe(l) || porContestar(waDe(l)))).length])) as Record<Chip, number>, [base, convs, escritos]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -189,9 +190,10 @@ export function VistaCloser() {
     // «Por contestar»: de cualquier pestaña; primero quien tiene llamada hoy y luego el que más lleva esperando.
     if (soloWa) return [...porCont].sort((a, b) => (esHoy(b.inicio) ? 1 : 0) - (esHoy(a.inicio) ? 1 : 0) || esperaDesde(waDe(a)) - esperaDesde(waDe(b)));
     const l = base.filter((x) => (soloRev ? deRev(x) : cumpleChip(chip, x)) && (!fEstado || x.estado === fEstado)
-      && (chip !== null || historico || periodo === "personalizado" || new Date(x.inicio) >= hace)
+      && ((chip !== null && chip !== "todas") || historico || periodo === "personalizado" || new Date(x.inicio) >= hace)
       // Personalizado: la tabla también se queda solo con las llamadas de esas fechas.
-      && (periodo !== "personalizado" || (new Date(x.inicio) >= rango.desde && new Date(x.inicio) < rango.hasta))
+      // «Todas» y Personalizado: la tabla se queda con las llamadas del periodo elegido arriba.
+      && ((periodo !== "personalizado" && chip !== "todas") || (new Date(x.inicio) >= rango.desde && new Date(x.inicio) < rango.hasta))
       && (!t || [x.nombre, x.email, x.telefono, x.instagram, x.setter, x.freno, ...x.notas_closer.map((n) => n.texto)].some((v) => String(v ?? "").toLowerCase().includes(t))));
     const val = (x: LlamadaCloser, k: Col): number | string => {
       switch (k) {
@@ -205,7 +207,7 @@ export function VistaCloser() {
     // Orden por defecto según el filtro: follow-ups por fecha de FUp; lo que viene, de antes a después; lo pasado, lo último primero.
     const o = orden ?? (chip === "fups" ? { k: "fup" as Col, asc: true } : chip === "hoy" || chip === "manana" || chip === "futuras" ? { k: "fecha" as Col, asc: true } : { k: "fecha" as Col, asc: false });
     return [...l].sort((a, b) => {
-      if (!orden && chip === null) { // Sin filtro: primero lo que viene (más cercano), luego lo pasado (más reciente).
+      if (!orden && (chip === null || chip === "todas")) { // Sin filtro: primero lo que viene (más cercano), luego lo pasado (más reciente).
         const fa = new Date(a.inicio) >= ahora, fb = new Date(b.inicio) >= ahora;
         if (fa !== fb) return fa ? -1 : 1;
         const d = new Date(a.inicio).getTime() - new Date(b.inicio).getTime();
@@ -303,7 +305,7 @@ export function VistaCloser() {
           {CHIPS.map((c) => {
             // Escribir: en rojo cuántas faltan por escribir hoy. Datos que faltan (sin resultado, pagos, alta): en rojo todas.
             const escribir = c.k === "hoy" || c.k === "nuevas" || c.k === "manana" || c.k === "futuras";
-            const n = escribir && tocaChip[c.k] > 0 ? tocaChip[c.k] : cuentasChip[c.k];
+            const n = c.k === "todas" ? enPeriodo : escribir && tocaChip[c.k] > 0 ? tocaChip[c.k] : cuentasChip[c.k];
             const color = (escribir && tocaChip[c.k] > 0) || c.k === "alta" || c.k === "sin_resultado" || c.k === "pagos" ? "rojo" : "";
             return (
             <button key={c.k} type="button" aria-pressed={!soloWa && !soloRev && chip === c.k} title={c.ayuda} onClick={() => { setChip((x) => (x === c.k && !soloWa && !soloRev ? null : c.k)); setOrden(null); setSoloRev(false); setSoloWa(false); }}>
