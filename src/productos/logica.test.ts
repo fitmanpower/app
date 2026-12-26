@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cuentas, importes, nombreCorto, opcionesCuotas, precioBase, textoPlan, vigente, type Cobro, type Forma, type OfertaCat } from "./logica.ts";
+import { cuentas, formaDeCodigo, importes, nombreCorto, opcionesCuotas, precioBase, textoPlan, vigente, type Cobro, type Forma, type OfertaCat } from "./logica.ts";
 
 const forma = (f: Partial<Forma>): Forma => ({ id: "f", empresa_id: "e", oferta_id: "o", nombre: "x", tipo: "unico", transferencia: false, enlace: null, precio: null, reserva: 0, cuotas: [], pagos: [], max_cuotas: null, nota: null, activa: true, orden: 0, ...f });
 
@@ -42,4 +42,10 @@ test("cuentas de un programa", () => {
 test("una oferta caducada no se ofrece", () => {
   assert.equal(vigente({ activa: true, hasta: "2026-12-25" }, "2026-12-26"), false);
   assert.equal(vigente({ activa: true, hasta: null }, "2026-12-26"), true);
+});
+test("un pago de Hotmart señala su forma de pago por el código del enlace, solo si es una", () => {
+  const a = forma({ id: "a", enlace: "https://pay.hotmart.com/X?off=abc&checkoutMode=1" }), b = forma({ id: "b", enlace: "https://pay.hotmart.com/X?off=abcd" });
+  assert.equal(formaDeCodigo([a, b], "abc")?.id, "a");
+  assert.equal(formaDeCodigo([a, { ...a, id: "c" }], "abc"), null);
+  assert.equal(formaDeCodigo([a, b], null), null);
 });

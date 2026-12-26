@@ -18,8 +18,11 @@ type Herr = {
   para: string;
   trae: string[]; tipo: "oauth" | "clave" | "panel"; campos?: Campo[];
   /** Pasos para conseguir la clave, en lenguaje sencillo. */
-  pasos?: React.ReactNode[]; abrir?: { t: string; url: string };
+  pasos?: React.ReactNode[]; /** Lo que queda por hacer en su web con la clave ya guardada. */ despues?: React.ReactNode[]; abrir?: { t: string; url: string };
 };
+
+/** Donde Hotmart avisa de cada pago (función mkt-cobros). */
+const URL_COBROS = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/mkt-cobros`;
 
 const HERRAMIENTAS: Herr[] = [
   { k: "meta", t: "Meta", grupo: "Redes y anuncios", color: "#0467DF", icono: siMeta, tipo: "oauth",
@@ -51,6 +54,21 @@ const HERRAMIENTAS: Herr[] = [
   { k: "whatsapp", t: "WhatsApp", grupo: "Captación y ventas", color: "#25D366", icono: siWhatsapp, tipo: "panel",
     para: "Avisos de las llamadas por WhatsApp (tuyo o de cada closer)",
     trae: ["Confirmaciones, recordatorios y cambios de las llamadas por WhatsApp", "Cada número por API oficial de Meta o vinculado por QR"] },
+  { k: "hotmart", t: "Hotmart", grupo: "Captación y ventas", color: "#F04E23", letra: "H", tipo: "clave",
+    para: "Pagos de los clientes: se marcan solos como cobrados",
+    trae: ["Cada pago de Hotmart, unido a su cliente por el email o el teléfono", "Los pagos pendientes de su programa pasan a cobrados", "Devoluciones y contracargos"],
+    campos: [{ k: "secreto", t: "Hottok", ph: "Pega aquí el Hottok", secreto: true }],
+    abrir: { t: "Abrir Hotmart", url: "https://app.hotmart.com/tools/webhook" },
+    pasos: [
+      <>En Hotmart ve a <b>Herramientas → Webhook (API y notificaciones)</b> y abre la pestaña <b>Autenticación</b>.</>,
+      <>Copia el <b>Hottok de verificación</b>, pégalo abajo y pulsa Conectar. Después te digo el último paso.</>,
+    ],
+    despues: [
+      <>En <a href="https://app.hotmart.com/tools/webhook" target="_blank" rel="noopener noreferrer">Hotmart → Herramientas → Webhook ↗</a> pulsa <b>Registrar webhook</b> y ponle de nombre «FitManPower app».</>,
+      <>En <b>URL para el envío de datos</b> pega: <Copiar t={URL_COBROS} /></>,
+      <>Elige todos tus productos y la versión <b>2.0.0</b>. En eventos marca <b>compra aprobada</b>, <b>compra completa</b>, <b>compra reembolsada</b> y <b>chargeback</b> (si marcas todos, no pasa nada).</>,
+      <>Guarda y pulsa <b>Enviar prueba</b>. Vuelve aquí y pulsa Comprobar: tiene que salir la hora del último aviso.</>,
+    ] },
   { k: "slack", t: "Slack", grupo: "Captación y ventas", color: "#4A154B", letra: "#", tipo: "clave",
     para: "Avisos de llamadas agendadas y pendientes de setteo",
     trae: ["Aviso al reservar una llamada", "Aviso si alguien no cualifica (pendiente de setteo)"],
@@ -180,6 +198,12 @@ export function VistaConexiones() {
   }, [qs, aviso, router]);
 
   const probar = async (h: string): Promise<Resultado> => {
+    // Hotmart no se puede preguntar: se confirma con su primer aviso.
+    if (h === "hotmart") {
+      const { data, error } = await supabase().rpc("mkt_hotmart_comprobar", { eid: sesion.empresaId });
+      cargar();
+      return error ? { ok: false, detalle: error.message } : (data as Resultado);
+    }
     try { const r = await llamar("probar", h, { empresa: sesion.empresaId }); return { ok: !!r.ok, detalle: r.detalle }; }
     catch (e) { return { ok: false, detalle: (e as Error).message }; }
     finally { cargar(); }
@@ -307,12 +331,13 @@ function Asistente({ h, c, admin, empresa, onCerrar, probar, guardar }: {
         <button type="button" className="cerrar" onClick={onCerrar} aria-label="Cerrar">✕</button>
         <div className="con-modal-cab"><Logo h={h} g /><div><h2>{h.t}</h2><span className="meta">{h.para}</span></div></div>
 
-        {res && <p className={res.ok ? "con-ok" : "con-mal"}>{res.ok ? "✓ Conectado y funcionando." : "No ha funcionado: " + (res.detalle ?? "revisa los datos")}</p>}
+        {res && <p className={res.ok ? "con-ok" : "con-mal"}>{res.ok ? (h.k === "hotmart" ? "✓ Clave guardada." : "✓ Conectado y funcionando.") : "No ha funcionado: " + (res.detalle ?? "revisa los datos")}</p>}
 
         {modo === "ver" ? (
           <>
             <p className="con-ok-grande">✓ Conectada</p>
             {c?.detalle && <p className="meta">{c.detalle}</p>}
+            {admin && h.despues && !/^Último aviso/.test(c?.detalle ?? "") && <div className="con-pasos"><p><b>Falta un paso en {h.t}:</b></p><ol className="pasos">{h.despues.map((p, i) => <li key={i}>{p}</li>)}</ol></div>}
             <p className="meta" style={{ marginBottom: 4 }}>La app ya trae de aquí:</p>
             <ul className="con-trae">{h.trae.map((t) => <li key={t}>{t}</li>)}</ul>
             {admin && (
