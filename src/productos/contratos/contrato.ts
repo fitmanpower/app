@@ -184,7 +184,7 @@ export function emailsMomento(m: Momento, c: DatosEmail, a: Ajustes, panel: stri
   for (const { k: papel } of PAPELES) {
     if (!a.avisos[m].includes(papel) || (papel === "cliente" && m === "caducado")) continue;
     // Si no se le recuerda al cliente, no se le dice al equipo que se le ha recordado.
-    if (m === "recordatorio" && !a.avisos.recordatorio.includes("cliente")) equipo.recordatorio.texto = `*${nombre}* no ha firmado aún el contrato ${c.numero} de *${c.programa}*. El enlace caduca el ${c.caduca}.`;
+    if (m === "recordatorio" && (!a.avisos.recordatorio.includes("cliente") || !emailValido(c.cliente_email))) equipo.recordatorio.texto = `*${nombre}* no ha firmado aún el contrato ${c.numero} de *${c.programa}*. El enlace caduca el ${c.caduca}.`;
     for (const e of para[papel]) {
       const clave = e.trim().toLowerCase();
       if (!emailValido(clave) || vistos.has(clave)) continue;

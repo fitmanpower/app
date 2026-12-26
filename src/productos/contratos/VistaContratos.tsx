@@ -43,7 +43,7 @@ export function VistaContratos() {
     <>
       <div className="pr-cab"><h1>Contratos</h1><div className="pr-acc">
         {edita && <><Link className="btn" href="/productos/contratos/plantillas">Plantillas</Link><Link className="btn" href="/productos/contratos/ajustes">Avisos y firma</Link></>}
-        <button type="button" className="btn primary" onClick={() => setAbierto({})}>＋ Nuevo contrato</button></div></div>
+        <button type="button" className="btn primary" onClick={() => setAbierto({})}>＋ Enviar contrato</button></div></div>
       <div className="ct-filtros"><div role="group" aria-label="Filtrar">{filtros.map((x) => <button key={x.k} type="button" aria-pressed={f === x.k} onClick={() => setF(x.k)}>{x.t} <b className={x.rojo && x.n ? "rojo" : ""}>{x.n}</b></button>)}</div>
         <input className="cl-input" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar por nombre, email o programa" aria-label="Buscar" /></div>
       {f === "sin" ? (vs.length ? <table className="ct-tabla"><thead><tr><th>Cliente</th><th>Programa</th><th>Vendido</th><th>Closer</th><th>Coach</th><th /></tr></thead><tbody>
@@ -52,11 +52,11 @@ export function VistaContratos() {
       </tbody></table> : <div className="empty">{q ? "Nada con esa búsqueda." : "Todas las ventas tienen su contrato enviado o firmado."}</div>)
         : cs.length ? <table className="ct-tabla"><thead><tr><th>Cliente</th><th>Programa</th><th>Estado</th><th>Enviado</th><th>Closer</th><th>Coach</th><th /></tr></thead><tbody>
           {cs.map((c) => <tr key={c.id} onClick={(e) => { if (!(e.target as Element).closest("a,button")) router.push(`/productos/contratos/${c.id}`); }}>
-            <td data-t="Cliente"><Link href={`/productos/contratos/${c.id}`}><b>{c.cliente_nombre}</b></Link><small>{c.cliente_email}</small></td><td data-t="Programa">{c.programa}<small>{c.numero}</small></td>
+            <td data-t="Cliente"><Link href={`/productos/contratos/${c.id}`}><b>{c.cliente_nombre}</b></Link><small>{c.cliente_email || "sin email"}</small></td><td data-t="Programa">{c.programa}<small>{c.numero}</small></td>
             <td data-t="Estado"><span className={"pr-chip " + ESTADOS[c.estado].color}>{ESTADOS[c.estado].t}</span><small>{c.estado === "firmado" ? `el ${dia(c.firmado_at!)}` : pendiente(c.estado) ? `caduca el ${dia(c.caduca_at)}` : ""}</small></td>
             <td data-t="Enviado">{dia(c.enviado_at)}<small>{pendiente(c.estado) ? hace(c.enviado_at) : ""}</small></td><td data-t="Closer">{c.closer_nombre ?? "—"}</td><td data-t="Coach">{c.coach_nombre ?? "—"}</td>
             <td className="ct-acc">{c.pdf_ruta ? <button type="button" className="btn mini" onClick={() => void abrirPdf(c.pdf_ruta!).catch((e) => aviso((e as Error).message))}>PDF</button>
-              : pendiente(c.estado) || c.estado === "caducado" ? <button type="button" className="btn mini" disabled={yendo === c.id} onClick={() => void hacer(c.id, async () => resumenEmails(await reenviarContrato(c.id), `Enviado otra vez a ${c.cliente_nombre}`))}>{yendo === c.id ? "Enviando…" : c.estado === "caducado" ? "Volver a enviar" : "Recordar ahora"}</button> : null}</td></tr>)}
+              : (pendiente(c.estado) || c.estado === "caducado") && c.cliente_email ? <button type="button" className="btn mini" disabled={yendo === c.id} onClick={() => void hacer(c.id, async () => resumenEmails(await reenviarContrato(c.id), `Enviado otra vez a ${c.cliente_nombre}`))}>{yendo === c.id ? "Enviando…" : c.estado === "caducado" ? "Volver a enviar" : "Recordar ahora"}</button> : null}</td></tr>)}
         </tbody></table> : <div className="empty">{q ? "Nada con esa búsqueda." : f === "todos" ? "Aún no se ha enviado ningún contrato." : f === "pendientes" ? "No hay nadie pendiente de firmar." : "No hay ninguno."}</div>}
       {abierto && <EnviarContrato eid={eid} venta={abierto.venta} ventas={abierto.venta ? undefined : d.vs} onCerrar={() => setAbierto(null)} onHecho={(id) => { setAbierto(null); router.push(`/productos/contratos/${id}`); }} />}
     </>

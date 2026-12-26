@@ -3,6 +3,7 @@
 // Apuntar un cobro pone al día lo recolectado de la llamada en la que se vendió.
 import { useCallback, useEffect, useState } from "react";
 import "@/closer/closer.css";
+import { supabase } from "@/lib/supabase";
 import { useMarketing } from "@/marketing/Contexto";
 import { hoyLocal } from "./Contexto";
 import { SoltarComprobante, VerComprobantes } from "./Comprobantes";
@@ -10,6 +11,7 @@ import { borrarCobro, borrarComprobante, crearCompra, estadoCompra, guardarCobro
 import { ElegirOferta, type Eleccion } from "./ElegirOferta";
 import { ESTADOS as ESTADOS_CONTRATO, pendiente } from "./contratos/contrato";
 import { contratosDeCompras, type ContratoFila } from "./contratos/datos";
+import { ContratoAlCerrar, MandarContrato, type ContratoElegido } from "./contratos/AlCerrar";
 import { ContratoDeCompra } from "./contratos/Enviar";
 import { cuentas, euros, revisarEnFinanzas, type Catalogo, type Cobro, type Compra } from "./logica";
 import { METODOS } from "./PagosMedida";
@@ -19,7 +21,10 @@ import "./productos.css";
 const dia = (s: string | null) => (s ? new Date(s + "T12:00").toLocaleDateString("es-ES", { day: "numeric", month: "short", year: "numeric" }) : "");
 const ESTADOS: Record<Compra["estado"], string> = { reserva: "Reserva", activa: "", devolucion: "Devolución", anulada: "Anulado" };
 
-function NuevoPrograma({ eid, personaId, onCerrar, onHecho }: { eid: string; personaId: string; onCerrar: () => void; onHecho: () => void }) {
+function NuevoPrograma({ eid, personaId, onCerrar, onHecho }: { eid: string; personaId: string; onCerrar: () => void; onHecho: (aviso?: string) => void }) {
+  const [email, setEmail] = useState<string | null | undefined>(undefined);
+  const [contrato, setContrato] = useState<ContratoElegido | null>(null);
+  const [mandando, setMandando] = useState<{ compra: string; c: ContratoElegido } | null>(null);
   const [cat, setCat] = useState<Catalogo | null>(null);
   const [e, setE] = useState<Eleccion | null>(null);
   const [fecha, setFecha] = useState(hoyLocal);
@@ -28,27 +33,33 @@ function NuevoPrograma({ eid, personaId, onCerrar, onHecho }: { eid: string; per
   const [error, setError] = useState<string | null>(null);
   const [yendo, setYendo] = useState(false);
   useEffect(() => { leerCatalogo(eid).then(setCat, (x) => setError((x as Error).message)); }, [eid]);
+  useEffect(() => { void supabase().from("mkt_personas").select("email").eq("id", personaId).maybeSingle().then(({ data }) => setEmail((data?.email as string | undefined) ?? null)); }, [personaId]);
   const guardar = async () => {
     if (!e || e.falta) return setError(e?.falta ?? "Elige el producto.");
+    const conContrato = contrato && contrato.via !== "no" ? contrato : null;
+    if (conContrato?.falta) return setError(conContrato.falta);
     setYendo(true); setError(null);
     try {
-      await crearCompra(personaId, { oferta_id: e.oferta_id, forma_id: e.forma_id, forma: e.forma, cuotas: e.cuotas, pagos_medida: e.pagos_medida, contratado: e.contratado, recolectado: e.recolectado, fecha, inicio, coach });
-      onHecho();
+      const compra = await crearCompra(personaId, { oferta_id: e.oferta_id, forma_id: e.forma_id, forma: e.forma, cuotas: e.cuotas, pagos_medida: e.pagos_medida, contratado: e.contratado, recolectado: e.recolectado, fecha, inicio, coach });
+      if (conContrato) setMandando({ compra, c: conContrato }); else onHecho();
     } catch (x) { setError((x as Error).message); setYendo(false); }
   };
   return (
-    <div className="cl-modal" role="presentation" onClick={(x) => { if (x.target === x.currentTarget && !yendo) onCerrar(); }}>
+    <div className="cl-modal" role="presentation" onClick={(x) => { if (x.target === x.currentTarget && !yendo && !mandando) onCerrar(); }}>
       <div className="cl-modal-c" role="dialog" aria-label="Añadir programa">
-        <div className="cl-modal-cab"><h2>Añadir programa</h2><button type="button" className="btn ghost mini" onClick={onCerrar} aria-label="Cerrar">✕</button></div>
+        <div className="cl-modal-cab"><h2>{mandando ? "Contrato" : "Añadir programa"}</h2>{!mandando && <button type="button" className="btn ghost mini" onClick={onCerrar} aria-label="Cerrar">✕</button>}</div>
+        {mandando ? <MandarContrato eid={eid} compra={mandando.compra} elegido={mandando.c} onListo={onHecho} /> : <>
         <div className="cl-campos">
           {!cat ? <p className="cl-ancho cl-auto">Cargando productos…</p> : <ElegirOferta catalogo={cat} modo="cierre" primero="renovacion" inicial={{}} onCambio={setE} />}
           <label>Fecha de compra<input type="date" value={fecha} onChange={(x) => setFecha(x.target.value)} /></label>
           <label>Empieza<input type="date" value={inicio} onChange={(x) => setInicio(x.target.value)} /></label>
           <label>Coach<input value={coach} onChange={(x) => setCoach(x.target.value)} /></label>
+          {cat && email !== undefined && <ContratoAlCerrar eid={eid} producto={cat.ofertas.find((o) => o.id === e?.oferta_id)?.producto_id ?? null} email={email} onCambio={setContrato} />}
         </div>
         {error && <p className="cl-error">{error}</p>}
         <div className="cl-modal-pie"><button type="button" className="btn ghost" onClick={onCerrar} disabled={yendo}>Cancelar</button>
           <button type="button" className="btn primary" onClick={guardar} disabled={yendo || !cat}>{yendo ? "Guardando…" : "Guardar"}</button></div>
+        </>}
       </div>
     </div>
   );
@@ -144,7 +155,7 @@ export function ProgramasPersona({ personaId, eid }: { personaId: string; eid: s
           </div>
         );
       })}
-      {ab?.t === "programa" && <NuevoPrograma eid={eid} personaId={personaId} onCerrar={() => setAb(null)} onHecho={() => { setAb(null); void leer(); aviso("Programa añadido"); }} />}
+      {ab?.t === "programa" && <NuevoPrograma eid={eid} personaId={personaId} onCerrar={() => setAb(null)} onHecho={(t) => { setAb(null); void leer(); aviso(t ?? "Programa añadido"); }} />}
       {ab?.t === "cobro" && <EditarCobro eid={eid} compra={ab.c} x={ab.x} comps={d?.comps.filter((y) => ab.x.id && y.cobro_id === ab.x.id) ?? []} hacer={hacer} onCerrar={() => setAb(null)} />}
     </section>
   );

@@ -452,7 +452,7 @@ export function FichaCita({ cita, agendas, equipo, onCerrar, onCambio }: {
 
       {paso && <ModalResultado llamada={c} coaches={coaches} cfg={cfg} inicial={paso.inicial} fupInicial={paso.fup} otros={sinResultado(c.estado) || !paso.inicial}
         titulo={paso.inicial ? undefined : "¿Cómo fue la llamada?"} onCerrar={() => setPaso(null)}
-        onGuardar={async (cambios) => { await guardar(cambios); setPaso(null); }} />}
+        onGuardar={async (cambios) => { await guardar(cambios); }} />}
       {chat && c.telefono && <ChatWhatsApp empresa={eid} telefono={c.telefono} nombre={c.nombre} conv={conv} uso="closer" filtroNum={numeros.length ? filtroNum : undefined} verSetter reunion={c} onCerrar={() => setChat(false)} />}
     </div>
   );
