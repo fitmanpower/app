@@ -76,7 +76,7 @@ export function VistaPlantilla({ id }: { id: string }) {
           {!ver && <section className="pr-caja"><h2>Variables</h2><p className="pr-nota">Pulsa una para ponerla donde está el cursor.</p>
             {GRUPOS.map((g) => <div key={g} className="ct-grupo"><h4>{g}</h4>{VARIABLES.filter((v) => v.g === g).map((v) => <button key={v.k} type="button" className={"ct-var" + (puestas.includes(v.k) ? " puesta" : "")} title={`Ejemplo: ${v.ej}`} onMouseDown={(e) => e.preventDefault()} onClick={() => ed.current?.meter(v.k)}>{v.t}</button>)}</div>)}
             {!!raras.length && <p className="cl-aviso">No se rellenan solas: {raras.join(", ")}. Habrá que escribirlas en cada contrato.</p>}
-            <p className="pr-nota">Nombre, DNI y domicilio los completa el cliente al firmar. Las firmas van solas al final.</p></section>}
+            <p className="pr-nota">Nombre, DNI y domicilio los completa el cliente al firmar; los comentarios, solo si quiere. Las firmas van solas al final.</p></section>}
           <section className="pr-caja"><h2>¿Para qué productos?</h2><p className="pr-nota">Se elige sola al enviar el contrato de esos productos. Sin marcar ninguno, vale para los que no tengan la suya.</p>
             {productos.filter((x) => x.tipo !== "reserva" && (x.activo || p.productos.includes(x.id))).map((x) => { const otra = deOtra(x.id); return <label key={x.id} className="ct-check"><input type="checkbox" checked={p.productos.includes(x.id)} disabled={!!otra} onChange={(e) => setP({ ...p, productos: e.target.checked ? [...p.productos, x.id] : p.productos.filter((y) => y !== x.id) })} /><span>{x.nombre}{otra && <small>Usa «{otra.nombre}»</small>}</span></label>; })}</section>
         </aside>

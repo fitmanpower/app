@@ -3,13 +3,13 @@
 //   POST ?accion=reenviar (JWT) {contrato}   al cliente otra vez: el enlace o, si ya firmó, su copia. Uno caducado vuelve a valer
 //   POST ?accion=anular   (JWT) {contrato}
 //   POST ?accion=leer     {t}                lo que ve el cliente con su enlace
-//   POST ?accion=firmar   {t, nombre, dni, domicilio, firma, acepto}
+//   POST ?accion=firmar   {t, nombre, dni, domicilio, comentarios, firma, acepto}
 //   POST ?accion=pdf      {t}                enlace de 5 minutos al PDF firmado
 //   POST ?accion=tick     (cron, x-sync-key) recordatorios, caducados y firmados cuyo PDF o emails se quedaron a medias
 // Despliegue con verify_jwt = false: la función valida el JWT, el enlace del cliente o la clave del cron.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { bloques } from "./rico-texto.ts";
-import { conAjustes, emailsMomento, emailValido, enTexto, faltan, fechaLarga, nombreVar, pideCliente, rellenar, type Ajustes, type Estado, type Momento, type Valores } from "./contrato.ts";
+import { conAjustes, emailsMomento, emailValido, enTexto, faltan, fechaLarga, maximo, nombreVar, pideCliente, rellenar, type Ajustes, type Estado, type Momento, type Valores } from "./contrato.ts";
 import { hacerPdf, pngValido } from "./pdf.ts";
 import { b64, enviar as enviarEmail, remitente, type Adjunto } from "./correo.ts";
 
@@ -152,7 +152,7 @@ async function firmar(req: Request, p: Record<string, unknown>) {
   if (!vivo(c)) throw new Aviso("Este contrato ya no se puede firmar. Escríbenos y te mandamos otro enlace.", 409);
   if (p.acepto !== true) throw new Aviso("Marca que has leído y aceptas el contrato");
   const campos: Valores = {};
-  for (const v of pideCliente(c.texto)) { campos[v.k] = corto(p[v.k], v.k === "domicilio" ? 300 : 160); if (campos[v.k].length < (v.k === "dni" ? 5 : 3)) throw new Aviso(`Rellena: ${v.t}`); }
+  for (const v of pideCliente(c.texto)) { campos[v.k] = corto(p[v.k], maximo(v.k)) || (v.vacia ?? ""); if (!v.vacia && campos[v.k].length < (v.k === "dni" ? 5 : 3)) throw new Aviso(`Rellena: ${v.t}`); }
   const firma = String(p.firma ?? "");
   if (!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(firma) || firma.length > 700_000 || !(await pngValido(firma))) throw new Aviso("Haz tu firma en el recuadro");
   const ahora = new Date().toISOString(), valores = { ...c.valores, ...campos, fecha: fechaLarga(diaMadrid(ahora)) };

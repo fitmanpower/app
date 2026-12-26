@@ -30,6 +30,9 @@ test("antes de enviar se pide lo que no pone el cliente", () => {
   assert.deepEqual(faltan("{{nombre}} {{dni}} {{fecha}} {{precio}} {{coach}} {{rara}}", { precio: "1 €" }), ["coach", "rara"]);
   assert.deepEqual(pideCliente("{{precio}}").map((v) => v.k), ["nombre", "dni"]);
   assert.deepEqual(pideCliente("{{domicilio}}").map((v) => v.k), ["nombre", "dni", "domicilio"]);
+  // Los comentarios solo se piden si están en el contrato, y no frenan el envío ni la firma.
+  assert.deepEqual(faltan("{{comentarios}}", {}), []);
+  assert.deepEqual(pideCliente("{{comentarios}}").map((v) => [v.k, v.vacia]), [["nombre", undefined], ["dni", undefined], ["comentarios", "Sin comentarios"]]);
 });
 test("importar un texto con títulos", () => assert.equal(importar("# TÍTULO\r\n\n[SALTO]\n\n## PARTE\nHola"), "[centro] **TÍTULO**\n\n[centro] **PARTE**\nHola"));
 
