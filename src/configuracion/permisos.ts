@@ -23,6 +23,8 @@ export const APARTADOS: Apartado[] = [
   { k: "soporte", t: "Servicio · Soporte", rutas: ["/servicio/soporte", "/servicio/precios"] },
   // Productos: definir lo que se vende y sus formas de pago. Los precios y enlaces los ve el closer en Llamadas de venta y el coach en Servicio.
   { k: "productos", t: "Productos (definir programas y formas de pago)", rutas: ["/productos"] },
+  // Contratos: enviarlos y ver cómo van. Cada closer ve los de sus ventas; las plantillas y los avisos los cambia quien tiene «Productos».
+  { k: "contratos", t: "Contratos (enviar y ver firmados)", rutas: ["/productos/contratos"] },
   // CRM: cada puesto ve su parte (la ficha de la persona, /crm/persona, la ve quien tenga cualquiera de las cuatro).
   { k: "crm_todos", t: "CRM · Todos", rutas: ["/crm/todos"] },
   { k: "crm_setting", t: "CRM · Setting", rutas: ["/crm/setting"] },
@@ -54,10 +56,10 @@ export const NIVELES: { k: Nivel; t: string; d: string }[] = [
 export type Puesto = { k: string; t: string; nivel: Nivel; apartados: string[]; id?: string; orden?: number };
 export const PUESTOS: Puesto[] = [
   { k: "admin", t: "Administrador", nivel: "admin", apartados: APARTADOS.map((a) => a.k) },
-  { k: "closer", t: "Closer", nivel: "lector", apartados: ["mi_agenda", "conv_closer", "crm_llamadas", "crm_grabaciones", "pantallas", "metricas_closing"] },
+  { k: "closer", t: "Closer", nivel: "lector", apartados: ["mi_agenda", "conv_closer", "crm_llamadas", "crm_grabaciones", "pantallas", "metricas_closing", "contratos"] },
   { k: "setter", t: "Setter", nivel: "editor", apartados: ["calendarios", "mi_agenda", "conversaciones", "crm_setting", "pantallas", "metricas_setting"] },
   { k: "marketing", t: "Marketing", nivel: "editor", apartados: ["instagram", "embudos", "anuncios", "comunidades", "emails", "formularios", "landings", "salas", "pantallas", "metricas_marketing"] },
-  { k: "coach", t: "Coach", nivel: "lector", apartados: ["mi_agenda", "soporte", "clientes", "crm_clientes", "crm_grabaciones", "pantallas", "metricas_servicio"] },
+  { k: "coach", t: "Coach", nivel: "lector", apartados: ["mi_agenda", "soporte", "clientes", "crm_clientes", "crm_grabaciones", "pantallas", "metricas_servicio", "contratos"] },
 ];
 
 /** Apartados que ve una persona: los de su puesto (puestos = los de la empresa); si no tiene puesto (usuarios antiguos), todos salvo los de solo ver (Mi agenda). */

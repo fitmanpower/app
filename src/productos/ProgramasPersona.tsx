@@ -8,6 +8,9 @@ import { hoyLocal } from "./Contexto";
 import { SoltarComprobante, VerComprobantes } from "./Comprobantes";
 import { borrarCobro, borrarComprobante, crearCompra, estadoCompra, guardarCobro, leerCatalogo, leerCompras, leerComprobantes, leerEnFinanzas, subirComprobantes, type Comprobante, type EnFinanzas } from "./datos";
 import { ElegirOferta, type Eleccion } from "./ElegirOferta";
+import { ESTADOS as ESTADOS_CONTRATO, pendiente } from "./contratos/contrato";
+import { contratosDeCompras, type ContratoFila } from "./contratos/datos";
+import { ContratoDeCompra } from "./contratos/Enviar";
 import { cuentas, euros, revisarEnFinanzas, type Catalogo, type Cobro, type Compra } from "./logica";
 import { METODOS } from "./PagosMedida";
 import { PagosRecibidos } from "./PagosRecibidos";
@@ -96,11 +99,13 @@ function EnSheet({ x, hoy }: { x?: EnFinanzas; hoy: string }) {
 
 export function ProgramasPersona({ personaId, eid }: { personaId: string; eid: string }) {
   const { aviso } = useMarketing();
-  const [d, setD] = useState<{ compras: Compra[]; cobros: Cobro[]; comps: Comprobante[]; fin: EnFinanzas[] } | null>(null);
+  const [d, setD] = useState<{ compras: Compra[]; cobros: Cobro[]; comps: Comprobante[]; fin: EnFinanzas[]; contratos: ContratoFila[] | null } | null>(null);
   const [ab, setAb] = useState<{ t: "programa" } | { t: "cobro"; c: Compra; x: Partial<Cobro> } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const hoy = hoyLocal();
-  const leer = useCallback(() => leerCompras(personaId).then(async (x) => ({ ...x, comps: await leerComprobantes({ citas: x.compras.flatMap((c) => c.cita_id ?? []), compras: x.compras.map((c) => c.id) }), fin: x.cobros.some((k) => k.cobrado_el) ? await leerEnFinanzas(eid, personaId) : [] }))
+  const leer = useCallback(() => leerCompras(personaId).then(async (x) => ({ ...x, comps: await leerComprobantes({ citas: x.compras.flatMap((c) => c.cita_id ?? []), compras: x.compras.map((c) => c.id) }), fin: x.cobros.some((k) => k.cobrado_el) ? await leerEnFinanzas(eid, personaId) : [],
+    contratos: await contratosDeCompras(x.compras.map((c) => c.id)).catch(() => null) /* mientras se publica, la tabla puede no estar */ }))
+   
     .then((x) => { setD(x); setError(null); }, (e) => setError((e as Error).message)), [personaId, eid]);
   useEffect(() => { void leer(); window.addEventListener("fmp-compras", leer); return () => window.removeEventListener("fmp-compras", leer); }, [leer]);
   const hacer = async (fn: () => Promise<unknown>, ok: string) => {
@@ -115,6 +120,7 @@ export function ProgramasPersona({ personaId, eid }: { personaId: string; eid: s
         const k = cuentas(c, cs, hoy);
         const suyos = d.comps.filter((x) => x.compra_id === c.id || (c.cita_id && x.cita_id === c.cita_id)), sueltos = suyos.filter((x) => !cs.some((y) => y.id === x.cobro_id));
         const quitar = (x: Comprobante) => void hacer(() => borrarComprobante(x), "Comprobante borrado");
+        const suyosCt = d.contratos?.filter((x) => x.compra_id === c.id) ?? [], ct = suyosCt.find((x) => pendiente(x.estado) || x.estado === "firmado") ?? suyosCt[0];
         return (
           <div key={c.id} className={"pr-compra" + (c.estado === "anulada" ? " apagado" : "")}>
             <header><b>{c.programa}</b>{ESTADOS[c.estado] && <span className="pr-chip">{ESTADOS[c.estado]}</span>}{k.vencido > 0 && <span className="pr-chip rojo">{euros(k.vencido)} vencidos</span>}{c.estado === "activa" && k.falta === 0 && <span className="pr-chip verde">Pagado</span>}</header>
@@ -129,6 +135,8 @@ export function ProgramasPersona({ personaId, eid }: { personaId: string; eid: s
             <VerComprobantes xs={sueltos} onBorrar={quitar} />
             <div className="pr-acc">
               <button type="button" className="btn mini" onClick={() => setAb({ t: "cobro", c, x: {} })}>＋ Pago</button>
+              {d.contratos && <ContratoDeCompra eid={eid} compraId={c.id} activa={c.estado === "activa"} onCambio={() => void leer()}
+                contrato={ct ? { id: ct.id, ...ESTADOS_CONTRATO[ct.estado], vivo: pendiente(ct.estado) || ct.estado === "firmado" } : null} />}
               {!c.cita_id && c.estado === "activa" && <button type="button" className="btn mini ghost" onClick={() => window.confirm("¿Marcar como devolución? Se quitan los pagos pendientes.") && void hacer(() => estadoCompra(c.id, "devolucion"), "Marcado como devolución")}>Devolución</button>}
               {!c.cita_id && c.estado === "devolucion" && <button type="button" className="btn mini ghost" onClick={() => void hacer(() => estadoCompra(c.id, "activa"), "Programa activo otra vez")}>Volver a activar</button>}
               {!c.cita_id && <button type="button" className="btn mini ghost danger" onClick={() => window.confirm(`¿Borrar «${c.programa}» y todos sus pagos?`) && void hacer(() => estadoCompra(c.id, "borrar"), "Programa borrado")}>Borrar</button>}

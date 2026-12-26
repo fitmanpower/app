@@ -109,3 +109,12 @@ cada fecha. Qué sale en cada segundo se calcula en `src/salas/modelo.ts`, y cu�
 Quien entra usa las rpc `mkt_sala_*` con el id secreto de su visita. El tiempo real va por canales privados `sala:<fecha>`; si no conectan, la sala pregunta cada 4-5 s.
 Mientras una clase no tiene ninguna fecha hay una sesión previa (`empieza` null): se entra y se chatea sin cuenta atrás, y la primera fecha que se pone va a esa misma sesión.
 Lo programado lleva siempre su etiqueta y el vídeo grabado, su aviso: la sala no simula asistentes ni directos.
+
+## Contratos (/productos/contratos)
+- **Qué es**: contratos con firma, sin servicio externo. Plantilla con variables (`{{precio}}`, `{{duracion}}`, `{{forma_pago}}`…) que se rellenan con la venta (`mkt_compras` y `mkt_cobros`); el cliente abre `/firma/<token>`, completa nombre y DNI, firma y recibe el PDF.
+- **Código**: `src/productos/contratos/` (la lógica y la lista de variables, en `contrato.ts`), función `mkt-contratos` (envía, firma, hace el PDF, recordatorios) y tablas `mkt_ctr_plantillas`, `mkt_ctr_ajustes`, `mkt_contratos`, `mkt_ctr_eventos`. Los PDF van al almacén privado `mkt-contratos`.
+- `contrato.ts`, `rico-texto.ts` y `envio-email.ts` se copian a la función con `npm run copiar-contratos`: hay que ejecutarlo al cambiarlos y volver a desplegarla.
+- **Lo enviado no cambia**: cada contrato guarda su texto, sus datos y la firma de la empresa. «Corregir» anula el anterior y envía otro. Al firmar se guardan la hora, la IP, el navegador y la huella SHA-256, que salen en la última página del PDF.
+- **Emails**: salen por el remitente de la app. Quién recibe cada uno, los días de recordatorio y la caducidad se eligen en «Avisos y firma». El enlace para firmar solo le llega al cliente.
+- **Permisos**: «Contratos» para enviar y ver (cada closer los de sus ventas, el coach los suyos); las plantillas y los avisos, quien tenga «Productos» y pueda editar.
+- **Publicar**: fusionar, esperar a «Aplicar migraciones» y desplegar `mkt-contratos` con `verify_jwt = false`.
