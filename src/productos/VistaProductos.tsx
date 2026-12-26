@@ -7,6 +7,7 @@ import { EditarCobro, EditarForma, EditarPrecio, EditarProducto } from "./Editar
 import { guardarFila } from "./datos";
 import { useProductos } from "./Contexto";
 import { euros, nombreCorto, precioBase, resumenForma, textoDuracion, vigente, type Forma, type OfertaCat, type Producto } from "./logica";
+import { ContratosDelProducto } from "./contratos/DelProducto";
 import { VistaPrecios } from "./VistaPrecios";
 
 const duracion = (p: Producto) => (p.tipo === "reserva" ? "Reserva de plaza" : p.meses ? textoDuracion(p.meses, p.unidad) : null);
@@ -85,6 +86,7 @@ export function VistaProducto({ id }: { id: string }) {
       {base ? <section className="pr-caja"><header><h2>Formas de pago</h2><b className="pr-precio">{euros(base.precio)}</b></header>
         {base.notas && <p className="pr-nota">{base.notas}</p>}<Formas o={base} onAbrir={(x) => setAb({ t: "forma", x, o: base })} /></section>
         : <div className="empty">Ponle precio en «Editar producto» para añadir sus formas de pago.</div>}
+      {p.tipo !== "reserva" && <ContratosDelProducto producto={p.id} />}
       {base && <div className="pr-cab"><h2>Otros precios</h2><button type="button" className="btn" onClick={() => setAb({ t: "precio", x: {} })}>＋ Otro precio</button></div>}
       {base && !otros.length && <p className="pr-nota">Para el mismo producto a otro precio: renovaciones, promociones…</p>}
       {otros.map((o) => (
