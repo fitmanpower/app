@@ -3,11 +3,12 @@
 
 // ───── Variables de las plantillas ─────
 export type Grupo = "Cliente" | "Programa" | "Pago" | "Fechas" | "Equipo";
-export type Variable = { k: string; t: string; g: Grupo; /** Cómo sale en el ejemplo. */ ej: string; /** Lo escribe el cliente al firmar, si no se sabe antes. */ cliente?: true; /** Se pone sola. */ sola?: true };
+export type Variable = { k: string; t: string; g: Grupo; /** Cómo sale en el ejemplo. */ ej: string; /** Lo escribe el cliente al firmar, si no se sabe antes. */ cliente?: true; /** El cliente la puede dejar vacía: en el contrato sale este texto. */ vacia?: string; /** Se pone sola. */ sola?: true };
 export const VARIABLES: Variable[] = [
   { k: "nombre", t: "Nombre y apellidos", g: "Cliente", ej: "Laura Gómez Pérez", cliente: true },
   { k: "dni", t: "DNI", g: "Cliente", ej: "12345678X", cliente: true },
   { k: "domicilio", t: "Domicilio", g: "Cliente", ej: "Calle Mayor 1, 28013 Madrid", cliente: true },
+  { k: "comentarios", t: "Comentarios adicionales", g: "Cliente", ej: "Sin comentarios", cliente: true, vacia: "Sin comentarios" },
   { k: "email", t: "Email", g: "Cliente", ej: "laura@ejemplo.com" },
   { k: "telefono", t: "Teléfono", g: "Cliente", ej: "600 000 000" },
   { k: "programa", t: "Programa", g: "Programa", ej: "Programa de 6 meses" },
@@ -32,7 +33,10 @@ export const usadas = (texto: string): string[] => [...new Set([...texto.matchAl
 /** Lo que hay que rellenar antes de enviar: ni lo pone el cliente ni sale solo. */
 export const faltan = (texto: string, v: Valores): string[] => usadas(texto).filter((k) => { const d = VARIABLES.find((x) => x.k === k); return !d?.cliente && !d?.sola && !v[k]?.trim(); });
 /** Lo que se le pide al cliente en la página de firma. Nombre y DNI, siempre. */
-export const pideCliente = (texto: string): Variable[] => { const u = usadas(texto); return VARIABLES.filter((v) => v.cliente && (v.k !== "domicilio" || u.includes(v.k))); };
+export const pideCliente = (texto: string): Variable[] => { const u = usadas(texto); return VARIABLES.filter((v) => v.cliente && (v.k === "nombre" || v.k === "dni" || u.includes(v.k))); };
+
+/** Hasta cuánto puede escribir el cliente en cada dato. */
+export const maximo = (k: string) => (k === "comentarios" ? 1000 : k === "domicilio" ? 300 : 160);
 
 const limpio = (s: string) => s.replace(/\s+/g, " ").trim();
 /** Cambia las variables del documento ya leído (rico-texto › bloques): lo escrito por el cliente nunca se lee como formato. */

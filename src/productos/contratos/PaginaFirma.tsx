@@ -1,13 +1,13 @@
 "use client";
 // Lo que ve el cliente con su enlace: lee el contrato, pone sus datos, firma y se descarga el PDF.
 import { useEffect, useRef, useState } from "react";
-import { pideCliente, type Valores } from "./contrato";
+import { maximo, pideCliente, type Valores } from "./contrato";
 import { firmarContrato, leerComoCliente, pdfComoCliente, type LeidoCliente } from "./datos";
 import { Documento } from "./Documento";
 import { Firma } from "./Firma";
 
 const LOGO = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/mkt-portadas/marca/logo.webp`;
-const AYUDA: Record<string, { auto: string; ph: string }> = { nombre: { auto: "name", ph: "Como sale en tu DNI" }, dni: { auto: "off", ph: "DNI, NIE o pasaporte" }, domicilio: { auto: "street-address", ph: "Calle, número, código postal y ciudad" } };
+const AYUDA: Record<string, { auto: string; ph: string }> = { nombre: { auto: "name", ph: "Como sale en tu DNI" }, dni: { auto: "off", ph: "DNI, NIE o pasaporte" }, domicilio: { auto: "street-address", ph: "Calle, número, código postal y ciudad" }, comentarios: { auto: "off", ph: "Si quieres añadir o aclarar algo del contrato" } };
 
 export function PaginaFirma({ token }: { token: string }) {
   const [d, setD] = useState<LeidoCliente | null>(null);
@@ -19,7 +19,7 @@ export function PaginaFirma({ token }: { token: string }) {
   const [yendo, setYendo] = useState(false);
   const [intento, setIntento] = useState(false);
   const form = useRef<HTMLFormElement>(null);
-  useEffect(() => { leerComoCliente(token).then((x) => { setD(x); setV({ nombre: x.valores?.nombre ?? "", dni: x.valores?.dni ?? "", domicilio: x.valores?.domicilio ?? "" }); }, (e) => setMalo((e as Error).message)); }, [token]);
+  useEffect(() => { leerComoCliente(token).then((x) => { setD(x); setV({ nombre: x.valores?.nombre ?? "", dni: x.valores?.dni ?? "", domicilio: x.valores?.domicilio ?? "", comentarios: x.valores?.comentarios ?? "" }); }, (e) => setMalo((e as Error).message)); }, [token]);
   // Recién firmado, el PDF tarda unos segundos: se mira hasta que esté.
   useEffect(() => {
     if (d?.estado !== "firmado" || d.pdf) return;
@@ -35,7 +35,7 @@ export function PaginaFirma({ token }: { token: string }) {
   const pide = pideCliente(d.texto!), firmado = d.estado === "firmado";
   const firmar = async (e: React.FormEvent) => {
     e.preventDefault(); setError(null); setIntento(true);
-    const falta = pide.find((x) => !v[x.k]?.trim());
+    const falta = pide.find((x) => !x.vacia && !v[x.k]?.trim());
     if (falta) { form.current?.querySelector<HTMLInputElement>(`[name=${falta.k}]`)?.focus(); return setError(`Rellena: ${falta.t}`); }
     if (!firma) return setError("Haz tu firma en el recuadro.");
     if (!acepto) return setError("Marca que has leído y aceptas el contrato.");
@@ -51,7 +51,10 @@ export function PaginaFirma({ token }: { token: string }) {
     <Documento texto={d.texto!} valores={firmado ? d.valores! : { ...d.valores, ...v }} empresa={d.empresa} cliente={firmado ? { nombre: d.valores!.nombre, firma: d.firma, cuando: d.firmado } : undefined} />
     {!firmado && <form id="firmar" ref={form} className="cf-form" onSubmit={(e) => void firmar(e)} noValidate>
       <h2>Tus datos</h2>
-      {pide.map((x) => <label key={x.k}>{x.t}<input name={x.k} value={v[x.k] ?? ""} maxLength={x.k === "domicilio" ? 300 : 160} autoComplete={AYUDA[x.k]?.auto} placeholder={AYUDA[x.k]?.ph} aria-invalid={intento && !v[x.k]?.trim()} onChange={(e) => setV({ ...v, [x.k]: e.target.value })} /></label>)}
+      {pide.map((x) => {
+        const p = { name: x.k, value: v[x.k] ?? "", maxLength: maximo(x.k), autoComplete: AYUDA[x.k]?.auto, placeholder: AYUDA[x.k]?.ph, onChange: (e: { target: { value: string } }) => setV({ ...v, [x.k]: e.target.value }) };
+        return <label key={x.k}>{x.t}{x.vacia && " (opcional)"}{x.k === "comentarios" ? <textarea rows={3} {...p} /> : <input {...p} aria-invalid={intento && !x.vacia && !v[x.k]?.trim()} />}</label>;
+      })}
       <h2>Tu firma</h2>
       <Firma onCambio={setFirma} />
       <label className="cf-check"><input type="checkbox" checked={acepto} onChange={(e) => setAcepto(e.target.checked)} /><span>He leído el contrato y lo acepto.</span></label>
