@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { enlaceWhatsApp, opcionesPara } from "./elegir.ts";
 import { bloques } from "../../formularios/rico-texto.ts";
 import { AJUSTES, conAjustes, emailsMomento, enTexto, faltan, importar, pideCliente, rellenar, sumar, textoPagos, valoresDe, type DatosEmail } from "./contrato.ts";
 
@@ -33,6 +34,20 @@ test("antes de enviar se pide lo que no pone el cliente", () => {
   // Los comentarios solo se piden si están en el contrato, y no frenan el envío ni la firma.
   assert.deepEqual(faltan("{{comentarios}}", {}), []);
   assert.deepEqual(pideCliente("{{comentarios}}").map((v) => [v.k, v.vacia]), [["nombre", undefined], ["dni", undefined], ["comentarios", "Sin comentarios"]]);
+});
+test("al cerrar: con o sin garantía, y la propia del producto manda", () => {
+  const p = (id: string, garantia: boolean | null, productos: string[] = []) => ({ id, nombre: id.toUpperCase(), garantia, productos }), dos = [p("sin", false), p("con", true)];
+  assert.deepEqual(opcionesPara(dos, "x"), [{ id: "con", t: "Con garantía" }, { id: "sin", t: "Sin garantía" }]);
+  assert.deepEqual(opcionesPara([...dos, p("con-x", true, ["x"])], "x").map((o) => o.id), ["con-x", "sin"]);
+  assert.deepEqual(opcionesPara([...dos, p("mes", null, ["x"])], "x"), [{ id: "mes", t: "MES" }]);
+  assert.deepEqual(opcionesPara([...dos, p("mes", null, ["x"])], "y").map((o) => o.id), ["con", "sin"]);
+  assert.deepEqual(opcionesPara([p("a", null), p("b", null)], null).map((o) => o.t), ["A", "B"]);
+  assert.deepEqual(opcionesPara([], "x"), []);
+});
+test("WhatsApp con el prefijo", () => {
+  assert.equal(enlaceWhatsApp("600 11 12 22", "a b"), "https://wa.me/34600111222?text=a%20b");
+  assert.equal(enlaceWhatsApp("+34 600111222", "x"), "https://wa.me/34600111222?text=x");
+  assert.equal(enlaceWhatsApp(null, "x"), "https://wa.me/?text=x");
 });
 test("importar un texto con títulos", () => assert.equal(importar("# TÍTULO\r\n\n[SALTO]\n\n## PARTE\nHola"), "[centro] **TÍTULO**\n\n[centro] **PARTE**\nHola"));
 

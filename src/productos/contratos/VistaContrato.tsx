@@ -29,7 +29,7 @@ export function VistaContrato({ id }: { id: string }) {
   if (!d) return <>{volver}<div className="empty">Ese contrato no existe o no tienes permiso para verlo.</div></>;
   const { c } = d, vivo = pendiente(c.estado);
   const hacer = async (fn: () => Promise<string>) => { setYendo(true); try { aviso(await fn()); await leer(); } catch (e) { aviso((e as Error).message); } setYendo(false); };
-  const reenviar = () => void hacer(async () => resumenEmails(await reenviarContrato(c.id), `Enviado otra vez a ${c.cliente_email}`));
+  const reenviar = () => void hacer(async () => resumenEmails(await reenviarContrato(c.id), c.cliente_email ? `Enviado otra vez a ${c.cliente_email}` : "El enlace vuelve a valer: cópialo y mándaselo"));
   return (
     <>
       {volver}
@@ -38,7 +38,7 @@ export function VistaContrato({ id }: { id: string }) {
           {c.pdf_ruta && <button type="button" className="btn primary" onClick={() => void abrirPdf(c.pdf_ruta!).catch((e) => aviso((e as Error).message))}>Ver PDF firmado</button>}
           {c.estado === "firmado" && !c.pdf_ruta && <span className="pr-nota">Preparando el PDF…</span>}
           {vivo && <button type="button" className="btn" onClick={() => void navigator.clipboard.writeText(enlaceFirma(c.token)).then(() => aviso("Enlace copiado: es solo para el cliente"), () => aviso("No se pudo copiar"))}>Copiar enlace del cliente</button>}
-          {c.estado !== "anulado" && <button type="button" className={"btn" + (vivo ? " primary" : "")} disabled={yendo} onClick={reenviar}>{c.estado === "firmado" ? "Mandarle su copia otra vez" : vivo ? "Recordar ahora" : "Volver a enviar"}</button>}
+          {c.estado !== "anulado" && (c.cliente_email || c.estado === "caducado") && <button type="button" className={"btn" + (vivo ? " primary" : "")} disabled={yendo} onClick={reenviar}>{c.estado === "firmado" ? "Mandarle su copia otra vez" : vivo ? "Recordar ahora" : "Volver a enviar"}</button>}
           {(vivo || c.estado === "caducado") && <><button type="button" className="btn" onClick={() => setCorrige(true)}>Corregir</button>
             <button type="button" className="btn ghost danger" disabled={yendo} onClick={() => window.confirm("¿Anular este contrato? El cliente ya no podrá firmarlo.") && void hacer(async () => { await anularContrato(c.id); return "Contrato anulado"; })}>Anular</button></>}
         </div></div>
@@ -46,12 +46,12 @@ export function VistaContrato({ id }: { id: string }) {
         <div className="ct-previa"><Documento texto={c.texto} valores={{ ...c.valores, numero: c.numero }} empresa={c.empresa_firma} cliente={{ nombre: c.cliente_nombre, firma: c.firma?.imagen, cuando: c.firmado_at ? `Firmado el ${hora(c.firmado_at)}` : "Sin firmar" }} /></div>
         <aside>
           <section className="pr-caja"><h2>Personas</h2><dl className="ct-datos">
-            <dt>Cliente</dt><dd>{c.cliente_nombre}<small>{c.cliente_email}</small></dd>
+            <dt>Cliente</dt><dd>{c.cliente_nombre}<small>{c.cliente_email || "sin email: lo pone al firmar"}</small></dd>
             <dt>Closer</dt><dd>{c.closer_nombre ?? "—"}<small>{c.closer_email ?? (c.closer_nombre ? "sin email: no se le avisa" : "")}</small></dd>
             <dt>Coach</dt><dd>{c.coach_nombre ?? "—"}<small>{c.coach_email ?? (c.coach_nombre ? "sin email: no se le avisa" : "")}</small></dd></dl>
             {c.persona_id && <Link href={`/crm/persona/${c.persona_id}`} className="fc-link">Ver su ficha</Link>}</section>
           <section className="pr-caja"><h2>Qué ha pasado</h2><ol className="ct-pasos">{pasos.map(({ e, emails }) => <li key={e.id} className={e.tipo}>
-            <b>{e.tipo === "enviado" && e.datos.otra_vez ? "Enviado otra vez" : TIPOS[e.tipo] ?? "Emails"}</b><small>{hora(e.at)}{e.datos.motivo ? ` · ${e.datos.motivo}` : ""}</small>
+            <b>{e.tipo === "enviado" && e.datos.otra_vez ? "Enviado otra vez" : e.tipo === "enviado" && e.datos.via === "enlace" ? "Enviado con un enlace" : TIPOS[e.tipo] ?? "Emails"}</b><small>{hora(e.at)}{e.datos.motivo ? ` · ${e.datos.motivo}` : ""}</small>
             {emails.map((x) => <small key={x.id} className={x.datos.ok ? "" : "ct-mal"} title={MOMENTOS.find((m) => m.k === x.datos.momento)?.t}>{x.datos.ok ? "✉ " : "✕ No ha salido: "}{deQuien(x.datos.papel)}, {x.datos.para}</small>)}</li>)}
             {vivo && <li className="futuro"><b>Caduca</b><small>{hora(c.caduca_at)}</small></li>}</ol></section>
         </aside>

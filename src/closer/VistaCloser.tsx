@@ -410,7 +410,7 @@ export function VistaCloser() {
 
       {enModal && modal && <ModalResultado llamada={enModal} coaches={coaches} cfg={cfg} inicial={modal.inicial} titulo={modal.titulo} otros={modal.otros} fupInicial={modal.fup} exigir={modal.exigir}
         onCerrar={() => setModal(null)}
-        onGuardar={async (c) => { await guardar(enModal, c); setModal(null); }} />}
+        onGuardar={(c) => guardar(enModal, c)} />}
       {!modal && pendientes.length > 0 && <div className="cl-modal" role="presentation">
         <div className="cl-modal-c cl-oblig" role="alertdialog" aria-label="Llamadas sin resultado">
           <div className="cl-modal-cab"><div><h2>Tienes {pendientes.length === 1 ? "1 llamada" : `${pendientes.length} llamadas`} por completar</h2>

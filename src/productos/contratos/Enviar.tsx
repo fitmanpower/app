@@ -3,13 +3,14 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
-import { supabase } from "@/lib/supabase";
 import { hoyLocal } from "../Contexto";
 import { leerCatalogo } from "../datos";
 import { euros, importes, opcionesCuotas, textoForma, vigente, type Catalogo } from "../logica";
 import { emailValido, faltan, nombreVar, sumar, usadas, valoresDe, VARIABLES, type Ajustes, type Pago, type Valores, type Venta } from "./contrato";
-import { enviarContrato, leerAjustes, leerPlantillas, leerVentas, plantillaPara, resumenEmails, type Contrato, type Plantilla, type VentaContrato } from "./datos";
+import { enviarContrato, leerAjustes, leerEquipo, leerPlantillas, leerVentas, resumenEmails, type Contrato, type Plantilla, type VentaContrato, type Via } from "./datos";
 import { Documento } from "./Documento";
+import { opcionesPara } from "./elegir";
+import { EnlaceListo } from "./EnlaceListo";
 import "@/closer/closer.css";
 import "./contratos.css";
 
@@ -39,8 +40,8 @@ function DelCatalogo({ cat, onCambio }: { cat: Catalogo; onCambio: (v: Venta | n
   </>);
 }
 
-export function EnviarContrato({ eid, venta: ventaIni, ventas, corrige, onCerrar, onHecho }: {
-  eid: string; /** Venta ya elegida. */ venta?: VentaContrato | null; /** Para elegir una (al entrar por «Nuevo contrato»). */ ventas?: VentaContrato[];
+export function EnviarContrato({ eid, venta: ventaIni, ventas, plantilla, corrige, onCerrar, onHecho }: {
+  eid: string; /** Venta ya elegida. */ venta?: VentaContrato | null; /** Para elegir una (al entrar por «Nuevo contrato»). */ ventas?: VentaContrato[]; /** Plantilla ya elegida. */ plantilla?: string;
   /** Contrato que se corrige: se anula al enviar el nuevo. */ corrige?: Contrato; onCerrar: () => void; onHecho: (id: string) => void;
 }) {
   const { aviso } = useMarketing();
@@ -52,25 +53,22 @@ export function EnviarContrato({ eid, venta: ventaIni, ventas, corrige, onCerrar
   const [sinVenta, setSinVenta] = useState(!ventaIni && !corrige && !ventas?.length);
   const [base, setBase] = useState<Venta | null>(ventaIni ? deVenta(ventaIni) : null);
   const [producto, setProducto] = useState<string | null>(ventaIni?.producto_id ?? null);
-  const [plId, setPlId] = useState<string | null>(corrige?.plantilla_id ?? null);
+  const [plId, setPlId] = useState<string | null>(corrige?.plantilla_id ?? plantilla ?? null);
   const [mano, setMano] = useState<Valores>(corrige?.valores ?? {});
   const [cli, setCli] = useState<Quien>(corrige ? { nombre: corrige.cliente_nombre, email: corrige.cliente_email, telefono: corrige.cliente_telefono ?? "" } : ventaIni ? { nombre: ventaIni.nombre ?? "", email: ventaIni.email ?? "", telefono: ventaIni.telefono ?? "" } : { ...vacio, telefono: "" });
   const [closer, setCloser] = useState<Quien>(corrige ? { nombre: corrige.closer_nombre ?? "", email: corrige.closer_email ?? "" } : { nombre: ventaIni?.closer ?? "", email: ventaIni?.closer_email ?? "" });
   const [coach, setCoach] = useState<Quien>(corrige ? { nombre: corrige.coach_nombre ?? "", email: corrige.coach_email ?? "" } : { nombre: ventaIni?.coach ?? "", email: ventaIni?.coach_email ?? "" });
   const [error, setError] = useState<string | null>(null);
-  const [yendo, setYendo] = useState(false);
+  const [yendo, setYendo] = useState<Via | null>(null);
+  const [verDatos, setVerDatos] = useState(!!corrige);
+  const [listo2, setListo2] = useState<{ id: string; enlace: string } | null>(null);
 
   useEffect(() => {
     Promise.all([leerPlantillas(eid), leerAjustes(eid), leerCatalogo(eid)]).then(([p, a, c]) => { setPs(p); setAj(a); setCat(c); }, (e) => setError((e as Error).message));
-    // Emails del equipo y los usados en otros contratos, para no volver a escribirlos.
-    const sb = supabase();
-    void Promise.all([sb.from("mkt_equipo").select("nombre,email").eq("empresa_id", eid).eq("activo", true), sb.from("mkt_contratos").select("closer_nombre,closer_email,coach_nombre,coach_email").eq("empresa_id", eid).order("enviado_at", { ascending: false }).limit(200)]).then(([a, b]) => {
-      const m = new Map<string, { nombre: string; email: string }>(), pon = (nombre: string | null, email: string | null) => { if (nombre && email && !m.has(nombre.trim().toLowerCase())) m.set(nombre.trim().toLowerCase(), { nombre, email }); };
-      for (const x of a.data ?? []) pon(x.nombre, x.email);
-      for (const x of b.data ?? []) { pon(x.closer_nombre, x.closer_email); pon(x.coach_nombre, x.coach_email); }
-      const xs = [...m.values()]; setEquipo(xs);
+    void leerEquipo(eid).then((xs) => {
+      setEquipo(xs);
       // El coach de la venta sin email apuntado: si ya se le ha escrito antes, se pone solo.
-      const completa = (q: Quien) => (q.nombre && !q.email ? { ...q, email: m.get(q.nombre.trim().toLowerCase())?.email ?? "" } : q);
+      const completa = (q: Quien) => (q.nombre && !q.email ? { ...q, email: xs.find((x) => x.nombre.trim().toLowerCase() === q.nombre.trim().toLowerCase())?.email ?? "" } : q);
       setCloser(completa); setCoach(completa);
     });
   }, [eid]);
@@ -78,33 +76,43 @@ export function EnviarContrato({ eid, venta: ventaIni, ventas, corrige, onCerrar
   const emailDe = (nombre: string) => equipo.find((x) => x.nombre.trim().toLowerCase() === nombre.trim().toLowerCase())?.email ?? "";
   const elegirVenta = (id: string) => {
     const v = ventas?.find((x) => x.compra_id === id) ?? null;
-    setVenta(v); setBase(v && deVenta(v)); setProducto(v?.producto_id ?? null); setMano({}); setPlId(null);
+    setVenta(v); setBase(v && deVenta(v)); setProducto(v?.producto_id ?? null); setMano({}); setPlId(plantilla ?? null);
     setCli({ nombre: v?.nombre ?? "", email: v?.email ?? "", telefono: v?.telefono ?? "" });
     setCloser({ nombre: v?.closer ?? "", email: v?.closer_email || emailDe(v?.closer ?? "") }); setCoach({ nombre: v?.coach ?? "", email: v?.coach_email || emailDe(v?.coach ?? "") });
   };
-  const pl = ps?.find((p) => p.id === plId) ?? (ps && plantillaPara(ps, producto));
+  const sugeridas = opcionesPara(ps ?? [], producto);
+  const pl = ps?.find((p) => p.id === plId) ?? (sugeridas.length === 1 ? ps?.find((p) => p.id === sugeridas[0].id) : null) ?? null;
   const valores = useMemo<Valores>(() => ({ ...(base ? valoresDe(base) : {}), ...mano, nombre: cli.nombre, email: cli.email, telefono: cli.telefono ?? "", closer: closer.nombre, coach: coach.nombre }), [base, mano, cli, closer.nombre, coach.nombre]);
   const APARTE = ["nombre", "email", "telefono", "closer", "coach", "fecha", "numero"];
   const campos = pl ? usadas(pl.texto).filter((k) => !APARTE.includes(k)).sort((a, b) => VARIABLES.findIndex((v) => v.k === a) - VARIABLES.findIndex((v) => v.k === b)) : [];
   const sin = pl ? faltan(pl.texto, valores) : [];
   const listo = sinVenta || venta || corrige;
 
-  const enviar = async () => {
+  const enviar = async (via: Via) => {
     setError(null);
-    if (!pl) return setError("Elige la plantilla.");
+    if (!pl) return setError("Elige qué contrato le mandas.");
     if (!cli.nombre.trim()) return setError("Pon el nombre del cliente.");
-    if (!emailValido(cli.email.trim())) return setError("Pon el email del cliente: ahí le llega el enlace para firmar.");
+    if (via === "email" ? !emailValido(cli.email.trim()) : cli.email.trim() && !emailValido(cli.email.trim())) return setError(via === "email" ? "Pon el email del cliente, o usa «Copiar enlace»." : "El email del cliente no es válido. Corrígelo o déjalo vacío.");
+    if (sin.length) setVerDatos(true);
     if (sin.length) return setError(`Falta rellenar: ${sin.map(nombreVar).join(", ")}.`);
-    setYendo(true);
+    setYendo(via);
     try {
-      const r = await enviarContrato({ empresa: eid, plantilla: pl.id, compra: corrige ? corrige.compra_id : venta?.compra_id ?? null, persona: corrige ? corrige.persona_id : venta?.persona_id ?? null,
+      const r = await enviarContrato({ via, empresa: eid, plantilla: pl.id, compra: corrige ? corrige.compra_id : venta?.compra_id ?? null, persona: corrige ? corrige.persona_id : venta?.persona_id ?? null,
         programa: valores.programa || base?.programa || corrige?.programa || pl.nombre, valores, cliente: { ...cli, email: cli.email.trim() }, closer: { ...closer, email: closer.email.trim() }, coach: { ...coach, email: coach.email.trim() }, sustituye: corrige?.id ?? null });
-      aviso(resumenEmails(r, `Contrato enviado a ${cli.nombre}`)); onHecho(r.id);
-    } catch (e) { setError((e as Error).message); setYendo(false); }
+      if (via === "enlace") { setListo2(r); void navigator.clipboard.writeText(r.enlace).catch(() => {}); } else { aviso(resumenEmails(r, `Contrato enviado a ${cli.nombre}`)); onHecho(r.id); }
+    } catch (e) { setError((e as Error).message); }
+    setYendo(null);
   };
   const quien = (t: string, q: Quien, set: (q: Quien) => void) => (<>
     <label>{t}<input list="ct-equipo" value={q.nombre} onChange={(e) => set({ nombre: e.target.value, email: emailDe(e.target.value) || q.email })} /></label>
     <label>Email del {t.toLowerCase()}<input type="email" value={q.email} onChange={(e) => set({ ...q, email: e.target.value })} placeholder="Para avisarle" /></label></>);
+  if (listo2) return (
+    <div className="cl-modal" role="presentation"><div className="cl-modal-c" role="dialog" aria-label="Enlace del contrato">
+      <div className="cl-modal-cab"><h2>Enlace para firmar</h2></div>
+      <EnlaceListo enlace={listo2.enlace} nombre={cli.nombre} programa={valores.programa || base?.programa || corrige?.programa || ""} telefono={cli.telefono} />
+      <div className="cl-modal-pie"><button type="button" className="btn primary" onClick={() => onHecho(listo2.id)}>Listo</button></div>
+    </div></div>
+  );
   return (
     <div className="cl-modal" role="presentation" onClick={(e) => { if (e.target === e.currentTarget && !yendo) onCerrar(); }}>
       <div className="cl-modal-c ct-enviar" role="dialog" aria-label="Enviar contrato">
@@ -112,21 +120,24 @@ export function EnviarContrato({ eid, venta: ventaIni, ventas, corrige, onCerrar
         {!ps || !cat || !aj ? <p className="pr-nota">{error ?? "Cargando…"}</p> : !ps.length ? <div className="empty">Primero hace falta una plantilla. <Link href="/productos/contratos/plantillas">Crear plantilla</Link></div> : <div className="ct-dos">
           <div className="ct-form">
             <div className="cl-campos">
-              {!!ventas?.length && <label className="cl-ancho">¿De qué venta?<select value={sinVenta ? "sin" : venta?.compra_id ?? ""} onChange={(e) => { const s = e.target.value === "sin"; setSinVenta(s); elegirVenta(s ? "" : e.target.value); }}>
+              {!!ventas?.length && <label className="cl-ancho">¿A quién?<select value={sinVenta ? "sin" : venta?.compra_id ?? ""} onChange={(e) => { const s = e.target.value === "sin"; setSinVenta(s); elegirVenta(s ? "" : e.target.value); }}>
                 <option value="">— Elige —</option>{ventas.map((v) => <option key={v.compra_id} value={v.compra_id}>{v.nombre || v.email || "Sin nombre"} · {v.programa}</option>)}<option value="sin">Otra persona, sin venta en la app</option></select></label>}
               {sinVenta && <DelCatalogo cat={cat} onCambio={(v, p) => { setBase(v); setProducto(p); setMano({}); }} />}
               {listo && <>
-                {ps.length > 1 && <label className="cl-ancho">Plantilla<select value={pl?.id ?? ""} onChange={(e) => setPlId(e.target.value)}>{!pl && <option value="">— Elige —</option>}{ps.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}</select></label>}
-                <h3 className="cl-ancho">Cliente</h3>
-                <label>Nombre *<input value={cli.nombre} onChange={(e) => setCli({ ...cli, nombre: e.target.value })} /></label>
-                <label>Email *<input type="email" value={cli.email} onChange={(e) => setCli({ ...cli, email: e.target.value })} /></label>
-                {!!campos.length && <h3 className="cl-ancho">Datos del contrato</h3>}
+                {ps.length > 1 && <div className="cl-ancho"><span className="cl-lbl">¿Qué contrato? *</span><div className="cl-pagos" role="radiogroup" aria-label="Qué contrato">{ps.map((p) => <button key={p.id} type="button" role="radio" aria-checked={pl?.id === p.id} onClick={() => setPlId(p.id)}>{p.nombre}</button>)}</div></div>}
+                <label>Nombre del cliente *<input value={cli.nombre} onChange={(e) => setCli({ ...cli, nombre: e.target.value })} /></label>
+                <label>Email del cliente<input type="email" value={cli.email} onChange={(e) => setCli({ ...cli, email: e.target.value })} /></label>
+                {!!sin.length && <p className="cl-ancho cl-aviso">Falta por rellenar: {sin.map(nombreVar).join(", ")}.</p>}
+                <button type="button" className="fc-link cl-ancho ct-mas" aria-expanded={verDatos} onClick={() => setVerDatos(!verDatos)}>{verDatos ? "▾" : "▸"} Precio, pagos, duración y equipo (salen de la venta)</button>
+                {verDatos && <>
                 {campos.map((k) => { const d = VARIABLES.find((v) => v.k === k), cl = d?.cliente, largo = ["forma_pago", "calendario_pagos", "domicilio", "comentarios", "programa"].includes(k), p = { value: valores[k] ?? "", placeholder: d?.vacia ? "Los escribe el cliente al firmar, si quiere" : cl ? "Lo escribe el cliente al firmar" : "Falta", onChange: (e: { target: { value: string } }) => setMano({ ...mano, [k]: e.target.value }) };
                   return <label key={k} className={(largo ? "cl-ancho" : "") + (sin.includes(k) ? " ct-falta" : "")}>{nombreVar(k)}{k === "calendario_pagos" ? <textarea rows={2} {...p} /> : <input {...p} />}</label>; })}
                 {mano.precio !== undefined && mano.precio !== (corrige?.valores.precio ?? undefined) && campos.some((k) => ["forma_pago", "calendario_pagos", "primer_pago"].includes(k)) && <p className="cl-ancho cl-aviso">Has cambiado el precio: revisa también los pagos, que no cambian solos.</p>}
                 <h3 className="cl-ancho">Equipo</h3>
                 {quien("Closer", closer, setCloser)}{quien("Coach", coach, setCoach)}
                 <datalist id="ct-equipo">{equipo.map((x) => <option key={x.nombre} value={x.nombre}>{x.email}</option>)}</datalist>
+                </>}
+                {!aj.firma && <p className="cl-ancho cl-aviso">Aún no está puesta la firma de la empresa: el contrato saldrá sin ella. Se pone en «Avisos y firma».</p>}
                 <p className="cl-ancho pr-nota">{aj.recordatorios.length && aj.avisos.recordatorio.length ? `Si no firma, hay recordatorio a los ${aj.recordatorios.join(", ")} días. ` : "Sin recordatorios. "}El enlace caduca a los {aj.caduca_dias} días.</p>
               </>}
             </div>
@@ -134,8 +145,9 @@ export function EnviarContrato({ eid, venta: ventaIni, ventas, corrige, onCerrar
           <div className="ct-previa">{pl && listo ? <Documento texto={pl.texto} valores={valores} empresa={aj} cliente={{ nombre: cli.nombre }} /> : <p className="pr-nota">Aquí se ve cómo queda el contrato.</p>}</div>
         </div>}
         {error && !!ps && <p className="cl-error">{error}</p>}
-        <div className="cl-modal-pie"><button type="button" className="btn ghost" onClick={onCerrar} disabled={yendo}>Cancelar</button>
-          <button type="button" className="btn primary" onClick={() => void enviar()} disabled={yendo || !pl || !listo}>{yendo ? "Enviando…" : "Enviar para firmar"}</button></div>
+        <div className="cl-modal-pie"><button type="button" className="btn ghost" onClick={onCerrar} disabled={!!yendo}>Cancelar</button>
+          <button type="button" className="btn" onClick={() => void enviar("enlace")} disabled={!!yendo || !listo}>{yendo === "enlace" ? "Preparando…" : "Copiar enlace"}</button>
+          <button type="button" className="btn primary" onClick={() => void enviar("email")} disabled={!!yendo || !listo}>{yendo === "email" ? "Enviando…" : "Enviar por email"}</button></div>
       </div>
     </div>
   );
@@ -148,7 +160,7 @@ export function ContratoDeCompra({ eid, compraId, activa, contrato, onCambio }: 
   const [yendo, setYendo] = useState(false);
   const abrir = async () => {
     setYendo(true);
-    try { const [v] = await leerVentas(eid, compraId); if (!v) throw new Error("no tienes permiso para esta venta"); setVenta(v); } catch (e) { aviso("No se puede preparar el contrato: " + (e as Error).message); }
+    try { const [v] = await leerVentas(eid, { compra: compraId }); if (!v) throw new Error("no tienes permiso para esta venta"); setVenta(v); } catch (e) { aviso("No se puede preparar el contrato: " + (e as Error).message); }
     setYendo(false);
   };
   if (!contrato && !activa) return null;

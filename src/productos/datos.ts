@@ -62,7 +62,7 @@ export async function leerCompras(personaId: string): Promise<{ compras: Compra[
   const filas = (data ?? []) as unknown as (Compra & { mkt_cobros: Cobro[] })[];
   return { compras: filas, cobros: filas.flatMap((c) => c.mkt_cobros ?? []) };
 }
-export async function crearCompra(personaId: string, p: Record<string, unknown>) { const { error } = await supabase().rpc("mkt_compra_crear", { p_persona: personaId, p }); fallo(error); }
+export async function crearCompra(personaId: string, p: Record<string, unknown>): Promise<string> { const { data, error } = await supabase().rpc("mkt_compra_crear", { p_persona: personaId, p }); fallo(error); return data as string; }
 export async function estadoCompra(id: string, estado: "activa" | "devolucion" | "borrar") { const { error } = await supabase().rpc("mkt_compra_estado", { p_id: id, p_estado: estado }); fallo(error); }
 export async function guardarCobro(compraId: string, id: string | null, p: Record<string, unknown>): Promise<string> { const { data, error } = await supabase().rpc("mkt_cobro_guardar", { p_compra: compraId, p_id: id, p }); fallo(error); return data as string; }
 export async function borrarCobro(id: string) { const { error } = await supabase().rpc("mkt_cobro_borrar", { p_id: id }); fallo(error); }

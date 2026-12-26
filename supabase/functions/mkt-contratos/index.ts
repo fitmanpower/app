@@ -1,9 +1,9 @@
 // Contratos: enviar a firmar, recordar, firmar y repartir el PDF firmado. La lógica común está en contrato.ts (copia: npm run copiar-contratos).
-//   POST ?accion=enviar   (JWT) {empresa, plantilla, compra?, persona?, programa, valores, cliente, closer, coach, sustituye?}  crea el contrato y avisa
+//   POST ?accion=enviar   (JWT) {empresa, plantilla, compra?, persona?, programa, valores, cliente, closer, coach, sustituye?, via?}  crea el contrato y avisa (via «enlace»: al cliente se lo manda el equipo)
 //   POST ?accion=reenviar (JWT) {contrato}   al cliente otra vez: el enlace o, si ya firmó, su copia. Uno caducado vuelve a valer
 //   POST ?accion=anular   (JWT) {contrato}
 //   POST ?accion=leer     {t}                lo que ve el cliente con su enlace
-//   POST ?accion=firmar   {t, nombre, dni, domicilio, comentarios, firma, acepto}
+//   POST ?accion=firmar   {t, nombre, dni, domicilio, comentarios, email?, firma, acepto}
 //   POST ?accion=pdf      {t}                enlace de 5 minutos al PDF firmado
 //   POST ?accion=tick     (cron, x-sync-key) recordatorios, caducados y firmados cuyo PDF o emails se quedaron a medias
 // Despliegue con verify_jwt = false: la función valida el JWT, el enlace del cliente o la clave del cron.
@@ -42,8 +42,8 @@ async function ajustesDe(eid: string): Promise<Ajustes> {
 const evento = async (c: Contrato, tipo: string, datos: Record<string, unknown> = {}, por: string | null = null) => { const { error } = await db.from("mkt_ctr_eventos").insert({ empresa_id: c.empresa_id, contrato_id: c.id, tipo, datos, por }); if (error) console.error("evento", error.message); };
 
 /** Manda los emails de ese momento y apunta cada uno. saltar = direcciones que ya lo recibieron. */
-async function avisar(c: Contrato, m: Momento, a: Ajustes, o: { adjunto?: Adjunto | null; soloCliente?: boolean; saltar?: Set<string> } = {}): Promise<{ para: string; ok: boolean }[]> {
-  const es = emailsMomento(m, { ...c, caduca: fechaLarga(diaMadrid(c.caduca_at)), enlace: `${APP}/firma/${c.token}` }, a, APP).filter((e) => (!o.soloCliente || e.papel === "cliente") && !o.saltar?.has(e.para));
+async function avisar(c: Contrato, m: Momento, a: Ajustes, o: { adjunto?: Adjunto | null; soloCliente?: boolean; sinCliente?: boolean; saltar?: Set<string> } = {}): Promise<{ para: string; ok: boolean }[]> {
+  const es = emailsMomento(m, { ...c, caduca: fechaLarga(diaMadrid(c.caduca_at)), enlace: `${APP}/firma/${c.token}` }, a, APP).filter((e) => (!o.soloCliente || e.papel === "cliente") && (!o.sinCliente || e.papel !== "cliente") && !o.saltar?.has(e.para));
   return await Promise.all(es.map(async (e) => {
     const ok = await enviarEmail(db, c.empresa_id, { ...e, adjunto: e.adjunto ? o.adjunto ?? null : null }).catch((x) => { console.error("email", (x as Error).message); return false; });
     await evento(c, "email", { momento: m, papel: e.papel, para: e.para, ok });
@@ -85,7 +85,9 @@ async function enviar(req: Request, p: Record<string, unknown>) {
   const cl = (p.cliente ?? {}) as Persona, closer = (p.closer ?? {}) as Persona, coach = (p.coach ?? {}) as Persona;
   const nombre = corto(cl.nombre, 160), email = corto(cl.email, 200);
   if (!nombre) throw new Aviso("Pon el nombre del cliente");
-  if (!emailValido(email)) throw new Aviso("El email del cliente no es válido");
+  // Con el enlace puede no saberse su email: lo pone al firmar.
+  const enlace = p.via === "enlace";
+  if (!emailValido(email) && !(enlace && !email)) throw new Aviso("El email del cliente no es válido");
   for (const [q, x] of [["closer", closer], ["coach", coach]] as const) if (corto(x.email, 200) && !emailValido(corto(x.email, 200))) throw new Aviso(`El email del ${q} no es válido`);
   const valores: Valores = Object.fromEntries(Object.entries((p.valores ?? {}) as Valores).filter(([k]) => /^[a-z0-9_]{1,40}$/.test(k)).map(([k, v]) => [k, corto(v, 2000)]));
   Object.assign(valores, { nombre, email: email.toLowerCase(), telefono: corto(cl.telefono, 40), closer: corto(closer.nombre, 120), coach: corto(coach.nombre, 120) });
@@ -100,7 +102,8 @@ async function enviar(req: Request, p: Record<string, unknown>) {
     caduca_at: new Date(Date.now() + a.caduca_dias * DIA).toISOString(), creado_por: s.uid } });
   if (e3) throw e3.code === "P0001" ? new Aviso(e3.message) : new Error(e3.message);
   const { data: c, error: e4 } = await db.from("mkt_contratos").select("*").eq("id", id).single(); mal(e4);
-  return { id, enlace: `${APP}/firma/${c.token}`, emails: await avisar(c as Contrato, "enviado", a) };
+  if (enlace) { const { error: e5 } = await db.from("mkt_ctr_eventos").update({ datos: { via: "enlace" } }).eq("contrato_id", id).eq("tipo", "enviado"); if (e5) console.error("evento", e5.message); }
+  return { id, enlace: `${APP}/firma/${c.token}`, emails: await avisar(c as Contrato, "enviado", a, { sinCliente: enlace }) };
 }
 async function reenviar(req: Request, p: Record<string, unknown>) {
   let { c, uid } = await contratoDe(req, p.contrato);
@@ -142,7 +145,7 @@ async function leer(p: Record<string, unknown>) {
     if (data?.length) await evento(c, "visto");
   }
   const { firmante, cargo, firma } = c.empresa_firma;
-  return { ...base, titulo: c.titulo, texto: c.texto, valores: { ...c.valores, numero: c.numero }, empresa: { firmante, cargo, firma }, caduca: fechaLarga(diaMadrid(c.caduca_at)),
+  return { ...base, titulo: c.titulo, texto: c.texto, valores: { ...c.valores, numero: c.numero }, empresa: { firmante, cargo, firma }, caduca: fechaLarga(diaMadrid(c.caduca_at)), ...(emailValido(c.cliente_email) ? {} : { pide_email: true }),
     ...(c.estado === "firmado" ? { firma: c.firma?.imagen, firmado: cuando(c.firmado_at!), pdf: !!c.pdf_ruta } : {}) };
 }
 const documento = (c: Pick<Contrato, "texto" | "valores" | "numero">) => rellenar(bloques(c.texto), { ...c.valores, numero: c.numero });
@@ -153,6 +156,8 @@ async function firmar(req: Request, p: Record<string, unknown>) {
   if (p.acepto !== true) throw new Aviso("Marca que has leído y aceptas el contrato");
   const campos: Valores = {};
   for (const v of pideCliente(c.texto)) { campos[v.k] = corto(p[v.k], maximo(v.k)) || (v.vacia ?? ""); if (!v.vacia && campos[v.k].length < (v.k === "dni" ? 5 : 3)) throw new Aviso(`Rellena: ${v.t}`); }
+  let email = c.cliente_email;
+  if (!emailValido(email)) { email = corto(p.email, 200).toLowerCase(); if (!emailValido(email)) throw new Aviso("Pon tu email: ahí te mandamos tu copia firmada"); campos.email = email; }
   const firma = String(p.firma ?? "");
   if (!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(firma) || firma.length > 700_000 || !(await pngValido(firma))) throw new Aviso("Haz tu firma en el recuadro");
   const ahora = new Date().toISOString(), valores = { ...c.valores, ...campos, fecha: fechaLarga(diaMadrid(ahora)) };
@@ -160,7 +165,7 @@ async function firmar(req: Request, p: Record<string, unknown>) {
   // Huella de lo firmado: si cambia una letra del documento, los datos o la firma, ya no coincide.
   const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode([c.numero, c.titulo, enTexto(documento({ ...c, valores })), campos.nombre, campos.dni, ahora, firma].join("\n")));
   const huella = [...new Uint8Array(h)].map((x) => x.toString(16).padStart(2, "0")).join("");
-  const { data, error } = await db.from("mkt_contratos").update({ estado: "firmado", firmado_at: ahora, valores, cliente_nombre: campos.nombre, firma: { imagen: firma, ip, agente, huella }, intento_at: ahora })
+  const { data, error } = await db.from("mkt_contratos").update({ estado: "firmado", firmado_at: ahora, valores, cliente_nombre: campos.nombre, cliente_email: email, firma: { imagen: firma, ip, agente, huella }, intento_at: ahora })
     .eq("id", c.id).in("estado", ["enviado", "visto"]).gt("caduca_at", ahora).select("*").maybeSingle(); mal(error);
   if (!data) { if ((await porEnlace(p.t)).estado === "firmado") return { ok: true }; throw new Aviso("Este contrato ya no se puede firmar. Escríbenos y te mandamos otro enlace.", 409); }
   await evento(data as Contrato, "firmado", { ip });
@@ -185,7 +190,7 @@ async function completar(c: Contrato) {
     const f = c.firma!;
     const pdf = await hacerPdf({ numero: c.numero, titulo: c.titulo, bloques: documento(c), empresa: { firmante: c.empresa_firma.firmante ?? "", cargo: c.empresa_firma.cargo ?? "", firma: c.empresa_firma.firma ?? "" },
       cliente: { nombre: c.valores.nombre, dni: c.valores.dni ?? "", firma: f.imagen, cuando: `Firmado el ${fechaLarga(diaMadrid(c.firmado_at!))}` },
-      registro: [["Contrato", `${c.numero} · ${c.titulo}`], ["Firmado por", `${c.valores.nombre}, DNI ${c.valores.dni}`], ["Email al que se envió el enlace", c.cliente_email], ["Enviado", cuando((ev ?? []).find((e) => e.tipo === "enviado")?.at ?? c.enviado_at)],
+      registro: [["Contrato", `${c.numero} · ${c.titulo}`], ["Firmado por", `${c.valores.nombre}, DNI ${c.valores.dni}`], [(ev ?? []).some((e) => e.tipo === "email" && e.datos.papel === "cliente" && e.datos.momento !== "firmado") ? "Email al que se envió el enlace" : "Email del cliente", c.cliente_email], ["Enviado", cuando((ev ?? []).find((e) => e.tipo === "enviado")?.at ?? c.enviado_at)],
         ...(c.visto_at ? [["Abierto por primera vez", cuando(c.visto_at)] as [string, string]] : []), ["Firmado", cuando(c.firmado_at!)], ["Dirección IP", f.ip || "No disponible"], ["Dispositivo", f.agente || "No disponible"],
         ["Aceptación", "Marcó «He leído el contrato y lo acepto» y dibujó su firma."], ["Huella del documento (SHA-256)", f.huella]] });
     const ruta = `${c.empresa_id}/${c.id}.pdf`;

@@ -9,7 +9,9 @@ import { SoltarComprobante } from "@/productos/Comprobantes";
 import { leerCatalogo, leerComprobantes, subirComprobantes, type Comprobante, type PagoRecibido } from "@/productos/datos";
 import { ElegirOferta, type Eleccion } from "@/productos/ElegirOferta";
 import { formaDeCodigo, opcionesCuotas, type Catalogo, type Forma } from "@/productos/logica";
+import { ContratoAlCerrar, MandarContrato, type ContratoElegido } from "@/productos/contratos/AlCerrar";
 import { PagosRecibidos } from "@/productos/PagosRecibidos";
+import { useMarketing } from "@/marketing/Contexto";
 import "@/productos/productos.css";
 import type { LlamadaCloser, RepescaCfg, Resultado } from "./datos";
 import { aDia, CON_DIA, CON_MOTIVO, deDia, esCierre, euros, OTROS_FINALES, proximoLunes, RESULTADOS, SIN_CIERRE, TIEMPOS_EXTRA } from "./logica";
@@ -23,7 +25,7 @@ export function ModalResultado({ llamada: l, coaches, inicial, titulo, otros, cf
   /** Tipos de lead configurados (repesca). */ cfg?: RepescaCfg;
   /** Día de follow-up ya elegido (al ponerlo desde la tabla). */ fupInicial?: string;
   /** Completar lo que falta (aviso del día siguiente): en un cierre pide también inicio y coach. */ exigir?: boolean;
-  onCerrar: () => void; onGuardar: (cambios: Record<string, unknown>) => Promise<void>;
+  /** Al terminar y al cancelar. */ onCerrar: () => void; onGuardar: (cambios: Record<string, unknown>) => Promise<void>;
 }) {
   const [res, setRes] = useState<Resultado | null>(inicial ?? null);
   const [fup, setFup] = useState(fupInicial || aDia(l.fup_at));
@@ -52,6 +54,10 @@ export function ModalResultado({ llamada: l, coaches, inicial, titulo, otros, cf
   const [nota, setNota] = useState("");
   const [tipo, setTipo] = useState(l.tipo_lead ?? "");
   const tipos = cfg?.tipos.length ? [...cfg.tipos, ...(l.tipo_lead && !cfg.tipos.includes(l.tipo_lead) ? [l.tipo_lead] : [])] : null;
+  const { aviso } = useMarketing();
+  const [contrato, setContrato] = useState<ContratoElegido | null>(null);
+  // Venta guardada: ahora se manda su contrato, sin cerrar esta ventana hasta saber cómo ha ido.
+  const [mandando, setMandando] = useState<ContratoElegido | null>(null);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -80,6 +86,8 @@ export function ModalResultado({ llamada: l, coaches, inicial, titulo, otros, cf
     if (cierre && !catalogo && !errorCat) return setError("Espera un momento: se están cargando los productos.");
     if (cierre && exigir && !inicio) return setError("Pon el lunes en que empieza.");
     if (cierre && exigir && !coach.trim()) return setError("Pon el coach.");
+    const conContrato = res === "cerrada" && contrato && contrato.via !== "no" ? contrato : null;
+    if (conContrato?.falta) return setError(conContrato.falta);
     const n = (v: number | null) => (v == null ? "" : String(v));
     const cambios: Record<string, unknown> = { estado: res };
     cambios.fup_at = conDia ? deDia(fup) : "";
@@ -97,8 +105,16 @@ export function ModalResultado({ llamada: l, coaches, inicial, titulo, otros, cf
       // Primero los comprobantes: así se unen al pago que se apunta al guardar. Si algo falla después, no se suben dos veces.
       if (cierre && archivos.length) { await subirComprobantes(l.empresa_id, archivos, { cita_id: l.id }); setArchivos([]); setComps(await leerComprobantes({ citas: [l.id] })); }
       await onGuardar(cambios);
+      if (conContrato) setMandando(conContrato); else onCerrar();
     } catch (e) { setError((e as Error).message); setGuardando(false); }
   };
+
+  if (mandando) return (
+    <div className="cl-modal" role="presentation"><div className="cl-modal-c" role="dialog" aria-label="Contrato">
+      <div className="cl-modal-cab"><div><h2>Contrato</h2><small>{l.nombre || l.email || "Sin nombre"}</small></div></div>
+      <MandarContrato eid={l.empresa_id} cita={l.id} elegido={mandando} onListo={(t) => { if (t) aviso(t); onCerrar(); }} />
+    </div></div>
+  );
 
   const pideNota = res !== l.estado && (res === "en_fup" || conMotivo);
   const etNota = res === "en_fup" ? "¿Qué queda pendiente?" + (pideNota ? " *" : "") : conMotivo ? "Motivo" + (pideNota ? " *" : "") : "Notas de la llamada";
@@ -155,6 +171,7 @@ export function ModalResultado({ llamada: l, coaches, inicial, titulo, otros, cf
           <label>Empieza el lunes<input type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} /></label>
           <label>Coach{exigir ? " *" : ""}<input list="cl-coaches" value={coach} onChange={(e) => setCoach(e.target.value)} /></label>
           <label className="cl-ancho">Notas para el coach<textarea rows={2} value={notasCoach} onChange={(e) => setNotasCoach(e.target.value)} placeholder="Qué le preocupa, objetivos, horarios…" /></label>
+          {res === "cerrada" && catalogo && <ContratoAlCerrar eid={l.empresa_id} producto={catalogo.ofertas.find((o) => o.id === eleccion?.oferta_id)?.producto_id ?? null} email={l.email} cita={l.id} yaCerrada={l.estado === "cerrada"} onCambio={setContrato} />}
           {comision != null && <p className="cl-comision">Comisión estimada: <b>{euros(comision)}</b> ({eleccion?.pct} % de lo contratado)</p>}
         </div>}
         {res && <label className="cl-ancho cl-nota">{etNota}<textarea rows={2} value={nota} onChange={(e) => setNota(e.target.value)} placeholder={phNota} autoFocus={conMotivo} /></label>}

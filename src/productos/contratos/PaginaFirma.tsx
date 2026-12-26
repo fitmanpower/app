@@ -1,7 +1,7 @@
 "use client";
 // Lo que ve el cliente con su enlace: lee el contrato, pone sus datos, firma y se descarga el PDF.
 import { useEffect, useRef, useState } from "react";
-import { maximo, pideCliente, type Valores } from "./contrato";
+import { emailValido, maximo, pideCliente, type Valores } from "./contrato";
 import { firmarContrato, leerComoCliente, pdfComoCliente, type LeidoCliente } from "./datos";
 import { Documento } from "./Documento";
 import { Firma } from "./Firma";
@@ -13,6 +13,7 @@ export function PaginaFirma({ token }: { token: string }) {
   const [d, setD] = useState<LeidoCliente | null>(null);
   const [malo, setMalo] = useState<string | null>(null);
   const [v, setV] = useState<Valores>({});
+  const [email, setEmail] = useState("");
   const [firma, setFirma] = useState<string | null>(null);
   const [acepto, setAcepto] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -37,10 +38,11 @@ export function PaginaFirma({ token }: { token: string }) {
     e.preventDefault(); setError(null); setIntento(true);
     const falta = pide.find((x) => !x.vacia && !v[x.k]?.trim());
     if (falta) { form.current?.querySelector<HTMLInputElement>(`[name=${falta.k}]`)?.focus(); return setError(`Rellena: ${falta.t}`); }
+    if (d.pide_email && !emailValido(email.trim())) { form.current?.querySelector<HTMLInputElement>("[name=email]")?.focus(); return setError("Pon tu email: ahí te mandamos tu copia firmada."); }
     if (!firma) return setError("Haz tu firma en el recuadro.");
     if (!acepto) return setError("Marca que has leído y aceptas el contrato.");
     setYendo(true);
-    try { await firmarContrato({ t: token, ...v, firma, acepto }); setD(await leerComoCliente(token)); window.scrollTo({ top: 0 }); } catch (x) { setError((x as Error).message); }
+    try { await firmarContrato({ t: token, ...v, ...(d.pide_email ? { email: email.trim() } : {}), firma, acepto }); setD(await leerComoCliente(token)); window.scrollTo({ top: 0 }); } catch (x) { setError((x as Error).message); }
     setYendo(false);
   };
   const bajar = async () => { setError(null); try { window.location.href = (await pdfComoCliente(token)).url; } catch (x) { setError((x as Error).message); } };
@@ -55,6 +57,7 @@ export function PaginaFirma({ token }: { token: string }) {
         const p = { name: x.k, value: v[x.k] ?? "", maxLength: maximo(x.k), autoComplete: AYUDA[x.k]?.auto, placeholder: AYUDA[x.k]?.ph, onChange: (e: { target: { value: string } }) => setV({ ...v, [x.k]: e.target.value }) };
         return <label key={x.k}>{x.t}{x.vacia && " (opcional)"}{x.k === "comentarios" ? <textarea rows={3} {...p} /> : <input {...p} aria-invalid={intento && !x.vacia && !v[x.k]?.trim()} />}</label>;
       })}
+      {d.pide_email && <label>Email<input name="email" type="email" value={email} maxLength={200} autoComplete="email" placeholder="Para mandarte tu copia firmada" aria-invalid={intento && !emailValido(email.trim())} onChange={(e) => setEmail(e.target.value)} /></label>}
       <h2>Tu firma</h2>
       <Firma onCambio={setFirma} />
       <label className="cf-check"><input type="checkbox" checked={acepto} onChange={(e) => setAcepto(e.target.checked)} /><span>He leído el contrato y lo acepto.</span></label>
