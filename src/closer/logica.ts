@@ -203,3 +203,23 @@ export const deLocal = (s: string) => (s ? new Date(s).toISOString() : "");
 export const aDia = (s: string | null | undefined) => { if (!s) return ""; const d = new Date(s); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 export const deDia = (s: string) => (s ? new Date(s + "T09:00:00").toISOString() : "");
 export const fechaDia = (s: string) => new Date(s).toLocaleDateString("es-ES", { weekday: "short", day: "numeric", month: "short" });
+
+// ───── A quién toca escribir hoy (bolita roja en WhatsApp) ─────
+// Lo clave para que no se olvide: confirmar al agendar, escribir cada día (sobre todo el día antes) y hacer el follow-up cuando toca.
+// `nosAt` = última vez que le escribimos (ms) o null si nunca.
+export function tocaEscribir(l: LlamadaCloser, nosAt: number | null): string | null {
+  const hoy = inicioDia().getTime();
+  const escrito = (desde: number) => nosAt != null && nosAt >= desde;
+  if (fupAbierto(l)) {
+    const fe = fupEstado(l.fup_at);
+    if (fe !== "futuro" && !escrito(inicioDia(new Date(l.fup_at!)).getTime())) return fe === "hoy" ? "Follow-up de hoy: escríbele" : "Follow-up vencido: escríbele";
+    return null;
+  }
+  if (!["confirmada", "contactada"].includes(l.estado)) return null;
+  const i = new Date(l.inicio).getTime();
+  if (new Date(l.fin || l.inicio).getTime() < Date.now()) return null;
+  if (l.estado === "confirmada" && !escrito(new Date(l.created_at).getTime())) return "Llamada nueva: escríbele para confirmarla";
+  if (escrito(hoy)) return null;
+  const manana = finDia().getTime() + 1;
+  return i < manana ? "Llamada hoy: aún no le has escrito hoy" : i < manana + 864e5 ? "Llamada mañana: escríbele hoy" : "Aún no le has escrito hoy";
+}

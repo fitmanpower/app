@@ -14,14 +14,15 @@ import { leerConversacionesTel, tel9De, type ConvTel } from "@/formularios/datos
 import { BotonWa, esperaDesde, noHaceFaltaContestar, porContestar, useUltimos } from "@/formularios/vistas/SinContestar";
 import { guardarLlamada, leerFivo, leerLlamadasCloser, leerOfertas, leerRepescaCfg, leerVisibles, type RepescaCfg, type Agenda, type FivoCita, type LlamadaCloser, type Oferta, type Persona, type Resultado, type Visibles } from "./datos";
 import {
-  aDia, CHIPS, checksAlta, CHECKS_ALTA, CON_DIA, CON_PASO, cumpleChip, deDia, esCierre, esHoy, esPendiente, euros, faltaResultado, faltas, faltasCloser, fechaHora, fupAbierto, fupEstado,
-  metricas, pct, PERIODOS, porCompletar, rangoPeriodo, sinConfirmar, type Chip, type CheckAlta, type Periodo,
+  aDia, CHIPS, checksAlta, CHECKS_ALTA, CON_DIA, CON_PASO, cumpleChip, deDia, esCierre, esHoy, euros, faltaResultado, faltas, faltasCloser, fechaHora, fupAbierto, fupEstado,
+  metricas, pct, PERIODOS, porCompletar, rangoPeriodo, sinConfirmar, tocaEscribir, type Chip, type CheckAlta, type Periodo,
 } from "./logica";
 import { ModalResultado } from "./ModalResultado";
 import { FichaCita } from "@/ventas/vistas/FichaCita";
 import { EnlaceReunion } from "@/ventas/vistas/EnlaceReunion";
 import { Repescas } from "./Repescas";
 import { MisVentas } from "./MisVentas";
+import { useUltimoEscrito } from "./escrito";
 import { EtiquetaRevision, llamadaHecha, ModalPedirRevision, useEsRevisor } from "./Revision";
 import { leerRevisiones, type Revision } from "./datos";
 
@@ -114,6 +115,16 @@ export function VistaCloser() {
   }, [leerWa]);
   const ultimos = useUltimos(convs);
   const waDe = (l: LlamadaCloser) => convs.get(tel9De(l.telefono) ?? "");
+  // Última vez que le escribimos por WhatsApp: para la bolita roja de «toca escribir».
+  const idsConv = useMemo(() => [...new Set([...convs.values()].map((w) => w.id))].sort(), [convs]);
+  const escritos = useUltimoEscrito(idsConv, useMemo(() => [...convs.values()].map((w) => w.id + "@" + w.msg_at).sort().join(","), [convs]));
+  const tocaDe = (l: LlamadaCloser) => {
+    const w = waDe(l);
+    if (!l.telefono) return null;
+    const a = w ? escritos.get(w.id) ?? null : null;
+    const b = w?.msg_nos && w.msg_at ? new Date(w.msg_at).getTime() : null;
+    return tocaEscribir(l, a == null ? b : b == null ? a : Math.max(a, b));
+  };
   const noContestar = (pid: string) => noHaceFaltaContestar(pid).then((at) => setConvs((m) => {
     const n = new Map(m);
     for (const [k, w] of n) if (w.id === pid) n.set(k, { ...w, sin_leer: 0, no_contestar_at: at });
@@ -162,6 +173,8 @@ export function VistaCloser() {
   const pendientes = useMemo(() => mias.filter((l) => !!l.equipo_id && !!vis?.yo.includes(l.equipo_id) && (faltaResultado(l) || porCompletar(l)))
     .sort((a, b) => new Date(a.inicio).getTime() - new Date(b.inicio).getTime()), [mias, vis]);
   const cuentasChip = useMemo(() => Object.fromEntries(CHIPS.map((c) => [c.k, base.filter((l) => cumpleChip(c.k, l)).length])) as Record<Chip, number>, [base]);
+  // Cuántas de cada pestaña piden escribir hoy (en rojo).
+  const tocaChip = useMemo(() => Object.fromEntries(CHIPS.map((c) => [c.k, base.filter((l) => cumpleChip(c.k, l) && (!!tocaDe(l) || porContestar(waDe(l)))).length])) as Record<Chip, number>, [base, convs, escritos]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const lista = useMemo(() => {
     const t = q.trim().toLowerCase();
@@ -275,8 +288,10 @@ export function VistaCloser() {
           <button type="button" aria-pressed={soloWa} title="Leads que te han escrito y aún no les has contestado (el que más lleva esperando, primero)"
             onClick={() => { setSoloWa((x) => !x); setSoloRev(false); }}>💬 Por contestar{porCont.length > 0 && <span className="cl-badge rojo">{porCont.length}</span>}</button>
           {CHIPS.map((c) => {
-            const n = cuentasChip[c.k];
-            const color = c.k === "nuevas" ? "rojo" : c.k === "alta" || c.k === "sin_resultado" ? "naranja" : "";
+            // Escribir: en rojo cuántas faltan por escribir hoy. Datos que faltan (sin resultado, pagos, alta): en rojo todas.
+            const escribir = c.k === "hoy" || c.k === "nuevas" || c.k === "manana" || c.k === "futuras";
+            const n = escribir && tocaChip[c.k] > 0 ? tocaChip[c.k] : cuentasChip[c.k];
+            const color = (escribir && tocaChip[c.k] > 0) || c.k === "alta" || c.k === "sin_resultado" || c.k === "pagos" ? "rojo" : "";
             return (
             <button key={c.k} type="button" aria-pressed={!soloWa && !soloRev && chip === c.k} title={c.ayuda} onClick={() => { setChip((x) => (x === c.k && !soloWa && !soloRev ? null : c.k)); setOrden(null); setSoloRev(false); setSoloWa(false); }}>
               {CORTO[c.k] ?? c.t}{c.k === "fups" ? <>{cont.fupVencidos > 0 && <span className="cl-badge rojo" title="Vencidos">{cont.fupVencidos}</span>}{cont.fupHoy > 0 && <span className="cl-badge naranja" title="Para hoy">{cont.fupHoy}</span>}{!cont.fupVencidos && !cont.fupHoy && n > 0 && <span>{n}</span>}</>
@@ -314,9 +329,8 @@ export function VistaCloser() {
                 const w = convs.get(tel9De(l.telefono) ?? "");
                 const est = estadoDe(l.estado);
                 const fe = fupEstado(l.fup_at);
-                const pasada = new Date(l.fin || l.inicio) < new Date();
-                // Aviso de WhatsApp: mensajes sin leer, o (llamada pendiente) nadie le ha escrito desde que reservó: falta primer toque / prellamada.
-                const sinToque = esPendiente(l.estado) && !pasada && (!w?.msg_at || new Date(w.msg_at) < new Date(l.created_at));
+                // Bolita roja: te ha escrito, o toca escribirle hoy (llamada nueva, follow-up, cada día hasta la llamada).
+                const toca = tocaDe(l);
                 // Ha escrito y tiene la llamada hoy: suele ser para cambiar la hora o avisar de que no viene.
                 const urgente = porContestar(w) && esHoy(l.inicio);
                 const ult = l.notas_closer[l.notas_closer.length - 1];
@@ -334,7 +348,7 @@ export function VistaCloser() {
                       <span className="cl-chips-lead"><span className="cl-origen" title={l.enlace ? "Enlace: " + l.enlace : undefined}>{origenDe(l)}</span>{l.setter && <span className="cl-setter">Setter: {l.setter}</span>}{verCloser && (!fCloser || (fCloser === "mias" && vis.ids.length > 1)) && <span className="cl-setter">Closer: {nombreCloser(l.equipo_id)}</span>}</span>
                     </button></td>
                     <td>{l.telefono ? <BotonWa w={w} ultimo={w ? ultimos.get(w.id) : undefined} nombre={l.nombre} telefono={l.telefono}
-                      extraTitulo={sinToque ? "Falta el primer toque / prellamada" : undefined} onAbrir={() => setChat(l)} onNoContestar={noContestar} />
+                      extraTitulo={toca ?? undefined} onAbrir={() => setChat(l)} onNoContestar={noContestar} />
                       : <span className="mut">—</span>}{urgente && <small className="wa-urgente-txt">Llamada hoy</small>}</td>
                     <td className="cl-fecha"><b className={esHoy(l.inicio) ? "cl-hoy-txt" : ""}>{fechaHora(l.inicio)}</b>
                       <EnlaceReunion cita={l} />
