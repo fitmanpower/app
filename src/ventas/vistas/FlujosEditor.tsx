@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useNumerosWa } from "@/formularios/vistas/RecordatoriosEditor";
 import { SelectEnvioEmail } from "@/formularios/vistas/EnvioEmail";
-import { DISPARADORES, RESULTADOS, ESTADOS_ELEGIBLES, ESTADOS_VISIBLES, flujoRecomendado, idReceta, recetaSugerida, type AdjuntoFlujo, type Agenda, type CondFlujo, type DisparadorFlujo, type Flujo, type PasoFlujo, type Resultado } from "../logica";
+import { DISPARADORES, RESULTADOS, ESTADOS_ELEGIBLES, ESTADOS_VISIBLES, flujoRecomendado, idReceta, recetaSugerida, type AdjuntoFlujo, type Agenda, MIEMBROS_GRUPO, type MiembroGrupo, type CondFlujo, type DisparadorFlujo, type Flujo, type PasoFlujo, type Resultado } from "../logica";
 
 const nid = () => "f" + Math.random().toString(36).slice(2, 9);
 const VARS = ["nombre", "nombre_completo", "cuando", "fecha", "hora", "closer", "setter", "meet", "enlace", "calendario", "telefono", "email", "no_cualifica", "ficha"];
@@ -31,6 +31,8 @@ function nuevoPaso(tipo: TipoNuevo): PasoFlujo {
   if (tipo === "esperar") return { id: nid(), tipo, modo: "tiempo", minutos: 60 };
   if (tipo === "si") return { id: nid(), tipo, cond: { k: "cualifica" }, si: [], no: [] };
   if (tipo === "estado") return { id: nid(), tipo, estado: "confirmada" };
+  if (tipo === "grupo") return { id: nid(), tipo, nombre: "{nombre} · FitManPower", desde: "", miembros: ["lead", "closer"], admins: ["closer"],
+    mensaje: "¡Hola {nombre}! 👋 Este es tu grupo con {closer} para la llamada del {cuando}. Cualquier duda, escríbenos por aquí." };
   return { id: nid(), tipo: "nota", texto: "" };
 }
 /** Copia profunda con ids nuevos (para duplicar un flujo). */
@@ -57,6 +59,7 @@ function resumenPaso(p: PasoFlujo): { i: string; t: string } {
   if (p.tipo === "esperar") return { i: p.modo === "respuesta" ? "💭" : "⏳", t: p.modo === "antes" ? `Esperar hasta ${tiempoTxt(p.minutos)} antes de la llamada` : p.modo === "respuesta" ? `Esperar a que conteste (como mucho ${tiempoTxt(p.minutos)})` : `Esperar ${tiempoTxt(p.minutos)}` };
   if (p.tipo === "si") return { i: "🔀", t: resumenCond(p.cond) };
   if (p.tipo === "estado") return { i: "🏷", t: `Cambiar el estado a «${ESTADO_T(p.estado)}»` };
+  if (p.tipo === "grupo") return { i: "👥", t: `Crear grupo de WhatsApp «${p.nombre || "{nombre} · FitManPower"}» con ${p.miembros.map((m) => MIEMBROS_GRUPO.find((x) => x.k === m)?.t.replace(/^El |^Su /, "").replace(/ \(o cliente\)| de la llamada/, "") ?? m).join(", ") || "nadie"}` };
   return { i: "📝", t: `Nota interna: ${p.texto ? p.texto.slice(0, 80) : "(vacía)"}` };
 }
 
@@ -212,7 +215,7 @@ function Mas({ ctx, onElegir }: { ctx: Ctx; onElegir: (t: TipoNuevo) => void }) 
     <div className="flu-conector">
       <button type="button" className="flu-mas" onClick={() => setAbierto(!abierto)} title="Añadir un paso">+</button>
       {abierto && <div className="flu-menu" onMouseLeave={() => setAbierto(false)}>
-        {([["esperar", "⏳ Esperar"], ["hora", "🕘 Esperar hasta una hora"], ["respuesta", "💭 Esperar a que conteste"], ["cada_dia", "🔁 Cada día hasta la llamada"], ["mensaje", "💬 Mensaje al lead"], ["estado", "🏷 Cambiar estado"], ["nota", "📝 Nota en su ficha"], ["aviso", "🔔 Avisar al equipo"], ["si", "❓ Si…"]] as const).map(([k, t]) => (
+        {([["esperar", "⏳ Esperar"], ["hora", "🕘 Esperar hasta una hora"], ["respuesta", "💭 Esperar a que conteste"], ["cada_dia", "🔁 Cada día hasta la llamada"], ["mensaje", "💬 Mensaje al lead"], ["estado", "🏷 Cambiar estado"], ["nota", "📝 Nota en su ficha"], ["aviso", "🔔 Avisar al equipo"], ["grupo", "👥 Crear grupo de WhatsApp"], ["si", "❓ Si…"]] as const).map(([k, t]) => (
           <button key={k} type="button" onClick={() => { onElegir(k); setAbierto(false); }}>{t}</button>
         ))}
       </div>}
@@ -255,6 +258,7 @@ function Paso({ p, ctx, cambiar, quitar, mover }: { p: PasoFlujo; ctx: Ctx; camb
         {p.tipo === "si" && <EdCond c={p.cond} editor={ctx.editor} cambiar={(cond) => cambiar({ cond })} />}
         {p.tipo === "estado" && <label className="ge-campo">Nuevo estado<select value={p.estado} disabled={!ctx.editor} onChange={(e) => cambiar({ estado: e.target.value })}>
           {ESTADOS_ELEGIBLES.map((e) => <option key={e.k} value={e.k}>{e.t}</option>)}</select></label>}
+        {p.tipo === "grupo" && <EdGrupo p={p} ctx={ctx} cambiar={cambiar} />}
         {p.tipo === "nota" && <label className="ge-campo">Texto de la nota (la ve el setter en la conversación del lead)
           <textarea rows={2} value={p.texto} disabled={!ctx.editor} onChange={(e) => cambiar({ texto: e.target.value })} /></label>}
       </div>}
@@ -267,6 +271,31 @@ function Paso({ p, ctx, cambiar, quitar, mover }: { p: PasoFlujo; ctx: Ctx; camb
       </div>}
     </div>
   );
+}
+
+function EdGrupo({ p, ctx, cambiar }: { p: Extract<PasoFlujo, { tipo: "grupo" }>; ctx: Ctx; cambiar: (c: Partial<PasoFlujo>) => void }) {
+  const { editor } = ctx;
+  const marcar = (l: MiembroGrupo[] | undefined, k: MiembroGrupo, on: boolean) => (on ? [...new Set([...(l ?? []), k])] : (l ?? []).filter((x) => x !== k));
+  return <>
+    <label className="ge-campo">Nombre del grupo<input type="text" value={p.nombre} disabled={!editor} maxLength={100} onChange={(e) => cambiar({ nombre: e.target.value })} />
+      <small>Puedes usar {"{nombre}"}, {"{closer}"}, {"{calendario}"}, {"{fecha}"}…</small></label>
+    <label className="ge-campo">Lo crea el número<select value={p.desde ?? ""} disabled={!editor} onChange={(e) => cambiar({ desde: e.target.value })}>
+      <option value="">El número principal de la empresa</option><option value="closer">El WhatsApp del closer</option><option value="setter">El WhatsApp del setter</option>
+      {ctx.numeros.map((n) => <option key={n.id} value={n.id}>{n.nombre}</option>)}</select>
+      <small>Tiene que ser un número conectado por QR: la API oficial de Meta no crea grupos. Si el elegido no vale, se usa el principal conectado por QR. Ese número entra siempre y queda de administrador.</small></label>
+    <p className="ge-lbl">Quién entra</p>
+    <div className="frm-fila">
+      {MIEMBROS_GRUPO.map((m) => <label key={m.k} className="frm-check"><input type="checkbox" checked={p.miembros.includes(m.k)} disabled={!editor} onChange={(e) => cambiar({ miembros: marcar(p.miembros, m.k, e.target.checked) })} /> {m.t}</label>)}
+    </div>
+    <label className="ge-campo">Otros teléfonos (opcional)<input type="text" value={p.otros ?? ""} disabled={!editor} placeholder="+34 600 000 000, +34 611 111 111" onChange={(e) => cambiar({ otros: e.target.value })} /></label>
+    <p className="ge-lbl">Administradores (además del número que lo crea)</p>
+    <div className="frm-fila">
+      {MIEMBROS_GRUPO.filter((m) => p.miembros.includes(m.k)).map((m) => <label key={m.k} className="frm-check"><input type="checkbox" checked={!!p.admins?.includes(m.k)} disabled={!editor} onChange={(e) => cambiar({ admins: marcar(p.admins, m.k, e.target.checked) })} /> {m.t}</label>)}
+    </div>
+    <label className="ge-campo">Descripción del grupo (opcional)<textarea rows={2} value={p.descripcion ?? ""} disabled={!editor} onChange={(e) => cambiar({ descripcion: e.target.value })} /></label>
+    <label className="ge-campo">Primer mensaje en el grupo (opcional)<textarea rows={3} value={p.mensaje ?? ""} disabled={!editor} onChange={(e) => cambiar({ mensaje: e.target.value })} /></label>
+    <small className="meta">Si WhatsApp no deja añadir a alguien (por su privacidad), le llega por privado el enlace para entrar. El grupo se crea una sola vez por llamada, y el enlace queda en la nota de su conversación. El teléfono del equipo sale de su ficha en Equipo; el del coach, de la ficha del cliente.</small>
+  </>;
 }
 
 function EdCond({ c, editor, cambiar }: { c: CondFlujo; editor: boolean; cambiar: (c: CondFlujo) => void }) {

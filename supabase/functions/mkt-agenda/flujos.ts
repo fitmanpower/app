@@ -16,6 +16,8 @@ export type DepsFlujos = {
   variables: (citaId: string) => Promise<Record<string, string>>;
   whatsapp: (eid: string, desde: string, para: string, texto: string, closer?: Persona | null, media?: AdjuntoFlujo, porIA?: boolean) => Promise<boolean>;
   email: (eid: string, para: string, asunto: string, texto: string, closer?: Persona | null, desde?: string | null) => Promise<boolean>;
+  /** Crea el grupo de WhatsApp de un paso «grupo» para esa llamada. */
+  grupo: (p: Extract<PasoFlujo, { tipo: "grupo" }>, ctx: { cita: any; agenda: Agenda; closer: Persona | null }, vars: Record<string, string>) => Promise<{ ok: boolean; detalle: string; url?: string }>;
 };
 
 const ESPERA_MAX_PASOS = 25;
@@ -244,6 +246,11 @@ ${p.ia?.instrucciones ? `\nQUÉ TIENE QUE DECIR:\n${rellenar(p.ia.instrucciones,
           log.push({ at, paso: p.id, tipo: "mensaje", ok: r.ok, detalle: r.detalle });
           await notaLead(db, ctx.cita.empresa_id, { persona_id: ctx.cita.persona_id, email: ctx.cita.email, telefono: ctx.cita.telefono, instagram: ctx.cita.instagram },
             `🤖 Automatización «${flujo.nombre || "Prellamada"}»: ${r.ok ? "📨 " + r.detalle : "⚠ " + r.detalle}`, { minutos: 1, crear: false });
+        } else if (p.tipo === "grupo") {
+          const r = await d.grupo(p, ctx as any, vars);
+          log.push({ at, paso: p.id, tipo: "grupo", ok: r.ok, detalle: r.detalle });
+          await notaLead(db, ctx.cita.empresa_id, { persona_id: ctx.cita.persona_id, email: ctx.cita.email, telefono: ctx.cita.telefono, instagram: ctx.cita.instagram },
+            `🤖 Automatización «${flujo.nombre || "Prellamada"}»: ${r.ok ? "👥 " : "⚠ "}${r.detalle}`, { minutos: 1, crear: false });
         } else if (p.tipo === "nota") {
           const t = rellenar(p.texto, vars);
           await notaLead(db, ctx.cita.empresa_id, { persona_id: ctx.cita.persona_id, email: ctx.cita.email, telefono: ctx.cita.telefono, instagram: ctx.cita.instagram }, `🤖 ${t}`, { minutos: 1, crear: false });
