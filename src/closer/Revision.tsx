@@ -8,7 +8,8 @@ import { leerRevisiones, pedirRevision, responderRevision, revisionVista, type R
 import { fechaHora } from "./logica";
 
 /** Estados de Calendarios en los que la llamada ya se hizo. */
-export const ESTADOS_HECHA = ["realizada", "cerrada", "no_cerrada", "realizada_no_cualifica"];
+// Igual que mkt_estado_hecha en la base de datos (también follow-up, reserva y devolución).
+export const ESTADOS_HECHA = ["realizada", "en_fup", "reserva", "cerrada", "no_cerrada", "devolucion", "realizada_no_cualifica"];
 export const llamadaHecha = (estado: string) => ESTADOS_HECHA.includes(estado);
 
 export function useEsRevisor() {
@@ -28,9 +29,9 @@ export function ModalPedirRevision({ citaId, nombre, onCerrar, onListo }: { cita
   };
   return (
     <div className="cl-modal" role="presentation" onClick={(e) => { if (e.target === e.currentTarget && !enviando) onCerrar(); }}>
-      <div className="cl-modal-c" role="dialog" aria-label="Pedir revisión">
+      <div className="cl-modal-c" role="dialog" aria-label="Solicitar revisión">
         <div className="cl-modal-cab">
-          <div><h2>Pedir revisión</h2><small>{nombre}</small></div>
+          <div><h2>Solicitar revisión</h2><small>{nombre}</small></div>
           <button type="button" className="btn ghost mini" onClick={onCerrar} aria-label="Cerrar">✕</button>
         </div>
         <p className="mut">Le llegará a tu head closer para que la escuche y te diga qué mejorar.</p>
@@ -41,7 +42,7 @@ export function ModalPedirRevision({ citaId, nombre, onCerrar, onListo }: { cita
         {error && <p className="cl-error">{error}</p>}
         <div className="cl-modal-pie">
           <button type="button" className="btn ghost" onClick={onCerrar}>Cancelar</button>
-          <button type="button" className="btn primary" onClick={enviar} disabled={enviando || !motivo.trim()}>{enviando ? "Enviando…" : "Pedir revisión"}</button>
+          <button type="button" className="btn primary" onClick={enviar} disabled={enviando || !motivo.trim()}>{enviando ? "Enviando…" : "Solicitar revisión"}</button>
         </div>
       </div>
     </div>
@@ -87,7 +88,7 @@ export function BloqueRevision({ citaId, hecha, grabacionId, nombre, compacto, o
   return (
     <section className={compacto ? "crm-sec" : "cl-bloque"}>
       <h2>🔎 Revisión de la llamada<span className="sp" />
-        {hecha && !abierta && <button type="button" className="btn mini" onClick={() => setPedir(true)}>Pedir revisión</button>}</h2>
+        {hecha && !abierta && <button type="button" className="btn mini" onClick={() => setPedir(true)}>Solicitar revisión</button>}</h2>
       {!rs.length && <p className="mut">¿Quieres que tu head closer escuche esta llamada? Pide revisión y cuéntale por qué.</p>}
       <ul className="cl-revs">
         {rs.map((r) => (
