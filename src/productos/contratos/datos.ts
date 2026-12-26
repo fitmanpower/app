@@ -3,7 +3,7 @@ import { supabase } from "@/lib/supabase";
 import { fallo } from "@/marketing/datos/sesion";
 import { conAjustes, emailValido, type Ajustes, type Estado, type Pago, type Para, type Valores } from "./contrato";
 
-export type Plantilla = { id: string; empresa_id: string; nombre: string; texto: string; productos: string[]; /** true = con garantía, false = sin ella, vacío = no depende de eso. */ garantia?: boolean | null; para?: Para; archivada: boolean; updated_at: string };
+export type Plantilla = { id: string; empresa_id: string; nombre: string; texto: string; /** Los que usan este contrato. */ productos: string[]; para?: Para; archivada: boolean; updated_at: string };
 export type ContratoFila = {
   id: string; numero: string; token: string; compra_id: string | null; persona_id: string | null; plantilla_id: string | null; titulo: string; programa: string; cliente_nombre: string; cliente_email: string; cliente_telefono: string | null;
   closer_nombre: string | null; closer_email: string | null; coach_nombre: string | null; coach_email: string | null; estado: Estado; enviado_at: string; visto_at: string | null; caduca_at: string; firmado_at: string | null; pdf_ruta: string | null; recordatorios: number; para?: Para; equipo_id?: string | null;
@@ -95,6 +95,12 @@ export async function guardarPlantilla(p: Partial<Plantilla> & { empresa_id: str
   fallo(error);
   if (!data?.length) throw new Error("No tienes permiso para cambiarla.");
   return data[0].id as string;
+}
+/** Vincula o quita un contrato de un producto, sin tocar sus otros productos. */
+export async function vincular(eid: string, plantilla: string, producto: string, si: boolean) {
+  const p = (await leerPlantillas(eid)).find((x) => x.id === plantilla);
+  if (!p) throw new Error("Esa plantilla ya no existe.");
+  await guardarPlantilla({ id: p.id, empresa_id: eid, productos: [...p.productos.filter((x) => x !== producto), ...(si ? [producto] : [])] });
 }
 export async function leerAjustes(eid: string): Promise<Ajustes> {
   const { data, error } = await supabase().from("mkt_ctr_ajustes").select("datos").eq("empresa_id", eid).maybeSingle();

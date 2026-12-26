@@ -1,11 +1,11 @@
 "use client";
-// Contrato al cerrar una venta: se marca con o sin garantía y cómo mandarlo. Al guardar la venta sale solo, ya relleno.
+// Contrato al cerrar una venta: sale el que tenga vinculado el producto (si hay varios, se elige) y se marca cómo mandarlo. Al guardar la venta sale solo, ya relleno.
 // Lo usan el cierre de Llamadas de venta y «Añadir programa» en la ficha.
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { emailValido, ESTADOS, faltan, nombreVar, valoresDe } from "./contrato";
 import { contratoDeCita, enviarContrato, leerAjustes, leerEquipo, leerPlantillas, leerVentas, type ContratoFila, type Plantilla, type Via } from "./datos";
-import { opcionesPara } from "./elegir";
+import { contratosDe } from "./elegir";
 import { EnviarContrato } from "./Enviar";
 import { EnlaceListo } from "./EnlaceListo";
 import "./contratos.css";
@@ -26,9 +26,9 @@ export function ContratoAlCerrar({ eid, producto, email, cita, yaCerrada, onCamb
     // Si no se puede leer, el cierre sigue como siempre y el contrato se envía después desde Contratos.
     Promise.all([leerPlantillas(eid), leerAjustes(eid), cita && yaCerrada ? contratoDeCita(cita) : null]).then(([p, a, c]) => { setPs(p.filter((x) => x.texto.trim())); setSinFirma(!a.firma); setYa(c); }, () => setPs([]));
   }, [eid, cita, yaCerrada]);
-  const ops = useMemo(() => opcionesPara(ps ?? [], producto), [ps, producto]);
+  const ops = useMemo(() => contratosDe(ps ?? [], producto), [ps, producto]);
   const elegida = ops.length === 1 ? ops[0].id : ops.find((o) => o.id === pl)?.id ?? null;
-  const hay = !!ps?.length && !ya;
+  const hay = !!ops.length && !ya;
   const falta = via === "no" ? null : !elegida ? "Marca qué contrato se le manda." : via === "email" && !emailValido(correo.trim()) ? "Pon el email del cliente para mandarle el contrato, o elige «Con un enlace»." : null;
   useEffect(() => {
     onCambio(!hay ? null : { via, plantilla: elegida, email: correo.trim(), falta });
@@ -37,14 +37,15 @@ export function ContratoAlCerrar({ eid, producto, email, cita, yaCerrada, onCamb
   }, [hay, via, elegida, correo, falta]);
 
   if (ya) return <p className="cl-ancho pr-nota">Contrato: <Link href={`/productos/contratos/${ya.id}`}>{ESTADOS[ya.estado].t.toLowerCase()}</Link>. {ya.estado === "firmado" ? "Lo firmado no cambia aunque cambies la venta." : "Si cambias la venta, ábrelo y pulsa «Corregir»."}</p>;
-  if (!hay) return null;
+  // El producto no tiene ninguno: no se manda nada, y se dice.
+  if (!hay) return ps?.length && producto ? <p className="cl-ancho pr-nota">📄 Este producto no tiene contrato vinculado: no se manda ninguno. Se vincula en Productos, dentro del producto.</p> : null;
   const VIAS: { k: Via | "no"; t: string }[] = [{ k: "email", t: "Por email" }, { k: "enlace", t: "Con un enlace" }, { k: "no", t: "Ahora no" }];
   return (
     <div className="cl-ancho ct-alcerrar">
       <span className="cl-lbl">📄 Contrato</span>
       <div className="cl-pagos" role="radiogroup" aria-label="Cómo se le manda el contrato">{VIAS.map((x) => <button key={x.k} type="button" role="radio" aria-checked={via === x.k} onClick={() => setVia(x.k)}>{x.t}</button>)}</div>
       {via !== "no" && <>
-        {ops.length > 1 && <div className="cl-pagos" role="radiogroup" aria-label="Qué contrato">{ops.map((o) => <button key={o.id} type="button" role="radio" aria-checked={elegida === o.id} onClick={() => setPl(o.id)}>{o.t}</button>)}</div>}
+        {ops.length === 1 ? <p className="pr-nota"><b>{ops[0].nombre}</b></p> : <div className="cl-pagos" role="radiogroup" aria-label="Qué contrato">{ops.map((o) => <button key={o.id} type="button" role="radio" aria-checked={elegida === o.id} onClick={() => setPl(o.id)}>{o.nombre}</button>)}</div>}
         {via === "email" && <input className="cl-input" type="email" value={correo} onChange={(e) => setCorreo(e.target.value)} placeholder="Email del cliente" aria-label="Email del cliente" />}
         <p className="pr-nota">{via === "email" ? "Al guardar le llega ya relleno." : "Al guardar te sale el enlace para mandárselo por WhatsApp, y queda como enviado."} El cliente solo pone sus datos y firma.</p>
         {sinFirma && <p className="cl-aviso">Aún no está puesta la firma de la empresa: saldrá sin ella. Se pone en Productos › Contratos › Avisos y firma.</p>}

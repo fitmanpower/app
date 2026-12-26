@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { enlaceWhatsApp, opcionesPara } from "./elegir.ts";
+import { enlaceWhatsApp, contratosDe } from "./elegir.ts";
 import { bloques } from "../../formularios/rico-texto.ts";
 import { AJUSTES, alFirmar, conAjustes, emailsMomento, enTexto, faltan, importar, pideCliente, rellenar, sumar, textoPagos, valoresDe, type DatosEmail } from "./contrato.ts";
 
@@ -45,15 +45,13 @@ test("sin fecha de inicio, el contrato empieza el día que se firma", () => {
   assert.equal(alFirmar(valoresDe(venta), "2027-01-02").fecha_inicio, "4 de enero de 2027");
   assert.deepEqual(faltan(t, valoresDe({ ...venta, inicio: null, meses: null })), ["fecha_fin"]);
 });
-test("al cerrar: con o sin garantía, y la propia del producto manda", () => {
-  const p = (id: string, garantia: boolean | null, productos: string[] = []) => ({ id, nombre: id.toUpperCase(), garantia, productos }), dos = [p("sin", false), p("con", true)];
-  assert.deepEqual(opcionesPara(dos, "x"), [{ id: "con", t: "Con garantía" }, { id: "sin", t: "Sin garantía" }]);
-  assert.deepEqual(opcionesPara([...dos, p("con-x", true, ["x"])], "x").map((o) => o.id), ["con-x", "sin"]);
-  assert.deepEqual(opcionesPara([...dos, p("mes", null, ["x"])], "x"), [{ id: "mes", t: "MES" }]);
-  assert.deepEqual(opcionesPara([...dos, p("mes", null, ["x"])], "y").map((o) => o.id), ["con", "sin"]);
-  assert.deepEqual(opcionesPara([p("a", null), p("b", null)], null).map((o) => o.t), ["A", "B"]);
-  assert.deepEqual(opcionesPara([], "x"), []);
-  assert.deepEqual(opcionesPara([...dos, { ...p("equipo", null), para: "equipo" }], "x").map((o) => o.id), ["con", "sin"]);
+test("al cerrar: solo los contratos vinculados al producto", () => {
+  const p = (id: string, productos: string[] = [], para = "cliente") => ({ id, nombre: id, productos, para }), ids = (ps: ReturnType<typeof p>[], x: string | null) => contratosDe(ps, x).map((o) => o.id);
+  const ps = [p("a", ["x", "y"]), p("b", ["x"]), p("suelta"), p("equipo", ["x"], "equipo")];
+  assert.deepEqual(ids(ps, "x"), ["a", "b"]);
+  assert.deepEqual(ids(ps, "y"), ["a"]);
+  assert.deepEqual(ids(ps, "z"), []);
+  assert.deepEqual(ids(ps, null), []);
 });
 test("WhatsApp con el prefijo", () => {
   assert.equal(enlaceWhatsApp("600 11 12 22", "a b"), "https://wa.me/34600111222?text=a%20b");

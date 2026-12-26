@@ -9,7 +9,7 @@ import { euros, importes, opcionesCuotas, textoForma, vigente, type Catalogo } f
 import { emailValido, faltan, nombreVar, sumar, usadas, valoresDe, VARIABLES, type Ajustes, type Pago, type Valores, type Venta } from "./contrato";
 import { enviarContrato, leerAjustes, leerEquipo, leerPlantillas, leerVentas, resumenEmails, type Contrato, type Plantilla, type VentaContrato, type Via } from "./datos";
 import { Documento } from "./Documento";
-import { opcionesPara } from "./elegir";
+import { contratosDe } from "./elegir";
 import { EnlaceListo } from "./EnlaceListo";
 import { leerEquipo as leerGente } from "@/ventas/datos";
 import type { Persona } from "@/ventas/logica";
@@ -78,13 +78,13 @@ export function EnviarContrato({ eid, venta: ventaIni, ventas, para, plantilla, 
     });
   }, [eid]);
 
+  const soloEquipo = !!plantilla && ps0?.find((p) => p.id === plantilla)?.para === "equipo";
   // Los contratos del equipo solo los envían los administradores.
-  const eligeEquipo = admin && !!ventas;
+  const eligeEquipo = admin && !!ventas && (!plantilla || soloEquipo);
   useEffect(() => { if (eligeEquipo) leerGente(eid).then((xs) => setGente(xs.filter((x) => x.activo)), () => {}); }, [eid, eligeEquipo]);
   const deEquipo = !!equipoId;
   const ps = useMemo(() => ps0?.filter((p) => (p.para === "equipo") === deEquipo) ?? null, [ps0, deEquipo]);
 
-  const soloEquipo = !!plantilla && ps0?.find((p) => p.id === plantilla)?.para === "equipo";
   const emailDe = (nombre: string) => equipo.find((x) => x.nombre.trim().toLowerCase() === nombre.trim().toLowerCase())?.email ?? "";
   const elegirVenta = (id: string) => {
     const v = ventas?.find((x) => x.compra_id === id) ?? null;
@@ -97,8 +97,13 @@ export function EnviarContrato({ eid, venta: ventaIni, ventas, para, plantilla, 
     elegirVenta(""); setSinVenta(false); setEquipoId(id); setVerDatos(true); setCli({ nombre: g?.nombre ?? "", email: g?.email ?? "", telefono: g?.telefono ?? "" });
   };
   const elegirQuien = (x: string) => { if (x.startsWith("eq:")) return elegirGente(x.slice(3)); setEquipoId(null); setVerDatos(false); setSinVenta(x === "sin"); elegirVenta(x === "sin" ? "" : x); };
-  const sugeridas = deEquipo ? ps ?? [] : opcionesPara(ps ?? [], producto);
-  const pl = ps?.find((p) => p.id === plId) ?? (sugeridas.length === 1 ? ps?.find((p) => p.id === sugeridas[0].id) : null) ?? null;
+  const delCatalogo = !corrige && !deEquipo && (para || (sinVenta && !soloEquipo));
+  // Entrando por una plantilla ya está elegida. Si no, los contratos del producto; y si no tiene ninguno, se elige entre todos.
+  const fija = ps?.find((p) => p.id === plantilla), actual = corrige && ps?.find((p) => p.id === corrige.plantilla_id);
+  const suyos = fija ? [fija] : actual && !deEquipo ? (ps ?? []).filter((p) => p.id === actual.id || p.productos.some((x) => actual.productos.includes(x))) : contratosDe(ps ?? [], producto);
+  const faltaProducto = !!delCatalogo && !producto && !fija, sinVincular = !deEquipo && !!producto && !suyos.length;
+  const ops = deEquipo && !fija ? ps ?? [] : faltaProducto ? [] : suyos.length ? suyos : ps ?? [];
+  const pl = ops.find((p) => p.id === plId) ?? (ops.length === 1 && !sinVincular ? ops[0] : null);
   // Con la duración cambiada a mano no se sabe calcular cuándo acaba.
   const duraOtra = mano.duracion !== undefined && mano.duracion !== corrige?.valores.duracion;
   const valores = useMemo<Valores>(() => ({ ...(base ? valoresDe(base) : {}), ...mano, ...(duraOtra ? { plazo: "" } : {}), nombre: cli.nombre, email: cli.email, telefono: cli.telefono ?? "", closer: closer.nombre, coach: coach.nombre }), [base, mano, duraOtra, cli, closer.nombre, coach.nombre]);
@@ -109,7 +114,7 @@ export function EnviarContrato({ eid, venta: ventaIni, ventas, para, plantilla, 
 
   const enviar = async (via: Via) => {
     setError(null);
-    if (!pl) return setError("Elige qué contrato le mandas.");
+    if (!pl) return setError(faltaProducto ? "Elige el producto." : "Elige qué contrato le mandas.");
     if (!cli.nombre.trim()) return setError("Pon el nombre de quien firma.");
     if (via === "email" ? !emailValido(cli.email.trim()) : cli.email.trim() && !emailValido(cli.email.trim())) return setError(via === "email" ? "Pon su email, o usa «Copiar enlace»." : "Ese email no es válido. Corrígelo o déjalo vacío.");
     if (sin.length) setVerDatos(true);
@@ -135,7 +140,7 @@ export function EnviarContrato({ eid, venta: ventaIni, ventas, para, plantilla, 
   return (
     <div className="cl-modal" role="presentation" onClick={(e) => { if (e.target === e.currentTarget && !yendo) onCerrar(); }}>
       <div className="cl-modal-c ct-enviar" role="dialog" aria-label="Enviar contrato">
-        <div className="cl-modal-cab"><div><h2>{corrige ? "Corregir y volver a enviar" : "Enviar contrato"}</h2>{corrige && <small>El contrato {corrige.numero} se anula y su enlace deja de valer.</small>}</div><button type="button" className="btn ghost mini" onClick={onCerrar} aria-label="Cerrar">✕</button></div>
+        <div className="cl-modal-cab"><div><h2>{corrige ? "Corregir y volver a enviar" : "Enviar contrato"}</h2>{corrige && <small>El contrato {corrige.numero} se anula y su enlace deja de valer.</small>}{!corrige && pl && ops.length === 1 && <small>{pl.nombre}</small>}</div><button type="button" className="btn ghost mini" onClick={onCerrar} aria-label="Cerrar">✕</button></div>
         {!ps || !cat || !aj ? <p className="pr-nota">{error ?? "Cargando…"}</p> : !ps.length && !soloEquipo && (!deEquipo || para || corrige) ? <div className="empty">{deEquipo ? "Primero hace falta una plantilla para el equipo. En la plantilla se marca «Para alguien del equipo»." : "Primero hace falta una plantilla."} <Link href="/productos/contratos/plantillas">Ir a Plantillas</Link></div> : <div className="ct-dos">
           <div className="ct-form">
             <div className="cl-campos">
@@ -143,10 +148,11 @@ export function EnviarContrato({ eid, venta: ventaIni, ventas, para, plantilla, 
               {(soloEquipo ? !!gente.length : !!ventas?.length || !!gente.length) && <label className="cl-ancho">¿A quién?<select value={equipoId ? `eq:${equipoId}` : sinVenta && !soloEquipo ? "sin" : venta?.compra_id ?? ""} onChange={(e) => elegirQuien(e.target.value)}>
                 <option value="">— Elige —</option>{!soloEquipo && <>{!!ventas?.length && <optgroup label="Ventas sin contrato">{ventas.map((v) => <option key={v.compra_id} value={v.compra_id}>{v.nombre || v.email || "Sin nombre"} · {v.programa}</option>)}</optgroup>}<option value="sin">Otro cliente, sin venta en la app</option></>}
                 {!!gente.length && <optgroup label="Equipo">{gente.map((g) => <option key={g.id} value={`eq:${g.id}`}>{g.nombre}</option>)}</optgroup>}</select></label>}
-              {((sinVenta && !soloEquipo) || (para && !deEquipo)) && <DelCatalogo cat={cat} onCambio={(v, p) => { setBase(v); setProducto(p); setMano({}); }} />}
+              {delCatalogo && <DelCatalogo cat={cat} onCambio={(v, p) => { setBase(v); setProducto(p); setMano({}); if (p !== producto) setPlId(plantilla ?? null); }} />}
               {deEquipo && !ps.length && <p className="cl-ancho cl-aviso">Primero hace falta una plantilla para el equipo. <Link href="/productos/contratos/plantillas">Ir a Plantillas</Link></p>}
               {listo && !!ps.length && <>
-                {ps.length > 1 && <div className="cl-ancho"><span className="cl-lbl">¿Qué contrato? *</span><div className="cl-pagos" role="radiogroup" aria-label="Qué contrato">{ps.map((p) => <button key={p.id} type="button" role="radio" aria-checked={pl?.id === p.id} onClick={() => setPlId(p.id)}>{p.nombre}</button>)}</div></div>}
+                {sinVincular && <p className="cl-ancho pr-nota">Este producto no tiene contrato vinculado. Elige cuál mandar.</p>}
+                {(ops.length > 1 || sinVincular) && <div className="cl-ancho"><span className="cl-lbl">¿Qué contrato? *</span><div className="cl-pagos" role="radiogroup" aria-label="Qué contrato">{ops.map((p) => <button key={p.id} type="button" role="radio" aria-checked={pl?.id === p.id} onClick={() => setPlId(p.id)}>{p.nombre}</button>)}</div></div>}
                 <label>{deEquipo ? "Nombre *" : "Nombre del cliente *"}<input value={cli.nombre} onChange={(e) => setCli({ ...cli, nombre: e.target.value })} /></label>
                 <label>{deEquipo ? "Email" : "Email del cliente"}<input type="email" value={cli.email} onChange={(e) => setCli({ ...cli, email: e.target.value })} /></label>
                 {!!sin.length && <p className="cl-ancho cl-aviso">Falta por rellenar: {sin.map(nombreVar).join(", ")}.</p>}
