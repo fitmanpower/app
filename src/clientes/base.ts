@@ -7,6 +7,8 @@ export const pd = (s: any) => { const [y, m, d] = String(s || "").split("-").map
 export const today = () => ds(new Date());
 export const nowStamp = () => { const d = new Date(); return ds(d) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes()); };
 export const addD = (s: string, n: number) => { const d = pd(s); d.setDate(d.getDate() + n); return ds(d); };
+/** Mismo día n meses después (31 ene + 1 mes = 28 feb). */
+export const sumaMeses = (s: string, n: number) => { const d = pd(s), dia = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + n); d.setDate(Math.min(dia, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())); return ds(d); };
 export const MES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 export const MESL = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 export const DIA = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];

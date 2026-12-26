@@ -3,12 +3,13 @@
 // Fuente oficial de cada cosa (una sola por métrica):
 //   · Cuadro de mandos › CEO          → crecimiento, servicio, resumen de ventas y marketing por mes, y objetivos
 //   · Finanzas (oficial) › GLOBAL     → facturación, gastos, beneficio, recolectado vs contratado, CAC
-//   · Finanzas (oficial) › Ingresos   → registro de pagos (espejo en mkt_fin_pagos, apartado Finanzas)
+//   · Finanzas (oficial) › Ingresos   → registro de pagos (espejo en mkt_fin_pagos, apartado Finanzas). Es la única pestaña en la que se escribe:
+//     una fila nueva por cada pago cobrado en la app que aún no esté (POST ?accion=apuntar cada 5 min si hay alguno, y tras cada lectura)
 //   · Marketing y ventas › Setter KPI y Setter KPI IA → setting por setter y sistema de captación
 //   · Marketing y ventas › 📞 Llamadas → closing por closer, setter y sistema (no se importa nada al CRM)
-// Acceso: credencial «sheets» (Google, permiso spreadsheets.readonly) que se conecta en Configuración › Conexiones.
+// Acceso: credencial «sheets» (Google, permiso spreadsheets; con spreadsheets.readonly solo lee) que se conecta en Configuración › Conexiones.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { leerCeo, leerFinanzas, leerIngresos, leerLlamadas, leerSetter, type Fila } from "./hojas.ts";
+import { leerCeo, leerFinanzas, leerIngresos, peticionIngresos, leerLlamadas, leerSetter, type Fila } from "./hojas.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type, apikey, x-client-info, x-sync-key" };
@@ -35,7 +36,7 @@ async function token(eid: string) {
   });
   const j = await r.json();
   if (!j.access_token) throw new Error(`Google: ${j.error_description ?? j.error ?? r.status}. Vuelve a conectar Google Sheets.`);
-  return j.access_token as string;
+  return { t: j.access_token as string, escribir: String(j.scope ?? "").split(" ").includes("https://www.googleapis.com/auth/spreadsheets") };
 }
 /** Varias pestañas de un libro de una vez, con los números sin formato (0,5 = 50 %; fechas como número de serie). */
 async function rangos(t: string, libro: string, rs: string[]) {
@@ -62,10 +63,43 @@ async function guardar(eid: string, fuente: string, filas: Fila[], anios: number
   }
 }
 
+const HOJA_INGRESOS = 78986419;
+async function leerPagos(eid: string, t: string, libro: string) {
+  const [g] = await rangos(t, libro, ["Ingresos!A1:Z20000"]);
+  const { data, error } = await db.rpc("mkt_fin_sincronizar", { eid, filas: leerIngresos(g) });
+  if (error) throw new Error(error.message);
+  return { n: Number(data), cabecera: g[0] };
+}
+/** Escribe los pagos cobrados en la app que no están en el Sheet. Hay que llamarla justo después de leerlo. */
+async function apuntar(eid: string, t: string, libro: string, cabecera: any[]) {
+  peticionIngresos(cabecera, [], HOJA_INGRESOS); // si faltan columnas, falla antes de reservar nada
+  const { data, error } = await db.rpc("mkt_fin_apuntar_tomar", { p_empresa: eid });
+  if (error) throw new Error(error.message);
+  const xs = (data ?? []) as { id: string; fila: Record<string, unknown> }[];
+  if (!xs.length) return 0;
+  const r = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${libro}:batchUpdate`, {
+    method: "POST", headers: { authorization: `Bearer ${t}`, "content-type": "application/json" }, body: JSON.stringify(peticionIngresos(cabecera, xs.map((x) => x.fila), HOJA_INGRESOS)),
+  });
+  // Si falla o no se sabe si llegó, quedan «enviando»: la próxima lectura mira si están y, si no, se repiten.
+  if (!r.ok) throw new Error(`Sheets ${r.status} al escribir: ${(await r.json().catch(() => null))?.error?.message ?? "no se pudo"}`);
+  const h = await db.rpc("mkt_fin_apuntar_hecho", { p_ids: xs.map((x) => x.id) });
+  if (h.error) throw new Error(h.error.message);
+  await leerPagos(eid, t, libro).catch(() => {}); // para verlos ya en Finanzas; si falla, los trae la siguiente lectura
+  return xs.length;
+}
+async function soloApuntar(eid: string) {
+  const { data: cx } = await db.from("mkt_conexiones").select("cfg").eq("empresa_id", eid).eq("herramienta", "sheets").maybeSingle();
+  const libro = ((cx?.cfg as any)?.libros?.finanzas ?? LIBROS_FMP.finanzas) as string;
+  const { t, escribir } = await token(eid);
+  if (!escribir) return { apuntados: 0, aviso: "Google Sheets está conectado solo para leer" };
+  const { cabecera } = await leerPagos(eid, t, libro);
+  return { apuntados: await apuntar(eid, t, libro, cabecera) };
+}
+
 async function sync(eid: string) {
   const { data: cx } = await db.from("mkt_conexiones").select("cfg").eq("empresa_id", eid).eq("herramienta", "sheets").maybeSingle();
   const libros: Libros = { ...LIBROS_FMP, ...((cx?.cfg as any)?.libros ?? {}) };
-  const t = await token(eid);
+  const { t, escribir } = await token(eid);
   const res: Record<string, number | string> = {};
   const paso = async (k: string, fn: () => Promise<number>) => {
     try { res[k] = await fn(); } catch (e) { res[k] = "error: " + String((e as Error).message ?? e).slice(0, 200); }
@@ -83,10 +117,9 @@ async function sync(eid: string) {
     return f.length;
   });
   await paso("pagos", async () => {
-    const [g] = await rangos(t, libros.finanzas, ["Ingresos!A1:Z20000"]);
-    const { data, error } = await db.rpc("mkt_fin_sincronizar", { eid, filas: leerIngresos(g) });
-    if (error) throw new Error(error.message);
-    return Number(data);
+    const { n, cabecera } = await leerPagos(eid, t, libros.finanzas);
+    if (escribir) await paso("apuntados", () => apuntar(eid, t, libros.finanzas, cabecera));
+    return n;
   });
   await paso("setting", async () => {
     const hs = await rangos(t, libros.ventas, ["'💬  Setter KPI'!A1:K20000", "'Setter KPI IA'!A1:K20000"]);
@@ -105,17 +138,22 @@ async function sync(eid: string) {
     ? `Con fallos: ${errores.map(([k, v]) => `${k} (${String(v).slice(7)})`).join(" · ")}`
     : `Sheets leídos · ${Object.values(res).reduce((s: number, v) => s + Number(v), 0)} valores`;
   await db.from("mkt_conexiones").upsert({ empresa_id: eid, herramienta: "sheets", estado: errores.length === Object.keys(res).length ? "error" : "ok", detalle: detalle.slice(0, 300),
-    cfg: { ...((cx?.cfg as object) ?? {}), libros, leido_at: new Date().toISOString(), resultado: res }, updated_at: new Date().toISOString() });
+    cfg: { ...((cx?.cfg as object) ?? {}), libros, escribir, leido_at: new Date().toISOString(), resultado: res }, updated_at: new Date().toISOString() });
   return res;
 }
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
   const url = new URL(req.url);
-  if (url.searchParams.get("accion") !== "sync") return json({ error: "Acción no válida" }, 400);
+  const accion = url.searchParams.get("accion");
+  if (accion !== "sync" && accion !== "apuntar") return json({ error: "Acción no válida" }, 400);
   const { data: k } = await db.from("mkt_config").select("valor").eq("clave", "sync_key").maybeSingle();
   if (!k?.valor || req.headers.get("x-sync-key") !== k.valor) return json({ error: "Sin permiso" }, 401);
   const una = url.searchParams.get("empresa");
+  if (accion === "apuntar") {
+    if (!una) return json({ error: "Falta la empresa" }, 400);
+    try { return json(await soloApuntar(una)); } catch (e) { return json({ error: String((e as Error).message ?? e).slice(0, 300) }, 500); }
+  }
   let eids: string[];
   if (una) eids = [una];
   else {

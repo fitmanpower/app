@@ -6,9 +6,9 @@ import "@/closer/closer.css";
 import { useMarketing } from "@/marketing/Contexto";
 import { hoyLocal } from "./Contexto";
 import { SoltarComprobante, VerComprobantes } from "./Comprobantes";
-import { borrarCobro, borrarComprobante, crearCompra, estadoCompra, guardarCobro, leerCatalogo, leerCompras, leerComprobantes, subirComprobantes, type Comprobante } from "./datos";
+import { borrarCobro, borrarComprobante, crearCompra, estadoCompra, guardarCobro, leerCatalogo, leerCompras, leerComprobantes, leerEnFinanzas, subirComprobantes, type Comprobante, type EnFinanzas } from "./datos";
 import { ElegirOferta, type Eleccion } from "./ElegirOferta";
-import { cuentas, euros, type Catalogo, type Cobro, type Compra } from "./logica";
+import { cuentas, euros, revisarEnFinanzas, type Catalogo, type Cobro, type Compra } from "./logica";
 import { METODOS } from "./PagosMedida";
 import { PagosRecibidos } from "./PagosRecibidos";
 import "./productos.css";
@@ -87,14 +87,21 @@ function EditarCobro({ eid, compra, x, comps, onCerrar, hacer }: { eid: string; 
   );
 }
 
+/** Si el pago cobrado ya está apuntado en el Sheet de Finanzas. */
+function EnSheet({ x, hoy }: { x?: EnFinanzas; hoy: string }) {
+  if (x && (x.estado === "ok" || x.estado === "doble")) return <span className="pr-chip verde" title={`Fila ${x.fila} del Sheet de Finanzas, con fecha ${dia(x.fecha_hoja)}`}>✓ En Finanzas</span>;
+  if (x && revisarEnFinanzas(x, hoy)) return <span className="pr-chip rojo" title={x.estado === "duda" ? `Se parece a la fila ${x.fila} del Sheet de Finanzas. Se decide en Finanzas.` : "Cobrado hace más de 3 días y no se encuentra en el Sheet de Finanzas"}>{x.estado === "duda" ? "¿En Finanzas?" : "No está en Finanzas"}</span>;
+  return <span className="pr-chip verde">✓</span>;
+}
+
 export function ProgramasPersona({ personaId, eid }: { personaId: string; eid: string }) {
   const { aviso } = useMarketing();
-  const [d, setD] = useState<{ compras: Compra[]; cobros: Cobro[]; comps: Comprobante[] } | null>(null);
+  const [d, setD] = useState<{ compras: Compra[]; cobros: Cobro[]; comps: Comprobante[]; fin: EnFinanzas[] } | null>(null);
   const [ab, setAb] = useState<{ t: "programa" } | { t: "cobro"; c: Compra; x: Partial<Cobro> } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const hoy = hoyLocal();
-  const leer = useCallback(() => leerCompras(personaId).then(async (x) => ({ ...x, comps: await leerComprobantes({ citas: x.compras.flatMap((c) => c.cita_id ?? []), compras: x.compras.map((c) => c.id) }) }))
-    .then((x) => { setD(x); setError(null); }, (e) => setError((e as Error).message)), [personaId]);
+  const leer = useCallback(() => leerCompras(personaId).then(async (x) => ({ ...x, comps: await leerComprobantes({ citas: x.compras.flatMap((c) => c.cita_id ?? []), compras: x.compras.map((c) => c.id) }), fin: x.cobros.some((k) => k.cobrado_el) ? await leerEnFinanzas(eid, personaId) : [] }))
+    .then((x) => { setD(x); setError(null); }, (e) => setError((e as Error).message)), [personaId, eid]);
   useEffect(() => { void leer(); window.addEventListener("fmp-compras", leer); return () => window.removeEventListener("fmp-compras", leer); }, [leer]);
   const hacer = async (fn: () => Promise<unknown>, ok: string) => {
     try { await fn(); await leer(); aviso(ok); return true; } catch (e) { aviso("No se pudo guardar: " + (e as Error).message); return false; }
@@ -116,7 +123,7 @@ export function ProgramasPersona({ personaId, eid }: { personaId: string; eid: s
             <ul className="pr-cobros">{cs.map((x) => (
               <li key={x.id}>
                 <b>{euros(x.importe)}</b><span>{x.concepto}</span><small>{x.cobrado_el ? `cobrado el ${dia(x.cobrado_el)}${x.origen === "hotmart" ? " · Hotmart" : x.metodo ? " · " + x.metodo : ""}` : `vence el ${dia(x.vence)}${x.metodo ? " · " + x.metodo : ""}`}{x.nota ? " · " + x.nota : ""}</small><VerComprobantes xs={suyos.filter((y) => y.cobro_id === x.id)} onBorrar={quitar} /><span className="sp" />
-                {x.cobrado_el ? <span className="pr-chip verde">✓</span> : <button type="button" className="btn mini" onClick={() => void hacer(() => guardarCobro(c.id, x.id, { cobrado_el: hoy }), `Cobrados ${euros(x.importe)}`)}>Marcar cobrado</button>}
+                {x.cobrado_el ? <EnSheet x={d.fin.find((y) => y.cobro_id === x.id)} hoy={hoy} /> : <button type="button" className="btn mini" onClick={() => void hacer(() => guardarCobro(c.id, x.id, { cobrado_el: hoy }), `Cobrados ${euros(x.importe)}`)}>Marcar cobrado</button>}
                 <button type="button" className="btn mini ghost" onClick={() => setAb({ t: "cobro", c, x })}>Editar</button>
               </li>))}</ul>
             <VerComprobantes xs={sueltos} onBorrar={quitar} />

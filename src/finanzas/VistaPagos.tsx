@@ -1,7 +1,10 @@
 "use client";
 // Registro de pagos: las mismas columnas y en el mismo orden que la pestaña Ingresos del Sheet, más el programa al que va cada pago.
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useMarketing } from "@/marketing/Contexto";
+import { apuntarIgual, leerEnFinanzas, type EnFinanzas } from "@/productos/datos";
+import { revisarEnFinanzas } from "@/productos/logica";
 import { MESES_LARGOS } from "@/metricas/logica";
 import { useFinanzas } from "./Contexto";
 import { enlaceFila } from "./datos";
@@ -43,6 +46,27 @@ const opciones = (ps: Pago[], f: (p: Pago) => string | null) => {
 const FILTROS: { k: "tipo" | "metodo" | "empresa" | "closer" | "setter" | "coach"; t: string }[] = [
   { k: "tipo", t: "Tipo" }, { k: "metodo", t: "Método" }, { k: "empresa", t: "Empresa" }, { k: "closer", t: "Closer" }, { k: "setter", t: "Setter" }, { k: "coach", t: "Coach" },
 ];
+
+/** Pagos cobrados en la app que no cuadran con el Sheet: faltan, están dos veces o hay una fila que podría ser la suya. */
+function PorRevisar({ hoy }: { hoy: string }) {
+  const { sesion: { empresaId: eid }, aviso } = useMarketing();
+  const { edita } = useFinanzas();
+  const [xs, setXs] = useState<EnFinanzas[]>([]);
+  useEffect(() => { void leerEnFinanzas(eid).then((r) => setXs(r.filter((x) => revisarEnFinanzas(x, hoy)))); }, [eid, hoy]);
+  if (!xs.length) return null;
+  const fila = (n: number | null) => <a href={enlaceFila(n ?? undefined)} target="_blank" rel="noreferrer">fila {n}</a>;
+  const apuntar = (x: EnFinanzas) => void apuntarIgual(x.cobro_id).then(() => { setXs((v) => v.filter((y) => y !== x)); aviso("La app lo apuntará en unos minutos"); }, (e) => aviso("No se pudo: " + (e as Error).message));
+  return (
+    <details className="fin-revisar" open>
+      <summary>{xs.length === 1 ? "1 pago de la app no cuadra con el Sheet" : `${xs.length} pagos de la app no cuadran con el Sheet`}</summary>
+      <ul>{xs.map((x) => (
+        <li key={x.cobro_id}><Link href={`/crm/persona/${x.persona_id}`}>{x.persona}</Link> · {euros(Number(x.importe))} · {x.concepto} · {dia(x.cobrado_el)}.{" "}
+          {x.estado === "doble" ? <>Está dos veces en el Sheet: una es la {fila(x.fila)}. Sobra la otra.</>
+            : x.estado === "duda" ? <>¿Es la {fila(x.fila)}? Si lo es, pon su nombre completo en el Sheet. {edita && <button type="button" className="btn mini" onClick={() => apuntar(x)}>No es esa, apuntarlo</button>}</>
+              : x.estado === "apuntado" ? "La app lo apuntó, pero su fila ya no está o ha cambiado de importe." : "No está en el Sheet."}</li>))}</ul>
+    </details>
+  );
+}
 
 export function VistaPagos() {
   const { pagos, compraDe, clientes, hoy } = useFinanzas();
@@ -91,6 +115,7 @@ export function VistaPagos() {
   return (
     <>
       <div className="mt-cab"><h1>Registro de pagos <span className="meta">· {lista.length.toLocaleString("es-ES")} pagos</span></h1><a className="btn" href={enlaceFila()} target="_blank" rel="noreferrer">Abrir el Sheet ↗</a></div>
+      <PorRevisar hoy={hoy} />
       <div className="fin-filtros">
         <input type="search" placeholder="Buscar cliente, concepto o nota" aria-label="Buscar" value={q} onChange={(e) => cambia(setQ)(e.target.value)} />
         <select aria-label="Año" value={a} onChange={(e) => cambia(setA)(Number(e.target.value))}><option value={0}>Todos los años</option>{anios.map((x) => <option key={x}>{x}</option>)}</select>
