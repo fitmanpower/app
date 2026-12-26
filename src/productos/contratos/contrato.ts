@@ -3,7 +3,7 @@
 
 // ───── Variables de las plantillas ─────
 export type Grupo = "Cliente" | "Programa" | "Pago" | "Fechas" | "Equipo";
-export type Variable = { k: string; t: string; g: Grupo; /** Cómo sale en el ejemplo. */ ej: string; /** Lo escribe el cliente al firmar, si no se sabe antes. */ cliente?: true; /** El cliente la puede dejar vacía: en el contrato sale este texto. */ vacia?: string; /** Se pone sola. */ sola?: true };
+export type Variable = { k: string; t: string; g: Grupo; /** Cómo sale en el ejemplo. */ ej: string; /** Lo escribe el cliente al firmar, si no se sabe antes. */ cliente?: true; /** El cliente la puede dejar vacía: en el contrato sale este texto. */ vacia?: string; /** Se pone sola. */ sola?: true; /** Si no se sabe antes, sale de la fecha de la firma. */ firma?: true };
 export const VARIABLES: Variable[] = [
   { k: "nombre", t: "Nombre y apellidos", g: "Cliente", ej: "Laura Gómez Pérez", cliente: true },
   { k: "dni", t: "DNI", g: "Cliente", ej: "12345678X", cliente: true },
@@ -19,10 +19,12 @@ export const VARIABLES: Variable[] = [
   { k: "calendario_pagos", t: "Pagos con sus fechas", g: "Pago", ej: "400 € el 1 de marzo de 2027, 400 € el 1 de abril de 2027 y 400 € el 1 de mayo de 2027" },
   { k: "primer_pago", t: "Primer pago", g: "Pago", ej: "400 €" },
   { k: "fecha", t: "Fecha de la firma", g: "Fechas", ej: "1 de marzo de 2027", sola: true },
-  { k: "fecha_inicio", t: "Cuándo empieza", g: "Fechas", ej: "7 de marzo de 2027" },
-  { k: "fecha_fin", t: "Cuándo acaba", g: "Fechas", ej: "7 de septiembre de 2027" },
+  { k: "fecha_inicio", t: "Cuándo empieza", g: "Fechas", ej: "1 de marzo de 2027", firma: true },
+  { k: "fecha_fin", t: "Cuándo acaba", g: "Fechas", ej: "1 de septiembre de 2027", firma: true },
   { k: "closer", t: "Closer", g: "Equipo", ej: "Marta" },
   { k: "coach", t: "Coach", g: "Equipo", ej: "Pablo" },
+  { k: "puesto", t: "Puesto", g: "Equipo", ej: "Coach" },
+  { k: "retribucion", t: "Retribución", g: "Equipo", ej: "1.000 € al mes" },
   { k: "numero", t: "Número de contrato", g: "Equipo", ej: "2027-0001", sola: true },
 ];
 export const nombreVar = (k: string) => VARIABLES.find((v) => v.k === k)?.t ?? k.replace(/_/g, " ");
@@ -31,10 +33,14 @@ const VAR = /\{\{\s*([a-z0-9_]+)\s*\}\}/gi;
 
 export const usadas = (texto: string): string[] => [...new Set([...texto.matchAll(VAR)].map((m) => m[1].toLowerCase()))];
 /** Lo que hay que rellenar antes de enviar: ni lo pone el cliente ni sale solo. */
-export const faltan = (texto: string, v: Valores): string[] => usadas(texto).filter((k) => { const d = VARIABLES.find((x) => x.k === k); return !d?.cliente && !d?.sola && !v[k]?.trim(); });
+export const faltan = (texto: string, v: Valores): string[] => usadas(texto).filter((k) => { const d = VARIABLES.find((x) => x.k === k); return !d?.cliente && !d?.sola && !v[k]?.trim() && !(d?.firma && saleAlFirmar(k, v)); });
+/** Cuándo empieza, siempre; cuándo acaba, si empieza al firmar y se sabe cuánto dura. */
+const saleAlFirmar = (k: string, v: Valores) => k === "fecha_inicio" || (!v.fecha_inicio?.trim() && !!v.plazo);
 /** Lo que se le pide al cliente en la página de firma. Nombre y DNI, siempre. */
 export const pideCliente = (texto: string): Variable[] => { const u = usadas(texto); return VARIABLES.filter((v) => v.cliente && (v.k === "nombre" || v.k === "dni" || u.includes(v.k))); };
 
+/** ¿Vale lo que ha escrito? Lo opcional, siempre. */
+export const vale = (x: Variable, s: string | undefined) => !!x.vacia || limpio(s ?? "").length >= (x.k === "dni" ? 5 : 3);
 /** Hasta cuánto puede escribir el cliente en cada dato. */
 export const maximo = (k: string) => (k === "comentarios" ? 1000 : k === "domicilio" ? 300 : 160);
 
@@ -87,7 +93,7 @@ const extraDe = (s: string | null | undefined) => { const m = /(\d+)\s*(semana|m
 
 export type Pago = { importe: number; fecha: string };
 export type Venta = {
-  programa: string; meses: number | null; tiempo_extra?: string | null; contratado: number | null; /** Nombre de la forma de pago. */ forma?: string | null;
+  programa: string; meses: number | null; /** En qué se escribe la duración: sin nada, en meses. */ unidad?: string | null; tiempo_extra?: string | null; contratado: number | null; /** Nombre de la forma de pago. */ forma?: string | null;
   inicio?: string | null; pagos: Pago[]; closer?: string | null; coach?: string | null; nombre?: string | null; email?: string | null; telefono?: string | null;
 };
 /** «3 pagos de 400 €», «un pago de 500 € y 2 pagos de 350 €». */
@@ -100,22 +106,38 @@ export function textoPagos(ps: Pago[]): string {
 export function valoresDe(d: Venta): Valores {
   const ps = d.pagos.filter((p) => p.importe > 0).sort((a, b) => a.fecha.localeCompare(b.fecha));
   const extra = limpio(d.tiempo_extra ?? "").replace(/^\+\s*/, ""), x = extraDe(extra), m = d.meses;
-  const entero = m != null && Number.isInteger(m), masDias = m == null ? 0 : entero ? 0 : Math.round((m % 1) * 30);
+  const entero = m != null && Number.isInteger(m), enDias = m == null || !(d.unidad === "semanas" || d.unidad === "dias") ? 0 : d.unidad === "semanas" ? Math.round((m * 52) / 12) * 7 : Math.round(m * 30);
+  // Lo que dura en meses enteros y días. En semanas o días, todo son días.
+  const masMeses = m == null || enDias ? 0 : Math.floor(m), masDias = m == null ? 0 : enDias || (entero ? 0 : Math.round((m % 1) * 30));
+  const dura = !m ? "" : !enDias ? plural(m, "mes", "meses") : d.unidad === "semanas" ? plural(enDias / 7, "semana", "semanas") : plural(enDias, "día", "días");
   const forma = limpio((d.forma ?? "").split(" · ")[0]);
   const pago = textoPagos(ps);
   return {
     nombre: limpio(d.nombre ?? ""), email: limpio(d.email ?? ""), telefono: limpio(d.telefono ?? ""), programa: limpio(d.programa),
-    duracion: m ? plural(m, "mes", "meses") + (extra ? ` y ${extra}` : "") : "",
+    duracion: dura && dura + (extra ? ` y ${extra}` : ""),
     semanas: m ? plural(Math.round((m * 52) / 12 + (x.meses * 52) / 12 + x.dias / 7), "semana", "semanas") : "",
     precio: d.contratado != null ? euros(d.contratado) : "",
     forma_pago: !pago ? forma : forma && !/^(a medida|pago único)$/i.test(forma) ? `${pago} (${forma})` : pago,
     calendario_pagos: enLista(ps.map((p) => `${euros(p.importe)} el ${fechaLarga(p.fecha)}`)),
     primer_pago: ps[0] ? euros(ps[0].importe) : "",
-    fecha_inicio: fechaLarga(d.inicio), fecha_fin: d.inicio && m ? fechaLarga(sumar(d.inicio, Math.floor(m) + x.meses, x.dias + masDias)) : "",
+    fecha_inicio: fechaLarga(d.inicio), fecha_fin: d.inicio && m ? fechaLarga(sumar(d.inicio, masMeses + x.meses, x.dias + masDias)) : "",
+    plazo: m ? `${masMeses + x.meses}+${x.dias + masDias}` : "", // meses+días, para sacar cuándo acaba si empieza al firmar
     closer: limpio(d.closer ?? ""), coach: limpio(d.coach ?? ""),
   };
 }
+/** Las fechas que dependen de la firma: la de hoy, cuándo empieza (si no se había puesto) y cuándo acaba. */
+export function alFirmar(v: Valores, dia: string): Valores {
+  const r: Valores = { ...v, fecha: fechaLarga(dia) }, p = /^(\d+)\+(\d+)$/.exec(v.plazo ?? "");
+  if (v.fecha_inicio?.trim()) return r;
+  r.fecha_inicio = fechaLarga(dia);
+  if (!v.fecha_fin?.trim() && p) r.fecha_fin = fechaLarga(sumar(dia, Number(p[1]), Number(p[2])));
+  return r;
+}
 export const EJEMPLO: Valores = Object.fromEntries(VARIABLES.map((v) => [v.k, v.ej]));
+
+// ───── Con quién es ─────
+export type Para = "cliente" | "equipo";
+export const FIRMANTE: Record<Para, string> = { cliente: "El cliente", equipo: "El colaborador" };
 
 // ───── Estados ─────
 export type Estado = "enviado" | "visto" | "firmado" | "caducado" | "anulado";

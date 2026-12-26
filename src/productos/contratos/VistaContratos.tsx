@@ -52,7 +52,7 @@ export function VistaContratos() {
       </tbody></table> : <div className="empty">{q ? "Nada con esa búsqueda." : "Todas las ventas tienen su contrato enviado o firmado."}</div>)
         : cs.length ? <table className="ct-tabla"><thead><tr><th>Cliente</th><th>Programa</th><th>Estado</th><th>Enviado</th><th>Closer</th><th>Coach</th><th /></tr></thead><tbody>
           {cs.map((c) => <tr key={c.id} onClick={(e) => { if (!(e.target as Element).closest("a,button")) router.push(`/productos/contratos/${c.id}`); }}>
-            <td data-t="Cliente"><Link href={`/productos/contratos/${c.id}`}><b>{c.cliente_nombre}</b></Link><small>{c.cliente_email || "sin email"}</small></td><td data-t="Programa">{c.programa}<small>{c.numero}</small></td>
+            <td data-t="Cliente"><Link href={`/productos/contratos/${c.id}`}><b>{c.cliente_nombre}</b></Link>{c.para === "equipo" && <> <span className="pr-chip">Equipo</span></>}<small>{c.cliente_email || "sin email"}</small></td><td data-t="Programa">{c.programa}<small>{c.numero}</small></td>
             <td data-t="Estado"><span className={"pr-chip " + ESTADOS[c.estado].color}>{ESTADOS[c.estado].t}</span><small>{c.estado === "firmado" ? `el ${dia(c.firmado_at!)}` : pendiente(c.estado) ? `caduca el ${dia(c.caduca_at)}` : ""}</small></td>
             <td data-t="Enviado">{dia(c.enviado_at)}<small>{pendiente(c.estado) ? hace(c.enviado_at) : ""}</small></td><td data-t="Closer">{c.closer_nombre ?? "—"}</td><td data-t="Coach">{c.coach_nombre ?? "—"}</td>
             <td className="ct-acc">{c.pdf_ruta ? <button type="button" className="btn mini" onClick={() => void abrirPdf(c.pdf_ruta!).catch((e) => aviso((e as Error).message))}>PDF</button>

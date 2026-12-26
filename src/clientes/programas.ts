@@ -1,7 +1,8 @@
 // Programas que ha comprado cada clienta, leídos de sus ventas en el CRM (mkt_compras). Sin importes.
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { sumaMeses } from "./base";
+import { textoDuracion } from "@/productos/logica";
+import { addD, sumaMeses } from "./base";
 
 export type ProgramaCliente = {
   id: string; cliente_id: string; persona_id: string; programa: string; meses: number | null; tiempo_extra: string | null; fecha: string; inicio: string | null;
@@ -22,6 +23,9 @@ export function useProgramas(empresaId: string): Map<string, ProgramaCliente[]> 
   return m;
 }
 /** «6 meses + 2 semanas». */
-export const duracion = (p: ProgramaCliente) => [p.meses ? (Number(p.meses) === 1 ? "1 mes" : `${Number(p.meses)} meses`) : "", p.tiempo_extra].filter(Boolean).join(" ");
+export const duracion = (p: ProgramaCliente) => [p.meses ? textoDuracion(Number(p.meses), Number.isInteger(Number(p.meses) * 2) ? "meses" : "dias") : "", p.tiempo_extra].filter(Boolean).join(" ");
 /** Fin previsto, sin contar el tiempo extra (es texto libre). */
-export const fin = (p: ProgramaCliente) => (p.inicio && p.meses ? sumaMeses(p.inicio, Number(p.meses)) : null);
+export const fin = (p: ProgramaCliente): string | null => {
+  const m = Number(p.meses ?? 0), entero = Math.floor(m);
+  return p.inicio && m ? addD(sumaMeses(p.inicio, entero), Math.round((m - entero) * 30)) : null;
+};

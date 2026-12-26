@@ -6,10 +6,10 @@ import { useState } from "react";
 import { EditarCobro, EditarForma, EditarPrecio, EditarProducto } from "./Editar";
 import { guardarFila } from "./datos";
 import { useProductos } from "./Contexto";
-import { euros, nombreCorto, precioBase, resumenForma, vigente, type Forma, type OfertaCat, type Producto } from "./logica";
+import { euros, nombreCorto, precioBase, resumenForma, textoDuracion, vigente, type Forma, type OfertaCat, type Producto } from "./logica";
 import { VistaPrecios } from "./VistaPrecios";
 
-const duracion = (p: Producto) => (p.tipo === "reserva" ? "Reserva de plaza" : p.meses ? `${String(p.meses).replace(".", ",")} ${p.meses === 1 ? "mes" : "meses"}` : null);
+const duracion = (p: Producto) => (p.tipo === "reserva" ? "Reserva de plaza" : p.meses ? textoDuracion(p.meses, p.unidad) : null);
 
 export function VistaProductos() {
   const { productos, ofertas, formas, cobro, edita } = useProductos();

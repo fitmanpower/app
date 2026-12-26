@@ -111,11 +111,15 @@ Mientras una clase no tiene ninguna fecha hay una sesión previa (`empieza` null
 Lo programado lleva siempre su etiqueta y el vídeo grabado, su aviso: la sala no simula asistentes ni directos.
 
 ## Contratos (/productos/contratos)
-- **Qué es**: contratos con firma, sin servicio externo. Plantilla con variables (`{{precio}}`, `{{duracion}}`, `{{forma_pago}}`…) que se rellenan con la venta (`mkt_compras` y `mkt_cobros`); el cliente abre `/firma/<token>`, completa nombre y DNI, firma y recibe el PDF.
+- **Qué es**: contratos con firma, sin servicio externo. Plantilla con variables (`{{precio}}`, `{{duracion}}`, `{{forma_pago}}`…) que se rellenan con la venta (`mkt_compras` y `mkt_cobros`); el cliente abre `/firma/<token>`, pone sus datos, lee el contrato ya relleno, lo firma y envía, y recibe el PDF.
 - **Código**: `src/productos/contratos/` (la lógica y la lista de variables, en `contrato.ts`), función `mkt-contratos` (envía, firma, hace el PDF, recordatorios) y tablas `mkt_ctr_plantillas`, `mkt_ctr_ajustes`, `mkt_contratos`, `mkt_ctr_eventos`. Los PDF van al almacén privado `mkt-contratos`.
 - `contrato.ts`, `rico-texto.ts` y `envio-email.ts` se copian a la función con `npm run copiar-contratos`: hay que ejecutarlo al cambiarlos y volver a desplegarla.
 - **Al cerrar una venta** (Llamadas de venta, o «＋ Programa» en la ficha) se marca con o sin garantía y cómo mandarlo: por email, con un enlace o ahora no. Se guarda la venta y sale solo (`AlCerrar.tsx`; qué plantilla toca lo decide `elegir.ts` con `mkt_ctr_plantillas.garantia` y sus productos). Si el contrato falla, la venta queda guardada.
 - **Con un enlace** (`via: "enlace"`) queda como enviado y al cliente no se le escribe. Si no se sabe su email, lo pone él al firmar.
+- **Duración**: cada producto la escribe en meses, semanas o días (`mkt_productos.unidad`), y así sale en `{{duracion}}`. Se guarda siempre en meses.
+- **Fechas**: la de la firma se pone sola. Sin fecha de inicio en la venta, el programa empieza el día que se firma y acaba según lo que dure (`alFirmar`).
+- **En cada ficha** (`ContratosPersona.tsx`): la persona del CRM, la clienta en el planificador (Información) y cada persona del equipo (Calendarios › Disponibilidad, y en su «Mi agenda»). Los de clientes se buscan por su ficha o por su email.
+- **Contratos del equipo** (`para = 'equipo'`): plantilla propia; los envían y ven los administradores, y cada persona ve los suyos (`mkt_equipo.user_id`).
 - **Lo enviado no cambia**: cada contrato guarda su texto, sus datos y la firma de la empresa. «Corregir» anula el anterior y envía otro. Al firmar se guardan la hora, la IP, el navegador y la huella SHA-256, que salen en la última página del PDF.
 - **Emails**: salen por el remitente de la app. Quién recibe cada uno, los días de recordatorio y la caducidad se eligen en «Avisos y firma». En los emails, el enlace para firmar solo le llega al cliente.
 - **Permisos**: «Contratos» para enviar y ver (cada closer los de sus ventas, el coach los suyos); las plantillas y los avisos, quien tenga «Productos» y pueda editar.

@@ -11,6 +11,7 @@ import { ACTIVAS, ESTADOS_CITA, franjasDia, type Agenda, type Cita, type Franja,
 import { ESTADOS_SIMPLES, estadoSimple, tipoCita, tipoInfo } from "../tipos";
 import { MisConexiones } from "@/ventas/MisConexiones";
 import { MiWhatsapp } from "@/crm/vistas/MiWhatsapp";
+import { ContratosPersona } from "@/productos/contratos/ContratosPersona";
 import { NuevaLlamada } from "./NuevaLlamada";
 
 const DIAS = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
@@ -213,6 +214,8 @@ export function VistaMiAgenda() {
           </div>
         )}
       </section>
+
+      <ContratosPersona eid={sesion.empresaId} equipo={yo.id} nombre={yo.nombre} email={yo.email} titulo="Mis contratos" />
     </div>
   );
 }
