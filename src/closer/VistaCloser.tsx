@@ -23,6 +23,7 @@ import { VistaPrecios } from "@/productos/VistaPrecios";
 import "@/productos/productos.css";
 import { FichaCita } from "@/ventas/vistas/FichaCita";
 import { EnlaceReunion } from "@/ventas/vistas/EnlaceReunion";
+import { VerGrabacion } from "@/ventas/vistas/VerGrabacion";
 import { Repescas } from "./Repescas";
 import { MisVentas } from "./MisVentas";
 import { useUltimoEscrito } from "./escrito";
@@ -367,6 +368,10 @@ export function VistaCloser() {
                       : <span className="mut">—</span>}{urgente && <small className="wa-urgente-txt">Llamada hoy</small>}</td>
                     <td className="cl-fecha"><b className={esHoy(l.inicio) ? "cl-hoy-txt" : ""}>{fechaHora(l.inicio)}</b>
                       <EnlaceReunion cita={l} />
+                      {/* Grabación: acceso directo cuando la llamada ya se hizo (o se distingue si no hay). */}
+                      {fv?.estado === "lista" ? <VerGrabacion g={fv} className="btn mini cl-grab" />
+                        : fv ? <small className="cl-sin-grab" title="La grabación se está procesando">🎥 Grabación procesándose…</small>
+                        : llamadaHecha(l.estado) && new Date(l.inicio) < new Date() ? <small className="cl-sin-grab" title="Esta llamada no tiene grabación">Sin grabación</small> : null}
                       {!!fl.length && <span className="cl-faltas">{fl.map((f) => <span key={f.k} className="cl-falta">{f.t}</span>)}</span>}
                       {sinConfirmar(l) && <span className="cl-sin-conf" title="El setter aún no ha confirmado esta llamada">Sin confirmar por el setter</span>}
                       {l.persona_id && <Link href={`/conversaciones?p=${l.persona_id}`} target="_blank" className="cl-mini-link" title="Conversación del setter con este lead">Conversación del setter ↗</Link>}</td>
