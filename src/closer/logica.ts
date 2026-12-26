@@ -165,8 +165,9 @@ export function metricas(ls: LlamadaCloser[], desde: Date, hasta: Date): Metrica
 }
 
 // ───── Chips (filtros rápidos) ─────
-export type Chip = "hoy" | "nuevas" | "manana" | "futuras" | "fups" | "sin_resultado" | "pagos" | "alta" | "sin_confirmar";
+export type Chip = "todas" | "hoy" | "nuevas" | "manana" | "futuras" | "fups" | "sin_resultado" | "pagos" | "alta" | "sin_confirmar";
 export const CHIPS: { k: Chip; t: string; ayuda: string }[] = [
+  { k: "todas", t: "Todas", ayuda: "Todas las llamadas del periodo elegido arriba, en cualquier estado" },
   { k: "hoy", t: "Hoy", ayuda: "Llamadas de hoy y follow-ups para hoy" },
   { k: "nuevas", t: "Nuevas agendas", ayuda: "Confirmadas por el setter y el closer aún no les ha escrito" },
   { k: "manana", t: "Mañana", ayuda: "Llamadas de mañana: haz hoy la prellamada" },
@@ -180,6 +181,7 @@ export const CHIPS: { k: Chip; t: string; ayuda: string }[] = [
 export function cumpleChip(c: Chip | null, l: LlamadaCloser): boolean {
   const ahora = Date.now();
   const i = new Date(l.inicio).getTime();
+  if (c === "todas") return true;
   if (c === "sin_confirmar") return sinConfirmar(l);
   // Las que el setter no ha confirmado solo salen en el resto si ya están cerca o pasaron.
   if (sinConfirmar(l) && !sinConfirmarUrgente(l)) return false;
