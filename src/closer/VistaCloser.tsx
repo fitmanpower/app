@@ -12,7 +12,7 @@ import { leerNumerosUso, type FiltroNumeros, type NumeroUso } from "@/crm/datos"
 import ChatWhatsApp from "@/formularios/vistas/ChatWhatsApp";
 import { leerConversacionesTel, tel9De, type ConvTel } from "@/formularios/datos";
 import { BotonWa, esperaDesde, noHaceFaltaContestar, porContestar, useUltimos } from "@/formularios/vistas/SinContestar";
-import { crearOferta, guardarLlamada, leerFivo, leerLlamadasCloser, leerOfertas, leerRepescaCfg, leerVisibles, type RepescaCfg, type Agenda, type FivoCita, type LlamadaCloser, type Oferta, type Persona, type Resultado, type Visibles } from "./datos";
+import { guardarLlamada, leerFivo, leerLlamadasCloser, leerOfertas, leerRepescaCfg, leerVisibles, type RepescaCfg, type Agenda, type FivoCita, type LlamadaCloser, type Oferta, type Persona, type Resultado, type Visibles } from "./datos";
 import {
   aDia, CHIPS, checksAlta, CHECKS_ALTA, CON_DIA, CON_PASO, cumpleChip, deDia, esCierre, esHoy, euros, faltaResultado, faltas, faltasCloser, fechaHora, fupAbierto, fupEstado,
   metricas, pct, PERIODOS, porCompletar, rangoPeriodo, sinConfirmar, tocaEscribir, type Chip, type CheckAlta, type Periodo,
@@ -388,7 +388,7 @@ export function VistaCloser() {
 
       </>}
 
-      {enModal && modal && <ModalResultado llamada={enModal} ofertas={ofertas} coaches={coaches} cfg={cfg} onCrearOferta={vis.admin ? async (o) => { const n = await crearOferta(eid, { ...o, orden: ofertas.length }); setOfertas((x) => [...x, n]); return n; } : undefined} inicial={modal.inicial} titulo={modal.titulo} otros={modal.otros} fupInicial={modal.fup} exigir={modal.exigir}
+      {enModal && modal && <ModalResultado llamada={enModal} coaches={coaches} cfg={cfg} inicial={modal.inicial} titulo={modal.titulo} otros={modal.otros} fupInicial={modal.fup} exigir={modal.exigir}
         onCerrar={() => setModal(null)}
         onGuardar={async (c) => { await guardar(enModal, c); setModal(null); }} />}
       {!modal && pendientes.length > 0 && <div className="cl-modal" role="presentation">

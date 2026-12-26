@@ -1,0 +1,39 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { cuentas, escribirCuotas, importes, leerCuotas, opcionesCuotas, vigente, type Cobro, type Forma } from "./logica.ts";
+
+const forma = (f: Partial<Forma>): Forma => ({ id: "f", empresa_id: "e", oferta_id: "o", nombre: "x", tipo: "unico", transferencia: false, enlace: null, precio: null, reserva: 0, cuotas: [], max_cuotas: null, nota: null, activa: true, orden: 0, ...f });
+
+test("pago único y financiera: se cobra todo; la reserva ya pagada se descuenta de hoy", () => {
+  assert.deepEqual(importes(1000, forma({}), null), { contratado: 1000, recolectado: 1000, hoy: 1000 });
+  assert.deepEqual(importes(1000, forma({ tipo: "financiera", precio: 1050.5 }), null, 100), { contratado: 1000, recolectado: 1000, hoy: 900 });
+});
+test("cuotas con importe: lo contratado es la suma de las cuotas", () => {
+  assert.deepEqual(importes(1000, forma({ tipo: "cuotas", cuotas: [{ n: 3, cuota: 400 }] }), 3), { contratado: 1200, recolectado: 400, hoy: 400 });
+  assert.deepEqual(importes(1000, forma({ tipo: "cuotas", cuotas: [{ n: 3, cuota: 366.67 }] }), 3, 100), { contratado: 1200.01, recolectado: 466.67, hoy: 366.67 });
+  assert.deepEqual(importes(2000, forma({ tipo: "cuotas", cuotas: [{ n: 6, primera: 700, cuota: 300 }] }), 6), { contratado: 2200, recolectado: 700, hoy: 700 });
+});
+test("cuotas sin importe: reparte el precio; sin elegir cuántas, no se sabe lo de hoy", () => {
+  const f = forma({ tipo: "cuotas", max_cuotas: 12 });
+  assert.deepEqual(importes(2000, f, 4), { contratado: 2000, recolectado: 500, hoy: 500 });
+  assert.equal(importes(2000, f, null).hoy, null);
+  assert.equal(opcionesCuotas(f).length, 11);
+  assert.deepEqual(opcionesCuotas(forma({ tipo: "cuotas", cuotas: [{ n: 6, cuota: 1 }, { n: 3, cuota: 1 }] })), [3, 6]);
+});
+test("cuotas escritas a mano", () => {
+  const c = leerCuotas("3x400; 6 x 1.250,50 €\n6x700+300");
+  assert.deepEqual(c, [{ n: 3, cuota: 400 }, { n: 6, cuota: 1250.5 }, { n: 6, primera: 700, cuota: 300 }]);
+  assert.deepEqual(leerCuotas(escribirCuotas(c!)), c);
+  assert.deepEqual(leerCuotas("3x400, 6x250,50"), [{ n: 3, cuota: 400 }, { n: 6, cuota: 250.5 }]);
+  assert.equal(leerCuotas("tres de 400"), null);
+});
+test("cuentas de un programa", () => {
+  const b = (importe: number, vence: string, cobrado_el: string | null = null): Cobro => ({ id: vence, compra_id: "c", concepto: "", importe, vence, cobrado_el, metodo: null, origen: "cierre", nota: null });
+  const r = cuentas({ contratado: 1200, estado: "activa" }, [b(400, "2026-10-01", "2026-10-01"), b(400, "2026-11-01"), b(400, "2027-01-01")], "2026-12-26");
+  assert.equal(r.cobrado, 400); assert.equal(r.falta, 800); assert.equal(r.vencido, 400); assert.equal(r.proximo?.vence, "2026-11-01");
+  assert.equal(cuentas({ contratado: 1200, estado: "devolucion" }, [], "2026-12-26").falta, 0);
+});
+test("una oferta caducada no se ofrece", () => {
+  assert.equal(vigente({ activa: true, hasta: "2026-12-25" }, "2026-12-26"), false);
+  assert.equal(vigente({ activa: true, hasta: null }, "2026-12-26"), true);
+});

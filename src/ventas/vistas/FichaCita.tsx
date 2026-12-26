@@ -14,7 +14,7 @@ import { TEMPERATURA } from "@/crm/grabaciones";
 import { leerNumerosUso, type NumeroUso } from "@/crm/datos";
 import ChatWhatsApp from "@/formularios/vistas/ChatWhatsApp";
 import { leerConversacionesTel, tel9De, type ConvTel } from "@/formularios/datos";
-import { crearOferta, guardarLlamada, leerFivo, leerOfertas, leerRepescaCfg, leerVisibles, type FivoCita, type LlamadaCloser, type Oferta, type RepescaCfg, type Resultado, type Visibles } from "@/closer/datos";
+import { guardarLlamada, leerFivo, leerOfertas, leerRepescaCfg, leerVisibles, type FivoCita, type LlamadaCloser, type Oferta, type RepescaCfg, type Resultado, type Visibles } from "@/closer/datos";
 import { aDia, checksAlta, CHECKS_ALTA, CON_DIA, CON_MOTIVO, CON_PASO, deDia, esCierre, euros, faltas, fechaCorta, sinConfirmar, sinResultado, type CheckAlta } from "@/closer/logica";
 import { ModalResultado } from "@/closer/ModalResultado";
 import { BloqueRevision, llamadaHecha } from "@/closer/Revision";
@@ -450,7 +450,7 @@ export function FichaCita({ cita, agendas, equipo, onCerrar, onCambio }: {
         </div>
       </div>
 
-      {paso && <ModalResultado llamada={c} ofertas={ofertas} coaches={coaches} cfg={cfg} onCrearOferta={admin ? async (o) => { const n = await crearOferta(eid, { ...o, orden: ofertas.length }); setOfertas((x) => [...x, n]); return n; } : undefined} inicial={paso.inicial} fupInicial={paso.fup} otros={sinResultado(c.estado) || !paso.inicial}
+      {paso && <ModalResultado llamada={c} coaches={coaches} cfg={cfg} inicial={paso.inicial} fupInicial={paso.fup} otros={sinResultado(c.estado) || !paso.inicial}
         titulo={paso.inicial ? undefined : "¿Cómo fue la llamada?"} onCerrar={() => setPaso(null)}
         onGuardar={async (cambios) => { await guardar(cambios); setPaso(null); }} />}
       {chat && c.telefono && <ChatWhatsApp empresa={eid} telefono={c.telefono} nombre={c.nombre} conv={conv} uso="closer" filtroNum={numeros.length ? filtroNum : undefined} verSetter reunion={c} onCerrar={() => setChat(false)} />}

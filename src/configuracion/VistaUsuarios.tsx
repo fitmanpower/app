@@ -6,11 +6,12 @@ import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useMarketing } from "@/marketing/Contexto";
 import { borrarGrupo, guardarGrupo, leerGrupos, type GrupoEquipo } from "@/crm/grabaciones";
+import { AjustesCloser } from "@/closer/AjustesCloser";
 import { APARTADOS, NIVELES, PUESTOS, apartadosDe, borrarPuesto, guardarPuesto, leerPuestos, slugPuesto, type Nivel, type Puesto } from "./permisos";
 
 type Usuario = { email: string; user_id: string | null; rol: Nivel; puesto: string | null; apartados: string[] | null; estado: "activo" | "pendiente"; ultimo_acceso: string | null; equipos: string[] | null };
 type Edicion = { email: string; puesto: string; equipos: string[]; nuevo: boolean };
-type Pestana = "personas" | "puestos" | "equipos";
+type Pestana = "personas" | "puestos" | "equipos" | "closers";
 
 export function VistaUsuarios() {
   const { sesion, admin, aviso } = useMarketing();
@@ -77,7 +78,7 @@ export function VistaUsuarios() {
         {pest === "personas" && <button type="button" className="gl-nuevo" onClick={() => abrir()}>+ Añadir usuario</button>}
       </div>
       <div className="usr-pest" role="tablist">
-        {([["personas", "Personas"], ["puestos", "Puestos"], ["equipos", "Equipos"]] as [Pestana, string][]).map(([k, t]) => (
+        {([["personas", "Personas"], ["puestos", "Puestos"], ["equipos", "Equipos"], ["closers", "Closers"]] as [Pestana, string][]).map(([k, t]) => (
           <button key={k} type="button" role="tab" aria-selected={pest === k} className={pest === k ? "on" : ""} onClick={() => setPest(k)}>{t}</button>
         ))}
       </div>
@@ -106,6 +107,7 @@ export function VistaUsuarios() {
 
       {pest === "puestos" && <Puestos puestos={puestos} usados={(lista ?? []).map((u) => u.puesto ?? "")} alCambiar={(ps) => { setPuestos(ps); leer(); }} />}
       {pest === "equipos" && <Equipos grupos={grupos} lista={lista ?? []} alCambiar={setGrupos} />}
+      {pest === "closers" && <AjustesCloser eid={sesion.empresaId} />}
 
       {ed && (
         <div className="usr-fondo" onClick={() => setEd(null)}>
