@@ -177,8 +177,16 @@ export type PasoFlujo =
   /** Cada día a la hora «hora» (la del lead) hasta la llamada: hace sus pasos (mensajes, notas, «Si…»). */
   | { id: string; tipo: "cada_dia"; hora: string; pasos: PasoFlujo[] }
   | { id: string; tipo: "si"; cond: CondFlujo; si: PasoFlujo[]; no: PasoFlujo[] }
+  /** Crea un grupo de WhatsApp (desde un número conectado por QR) con quien se elija; a quien WhatsApp no deje añadir le llega el enlace. */
+  | { id: string; tipo: "grupo"; nombre: string; descripcion?: string; /** Número que lo crea: «empresa», «closer», «setter» o un wa_… (solo QR). */ desde?: string;
+      miembros: MiembroGrupo[]; /** Más teléfonos, separados por comas. */ otros?: string; admins?: MiembroGrupo[]; /** Primer mensaje en el grupo. */ mensaje?: string }
   | { id: string; tipo: "estado"; estado: string }
   | { id: string; tipo: "nota"; texto: string };
+export type MiembroGrupo = "lead" | "closer" | "setter" | "coach" | "empresa";
+export const MIEMBROS_GRUPO: { k: MiembroGrupo; t: string }[] = [
+  { k: "lead", t: "El lead (o cliente)" }, { k: "closer", t: "El closer de la llamada" }, { k: "setter", t: "El setter" },
+  { k: "coach", t: "Su coach" }, { k: "empresa", t: "El número de la empresa" },
+];
 export type Flujo = { id: string; nombre?: string; activo?: boolean; disparador: DisparadorFlujo; pasos: PasoFlujo[];
   /** Receta de una pestaña de «Automatizar prellamada»: solo arranca con ese resultado de la agenda. Sin él, con todos. */
   resultado?: Resultado };

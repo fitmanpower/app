@@ -400,6 +400,115 @@ async function whatsapp(eid: string, desde: string, para: string, texto: string,
   return true;
 }
 
+// ───── Grupos de WhatsApp (paso «Crear grupo» de Automatizar prellamada) ─────
+// Solo con un número conectado por QR en nuestro servidor (Evolution): la API oficial de Meta no crea grupos normales.
+type CredWa = { herramienta: string; secreto: string; datos: Record<string, any> };
+const tel9 = (t?: string | null) => String(t ?? "").replace(/\D/g, "").slice(-9);
+/** El coach de la persona de la llamada (su ficha de cliente o su ficha del CRM), como miembro del equipo. */
+async function coachDeCita(cita: CitaFila): Promise<{ nombre: string; telefono: string | null } | null> {
+  const eid = cita.empresa_id;
+  const { data: p } = cita.persona_id ? await db.from("mkt_personas").select("coach,cliente_id").eq("id", cita.persona_id).maybeSingle() : { data: null };
+  let cl: { coach_id: string | null } | null = null;
+  if (p?.cliente_id) ({ data: cl } = await db.from("mkt_cl_clientes").select("coach_id").eq("id", p.cliente_id).maybeSingle());
+  if (!cl?.coach_id && cita.email) ({ data: cl } = await db.from("mkt_cl_clientes").select("coach_id").eq("empresa_id", eid).ilike("email", cita.email).not("coach_id", "is", null).limit(1).maybeSingle());
+  const cand: { nombre?: string | null; email?: string | null; user_id?: string | null; telefono?: string | null }[] = [];
+  if (cl?.coach_id) { const { data: c } = await db.from("mkt_cl_equipo").select("*").eq("id", cl.coach_id).maybeSingle(); if (c) cand.push(c); }
+  if (p?.coach) cand.push({ nombre: p.coach });
+  if (!cand.length) return null;
+  const { data: eq } = await db.from("mkt_equipo").select("id,nombre,email,user_id,telefono").eq("empresa_id", eid).eq("activo", true);
+  for (const c of cand) {
+    const id = coachEnEquipo(c, eq ?? []);
+    const e = id ? (eq ?? []).find((x) => x.id === id) : null;
+    if (e?.telefono || c.telefono) return { nombre: e?.nombre ?? c.nombre ?? "coach", telefono: e?.telefono ?? c.telefono ?? null };
+  }
+  return null;
+}
+async function crearGrupoWa(p: { nombre: string; descripcion?: string; desde?: string; miembros: string[]; otros?: string; admins?: string[]; mensaje?: string; id: string },
+  ctx: { cita: CitaFila; agenda: Agenda; closer: Persona | null }, vars: Record<string, string>): Promise<{ ok: boolean; detalle: string; url?: string }> {
+  const { cita, closer } = ctx, eid = cita.empresa_id;
+  // Ya creado para esta llamada (el paso no se repite aunque la automatización vuelva a pasar).
+  const hecho = (cita.avisos as any)?.grupos?.[p.id];
+  if (hecho?.jid) return { ok: true, detalle: `El grupo ya estaba creado${hecho.url ? `: ${hecho.url}` : ""}`, url: hecho.url };
+  const { data: nums } = await db.from("mkt_credenciales").select("herramienta,secreto,datos").eq("empresa_id", eid).like("herramienta", "wa\\_%");
+  const qr = ((nums ?? []) as CredWa[]).filter((x) => x.datos?.modo === "evo" && x.datos?.instancia);
+  const empresaNum = qr.find((x) => x.datos?.principal && !x.datos?.equipo_id) ?? qr.find((x) => !x.datos?.equipo_id) ?? null;
+  // Setter de la llamada (por su nombre en el equipo).
+  const { data: setter } = cita.setter ? await db.from("mkt_equipo").select("id,nombre,telefono").eq("empresa_id", eid).eq("activo", true).ilike("nombre", cita.setter).limit(1).maybeSingle() : { data: null };
+  const desde = p.desde || "empresa";
+  const creador = (desde.startsWith("wa_") && qr.find((x) => x.herramienta === desde))
+    || (desde === "closer" && closer && qr.find((x) => x.datos?.equipo_id === closer.id))
+    || (desde === "setter" && setter && qr.find((x) => x.datos?.equipo_id === setter.id))
+    || empresaNum;
+  if (!creador) return { ok: false, detalle: "No hay ningún número conectado por QR para crear grupos (la API oficial de Meta no los crea). Conecta uno en Conexiones › WhatsApp." };
+  const { data: sv } = await db.from("mkt_credenciales").select("secreto,datos").eq("empresa_id", eid).eq("herramienta", "evolution").maybeSingle();
+  if (!sv?.secreto || !sv.datos?.url) return { ok: false, detalle: "Falta el servidor de WhatsApp (credencial «evolution»)" };
+  const base = String(sv.datos.url).replace(/\/+$/, ""), ins = encodeURIComponent(String(creador.datos.instancia));
+  const evo = async (ruta: string, cuerpo?: unknown) => {
+    const r = await fetch(base + ruta, { method: cuerpo === undefined ? "GET" : "POST", headers: { apikey: sv.secreto, "content-type": "application/json" },
+      body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo), signal: AbortSignal.timeout(60000) });
+    const t = await r.text(); let j: any = null; try { j = JSON.parse(t); } catch { /* texto */ }
+    if (!r.ok) throw new Error(`WhatsApp ${r.status}: ${String(j?.response?.message ?? j?.message ?? t).slice(0, 200)}`);
+    return j;
+  };
+  // Quién entra: cada uno con su teléfono (sin el número que crea el grupo, que ya está dentro).
+  const coach = p.miembros.includes("coach") || p.admins?.includes("coach") ? await coachDeCita(cita) : null;
+  const telDe: Record<string, { nombre: string; tel: string | null }> = {
+    lead: { nombre: cita.nombre || "el lead", tel: cita.telefono },
+    closer: { nombre: closer?.nombre ?? "el closer", tel: closer?.telefono ?? null },
+    setter: { nombre: setter?.nombre ?? "el setter", tel: setter?.telefono ?? null },
+    coach: { nombre: coach?.nombre ?? "su coach", tel: coach?.telefono ?? null },
+    empresa: { nombre: "la empresa", tel: empresaNum?.datos?.numero ?? null },
+  };
+  const yo = tel9(creador.datos.numero);
+  const entran: { quien: string; tel: string }[] = [], sinTel: string[] = [];
+  for (const m of p.miembros) {
+    const x = telDe[m];
+    if (!x) continue;
+    const t = String(x.tel ?? "").replace(/\D/g, "");
+    if (t.length < 8) { if (m !== "empresa") sinTel.push(x.nombre); continue; }
+    if (tel9(t) === yo || entran.some((e) => tel9(e.tel) === tel9(t))) continue;
+    entran.push({ quien: x.nombre, tel: t });
+  }
+  for (const o of String(p.otros ?? "").split(/[,;\n]/)) {
+    const t = o.replace(/\D/g, "");
+    if (t.length >= 8 && tel9(t) !== yo && !entran.some((e) => tel9(e.tel) === tel9(t))) entran.push({ quien: "+" + t, tel: t });
+  }
+  if (!entran.length) return { ok: false, detalle: `Nadie a quien meter en el grupo${sinTel.length ? ` (sin teléfono: ${sinTel.join(", ")})` : ""}` };
+  const subject = rellenar(p.nombre || "{nombre} · FitManPower", vars).replace(/\*/g, "").slice(0, 100);
+  const g = await evo(`/group/create/${ins}`, { subject, description: p.descripcion ? rellenar(p.descripcion, vars).slice(0, 2000) : undefined, participants: entran.map((e) => e.tel) });
+  const jid = String(g?.id ?? g?.groupJid ?? g?.jid ?? g?.groupMetadata?.id ?? "");
+  if (!jid.endsWith("@g.us")) return { ok: false, detalle: "WhatsApp no devolvió el grupo creado" };
+  // Enlace de invitación, para quien WhatsApp no deje añadir directamente (por su privacidad).
+  let url = "";
+  try { const j = await evo(`/group/inviteCode/${ins}?groupJid=${encodeURIComponent(jid)}`); url = String(j?.inviteUrl ?? (j?.inviteCode ? `https://chat.whatsapp.com/${j.inviteCode}` : "")); } catch (e) { console.error("grupo invite", e); }
+  let dentro = new Set<string>();
+  try {
+    const j = await evo(`/group/participants/${ins}?groupJid=${encodeURIComponent(jid)}`);
+    for (const x of (j?.participants ?? j ?? []) as any[]) for (const c of [x?.phoneNumber, x?.jid, x?.pn, x?.id]) { const v = String(c ?? ""); if (/@(s\.whatsapp\.net|c\.us)$/.test(v)) dentro.add(tel9(v.split("@")[0].split(":")[0])); }
+  } catch { dentro = new Set(); }
+  const faltan = dentro.size ? entran.filter((e) => !dentro.has(tel9(e.tel))) : [];
+  const avisados: string[] = [];
+  for (const f of faltan) {
+    if (!url) break;
+    const ok = await whatsapp(eid, creador.herramienta, f.tel, `Hola, te he invitado al grupo «${subject}». Entra desde aquí: ${url}`, closer).catch(() => false);
+    if (ok) avisados.push(f.quien);
+  }
+  // Administradores y primer mensaje.
+  const admins = (p.admins ?? []).map((m) => String(telDe[m]?.tel ?? "").replace(/\D/g, "")).filter((t) => t.length >= 8 && tel9(t) !== yo && !faltan.some((f) => tel9(f.tel) === tel9(t)));
+  if (admins.length) await evo(`/group/updateParticipant/${ins}?groupJid=${encodeURIComponent(jid)}`, { action: "promote", participants: admins }).catch((e) => console.error("grupo admins", e));
+  const primero = p.mensaje ? rellenar(p.mensaje, vars).trim() : "";
+  if (primero) await evo(`/message/sendText/${ins}`, { number: jid, text: primero }).catch((e) => console.error("grupo mensaje", e));
+  // Se apunta en la llamada para no repetirlo.
+  const { data: c2 } = await db.from("mkt_citas").select("avisos").eq("id", cita.id).maybeSingle();
+  const av = (c2?.avisos ?? {}) as Record<string, any>;
+  await db.from("mkt_citas").update({ avisos: { ...av, grupos: { ...(av.grupos ?? {}), [p.id]: { jid, url, at: new Date().toISOString(), nombre: subject } } } }).eq("id", cita.id);
+  const partes = [`Grupo «${subject}» creado con ${entran.map((e) => e.quien).join(", ")}`];
+  if (faltan.length) partes.push(`WhatsApp no dejó añadir a ${faltan.map((f) => f.quien).join(", ")}${avisados.length ? ` (le${avisados.length > 1 ? "s" : ""} ha llegado el enlace)` : ""}`);
+  if (sinTel.length) partes.push(`sin teléfono: ${sinTel.join(", ")}`);
+  if (url) partes.push(url);
+  return { ok: true, detalle: partes.join(" · "), url };
+}
+
 // ───── Emails: desde un Gmail del equipo (el del admin por defecto) y, si no, por Resend ─────
 const b64 = (bytes: Uint8Array) => { let t = ""; for (let i = 0; i < bytes.length; i += 0x8000) t += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(t); };
 const utf8b64 = (t: string) => b64(new TextEncoder().encode(t));
@@ -716,6 +825,7 @@ const flujos = motorFlujos({
   contexto: async (id) => { const c = await contextoCita(id); return c ? { cita: c.cita, agenda: c.agenda, closer: c.closer } : null; },
   variables: variablesCita,
   whatsapp: (eid, desde, para, texto, closer, media, porIA) => whatsapp(eid, desde, para, texto, closer, media, porIA),
+  grupo: (p, ctx, vars) => crearGrupoWa(p, ctx, vars).catch((e) => ({ ok: false, detalle: "No se pudo crear el grupo: " + String((e as Error).message ?? e).slice(0, 200) })),
   email: (eid, para, asunto, texto, closer, desde) => email(eid, para, asunto, emailLead(texto, null, null, null), desde || "admin", closer),
 });
 /** Empieza los flujos sin hacer esperar a quien llama (el lead o el panel). */
