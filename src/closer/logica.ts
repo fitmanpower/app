@@ -46,14 +46,6 @@ export function faltaResultado(l: Pick<LlamadaCloser, "estado" | "inicio">): boo
 }
 
 export const METODOS_PAGO = ["Tarjeta", "Transferencia", "Bizum", "PayPal", "Financiado", "Pago en plazos (nuestro)", "Otro"];
-/** Forma de pago del programa (lo más simple): cuánto se cobra hoy sale solo del precio. */
-export const FORMAS_PAGO: { k: string; t: string; plazos: number }[] = [
-  { k: "Pago único", t: "Pago único", plazos: 1 },
-  { k: "2 plazos", t: "2 plazos", plazos: 2 },
-  { k: "3 plazos", t: "3 plazos", plazos: 3 },
-  { k: "6 plazos", t: "6 plazos", plazos: 6 },
-  { k: "Financiado", t: "Financiado (Sequra, Aplazame…)", plazos: 1 },
-];
 export const TIEMPOS_EXTRA = ["+1 semana", "+2 semanas", "+4 semanas", "+8 semanas", "+3 meses"];
 /** Próximo lunes (el programa empieza siempre en lunes). */
 export function proximoLunes(d = new Date()): string {

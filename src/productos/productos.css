@@ -1,0 +1,53 @@
+/* Productos: precios y enlaces, configurar y programas del cliente. Reutiliza la ventana y los botones de Llamadas de venta (closer.css). */
+main.pr{display:flex;flex-direction:column;gap:14px}
+.pr-cab{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
+.pr-cab h1{margin:0}
+.pr-cab .frm-seg a{padding:6px 12px;border-radius:8px;font-size:13px;font-weight:700;color:var(--mut);text-decoration:none}
+.pr-cab .frm-seg a[aria-current=page]{background:var(--ink);color:var(--bg)}
+.pr-filtros{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.pr-filtros .cl-input{flex:1 1 200px;max-width:340px}
+.pr-banco,.pr-prod{border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+.pr-banco summary,.pr-prod>summary{cursor:pointer;font-weight:700}
+.pr-orden{white-space:pre-wrap;font-size:13.5px;line-height:1.5;margin:8px 0}
+.pr-grupo h2{margin:6px 0 8px;font-size:17px}
+.pr-ofertas{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:12px;align-items:start}
+.pr-oferta{border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px;background:var(--bg);min-width:0}
+.pr-oferta header{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.pr-oferta h3{margin:0;font-size:14.5px}
+.pr-precio{font-size:22px;white-space:nowrap}
+.pr-forma{border-top:1px solid var(--line);padding-top:10px}
+.pr-forma h4{margin:0 0 6px;font-size:13.5px}
+.pr-nota{margin:0;font-size:12.5px;color:var(--mut);font-weight:400}
+.pr-cobrar{display:flex;flex-direction:column;gap:6px}
+.pr-cobrar .pr-det{font-size:12.5px}.pr-det summary{cursor:pointer;color:var(--mut);font-weight:700}
+.pr-via{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;font-size:13px}
+.pr-via code{font-size:12.5px;background:var(--soft);border-radius:6px;padding:3px 7px;overflow-wrap:anywhere}
+.pr-tabla-w{overflow-x:auto;margin-top:6px}
+.pr-tabla{border-collapse:collapse;font-size:12.5px;width:100%;font-variant-numeric:tabular-nums}
+.pr-tabla th,.pr-tabla td{border-bottom:1px solid var(--line);padding:5px 8px;text-align:left}
+.pr-tabla td small{display:block;color:var(--mut)}
+.pr-tabla td.no{color:var(--mut);text-decoration:line-through}
+.pr-prod>summary span{margin-left:8px;color:var(--mut);font-weight:400;font-size:13px}
+.pr-prod[open]>summary{margin-bottom:8px}
+.apagado{opacity:.6}
+.pr-acc{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.pr-of{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:8px}
+.pr-of header{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}
+.pr-of ul{list-style:none;margin:8px 0;padding:0}
+.pr-of li button{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;width:100%;padding:7px 4px;border-top:1px solid var(--line);font-size:13px}
+.pr-of li button:hover{background:var(--soft)}.pr-of li button:focus-visible{outline:2px solid var(--y)}
+.pr-of li small{color:var(--mut)}
+.pr-chip{font-size:11.5px;font-weight:700;border-radius:999px;padding:2px 8px;background:var(--soft);white-space:nowrap}
+.pr-chip.rojo{color:light-dark(#a1261b,#ea8d85);background:light-dark(#fde8e6,#35110d)}
+.pr-chip.verde{color:light-dark(#1c6b37,#8ee1aa);background:light-dark(#e5f5ea,#12301c)}
+.pr-izq{margin-right:auto}
+.cl-campos label.pr-check{margin-top:6px;font-size:13px}
+/* Programas y pagos en la ficha del cliente */
+.pr-compra{border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:10px}
+.pr-compra header{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}
+.pr-cifras{display:flex;flex-wrap:wrap;gap:4px 18px;margin:8px 0;font-size:13px;color:var(--mut)}
+.pr-cifras b{color:var(--ink);font-size:15px}
+.pr-cobros{list-style:none;margin:0;padding:0}
+.pr-cobros li{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;border-top:1px solid var(--line);padding:7px 0;font-size:13px}
+.pr-cobros li .sp{flex:1}
+.pr-cobros li small{color:var(--mut)}

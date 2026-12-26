@@ -1,33 +1,34 @@
 "use client";
 // Paso guiado al poner cómo ha ido la llamada (es su estado), con lo mínimo:
-// · Cerrada / Reserva: programa, forma de pago (lo que se cobra hoy sale solo) y, si hace falta, tiempo extra de programa; inicio y coach.
+// · Cerrada / Reserva: oferta y forma de pago (lo contratado, lo cobrado y la comisión salen solos) y, si hace falta, tiempo extra de programa; inicio y coach.
 // · En follow-up: día y qué queda pendiente. · Pendiente de reagenda: día para volver a escribirle (cuenta como cancelada).
 // · No cerrada, no cualifica, devolución: tipo de lead (para saber en qué lanzamiento repescarle) y notas.
 // · No cualifica (antes o después de la llamada) y cancelada: el motivo, que queda en las notas.
-import { useMemo, useState } from "react";
-import type { LlamadaCloser, Oferta, RepescaCfg, Resultado } from "./datos";
-import { aDia, CON_DIA, CON_MOTIVO, deDia, esCierre, euros, FORMAS_PAGO, OTROS_FINALES, proximoLunes, RESULTADOS, SIN_CIERRE, TIEMPOS_EXTRA } from "./logica";
+import { useEffect, useState } from "react";
+import { leerCatalogo } from "@/productos/datos";
+import { ElegirOferta, type Eleccion } from "@/productos/ElegirOferta";
+import type { Catalogo } from "@/productos/logica";
+import "@/productos/productos.css";
+import type { LlamadaCloser, RepescaCfg, Resultado } from "./datos";
+import { aDia, CON_DIA, CON_MOTIVO, deDia, esCierre, euros, OTROS_FINALES, proximoLunes, RESULTADOS, SIN_CIERRE, TIEMPOS_EXTRA } from "./logica";
 
 const TITULOS: Partial<Record<Resultado, string>> = {
   pendiente_reagenda: "Pendiente de reagenda", no_cualifica_pre: "No cualifica (prellamada)", cancelada: "Cancelada",
 };
 
-export function ModalResultado({ llamada: l, ofertas, coaches, inicial, titulo, otros, cfg, fupInicial, exigir, onCrearOferta, onCerrar, onGuardar }: {
-  llamada: LlamadaCloser; ofertas: Oferta[]; coaches: string[]; inicial?: Resultado | null; titulo?: string; otros?: boolean;
+export function ModalResultado({ llamada: l, coaches, inicial, titulo, otros, cfg, fupInicial, exigir, onCerrar, onGuardar }: {
+  llamada: LlamadaCloser; coaches: string[]; inicial?: Resultado | null; titulo?: string; otros?: boolean;
   /** Tipos de lead configurados (repesca). */ cfg?: RepescaCfg;
   /** Día de follow-up ya elegido (al ponerlo desde la tabla). */ fupInicial?: string;
   /** Completar lo que falta (aviso del día siguiente): en un cierre pide también inicio y coach. */ exigir?: boolean;
-  /** Solo para quien puede crear programas: lo crea aquí mismo y lo deja elegido. */ onCrearOferta?: (o: { nombre: string; precio: number | null; comision_pct: number }) => Promise<Oferta>;
   onCerrar: () => void; onGuardar: (cambios: Record<string, unknown>) => Promise<void>;
 }) {
   const [res, setRes] = useState<Resultado | null>(inicial ?? null);
   const [fup, setFup] = useState(fupInicial || aDia(l.fup_at));
-  const [oferta, setOferta] = useState(l.oferta_id ?? "");
-  const [forma, setForma] = useState(FORMAS_PAGO.some((f) => f.k === l.pago_metodo) ? l.pago_metodo! : l.pago_metodo ? "otra" : "");
-  const [formaOtra, setFormaOtra] = useState(FORMAS_PAGO.some((f) => f.k === l.pago_metodo) ? "" : l.pago_metodo ?? "");
-  const [importes, setImportes] = useState(false);
-  const [contratado, setContratado] = useState(l.contratado != null ? String(l.contratado) : "");
-  const [recolectado, setRecolectado] = useState(l.recolectado != null ? String(l.recolectado) : "");
+  const [catalogo, setCatalogo] = useState<Catalogo | null>(null);
+  const [errorCat, setErrorCat] = useState<string | null>(null);
+  const [eleccion, setEleccion] = useState<Eleccion | null>(null);
+  useEffect(() => { leerCatalogo(l.empresa_id).then(setCatalogo, (e) => setErrorCat((e as Error).message)); }, [l.empresa_id]);
   const [extra, setExtra] = useState(l.tiempo_extra ?? "");
   const [verExtra, setVerExtra] = useState(!!l.tiempo_extra);
   const [inicio, setInicio] = useState(l.inicio_programa ?? proximoLunes());
@@ -39,11 +40,6 @@ export function ModalResultado({ llamada: l, ofertas, coaches, inicial, titulo, 
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [nueva, setNueva] = useState<{ nombre: string; precio: string; pct: string } | null>(null);
-  const [creando, setCreando] = useState(false);
-
-  const activas = ofertas.filter((o) => o.activa || o.id === l.oferta_id);
-  const of = ofertas.find((o) => o.id === oferta) ?? null;
   const cierre = res === "cerrada" || res === "reserva";
   const sinCierre = !!res && SIN_CIERRE.includes(res);
   const conMotivo = !!res && CON_MOTIVO.includes(res);
@@ -53,30 +49,7 @@ export function ModalResultado({ llamada: l, ofertas, coaches, inicial, titulo, 
   const otrosVisibles = OTROS_FINALES.filter((o) => o.k !== "devolucion" || esCierre(l) || l.estado === "devolucion" || inicial === "devolucion");
   const soloUno = !!inicial && !RESULTADOS.some((r) => r.k === inicial) && !OTROS_FINALES.some((o) => o.k === inicial);
 
-  const num = (s: string) => Number(s.trim().replace(",", "."));
-  const plazos = FORMAS_PAGO.find((f) => f.k === forma)?.plazos ?? 1;
-  // Lo que se cobra hoy sale del precio del programa y la forma de pago (se puede cambiar a mano).
-  const precio = of?.precio ?? null;
-  const contratadoAuto = precio;
-  const recolectadoAuto = res === "reserva" ? null : precio != null ? Math.round((precio / plazos) * 100) / 100 : null;
-  const contratadoFinal = importes || contratadoAuto == null ? contratado : String(contratadoAuto);
-  const recolectadoFinal = importes || recolectadoAuto == null || res === "reserva" ? recolectado : String(recolectadoAuto);
-  const comision = useMemo(() => {
-    const c = num(contratadoFinal);
-    return of && !isNaN(c) && contratadoFinal ? Math.round(c * of.comision_pct) / 100 : null;
-  }, [contratadoFinal, of]);
-
-  const crear = async () => {
-    if (!nueva || !onCrearOferta) return;
-    if (!nueva.nombre.trim()) return setError("Pon el nombre del programa.");
-    if (isNaN(num(nueva.precio)) || isNaN(num(nueva.pct))) return setError("El precio y la comisión tienen que ser números.");
-    setError(null); setCreando(true);
-    try {
-      const o = await onCrearOferta({ nombre: nueva.nombre.trim(), precio: nueva.precio.trim() ? num(nueva.precio) : null, comision_pct: num(nueva.pct) });
-      setOferta(o.id); setNueva(null);
-    } catch (e) { setError("No se pudo crear el programa: " + (e as Error).message); }
-    setCreando(false);
-  };
+  const comision = eleccion?.contratado != null && eleccion.pct != null ? Math.round(eleccion.contratado * eleccion.pct) / 100 : null;
 
   const guardar = async () => {
     setError(null);
@@ -87,21 +60,19 @@ export function ModalResultado({ llamada: l, ofertas, coaches, inicial, titulo, 
     if (nuevo && res === "en_fup" && !nota.trim()) return setError("Escribe qué queda pendiente para el follow-up.");
     if (nuevo && conMotivo && !nota.trim()) return setError("Escribe el motivo: queda en las notas.");
     if (sinCierre && tipos && !tipo) return setError("Elige el tipo de lead: dice en qué lanzamiento repescarle.");
-    // Sin programas creados no se bloquea el cierre: se guarda y el programa se pone después.
-    if (cierre && !oferta && activas.length) return setError("Elige el programa.");
-    if (res === "cerrada" && !forma) return setError("Elige la forma de pago.");
-    if (res === "cerrada" && forma === "otra" && !formaOtra.trim()) return setError("Escribe la forma de pago.");
-    if (res === "reserva" && !recolectado.trim()) return setError("Pon el importe de la reserva.");
+    // Sin ofertas creadas (o si no cargan) no se bloquea el cierre: se guarda y la oferta se pone después.
+    if (cierre && catalogo?.ofertas.length && eleccion?.falta) return setError(eleccion.falta);
+    if (cierre && !catalogo && !errorCat) return setError("Espera un momento: se están cargando los productos.");
     if (cierre && exigir && !inicio) return setError("Pon el lunes en que empieza.");
     if (cierre && exigir && !coach.trim()) return setError("Pon el coach.");
-    const n = (s: string) => (s.trim() === "" ? "" : String(num(s)));
+    const n = (v: number | null) => (v == null ? "" : String(v));
     const cambios: Record<string, unknown> = { estado: res };
     cambios.fup_at = conDia ? deDia(fup) : "";
-    if (cierre) Object.assign(cambios, {
-      oferta_id: oferta, pago_metodo: forma === "otra" ? formaOtra.trim() : forma, contratado: n(contratadoFinal), recolectado: n(recolectadoFinal),
-      comision: comision == null ? "" : String(comision), tiempo_extra: verExtra ? extra.trim() : "",
-      inicio_programa: inicio, coach: coach.trim(), notas_coach: notasCoach.trim(),
+    if (cierre && eleccion && catalogo?.ofertas.length) Object.assign(cambios, {
+      oferta_id: eleccion.oferta_id, forma_id: eleccion.forma_id, cuotas: n(eleccion.cuotas), pago_metodo: eleccion.forma,
+      contratado: n(eleccion.contratado), recolectado: n(eleccion.recolectado), comision: n(comision),
     });
+    if (cierre) Object.assign(cambios, { tiempo_extra: verExtra ? extra.trim() : "", inicio_programa: inicio, coach: coach.trim(), notas_coach: notasCoach.trim() });
     const pre = conMotivo ? `${TITULOS[res] ?? (res === "realizada_no_cualifica" ? "No cualifica (tras la llamada)" : "")}: ` : res === "en_fup" ? "Follow-up: " : "";
     if (nota.trim()) cambios.nota_nueva = pre + nota.trim();
     if (conMotivo) cambios.resultado_motivo = nota.trim().slice(0, 200);
@@ -143,36 +114,13 @@ export function ModalResultado({ llamada: l, ofertas, coaches, inicial, titulo, 
         </div>}
 
         {cierre && <div className="cl-campos">
-          <label className="cl-ancho">Programa{activas.length ? " *" : ""}<select value={oferta} onChange={(e) => setOferta(e.target.value)} autoFocus>
-            <option value="">— Elige —</option>{activas.map((o) => <option key={o.id} value={o.id}>{o.nombre}{o.precio != null ? ` · ${euros(o.precio)}` : ""}</option>)}
-          </select>{!activas.length && !onCrearOferta && <small className="cl-aviso">Aún no hay programas: puedes guardar el cierre y un admin lo crea después.</small>}
-            {onCrearOferta && !nueva && <button type="button" className="fc-link" onClick={() => setNueva({ nombre: "", precio: "", pct: "10" })}>＋ Crear programa</button>}</label>
-          {nueva && <div className="cl-ancho cl-oferta-nueva">
-            <label>Nombre del programa<input value={nueva.nombre} autoFocus onChange={(e) => setNueva({ ...nueva, nombre: e.target.value })} /></label>
-            <label>Precio<input inputMode="decimal" value={nueva.precio} placeholder="€" onChange={(e) => setNueva({ ...nueva, precio: e.target.value })} /></label>
-            <label>% comisión<input inputMode="decimal" value={nueva.pct} onChange={(e) => setNueva({ ...nueva, pct: e.target.value })} /></label>
-            <button type="button" className="btn mini primary" disabled={creando} onClick={crear}>{creando ? "Creando…" : "Crear"}</button>
-            <button type="button" className="btn mini ghost" disabled={creando} onClick={() => setNueva(null)}>Cancelar</button>
-          </div>}
-          {res === "reserva" && <label>Importe de la reserva *<input inputMode="decimal" value={recolectado} onChange={(e) => setRecolectado(e.target.value)} placeholder="€" /></label>}
-          <div className="cl-ancho">
-            <span className="cl-lbl">{res === "reserva" ? "Forma de pago del resto" : "Forma de pago *"}</span>
-            <div className="cl-pagos" role="radiogroup">
-              {FORMAS_PAGO.map((f) => <button key={f.k} type="button" role="radio" aria-checked={forma === f.k} onClick={() => setForma(f.k)}>{f.t}</button>)}
-              <button type="button" role="radio" aria-checked={forma === "otra"} onClick={() => setForma("otra")}>Otra</button>
-            </div>
-            {forma === "otra" && <input className="cl-pagos-otra" value={formaOtra} onChange={(e) => setFormaOtra(e.target.value)} placeholder="P. ej. 4 plazos de 400 €" autoFocus />}
-          </div>
-          {res === "cerrada" && precio != null && !importes && <p className="cl-ancho cl-cobro">
-            Contratado <b>{euros(contratadoAuto)}</b> · hoy se cobra <b>{euros(recolectadoAuto)}</b>{plazos > 1 ? ` (1 de ${plazos} plazos)` : ""}
-            <button type="button" className="fc-link" onClick={() => { setImportes(true); setContratado(String(contratadoAuto ?? "")); setRecolectado(String(recolectadoAuto ?? "")); }}>Cambiar importes</button></p>}
-          {(importes || precio == null) && res === "cerrada" && <>
-            <label>Contratado<input inputMode="decimal" value={contratado} onChange={(e) => setContratado(e.target.value)} placeholder="€" /></label>
-            <label>Cobrado hoy<input inputMode="decimal" value={recolectado} onChange={(e) => setRecolectado(e.target.value)} placeholder="€" /></label>
-          </>}
-          {res === "reserva" && precio != null && <p className="cl-ancho cl-cobro">Contratado <b>{euros(contratadoAuto)}</b>
-            {!importes && <button type="button" className="fc-link" onClick={() => { setImportes(true); setContratado(String(contratadoAuto ?? "")); }}>Cambiar</button>}</p>}
-          {res === "reserva" && (importes || precio == null) && <label>Contratado<input inputMode="decimal" value={contratado} onChange={(e) => setContratado(e.target.value)} placeholder="€" /></label>}
+          {!catalogo ? <p className="cl-ancho cl-auto">{errorCat ? "No se pudieron cargar los productos: " + errorCat : "Cargando productos…"}</p>
+            : !catalogo.ofertas.length ? <p className="cl-ancho cl-aviso">Aún no hay ofertas: créalas en Productos › Configurar. Puedes guardar el cierre y poner la oferta después.</p>
+            : <ElegirOferta key={res} catalogo={catalogo} modo={res === "reserva" ? "reserva" : "cierre"} primero="nueva" onCambio={setEleccion} inicial={{
+              oferta_id: l.oferta_id, forma_id: l.forma_id, cuotas: l.cuotas, forma: l.pago_metodo,
+              // Lo guardado manda si la venta ya estaba cerrada; al pasar de reserva a cierre se calcula y se descuenta la reserva.
+              contratado: l.estado === "cerrada" ? l.contratado : null, recolectado: l.estado === res ? l.recolectado : null,
+              reservado: l.estado === "reserva" ? Number(l.recolectado) || 0 : catalogo.formas.find((f) => f.id === l.forma_id)?.reserva ?? 0 }} />}
           <div className="cl-ancho">
             {!verExtra ? <button type="button" className="fc-link" onClick={() => setVerExtra(true)}>＋ Tiempo extra de programa</button> : <>
               <span className="cl-lbl">Tiempo extra de programa</span>
@@ -185,7 +133,7 @@ export function ModalResultado({ llamada: l, ofertas, coaches, inicial, titulo, 
           <label>Empieza el lunes<input type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} /></label>
           <label>Coach{exigir ? " *" : ""}<input list="cl-coaches" value={coach} onChange={(e) => setCoach(e.target.value)} /></label>
           <label className="cl-ancho">Notas para el coach<textarea rows={2} value={notasCoach} onChange={(e) => setNotasCoach(e.target.value)} placeholder="Qué le preocupa, objetivos, horarios…" /></label>
-          {comision != null && <p className="cl-comision">Comisión estimada: <b>{euros(comision)}</b> ({of?.comision_pct} % de lo contratado)</p>}
+          {comision != null && <p className="cl-comision">Comisión estimada: <b>{euros(comision)}</b> ({eleccion?.pct} % de lo contratado)</p>}
         </div>}
         {res && <label className="cl-ancho cl-nota">{etNota}<textarea rows={2} value={nota} onChange={(e) => setNota(e.target.value)} placeholder={phNota} autoFocus={conMotivo} /></label>}
 

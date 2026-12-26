@@ -1,0 +1,96 @@
+"use client";
+// Elegir oferta y forma de pago: lo contratado y lo que se cobra hoy salen solos, con el enlace o la cuenta a mano para mandárselo al cliente.
+// Lo usan el cierre del closer y «Añadir programa» en la ficha del cliente.
+import { useEffect, useState } from "react";
+import { Cobrar } from "./Cobrar";
+import { hoyLocal } from "./Contexto";
+import { euros, importes, opcionesCuotas, reservasDe, textoCuota, textoForma, vigente, type Catalogo } from "./logica";
+
+export type Eleccion = {
+  oferta_id: string; forma_id: string; forma: string; cuotas: number | null; contratado: number | null; recolectado: number | null;
+  /** % de comisión de la oferta. */ pct: number | null;
+  /** Qué falta por elegir (null = completo). */ falta: string | null;
+};
+export type Inicial = { oferta_id?: string | null; forma_id?: string | null; cuotas?: number | null; forma?: string | null; contratado?: number | null; recolectado?: number | null; /** Reserva ya cobrada. */ reservado?: number };
+
+/** modo «reserva»: solo se cobra la señal. */
+export function ElegirOferta({ catalogo: c, modo, primero, inicial, onCambio }: {
+  catalogo: Catalogo; modo: "cierre" | "reserva"; /** Qué ofertas salen antes. */ primero: "nueva" | "renovacion"; inicial: Inicial; onCambio: (e: Eleccion) => void;
+}) {
+  const [ofId, setOfId] = useState(inicial.oferta_id ?? "");
+  const [fId, setFId] = useState(inicial.forma_id ?? "");
+  const [n, setN] = useState<number | null>(inicial.cuotas ?? null);
+  const [reservado, setReservado] = useState(inicial.reservado ?? 0);
+  const [senal, setSenal] = useState(modo === "reserva" && inicial.recolectado != null ? String(inicial.recolectado) : "");
+  const [pagado, setPagado] = useState(true);
+  // Importes cambiados a mano. Una venta ya cerrada empieza con los suyos: puede llevar cobros apuntados después.
+  const [mano, setMano] = useState<{ contratado: string; recolectado: string } | null>(modo === "cierre" && inicial.contratado != null
+    ? { contratado: String(inicial.contratado), recolectado: String(inicial.recolectado ?? "") } : null);
+
+  const hoy = hoyLocal();
+  const of = c.ofertas.find((o) => o.id === ofId) ?? null;
+  const activos = new Map(c.productos.map((p) => [p.id, p]));
+  const visibles = c.ofertas.filter((o) => o.id === inicial.oferta_id || (vigente(o, hoy) && (!o.producto_id || (activos.get(o.producto_id)?.activo && activos.get(o.producto_id)?.tipo !== "reserva"))));
+  const todas = c.formas.filter((f) => f.oferta_id === ofId && (f.activa || f.id === inicial.forma_id));
+  const reservas = reservasDe(todas);
+  // Si no hay formas de pago para esa reserva, se usan las normales (descontando la reserva del importe).
+  const propias = todas.filter((f) => f.reserva === reservado);
+  const formas = propias.length ? propias : todas.filter((f) => !f.reserva);
+  const forma = todas.find((f) => f.id === fId) ?? null;
+  const ns = forma ? opcionesCuotas(forma) : [];
+  const calc = importes(of?.precio ?? null, forma, ns.length ? n : null, reservado);
+  const num = (s: string) => (s.trim() === "" ? null : Number(s.trim().replace(",", ".")));
+  const contratado = mano ? num(mano.contratado) : calc.contratado;
+  const recolectado = modo === "reserva" ? num(senal) : mano ? num(mano.recolectado) : pagado ? calc.recolectado : reservado;
+  const señales = [...new Set([...reservas, ...c.ofertas.filter((o) => o.producto_id && activos.get(o.producto_id)?.tipo === "reserva" && vigente(o, hoy) && o.precio).map((o) => o.precio!)])].sort((a, b) => a - b);
+  const formasSenal = c.formas.filter((f) => f.activa && c.ofertas.some((o) => o.id === f.oferta_id && vigente(o, hoy) && o.precio === num(senal) && o.producto_id && activos.get(o.producto_id)?.tipo === "reserva"));
+
+  const falta = !ofId ? "Elige la oferta."
+    : modo === "reserva" ? (num(senal) == null || isNaN(num(senal)!) ? "Pon el importe de la reserva." : null)
+    : !forma && todas.length ? "Elige la forma de pago."
+    : ns.length && !n ? "Elige en cuántas cuotas paga."
+    : [contratado, recolectado].some((v) => v != null && isNaN(v)) ? "Los importes tienen que ser números."
+    : contratado == null || recolectado == null ? "Pon lo contratado y lo cobrado hoy." : null;
+  const texto = forma ? textoForma(forma, ns.length ? n : null) : modo === "cierre" ? (inicial.forma ?? "Pago único") : "";
+  useEffect(() => {
+    onCambio({ oferta_id: ofId, forma_id: modo === "reserva" ? "" : fId, forma: modo === "reserva" ? "" : texto, cuotas: modo === "cierre" && ns.length ? n : null, contratado, recolectado, pct: of?.comision_pct ?? null, falta });
+    // Solo cuando cambia algo de lo elegido.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ofId, fId, n, texto, contratado, recolectado, falta, modo]);
+
+  const grupo = (publico: "nueva" | "renovacion", t: string) => {
+    const xs = visibles.filter((o) => (o.publico ?? "nueva") === publico);
+    return xs.length ? <optgroup key={publico} label={t}>{xs.map((o) => <option key={o.id} value={o.id}>{o.nombre} · {euros(o.precio)}</option>)}</optgroup> : null;
+  };
+  const grupos = [grupo("nueva", "Ventas nuevas"), grupo("renovacion", "Renovaciones")];
+  return (
+    <>
+      <label className="cl-ancho">Oferta *<select value={ofId} onChange={(e) => { setOfId(e.target.value); setFId(""); setN(null); setMano(null); }}>
+        <option value="">— Elige —</option>{primero === "nueva" ? grupos : grupos.reverse()}</select></label>
+      {of?.notas && <p className="cl-ancho pr-nota">{of.notas}</p>}
+      {modo === "reserva" && <div className="cl-ancho">
+        <span className="cl-lbl">Importe de la reserva *</span>
+        <div className="cl-pagos">{señales.map((s) => <button key={s} type="button" aria-pressed={num(senal) === s} onClick={() => setSenal(String(s))}>{euros(s)}</button>)}
+          <input className="cl-pagos-otra" inputMode="decimal" value={senal} onChange={(e) => setSenal(e.target.value)} placeholder="Otro €" aria-label="Importe de la reserva" /></div>
+        {formasSenal.map((f) => <Cobrar key={f.id} forma={f} cobro={c.cobro} importe={num(senal)} />)}
+      </div>}
+      {modo === "cierre" && of && <>
+        {(reservas.length > 0 || reservado > 0) && <div className="cl-ancho"><span className="cl-lbl">¿Había pagado reserva?</span>
+          <div className="cl-pagos" role="radiogroup">{[...new Set([0, ...reservas, reservado])].sort((a, b) => a - b).map((r) => <button key={r} type="button" role="radio" aria-checked={reservado === r} onClick={() => { setReservado(r); setFId(""); setN(null); setMano(null); }}>{r ? euros(r) : "No"}</button>)}</div></div>}
+        {formas.length > 0 && <div className="cl-ancho"><span className="cl-lbl">Forma de pago *</span>
+          <div className="cl-pagos" role="radiogroup">{formas.map((f) => <button key={f.id} type="button" role="radio" aria-checked={fId === f.id} onClick={() => { setFId(f.id); setMano(null); const o = opcionesCuotas(f); setN(o.length === 1 ? o[0] : null); }}>{f.nombre}</button>)}</div></div>}
+        {ns.length > 0 && <div className="cl-ancho"><span className="cl-lbl">¿En cuántas cuotas? *</span>
+          <div className="cl-pagos" role="radiogroup">{ns.map((x) => { const q = forma!.cuotas.find((y) => y.n === x); return <button key={x} type="button" role="radio" aria-checked={n === x} onClick={() => { setN(x); setMano(null); }}>{q?.cuota != null ? textoCuota(q) : x}</button>; })}</div></div>}
+        {forma && <div className="cl-ancho"><Cobrar forma={forma} cobro={c.cobro} importe={calc.hoy} /></div>}
+        {(forma || !todas.length) && (mano ? <>
+          <label>Contratado<input inputMode="decimal" value={mano.contratado} onChange={(e) => setMano({ ...mano, contratado: e.target.value })} placeholder="€" /></label>
+          <label>Cobrado{reservado ? " (con la reserva)" : ""}<input inputMode="decimal" value={mano.recolectado} onChange={(e) => setMano({ ...mano, recolectado: e.target.value })} placeholder="€" /></label>
+        </> : contratado != null && calc.recolectado != null && <div className="cl-ancho">
+          <p className="cl-cobro">Contratado <b>{euros(contratado)}</b> · hoy se cobra <b>{euros(calc.hoy)}</b>{reservado ? ` (más ${euros(reservado)} de reserva)` : ""}
+            <button type="button" className="fc-link" onClick={() => setMano({ contratado: String(contratado), recolectado: String(recolectado ?? "") })}>Cambiar importes</button></p>
+          <label className="cl-check pr-check"><input type="checkbox" checked={pagado} onChange={(e) => setPagado(e.target.checked)} />Ya lo ha pagado</label>
+        </div>)}
+      </>}
+    </>
+  );
+}

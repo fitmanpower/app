@@ -18,6 +18,7 @@ export type LlamadaCloser = {
   notas_closer: NotaCloser[]; oferta_id: string | null; pago_metodo: string | null; contratado: number | null; recolectado: number | null;
   comision: number | null; inicio_programa: string | null; coach: string | null; pago_ok: boolean; grupo_wa: boolean; notas_coach: string | null;
   /** Tipo de lead (lista configurable): para elegir a quién invitar en cada repesca o lanzamiento. */ tipo_lead?: string | null;
+  /** Forma de pago elegida (mkt_oferta_formas) y número de cuotas. */ forma_id?: string | null; cuotas?: number | null;
   /** Tiempo extra de programa regalado o pactado al cerrar (p. ej. «+2 semanas»). */ tiempo_extra?: string | null;
 };
 export type Oferta = { id: string; empresa_id: string; nombre: string; precio: number | null; comision_pct: number; activa: boolean; orden: number };
@@ -27,7 +28,7 @@ export type Visibles = { admin: boolean; yo: string[]; ids: string[] };
 const CAMPOS = "id,empresa_id,agenda_id,equipo_id,persona_id,inicio,fin,estado,created_at,nombre,email,telefono,instagram,setter,enlace,meet_url,atribucion," +
   "resultado,resultado_motivo,resultado_at,fup_at,freno,notas_closer,oferta_id,pago_metodo,contratado,recolectado,comision,inicio_programa,coach,pago_ok,grupo_wa,notas_coach";
 /** Con el tipo de lead (si la base de datos aún no lo tiene, se lee sin él). */
-let conTipo = true, tipoProbado = false, conExtra = true, extraProbado = false;
+let conTipo = true, tipoProbado = false, conExtra = true, extraProbado = false, conForma = true, formaProbada = false;
 
 /** Qué closers ve quien ha entrado: los suyos y los de su gente a cargo (admin: todos). */
 export async function leerVisibles(eid: string): Promise<Visibles> {
@@ -42,7 +43,7 @@ export async function leerLlamadasCloser(eid: string, agendasVenta: string[], de
   const sb = supabase();
   // También las sueltas (creadas a mano sin calendario): abajo se quedan solo las de venta, igual que en Calendarios.
   const cuales = agendasVenta.length ? `agenda_id.in.(${agendasVenta.join(",")}),agenda_id.is.null` : "agenda_id.is.null";
-  const base = () => sb.from("mkt_citas").select(CAMPOS + (conTipo ? ",tipo_lead" : "") + (conExtra ? ",tiempo_extra" : "")).eq("empresa_id", eid).or(cuales);
+  const base = () => sb.from("mkt_citas").select(CAMPOS + (conTipo ? ",tipo_lead" : "") + (conExtra ? ",tiempo_extra" : "") + (conForma ? ",forma_id,cuotas" : "")).eq("empresa_id", eid).or(cuales);
   if (!tipoProbado) {
     const { error } = await sb.from("mkt_citas").select("tipo_lead").limit(1);
     conTipo = !error; tipoProbado = !error;
@@ -50,6 +51,10 @@ export async function leerLlamadasCloser(eid: string, agendasVenta: string[], de
   if (!extraProbado) {
     const { error } = await sb.from("mkt_citas").select("tiempo_extra").limit(1);
     conExtra = !error; extraProbado = !error;
+  }
+  if (!formaProbada) {
+    const { error } = await sb.from("mkt_citas").select("forma_id,cuotas").limit(1);
+    conForma = !error; formaProbada = !error;
   }
   const [a, b] = await Promise.all([
     (desde ? base().gte("inicio", desde) : base()).order("inicio", { ascending: false }).limit(5000),
@@ -71,6 +76,7 @@ export async function guardarLlamada(id: string, cambios: Record<string, unknown
   const { data, error } = await supabase().rpc("mkt_closer_guardar", { p_id: id, p: cambios });
   fallo(error);
   const x = data as LlamadaCloser;
+  window.dispatchEvent(new Event("fmp-compras")); // los programas de la ficha se releen
   // El color de la llamada en el Google Calendar del closer sigue al estado.
   if ("estado" in cambios) supabase().functions.invoke("mkt-conexiones?accion=cita", { body: { empresa: x.empresa_id, cita: id } }).catch(() => {});
   return { ...x, notas_closer: Array.isArray(x.notas_closer) ? x.notas_closer : [] };
@@ -80,20 +86,6 @@ export async function leerOfertas(eid: string): Promise<Oferta[]> {
   const { data, error } = await supabase().from("mkt_ofertas").select("*").eq("empresa_id", eid).order("orden").order("nombre");
   fallo(error);
   return (data ?? []) as Oferta[];
-}
-/** Crea una oferta sin salir de la llamada (administradores). */
-export async function crearOferta(eid: string, o: { nombre: string; precio: number | null; comision_pct: number; orden: number }): Promise<Oferta> {
-  const { data, error } = await supabase().from("mkt_ofertas").insert({ empresa_id: eid, ...o }).select("*").single();
-  fallo(error);
-  return data as Oferta;
-}
-export async function guardarOferta(o: Partial<Oferta> & { empresa_id: string }) {
-  const { error } = o.id ? await supabase().from("mkt_ofertas").update(o).eq("id", o.id) : await supabase().from("mkt_ofertas").insert(o);
-  fallo(error);
-}
-export async function borrarOferta(id: string) {
-  const { error } = await supabase().from("mkt_ofertas").delete().eq("id", id);
-  fallo(error);
 }
 /** Responsable de cada persona del equipo (gente a cargo). */
 export async function guardarResponsable(equipoId: string, responsable: string | null) {
