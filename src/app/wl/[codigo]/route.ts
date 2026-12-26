@@ -1,6 +1,7 @@
 // Enlace corto de un mensaje de Comunidades de WhatsApp: team.fitmanpower.com/wl/<código> cuenta el clic
 // (por campaña y envío) y redirige al enlace original. No guarda nada de la persona.
 import { createClient } from "@supabase/supabase-js";
+import { esBot } from "@/comunidades/deeplink";
 
 const BOT = /bot|crawl|spider|preview|facebookexternalhit|facebot|whatsapp\/|telegram|slack|discord|curl|wget|python|headless/i;
 
@@ -8,7 +9,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ codi
   const { codigo } = await params;
   if (!/^[a-z0-9]{4,16}$/.test(codigo)) return new Response("Enlace no válido", { status: 404 });
   const ua = request.headers.get("user-agent") || "";
-  const contar = !!ua && !BOT.test(ua) && request.headers.get("purpose") !== "prefetch";
+  // Al mandar un mensaje con vista previa, el servidor de WhatsApp abre el enlace con aspecto de navegador:
+  // eso no es un clic. Los navegadores de verdad (también el de dentro de WhatsApp) mandan accept-language.
+  const contar = !!ua && !BOT.test(ua) && !esBot(ua) && !!request.headers.get("accept-language")
+    && request.headers.get("purpose") !== "prefetch";
   const sb = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, { auth: { persistSession: false } });
   const { data: destino } = await sb.rpc("mkt_com_corto", { c: codigo, contar });
   if (typeof destino !== "string" || !/^https?:\/\//.test(destino)) return new Response("Enlace no encontrado", { status: 404 });

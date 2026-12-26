@@ -500,16 +500,20 @@ async function reconciliar(eid: string) {
   const s = await servidor(eid);
   const { data: gs } = await db.from("mkt_com_grupos").select("id,jid,numero,miembros").eq("empresa_id", eid).not("campana_id", "is", null).eq("fuera", false);
   let cambios = 0;
-  for (const n of await numeros(eid)) {
+  const ns = await numeros(eid);
+  // Nuestros propios números (el que crea, el que envía…) no cuentan como entradas ni salidas.
+  const propios = new Set<string>();
+  for (const x of ns) { const t = await propioTel(s, eid, x).catch(() => ""); if (t) propios.add(t); }
+  for (const n of ns) {
     const mios = (gs ?? []).filter((g: any) => g.numero === n.herramienta);
     if (!mios.length) continue;
     const yo = await propioTel(s, eid, n);
     for (const g of mios.slice(0, 80)) {
       const r: any = await infoGrupo(s, n, g.jid).catch(() => null);
       if (!r) continue;
-      const tels = new Set(((r.participants ?? []) as any[]).map(telDe).filter((t) => t && t !== yo));
+      const tels = new Set(((r.participants ?? []) as any[]).map(telDe).filter((t) => t && t !== yo && !propios.has(t)));
       const { data: act } = await db.from("mkt_com_miembros").select("tel").eq("grupo_id", g.id).is("baja_at", null);
-      const guardados = new Set<string>((act ?? []).map((m: any) => String(m.tel)));
+      const guardados = new Set<string>((act ?? []).map((m: any) => String(m.tel)).filter((t) => !propios.has(t)));
       const altas = [...tels].filter((t) => !guardados.has(t));
       const bajas = [...guardados].filter((t) => !tels.has(t));
       if (altas.length) await db.rpc("mkt_com_participantes", { eid, p_jid: g.jid, accion: "add", tels: altas, cuando: new Date().toISOString(), aproximado: true });
