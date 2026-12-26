@@ -10,6 +10,8 @@ export type OfertaCat = {
 export type Cuota = { n: number; cuota?: number | null; primera?: number | null; con?: string; ok?: boolean; nota?: string };
 /** Un pago de «Pagos a medida»: cuánto y cuánto tiempo después de contratar. */
 export type PagoPlan = { importe: number; meses?: number; dias?: number };
+/** Un pago acordado solo para una venta («A medida»), con su fecha y cómo lo paga. */
+export type PagoMedida = { importe: number; fecha: string; metodo?: string; cobrado?: boolean };
 export type Forma = {
   id: string; empresa_id: string; oferta_id: string; nombre: string; tipo: "unico" | "financiera" | "cuotas" | "plan"; transferencia: boolean; enlace: string | null;
   precio: number | null; reserva: number; cuotas: Cuota[]; pagos: PagoPlan[]; max_cuotas: number | null; nota: string | null; activa: boolean; orden: number;
@@ -81,6 +83,14 @@ export function textoCuota(c: Cuota): string {
 /** Texto con los datos de la transferencia para mandárselo al cliente. */
 export function textoTransferencia(c: CobroCfg, importe: number | null): string {
   return [importe != null && `Importe: ${eur(importe)}`, c.titular && `Beneficiario: ${c.titular}`, c.cuenta && `Cuenta: ${c.cuenta}`, `Concepto: ${c.concepto || "Nombre y apellidos"}`].filter(Boolean).join("\n");
+}
+/** Lo contratado y lo cobrado con pagos a medida. «Antes» = lo guardado de esa venta: lo que se haya cobrado después de cerrarla no se pierde. */
+export function importesMedida(ps: PagoMedida[], reservado: number, antes?: { pagos: PagoMedida[]; recolectado: number | null } | null): { contratado: number; recolectado: number } {
+  const cobrado = (xs: PagoMedida[]) => xs.reduce((t, x) => t + (x.cobrado ? x.importe : 0), 0);
+  return {
+    contratado: red(reservado + ps.reduce((t, x) => t + x.importe, 0)),
+    recolectado: red(antes?.recolectado != null ? antes.recolectado + cobrado(ps) - cobrado(antes.pagos) : reservado + cobrado(ps)),
+  };
 }
 /** Cuándo toca un pago: «al contratar», «al mes», «a los 15 días». */
 export const cuandoPago = (x: PagoPlan) => (x.dias ? (x.dias === 1 ? "al día siguiente" : `a los ${x.dias} días`) : x.meses ? (x.meses === 1 ? "al mes" : `a los ${x.meses} meses`) : "al contratar");

@@ -84,7 +84,7 @@ export function ModalResultado({ llamada: l, coaches, inicial, titulo, otros, cf
     const cambios: Record<string, unknown> = { estado: res };
     cambios.fup_at = conDia ? deDia(fup) : "";
     if (cierre && eleccion && catalogo?.ofertas.length) Object.assign(cambios, {
-      oferta_id: eleccion.oferta_id, forma_id: eleccion.forma_id, cuotas: n(eleccion.cuotas), pago_metodo: eleccion.forma,
+      oferta_id: eleccion.oferta_id, forma_id: eleccion.forma_id, cuotas: n(eleccion.cuotas), pago_metodo: eleccion.forma, pagos_medida: eleccion.pagos_medida,
       contratado: n(eleccion.contratado), recolectado: n(eleccion.recolectado), comision: n(comision),
     });
     if (cierre) Object.assign(cambios, { tiempo_extra: verExtra ? extra.trim() : "", inicio_programa: inicio, coach: coach.trim(), notas_coach: notasCoach.trim() });
@@ -137,10 +137,10 @@ export function ModalResultado({ llamada: l, coaches, inicial, titulo, otros, cf
             : !catalogo.ofertas.length ? <p className="cl-ancho cl-aviso">Aún no hay productos: se crean en el apartado Productos. Puedes guardar el cierre y poner el producto después.</p>
             : <ElegirOferta key={res + (sugerida?.id ?? "")} catalogo={catalogo} modo={res === "reserva" ? "reserva" : "cierre"} primero="nueva" onCambio={(e) => { if (e.oferta_id) elegido.current = true; setEleccion(e); }} inicial={sugerida ? {
               oferta_id: sugerida.oferta_id, forma_id: sugerida.id, cuotas: opcionesCuotas(sugerida).length === 1 ? opcionesCuotas(sugerida)[0] : null, reservado: sugerida.reserva } : {
-              oferta_id: l.oferta_id, forma_id: l.forma_id, cuotas: l.cuotas, forma: l.pago_metodo,
+              oferta_id: l.oferta_id, forma_id: l.forma_id, cuotas: l.cuotas, forma: l.pago_metodo, pagos_medida: l.pagos_medida,
               // Lo guardado manda si la venta ya estaba cerrada; al pasar de reserva a cierre se calcula y se descuenta la reserva.
               contratado: l.estado === "cerrada" ? l.contratado : null, recolectado: l.estado === res ? l.recolectado : null,
-              reservado: l.estado === "reserva" ? Number(l.recolectado) || 0 : catalogo.formas.find((f) => f.id === l.forma_id)?.reserva ?? 0 }} />}
+              reservado: l.estado === "reserva" ? Number(l.recolectado) || 0 : l.pagos_medida?.length ? Math.max(0, Math.round(((Number(l.contratado) || 0) - l.pagos_medida.reduce((t, x) => t + Number(x.importe), 0)) * 100) / 100) : catalogo.formas.find((f) => f.id === l.forma_id)?.reserva ?? 0 }} />}
           {l.persona_id && <PagosRecibidos eid={l.empresa_id} personaId={l.persona_id} alCerrar onPagos={(ps) => { pagos.current = ps; sugerir(catalogo); }} />}
           <SoltarComprobante archivos={archivos} onCambio={setArchivos} guardados={comps} />
           <div className="cl-ancho">

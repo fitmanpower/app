@@ -75,3 +75,5 @@
 .pr-recibido>span:nth-child(2){flex:1 1 180px;min-width:0;overflow-wrap:anywhere}.pr-recibido small{display:block;color:var(--mut)}
 .pr-recibidos .pr-nota{margin:0}
 .pr-recibidos .fc-link{text-align:left}
+.cl-campos .pr-medida input[type=date]{width:auto}.cl-campos .pr-medida .cl-check{flex-direction:row;margin:0}.cl-campos .pr-medida .cl-check input{width:auto}
+.pr-medida>div>span:first-child{min-width:18px}
