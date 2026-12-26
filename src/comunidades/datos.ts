@@ -313,7 +313,9 @@ export async function cambioMasivo(eid: string, grupos: string[], cambios: { nom
 
 /** Ajustes de los grupos de una campaña (se guardan en campana.auto.grupo). */
 export type CfgGrupo = { nombre?: string; descripcion?: string; foto?: string | null; cerrar?: boolean; bloquear?: boolean; auto_crear?: boolean; margen?: number; cantidad?: number;
-  reserva?: number; creador?: string | null; emisores?: string[] };
+  reserva?: number; creador?: string | null; emisores?: string[];
+  /** Números que entran como administradores en cada grupo nuevo sin mandar mensajes (opcional). */
+  admins?: string[] };
 /** Crea ya los grupos que falten para tener el que se llena + los de reserva. */
 export const reponerGrupos = (eid: string, campana: string) => accion<{ creados: string[] }>("reponer", { empresa: eid, campana }).then((r) => r.creados);
 /** Evento a Meta cuando alguien entra en un grupo de la campaña (se guarda en campana.auto.meta). origenes: ids de enlace o «principal»; vacío = todos. */

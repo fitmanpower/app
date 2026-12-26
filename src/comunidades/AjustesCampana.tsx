@@ -33,7 +33,9 @@ export function AjustesCampana({ d, c }: { d: Datos; c: Campana }) {
     try {
       const ruta = foto ? await subirArchivo(eid, foto, foto.name) : cfg.foto ?? null;
       const nuevo: CfgGrupo = { ...cfg, foto: ruta, reserva: Math.min(10, Math.max(0, Number(cfg.reserva) || 0)), cantidad: Math.min(10, Math.max(1, Number(cfg.cantidad) || 1)),
-        creador: cfg.creador || null, emisores: (cfg.emisores ?? []).filter((x) => x !== (cfg.creador || c.numero)) };
+        creador: cfg.creador || null, emisores: (cfg.emisores ?? []).filter((x) => x !== (cfg.creador || c.numero)),
+        // Los administradores extra (auto.grupo.admins) se conservan tal cual al guardar.
+        ...(cfg.admins ? { admins: cfg.admins } : {}) };
       await guardarCampana({ id: c.id, empresa_id: eid, tope: Math.min(1024, Math.max(10, Number(tope) || 850)), auto: { ...c.auto, grupo: nuevo } });
       setCfg(nuevo); setFoto(null);
       // Lo que ha cambiado (nombre, descripción, foto, quién escribe o edita) se pone también en todos los grupos que ya tiene la campaña.
@@ -173,6 +175,9 @@ export function AjustesCampana({ d, c }: { d: Datos; c: Campana }) {
               {nums.length < 2 && <p className="sis-mut">Solo tienes un número: crea y manda el mismo. Conecta otro para separarlos.</p>}
               <small className="sis-mut">Al crear cada grupo se mete a uno de estos como administrador (por turnos si hay varios) y será el que mande. Si no eliges ninguno, manda el que crea. En la pestaña Grupos puedes cambiar el que manda en cada grupo.</small>
             </div>
+            {(cfg.admins ?? []).length > 0 && (
+              <p className="sis-mut">👑 Administradores extra en cada grupo nuevo (no mandan mensajes): {(cfg.admins ?? []).map((x) => nums.find((n) => n.numero === x)?.nombre ?? x).join(", ")}.</p>
+            )}
           </div>
         )}
       </div>

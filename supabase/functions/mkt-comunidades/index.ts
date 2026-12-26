@@ -229,7 +229,9 @@ async function vincular(eid: string, cid: string, ids: string[]) {
 
 /** Ajustes de los grupos de una campaña (auto.grupo): cómo se crean y cuándo se crea uno solo. */
 type CfgGrupo = { nombre?: string; descripcion?: string; foto?: string | null; cerrar?: boolean; bloquear?: boolean; auto_crear?: boolean; margen?: number; cantidad?: number;
-  reserva?: number; creador?: string | null; emisores?: string[] };
+  reserva?: number; creador?: string | null; emisores?: string[];
+  /** Números que entran como administradores en cada grupo nuevo, sin mandar mensajes (opcional; si no está, nada cambia). */
+  admins?: string[] };
 const cfgGrupo = (c: any): CfgGrupo => (c?.auto?.grupo && typeof c.auto.grupo === "object" ? c.auto.grupo : {}) as CfgGrupo;
 
 /** Variables de texto de una campaña: las que pone el usuario + {{campana}} + {{fecha_<clave>}} y {{hora_<clave>}} de cada fecha clave. */
@@ -265,6 +267,12 @@ async function crearGrupos(eid: string, cid: string, o: { nombre?: string; descr
   const telEmisor = new Map<string, string>();
   for (const e of emisores) { const t = await propioTel(s, eid, e).catch(() => ""); if (t && /^\d+$/.test(t)) telEmisor.set(e.herramienta, t); }
   const telCreador = await propioTel(s, eid, n).catch(() => "");
+  // Administradores extra (auto.grupo.admins): se meten y se hacen administradores en cada grupo nuevo, pero no mandan:
+  // el grupo sigue guardando como número de envío al emisor de siempre.
+  const adminsExtra = (Array.isArray(cfg.admins) ? cfg.admins : []).map((h) => ns.find((x) => x.herramienta === h))
+    .filter((x): x is Numero => !!x && x.herramienta !== n.herramienta);
+  const telAdmin = new Map<string, string>();
+  for (const a of adminsExtra) { const t = await propioTel(s, eid, a).catch(() => ""); if (t && /^\d+$/.test(t)) telAdmin.set(a.herramienta, t); }
   const { count } = await db.from("mkt_com_grupos").select("id", { count: "exact", head: true }).eq("campana_id", cid);
   let orden = count ?? 0;
   const creados: string[] = [];
@@ -290,15 +298,35 @@ async function crearGrupos(eid: string, cid: string, o: { nombre?: string; descr
         emisorOk = true;
       } catch (er) { await log(eid, "aviso", "grupos", `«${subject}»: no se pudo poner de administrador al número que envía (${er}); enviará el que lo creó.`); }
     } else if (e) await log(eid, "aviso", "grupos", `«${subject}»: no sé el teléfono del número que envía (¿está conectado?); enviará el que lo creó.`);
+    // Administradores extra: si no están dentro, entran con el enlace (desde su propio número) y luego se les hace administradores.
+    const extrasOk: string[] = [];
+    for (const a of adminsExtra) {
+      if (e && emisorOk && a.herramienta === e.herramienta) continue; // ya entró y es administrador como emisor de este grupo
+      const telA = telAdmin.get(a.herramienta) ?? "";
+      const nombreA = a.datos?.nombre ?? a.herramienta;
+      if (!telA) { await log(eid, "aviso", "grupos", `«${subject}»: no sé el teléfono de ${nombreA} (¿está conectado?); no se ha podido poner de administrador.`); continue; }
+      try {
+        const dentro = (await participantes(s, n, jid).catch(() => [] as string[])).includes(telA);
+        if (!dentro) {
+          if (!url) throw new Error("sin enlace de invitación");
+          await evo(s, `/group/acceptInviteCode/${inst(a)}?inviteCode=${encodeURIComponent(url.split("/").pop() ?? "")}`);
+          await dormir(2000);
+        }
+        await evo(s, `/group/updateParticipant/${q}`, { action: "promote", participants: [telA] });
+        extrasOk.push(telA);
+      } catch (er) { await log(eid, "aviso", "grupos", `«${subject}»: no se pudo poner de administrador a ${nombreA} (${er}).`); }
+    }
     const { data: g } = await db.from("mkt_com_grupos").upsert({
       empresa_id: eid, jid, campana_id: cid, numero: emisorOk && e ? e.herramienta : n.herramienta, nombre: subject, descripcion: descripcion || null, invitacion: url,
       miembros: 1, admin: true, cerrado: cerrar, orden, origen: "creado", vinculado_at: new Date().toISOString(), sincronizado_at: new Date().toISOString(), info_at: new Date().toISOString(),
     }, { onConflict: "empresa_id,jid" }).select("id").single();
     if (g) {
       creados.push(g.id);
-      const propios = [telCreador, telE].filter((t) => t && /^\d+$/.test(t));
+      const propios = [...new Set([telCreador, telE, ...extrasOk].filter((t) => t && /^\d+$/.test(t)))];
       if (propios.length) await db.from("mkt_com_miembros").upsert(propios.map((t) => ({ grupo_id: g.id, tel: t, empresa_id: eid, alta_at: null, baja_at: null })), { onConflict: "grupo_id,tel", ignoreDuplicates: true });
-      if (emisorOk) await db.from("mkt_com_grupos").update({ miembros: 2 }).eq("id", g.id);
+      // Sin administradores extra se queda como antes (2 si entró el emisor); con ellos, cuenta los números propios que hay dentro.
+      if (extrasOk.length) await db.from("mkt_com_grupos").update({ miembros: new Set([telCreador, emisorOk ? telE : "", ...extrasOk].filter((t) => t && /^\d+$/.test(t))).size }).eq("id", g.id);
+      else if (emisorOk) await db.from("mkt_com_grupos").update({ miembros: 2 }).eq("id", g.id);
     }
     await log(eid, "info", "grupos", `Grupo «${subject}» creado en «${c.nombre}»${emisorOk && e ? ` (lo creó ${n.datos?.nombre ?? n.herramienta}; envía ${e.datos?.nombre ?? e.herramienta})` : ""}.`, { grupo: g?.id, campana: cid });
     await dormir(3000 + Math.random() * 3000);
