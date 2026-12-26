@@ -1,5 +1,6 @@
 // Panel de closers (Prellamadas): llamadas de venta con su estado, resultado, follow-up, cierre y datos del alta.
 // Todo vive en la cita de Calendarios (mkt_citas); se guarda con la rpc mkt_closer_guardar, que deja al closer cambiar sus llamadas.
+import type { PagoMedida } from "@/productos/logica";
 import { supabase } from "@/lib/supabase";
 import { fallo } from "@/marketing/datos/sesion";
 import type { Agenda, Persona } from "@/ventas/logica";
@@ -18,7 +19,7 @@ export type LlamadaCloser = {
   notas_closer: NotaCloser[]; oferta_id: string | null; pago_metodo: string | null; contratado: number | null; recolectado: number | null;
   comision: number | null; inicio_programa: string | null; coach: string | null; pago_ok: boolean; grupo_wa: boolean; notas_coach: string | null;
   /** Tipo de lead (lista configurable): para elegir a quién invitar en cada repesca o lanzamiento. */ tipo_lead?: string | null;
-  /** Forma de pago elegida (mkt_oferta_formas) y número de cuotas. */ forma_id?: string | null; cuotas?: number | null;
+  /** Forma de pago elegida (mkt_oferta_formas) y número de cuotas. */ forma_id?: string | null; cuotas?: number | null; /** Pagos acordados solo para esta venta. */ pagos_medida?: PagoMedida[] | null;
   /** Tiempo extra de programa regalado o pactado al cerrar (p. ej. «+2 semanas»). */ tiempo_extra?: string | null;
 };
 export type Oferta = { id: string; empresa_id: string; nombre: string; precio: number | null; comision_pct: number; activa: boolean; orden: number };
@@ -28,7 +29,7 @@ export type Visibles = { admin: boolean; yo: string[]; ids: string[] };
 const CAMPOS = "id,empresa_id,agenda_id,equipo_id,persona_id,inicio,fin,estado,created_at,nombre,email,telefono,instagram,setter,enlace,meet_url,atribucion," +
   "resultado,resultado_motivo,resultado_at,fup_at,freno,notas_closer,oferta_id,pago_metodo,contratado,recolectado,comision,inicio_programa,coach,pago_ok,grupo_wa,notas_coach";
 /** Con el tipo de lead (si la base de datos aún no lo tiene, se lee sin él). */
-let conTipo = true, tipoProbado = false, conExtra = true, extraProbado = false, conForma = true, formaProbada = false;
+let conTipo = true, tipoProbado = false, conExtra = true, extraProbado = false, conForma = true, formaProbada = false, conMedida = true, medidaProbada = false;
 
 /** Qué closers ve quien ha entrado: los suyos y los de su gente a cargo (admin: todos). */
 export async function leerVisibles(eid: string): Promise<Visibles> {
@@ -43,7 +44,7 @@ export async function leerLlamadasCloser(eid: string, agendasVenta: string[], de
   const sb = supabase();
   // También las sueltas (creadas a mano sin calendario): abajo se quedan solo las de venta, igual que en Calendarios.
   const cuales = agendasVenta.length ? `agenda_id.in.(${agendasVenta.join(",")}),agenda_id.is.null` : "agenda_id.is.null";
-  const base = () => sb.from("mkt_citas").select(CAMPOS + (conTipo ? ",tipo_lead" : "") + (conExtra ? ",tiempo_extra" : "") + (conForma ? ",forma_id,cuotas" : "")).eq("empresa_id", eid).or(cuales);
+  const base = () => sb.from("mkt_citas").select(CAMPOS + (conTipo ? ",tipo_lead" : "") + (conExtra ? ",tiempo_extra" : "") + (conForma ? ",forma_id,cuotas" : "") + (conMedida ? ",pagos_medida" : "")).eq("empresa_id", eid).or(cuales);
   if (!tipoProbado) {
     const { error } = await sb.from("mkt_citas").select("tipo_lead").limit(1);
     conTipo = !error; tipoProbado = !error;
@@ -55,6 +56,10 @@ export async function leerLlamadasCloser(eid: string, agendasVenta: string[], de
   if (!formaProbada) {
     const { error } = await sb.from("mkt_citas").select("forma_id,cuotas").limit(1);
     conForma = !error; formaProbada = !error;
+  }
+  if (!medidaProbada) {
+    const { error } = await sb.from("mkt_citas").select("pagos_medida").limit(1);
+    conMedida = !error; medidaProbada = !error;
   }
   const [a, b] = await Promise.all([
     (desde ? base().gte("inicio", desde) : base()).order("inicio", { ascending: false }).limit(5000),

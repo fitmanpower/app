@@ -9,6 +9,7 @@ import { SoltarComprobante, VerComprobantes } from "./Comprobantes";
 import { borrarCobro, borrarComprobante, crearCompra, estadoCompra, guardarCobro, leerCatalogo, leerCompras, leerComprobantes, subirComprobantes, type Comprobante } from "./datos";
 import { ElegirOferta, type Eleccion } from "./ElegirOferta";
 import { cuentas, euros, type Catalogo, type Cobro, type Compra } from "./logica";
+import { METODOS } from "./PagosMedida";
 import { PagosRecibidos } from "./PagosRecibidos";
 import "./productos.css";
 
@@ -28,7 +29,7 @@ function NuevoPrograma({ eid, personaId, onCerrar, onHecho }: { eid: string; per
     if (!e || e.falta) return setError(e?.falta ?? "Elige el producto.");
     setYendo(true); setError(null);
     try {
-      await crearCompra(personaId, { oferta_id: e.oferta_id, forma_id: e.forma_id, forma: e.forma, cuotas: e.cuotas, contratado: e.contratado, recolectado: e.recolectado, fecha, inicio, coach });
+      await crearCompra(personaId, { oferta_id: e.oferta_id, forma_id: e.forma_id, forma: e.forma, cuotas: e.cuotas, pagos_medida: e.pagos_medida, contratado: e.contratado, recolectado: e.recolectado, fecha, inicio, coach });
       onHecho();
     } catch (x) { setError((x as Error).message); setYendo(false); }
   };
@@ -76,7 +77,7 @@ function EditarCobro({ eid, compra, x, comps, onCerrar, hacer }: { eid: string; 
           <label className="cl-ancho">Nota<input value={f.nota} onChange={(e) => setF({ ...f, nota: e.target.value })} /></label>
           <SoltarComprobante archivos={archivos} onCambio={setArchivos} guardados={comps} />
         </div>
-        <datalist id="pr-metodos">{["Transferencia", "Hotmart", "Klarna", "SeQura", "Stripe", "Bizum"].map((m) => <option key={m} value={m} />)}</datalist>
+        <datalist id="pr-metodos">{METODOS.map((m) => <option key={m} value={m} />)}</datalist>
         {error && <p className="cl-error">{error}</p>}
         <div className="cl-modal-pie">
           {x.id && <button type="button" className="btn ghost danger pr-izq" disabled={yendo} onClick={() => window.confirm("¿Borrar este pago?") && void ir(() => borrarCobro(x.id!), "Pago borrado")}>Borrar</button>}
@@ -114,7 +115,7 @@ export function ProgramasPersona({ personaId, eid }: { personaId: string; eid: s
             <div className="pr-cifras"><span>Contratado <b>{euros(c.contratado)}</b></span><span>Cobrado <b>{euros(k.cobrado)}</b></span><span>Falta <b>{euros(k.falta)}</b></span></div>
             <ul className="pr-cobros">{cs.map((x) => (
               <li key={x.id}>
-                <b>{euros(x.importe)}</b><span>{x.concepto}</span><small>{x.cobrado_el ? `cobrado el ${dia(x.cobrado_el)}${x.metodo ? " · " + x.metodo : ""}` : `vence el ${dia(x.vence)}`}{x.nota ? " · " + x.nota : ""}</small><VerComprobantes xs={suyos.filter((y) => y.cobro_id === x.id)} onBorrar={quitar} /><span className="sp" />
+                <b>{euros(x.importe)}</b><span>{x.concepto}</span><small>{x.cobrado_el ? `cobrado el ${dia(x.cobrado_el)}${x.origen === "hotmart" ? " · Hotmart" : x.metodo ? " · " + x.metodo : ""}` : `vence el ${dia(x.vence)}${x.metodo ? " · " + x.metodo : ""}`}{x.nota ? " · " + x.nota : ""}</small><VerComprobantes xs={suyos.filter((y) => y.cobro_id === x.id)} onBorrar={quitar} /><span className="sp" />
                 {x.cobrado_el ? <span className="pr-chip verde">✓</span> : <button type="button" className="btn mini" onClick={() => void hacer(() => guardarCobro(c.id, x.id, { cobrado_el: hoy }), `Cobrados ${euros(x.importe)}`)}>Marcar cobrado</button>}
                 <button type="button" className="btn mini ghost" onClick={() => setAb({ t: "cobro", c, x })}>Editar</button>
               </li>))}</ul>

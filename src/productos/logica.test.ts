@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cuentas, formaDeCodigo, importes, nombreCorto, opcionesCuotas, precioBase, textoPlan, vigente, type Cobro, type Forma, type OfertaCat } from "./logica.ts";
+import { cuentas, formaDeCodigo, importes, importesMedida, nombreCorto, opcionesCuotas, precioBase, textoPlan, vigente, type Cobro, type Forma, type OfertaCat } from "./logica.ts";
 
 const forma = (f: Partial<Forma>): Forma => ({ id: "f", empresa_id: "e", oferta_id: "o", nombre: "x", tipo: "unico", transferencia: false, enlace: null, precio: null, reserva: 0, cuotas: [], pagos: [], max_cuotas: null, nota: null, activa: true, orden: 0, ...f });
 
@@ -48,4 +48,10 @@ test("un pago de Hotmart señala su forma de pago por el código del enlace, sol
   assert.equal(formaDeCodigo([a, b], "abc")?.id, "a");
   assert.equal(formaDeCodigo([a, { ...a, id: "c" }], "abc"), null);
   assert.equal(formaDeCodigo([a, b], null), null);
+});
+test("a medida: suma los pagos y la reserva, y al reabrir la venta conserva lo cobrado después", () => {
+  const ps = [{ importe: 300, fecha: "2027-01-01", cobrado: true }, { importe: 200.5, fecha: "2027-01-01", cobrado: true }, { importe: 400, fecha: "2027-02-01" }];
+  assert.deepEqual(importesMedida(ps, 100), { contratado: 1000.5, recolectado: 600.5 });
+  assert.deepEqual(importesMedida(ps, 0, { pagos: ps, recolectado: 900.5 }), { contratado: 900.5, recolectado: 900.5 });
+  assert.equal(importesMedida(ps.map((p) => ({ ...p, cobrado: true })), 0, { pagos: ps, recolectado: 500.5 }).recolectado, 900.5);
 });
