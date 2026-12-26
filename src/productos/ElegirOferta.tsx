@@ -45,7 +45,7 @@ export function ElegirOferta({ catalogo: c, modo, primero, inicial, onCambio }: 
   const señales = [...new Set([...reservas, ...c.ofertas.filter((o) => o.producto_id && activos.get(o.producto_id)?.tipo === "reserva" && vigente(o, hoy) && o.precio).map((o) => o.precio!)])].sort((a, b) => a - b);
   const formasSenal = c.formas.filter((f) => f.activa && c.ofertas.some((o) => o.id === f.oferta_id && vigente(o, hoy) && o.precio === num(senal) && o.producto_id && activos.get(o.producto_id)?.tipo === "reserva"));
 
-  const falta = !ofId ? "Elige la oferta."
+  const falta = !ofId ? "Elige el producto."
     : modo === "reserva" ? (num(senal) == null || isNaN(num(senal)!) ? "Pon el importe de la reserva." : null)
     : !forma && todas.length ? "Elige la forma de pago."
     : ns.length && !n ? "Elige en cuántas cuotas paga."
@@ -53,7 +53,7 @@ export function ElegirOferta({ catalogo: c, modo, primero, inicial, onCambio }: 
     : contratado == null || recolectado == null ? "Pon lo contratado y lo cobrado hoy." : null;
   const texto = forma ? textoForma(forma, ns.length ? n : null) : modo === "cierre" ? (inicial.forma ?? "Pago único") : "";
   useEffect(() => {
-    onCambio({ oferta_id: ofId, forma_id: modo === "reserva" ? "" : fId, forma: modo === "reserva" ? "" : texto, cuotas: modo === "cierre" && ns.length ? n : null, contratado, recolectado, pct: of?.comision_pct ?? null, falta });
+    onCambio({ oferta_id: ofId, forma_id: modo === "reserva" ? "" : fId, forma: modo === "reserva" ? "" : texto, cuotas: modo !== "cierre" ? null : forma?.tipo === "plan" ? forma.pagos.length : ns.length ? n : null, contratado, recolectado, pct: of?.comision_pct ?? null, falta });
     // Solo cuando cambia algo de lo elegido.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ofId, fId, n, texto, contratado, recolectado, falta, modo]);
@@ -65,7 +65,7 @@ export function ElegirOferta({ catalogo: c, modo, primero, inicial, onCambio }: 
   const grupos = [grupo("nueva", "Ventas nuevas"), grupo("renovacion", "Renovaciones")];
   return (
     <>
-      <label className="cl-ancho">Oferta *<select value={ofId} onChange={(e) => { setOfId(e.target.value); setFId(""); setN(null); setMano(null); }}>
+      <label className="cl-ancho">Producto *<select value={ofId} onChange={(e) => { setOfId(e.target.value); setFId(""); setN(null); setMano(null); }}>
         <option value="">— Elige —</option>{primero === "nueva" ? grupos : grupos.reverse()}</select></label>
       {of?.notas && <p className="cl-ancho pr-nota">{of.notas}</p>}
       {modo === "reserva" && <div className="cl-ancho">

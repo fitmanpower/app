@@ -39,7 +39,7 @@ export const DESCRIPCION: Record<string, string> = {
   mkt_empresas: "La empresa: pasos del proceso de contenidos, listas, plantilla semanal, ajustes del perfil",
   mkt_fin_pagos: "Registro de pagos (espejo del Sheet de Finanzas, pestaña Ingresos; solo lectura). recibido=false es una previsión; las devoluciones van en negativo. LTV de un cliente = suma de recaudado con recibido=true",
   mkt_fin_clientes: "Clientes del registro de pagos (no_cliente=true no cuenta para el LTV)", mkt_fin_alias: "Formas de escribir el nombre de cada cliente en el Sheet",
-  mkt_productos: "Catálogo de productos y programas que se venden", mkt_ofertas: "Ofertas de cada producto (precio, comisión, para venta nueva o renovación)",
+  mkt_productos: "Catálogo de productos y programas que se venden", mkt_ofertas: "Precios de cada producto: el normal y otros (renovación, promoción), con su comisión",
   mkt_oferta_formas: "Formas de pago de cada oferta con su enlace (reserva = importe de reserva ya pagada con el que se usa)",
   mkt_compras: "Programas contratados por cada persona del CRM (una fila por venta o renovación; cita_id = la llamada en la que se vendió)",
   mkt_cobros: "Cobros de cada programa contratado: cobrado_el vacío = pendiente, con su vencimiento. No es el registro de Finanzas (mkt_fin_pagos): no sumar los dos",

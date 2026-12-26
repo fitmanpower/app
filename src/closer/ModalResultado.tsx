@@ -1,11 +1,12 @@
 "use client";
 // Paso guiado al poner cómo ha ido la llamada (es su estado), con lo mínimo:
-// · Cerrada / Reserva: oferta y forma de pago (lo contratado, lo cobrado y la comisión salen solos) y, si hace falta, tiempo extra de programa; inicio y coach.
+// · Cerrada / Reserva: producto y forma de pago (lo contratado, lo cobrado y la comisión salen solos) y, si hace falta, tiempo extra de programa; inicio y coach. El comprobante de pago es opcional.
 // · En follow-up: día y qué queda pendiente. · Pendiente de reagenda: día para volver a escribirle (cuenta como cancelada).
 // · No cerrada, no cualifica, devolución: tipo de lead (para saber en qué lanzamiento repescarle) y notas.
 // · No cualifica (antes o después de la llamada) y cancelada: el motivo, que queda en las notas.
 import { useEffect, useState } from "react";
-import { leerCatalogo } from "@/productos/datos";
+import { SoltarComprobante } from "@/productos/Comprobantes";
+import { leerCatalogo, leerComprobantes, subirComprobantes, type Comprobante } from "@/productos/datos";
 import { ElegirOferta, type Eleccion } from "@/productos/ElegirOferta";
 import type { Catalogo } from "@/productos/logica";
 import "@/productos/productos.css";
@@ -29,6 +30,9 @@ export function ModalResultado({ llamada: l, coaches, inicial, titulo, otros, cf
   const [errorCat, setErrorCat] = useState<string | null>(null);
   const [eleccion, setEleccion] = useState<Eleccion | null>(null);
   useEffect(() => { leerCatalogo(l.empresa_id).then(setCatalogo, (e) => setErrorCat((e as Error).message)); }, [l.empresa_id]);
+  const [archivos, setArchivos] = useState<File[]>([]);
+  const [comps, setComps] = useState<Comprobante[]>([]);
+  useEffect(() => { void leerComprobantes({ citas: [l.id] }).then(setComps); }, [l.id]);
   const [extra, setExtra] = useState(l.tiempo_extra ?? "");
   const [verExtra, setVerExtra] = useState(!!l.tiempo_extra);
   const [inicio, setInicio] = useState(l.inicio_programa ?? proximoLunes());
@@ -78,7 +82,11 @@ export function ModalResultado({ llamada: l, coaches, inicial, titulo, otros, cf
     if (conMotivo) cambios.resultado_motivo = nota.trim().slice(0, 200);
     if (tipos && tipo !== (l.tipo_lead ?? "")) cambios.tipo_lead = tipo;
     setGuardando(true);
-    try { await onGuardar(cambios); } catch (e) { setError((e as Error).message); setGuardando(false); }
+    try {
+      // Primero los comprobantes: así se unen al pago que se apunta al guardar. Si algo falla después, no se suben dos veces.
+      if (cierre && archivos.length) { await subirComprobantes(l.empresa_id, archivos, { cita_id: l.id }); setArchivos([]); setComps(await leerComprobantes({ citas: [l.id] })); }
+      await onGuardar(cambios);
+    } catch (e) { setError((e as Error).message); setGuardando(false); }
   };
 
   const pideNota = res !== l.estado && (res === "en_fup" || conMotivo);
@@ -115,12 +123,13 @@ export function ModalResultado({ llamada: l, coaches, inicial, titulo, otros, cf
 
         {cierre && <div className="cl-campos">
           {!catalogo ? <p className="cl-ancho cl-auto">{errorCat ? "No se pudieron cargar los productos: " + errorCat : "Cargando productos…"}</p>
-            : !catalogo.ofertas.length ? <p className="cl-ancho cl-aviso">Aún no hay ofertas: créalas en Productos › Configurar. Puedes guardar el cierre y poner la oferta después.</p>
+            : !catalogo.ofertas.length ? <p className="cl-ancho cl-aviso">Aún no hay productos: se crean en el apartado Productos. Puedes guardar el cierre y poner el producto después.</p>
             : <ElegirOferta key={res} catalogo={catalogo} modo={res === "reserva" ? "reserva" : "cierre"} primero="nueva" onCambio={setEleccion} inicial={{
               oferta_id: l.oferta_id, forma_id: l.forma_id, cuotas: l.cuotas, forma: l.pago_metodo,
               // Lo guardado manda si la venta ya estaba cerrada; al pasar de reserva a cierre se calcula y se descuenta la reserva.
               contratado: l.estado === "cerrada" ? l.contratado : null, recolectado: l.estado === res ? l.recolectado : null,
               reservado: l.estado === "reserva" ? Number(l.recolectado) || 0 : catalogo.formas.find((f) => f.id === l.forma_id)?.reserva ?? 0 }} />}
+          <SoltarComprobante archivos={archivos} onCambio={setArchivos} guardados={comps} />
           <div className="cl-ancho">
             {!verExtra ? <button type="button" className="fc-link" onClick={() => setVerExtra(true)}>＋ Tiempo extra de programa</button> : <>
               <span className="cl-lbl">Tiempo extra de programa</span>

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cuentas, escribirCuotas, importes, leerCuotas, opcionesCuotas, vigente, type Cobro, type Forma } from "./logica.ts";
+import { cuentas, importes, nombreCorto, opcionesCuotas, precioBase, textoPlan, vigente, type Cobro, type Forma, type OfertaCat } from "./logica.ts";
 
-const forma = (f: Partial<Forma>): Forma => ({ id: "f", empresa_id: "e", oferta_id: "o", nombre: "x", tipo: "unico", transferencia: false, enlace: null, precio: null, reserva: 0, cuotas: [], max_cuotas: null, nota: null, activa: true, orden: 0, ...f });
+const forma = (f: Partial<Forma>): Forma => ({ id: "f", empresa_id: "e", oferta_id: "o", nombre: "x", tipo: "unico", transferencia: false, enlace: null, precio: null, reserva: 0, cuotas: [], pagos: [], max_cuotas: null, nota: null, activa: true, orden: 0, ...f });
 
 test("pago único y financiera: se cobra todo; la reserva ya pagada se descuenta de hoy", () => {
   assert.deepEqual(importes(1000, forma({}), null), { contratado: 1000, recolectado: 1000, hoy: 1000 });
@@ -20,12 +20,18 @@ test("cuotas sin importe: reparte el precio; sin elegir cuántas, no se sabe lo 
   assert.equal(opcionesCuotas(f).length, 11);
   assert.deepEqual(opcionesCuotas(forma({ tipo: "cuotas", cuotas: [{ n: 6, cuota: 1 }, { n: 3, cuota: 1 }] })), [3, 6]);
 });
-test("cuotas escritas a mano", () => {
-  const c = leerCuotas("3x400; 6 x 1.250,50 €\n6x700+300");
-  assert.deepEqual(c, [{ n: 3, cuota: 400 }, { n: 6, cuota: 1250.5 }, { n: 6, primera: 700, cuota: 300 }]);
-  assert.deepEqual(leerCuotas(escribirCuotas(c!)), c);
-  assert.deepEqual(leerCuotas("3x400, 6x250,50"), [{ n: 3, cuota: 400 }, { n: 6, cuota: 250.5 }]);
-  assert.equal(leerCuotas("tres de 400"), null);
+test("pagos a medida: contratado es la suma, hoy el primero", () => {
+  const f = forma({ tipo: "plan", pagos: [{ importe: 500 }, { importe: 300, meses: 1 }, { importe: 200.5, dias: 45 }] });
+  assert.deepEqual(importes(900, f, null), { contratado: 1000.5, recolectado: 500, hoy: 500 });
+  assert.deepEqual(importes(900, f, null, 100), { contratado: 1100.5, recolectado: 600, hoy: 500 });
+  assert.match(textoPlan(f.pagos), /al contratar \+ .* al mes \+ .* a los 45 días/);
+});
+test("precio normal y otros precios de un producto", () => {
+  const p = { nombre: "Uno" }, o = (nombre: string, publico: "nueva" | "renovacion" = "nueva") => ({ nombre, publico }) as OfertaCat;
+  assert.equal(precioBase(p, [o("Uno · Promo"), o("Uno", "renovacion")])?.nombre, "Uno");
+  assert.equal(precioBase(p, [o("Otro", "renovacion"), o("Dos")])?.nombre, "Dos");
+  assert.equal(precioBase(p, []), null);
+  assert.equal(nombreCorto(p, o("Uno · Promo")), "Promo");
 });
 test("cuentas de un programa", () => {
   const b = (importe: number, vence: string, cobrado_el: string | null = null): Cobro => ({ id: vence, compra_id: "c", concepto: "", importe, vence, cobrado_el, metodo: null, origen: "cierre", nota: null });
