@@ -16,6 +16,7 @@ import { sellForm, payForm, TablaPagos, TarjetaBono } from "../negocio";
 import { Icono, Pestanas, Sel, Who } from "../ui";
 import { VideosCliente } from "@/pantallas/VideosCliente";
 import "@/pantallas/pantallas.css";
+import { ContratosPersona } from "@/productos/contratos/ContratosPersona";
 
 export const PESTANAS: [string, string, string, string][] = [
   ["planificacion", "Planificación", "Entrenos, hábitos, métricas y mensajes en el calendario", "plan"],
@@ -161,6 +162,7 @@ function Informacion({ k, c }: { k: Kit; c: any }) {
             <Link className="s hbtn" href={"/crm/persona/" + p.persona_id}>Ver venta</Link>
           </li>);
       })}</ul></div>}
+      <div className="card" style={{ gridColumn: "1 / -1" }}><h2>Contratos</h2><ContratosPersona eid={k.empresaId} cliente={c.id} nombre={c.name ?? ""} email={c.email} telefono={c.phone} planificador /></div>
       <div className="card"><h2>Datos personales</h2><table><tbody>
         {([["Email", c.email], ["Teléfono", c.phone], ["Objetivo", c.goal], ["Fecha de nacimiento", c.birth && fdy(c.birth)], ["Edad", c.age && c.age + " años"], ["Altura", c.height && c.height + " cm"],
           ["Sexo", c.sex === "m" ? "Mujer" : c.sex === "h" ? "Hombre" : ""], ["Alta", c.start && fdy(c.start)], ["Profesional", S.team[c.coachId]?.name || programas[0]?.coach || "Yo"],

@@ -72,6 +72,7 @@ button.ct-var{border:1px solid #ecd48a;font-size:12.5px;font-weight:600;padding:
 .ct-firma-emp{display:flex;align-items:center;gap:14px;margin-top:12px}.ct-firma-emp img{background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px;max-height:100px;max-width:280px}
 .ct-subir{display:inline-block;margin-top:8px;cursor:pointer;text-decoration:underline;font-size:13px}.ct-subir input{position:absolute;opacity:0;width:1px;height:1px}
 .ct-email{border-top:1px solid var(--line);padding:10px 0}.ct-email summary{cursor:pointer;font-weight:700}.ct-email .cl-campos{margin-top:10px}
+.ct-suyos{list-style:none;margin:0 0 12px;padding:0}.ct-suyos li{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)}.ct-suyos small{display:block;color:var(--mut);margin-top:2px}.ct-suyos .pr-acc{margin:0}
 /* Página del cliente */
 .cf{color-scheme:light;min-height:100vh;background:#f5f5f2;color:#111;font-size:16px;line-height:1.5}
 .cf header{background:#fff;border-bottom:1px solid #e5e5e5;padding:14px 20px}.cf header img{height:40px;display:block}
@@ -87,6 +88,15 @@ button.ct-var{border:1px solid #ecd48a;font-size:12.5px;font-weight:600;padding:
 .cf-form .ct-pad{margin:0;max-width:none;border:1.5px dashed #999}
 .cf-form .cf-check{flex-direction:row;align-items:flex-start;gap:10px;font-weight:600;font-size:16px}.cf-check input{width:22px;height:22px;flex:none;accent-color:#111}
 .cf-boton{border:0;background:#f9b900;color:#111;border-radius:10px;padding:14px 22px;font:inherit;font-weight:800;font-size:17px;cursor:pointer;align-self:flex-start}.cf-boton:disabled{opacity:.5}
+.cf-pasos{list-style:none;margin:16px 0 0;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:10px;counter-reset:p}
+.cf-pasos li{counter-increment:p;position:relative;background:#fff;border:1.5px solid #e2e2dd;border-radius:12px;padding:12px 12px 12px 50px}.cf-pasos li::before{content:counter(p);position:absolute;left:12px;top:12px;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:#ecece7;font-weight:800;font-size:15px}
+.cf-pasos b,.cf-pasos small{display:block}.cf-pasos small{color:#666;font-size:13.5px}.cf-pasos .ahora{border-color:#111}.cf-pasos .ahora::before{background:#f9b900}.cf-pasos .hecho::before{content:"✓";background:#1e7d46;color:#fff}
+.cf-num span{display:block;font-size:13.5px;font-weight:700;color:#666}.cf-num h2{margin:0;font-size:21px}
+.cf-form p{margin:0}.cf-enlace{border:0;background:none;padding:6px 0;font:inherit;font-weight:700;color:#111;text-decoration:underline;cursor:pointer;align-self:flex-start}
+.cf-resumen dl{margin:0;display:grid;gap:8px}.cf-resumen dt{font-size:13.5px;color:#666}.cf-resumen dd{margin:0;font-weight:600;overflow-wrap:anywhere;white-space:pre-line}
+.cf-contrato{outline:0;scroll-margin-top:0}.cf-contrato .ct-doc{margin-top:12px}
+.cf-luego{background:#f5f5f2;border-radius:10px;padding:14px 16px;font-size:15px}.cf-luego ul,.cf-hecho ul{margin:6px 0 0;padding-left:20px}.cf-luego li{overflow-wrap:anywhere}.cf-hecho ul{margin-bottom:14px}.cf-hecho .cf-peq{margin:12px 0 0}
+@media(max-width:600px){.cf-pasos{grid-template-columns:1fr;gap:8px}}
 .cf-error{margin:0;color:#b42318;font-weight:700}.cf-peq{margin:0;font-size:13.5px;color:#666}
 @media(max-width:600px){.cf-form .cf-boton{align-self:stretch}}
 @media(max-width:600px){.ct-matriz th small{display:none}.pr-tabla.ct-matriz{font-size:12.5px}.pr-tabla.ct-matriz :is(th,td){padding:9px 4px}}

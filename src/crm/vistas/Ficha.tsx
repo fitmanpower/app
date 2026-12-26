@@ -11,6 +11,7 @@ import { cerradaSi, colorEstado, entre, euros, fDia, fHora, fuenteTxt, nombreDe,
 import { duracion, ESTADOS_GRAB, grabacionesDePersona, TEMPERATURA, type GrabacionFila } from "../grabaciones";
 import { Chip, Etapa, useApartadosCrm } from "./Cabecera";
 import { Conversacion } from "./Conversacion";
+import { ContratosPersona } from "@/productos/contratos/ContratosPersona";
 import { ProgramasPersona } from "@/productos/ProgramasPersona";
 
 function Dl({ filas }: { filas: [string, React.ReactNode][] }) {
@@ -277,7 +278,8 @@ export function Ficha({ id, incrustada }: { id: string; incrustada?: boolean }) 
             </section>
           )}
 
-          {(ve.llamadas || ve.cliente || sesion.apartados.includes("conv_closer")) && <ProgramasPersona personaId={p.id} eid={sesion.empresaId} />}
+          {(ve.llamadas || ve.cliente || sesion.apartados.includes("conv_closer")) && <><ProgramasPersona personaId={p.id} eid={sesion.empresaId} />
+            <section className="crm-sec"><h2>📄 Contratos</h2><ContratosPersona eid={sesion.empresaId} persona={p.id} nombre={p.nombre ?? ""} email={p.email} telefono={p.telefono} /></section></>}
 
           {ve.grabaciones && !!grabs.length && (
             <section className="crm-sec">

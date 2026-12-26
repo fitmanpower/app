@@ -6,6 +6,7 @@ import { supabase } from "@/lib/supabase";
 import { useMarketing } from "@/marketing/Contexto";
 import { borrarPersona, enlaceGoogle, guardarPersona, leerEquipo } from "../datos";
 import type { Excepcion, Franja, Horario, Persona } from "../logica";
+import { ContratosPersona } from "@/productos/contratos/ContratosPersona";
 import { MisConexiones } from "@/ventas/MisConexiones";
 
 const DIAS: [keyof Horario, string][] = [["1", "Lun"], ["2", "Mar"], ["3", "Mié"], ["4", "Jue"], ["5", "Vie"], ["6", "Sáb"], ["0", "Dom"]];
@@ -68,6 +69,7 @@ export function VistaEquipo() {
 }
 
 function Ficha({ p, editor, aviso, onGuardado, onBorrado }: { p: Persona; editor: boolean; aviso: (t: string) => void; onGuardado: () => void; onBorrado: () => void }) {
+  const { admin, sesion } = useMarketing();
   const [f, setF] = useState({ nombre: p.nombre, email: p.email ?? "", zona: p.zona, activo: p.activo, closer: p.roles.includes("closer"), setter: p.roles.includes("setter"), titulo: p.gcal_titulo ?? "", telefono: p.telefono ?? "" });
   const [horario, setHorario] = useState<Horario>(p.horario ?? {});
   const [ex, setEx] = useState<Excepcion[]>(p.excepciones ?? []);
@@ -145,6 +147,8 @@ function Ficha({ p, editor, aviso, onGuardado, onBorrado }: { p: Persona; editor
           {!ex.length && <p className="meta">Sin fechas especiales.</p>}
         </div>
       </div>
+      {(admin || p.user_id === sesion.userId) && <div className="gd-contratos"><h4>Contratos</h4><p className="ge-sub-t">Los ven {p.nombre} y los administradores.</p>
+        <ContratosPersona eid={p.empresa_id} equipo={p.id} nombre={p.nombre} email={p.email} telefono={p.telefono} /></div>}
       {editor && (
         <div className="ge-borrar">
           {!seguro ? <button className="btn danger" type="button" onClick={() => setSeguro(true)}>Quitar a {p.nombre}</button>

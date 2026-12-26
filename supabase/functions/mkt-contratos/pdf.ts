@@ -4,7 +4,7 @@ import type { Bloque, Nodo } from "./rico-texto.ts";
 
 export type DatosPdf = {
   numero: string; titulo: string; bloques: Bloque[];
-  cliente: { nombre: string; dni: string; firma: string; cuando: string };
+  cliente: { nombre: string; dni: string; firma: string; cuando: string; /** «El cliente» o «El colaborador». */ quien: string };
   empresa: { firmante: string; cargo: string; firma: string };
   registro: [string, string][];
 };
@@ -94,7 +94,7 @@ export async function hacerPdf(d: DatosPdf): Promise<Uint8Array> {
     lineas.filter(Boolean).forEach((l, i) => { let t = seguro(l); while (t.length > 1 && F.n.widthOfTextAtSize(t, 9.5) > col - 30) t = t.slice(0, -1); pag.drawText(t, { x, y: arriba - 106 - i * 13, size: 9.5, font: i ? F.n : F.b, color: NEGRO }); });
   };
   await firma(MX, "La empresa", d.empresa.firma, [d.empresa.firmante, d.empresa.cargo]);
-  await firma(MX + col, "El cliente", d.cliente.firma, [d.cliente.nombre, d.cliente.dni && `DNI ${d.cliente.dni}`, d.cliente.cuando]);
+  await firma(MX + col, d.cliente.quien, d.cliente.firma, [d.cliente.nombre, d.cliente.dni && `DNI ${d.cliente.dni}`, d.cliente.cuando]);
 
   // Registro de la firma.
   pag = doc.addPage(A4); y = A4[1] - ARRIBA;

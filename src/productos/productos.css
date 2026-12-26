@@ -77,3 +77,4 @@
 .pr-recibidos .fc-link{text-align:left}
 .cl-campos .pr-medida input[type=date]{width:auto}.cl-campos .pr-medida .cl-check{flex-direction:row;margin:0}.cl-campos .pr-medida .cl-check input{width:auto}
 .pr-medida>div>span:first-child{min-width:18px}
+.pr-dura{display:grid;grid-template-columns:1fr 1.2fr;gap:6px}

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { enlaceWhatsApp, opcionesPara } from "./elegir.ts";
 import { bloques } from "../../formularios/rico-texto.ts";
-import { AJUSTES, conAjustes, emailsMomento, enTexto, faltan, importar, pideCliente, rellenar, sumar, textoPagos, valoresDe, type DatosEmail } from "./contrato.ts";
+import { AJUSTES, alFirmar, conAjustes, emailsMomento, enTexto, faltan, importar, pideCliente, rellenar, sumar, textoPagos, valoresDe, type DatosEmail } from "./contrato.ts";
 
 const venta = { programa: "Programa 6 meses", meses: 6, contratado: 1597, forma: "Hotmart · 3 cuotas", inicio: "2027-01-04", pagos: [{ importe: 366, fecha: "2027-02-26" }, { importe: 865, fecha: "2026-12-26" }, { importe: 366, fecha: "2027-01-26" }] };
 
@@ -20,6 +20,8 @@ test("casos sueltos: un pago, un mes, sin duración, fin de mes", () => {
   assert.equal(textoPagos([{ importe: 97.5, fecha: "2027-01-01" }]), "un solo pago de 97,50 €");
   assert.equal(valoresDe({ ...venta, meses: 1 }).duracion, "1 mes");
   assert.equal(valoresDe({ ...venta, meses: null }).duracion, "");
+  const s = valoresDe({ ...venta, meses: 8 / (52 / 12), unidad: "semanas" }), d = valoresDe({ ...venta, meses: 1 / 30, unidad: "dias" });
+  assert.deepEqual([s.duracion, s.fecha_fin, s.plazo, d.duracion, d.fecha_fin], ["8 semanas", "1 de marzo de 2027", "0+56", "1 día", "5 de enero de 2027"]);
   assert.equal(sumar("2027-01-31", 1), "2027-02-28");
   assert.equal(sumar("2026-12-15", 2, 20), "2027-03-07");
 });
@@ -35,6 +37,14 @@ test("antes de enviar se pide lo que no pone el cliente", () => {
   assert.deepEqual(faltan("{{comentarios}}", {}), []);
   assert.deepEqual(pideCliente("{{comentarios}}").map((v) => [v.k, v.vacia]), [["nombre", undefined], ["dni", undefined], ["comentarios", "Sin comentarios"]]);
 });
+test("sin fecha de inicio, el contrato empieza el día que se firma", () => {
+  const v = valoresDe({ ...venta, inicio: null, tiempo_extra: "+2 semanas" }), t = "{{fecha}} {{fecha_inicio}} {{fecha_fin}}";
+  assert.deepEqual(faltan(t, v), []);
+  assert.deepEqual([alFirmar(v, "2027-01-31")].map((x) => [x.fecha, x.fecha_inicio, x.fecha_fin]), [["31 de enero de 2027", "31 de enero de 2027", "14 de agosto de 2027"]]);
+  // Con inicio, manda el de la venta. Sin saber cuánto dura, cuándo acaba se escribe.
+  assert.equal(alFirmar(valoresDe(venta), "2027-01-02").fecha_inicio, "4 de enero de 2027");
+  assert.deepEqual(faltan(t, valoresDe({ ...venta, inicio: null, meses: null })), ["fecha_fin"]);
+});
 test("al cerrar: con o sin garantía, y la propia del producto manda", () => {
   const p = (id: string, garantia: boolean | null, productos: string[] = []) => ({ id, nombre: id.toUpperCase(), garantia, productos }), dos = [p("sin", false), p("con", true)];
   assert.deepEqual(opcionesPara(dos, "x"), [{ id: "con", t: "Con garantía" }, { id: "sin", t: "Sin garantía" }]);
@@ -43,6 +53,7 @@ test("al cerrar: con o sin garantía, y la propia del producto manda", () => {
   assert.deepEqual(opcionesPara([...dos, p("mes", null, ["x"])], "y").map((o) => o.id), ["con", "sin"]);
   assert.deepEqual(opcionesPara([p("a", null), p("b", null)], null).map((o) => o.t), ["A", "B"]);
   assert.deepEqual(opcionesPara([], "x"), []);
+  assert.deepEqual(opcionesPara([...dos, { ...p("equipo", null), para: "equipo" }], "x").map((o) => o.id), ["con", "sin"]);
 });
 test("WhatsApp con el prefijo", () => {
   assert.equal(enlaceWhatsApp("600 11 12 22", "a b"), "https://wa.me/34600111222?text=a%20b");

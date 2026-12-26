@@ -1,5 +1,5 @@
 // Contratos: enviar a firmar, recordar, firmar y repartir el PDF firmado. La lógica común está en contrato.ts (copia: npm run copiar-contratos).
-//   POST ?accion=enviar   (JWT) {empresa, plantilla, compra?, persona?, programa, valores, cliente, closer, coach, sustituye?, via?}  crea el contrato y avisa (via «enlace»: al cliente se lo manda el equipo)
+//   POST ?accion=enviar   (JWT) {empresa, plantilla, compra?, persona?, equipo? (contrato con alguien del equipo), programa, valores, cliente, closer, coach, sustituye?, via?}  crea el contrato y avisa (via «enlace»: al cliente se lo manda el equipo)
 //   POST ?accion=reenviar (JWT) {contrato}   al cliente otra vez: el enlace o, si ya firmó, su copia. Uno caducado vuelve a valer
 //   POST ?accion=anular   (JWT) {contrato}
 //   POST ?accion=leer     {t}                lo que ve el cliente con su enlace
@@ -9,7 +9,7 @@
 // Despliegue con verify_jwt = false: la función valida el JWT, el enlace del cliente o la clave del cron.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { bloques } from "./rico-texto.ts";
-import { conAjustes, emailsMomento, emailValido, enTexto, faltan, fechaLarga, maximo, nombreVar, pideCliente, rellenar, type Ajustes, type Estado, type Momento, type Valores } from "./contrato.ts";
+import { alFirmar, conAjustes, emailsMomento, emailValido, enTexto, faltan, fechaLarga, FIRMANTE, maximo, nombreVar, pideCliente, rellenar, vale, type Ajustes, type Estado, type Momento, type Para, type Valores } from "./contrato.ts";
 import { hacerPdf, pngValido } from "./pdf.ts";
 import { b64, enviar as enviarEmail, remitente, type Adjunto } from "./correo.ts";
 
@@ -26,7 +26,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i;
 type Contrato = {
   id: string; empresa_id: string; numero: string; token: string; compra_id: string | null; titulo: string; programa: string; texto: string; valores: Valores; empresa_firma: { firmante?: string; cargo?: string; firma?: string };
   cliente_nombre: string; cliente_email: string; closer_nombre: string | null; closer_email: string | null; coach_nombre: string | null; coach_email: string | null; estado: Estado;
-  enviado_at: string; visto_at: string | null; caduca_at: string; recordatorios: number; firmado_at: string | null; firma: { imagen: string; ip: string; agente: string; huella: string } | null; pdf_ruta: string | null; avisado_at: string | null; creado_por: string | null;
+  enviado_at: string; visto_at: string | null; caduca_at: string; recordatorios: number; firmado_at: string | null; firma: { imagen: string; ip: string; agente: string; huella: string } | null; pdf_ruta: string | null; avisado_at: string | null; creado_por: string | null; para: Para; equipo_id: string | null;
 };
 const diaMadrid = (d: string | Date) => new Date(d).toLocaleDateString("sv-SE", { timeZone: ZONA });
 const cuando = (d: string) => `${fechaLarga(diaMadrid(d))}, ${new Date(d).toLocaleTimeString("es-ES", { timeZone: ZONA, hour: "2-digit", minute: "2-digit", second: "2-digit" })} (hora de Madrid)`;
@@ -64,30 +64,34 @@ async function contratoDe(req: Request, id: unknown) {
   if (!UUID.test(String(id))) throw new Aviso("Falta el contrato");
   const { data: c, error } = await db.from("mkt_contratos").select("*").eq("id", id).maybeSingle(); mal(error);
   if (!c) throw new Aviso("Ese contrato ya no existe", 404);
-  // Puede quien podría enviarlo, o quien lo envió.
-  const { data: ok, error: e2 } = await s.suya.rpc("mkt_ctr_envia", { eid: c.empresa_id, p_compra: c.compra_id }); mal(e2);
+  // Puede quien podría enviarlo, o quien lo envió. Los del equipo, solo los administradores.
+  const deEquipo = c.para === "equipo";
+  const { data: ok, error: e2 } = await (deEquipo ? s.suya.rpc("mkt_es_admin", { eid: c.empresa_id }) : s.suya.rpc("mkt_ctr_envia", { eid: c.empresa_id, p_compra: c.compra_id })); mal(e2);
   const { data: ve } = await s.suya.from("mkt_contratos").select("id").eq("id", id).maybeSingle();
-  if (!ve || (!ok && c.creado_por !== s.uid)) throw new Aviso("No tienes permiso para este contrato", 403);
+  if (!ve || (!ok && (deEquipo || c.creado_por !== s.uid))) throw new Aviso("No tienes permiso para este contrato", 403);
   return { ...s, c: c as Contrato };
 }
 type Persona = { nombre?: string; email?: string; telefono?: string };
 async function enviar(req: Request, p: Record<string, unknown>) {
-  const s = await sesion(req), eid = String(p.empresa), compra = p.compra ? String(p.compra) : null, sustituye = p.sustituye ? String(p.sustituye) : null;
-  if (!UUID.test(eid) || (compra && !UUID.test(compra)) || (sustituye && !UUID.test(sustituye)) || (p.persona && !UUID.test(String(p.persona)))) throw new Aviso("Faltan datos");
-  const { data: ok, error } = await s.suya.rpc("mkt_ctr_envia", { eid, p_compra: compra }); mal(error);
+  const s = await sesion(req), eid = String(p.empresa), compra = p.compra ? String(p.compra) : null, sustituye = p.sustituye ? String(p.sustituye) : null, equipo = p.equipo ? String(p.equipo) : null;
+  if (!UUID.test(eid) || (compra && !UUID.test(compra)) || (sustituye && !UUID.test(sustituye)) || (equipo && !UUID.test(equipo)) || (p.persona && !UUID.test(String(p.persona)))) throw new Aviso("Faltan datos");
+  const { data: ok, error } = await (equipo ? s.suya.rpc("mkt_es_admin", { eid }) : s.suya.rpc("mkt_ctr_envia", { eid, p_compra: compra })); mal(error);
   if (!ok) throw new Aviso("No tienes permiso para enviar este contrato", 403);
-  if (sustituye) { const x = await contratoDe(req, sustituye); if (x.c.empresa_id !== eid || x.c.compra_id !== compra) throw new Aviso("Ese contrato es de otra venta"); }
-  const { data: pl, error: e2 } = await db.from("mkt_ctr_plantillas").select("id,nombre,texto").eq("empresa_id", eid).eq("id", String(p.plantilla)).eq("archivada", false).maybeSingle();
+  if (sustituye) { const x = await contratoDe(req, sustituye); if (x.c.empresa_id !== eid || x.c.compra_id !== compra || x.c.equipo_id !== equipo) throw new Aviso("Ese contrato es de otra venta"); }
+  const { data: pl, error: e2 } = await db.from("mkt_ctr_plantillas").select("*").eq("empresa_id", eid).eq("id", String(p.plantilla)).eq("archivada", false).maybeSingle();
   if (e2 || !pl?.texto.trim()) throw new Aviso("Elige una plantilla que tenga texto");
-  let persona = p.persona ? String(p.persona) : null;
-  if (compra) { const { data: k } = await db.from("mkt_compras").select("persona_id").eq("id", compra).eq("empresa_id", eid).maybeSingle(); if (!k) throw new Aviso("Esa venta ya no existe"); persona = k.persona_id; }
+  const para: Para = equipo ? "equipo" : "cliente";
+  if ((pl.para ?? "cliente") !== para) throw new Aviso(equipo ? "Esa plantilla es para clientes" : "Esa plantilla es para el equipo");
+  let persona = p.persona && !equipo ? String(p.persona) : null;
+  if (equipo) { const { data: k } = await db.from("mkt_equipo").select("id").eq("id", equipo).eq("empresa_id", eid).maybeSingle(); if (!k || compra) throw new Aviso("Esa persona ya no está en el equipo"); }
+  else if (compra) { const { data: k } = await db.from("mkt_compras").select("persona_id").eq("id", compra).eq("empresa_id", eid).maybeSingle(); if (!k) throw new Aviso("Esa venta ya no existe"); persona = k.persona_id; }
   else if (persona) { const { data: k } = await db.from("mkt_personas").select("id").eq("id", persona).eq("empresa_id", eid).maybeSingle(); if (!k) persona = null; }
   const cl = (p.cliente ?? {}) as Persona, closer = (p.closer ?? {}) as Persona, coach = (p.coach ?? {}) as Persona;
   const nombre = corto(cl.nombre, 160), email = corto(cl.email, 200);
-  if (!nombre) throw new Aviso("Pon el nombre del cliente");
+  if (!nombre) throw new Aviso("Pon el nombre de quien firma");
   // Con el enlace puede no saberse su email: lo pone al firmar.
   const enlace = p.via === "enlace";
-  if (!emailValido(email) && !(enlace && !email)) throw new Aviso("El email del cliente no es válido");
+  if (!emailValido(email) && !(enlace && !email)) throw new Aviso("El email de quien firma no es válido");
   for (const [q, x] of [["closer", closer], ["coach", coach]] as const) if (corto(x.email, 200) && !emailValido(corto(x.email, 200))) throw new Aviso(`El email del ${q} no es válido`);
   const valores: Valores = Object.fromEntries(Object.entries((p.valores ?? {}) as Valores).filter(([k]) => /^[a-z0-9_]{1,40}$/.test(k)).map(([k, v]) => [k, corto(v, 2000)]));
   Object.assign(valores, { nombre, email: email.toLowerCase(), telefono: corto(cl.telefono, 40), closer: corto(closer.nombre, 120), coach: corto(coach.nombre, 120) });
@@ -99,7 +103,7 @@ async function enviar(req: Request, p: Record<string, unknown>) {
     empresa_id: eid, plantilla_id: pl.id, persona_id: persona, compra_id: compra, titulo: pl.nombre, programa: corto(p.programa, 200) || valores.programa || pl.nombre, texto: pl.texto, valores,
     empresa_firma: { firmante: a.firmante, cargo: a.cargo, firma: a.firma }, cliente_nombre: nombre, cliente_email: email, cliente_telefono: corto(cl.telefono, 40),
     closer_nombre: corto(closer.nombre, 120), closer_email: corto(closer.email, 200), coach_nombre: corto(coach.nombre, 120), coach_email: corto(coach.email, 200),
-    caduca_at: new Date(Date.now() + a.caduca_dias * DIA).toISOString(), creado_por: s.uid } });
+    caduca_at: new Date(Date.now() + a.caduca_dias * DIA).toISOString(), creado_por: s.uid, para, equipo_id: equipo } });
   if (e3) throw e3.code === "P0001" ? new Aviso(e3.message) : new Error(e3.message);
   const { data: c, error: e4 } = await db.from("mkt_contratos").select("*").eq("id", id).single(); mal(e4);
   if (enlace) { const { error: e5 } = await db.from("mkt_ctr_eventos").update({ datos: { via: "enlace" } }).eq("contrato_id", id).eq("tipo", "enviado"); if (e5) console.error("evento", e5.message); }
@@ -145,7 +149,7 @@ async function leer(p: Record<string, unknown>) {
     if (data?.length) await evento(c, "visto");
   }
   const { firmante, cargo, firma } = c.empresa_firma;
-  return { ...base, titulo: c.titulo, texto: c.texto, valores: { ...c.valores, numero: c.numero }, empresa: { firmante, cargo, firma }, caduca: fechaLarga(diaMadrid(c.caduca_at)), ...(emailValido(c.cliente_email) ? {} : { pide_email: true }),
+  return { ...base, para: c.para, titulo: c.titulo, texto: c.texto, valores: { ...c.valores, numero: c.numero }, empresa: { firmante, cargo, firma }, caduca: fechaLarga(diaMadrid(c.caduca_at)), ...(emailValido(c.cliente_email) ? {} : { pide_email: true }),
     ...(c.estado === "firmado" ? { firma: c.firma?.imagen, firmado: cuando(c.firmado_at!), pdf: !!c.pdf_ruta } : {}) };
 }
 const documento = (c: Pick<Contrato, "texto" | "valores" | "numero">) => rellenar(bloques(c.texto), { ...c.valores, numero: c.numero });
@@ -155,12 +159,12 @@ async function firmar(req: Request, p: Record<string, unknown>) {
   if (!vivo(c)) throw new Aviso("Este contrato ya no se puede firmar. Escríbenos y te mandamos otro enlace.", 409);
   if (p.acepto !== true) throw new Aviso("Marca que has leído y aceptas el contrato");
   const campos: Valores = {};
-  for (const v of pideCliente(c.texto)) { campos[v.k] = corto(p[v.k], maximo(v.k)) || (v.vacia ?? ""); if (!v.vacia && campos[v.k].length < (v.k === "dni" ? 5 : 3)) throw new Aviso(`Rellena: ${v.t}`); }
+  for (const v of pideCliente(c.texto)) { campos[v.k] = corto(p[v.k], maximo(v.k)) || (v.vacia ?? ""); if (!vale(v, campos[v.k])) throw new Aviso(`Rellena: ${v.t}`); }
   let email = c.cliente_email;
   if (!emailValido(email)) { email = corto(p.email, 200).toLowerCase(); if (!emailValido(email)) throw new Aviso("Pon tu email: ahí te mandamos tu copia firmada"); campos.email = email; }
   const firma = String(p.firma ?? "");
   if (!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(firma) || firma.length > 700_000 || !(await pngValido(firma))) throw new Aviso("Haz tu firma en el recuadro");
-  const ahora = new Date().toISOString(), valores = { ...c.valores, ...campos, fecha: fechaLarga(diaMadrid(ahora)) };
+  const ahora = new Date().toISOString(), valores = alFirmar({ ...c.valores, ...campos }, diaMadrid(ahora));
   const ip = corto((req.headers.get("x-forwarded-for") ?? "").split(",")[0], 60), agente = corto(req.headers.get("user-agent"), 300);
   // Huella de lo firmado: si cambia una letra del documento, los datos o la firma, ya no coincide.
   const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode([c.numero, c.titulo, enTexto(documento({ ...c, valores })), campos.nombre, campos.dni, ahora, firma].join("\n")));
@@ -189,7 +193,7 @@ async function completar(c: Contrato) {
   if (!c.pdf_ruta) {
     const f = c.firma!;
     const pdf = await hacerPdf({ numero: c.numero, titulo: c.titulo, bloques: documento(c), empresa: { firmante: c.empresa_firma.firmante ?? "", cargo: c.empresa_firma.cargo ?? "", firma: c.empresa_firma.firma ?? "" },
-      cliente: { nombre: c.valores.nombre, dni: c.valores.dni ?? "", firma: f.imagen, cuando: `Firmado el ${fechaLarga(diaMadrid(c.firmado_at!))}` },
+      cliente: { quien: FIRMANTE[c.para] ?? FIRMANTE.cliente, nombre: c.valores.nombre, dni: c.valores.dni ?? "", firma: f.imagen, cuando: `Firmado el ${fechaLarga(diaMadrid(c.firmado_at!))}` },
       registro: [["Contrato", `${c.numero} · ${c.titulo}`], ["Firmado por", `${c.valores.nombre}, DNI ${c.valores.dni}`], [(ev ?? []).some((e) => e.tipo === "email" && e.datos.papel === "cliente" && e.datos.momento !== "firmado") ? "Email al que se envió el enlace" : "Email del cliente", c.cliente_email], ["Enviado", cuando((ev ?? []).find((e) => e.tipo === "enviado")?.at ?? c.enviado_at)],
         ...(c.visto_at ? [["Abierto por primera vez", cuando(c.visto_at)] as [string, string]] : []), ["Firmado", cuando(c.firmado_at!)], ["Dirección IP", f.ip || "No disponible"], ["Dispositivo", f.agente || "No disponible"],
         ["Aceptación", "Marcó «He leído el contrato y lo acepto» y dibujó su firma."], ["Huella del documento (SHA-256)", f.huella]] });

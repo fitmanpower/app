@@ -1,9 +1,10 @@
 // Qué plantilla toca en cada venta. Sin dependencias: se prueba con node (contrato.test.ts).
-export type PlantillaElegible = { id: string; nombre: string; productos: string[]; garantia?: boolean | null };
+export type PlantillaElegible = { id: string; nombre: string; productos: string[]; garantia?: boolean | null; /** Las del equipo no salen en las ventas. */ para?: string };
 export type Opcion = { id: string; t: string };
 
 /** Entre qué contratos hay que elegir para ese producto. Si solo queda uno, no hace falta preguntar. */
-export function opcionesPara(ps: PlantillaElegible[], producto: string | null | undefined): Opcion[] {
+export function opcionesPara(todas: PlantillaElegible[], producto: string | null | undefined): Opcion[] {
+  const ps = todas.filter((p) => p.para !== "equipo");
   const suyas = producto ? ps.filter((p) => p.productos.includes(producto)) : [], libres = ps.filter((p) => !p.productos.length);
   const nombre = (p: PlantillaElegible): Opcion => ({ id: p.id, t: p.nombre });
   // La propia del producto manda, si no es «con» ni «sin».

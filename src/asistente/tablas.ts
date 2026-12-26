@@ -45,7 +45,7 @@ export const DESCRIPCION: Record<string, string> = {
   mkt_oferta_formas: "Formas de pago de cada oferta con su enlace (reserva = importe de reserva ya pagada con el que se usa)",
   mkt_compras: "Programas contratados por cada persona del CRM (una fila por venta o renovación; cita_id = la llamada en la que se vendió)",
   mkt_cobros: "Cobros de cada programa contratado: cobrado_el vacío = pendiente, con su vencimiento. No es el registro de Finanzas (mkt_fin_pagos): no sumar los dos",
-  mkt_contratos: "Contratos enviados a firmar (estado: enviado, visto, firmado, caducado, anulado). Solo lectura: se envían y anulan desde Productos › Contratos", mkt_ctr_plantillas: "Plantillas de contrato con variables {{precio}}", mkt_ctr_eventos: "Historial de cada contrato: envíos, aperturas, recordatorios y emails",
+  mkt_contratos: "Contratos enviados a firmar (estado: enviado, visto, firmado, caducado, anulado). Solo lectura: se envían y anulan desde Productos › Contratos. para = cliente o equipo", mkt_ctr_plantillas: "Plantillas de contrato con variables {{precio}}", mkt_ctr_eventos: "Historial de cada contrato: envíos, aperturas, recordatorios y emails",
   mkt_pagos_recibidos: "Pagos que avisa Hotmart. cobro_id = el cobro de mkt_cobros que ha marcado (no sumar los dos); persona_id vacío = no se sabe de quién es",
   mkt_piezas: "Calendario de contenidos de Instagram: cada reel/post/story planificado o publicado, con guion, gancho, CTA y métricas",
   mkt_ig_media: "Publicaciones de Instagram sincronizadas desde Meta, con métricas y análisis de IA",

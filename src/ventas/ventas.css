@@ -199,7 +199,7 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 .gd-cols{display:grid;grid-template-columns:1fr 1fr}
 .gd-col{padding:0 20px}
 .gd-col:first-child{padding-left:0;border-right:1px solid var(--line,#eaecf0)}
-.gd-col h4{font-size:13px;font-weight:600;margin:0}
+.gd-contratos{border-top:1px solid var(--line,#eaecf0);margin-top:20px;padding-top:16px}.gd-contratos h4,.gd-col h4{font-size:13px;font-weight:600;margin:0}
 .gd-dia{display:flex;gap:14px;align-items:flex-start;padding:10px 0;min-height:52px}
 .gd-ck{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:500;cursor:pointer;min-width:70px;padding-top:6px}
 .gd-ck input{accent-color:#155eef;width:16px;height:16px}

@@ -1,7 +1,7 @@
 // Productos → ofertas → formas de pago: tipos y cálculo de lo contratado y lo que se cobra hoy.
 // Sin dependencias: se prueba con node (logica.test.ts).
 
-export type Producto = { id: string; empresa_id: string; nombre: string; descripcion: string | null; meses: number | null; tipo: "programa" | "reserva" | "otro"; activo: boolean; orden: number };
+export type Producto = { id: string; empresa_id: string; nombre: string; descripcion: string | null; /** Duración, siempre guardada en meses. */ meses: number | null; /** Cómo se escribe y sale en el contrato. */ unidad?: Unidad; tipo: "programa" | "reserva" | "otro"; activo: boolean; orden: number };
 export type OfertaCat = {
   id: string; empresa_id: string; producto_id: string | null; nombre: string; precio: number | null; comision_pct: number; activa: boolean; orden: number;
   publico: "nueva" | "renovacion"; notas: string | null; hasta: string | null;
@@ -9,6 +9,14 @@ export type OfertaCat = {
 /** Opción de cuotas. En «cuotas» es lo que cobramos cada mes; en «financiera», lo que paga el cliente a Klarna o Sequra (informativo). */
 export type Cuota = { n: number; cuota?: number | null; primera?: number | null; con?: string; ok?: boolean; nota?: string };
 /** Un pago de «Pagos a medida»: cuánto y cuánto tiempo después de contratar. */
+export type Unidad = "meses" | "semanas" | "dias";
+export const UNIDADES: { k: Unidad; uno: string; varios: string; /** Cuántas caben en un mes. */ mes: number }[] = [{ k: "meses", uno: "mes", varios: "meses", mes: 1 }, { k: "semanas", uno: "semana", varios: "semanas", mes: 52 / 12 }, { k: "dias", uno: "día", varios: "días", mes: 30 }];
+const unidadDe = (u: Unidad | null | undefined) => UNIDADES.find((x) => x.k === u) ?? UNIDADES[0];
+/** 1,846… meses en semanas → 8. */
+export const enUnidad = (meses: number, u: Unidad | null | undefined) => Math.round(meses * unidadDe(u).mes * 100) / 100;
+export const aMeses = (n: number, u: Unidad | null | undefined) => n / unidadDe(u).mes;
+/** «6 meses», «8 semanas», «1 día». */
+export const textoDuracion = (meses: number, u?: Unidad | null) => { const n = enUnidad(meses, u), x = unidadDe(u); return `${String(n).replace(".", ",")} ${n === 1 ? x.uno : x.varios}`; };
 export type PagoPlan = { importe: number; meses?: number; dias?: number };
 /** Un pago acordado solo para una venta («A medida»), con su fecha y cómo lo paga. */
 export type PagoMedida = { importe: number; fecha: string; metodo?: string; cobrado?: boolean };

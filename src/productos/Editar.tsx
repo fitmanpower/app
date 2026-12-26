@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { borrarFila, copiarFormas, guardarCobroCfg, guardarFila } from "./datos";
 import { useProductos } from "./Contexto";
-import { euros, nombreCorto, precioBase, TIPOS_FORMA, type CobroCfg, type Forma, type OfertaCat, type PagoPlan, type Producto } from "./logica";
+import { aMeses, enUnidad, euros, nombreCorto, precioBase, TIPOS_FORMA, UNIDADES, type CobroCfg, type Forma, type OfertaCat, type PagoPlan, type Producto, type Unidad } from "./logica";
 
 const num = (s: string) => (s.trim() === "" ? null : Number(s.trim().replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", ".")));
 const txt = (v: number | null | undefined) => (v == null ? "" : String(v).replace(".", ","));
@@ -36,7 +36,7 @@ export function EditarProducto({ p, onCerrar, onHecho }: { p: Partial<Producto>;
   const { eid, hacer, productos, ofertas, formas } = useProductos();
   const suyas = ofertas.filter((o) => p.id && o.producto_id === p.id);
   const base = p.id ? precioBase({ nombre: p.nombre! }, suyas) : null;
-  const [f, setF] = useState({ nombre: p.nombre ?? "", descripcion: p.descripcion ?? "", meses: txt(p.meses), tipo: p.tipo ?? "programa", activo: p.activo ?? true,
+  const [f, setF] = useState({ nombre: p.nombre ?? "", descripcion: p.descripcion ?? "", dura: txt(p.meses == null ? null : enUnidad(p.meses, p.unidad)), unidad: p.unidad ?? "meses" as Unidad, tipo: p.tipo ?? "programa", activo: p.activo ?? true,
     precio: txt(base?.precio), pct: txt(base?.comision_pct ?? 10), publico: base?.publico ?? "nueva", notas: base?.notas ?? "" });
   return (
     <Ventana titulo={p.id ? "Editar producto" : "Nuevo producto"} onCerrar={onCerrar}
@@ -48,14 +48,14 @@ export function EditarProducto({ p, onCerrar, onHecho }: { p: Partial<Producto>;
         return ok;
       } : undefined}
       onGuardar={async () => {
-        const nombre = f.nombre.trim(), meses = num(f.meses), precio = num(f.precio), pct = num(f.pct) ?? 0;
+        const nombre = f.nombre.trim(), dura = num(f.dura), meses = dura == null ? null : aMeses(dura, f.unidad), precio = num(f.precio), pct = num(f.pct) ?? 0;
         if (!nombre) return "Pon el nombre.";
         if (productos.some((x) => x.id !== p.id && x.nombre.trim().toLowerCase() === nombre.toLowerCase())) return "Ya hay un producto con ese nombre.";
-        if (mal(meses)) return "La duración tiene que ser un número de meses.";
+        if (mal(dura)) return "La duración tiene que ser un número.";
         if (precio == null || mal(precio, pct)) return "El precio y la comisión tienen que ser números.";
         let id = p.id ?? "";
         const ok = await hacer(async () => {
-          id = await guardarFila("mkt_productos", { id: p.id, empresa_id: eid, nombre, descripcion: f.descripcion.trim() || null, meses, tipo: f.tipo, activo: f.activo, ...(p.id ? {} : { orden: Math.max(-1, ...productos.map((x) => x.orden)) + 1 }) });
+          id = await guardarFila("mkt_productos", { id: p.id, empresa_id: eid, nombre, descripcion: f.descripcion.trim() || null, meses, ...(p.unidad || f.unidad !== "meses" ? { unidad: f.unidad } : {}), tipo: f.tipo, activo: f.activo, ...(p.id ? {} : { orden: Math.max(-1, ...productos.map((x) => x.orden)) + 1 }) });
           await guardarFila("mkt_ofertas", { id: base?.id, empresa_id: eid, producto_id: id, precio, comision_pct: pct, publico: f.publico, notas: f.notas.trim() || null,
             ...(!base || base.nombre === p.nombre ? { nombre } : {}), ...(base ? {} : { orden: ofertas.length }) });
           // Los otros precios llevan delante el nombre del producto: se cambia también.
@@ -67,7 +67,8 @@ export function EditarProducto({ p, onCerrar, onHecho }: { p: Partial<Producto>;
       }}>
       <label className="cl-ancho">Nombre *<input value={f.nombre} autoFocus onChange={(e) => setF({ ...f, nombre: e.target.value })} placeholder="P. ej. Adelgaza Para Siempre 6 meses" /></label>
       <label>Precio *<input inputMode="decimal" value={f.precio} onChange={(e) => setF({ ...f, precio: e.target.value })} placeholder="€" /></label>
-      <label>Duración en meses<input inputMode="decimal" value={f.meses} onChange={(e) => setF({ ...f, meses: e.target.value })} /></label>
+      <label>Duración<span className="pr-dura"><input inputMode="decimal" value={f.dura} onChange={(e) => setF({ ...f, dura: e.target.value })} />
+        <select value={f.unidad} aria-label="Unidad de la duración" onChange={(e) => setF({ ...f, unidad: e.target.value as Unidad })}>{UNIDADES.map((u) => <option key={u.k} value={u.k}>{u.varios}</option>)}</select></span></label>
       <label>% comisión del closer<input inputMode="decimal" value={f.pct} onChange={(e) => setF({ ...f, pct: e.target.value })} /></label>
       <label>Para<select value={f.publico} onChange={(e) => setF({ ...f, publico: e.target.value as OfertaCat["publico"] })}><option value="nueva">Ventas nuevas</option><option value="renovacion">Renovaciones</option></select></label>
       <label>Tipo<select value={f.tipo} onChange={(e) => setF({ ...f, tipo: e.target.value as Producto["tipo"] })}><option value="programa">Programa</option><option value="reserva">Reserva de plaza</option><option value="otro">Otro</option></select></label>
