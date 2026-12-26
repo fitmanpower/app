@@ -12,7 +12,7 @@ import { leerNumerosUso, type FiltroNumeros, type NumeroUso } from "@/crm/datos"
 import ChatWhatsApp from "@/formularios/vistas/ChatWhatsApp";
 import { leerConversacionesTel, tel9De, type ConvTel } from "@/formularios/datos";
 import { BotonWa, esperaDesde, noHaceFaltaContestar, porContestar, useUltimos } from "@/formularios/vistas/SinContestar";
-import { crearOferta, guardarLlamada, inicioWebinar, leerFivo, leerLlamadasCloser, leerOfertas, leerRepescaCfg, leerVisibles, type RepescaCfg, type Agenda, type FivoCita, type LlamadaCloser, type Oferta, type Persona, type Resultado, type Visibles } from "./datos";
+import { crearOferta, guardarLlamada, leerFivo, leerLlamadasCloser, leerOfertas, leerRepescaCfg, leerVisibles, type RepescaCfg, type Agenda, type FivoCita, type LlamadaCloser, type Oferta, type Persona, type Resultado, type Visibles } from "./datos";
 import {
   aDia, CHIPS, checksAlta, CHECKS_ALTA, CON_DIA, CON_PASO, cumpleChip, deDia, esCierre, esHoy, esPendiente, euros, faltaResultado, faltas, faltasCloser, fechaHora, fupAbierto, fupEstado,
   metricas, pct, PERIODOS, porCompletar, rangoPeriodo, sinConfirmar, type Chip, type CheckAlta, type Periodo,
@@ -20,7 +20,6 @@ import {
 import { ModalResultado } from "./ModalResultado";
 import { FichaCita } from "@/ventas/vistas/FichaCita";
 import { EnlaceReunion } from "@/ventas/vistas/EnlaceReunion";
-import { Ajustes } from "./Ajustes";
 import { Repescas } from "./Repescas";
 import { MisVentas } from "./MisVentas";
 import { EtiquetaRevision, llamadaHecha, ModalPedirRevision, useEsRevisor } from "./Revision";
@@ -30,7 +29,7 @@ type Col = "lead" | "wa" | "fecha" | "estado" | "fup";
 type Modal = { id: string; inicial: Resultado | null; titulo?: string; otros?: boolean; fup?: string; exigir?: boolean };
 const DIAS_ATRAS = 120;
 /** Nombres cortos de las pestañas (el nombre largo sale al pasar por encima). */
-const CORTO: Partial<Record<Chip, string>> = { nuevas: "Nuevas", fups: "FUps", pagos: "Pagos", alta: "Alta", sin_confirmar: "Sin confirmar" };
+const CORTO: Partial<Record<Chip, string>> = { nuevas: "Nuevas", fups: "FUps" };
 
 export function VistaCloser() {
   const { sesion, aviso } = useMarketing();
@@ -42,7 +41,6 @@ export function VistaCloser() {
   const [cfg, setCfg] = useState<RepescaCfg>({ motivos: [], tipos: [], lanzamientos: {} });
   const vistaUrl = useSearchParams().get("vista");
   const [vista, setVista] = useState<"llamadas" | "ventas" | "repescas">(vistaUrl === "repescas" || vistaUrl === "ventas" ? vistaUrl : "llamadas");
-  const [webinar, setWebinar] = useState<{ desde: string; nombre: string } | null>(null);
   const [numeros, setNumeros] = useState<NumeroUso[]>([]);
   const [ls, setLs] = useState<LlamadaCloser[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -59,19 +57,18 @@ export function VistaCloser() {
   const [modal, setModal] = useState<Modal | null>(null);
   const [ficha, setFicha] = useState<string | null>(null);
   const [chat, setChat] = useState<LlamadaCloser | null>(null);
-  const [ajustes, setAjustes] = useState(false);
   const [revs, setRevs] = useState<Map<string, Revision>>(new Map());
   const [pedirRev, setPedirRev] = useState<LlamadaCloser | null>(null);
   const [soloRev, setSoloRev] = useState(false);
   const [soloWa, setSoloWa] = useState(false);
   const esRevisor = useEsRevisor();
 
-  const historico = chip === "historico";
+  const historico = periodo === "historico";
   const ventas = useMemo(() => agendas.filter((a) => (a.tipo ?? "leads") === "leads").map((a) => a.id), [agendas]);
 
   const leerBase = useCallback(() => {
-    Promise.all([leerVisibles(eid), leerAgendas(eid), leerEquipo(eid), leerOfertas(eid).catch(() => []), inicioWebinar(eid).catch(() => null), leerNumerosUso(eid).catch(() => [])])
-      .then(([v, a, e, o, w, n]) => { setVis(v); setAgendas(a); setEquipo(e); setOfertas(o); setWebinar(w); setNumeros(n); }, (e) => setError(String(e.message ?? e)));
+    Promise.all([leerVisibles(eid), leerAgendas(eid), leerEquipo(eid), leerOfertas(eid).catch(() => []), leerNumerosUso(eid).catch(() => [])])
+      .then(([v, a, e, o, n]) => { setVis(v); setAgendas(a); setEquipo(e); setOfertas(o); setNumeros(n); }, (e) => setError(String(e.message ?? e)));
     leerRepescaCfg(eid).then(setCfg, () => {});
   }, [eid]);
   useEffect(() => { leerBase(); }, [leerBase]);
@@ -79,11 +76,19 @@ export function VistaCloser() {
   const leer = useCallback(() => {
     if (!vis) return;
     const ini = new Date(); ini.setDate(ini.getDate() - DIAS_ATRAS);
-    const w = webinar ? new Date(webinar.desde) : ini;
-    const desde = historico ? null : new Date(Math.min(ini.getTime(), w.getTime())).toISOString();
+    // El mes entero entra en las métricas aunque DIAS_ATRAS sea menor.
+    const mes = new Date(); mes.setDate(1); mes.setHours(0, 0, 0, 0);
+    const desde = historico ? null : new Date(Math.min(ini.getTime(), mes.getTime())).toISOString();
     leerLlamadasCloser(eid, ventas, desde).then(setLs, (e) => setError(String(e.message ?? e)));
-  }, [eid, ventas, vis, webinar, historico]);
-  useEffect(() => { leer(); }, [leer]);
+  }, [eid, ventas, vis, historico]);
+  // Sin botón «Actualizar»: se vuelve a leer sola cada minuto y al volver a la pestaña.
+  useEffect(() => {
+    leer();
+    const t = setInterval(() => { if (document.visibilityState === "visible") leer(); }, 60000);
+    const alVolver = () => { if (document.visibilityState === "visible") leer(); };
+    document.addEventListener("visibilitychange", alVolver);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", alVolver); };
+  }, [leer]);
 
   // Todas las llamadas de venta; por defecto se ven las del closer (y su gente a cargo). Cambiar, solo las suyas (admin: todas).
   const mias = useMemo(() => ls ?? [], [ls]);
@@ -145,7 +150,7 @@ export function VistaCloser() {
   const nombreCloser = (id: string | null) => equipo.find((p) => p.id === id)?.nombre ?? "Sin closer";
   const coaches = useMemo(() => [...new Set([...equipo.filter((p) => p.roles?.includes("coach")).map((p) => p.nombre), ...mias.map((l) => l.coach).filter(Boolean) as string[]])].sort(), [equipo, mias]);
 
-  const rango = useMemo(() => rangoPeriodo(periodo, webinar?.desde ?? null), [periodo, webinar]);
+  const rango = useMemo(() => rangoPeriodo(periodo), [periodo]);
   const m = useMemo(() => metricas(base, rango.desde, rango.hasta), [base, rango]);
   const cont = useMemo(() => ({
     fupHoy: base.filter((l) => fupAbierto(l) && fupEstado(l.fup_at) === "hoy").length,
@@ -178,7 +183,7 @@ export function VistaCloser() {
       }
     };
     // Orden por defecto según el filtro: follow-ups por fecha de FUp; lo que viene, de antes a después; lo pasado, lo último primero.
-    const o = orden ?? (chip === "fups" ? { k: "fup" as Col, asc: true } : chip === "hoy" || chip === "prellamada" ? { k: "fecha" as Col, asc: true } : { k: "fecha" as Col, asc: false });
+    const o = orden ?? (chip === "fups" ? { k: "fup" as Col, asc: true } : chip === "hoy" || chip === "manana" || chip === "futuras" ? { k: "fecha" as Col, asc: true } : { k: "fecha" as Col, asc: false });
     return [...l].sort((a, b) => {
       if (!orden && chip === null) { // Sin filtro: primero lo que viene (más cercano), luego lo pasado (más reciente).
         const fa = new Date(a.inicio) >= ahora, fb = new Date(b.inicio) >= ahora;
@@ -242,12 +247,10 @@ export function VistaCloser() {
         </div>
         {vista !== "repescas" && <div className="frm-seg" role="tablist" aria-label="Periodo">
           {PERIODOS.map((p) => <button key={p.k} type="button" role="tab" aria-selected={periodo === p.k} onClick={() => setPeriodo(p.k)}
-            title={p.k === "webinar" ? (webinar ? `Desde el ${new Date(webinar.desde).toLocaleDateString("es-ES")} (${webinar.nombre})` : "No hay edición del webinar en Embudos: se usa este mes") : undefined}>{p.t}</button>)}
+            title={p.k === "historico" ? "Todas las llamadas, también las antiguas" : undefined}>{p.t}</button>)}
         </div>}
         <span className="sp" />
         <Link href="/closer/chats" className="btn mini">Bandeja de WhatsApp</Link>
-        {vis.admin && <button type="button" className="btn mini" onClick={() => setAjustes(true)}>Ofertas y equipo</button>}
-        <button type="button" className="btn mini" onClick={() => { leer(); leerWa(); }}>Actualizar</button>
       </div>
 
       {vista === "ventas" ? <>
@@ -277,7 +280,7 @@ export function VistaCloser() {
             return (
             <button key={c.k} type="button" aria-pressed={!soloWa && !soloRev && chip === c.k} title={c.ayuda} onClick={() => { setChip((x) => (x === c.k && !soloWa && !soloRev ? null : c.k)); setOrden(null); setSoloRev(false); setSoloWa(false); }}>
               {CORTO[c.k] ?? c.t}{c.k === "fups" ? <>{cont.fupVencidos > 0 && <span className="cl-badge rojo" title="Vencidos">{cont.fupVencidos}</span>}{cont.fupHoy > 0 && <span className="cl-badge naranja" title="Para hoy">{cont.fupHoy}</span>}{!cont.fupVencidos && !cont.fupHoy && n > 0 && <span>{n}</span>}</>
-                : c.k !== "historico" && n > 0 && (color ? <span className={"cl-badge " + color}>{n}</span> : <span>{n}</span>)}
+                : n > 0 && (color ? <span className={"cl-badge " + color}>{n}</span> : <span>{n}</span>)}
             </button>
             );
           })}
@@ -359,7 +362,7 @@ export function VistaCloser() {
                       {(rv || llamadaHecha(l.estado)) && <div className="cl-rev-celda">
                         {rv
                           ? <button type="button" className="frm-link" onClick={() => setFicha(l.id)}><EtiquetaRevision r={rv} yoPido={rv.pedido_por === sesion.userId} /></button>
-                          : <button type="button" className="cl-rev" onClick={() => setPedirRev(l)} title="Pide a tu head closer que escuche esta llamada">🔎 Pedir revisión</button>}
+                          : <button type="button" className="cl-rev" onClick={() => setPedirRev(l)} title="Pide a tu head closer que escuche esta llamada">🔎 Solicitar revisión</button>}
                       </div>}</td>
                   </tr>
                 );
@@ -395,7 +398,6 @@ export function VistaCloser() {
         uso="closer" filtroNum={filtroNumDe(chat)} verSetter reunion={ls.find((l) => l.id === chat.id) ?? chat} onCerrar={() => { setChat(null); leerWa(); leer(); }} onNoContestar={noContestar} />}
       {pedirRev && <ModalPedirRevision citaId={pedirRev.id} nombre={pedirRev.nombre || pedirRev.email || "Sin nombre"} onCerrar={() => setPedirRev(null)}
         onListo={() => { setPedirRev(null); leerRevs(); aviso("Revisión pedida: le llegará a tu head closer"); }} />}
-      {ajustes && <Ajustes eid={eid} ofertas={ofertas} equipo={equipo} cfg={cfg} onCerrar={() => setAjustes(false)} onCambio={leerBase} />}
     </>
   );
 }

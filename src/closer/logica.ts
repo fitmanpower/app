@@ -129,15 +129,15 @@ export function porCompletar(l: LlamadaCloser): boolean {
 }
 
 // ───── Periodos ─────
-export type Periodo = "hoy" | "semana" | "webinar" | "mes";
+export type Periodo = "hoy" | "semana" | "mes" | "historico";
 export const PERIODOS: { k: Periodo; t: string }[] = [
-  { k: "hoy", t: "Hoy" }, { k: "semana", t: "Esta semana" }, { k: "webinar", t: "Este webinar" }, { k: "mes", t: "Este mes" },
+  { k: "hoy", t: "Hoy" }, { k: "semana", t: "Esta semana" }, { k: "mes", t: "Este mes" }, { k: "historico", t: "Histórico" },
 ];
-export function rangoPeriodo(p: Periodo, webinar: string | null): { desde: Date; hasta: Date } {
+export function rangoPeriodo(p: Periodo): { desde: Date; hasta: Date } {
   const hoy = inicioDia();
+  if (p === "historico") return { desde: new Date(0), hasta: new Date(hoy.getFullYear() + 5, 0, 1) };
   if (p === "hoy") return { desde: hoy, hasta: finDia() };
   if (p === "semana") { const d = new Date(hoy); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); const h = new Date(d); h.setDate(h.getDate() + 7); return { desde: d, hasta: h }; }
-  if (p === "webinar" && webinar) return { desde: new Date(webinar), hasta: finDia() };
   const d = new Date(hoy.getFullYear(), hoy.getMonth(), 1);
   return { desde: d, hasta: new Date(hoy.getFullYear(), hoy.getMonth() + 1, 1) };
 }
@@ -168,17 +168,17 @@ export function metricas(ls: LlamadaCloser[], desde: Date, hasta: Date): Metrica
 }
 
 // ───── Chips (filtros rápidos) ─────
-export type Chip = "hoy" | "nuevas" | "prellamada" | "fups" | "sin_resultado" | "pagos" | "alta" | "sin_confirmar" | "historico";
+export type Chip = "hoy" | "nuevas" | "manana" | "futuras" | "fups" | "sin_resultado" | "pagos" | "alta" | "sin_confirmar";
 export const CHIPS: { k: Chip; t: string; ayuda: string }[] = [
   { k: "hoy", t: "Hoy", ayuda: "Llamadas de hoy y follow-ups para hoy" },
   { k: "nuevas", t: "Nuevas agendas", ayuda: "Confirmadas por el setter y el closer aún no les ha escrito" },
-  { k: "prellamada", t: "Prellamada", ayuda: "Llamadas en las próximas 24 horas" },
+  { k: "manana", t: "Mañana", ayuda: "Llamadas de mañana: haz hoy la prellamada" },
+  { k: "futuras", t: "Futuras", ayuda: "Llamadas de pasado mañana en adelante" },
   { k: "fups", t: "Follow-ups", ayuda: "En FUp, los vencidos y los de hoy primero" },
   { k: "sin_resultado", t: "Sin resultado", ayuda: "Llamadas que ya pasaron y no tienen resultado" },
-  { k: "pagos", t: "Reservas / pagos pendientes", ayuda: "Reservas y cierres sin el pago confirmado" },
-  { k: "alta", t: "Falta para alta", ayuda: "Cierres y reservas a los que les falta algún check del alta" },
-  { k: "sin_confirmar", t: "Sin confirmación del setter", ayuda: "El setter aún no las ha confirmado: no salen en las demás pestañas hasta que falten menos de 3 horas" },
-  { k: "historico", t: "Histórico", ayuda: "Todas las llamadas, también las antiguas" },
+  { k: "pagos", t: "Pagos pendientes", ayuda: "Reservas y cierres sin el pago confirmado" },
+  { k: "alta", t: "Alta sin rellenar", ayuda: "Cierres y reservas a los que les falta algún check del alta" },
+  { k: "sin_confirmar", t: "Sin confirmar por setter", ayuda: "El setter aún no las ha confirmado: no salen en las demás pestañas hasta que falten menos de 3 horas" },
 ];
 export function cumpleChip(c: Chip | null, l: LlamadaCloser): boolean {
   const ahora = Date.now();
@@ -187,10 +187,11 @@ export function cumpleChip(c: Chip | null, l: LlamadaCloser): boolean {
   // Las que el setter no ha confirmado solo salen en el resto si ya están cerca o pasaron.
   if (sinConfirmar(l) && !sinConfirmarUrgente(l)) return false;
   switch (c) {
-    case null: case "historico": return true;
+    case null: return true;
     case "hoy": return esHoy(l.inicio) || (fupAbierto(l) && fupEstado(l.fup_at) !== "futuro");
     case "nuevas": return l.estado === "confirmada" && new Date(l.fin || l.inicio).getTime() >= ahora;
-    case "prellamada": return i >= ahora && i <= ahora + 24 * 3600e3 && esPendiente(l.estado);
+    case "manana": { const m = finDia().getTime(); return i >= m && i < m + 864e5 && esPendiente(l.estado); }
+    case "futuras": return i >= finDia().getTime() + 864e5 && esPendiente(l.estado);
     case "fups": return fupAbierto(l);
     case "sin_resultado": return new Date(l.fin || l.inicio).getTime() < ahora && sinResultado(l.estado);
     case "pagos": return l.estado === "reserva" || (l.estado === "cerrada" && !l.pago_ok);
