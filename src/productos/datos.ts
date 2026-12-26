@@ -17,7 +17,7 @@ export async function leerCatalogo(eid: string): Promise<Catalogo> {
   return {
     productos: ((p.data ?? []) as Producto[]).map((x) => ({ ...x, meses: n(x.meses) })),
     ofertas: ((o.data ?? []) as OfertaCat[]).map((x) => ({ ...x, precio: n(x.precio), comision_pct: Number(x.comision_pct) })),
-    formas: ((f.data ?? []) as Forma[]).map((x) => ({ ...x, precio: n(x.precio), reserva: Number(x.reserva) || 0, cuotas: Array.isArray(x.cuotas) ? x.cuotas : [] })),
+    formas: ((f.data ?? []) as Forma[]).map((x) => ({ ...x, precio: n(x.precio), reserva: Number(x.reserva) || 0, cuotas: Array.isArray(x.cuotas) ? x.cuotas : [], pagos: Array.isArray(x.pagos) ? x.pagos : [] })),
     cobro: ((e.data as { cobro_cfg?: CobroCfg } | null)?.cobro_cfg) ?? {},
   };
 }
@@ -35,17 +35,16 @@ export async function guardarFila<T extends Tabla>(tabla: T, fila: Partial<Fila[
 }
 export async function borrarFila(tabla: Tabla, id: string) {
   const { data, error } = await supabase().from(tabla).delete().eq("id", id).select("id");
-  if (error?.code === "23503") throw new Error("Tiene ofertas dentro: bórralas antes o archívalo.");
+  if (error?.code === "23503") throw new Error("Tiene precios dentro: bórralos antes o desactívalo.");
   fallo(error);
   if (!data?.length) throw new Error("No tienes permiso para borrarlo.");
 }
-/** Copia una oferta con todas sus formas de pago (para sacar una versión con otro precio). La copia nace desactivada. */
-export async function duplicarOferta(o: OfertaCat, formas: Forma[]) {
-  const nueva = await guardarFila("mkt_ofertas", { ...o, id: undefined, nombre: o.nombre + " (copia)", activa: false, orden: o.orden + 1 });
+/** Copia las formas de pago de un precio a otro (para no escribirlas otra vez). */
+export async function copiarFormas(formas: Forma[], ofertaId: string) {
   if (!formas.length) return;
   const { error } = await supabase().from("mkt_oferta_formas").insert(formas.map((f) => ({
-    empresa_id: f.empresa_id, oferta_id: nueva, nombre: f.nombre, tipo: f.tipo, transferencia: f.transferencia, enlace: f.enlace, precio: f.precio, reserva: f.reserva,
-    cuotas: f.cuotas, max_cuotas: f.max_cuotas, nota: f.nota, activa: f.activa, orden: f.orden,
+    empresa_id: f.empresa_id, oferta_id: ofertaId, nombre: f.nombre, tipo: f.tipo, transferencia: f.transferencia, enlace: f.enlace, precio: f.precio, reserva: f.reserva,
+    cuotas: f.cuotas, pagos: f.pagos, max_cuotas: f.max_cuotas, nota: f.nota, activa: f.activa, orden: f.orden,
   })));
   fallo(error);
 }
@@ -65,5 +64,46 @@ export async function leerCompras(personaId: string): Promise<{ compras: Compra[
 }
 export async function crearCompra(personaId: string, p: Record<string, unknown>) { const { error } = await supabase().rpc("mkt_compra_crear", { p_persona: personaId, p }); fallo(error); }
 export async function estadoCompra(id: string, estado: "activa" | "devolucion" | "borrar") { const { error } = await supabase().rpc("mkt_compra_estado", { p_id: id, p_estado: estado }); fallo(error); }
-export async function guardarCobro(compraId: string, id: string | null, p: Record<string, unknown>) { const { error } = await supabase().rpc("mkt_cobro_guardar", { p_compra: compraId, p_id: id, p }); fallo(error); }
+export async function guardarCobro(compraId: string, id: string | null, p: Record<string, unknown>): Promise<string> { const { data, error } = await supabase().rpc("mkt_cobro_guardar", { p_compra: compraId, p_id: id, p }); fallo(error); return data as string; }
 export async function borrarCobro(id: string) { const { error } = await supabase().rpc("mkt_cobro_borrar", { p_id: id }); fallo(error); }
+
+// ───── Comprobantes de pago (archivo privado) ─────
+export type Comprobante = { id: string; cita_id: string | null; compra_id: string | null; cobro_id: string | null; ruta: string; nombre: string };
+const CUBO = "mkt-comprobantes";
+export const TIPOS_COMPROBANTE = "image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf";
+const EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/heic": "heic", "image/heif": "heif", "application/pdf": "pdf" };
+const tipoDe = (f: File) => f.type || ({ heic: "image/heic", heif: "image/heif", pdf: "application/pdf" } as Record<string, string>)[f.name.split(".").pop()?.toLowerCase() ?? ""] || "";
+/** Por qué no vale un archivo (null = vale). */
+export const noVale = (f: File) => (!EXT[tipoDe(f)] ? `«${f.name}» no es una imagen ni un PDF.` : f.size > 15 * 1024 * 1024 ? `«${f.name}» pesa más de 15 MB.` : null);
+
+export async function subirComprobantes(eid: string, archivos: File[], de: { cita_id?: string; compra_id?: string; cobro_id?: string }) {
+  const sb = supabase();
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) throw new Error("Tu sesión ha caducado: vuelve a entrar.");
+  for (const f of archivos) {
+    const tipo = tipoDe(f), ruta = `${eid}/${session.user.id}/${crypto.randomUUID()}.${EXT[tipo]}`;
+    const { error } = await sb.storage.from(CUBO).upload(ruta, f, { contentType: tipo });
+    if (error) throw new Error(`No se pudo subir «${f.name}»: ${error.message}`);
+    const { error: e2 } = await sb.from("mkt_comprobantes").insert({ empresa_id: eid, ruta, nombre: f.name.slice(0, 200), ...de });
+    if (e2) { await sb.storage.from(CUBO).remove([ruta]); throw new Error(`No se pudo guardar «${f.name}»: ${e2.message}`); }
+  }
+}
+export async function leerComprobantes(de: { citas?: string[]; compras?: string[] }): Promise<Comprobante[]> {
+  const ors = [de.citas?.length && `cita_id.in.(${de.citas.join(",")})`, de.compras?.length && `compra_id.in.(${de.compras.join(",")})`].filter(Boolean);
+  if (!ors.length) return [];
+  const { data, error } = await supabase().from("mkt_comprobantes").select("id,cita_id,compra_id,cobro_id,ruta,nombre").or(ors.join(",")).order("created_at");
+  return error ? [] : (data as Comprobante[]); // mientras se publica, la tabla puede no estar todavía
+}
+/** Enlace que caduca a los 5 minutos: el archivo nunca es público. */
+export async function verComprobante(c: Comprobante) {
+  const w = window.open("", "_blank");
+  const { data, error } = await supabase().storage.from(CUBO).createSignedUrl(c.ruta, 300);
+  if (error || !data) { w?.close(); throw new Error("No se pudo abrir el comprobante."); }
+  if (w) { w.opener = null; w.location.href = data.signedUrl; } else window.location.href = data.signedUrl;
+}
+export async function borrarComprobante(c: Comprobante) {
+  const sb = supabase();
+  const { error } = await sb.storage.from(CUBO).remove([c.ruta]); // antes el archivo: el permiso para borrarlo sale de su fila
+  if (error) throw new Error(error.message);
+  const r = await sb.from("mkt_comprobantes").delete().eq("id", c.id); fallo(r.error);
+}

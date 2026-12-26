@@ -1,3 +1,3 @@
-import { VistaPrecios } from "@/productos/VistaPrecios";
+import { VistaProductos } from "@/productos/VistaProductos";
 
-export default function Pagina() { return <VistaPrecios />; }
+export default function Pagina() { return <VistaProductos />; }

@@ -8,9 +8,11 @@ export type OfertaCat = {
 };
 /** Opción de cuotas. En «cuotas» es lo que cobramos cada mes; en «financiera», lo que paga el cliente a Klarna o Sequra (informativo). */
 export type Cuota = { n: number; cuota?: number | null; primera?: number | null; con?: string; ok?: boolean; nota?: string };
+/** Un pago de «Pagos a medida»: cuánto y cuánto tiempo después de contratar. */
+export type PagoPlan = { importe: number; meses?: number; dias?: number };
 export type Forma = {
-  id: string; empresa_id: string; oferta_id: string; nombre: string; tipo: "unico" | "financiera" | "cuotas"; transferencia: boolean; enlace: string | null;
-  precio: number | null; reserva: number; cuotas: Cuota[]; max_cuotas: number | null; nota: string | null; activa: boolean; orden: number;
+  id: string; empresa_id: string; oferta_id: string; nombre: string; tipo: "unico" | "financiera" | "cuotas" | "plan"; transferencia: boolean; enlace: string | null;
+  precio: number | null; reserva: number; cuotas: Cuota[]; pagos: PagoPlan[]; max_cuotas: number | null; nota: string | null; activa: boolean; orden: number;
 };
 /** Datos para cobrar por transferencia y el orden en que se ofrecen las formas de pago. */
 export type CobroCfg = { titular?: string; cuenta?: string; swift?: string; banco?: string; concepto?: string; orden?: string };
@@ -18,14 +20,19 @@ export type Catalogo = { productos: Producto[]; ofertas: OfertaCat[]; formas: Fo
 
 export const TIPOS_FORMA: { k: Forma["tipo"]; t: string; d: string }[] = [
   { k: "unico", t: "Pago único", d: "Se cobra todo de una vez" },
-  { k: "financiera", t: "Financiera", d: "El cliente paga a plazos a Klarna o Sequra y nosotros cobramos todo" },
-  { k: "cuotas", t: "Cuotas nuestras", d: "Cobramos una parte cada mes" },
+  { k: "cuotas", t: "Pagos mensuales", d: "Se cobra lo mismo cada mes" },
+  { k: "plan", t: "Pagos a medida", d: "Un pago y luego otros de importes distintos, cada uno en su fecha" },
+  { k: "financiera", t: "Financiación", d: "El cliente paga a plazos a Klarna o SeQura y nosotros cobramos todo" },
 ];
 
 const red = (n: number) => Math.round(n * 100) / 100;
 
 /** Se puede vender hoy: activa y sin caducar. */
 export const vigente = (o: Pick<OfertaCat, "activa" | "hasta">, hoy: string) => o.activa && (!o.hasta || o.hasta >= hoy);
+/** El precio normal del producto. Los demás (renovación, promoción…) son «otros precios». */
+export const precioBase = (p: Pick<Producto, "nombre">, os: OfertaCat[]) => os.find((o) => o.nombre === p.nombre) ?? os.find((o) => o.publico === "nueva") ?? os[0] ?? null;
+/** Nombre de otro precio sin el del producto delante: «Programa · Renovación» → «Renovación». */
+export const nombreCorto = (p: Pick<Producto, "nombre">, o: Pick<OfertaCat, "nombre">) => (o.nombre.startsWith(p.nombre + " · ") ? o.nombre.slice(p.nombre.length + 3) : o.nombre);
 /** Números de cuotas que se pueden elegir: los de la lista o, si solo hay un máximo, de 2 al máximo. */
 export function opcionesCuotas(f: Pick<Forma, "tipo" | "cuotas" | "max_cuotas">): number[] {
   if (f.tipo !== "cuotas") return [];
@@ -39,6 +46,10 @@ export const reservasDe = (fs: Forma[]) => [...new Set(fs.map((f) => Number(f.re
 /** Lo contratado y lo cobrado al cerrar (con la reserva ya incluida). hoy = lo que se cobra en este momento, sin la reserva.
  *  Con financiera cuenta el precio de la oferta: el recargo que paga el cliente se lo queda la plataforma. */
 export function importes(precio: number | null, forma: Forma | null, n: number | null, reservado = 0): { contratado: number | null; recolectado: number | null; hoy: number | null } {
+  if (forma?.tipo === "plan" && forma.pagos.length) {
+    const primero = forma.pagos[0].importe;
+    return { contratado: red(reservado + forma.pagos.reduce((t, x) => t + x.importe, 0)), recolectado: red(reservado + primero), hoy: red(primero) };
+  }
   if (forma?.tipo === "cuotas") {
     if (!n) return { contratado: precio, recolectado: null, hoy: null };
     const c = forma.cuotas.find((x) => x.n === n);
@@ -66,20 +77,17 @@ export function textoCuota(c: Cuota): string {
 export function textoTransferencia(c: CobroCfg, importe: number | null): string {
   return [importe != null && `Importe: ${eur(importe)}`, c.titular && `Beneficiario: ${c.titular}`, c.cuenta && `Cuenta: ${c.cuenta}`, `Concepto: ${c.concepto || "Nombre y apellidos"}`].filter(Boolean).join("\n");
 }
-/** «3x400, 6x250» o «6x700+300» ↔ lista de cuotas, para escribirlas rápido. */
-export function leerCuotas(s: string): Cuota[] | null {
-  const out: Cuota[] = [];
-  const num = (x: string) => Number(x.replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", "."));
-  for (const p of s.split(/[;\n]|,\s+/).map((x) => x.trim()).filter(Boolean)) {
-    const m = p.match(/^(\d+)\s*[x×]\s*([\d.,]+)\s*€?(?:\s*\+\s*([\d.,]+)\s*€?)?$/i);
-    if (!m) return null;
-    const a = num(m[2]), b = m[3] ? num(m[3]) : null;
-    if (!Number(m[1]) || isNaN(a) || (b != null && isNaN(b))) return null;
-    out.push(b == null ? { n: Number(m[1]), cuota: a } : { n: Number(m[1]), primera: a, cuota: b });
-  }
-  return out;
+/** Cuándo toca un pago: «al contratar», «al mes», «a los 15 días». */
+export const cuandoPago = (x: PagoPlan) => (x.dias ? (x.dias === 1 ? "al día siguiente" : `a los ${x.dias} días`) : x.meses ? (x.meses === 1 ? "al mes" : `a los ${x.meses} meses`) : "al contratar");
+/** «500 € al contratar + 300 € al mes + 200 € a los 2 meses». */
+export const textoPlan = (ps: PagoPlan[]) => ps.map((x) => `${eur(x.importe)} ${cuandoPago(x)}`).join(" + ");
+/** En una línea, cómo se paga (para la lista de formas de pago). */
+export function resumenForma(f: Forma, precio: number | null): string {
+  if (f.tipo === "plan") return textoPlan(f.pagos);
+  if (f.tipo === "cuotas") return f.cuotas.filter((c) => c.cuota != null).map(textoCuota).join(" o ") || `Hasta ${f.max_cuotas} cuotas, las elige el cliente`;
+  if (f.tipo === "financiera") return `El cliente paga ${euros(f.precio ?? precio)} a plazos`;
+  return euros(precio == null ? null : red(precio - f.reserva));
 }
-export const escribirCuotas = (cs: Cuota[]) => cs.filter((c) => c.cuota != null).map((c) => `${c.n}x${c.primera != null ? String(c.primera).replace(".", ",") + "+" : ""}${String(c.cuota).replace(".", ",")}`).join("; ");
 
 // ───── Programas contratados y sus cobros ─────
 export type Compra = {

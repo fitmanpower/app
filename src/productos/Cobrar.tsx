@@ -1,7 +1,7 @@
 "use client";
 // Cómo se cobra una forma de pago: datos de la transferencia y enlace, cada uno con su botón de copiar. La usan la lista de precios y el cierre del closer.
 import { useEffect, useState } from "react";
-import { euros, textoCuota, textoTransferencia, type CobroCfg, type Cuota, type Forma } from "./logica";
+import { euros, textoCuota, textoPlan, textoTransferencia, type CobroCfg, type Cuota, type Forma } from "./logica";
 
 export function Copiar({ texto, t, grande }: { texto: string; t: string; grande?: boolean }) {
   const [estado, setEstado] = useState<"" | "ok" | "mal">("");
@@ -32,10 +32,11 @@ export function Cobrar({ forma: f, cobro, importe }: { forma: Forma; cobro: Cobr
   return (
     <div className="pr-cobrar">
       {f.transferencia && <div className="pr-via"><span>{f.enlace ? "1.º Transferencia" : "Transferencia"}</span>
-        {cobro.cuenta ? <><code>{cobro.cuenta}</code><Copiar texto={textoTransferencia(cobro, importe)} t="Copiar datos" /></> : <small>Falta poner la cuenta en Configurar.</small>}</div>}
+        {cobro.cuenta ? <><code>{cobro.cuenta}</code><Copiar texto={textoTransferencia(cobro, importe)} t="Copiar datos" /></> : <small>Falta poner la cuenta en Productos.</small>}</div>}
       {f.enlace && <div className="pr-via"><span>{f.transferencia ? "2.º Enlace" : "Enlace"}{f.precio != null && f.precio !== importe ? ` · el cliente paga ${euros(f.precio)}` : ""}</span>
         <Copiar texto={f.enlace} t="Copiar enlace" /><a className="btn mini ghost" href={f.enlace} target="_blank" rel="noreferrer">Abrir ↗</a></div>}
       {f.tipo === "cuotas" && f.cuotas.some((c) => c.cuota != null) && <p className="pr-nota">{f.cuotas.filter((c) => c.cuota != null).map(textoCuota).join(" · ")}</p>}
+      {f.tipo === "plan" && <p className="pr-nota">{textoPlan(f.pagos)}</p>}
       {f.tipo === "financiera" && f.cuotas.length > 0 && <details className="pr-det"><summary>Cuotas de la financiera</summary><TablaFinanciera cuotas={f.cuotas} /></details>}
       {f.nota && <p className="pr-nota">{f.nota}</p>}
     </div>

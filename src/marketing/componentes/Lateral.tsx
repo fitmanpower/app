@@ -149,7 +149,7 @@ export function Lateral() {
             revs ? <span className="lat-cont" title="Revisiones de llamadas">{revs}</span> : undefined)}
 
           {ve("/productos") && <div className="lat-sec">Productos</div>}
-          {item("/productos", "Precios y enlaces", ruta.startsWith("/productos"), <span className="lat-ico" aria-hidden>🏷️</span>)}
+          {item("/productos", "Definir productos", ruta.startsWith("/productos"), <span className="lat-ico" aria-hidden>🏷️</span>)}
 
           {ve("/crm") && <div className="lat-sec">CRM</div>}
           {item("/crm", "Personas", ruta.startsWith("/crm"), <span className="lat-ico" aria-hidden>🗂️</span>)}
@@ -161,6 +161,7 @@ export function Lateral() {
 
           {(ve("/clientes") || ve("/servicio/soporte")) && <div className="lat-sec">Servicio</div>}
           {item("/servicio/soporte", "Soporte", ruta.startsWith("/servicio/soporte"), <span className="lat-ico" aria-hidden><IconoWhatsapp size={17} /></span>)}
+          {item("/servicio/precios", "Precios y enlaces", ruta.startsWith("/servicio/precios"), <span className="lat-ico" aria-hidden>🏷️</span>)}
           {item("/clientes", "Planificador clientes", ruta.startsWith("/clientes"), <span className="lat-ico" aria-hidden>🏋️</span>)}
 
           {(ve("/ventas/mi-agenda") || ve("/ventas/calendario")) && <div className="lat-sec">Ventas</div>}

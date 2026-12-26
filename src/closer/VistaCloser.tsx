@@ -18,6 +18,9 @@ import {
   metricas, pct, PERIODOS, porCompletar, rangoPeriodo, sinConfirmar, tocaEscribir, type Chip, type CheckAlta, type Periodo,
 } from "./logica";
 import { ModalResultado } from "./ModalResultado";
+import { ProductosProvider } from "@/productos/Contexto";
+import { VistaPrecios } from "@/productos/VistaPrecios";
+import "@/productos/productos.css";
 import { FichaCita } from "@/ventas/vistas/FichaCita";
 import { EnlaceReunion } from "@/ventas/vistas/EnlaceReunion";
 import { Repescas } from "./Repescas";
@@ -41,7 +44,7 @@ export function VistaCloser() {
   const [ofertas, setOfertas] = useState<Oferta[]>([]);
   const [cfg, setCfg] = useState<RepescaCfg>({ motivos: [], tipos: [], lanzamientos: {} });
   const vistaUrl = useSearchParams().get("vista");
-  const [vista, setVista] = useState<"llamadas" | "ventas" | "repescas">(vistaUrl === "repescas" || vistaUrl === "ventas" ? vistaUrl : "llamadas");
+  const [vista, setVista] = useState<"llamadas" | "ventas" | "repescas" | "precios">(vistaUrl === "repescas" || vistaUrl === "ventas" || vistaUrl === "precios" ? vistaUrl : "llamadas");
   const [numeros, setNumeros] = useState<NumeroUso[]>([]);
   const [ls, setLs] = useState<LlamadaCloser[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -261,8 +264,9 @@ export function VistaCloser() {
           <button type="button" role="tab" aria-selected={vista === "llamadas"} onClick={() => setVista("llamadas")}>Llamadas</button>
           <button type="button" role="tab" aria-selected={vista === "ventas"} onClick={() => setVista("ventas")}>Mis ventas</button>
           <button type="button" role="tab" aria-selected={vista === "repescas"} onClick={() => setVista("repescas")}>Repescas</button>
+          <button type="button" role="tab" aria-selected={vista === "precios"} onClick={() => setVista("precios")}>Precios y enlaces</button>
         </div>
-        {vista !== "repescas" && <div className="frm-seg" role="tablist" aria-label="Periodo">
+        {(vista === "llamadas" || vista === "ventas") && <div className="frm-seg" role="tablist" aria-label="Periodo">
           {PERIODOS.map((p) => <button key={p.k} type="button" role="tab" aria-selected={periodo === p.k} onClick={() => setPeriodo(p.k)}
             title={p.k === "historico" ? "Todas las llamadas, también las antiguas" : p.k === "personalizado" ? "Elige desde y hasta qué día" : undefined}>{p.t}</button>)}
           {periodo === "personalizado" && <span className="cl-pers">
@@ -280,7 +284,7 @@ export function VistaCloser() {
           {vis.yo.length > 0 && <option value="mias">{vis.ids.length > 1 ? "Mías y de mi equipo" : "Mías"}</option>}
           <option value="">Todos</option>{closersVisibles.filter((p) => vis.admin || vis.ids.includes(p.id)).map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}</select></label></div>}
         <MisVentas ls={vis.admin ? base : base.filter(puede)} ofertas={ofertas} desde={rango.desde} hasta={rango.hasta} nombreCloser={nombreCloser} verCloser={verCloser && fCloser !== "mias" && !equipo.some((p) => p.id === fCloser)} onAbrir={setFicha} />
-      </> : vista === "repescas" ? <Repescas eid={eid} vis={vis} agendas={agendas} ventas={ventas} equipo={equipo} cfg={cfg} numeros={numeros} /> : <>
+      </> : vista === "precios" ? <div className="pr"><ProductosProvider><VistaPrecios /></ProductosProvider></div> : vista === "repescas" ? <Repescas eid={eid} vis={vis} agendas={agendas} ventas={ventas} equipo={equipo} cfg={cfg} numeros={numeros} /> : <>
       <div className="cl-kpis">
         <div className="cl-kpi"><span>Agendadas</span><b>{m.agendadas}</b></div>
         <div className="cl-kpi"><span>Realizadas</span><b>{m.realizadas}</b><small>{pct(m.asistencia)} asistencia · {m.vencidas} vencidas</small></div>

@@ -5,7 +5,8 @@ import { useCallback, useEffect, useState } from "react";
 import "@/closer/closer.css";
 import { useMarketing } from "@/marketing/Contexto";
 import { hoyLocal } from "./Contexto";
-import { borrarCobro, crearCompra, estadoCompra, guardarCobro, leerCatalogo, leerCompras } from "./datos";
+import { SoltarComprobante, VerComprobantes } from "./Comprobantes";
+import { borrarCobro, borrarComprobante, crearCompra, estadoCompra, guardarCobro, leerCatalogo, leerCompras, leerComprobantes, subirComprobantes, type Comprobante } from "./datos";
 import { ElegirOferta, type Eleccion } from "./ElegirOferta";
 import { cuentas, euros, type Catalogo, type Cobro, type Compra } from "./logica";
 import "./productos.css";
@@ -23,7 +24,7 @@ function NuevoPrograma({ eid, personaId, onCerrar, onHecho }: { eid: string; per
   const [yendo, setYendo] = useState(false);
   useEffect(() => { leerCatalogo(eid).then(setCat, (x) => setError((x as Error).message)); }, [eid]);
   const guardar = async () => {
-    if (!e || e.falta) return setError(e?.falta ?? "Elige la oferta.");
+    if (!e || e.falta) return setError(e?.falta ?? "Elige el producto.");
     setYendo(true); setError(null);
     try {
       await crearCompra(personaId, { oferta_id: e.oferta_id, forma_id: e.forma_id, forma: e.forma, cuotas: e.cuotas, contratado: e.contratado, recolectado: e.recolectado, fecha, inicio, coach });
@@ -48,10 +49,11 @@ function NuevoPrograma({ eid, personaId, onCerrar, onHecho }: { eid: string; per
   );
 }
 
-function EditarCobro({ compra, x, onCerrar, hacer }: { compra: Compra; x: Partial<Cobro>; onCerrar: () => void; hacer: (fn: () => Promise<unknown>, ok: string) => Promise<boolean> }) {
+function EditarCobro({ eid, compra, x, comps, onCerrar, hacer }: { eid: string; compra: Compra; x: Partial<Cobro>; comps: Comprobante[]; onCerrar: () => void; hacer: (fn: () => Promise<unknown>, ok: string) => Promise<boolean> }) {
   const [f, setF] = useState({ concepto: x.concepto ?? "Pago", importe: x.importe != null ? String(x.importe) : "", vence: x.vence ?? hoyLocal(), cobrado: x.id ? !!x.cobrado_el : true, cobrado_el: x.cobrado_el ?? hoyLocal(), metodo: x.metodo ?? "", nota: x.nota ?? "" });
   const [error, setError] = useState<string | null>(null);
   const [yendo, setYendo] = useState(false);
+  const [archivos, setArchivos] = useState<File[]>([]);
   const ir = async (fn: () => Promise<unknown>, ok: string) => { setYendo(true); if (await hacer(fn, ok)) onCerrar(); else setYendo(false); };
   return (
     <div className="cl-modal" role="presentation" onClick={(e) => { if (e.target === e.currentTarget && !yendo) onCerrar(); }}>
@@ -59,7 +61,8 @@ function EditarCobro({ compra, x, onCerrar, hacer }: { compra: Compra; x: Partia
         e.preventDefault();
         const importe = Number(f.importe.trim().replace(",", "."));
         if (!f.importe.trim() || isNaN(importe) || !importe) return setError("Pon el importe (en negativo si es una devolución).");
-        void ir(() => guardarCobro(compra.id, x.id ?? null, { concepto: f.concepto, importe, vence: f.cobrado && !x.id ? f.cobrado_el : f.vence, cobrado_el: f.cobrado ? f.cobrado_el : "", metodo: f.metodo, nota: f.nota }), "Pago guardado");
+        void ir(async () => { const id = await guardarCobro(compra.id, x.id ?? null, { concepto: f.concepto, importe, vence: f.cobrado && !x.id ? f.cobrado_el : f.vence, cobrado_el: f.cobrado ? f.cobrado_el : "", metodo: f.metodo, nota: f.nota });
+          if (archivos.length) await subirComprobantes(eid, archivos, { compra_id: compra.id, cobro_id: id }); }, "Pago guardado");
       }}>
         <div className="cl-modal-cab"><div><h2>{x.id ? "Editar pago" : "Añadir pago"}</h2><small>{compra.programa}</small></div><button type="button" className="btn ghost mini" onClick={onCerrar} aria-label="Cerrar">✕</button></div>
         <div className="cl-campos">
@@ -70,6 +73,7 @@ function EditarCobro({ compra, x, onCerrar, hacer }: { compra: Compra; x: Partia
             : <label>Vence el<input type="date" value={f.vence} required onChange={(e) => setF({ ...f, vence: e.target.value })} /></label>}
           <label>Método<input list="pr-metodos" value={f.metodo} onChange={(e) => setF({ ...f, metodo: e.target.value })} placeholder="Transferencia, Hotmart…" /></label>
           <label className="cl-ancho">Nota<input value={f.nota} onChange={(e) => setF({ ...f, nota: e.target.value })} /></label>
+          <SoltarComprobante archivos={archivos} onCambio={setArchivos} guardados={comps} />
         </div>
         <datalist id="pr-metodos">{["Transferencia", "Hotmart", "Klarna", "SeQura", "Stripe", "Bizum"].map((m) => <option key={m} value={m} />)}</datalist>
         {error && <p className="cl-error">{error}</p>}
@@ -83,11 +87,12 @@ function EditarCobro({ compra, x, onCerrar, hacer }: { compra: Compra; x: Partia
 
 export function ProgramasPersona({ personaId, eid }: { personaId: string; eid: string }) {
   const { aviso } = useMarketing();
-  const [d, setD] = useState<{ compras: Compra[]; cobros: Cobro[] } | null>(null);
+  const [d, setD] = useState<{ compras: Compra[]; cobros: Cobro[]; comps: Comprobante[] } | null>(null);
   const [ab, setAb] = useState<{ t: "programa" } | { t: "cobro"; c: Compra; x: Partial<Cobro> } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const hoy = hoyLocal();
-  const leer = useCallback(() => leerCompras(personaId).then((x) => { setD(x); setError(null); }, (e) => setError((e as Error).message)), [personaId]);
+  const leer = useCallback(() => leerCompras(personaId).then(async (x) => ({ ...x, comps: await leerComprobantes({ citas: x.compras.flatMap((c) => c.cita_id ?? []), compras: x.compras.map((c) => c.id) }) }))
+    .then((x) => { setD(x); setError(null); }, (e) => setError((e as Error).message)), [personaId]);
   useEffect(() => { void leer(); window.addEventListener("fmp-compras", leer); return () => window.removeEventListener("fmp-compras", leer); }, [leer]);
   const hacer = async (fn: () => Promise<unknown>, ok: string) => {
     try { await fn(); await leer(); aviso(ok); return true; } catch (e) { aviso("No se pudo guardar: " + (e as Error).message); return false; }
@@ -98,6 +103,8 @@ export function ProgramasPersona({ personaId, eid }: { personaId: string; eid: s
       {error ? <p className="crm-pronto">No se pudieron cargar: {error}</p> : !d ? <p className="crm-pronto">Cargando…</p> : !d.compras.length ? <p className="crm-pronto">Sin programas. Al cerrar una venta aparece aquí solo; las renovaciones se añaden con «＋ Programa».</p> : d.compras.map((c) => {
         const cs = d.cobros.filter((x) => x.compra_id === c.id).sort((a, b) => (a.cobrado_el ?? a.vence).localeCompare(b.cobrado_el ?? b.vence) || Number(b.concepto === "Reserva") - Number(a.concepto === "Reserva") || a.concepto.localeCompare(b.concepto, "es"));
         const k = cuentas(c, cs, hoy);
+        const suyos = d.comps.filter((x) => x.compra_id === c.id || (c.cita_id && x.cita_id === c.cita_id)), sueltos = suyos.filter((x) => !cs.some((y) => y.id === x.cobro_id));
+        const quitar = (x: Comprobante) => void hacer(() => borrarComprobante(x), "Comprobante borrado");
         return (
           <div key={c.id} className={"pr-compra" + (c.estado === "anulada" ? " apagado" : "")}>
             <header><b>{c.programa}</b>{ESTADOS[c.estado] && <span className="pr-chip">{ESTADOS[c.estado]}</span>}{k.vencido > 0 && <span className="pr-chip rojo">{euros(k.vencido)} vencidos</span>}{c.estado === "activa" && k.falta === 0 && <span className="pr-chip verde">Pagado</span>}</header>
@@ -105,10 +112,11 @@ export function ProgramasPersona({ personaId, eid }: { personaId: string; eid: s
             <div className="pr-cifras"><span>Contratado <b>{euros(c.contratado)}</b></span><span>Cobrado <b>{euros(k.cobrado)}</b></span><span>Falta <b>{euros(k.falta)}</b></span></div>
             <ul className="pr-cobros">{cs.map((x) => (
               <li key={x.id}>
-                <b>{euros(x.importe)}</b><span>{x.concepto}</span><small>{x.cobrado_el ? `cobrado el ${dia(x.cobrado_el)}${x.metodo ? " · " + x.metodo : ""}` : `vence el ${dia(x.vence)}`}{x.nota ? " · " + x.nota : ""}</small><span className="sp" />
+                <b>{euros(x.importe)}</b><span>{x.concepto}</span><small>{x.cobrado_el ? `cobrado el ${dia(x.cobrado_el)}${x.metodo ? " · " + x.metodo : ""}` : `vence el ${dia(x.vence)}`}{x.nota ? " · " + x.nota : ""}</small><VerComprobantes xs={suyos.filter((y) => y.cobro_id === x.id)} onBorrar={quitar} /><span className="sp" />
                 {x.cobrado_el ? <span className="pr-chip verde">✓</span> : <button type="button" className="btn mini" onClick={() => void hacer(() => guardarCobro(c.id, x.id, { cobrado_el: hoy }), `Cobrados ${euros(x.importe)}`)}>Marcar cobrado</button>}
                 <button type="button" className="btn mini ghost" onClick={() => setAb({ t: "cobro", c, x })}>Editar</button>
               </li>))}</ul>
+            <VerComprobantes xs={sueltos} onBorrar={quitar} />
             <div className="pr-acc">
               <button type="button" className="btn mini" onClick={() => setAb({ t: "cobro", c, x: {} })}>＋ Pago</button>
               {!c.cita_id && c.estado === "activa" && <button type="button" className="btn mini ghost" onClick={() => window.confirm("¿Marcar como devolución? Se quitan los pagos pendientes.") && void hacer(() => estadoCompra(c.id, "devolucion"), "Marcado como devolución")}>Devolución</button>}
@@ -119,7 +127,7 @@ export function ProgramasPersona({ personaId, eid }: { personaId: string; eid: s
         );
       })}
       {ab?.t === "programa" && <NuevoPrograma eid={eid} personaId={personaId} onCerrar={() => setAb(null)} onHecho={() => { setAb(null); void leer(); aviso("Programa añadido"); }} />}
-      {ab?.t === "cobro" && <EditarCobro compra={ab.c} x={ab.x} hacer={hacer} onCerrar={() => setAb(null)} />}
+      {ab?.t === "cobro" && <EditarCobro eid={eid} compra={ab.c} x={ab.x} comps={d?.comps.filter((y) => ab.x.id && y.cobro_id === ab.x.id) ?? []} hacer={hacer} onCerrar={() => setAb(null)} />}
     </section>
   );
 }
