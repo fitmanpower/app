@@ -284,3 +284,6 @@ tr.cl-con-falta>td:first-child{box-shadow:inset 3px 0 0 light-dark(#d92d20,#f970
 /* Periodo personalizado: desde / hasta */
 .cl-pers{display:inline-flex;align-items:center;gap:6px;padding:0 6px}
 .cl-pers input{font:inherit;font-size:13px;padding:3px 6px;border:1px solid var(--line, #ddd);border-radius:6px;background:var(--bg, #fff);color:inherit}
+/* Grabación en la fila */
+.cl-grab{margin-top:4px;display:inline-flex}
+.cl-sin-grab{display:block;margin-top:4px;color:var(--mut, #888);font-size:11px}
