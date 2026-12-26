@@ -359,7 +359,7 @@ button.frm-wa{cursor:pointer}
 .frm-wa{position:relative;display:inline-flex;align-items:center;gap:6px}
 .frm-wa .cv-ava.mini{width:20px;height:20px;font-size:11px;flex:none}
 .frm-wa-bola{position:absolute;top:-7px;right:-7px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#e5484d;color:#fff;font-size:11px;font-weight:700;line-height:18px;text-align:center;box-shadow:0 0 0 2px #fff}
-.frm-wa-bola.punto{min-width:12px;width:12px;height:12px;padding:0;top:-4px;right:-4px;background:#f9b900}
+.frm-wa-bola.punto{min-width:12px;width:12px;height:12px;padding:0;top:-4px;right:-4px;background:#e5484d}
 .frm-wa.nuevo{box-shadow:0 0 0 2px rgba(229,72,77,.25)}
 /* Móvil: la respuesta y el chat ocupan toda la pantalla */
 @media (max-width:760px){
