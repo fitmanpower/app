@@ -15,7 +15,7 @@ test("la bienvenida completa solo pide lo que tiene que poner la empresa", () =>
   // Los mensajes, cuando ya ha entrado: el enlace, esperar 10 minutos y el vídeo desde el número de la empresa.
   const e = c.flujo.find((x) => x.cuando.t === "grupo")!.haz; assert.deepEqual(e.map((a) => a.tipo), ["mensaje", "esperar", "mensaje"]); assert.equal(resumenAccion(e[1]), "Esperar 10 minutos");
   assert.ok(e[2].tipo === "mensaje" && e[2].desde === "empresa" && e[2].media?.tipo === "video"); assert.equal(c.flujo[0].haz.length, 1);
-  assert.deepEqual(sinOcultos(c).pasos.map((p) => p.tipo), ["contrato", "evaluacion", "archivos", "ejercicios", "cita"]); assert.deepEqual(sinOcultos(c).pasos.map((p) => p.guia).filter(Boolean), ["g1", "g2"]); assert.equal(avance(sinOcultos(c), {}).total, 5); assert.ok(GUIAS_BIENVENIDA.every((x) => x.hacer().length >= 3));
+  assert.deepEqual(sinOcultos(c).pasos.map((p) => p.tipo), ["contrato", "evaluacion", "archivos", "ejercicios", "cita", "app"]); assert.deepEqual(sinOcultos(c).pasos.map((p) => p.guia).filter(Boolean), ["g1", "g2"]); assert.equal(avance(sinOcultos(c), {}).total, 6); assert.ok(GUIAS_BIENVENIDA.every((x) => x.hacer().length >= 3));
 });
 test("lo intermedio no cuenta para acabar y nada salta hasta que entra", () => {
   const b = sinOcultos(completa()), c = { ...b, pasos: [...b.pasos.slice(0, 2), { id: "i", tipo: "intermedio" as const, titulo: "Ahora" }, ...b.pasos.slice(2)] }, h = Object.fromEntries(c.pasos.filter((p) => p.tipo !== "intermedio").map((p) => [p.id, { at: "2027-01-01T10:00:00Z" }])); assert.ok(completo(c, h));

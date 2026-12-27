@@ -31,6 +31,7 @@ export type Paso = {
   /** intermedio */ imagen?: Imagen | null;
   /** guia y, si se quiere, archivos y ejercicios: la ve antes de subir nada, en el mismo paso */ guia?: string | null;
   /** cita */ agenda?: string | null;
+  /** contrato: el suyo, si el enlace se sacó sin una venta. Con venta se busca por ella. */ contrato?: string;
   /** enlace (la dirección va en url) y confirmar: texto del botón o de la casilla */ boton?: string;
 };
 // ───── Explicaciones gráficas: pantallas hechas con piezas que se ordenan ─────
@@ -163,7 +164,7 @@ export const accionNueva = (tipo: Accion["tipo"], canal: Canal = "grupo"): Accio
 };
 const EMAIL_ENLACE = (): Accion => ({ id: nid(), tipo: "email", a: "cliente", asunto: "Tus primeros pasos", texto: "¡Hola, {{nombre}}!\n\nEstos son tus primeros pasos para empezar *{{programa}}*. Los puedes hacer desde el móvil y volver cuando quieras con este mismo enlace." });
 export const contenidoNuevo = (canal: Canal = "grupo"): Contenido => ({
-  bienvenida: { titulo: "¡Hola, {{nombre}}!", texto: "Estos son tus primeros pasos. Hazlos con calma: lo que lleves se queda guardado y puedes volver con este mismo enlace." }, orden: true,
+  bienvenida: { titulo: "¡Hola, {{nombre}}!", texto: "Estos son tus primeros pasos. Hazlos con calma: lo que lleves se queda guardado y puedes volver con este mismo enlace." }, orden: false,
   pasos: [
     { id: nid(), tipo: "contrato", titulo: "Firma tu contrato" },
     { id: nid(), tipo: "evaluacion", titulo: "Haz tu evaluación inicial", texto: "Con esto preparamos tu menú y tu entrenamiento." },
@@ -221,12 +222,14 @@ export const emailValido = (e: string | null | undefined): e is string => !!e &&
 export const esHttps = (u: string | null | undefined): u is string => !!u && /^https:\/\/\S+$/i.test(u);
 /** Lo que de verdad tiene el cliente: sin los pasos que se están preparando. */
 export const sinOcultos = (c: Contenido): Contenido => (c.pasos.some((p) => p.oculto) ? { ...c, pasos: c.pasos.filter((p) => !p.oculto) } : c);
-/** Para dar un enlace sin que haya una venta: sin el contrato (va con la venta) y, si no se pide lo automático, sin mandar nada. Tampoco lo que necesita una ficha de cliente. */
-export function sinVenta(c: Contenido, auto: boolean): Contenido {
-  const pasos = c.pasos.filter((p) => p.tipo !== "contrato" && (auto || p.tipo !== "grupo")), conFicha = ["menu", "programa", "seguimiento", "etiqueta"];
+/** Para dar un enlace sin que haya una venta: con el contrato que se haya preparado (o sin ese paso) y, si no se pide lo automático, sin mandar nada. Tampoco lo que necesita una ficha de cliente. */
+export function sinVenta(c: Contenido, auto: boolean, contrato?: string | null): Contenido {
+  const pasos = c.pasos.filter((p) => (contrato || p.tipo !== "contrato") && (auto || p.tipo !== "grupo")).map((p) => (p.tipo === "contrato" ? { ...p, contrato: contrato! } : p)), conFicha = ["menu", "programa", "seguimiento", "etiqueta"];
   const flujo = auto ? c.flujo.filter((r) => r.cuando.t !== "paso" || pasos.some((p) => p.id === (r.cuando as { paso: string }).paso)).map((r) => ({ ...r, haz: r.haz.filter((a) => !conFicha.includes(a.tipo)) })).filter((r) => r.haz.some((a) => a.tipo !== "esperar")) : [];
   return { ...c, pasos, flujo };
 }
+/** ¿Se puede descargar ya? Sin enlaces, el paso de la app dice que está casi lista y no frena. */
+export const hayApp = (a: Contenido["app"] | null | undefined) => esHttps(a?.ios) || esHttps(a?.android);
 /** Lo que impide usarlo. Vacío = se puede activar. */
 export function revisar(c: Contenido, o: { formularios?: string[]; guias?: string[]; agendas?: string[]; numeros?: number } = {}): string[] {
   const r: string[] = [], as = accionesDe(c), g = grupoDe(c);
@@ -245,7 +248,6 @@ export function revisar(c: Contenido, o: { formularios?: string[]; guias?: strin
     if (p.tipo === "ejercicios") { if (!p.piezas?.length) r.push(`${n}: añade los ejercicios.`); for (const k of p.piezas ?? []) if (!k.t.trim()) r.push(`${n}: ponle nombre a cada ejercicio.`); else if (!esHttps(k.url)) r.push(`${n}: pon el vídeo de «${k.t.trim()}».`); }
     if (p.tipo === "intermedio" && !p.texto?.trim() && !p.url && !p.imagen?.url && !p.imagen?.dibujo) r.push(`${n}: escribe qué viene ahora.`);
     if (p.tipo === "grupo" && !g) r.push(`${n}: este onboarding no crea ningún grupo de WhatsApp.`);
-    if (p.tipo === "app" && !esHttps(c.app.ios) && !esHttps(c.app.android)) r.push(`${n}: pon los enlaces de la app en «Bienvenida y app».`);
   });
   if (as.filter((a) => a.tipo === "grupo").length > 1) r.push("Solo se puede crear un grupo de WhatsApp por cliente: quita uno.");
   if (g && !g.nombre.trim()) r.push("Grupo de WhatsApp: ponle nombre.");

@@ -6,7 +6,7 @@ import { VideoAlta } from "@/clientes/vistas/app/VideoAlta";
 import { thumb } from "@/clientes/fotos";
 import type { LeidoCliente, PasoCliente } from "./datos";
 import { GuiaVista, Ima, Marco } from "./GuiaVista";
-import { cuenta, esHttps, video } from "./onboarding";
+import { cuenta, esHttps, hayApp, video } from "./onboarding";
 import "@/formularios/publico/publico.css";
 
 const EvaluacionCliente = dynamic(() => import("./EvaluacionCliente").then((m) => m.EvaluacionCliente), { loading: () => <p className="cf-peq">Cargando…</p>, ssr: false });
@@ -84,6 +84,7 @@ function Cuerpo({ p, d, al, clave }: { p: PasoCliente; d: LeidoCliente; al: AlCl
   if (p.tipo === "video") return <>{texto}<Video p={p} al={al} /></>;
   if (p.tipo === "guia") return <>{texto}<GuiaVista pantallas={p.pantallas ?? []} fin={p.hecho ? undefined : <Hecho p={p} al={al} t="Entendido" />} /></>;
   if (p.tipo === "grupo") return <>{texto}{p.hecho ? <p className="cf-peq">Ya estás dentro.</p> : p.enlace || !al ? <><a className="cf-boton wa" href={p.enlace ?? undefined} target="_blank" rel="noreferrer">Entrar en el grupo</a><Hecho p={p} al={al} t="Ya estoy dentro" cl="cf-sec" /></> : <p className="ob-espera">Tu grupo se está preparando. Vuelve en un rato: te saldrá aquí.</p>}</>;
+  if (p.tipo === "app" && !hayApp(d.app)) return <>{texto}<p className="ob-espera">📲 Tu app está casi lista. En cuanto se pueda descargar, la tendrás aquí, en este mismo enlace. Por ahora no tienes que hacer nada más.</p>{!p.hecho && <Hecho p={p} al={al} t="Entendido" />}</>;
   if (p.tipo === "app") return <>{texto}<div className="ob-tiendas">{esHttps(d.app.ios) && <a className="cf-sec" href={d.app.ios} target="_blank" rel="noreferrer">iPhone</a>}{esHttps(d.app.android) && <a className="cf-sec" href={d.app.android} target="_blank" rel="noreferrer">Android</a>}</div>{!p.hecho && <Hecho p={p} al={al} t="Ya la tengo" />}</>;
   if (p.tipo === "enlace") return <>{texto}{esHttps(p.url) && <a className={p.hecho ? "cf-sec" : "cf-boton"} href={p.url} target="_blank" rel="noreferrer">{p.boton || "Abrir"}</a>}{!p.hecho && <Hecho p={p} al={al} cl="cf-sec" />}</>;
   if (p.tipo === "confirmar") return <>{texto}{p.hecho ? <p className="cf-peq">✓ {p.boton || ACEPTO}</p> : <Aceptar p={p} al={al} />}</>;
@@ -123,16 +124,17 @@ export function Recorrido({ d, al, clave }: { d: LeidoCliente; /** null = vista 
     window.addEventListener("popstate", f);
     return () => { window.removeEventListener("popstate", f); if (location.hash === h) history.back(); window.scrollTo(0, 0); };
   }, [dentro, al !== null]); // eslint-disable-line react-hooks/exhaustive-deps
+  const libre = d.pasos.filter((p) => cuenta(p) && !p.hecho && p.abierto).length > 1 && !d.pasos.some((p) => !p.abierto);
   const fin = d.estado === "terminado", suyos = d.pasos.filter(cuenta), hechos = suyos.filter((p) => p.hecho).length;
   if (on) return <Completo key={on.id} p={on} n={suyos.indexOf(on) + 1} de={suyos.length} d={d} al={al} clave={clave} salir={() => setAbre(null)} />;
   return <>
     {fin ? <div className="cf-hecho"><h1>{d.fin.titulo}</h1>{d.fin.texto && <p className="ob-texto">{d.fin.texto}</p>}</div>
       : <div className="cf-cab"><h1>{d.titulo}</h1>{d.texto && <p className="ob-texto">{d.texto}</p>}
-        <div className="ob-barra" role="progressbar" aria-valuenow={hechos} aria-valuemin={0} aria-valuemax={suyos.length} aria-label="Pasos hechos"><i style={{ width: `${suyos.length ? (hechos / suyos.length) * 100 : 0}%` }} /></div><p className="cf-peq">{hechos} de {suyos.length} hechos</p></div>}
+        <div className="ob-barra" role="progressbar" aria-valuenow={hechos} aria-valuemin={0} aria-valuemax={suyos.length} aria-label="Pasos hechos"><i style={{ width: `${suyos.length ? (hechos / suyos.length) * 100 : 0}%` }} /></div><p className="cf-peq">{hechos} de {suyos.length} hechos{libre && ". Hazlos en el orden que quieras."}</p></div>}
     {d.grupo && <div className="ob-grupo"><div><b>Entra en tu grupo de WhatsApp</b><small>Ahí te acompaña tu equipo.</small></div><a className="cf-boton wa" href={d.grupo.url} target="_blank" rel="noreferrer">Entrar en el grupo</a></div>}
     <ol className="ob-pasos">{d.pasos.map((p) => { const ya = !fin && p.id === toca?.id, abrir = () => setAbre({ id: p.id, hecho: p.hecho }); return (
       <li key={p.id} className={(p.hecho ? "hecho" : p.abierto ? "" : "cerrado") + (cuenta(p) ? "" : " entre") + (ya ? " toca" : "")}>
-        <button type="button" className="ob-cab" disabled={!p.abierto} onClick={abrir}><i aria-hidden="true">{p.hecho ? "✓" : cuenta(p) ? suyos.indexOf(p) + 1 : "💡"}</i><span><b>{p.titulo}</b>{!cuenta(p) ? null : p.hecho ? <small>Hecho</small> : !p.abierto ? <small>Se abre al terminar lo anterior</small> : p.opcional ? <small>Opcional</small> : null}</span></button>
+        <button type="button" className="ob-cab" disabled={!p.abierto} onClick={abrir}><i aria-hidden="true">{p.hecho ? "✓" : cuenta(p) ? suyos.indexOf(p) + 1 : "💡"}</i><span><b>{p.titulo}</b>{!cuenta(p) ? null : p.hecho ? <small>Hecho</small> : !p.abierto ? <small>Se abre al terminar lo anterior</small> : p.tipo === "app" && !hayApp(d.app) ? <small>Muy pronto</small> : p.opcional ? <small>Opcional</small> : null}</span>{libre && !p.hecho && !ya && <em aria-hidden="true">›</em>}</button>
         {ya && <div className="ob-cuerpo">{FUERA(p) && p.enlace && al ? <>{p.texto && <p className="ob-texto">{p.texto}</p>}<a className="cf-boton" href={p.enlace}>{SUBIR[p.tipo]}</a></> : <button type="button" className="cf-boton" onClick={abrir}>{FUERA(p) ? SUBIR[p.tipo] : "Empezar"}</button>}</div>}
       </li>); })}</ol>
     {(d.app.ios || d.app.android) && !d.pasos.some((p) => p.tipo === "app") && <div className="ob-app"><b>Descarga la app</b>{d.app.texto && <p>{d.app.texto}</p>}<div>{d.app.ios && <a className="cf-sec" href={d.app.ios} target="_blank" rel="noreferrer">iPhone</a>}{d.app.android && <a className="cf-sec" href={d.app.android} target="_blank" rel="noreferrer">Android</a>}</div></div>}

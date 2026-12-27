@@ -86,4 +86,5 @@ test("un enlace sin venta: sin contrato, sin nada automático salvo que se pida 
   assert.ok(c.pasos.some((p) => p.tipo === "contrato")); assert.ok(!solo.pasos.some((p) => p.tipo === "contrato" || p.tipo === "grupo")); assert.deepEqual(solo.flujo, []);
   assert.ok(accionesDe(todo).some((a) => a.tipo === "grupo")); assert.ok(!accionesDe(todo).some((a) => ["menu", "programa", "seguimiento", "etiqueta"].includes(a.tipo)));
   const x = con({ flujo: [{ id: "r", cuando: { t: "paso", paso: "no" }, haz: [{ id: "a", tipo: "mensaje", a: "cliente", desde: "", texto: "x" }] }] }); assert.deepEqual(sinVenta(x, true).flujo, []);
+  const f = con({ pasos: [{ id: "c", tipo: "contrato", titulo: "Firma" }, { id: "p", tipo: "app", titulo: "App" }] }); assert.deepEqual(sinVenta(f, false, "ct1").pasos.map((p) => [p.id, p.contrato]), [["c", "ct1"], ["p", undefined]]); assert.deepEqual(sinVenta(f, false).pasos.map((p) => p.id), ["p"]);
 });
