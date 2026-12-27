@@ -41,7 +41,7 @@ export function PaginaFirma({ token }: { token: string }) {
 
   const bajar = async () => { setError(null); try { window.location.href = (await pdfComoCliente(token)).url; } catch (x) { setError((x as Error).message); } };
   // Viene de los pasos de su onboarding.
-  const vuelta = new URLSearchParams(window.location.search).get("volver") ?? "", aPasos = /^[0-9a-f]{48}$/.test(vuelta) ? `/bienvenida/${vuelta}` : null;
+  const vuelta = new URLSearchParams(window.location.search).get("volver") ?? "", aPasos = /^[0-9a-f]{48}$/.test(vuelta) ? `/bienvenida/${vuelta}?hecho=contrato` : null;
   if (d.estado === "firmado") return marco(<>
     {aPasos && <a className="cf-boton cf-vuelta" href={aPasos}>Seguir con mis pasos</a>}
     <div className="cf-hecho"><h1>¡Listo! Tu contrato está firmado y enviado</h1>

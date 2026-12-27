@@ -17,6 +17,8 @@ type Info = { nombre: string; descripcion: string; duracion_min: number; zona: s
   frm?: { slug: string } | null; pasos?: PasoReserva[]; whatsapp?: string | null;
   /** Enlace personal del lead (?l=…): los datos que ya tenemos, para rellenarlos y no volver a pedirlos. */
   quien?: { nombre?: string | null; email?: string | null; telefono?: string | null; instagram?: string | null } | null;
+  /** Viene de su onboarding: sus datos los pone el servidor y al elegir la hora queda reservada. */
+  onb?: boolean;
   /** Calendario de clientes: solo se ofrecen los huecos de su coach (hace falta saber quién es). */
   por_coach?: boolean };
 type Hueco = { inicio: string };
@@ -200,7 +202,7 @@ export function Reserva({ slug }: { slug: string }) {
   const [hechos, setHechos] = useState<Set<PasoReserva>>(new Set()); // pasos ya hechos (al retomar desde un recordatorio)
   const tokenRef = useRef<string | null>(null);
   // Con el enlace personal del lead no se vuelven a pedir los datos que ya tenemos.
-  const conocidos = new Set(Object.entries(info?.quien ?? {}).filter(([, v]) => !!v).map(([k]) => k));
+  const conocidos = new Set(info?.onb ? ["nombre", "email", "telefono", "instagram"] : Object.entries(info?.quien ?? {}).filter(([, v]) => !!v).map(([k]) => k));
   const preguntas = (frm ? camposContacto(info?.apariencia) : info?.formulario?.preguntas ?? [])
     .filter((p) => !conocidos.has(p.id) && !(p.campo && conocidos.has(p.campo)));
   const visibles = preguntas.filter((p) => p.tipo !== "oculto");
@@ -222,7 +224,7 @@ export function Reserva({ slug }: { slug: string }) {
     huecosYa.current.catch(() => { huecosYa.current = null; });
     despertarFormularios();
     const quien = { nombre: q0.get("nombre") ?? "", email: q0.get("email") ?? "", telefono: q0.get("telefono") ?? q0.get("phone") ?? q0.get("tel") ?? "", instagram: q0.get("instagram") ?? q0.get("ig") ?? "" };
-    llamar("info", { slug, quien, l: q0.get("l"), seguir: q0.get("seguir"), prueba: q0.has("prueba") || undefined }).then(async (j: Info) => {
+    llamar("info", { slug, quien, onb: q0.get("volver"), l: q0.get("l"), seguir: q0.get("seguir"), prueba: q0.has("prueba") || undefined }).then(async (j: Info) => {
       if (j.frm) precargarFormulario(j.frm.slug).catch(() => {});
       setInfo(j);
       const ord = j.frm ? j.pasos ?? PASOS_DEFECTO : ["calendario" as const];
@@ -245,6 +247,13 @@ export function Reserva({ slug }: { slug: string }) {
         } catch { /* empieza de cero */ }
         try { const u = new URL(window.location.href); u.searchParams.delete("seguir"); window.history.replaceState(null, "", u.toString()); } catch { /* */ }
         return;
+      }
+      // De su onboarding: no se le pide quién es.
+      if (j.onb) {
+        setResp((x) => ({ ...x, nombre: j.quien?.nombre ?? "" }));
+        setHechos(new Set<PasoReserva>(["contacto"]));
+        const k = Math.max(0, ord.findIndex((b) => b !== "contacto"));
+        setBi(k); setPaso(pasoDe(ord[k], !!j.frm)); return;
       }
       // Datos que ya tenemos del lead (enlace personal desde el chat, ficha…): se rellenan solos y,
       // si están los tres, se salta el paso de contacto.
@@ -378,7 +387,7 @@ export function Reserva({ slug }: { slug: string }) {
   const avanzar = (desde = bi, horaYa = hora) => {
     let k = desde + 1;
     while (k < orden.length && hechos.has(orden[k])) k++;
-    if (k >= orden.length) { agendar(horaYa); return; }
+    if (k >= orden.length || (info?.onb && !frm && orden[k] === "preguntas" && !visibles.length)) { agendar(horaYa); return; }
     if (orden[k] === "calendario" && horaYa) { avanzar(k, horaYa); return; }
     irA(k);
   };
@@ -523,17 +532,18 @@ export function Reserva({ slug }: { slug: string }) {
     return <div className="gh-fondo"><div className="gh-card gh-solo">{paso.t === "error" ? <p className="gh-err">{paso.msg}</p> : <div className="gh-spin" />}</div></div>;
 
   // Viene de su onboarding.
-  const vuelta = paso.t === "hecho" ? new URLSearchParams(window.location.search).get("volver") ?? "" : "", aPasos = /^[0-9a-f]{48}$/.test(vuelta) ? `/bienvenida/${vuelta}` : null;
+  const vuelta = paso.t === "hecho" ? new URLSearchParams(window.location.search).get("volver") ?? "" : "", aPasos = /^[0-9a-f]{48}$/.test(vuelta) ? `/bienvenida/${vuelta}?hecho=cita` : null;
   if (paso.t === "hecho" || paso.t === "bloqueado")
     return (
       <div className="gh-fondo" style={estilo}>
         <div className="gh-card gh-solo gh-fin">
           <img className="gh-logo" src={logo} alt="FitManPower" style={{ width: anchoLogo(ap.logo_ancho) }} />
           {paso.t === "hecho" ? <>
-            <FinBloques bloques={paso.bloques?.length ? paso.bloques : bloquesDefecto({ titulo: paso.titulo, mensaje: paso.msg })} zona={zona} duracion={info.duracion_min}
+            {/* En su onboarding no es el último paso: aún le quedan otros. */}
+            <FinBloques bloques={(paso.bloques?.length ? paso.bloques : bloquesDefecto({ titulo: paso.titulo, mensaje: paso.msg })).map((b) => (aPasos && b.t === "calendario" && !b.cabecera ? { ...b, cabecera: "📅 Guárdala en tu calendario para no olvidarla" } : b))} zona={zona} duracion={info.duracion_min}
               d={{ inicio: paso.inicio, fin: paso.fin, meet: paso.meet, closer: paso.closer, whatsapp: paso.whatsapp, nombre: paso.nombre }}
               alClic={paso.cita ? (que) => { fetch(`${FN_AGENDA}?accion=clic`, { method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify({ slug, cita: paso.cita, que }) }).catch(() => {}); } : undefined} />
-            {aPasos && <a className="gh-btn" href={aPasos}>Volver a mis pasos</a>}
+            {aPasos && <a className="gh-btn gh-seguir" href={aPasos}>Seguir con mis pasos</a>}
           </> : <>
             <h2>Gracias por tus respuestas</h2>
             <p className="gh-fin-msg">{paso.msg}</p>
@@ -631,7 +641,7 @@ export function Reserva({ slug }: { slug: string }) {
                 {(diaSel ? porDia.get(diaSel) ?? [] : []).map((h) => marcada === h.inicio ? (
                   <div key={h.inicio} className="gh-hora-sel">
                     <span>{horaDe(h.inicio, zona)}</span>
-                    <button type="button" onClick={() => { setHora(h.inicio); apuntar("hora"); avanzar(bi, h.inicio); }}>Seleccionar</button>
+                    <button type="button" onClick={() => { setHora(h.inicio); apuntar("hora"); avanzar(bi, h.inicio); }} disabled={enviando}>{enviando ? "Reservando…" : info.onb && !frm && !visibles.length ? "Reservar" : "Seleccionar"}</button>
                   </div>
                 ) : <button type="button" key={h.inicio} className="gh-hora" onClick={() => setMarcada(h.inicio)}>{horaDe(h.inicio, zona)}</button>)}
               </div>

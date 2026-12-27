@@ -253,18 +253,29 @@ async function mirarGrupo(o: Onb, cada: number) {
 // ───── Pasos ─────
 type Vivo = { hechos: Hechos; respuestas: Record<string, Record<string, unknown>>; contrato: { token: string; estado: string; vale: boolean } | null };
 /** Lo hecho fuera de esta página (formularios y contrato), apuntado como hecho. */
+/** Su email o su teléfono, en cuanto los da en cualquier paso: valen para todos los demás (el contrato que falta por firmar y la llamada ya reservada). */
+async function saber(o: Onb, x: { email?: unknown; telefono?: unknown }) {
+  const email = corto(x.email, 200).toLowerCase(), tel = corto(x.telefono, 40);
+  const n = { ...(!o.cliente_email && emailValido(email) ? { cliente_email: email } : {}), ...(!o.cliente_telefono && telWa(tel).length > 8 ? { cliente_telefono: tel } : {}) };
+  if (!Object.keys(n).length) return;
+  const { error } = await db.from("mkt_onboardings").update(n).eq("id", o.id); mal(error); Object.assign(o, n);
+  const suya = (campo: "email" | "telefono", v: string) => db.from("mkt_citas").update({ [campo]: v }).eq("empresa_id", o.empresa_id).eq("atribucion->>onb", o.id).is(campo, null);
+  const ct = o.contenido.pasos.find((p) => p.tipo === "contrato")?.contrato, rs = await Promise.all([n.cliente_email && suya("email", n.cliente_email), n.cliente_telefono && suya("telefono", n.cliente_telefono),
+    ct && n.cliente_email && db.from("mkt_contratos").select("id,valores").eq("id", ct).eq("cliente_email", "").in("estado", ["enviado", "visto"]).maybeSingle().then(({ data: k, error }) => (k ? db.from("mkt_contratos").update({ cliente_email: n.cliente_email, valores: { ...k.valores, email: n.cliente_email } }).eq("id", k.id).eq("cliente_email", "") : { error }))]);
+  for (const r of rs) if (r && r.error) console.error("saber", r.error.message);
+}
 async function repasar(o: Onb): Promise<Vivo> {
   const forms = o.contenido.pasos.filter((p) => p.tipo === "formulario"), ctr = o.contenido.pasos.filter((p) => p.tipo === "contrato"), cts = o.contenido.pasos.filter((p) => p.tipo === "cita" && p.agenda && !o.pasos[p.id]), respuestas: Vivo["respuestas"] = { ...(o.privado.evaluacion ?? {}) };
   const [f, c, r] = await Promise.all([
     forms.length ? db.from("mkt_frm_respuestas").select("formulario_id,respuestas,completada_at").eq("params->>onb", o.id).eq("fase", "completa").order("completada_at") : Promise.resolve({ data: [], error: null }),
-    ctr.length && (o.compra_id || ctr[0].contrato) ? db.from("mkt_contratos").select("token,estado,caduca_at").eq("empresa_id", o.empresa_id).eq(o.compra_id ? "compra_id" : "id", o.compra_id ?? ctr[0].contrato!).in("estado", ["enviado", "visto", "firmado"]).limit(1).maybeSingle() : Promise.resolve({ data: null, error: null }),
+    ctr.length && (o.compra_id || ctr[0].contrato) ? db.from("mkt_contratos").select("token,estado,caduca_at,cliente_email,cliente_telefono").eq("empresa_id", o.empresa_id).eq(o.compra_id ? "compra_id" : "id", o.compra_id ?? ctr[0].contrato!).in("estado", ["enviado", "visto", "firmado"]).limit(1).maybeSingle() : Promise.resolve({ data: null, error: null }),
     // Reservada después de empezar, con su ficha, su email o su teléfono.
-    cts.length ? db.from("mkt_citas").select("agenda_id,persona_id,email,telefono").eq("empresa_id", o.empresa_id).in("agenda_id", cts.map((p) => p.agenda!)).not("estado", "in", "(cancelada,pendiente_reagenda)").gte("created_at", o.created_at).order("created_at", { ascending: false }).limit(500) : Promise.resolve({ data: [], error: null })]);
+    cts.length ? db.from("mkt_citas").select("agenda_id,persona_id,email,telefono,onb:atribucion->>onb").eq("empresa_id", o.empresa_id).in("agenda_id", cts.map((p) => p.agenda!)).not("estado", "in", "(cancelada,pendiente_reagenda)").gte("created_at", o.created_at).order("created_at", { ascending: false }).limit(500) : Promise.resolve({ data: [], error: null })]);
   mal(f.error); mal(c.error); mal(r.error);
-  const suya = (x: Fila) => (o.persona_id && x.persona_id === o.persona_id) || (o.cliente_email && String(x.email ?? "").toLowerCase() === o.cliente_email.toLowerCase()) || (tel9(o.cliente_telefono).length === 9 && tel9(x.telefono) === tel9(o.cliente_telefono));
+  const suya = (x: Fila) => x.onb === o.id || (o.persona_id && x.persona_id === o.persona_id) || (o.cliente_email && String(x.email ?? "").toLowerCase() === o.cliente_email.toLowerCase()) || (tel9(o.cliente_telefono).length === 9 && tel9(x.telefono) === tel9(o.cliente_telefono));
   const hechos: Hechos = { ...o.pasos }, nuevo = async (p: Paso) => { if (hechos[p.id]) return; hechos[p.id] = { at: iso(), por: "cliente" }; await poner(o, "pasos", p.id, hechos[p.id]); };
   for (const p of forms) { const r = (f.data as Fila[]).find((x) => x.formulario_id === p.formulario); if (r) { respuestas[p.id] = r.respuestas ?? {}; await nuevo(p); } }
-  if (c.data?.estado === "firmado") for (const p of ctr) await nuevo(p);
+  if (c.data?.estado === "firmado") { await saber(o, { email: c.data.cliente_email, telefono: c.data.cliente_telefono }); for (const p of ctr) await nuevo(p); }
   for (const p of cts) if ((r.data as Fila[]).some((x) => x.agenda_id === p.agenda && suya(x))) await nuevo(p);
   // Sin grupo no hay donde entrar: ese paso no frena.
   if (o.grupo.entro_at || o.grupo.no) for (const p of o.contenido.pasos) if (p.tipo === "grupo") await nuevo(p);
@@ -630,7 +641,7 @@ async function leer(p: P) {
     if (x.tipo === "video") return { ...base, url: x.url, entero: !!x.entero };
     if (x.tipo === "intermedio") return { ...base, url: x.url, imagen: x.imagen, boton: r(x.boton) };
     if (x.tipo === "guia") return { ...base, pantallas: suGuia(x) };
-    if (x.tipo === "cita") { const a = ags.find((y) => y.id === x.agenda && y.activo), q = new URLSearchParams(Object.entries({ nombre: o.cliente_nombre, email: o.cliente_email ?? "", telefono: o.cliente_telefono ?? "", volver: o.token }).filter(([, y]) => y)); return { ...base, enlace: a && !hecho ? `/r/${a.slug}?${q}` : null }; }
+    if (x.tipo === "cita") { const a = ags.find((y) => y.id === x.agenda && y.activo); return { ...base, enlace: a && !hecho ? `/r/${a.slug}?volver=${o.token}` : null }; }
     if (x.tipo === "grupo") return { ...base, enlace: o.grupo.url && !hecho ? o.grupo.url : null };
     if (x.tipo === "enlace") return { ...base, url: x.url, boton: r(x.boton) };
     if (x.tipo === "confirmar") return { ...base, boton: r(x.boton) };
@@ -669,6 +680,7 @@ async function evaluacion(p: P) {
   for (const q of qs) { const m = toca(q, a, tiene) && pega(q, a, hoyMadrid()); if (m) throw new Aviso(`${q.texto} ${m}`); }
   Object.assign(a, { afecta: a.afecta ?? "No" }); const limpias = cerrar(a, hoyMadrid()); for (const k of Object.keys(a)) if (!(k in limpias)) delete a[k]; Object.assign(a, limpias);
   await poner(o, "privado", "evaluacion", { ...(o.privado.evaluacion ?? {}), [x.id]: a });
+  await saber(o, { email: a.email, telefono: a.tel });
   const c = await fichaDe(o);
   if (c) {
     // Lo que el equipo ya hubiera puesto en su ficha se queda; solo se rellena lo vacío.
@@ -676,10 +688,6 @@ async function evaluacion(p: P) {
     await cambiarFicha(o, c.id, Object.fromEntries(["email", "telefono", "objetivo", "sexo", "nacimiento", "edad", "altura", "alergias"].filter((k) => n[k] !== antes[k] && n[k] != null).map((k) => [k, n[k]])));
     const { error } = await db.rpc("mkt_onb_ficha", { p_cliente: c.id, p_extra: { nutri } }); mal(error);
     if (d.metrics?.[0]?.weight && !(c.metrics ?? []).length) { const { error: e2 } = await db.from("mkt_cl_medidas").insert({ empresa_id: o.empresa_id, cliente_id: c.id, fecha: d.metrics[0].date, peso: d.metrics[0].weight }); if (e2) console.error("medida", e2.message); }
-  } else {
-    // Sin ficha se lee desde su onboarding. El email y el teléfono que ha puesto sirven para reconocer su reserva.
-    const email = String(a.email ?? "").trim(), n = { ...(!o.cliente_email && emailValido(email) ? { cliente_email: corto(email, 200) } : {}), ...(!o.cliente_telefono && telWa(String(a.tel ?? "")).length > 8 ? { cliente_telefono: corto(a.tel, 40) } : {}) };
-    if (Object.keys(n).length) { const { error } = await db.from("mkt_onboardings").update(n).eq("id", o.id); mal(error); }
   }
   return await cerrarPaso(o, x.id);
 }

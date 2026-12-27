@@ -78,6 +78,15 @@ async function enlaceLead(codigo: unknown, eid: string) {
   return { ...e, por, p: { nombre: p?.nombre ?? null, email: p?.email ?? null, telefono: p?.telefono ?? null, instagram: p?.instagram ?? null } };
 }
 
+/** Viene de su onboarding: sus datos ya están ahí, así que ni se le piden ni manda lo que diga el navegador. */
+async function deOnboarding(token: unknown, eid: string) {
+  if (typeof token !== "string" || !/^[0-9a-f]{48}$/.test(token)) return null;
+  const { data: o } = await db.from("mkt_onboardings").select("id,persona_id,cliente_nombre,cliente_email,cliente_telefono").eq("token", token).eq("empresa_id", eid).neq("estado", "anulado").maybeSingle();
+  if (!o) return null;
+  const { data: p } = o.persona_id ? await db.from("mkt_personas").select("email,telefono,instagram").eq("id", o.persona_id).maybeSingle() : { data: null };
+  return { id: o.id as string, persona_id: o.persona_id as string | null, nombre: o.cliente_nombre as string, email: (o.cliente_email ?? p?.email ?? null) as string | null, telefono: (o.cliente_telefono ?? p?.telefono ?? null) as string | null, instagram: (p?.instagram ?? null) as string | null };
+}
+
 async function agendaDe(slugIn: string) {
   const slug = String(slugIn ?? "").toLowerCase();
   let { data: a } = await db.from("mkt_agendas").select("*").eq("slug", slug).maybeSingle();
@@ -1218,7 +1227,7 @@ Deno.serve(async (req) => {
     if (accion === "info") {
       if (!body.prueba) await db.rpc("mkt_agenda_contar", { aid: a.id, que: "visita", enl: a.enlace ?? "" });
       // Enlace personal del lead (?l=…, creado desde su chat): sus datos para no pedírselos y nota «ha abierto su enlace».
-      const el = await enlaceLead(body.l, a.empresa_id);
+      const el = await enlaceLead(body.l, a.empresa_id), onb = await deOnboarding(body.onb, a.empresa_id);
       if (el) {
         if (!body.prueba) {
           await db.from("mkt_enlaces_lead").update({ clics: (el.clics ?? 0) + 1, abierto_at: new Date().toISOString() }).eq("codigo", el.codigo);
@@ -1235,7 +1244,7 @@ Deno.serve(async (req) => {
       return json({ nombre: a.nombre, descripcion: conVars(a.descripcion, await varsLanz(a)), duracion_min: a.duracion_min, zona: ZONA, formulario: f ? formPublico(f) : null, apariencia: a.apariencia ?? null,
         // Formulario nuevo: la página carga sus preguntas de mkt-formularios con este slug. pasos = orden de la reserva.
         frm: frm ? { slug: frm.slug } : null, pasos: frm ? pasosDe(a) : PASOS_DEFECTO, whatsapp: frm ? pre.whatsapp ?? null : f?.ajustes?.whatsapp ?? null,
-        quien: el ? el.p : null, por_coach: a.tipo === "clientes" && !!a.reparto_cfg?.solo_coach });
+        quien: el ? el.p : onb ? { nombre: onb.nombre } : null, ...(onb ? { onb: true } : {}), por_coach: a.tipo === "clientes" && !!a.reparto_cfg?.solo_coach });
     }
 
     // El lead avanza un paso (eligió hora, dio sus datos o empezó/terminó las preguntas): se guarda en su respuesta
@@ -1296,7 +1305,7 @@ Deno.serve(async (req) => {
     }
 
     if (accion === "huecos") {
-      const sc = await soloSuCoach(a, { l: body.l, onb: body.onb, email: body.email, telefono: body.telefono });
+      const o = await deOnboarding(body.onb, a.empresa_id), sc = await soloSuCoach(a, { l: body.l, onb: body.onb, email: o ? o.email : body.email, telefono: o ? o.telefono : body.telefono });
       if (sc.bloquear) return json({ huecos: [], sin_coach: true });
       const { huecos } = await huecosDe(sc.a);
       return json({ huecos: huecos.map((h) => ({ inicio: h.inicio })) });
@@ -1304,7 +1313,9 @@ Deno.serve(async (req) => {
 
     if (accion === "reservar") {
       const r = (body.respuestas ?? {}) as Record<string, string | string[]>;
-      const preguntas = frm ? [] : f?.preguntas ?? [];
+      const onb = await deOnboarding(body.onb, a.empresa_id), suyo: Record<string, string | null> = onb ? { nombre: onb.nombre, email: onb.email, telefono: onb.telefono, instagram: onb.instagram } : {};
+      // De su onboarding: los datos de contacto se ponen aquí y no se exigen.
+      const preguntas = (frm ? [] : f?.preguntas ?? []).map((p) => { if (!onb || !p.campo || !(p.campo in suyo)) return p; r[p.id] = suyo[p.campo] ?? ""; return { ...p, obligatoria: false }; });
       for (const p of preguntas) {
         const v = r[p.id];
         if (p.obligatoria && p.tipo !== "oculto" && (!v || (Array.isArray(v) ? !v.length : !String(v).trim()))) return json({ error: `Falta responder: ${p.titulo}` }, 400);
@@ -1318,12 +1329,12 @@ Deno.serve(async (req) => {
       const noCualifica = q ? q.c === "no_cualifica" : motivos.length > 0;
       const accionNo = (frm ? pre.no_cualifica : f?.ajustes?.si_no_cualifica) ?? "avisar";
       if (noCualifica && accionNo === "bloquear") return json({ error: "No es posible reservar con estas respuestas" }, 400);
-      const ctFrm = rf ? { nombre: limpio(body.contacto?.nombre) ?? rf.nombre, email: (limpio(body.contacto?.email) ?? rf.email)?.toLowerCase() ?? null, telefono: limpio(body.contacto?.telefono, 40) ?? rf.telefono, instagram: limpio(body.contacto?.instagram, 80)?.replace(/^@/, "") ?? null } : null;
-      if (ctFrm && String(ctFrm.telefono ?? "").replace(/\D/g, "").length < 8) return json({ error: "Falta tu teléfono" }, 400);
+      const ctFrm = rf ? onb ? { nombre: onb.nombre, email: onb.email, telefono: onb.telefono, instagram: onb.instagram } : { nombre: limpio(body.contacto?.nombre) ?? rf.nombre, email: (limpio(body.contacto?.email) ?? rf.email)?.toLowerCase() ?? null, telefono: limpio(body.contacto?.telefono, 40) ?? rf.telefono, instagram: limpio(body.contacto?.instagram, 80)?.replace(/^@/, "") ?? null } : null;
+      if (ctFrm && !onb && String(ctFrm.telefono ?? "").replace(/\D/g, "").length < 8) return json({ error: "Falta tu teléfono" }, 400);
 
       // Calendario de clientes «solo su coach»: la hora tiene que estar libre con su coach.
       const fj = frm ? {} as Record<string, string> : ordenar(preguntas, r).fijos;
-      const sc = await soloSuCoach(a, { l: body.l, onb: body.onb, email: ctFrm?.email ?? body.contacto?.email ?? fj.email, telefono: ctFrm?.telefono ?? body.contacto?.telefono ?? fj.telefono });
+      const sc = await soloSuCoach(a, { l: body.l, onb: body.onb, email: onb ? onb.email : ctFrm?.email ?? body.contacto?.email ?? fj.email, telefono: onb ? onb.telefono : ctFrm?.telefono ?? body.contacto?.telefono ?? fj.telefono });
       if (sc.bloquear) return json({ error: "No encontramos a tu coach con estos datos. Pídele que te mande su enlace, por favor." }, 400);
       const { huecos, equipo } = await huecosDe(sc.a);
       const h = huecos.find((x) => x.inicio === new Date(body.inicio).toISOString());
@@ -1366,9 +1377,11 @@ Deno.serve(async (req) => {
 
       const ord = ordenar(preguntas, r);
       const respuestas = rf ? respuestasLegibles(frm!, rf.respuestas ?? {}) : ord.respuestas;
-      const fijos: Record<string, string> = rf ? Object.fromEntries(Object.entries(ctFrm!).filter(([, v]) => v)) as Record<string, string> : ord.fijos;
+      const fijos: Record<string, string> = rf ? Object.fromEntries(Object.entries(ctFrm!).filter(([, v]) => v)) as Record<string, string> : onb ? { ...ord.fijos, ...Object.fromEntries(Object.entries(suyo).filter(([, v]) => v)) as Record<string, string> } : ord.fijos;
       const inicio = new Date(h.inicio), fin = new Date(inicio.getTime() + a.duracion_min * 60e3);
       const atribucion = Object.fromEntries(Object.entries(body.atribucion ?? {}).slice(0, 20).map(([k, v]) => [k.slice(0, 40), String(v).slice(0, 200)]));
+      // Con esto su onboarding sabe que la ha reservado, aunque aún falte su email o su teléfono (se ponen en la cita al saberlos).
+      delete atribucion.onb; if (onb) atribucion.onb = onb.id;
       // Momento del embudo: el del enlace o, si el mismo enlace sale en varios sitios, ?momento= en la dirección.
       const elr = await enlaceLead(atribucion.l, a.empresa_id);
       const momento = String(a.momento || atribucion.momento || elr?.momento || "").slice(0, 80) || null;
@@ -1376,7 +1389,7 @@ Deno.serve(async (req) => {
       const { data: cita, error } = await db.from("mkt_citas").insert({
         empresa_id: a.empresa_id, agenda_id: a.id, equipo_id: closerId, inicio: inicio.toISOString(), fin: fin.toISOString(), estado,
         cualifica: frm || f ? !noCualifica : null, motivos, ...(q ? { cualificacion: q.c, frm_respuesta_id: rf!.id } : {}), nombre: fijos.nombre ?? null, email: fijos.email ?? null, telefono: fijos.telefono ?? null,
-        instagram: fijos.instagram ?? null, respuestas, atribucion, setter: a.setter, enlace: a.enlace, momento, ...(elr ? { persona_id: elr.persona_id } : {}), nota_lead: notaCalc?.nota ?? null, nota_frase: notaCalc?.frase ?? null, zona: zonaValida(body.zona),
+        instagram: fijos.instagram ?? null, respuestas, atribucion, setter: a.setter, enlace: a.enlace, momento, ...(elr ? { persona_id: elr.persona_id } : onb?.persona_id ? { persona_id: onb.persona_id } : {}), nota_lead: notaCalc?.nota ?? null, nota_frase: notaCalc?.frase ?? null, zona: zonaValida(body.zona),
         pixel_ctx: pixelCtx(req, body.px),
       }).select("id").single();
       if (error) throw new Error(error.message);

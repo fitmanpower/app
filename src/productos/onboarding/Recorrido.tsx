@@ -110,16 +110,34 @@ function Completo({ p, n, de, d, al, clave, salir }: { p: PasoCliente; /** Su n�
   </section>;
 }
 
-export function Recorrido({ d, al, clave }: { d: LeidoCliente; /** null = vista previa: no guarda nada. */ al: AlCliente | null; clave: string }) {
+/** Acaba de terminar un paso: qué ha hecho, cuánto lleva y, con un toque, el siguiente. */
+function Sigue({ hecho, toca, quedan, hechos, de, ir, salir }: { hecho: PasoCliente; toca: PasoCliente; /** Los demás que ya puede hacer. */ quedan: PasoCliente[]; hechos: number; de: number; ir: (p: PasoCliente) => void; salir: () => void }) {
+  const tit = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { window.scrollTo(0, 0); tit.current?.focus({ preventScroll: true }); }, []);
+  const a = (p: PasoCliente, cl: string, t: React.ReactNode) => (FUERA(p) && p.enlace ? <a className={cl} href={p.enlace}>{t}</a> : <button type="button" className={cl} onClick={() => ir(p)}>{t}</button>);
+  return <section className="ob-full ob-sigue" aria-labelledby="ob-sigue-t">
+    <div className="ob-full-cab"><button type="button" onClick={salir}>‹ Mis pasos</button></div>
+    <div className="ob-sigue-ok"><i aria-hidden="true">✓</i><h1 id="ob-sigue-t" ref={tit} tabIndex={-1}>{hechos === de - 1 ? "¡Ya casi está!" : "¡Hecho!"}</h1><p>{hecho.titulo}</p></div>
+    <div className="ob-barra" role="progressbar" aria-valuenow={hechos} aria-valuemin={0} aria-valuemax={de} aria-label="Pasos hechos"><i style={{ width: `${(hechos / de) * 100}%` }} /></div><p className="cf-peq">{hechos} de {de} hechos</p>
+    <div className="ob-sigue-toca"><small>Ahora toca</small><h2>{toca.titulo}</h2>{toca.texto && <p className="ob-texto">{toca.texto}</p>}{a(toca, "cf-boton", FUERA(toca) ? SUBIR[toca.tipo] : "Seguir")}</div>
+    {!!quedan.length && <div className="ob-sigue-mas"><small>O haz antes otro</small>{quedan.map((p) => <div key={p.id}>{a(p, "ob-otro", <><span>{p.titulo}</span><em aria-hidden="true">›</em></>)}</div>)}</div>}
+  </section>;
+}
+
+export function Recorrido({ d, al, clave, viene }: { d: LeidoCliente; /** null = vista previa: no guarda nada. */ al: AlCliente | null; clave: string; /** Vuelve de terminar un paso de este tipo en su propia página. */ viene?: string | null }) {
   const toca = d.pasos.find((p) => !p.hecho && p.abierto && !p.opcional) ?? d.pasos.find((p) => !p.hecho && p.abierto);
   const [abre, setAbre] = useState<{ id: string; hecho: boolean } | null>(null), on = abre && d.pasos.find((p) => p.id === abre.id && p.abierto);
-  // Al terminarlo se vuelve a la lista, con el siguiente listo para empezar.
-  if (abre && (!on || (on.hecho && !abre.hecho))) setAbre(null);
+  const [fue, setFue] = useState<string | null>(() => d.pasos.findLast((p) => p.hecho && p.tipo === viene)?.id ?? null);
+  const quedan = d.estado === "terminado" ? [] : d.pasos.filter((p) => !p.hecho && p.abierto), sigue = d.estado === "terminado" ? undefined : toca;
+  // Al terminarlo se pasa al siguiente. Tras una pantalla intermedia, sin parar.
+  if (abre && !on) setAbre(null);
+  else if (on?.hecho && !abre!.hecho) { if (!cuenta(on) && sigue && !FUERA(sigue)) setAbre({ id: sigue.id, hecho: false }); else { setAbre(null); setFue(sigue ? on.id : null); } }
+  const vuelve = !on && fue ? d.pasos.find((p) => p.id === fue && p.hecho) : undefined, sig = vuelve && sigue;
   // El botón «atrás» del móvil sale del paso, no de la página.
-  const dentro = !!al && !!on;
+  const dentro = !!al && (!!on || !!sig);
   useEffect(() => {
     const h = "#paso"; if (!dentro) { if (al && location.hash === h) history.replaceState(null, "", location.pathname + location.search); return; }
-    const f = () => { if (location.hash !== h) setAbre(null); };
+    const f = () => { if (location.hash !== h) { setAbre(null); setFue(null); } };
     if (location.hash !== h) history.pushState(null, "", h);
     window.addEventListener("popstate", f);
     return () => { window.removeEventListener("popstate", f); if (location.hash === h) history.back(); window.scrollTo(0, 0); };
@@ -127,6 +145,7 @@ export function Recorrido({ d, al, clave }: { d: LeidoCliente; /** null = vista 
   const libre = d.pasos.filter((p) => cuenta(p) && !p.hecho && p.abierto).length > 1 && !d.pasos.some((p) => !p.abierto);
   const fin = d.estado === "terminado", suyos = d.pasos.filter(cuenta), hechos = suyos.filter((p) => p.hecho).length;
   if (on) return <Completo key={on.id} p={on} n={suyos.indexOf(on) + 1} de={suyos.length} d={d} al={al} clave={clave} salir={() => setAbre(null)} />;
+  if (vuelve && sig) return <Sigue key={vuelve.id} hecho={vuelve} toca={sig} quedan={quedan.filter((p) => p !== sig && cuenta(p))} hechos={hechos} de={suyos.length} ir={(p) => { setFue(null); setAbre({ id: p.id, hecho: false }); }} salir={() => setFue(null)} />;
   return <>
     {fin ? <div className="cf-hecho"><h1>{d.fin.titulo}</h1>{d.fin.texto && <p className="ob-texto">{d.fin.texto}</p>}</div>
       : <div className="cf-cab"><h1>{d.titulo}</h1>{d.texto && <p className="ob-texto">{d.texto}</p>}
