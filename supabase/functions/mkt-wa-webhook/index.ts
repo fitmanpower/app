@@ -645,7 +645,10 @@ async function acciones(req: Request, accion: string, eid: string, body: any): P
         else return json({ error: "Tu número de WhatsApp no está en este grupo: pide que lo añadan para poder escribir" }, 403);
       }
     } else {
-      const { data: d, error } = await db.rpc("mkt_wa_desde", { eid, p_contacto: contacto, p_uso: body.uso === "closer" ? "closer" : "setting", p_uid: uid });
+      const uso = body.uso === "closer" ? "closer" : "setting", pedido = String(body.numero ?? "");
+      // Uno por la API oficial va aparte: solo sale por él lo que se envía eligiéndolo.
+      const oficial = !!pedido && (((await db.rpc("mkt_wa_oficiales_de", { eid, p_uid: uid, p_uso: uso })).data ?? []) as string[]).includes(pedido);
+      const { data: d, error } = oficial ? { data: { numero: pedido } as Record<string, any>, error: null } : await db.rpc("mkt_wa_desde", { eid, p_contacto: contacto, p_uso: uso, p_uid: uid });
       if (error || d.error) return json({ error: d?.error ?? `No se ha enviado: ${error?.message}` }, 400);
       if (body.numero && body.numero !== d.numero) return json({ error: `No se ha enviado: esta conversación va ahora por «${d.nombre}»${d.telefono ? ` (${d.telefono})` : ""}. Revisa el número y vuelve a enviarlo`, codigo: "numero" }, 409);
       const { data: c } = await db.from("mkt_credenciales").select("herramienta,datos").eq("empresa_id", eid).eq("herramienta", d.numero).maybeSingle();

@@ -298,7 +298,8 @@ Deno.serve(async (req) => {
         : { data: null };
       const cita = cm ? { mid: cm.mid, texto: String(cm.transcripcion || cm.texto || "Mensaje").slice(0, 300), autor: cm.nos ? null : (cm.autor_tel || null), n: cm.nos ? null : (cm.autor || null), nos: !!cm.nos } : null;
       // Desde qué número: en un grupo, el que está en él. A una persona, el número al que escribió (mkt_wa_desde); si ese no puede, error: nunca otro.
-      // Al empezar una conversación nueva se puede elegir otro a mano (nueva + numero).
+      // Al empezar una conversación nueva se puede elegir otro a mano (nueva + numero). Uno por la API oficial va aparte: solo sale por él
+      // lo que se envía eligiéndolo.
       let n: NumWa | null = null;
       if (grupo) {
         n = await numeroGrupo(eid, contacto, uid);
@@ -306,9 +307,10 @@ Deno.serve(async (req) => {
       }
       else {
         const pedido = String(body.numero ?? "");
+        const oficial = !!pedido && (((await db.rpc("mkt_wa_oficiales_de", { eid, p_uid: uid, p_uso: uso })).data ?? []) as string[]).includes(pedido);
         const { data: d, error } = await db.rpc("mkt_wa_desde", { eid, p_contacto: contacto, p_uso: uso, p_uid: uid });
         if (error) return json({ error: `No se ha enviado: ${error.message}` }, 400);
-        const elegido = body.nueva && pedido ? pedido : null;
+        const elegido = pedido && (body.nueva || oficial) ? pedido : null;
         const propios = elegido ? await numerosPropios(eid, uid) : null;
         if (propios && !propios.includes(elegido!)) return json({ error: SIN_NUMERO }, 403);
         if (!elegido && d.error) return json({ error: d.error }, 400);
