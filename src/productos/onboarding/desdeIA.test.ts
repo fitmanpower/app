@@ -45,3 +45,7 @@ test("explicaciones de la IA: dibujos de la app, los que hay que hacer y los que
   assert.equal(porDibujar(pantallasDeIA(q.map((s) => ({ ...s, bloques: s.bloques.map((b) => (b.tipo === "imagen" ? { id: b.id, tipo: b.tipo, pide: "un plato" } : b)) })), q, ["frente"])).length, 1);
   assert.throws(() => pantallasDeIA([], [], []), /al menos una pantalla/); assert.throws(() => pantallasDeIA([{ bloques: [{ tipo: "html" }] }], [], []), /No existe el bloque/);
 });
+test("explicaciones de la IA: un vídeo solo con su enlace", () => {
+  const u = "https://youtu.be/dQw4w9WgXcQ", [p] = pantallasDeIA([{ titulo: "A", bloques: [{ tipo: "video", url: u }, { tipo: "video", url: "javascript:1" }] }], [], []);
+  assert.deepEqual(p.bloques.map((b) => (b.tipo === "video" ? b.url : null)), [u, ""]);
+});

@@ -11,7 +11,7 @@
 // Despliegue con verify_jwt = false: la función valida el JWT, el enlace del cliente o la clave del cron.
 // El enlace puede acabar en un grupo de WhatsApp: con él nunca se devuelve lo que el cliente respondió ni sus fotos.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { abierto, accionesDe, avance, completo, conBase, cumple, diaInicio, emailValido, espera, estaDentro, grupoDe, GRUPO_BASE, pantallaAlDia, participantes, pendiente, quienEntra, rellenar, resumenAccion, tel9, telWa, tocan, sinOcultos, webFuera, type Media, type Accion, type CfgGrupo, type Contenido, type Grupo, type Hechos, type Marcha, type Momento, type Paso, type Regla, type Resultado } from "./onboarding.ts";
+import { abierto, accionesDe, avance, completo, conBase, cumple, diaInicio, emailValido, espera, estaDentro, grupoDe, GRUPO_BASE, pantallaAlDia, participantes, pendiente, quienEntra, rellenar, rellenarPantallas, resumenAccion, tel9, telWa, tocan, sinOcultos, webFuera, type Media, type Accion, type CfgGrupo, type Contenido, type Grupo, type Hechos, type Marcha, type Momento, type Paso, type Regla, type Resultado } from "./onboarding.ts";
 import { enviar as enviarEmail } from "./correo.ts";
 import { dibujar } from "./dibujar.ts";
 import { conEvaluacion, datosIniciales, menuInicial, nutriDe, tareasDePrograma } from "./clientes/altas.ts";
@@ -294,7 +294,7 @@ async function resumen(o: Onb, resp: Vivo["respuestas"], salud: boolean): Promis
     const r = resp[p.id]; if (!r || (p.tipo === "evaluacion" && !salud)) continue;
     const qs = p.tipo === "evaluacion" ? (PREGUNTAS as Fila[]).flatMap((x) => x.preguntas as Fila[]).map((q) => ({ t: q.texto, v: val(r[q.id]) }))
       : ((fs!.find((f) => f.id === p.formulario)?.publicado?.preguntas ?? []) as Fila[]).map((q) => ({ t: q.titulo, v: val(r[q.id], (x) => q.opciones?.find((y: Fila) => y.id === x)?.t ?? x) }));
-    const xs = qs.filter((q) => q.v.trim()); if (xs.length) partes.push(`*${p.titulo}*\n${xs.map((q) => `${corto(q.t, 140)}: ${q.v.trim()}`).join("\n")}`);
+    const xs = qs.filter((q) => q.v.trim()); if (xs.length) partes.push(`*${rellenar(p.titulo, varsDe(o))}*\n${xs.map((q) => `${corto(q.t, 140)}: ${q.v.trim()}`).join("\n")}`);
   }
   const { count } = await db.from("mkt_onb_archivos").select("id", { count: "exact", head: true }).eq("onboarding_id", o.id).eq("listo", true);
   if (count) partes.push(`Ha subido ${count === 1 ? "1 archivo" : `${count} archivos`}: se ven en la app.`);
@@ -576,10 +576,10 @@ async function leer(p: P) {
     if (!ok) return base;
     if (x.tipo === "formulario") { const f = fs.find((y) => y.id === x.formulario && y.activo); return { ...base, enlace: f && !hecho ? `/f/${f.slug}?onb=${o.id}&volver=${o.token}` : null }; }
     if (x.tipo === "contrato") return { ...base, enlace: !hecho && v.contrato?.vale ? `/firma/${v.contrato.token}?volver=${o.token}` : null };
-    if (x.tipo === "archivos" || x.tipo === "ejercicios") return { ...base, piezas: (x.piezas ?? []).map((k) => ({ id: k.id, t: k.t, opcional: !!k.opcional, foto: !!k.pose, video: esVideo(x, k), url: k.url, texto: r(k.texto), archivos: arch.filter((a) => a.listo && a.paso === x.id && a.pieza === k.id).map((a) => ({ id: a.id, nombre: a.nombre })) })) };
+    if (x.tipo === "archivos" || x.tipo === "ejercicios") return { ...base, piezas: (x.piezas ?? []).map((k) => ({ id: k.id, t: r(k.t), opcional: !!k.opcional, foto: !!k.pose, video: esVideo(x, k), url: k.url, texto: r(k.texto), archivos: arch.filter((a) => a.listo && a.paso === x.id && a.pieza === k.id).map((a) => ({ id: a.id, nombre: a.nombre })) })) };
     if (x.tipo === "video") return { ...base, url: x.url, entero: !!x.entero };
     if (x.tipo === "intermedio") return { ...base, url: x.url, imagen: x.imagen, boton: r(x.boton) };
-    if (x.tipo === "guia") return { ...base, pantallas: (gs.find((y) => y.id === x.guia)?.pantallas ?? []).map(pantallaAlDia) };
+    if (x.tipo === "guia") return { ...base, pantallas: rellenarPantallas((gs.find((y) => y.id === x.guia)?.pantallas ?? []).map(pantallaAlDia), varsDe(o)) };
     if (x.tipo === "cita") { const a = ags.find((y) => y.id === x.agenda && y.activo), q = new URLSearchParams(Object.entries({ nombre: o.cliente_nombre, email: o.cliente_email ?? "", telefono: o.cliente_telefono ?? "", volver: o.token }).filter(([, y]) => y)); return { ...base, enlace: a && !hecho ? `/r/${a.slug}?${q}` : null }; }
     if (x.tipo === "grupo") return { ...base, enlace: o.grupo.url && !hecho ? o.grupo.url : null };
     if (x.tipo === "enlace") return { ...base, url: x.url, boton: r(x.boton) };
@@ -594,7 +594,7 @@ async function cerrarPaso(o: Onb, id: string) { await poner(o, "pasos", id, { at
 async function hecho(p: P) {
   const o = await porEnlace(p.t); await repasar(o);
   const x = pasoAbierto(o, p.paso);
-  if (x.tipo === "archivos" || x.tipo === "ejercicios") { const a = await archivosDe(o), f = (x.piezas ?? []).find((k) => !k.opcional && !a.some((y) => y.listo && y.paso === x.id && y.pieza === k.id)); if (f) throw new Aviso(`Falta subir: ${f.t}`); }
+  if (x.tipo === "archivos" || x.tipo === "ejercicios") { const a = await archivosDe(o), f = (x.piezas ?? []).find((k) => !k.opcional && !a.some((y) => y.listo && y.paso === x.id && y.pieza === k.id)); if (f) throw new Aviso(`Falta subir: ${rellenar(f.t, varsDe(o))}`); }
   else if (x.tipo === "grupo") {
     if (!o.grupo.jid || o.grupo.estado === "creando") throw new Aviso("Tu grupo se está preparando. Prueba en un rato.");
     const wa = await whatsapp(o.empresa_id), n = wa.nums.find((y) => y.herramienta === o.grupo.numero), den = n ? await leerDentro(wa.de(n).evo, wa.de(n).ins, o.grupo.jid).catch(() => null) : null;

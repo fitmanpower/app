@@ -114,11 +114,28 @@ export async function abrirArchivo(ruta: string) {
   if (error || !data) { w?.close(); throw new Error("No se pudo abrir el archivo."); }
   if (w) { w.opener = null; w.location.href = data.signedUrl; } else window.location.href = data.signedUrl;
 }
+/** Lo que se busca, palabra a palabra, para «ilike». */
+const palabras = (t: string) => t.trim().split(/\s+/).filter(Boolean).slice(0, 5).map((w) => `%${w.replace(/[%_\\]/g, "\\$&")}%`);
 /** Librería de ejercicios de Clientes, para no volver a subir un vídeo que ya está. */
 export async function buscarEjercicios(eid: string, t: string): Promise<{ id: string; nombre: string; video: string }[]> {
   let q = supabase().from("mkt_cl_ejercicios").select("id,nombre,video").eq("empresa_id", eid).like("video", "https://%").order("nombre").limit(12);
-  for (const w of t.trim().split(/\s+/).filter(Boolean).slice(0, 5)) q = q.ilike("nombre", `%${w.replace(/[%_\\]/g, "\\$&")}%`);
+  for (const w of palabras(t)) q = q.ilike("nombre", w);
   const { data, error } = await q; fallo(error); return data ?? [];
+}
+/** Grabaciones de pantalla de la app que se pueden enseñar a un cliente (el feedback del equipo, nunca). */
+export type Grabacion = { id: string; titulo: string; created_at: string };
+export async function grabaciones(eid: string, t: string): Promise<Grabacion[]> {
+  let q = supabase().from("mkt_pantallas").select("id,titulo,created_at").eq("empresa_id", eid).neq("tipo", "feedback").in("estado", ["lista", "procesando"]).order("created_at", { ascending: false }).limit(12);
+  for (const w of palabras(t)) q = q.ilike("titulo", w);
+  const { data, error } = await q; fallo(error); return data ?? [];
+}
+/** Su enlace para verla sin entrar en la app; si no lo tenía, se activa. */
+export async function usarGrabacion(id: string): Promise<string> {
+  const c = supabase().from("mkt_pantallas"), { data, error } = await c.select("token,publico,tipo").eq("id", id).maybeSingle(); fallo(error);
+  if (!data) throw new Error("Esa grabación no existe o no la puedes ver.");
+  if (data.tipo === "feedback") throw new Error("Esa grabación es un feedback para el equipo: no se puede enseñar a un cliente.");
+  if (!data.publico) { const r = await supabase().from("mkt_pantallas").update({ publico: true }).eq("id", id).select("id"); fallo(r.error); if (!r.data?.length) throw new Error("Solo quien la grabó o un administrador puede activar su enlace."); }
+  return `${window.location.origin}/v/${data.token}`;
 }
 // Para elegir en el editor. Quien no ve ese apartado se queda con la lista vacía.
 type Cosa = { id: string; nombre: string };
