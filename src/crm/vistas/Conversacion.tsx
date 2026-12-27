@@ -183,7 +183,7 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
   const mezcla = !grupo && (msgs ?? []).some((m) => m.canal === "WA") && (msgs ?? []).some((m) => (m.canal ?? "IG") === "IG");
   const ultLead = [...(msgs ?? [])].reverse().find((m) => !m.nos && (m.canal ?? "IG") === "IG")?.at ?? null;
   // WhatsApp: se contesta desde el número al que escribió la persona; el servidor lo comprueba otra vez al enviar.
-  const { salida, repetir } = useSalida(sesion.empresaId, canal === "WA" && !grupo ? personaId : null, uso, nMsgs);
+  const { salida, opciones, elegir, repetir } = useSalida(sesion.empresaId, canal === "WA" && !grupo ? personaId : null, uso, nMsgs);
   const oficiales = useOficiales(sesion.empresaId);
   const esOficial = (m: MensajeGuardado) => oficiales.some((o) => o.numero === m.numero);
   const sinIA = (m: MensajeGuardado) => oficiales.some((o) => o.numero === m.numero && o.prueba);
@@ -369,7 +369,7 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
                   {(["IG", "WA"] as const).map((k) => <button key={k} type="button" className={"crm-bd-chip" + (canal === k ? " on" : "")} onClick={() => setVia(k)}>{k === "IG" ? "Instagram" : "WhatsApp"}</button>)}
                 </div>
               )}
-              {!nota && canal === "WA" && !grupo && <EnviaDesde s={salida} />}
+              {!nota && canal === "WA" && !grupo && <EnviaDesde s={salida} opciones={opciones} elegir={elegir} />}
               {!nota && v.txt && <div className={"crm-ventana" + (v.puede ? "" : " no")}>{v.txt}</div>}
               {!nota && v.plantilla && salida?.numero && <EnviarPlantilla key={salida.numero} empresa={sesion.empresaId} numero={salida.numero} alEnviar={mandarPlantilla} />}
               {respondiendo && !nota && canal === "WA" && (

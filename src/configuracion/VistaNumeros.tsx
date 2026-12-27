@@ -103,10 +103,10 @@ export function VistaNumeros() {
       <section>
         <h2>Desde qué número sale cada mensaje</h2>
         <dl className="nums-reglas">
-          <div><dt>Contestar a alguien</dt><dd>Desde el número al que escribió la última vez. Si está desconectado, da error y no usa otro.</dd></div>
+          <div><dt>Contestar a alguien</dt><dd>Desde el número por QR al que escribió la última vez. Si está desconectado, da error y no usa otro.</dd></div>
           <div><dt>Escribir primero, un administrador</dt><dd>Desde el último número que se usó con esa persona. Si no hay ninguno, desde el principal.</dd></div>
           <div><dt>Escribir primero, alguien del equipo</dt><dd>Siempre desde su número.</dd></div>
-          <div><dt>Número por la API oficial</dt><dd>Solo si la persona escribió a ese número, si ya se le escribió desde él o si lo eliges al empezar la conversación.</dd></div>
+          <div><dt>Número por la API oficial</dt><dd>Va aparte. Si la persona ha escrito a ese número, en su chat eliges entre él y el de siempre. Su modo prueba no afecta a los demás.</dd></div>
           <div><dt>Avisos automáticos</dt><dd>Desde el número elegido en cada calendario, formulario o comunidad. Si no hay ninguno elegido, desde el principal.</dd></div>
         </dl>
       </section>

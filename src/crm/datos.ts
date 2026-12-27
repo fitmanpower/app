@@ -273,9 +273,11 @@ export async function leerNumerosUso(eid: string): Promise<NumeroUso[]> {
   fallo(error);
   return (data ?? []) as NumeroUso[];
 }
-/** Por qué número de WhatsApp se contesta a una persona: aquel al que escribió. Con error, no se puede enviar (y no se usa otro). */
+/** Por qué número de WhatsApp se contesta a una persona: el número por QR al que escribió. Con error, no se puede enviar (y no se usa otro).
+ *  Los de la API oficial van aparte, en «oficiales»: solo sale por ellos lo que se envía eligiéndolos. */
 export type SalidaWa = { numero?: string; nombre?: string; telefono?: string | null; modo?: "api" | "evo"; error?: string;
-  /** Solo números por la API oficial. */ prueba?: boolean; activo?: boolean; con_cuenta?: boolean; autorizado?: boolean; ultimo_suyo?: string | null };
+  /** Solo números por la API oficial. */ prueba?: boolean; activo?: boolean; con_cuenta?: boolean; autorizado?: boolean; ultimo_suyo?: string | null;
+  /** Lo último que escribió la persona fue a este número oficial. */ ultimo?: boolean; oficiales?: SalidaWa[] };
 export async function leerSalida(eid: string, pid: string, uso?: Uso): Promise<SalidaWa> {
   const { data, error } = await supabase().rpc("mkt_wa_salida", { eid, pid, p_uso: uso ?? "setting" });
   fallo(error);

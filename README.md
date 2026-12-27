@@ -90,6 +90,7 @@ También es el webhook de Meta: recibe mensajes y estados. No llames a Graph `/m
 
 - El permiso para enviar lo da SQL (`mkt_wa_oficial_autorizar`, migración `20270111_mkt_wa_oficial.sql`): cuenta que paga, modo prueba, teléfonos
   autorizados, 24 h y repetidos. Todo número nuevo empieza en modo prueba.
+- Va aparte de los números por QR: `mkt_wa_desde` no lo tiene en cuenta y solo sale por él lo que se envía eligiéndolo (`mkt_wa_oficiales_de`).
 - Un envío sin respuesta clara de Meta queda en «revisar» y no se repite solo.
 - El número 623 también está en la cuenta de Funnelchat: no lo registres, no lo des de baja, no cambies su PIN y no toques las suscripciones de esa cuenta.
 

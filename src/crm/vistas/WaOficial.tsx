@@ -4,17 +4,21 @@
 import { useCallback, useEffect, useState } from "react";
 import { leerOficiales, leerPlantillas, leerSalida, type NumeroOficial, type PlantillaWa, type SalidaWa, type Uso } from "../datos";
 
-/** Por qué número saldrá la respuesta a esta persona. Se vuelve a mirar cuando cambia la conversación. */
+/** Por qué número saldrá la respuesta a esta persona. Se vuelve a mirar cuando cambia la conversación.
+ *  El número de la API va aparte: se propone si la persona escribió ahí lo último y se le puede contestar; si no, el de siempre. Se puede cambiar a mano. */
 export function useSalida(empresa: string, persona: string | null, uso: Uso | undefined, cambio: number) {
   const [salida, setSalida] = useState<SalidaWa | null>(null);
   const [vez, setVez] = useState(0);
+  const [elegida, setElegida] = useState<string | null>(null);
   useEffect(() => {
     if (!persona) return;
     let vivo = true;
     leerSalida(empresa, persona, uso).then((s) => vivo && setSalida(s), () => vivo && setSalida(null));
     return () => { vivo = false; };
   }, [empresa, persona, uso, cambio, vez]);
-  return { salida: persona ? salida : null, repetir: useCallback(() => setVez((n) => n + 1), []) };
+  const opciones = persona && salida ? [salida, ...(salida.oficiales ?? [])] : [];
+  const propuesta = opciones.slice(1).find((o) => o.ultimo && (ventanaWa(o).puede || ventanaWa(o).plantilla)) ?? opciones[0] ?? null;
+  return { salida: opciones.find((o) => o.numero && o.numero === elegida) ?? propuesta, opciones, elegir: setElegida, repetir: useCallback(() => setVez((n) => n + 1), []) };
 }
 export function useOficiales(empresa: string): NumeroOficial[] {
   const [l, setL] = useState<NumeroOficial[]>([]);
@@ -28,15 +32,21 @@ export function ventanaWa(s: SalidaWa | null): { puede: boolean; plantilla: bool
   if (s.modo !== "api") return { puede: true, plantilla: false, txt: "" };
   if (!s.con_cuenta) return { puede: false, plantilla: false, txt: "No se puede enviar: a este número le falta el «ID de la cuenta de WhatsApp» que paga los mensajes (Conexiones › WhatsApp)" };
   if (!s.activo) return { puede: false, plantilla: false, txt: "No se puede enviar: este número aún no está activado. Ábrelo en Conexiones › WhatsApp y pulsa Guardar" };
-  if (s.prueba && !s.autorizado) return { puede: false, plantilla: false, txt: "Número en modo prueba: solo puede escribir a los teléfonos autorizados (Conexiones › WhatsApp)" };
+  if (s.prueba && !s.autorizado) return { puede: false, plantilla: false, txt: "El número de la API está en modo prueba: solo puede escribir a los teléfonos autorizados (Conexiones › WhatsApp)" };
   const h = s.ultimo_suyo ? (Date.now() - Date.parse(s.ultimo_suyo)) / 3600e3 : Infinity;
   if (h < 24) return { puede: true, plantilla: false, txt: `Puedes escribirle libremente durante ${h > 23 ? "menos de 1 h" : `${Math.floor(24 - h)} h`} más. Después, solo con una plantilla aprobada` };
   return { puede: false, plantilla: true, txt: s.ultimo_suyo
     ? "Han pasado más de 24 h desde su último mensaje: WhatsApp solo deja enviarle una plantilla aprobada. Cuando conteste, podrás escribirle libremente otras 24 h"
     : "Aún no ha escrito a este número: WhatsApp solo deja empezar con una plantilla aprobada. Cuando conteste, podrás escribirle libremente durante 24 h" };
 }
-/** «Se envía desde …», encima de la caja de escribir. */
-export function EnviaDesde({ s }: { s: SalidaWa | null }) {
+/** «Se envía desde …», encima de la caja de escribir. Si también se ha hablado por la API oficial, se elige entre ese número y el de siempre. */
+export function EnviaDesde({ s, opciones, elegir }: { s: SalidaWa | null; opciones: SalidaWa[]; elegir: (numero: string) => void }) {
+  const varias = opciones.filter((o) => o.numero);
+  if (varias.length > 1 || (varias.length && s?.error && !s.numero)) return (
+    <div className="wa-desde" role="radiogroup" aria-label="Se envía desde">Se envía desde {varias.map((o) => (
+      <button key={o.numero} type="button" role="radio" aria-checked={o.numero === s?.numero} className={"crm-bd-chip" + (o.numero === s?.numero ? " on" : "")} title={o.telefono ?? undefined}
+        onClick={() => elegir(o.numero!)}>{o.nombre || o.telefono}{o.modo === "api" ? " · API" : ""}{o.prueba ? " (modo prueba)" : ""}</button>))}</div>
+  );
   if (!s?.numero || s.error) return null;
   return <div className="wa-desde">Se envía desde <b>{s.nombre}</b>{s.telefono ? ` (${s.telefono})` : ""}{s.modo === "api" ? " · API oficial" : ""}{s.prueba ? <em>modo prueba</em> : null}</div>;
 }
