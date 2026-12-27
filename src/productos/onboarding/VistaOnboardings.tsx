@@ -11,11 +11,12 @@ import { pantallaListaOnb, PideIA } from "./asistenteOnb";
 import { guardarGuia, guardarPlantilla, leerGuias, leerPlantillas, type Plantilla } from "./datos";
 import { bienvenidaCompleta, GUIAS_BIENVENIDA } from "./plantillaBienvenida";
 import { accionesDe, CANALES, contenidoNuevo, TIPOS_ACCION, TIPOS_PASO, type Canal } from "./onboarding";
+import { SacarEnlace } from "./SacarEnlace";
 import { VistaClientes } from "./VistaClientes";
 
 export function VistaOnboardings() {
   const { eid, productos } = useProductos(), { aviso } = useMarketing(), edita = useEdita(), router = useRouter();
-  const [ps, setPs] = useState<Plantilla[] | null>(null), [yendo, setYendo] = useState(false), [nuevo, setNuevo] = useState(false);
+  const [ps, setPs] = useState<Plantilla[] | null>(null), [yendo, setYendo] = useState(false), [nuevo, setNuevo] = useState(false), [suelto, setSuelto] = useState<string | null>(null);
   const leer = useCallback(() => leerPlantillas(eid).then(setPs, (e) => aviso("No se pudieron cargar: " + (e as Error).message)), [eid, aviso]);
   useEffect(() => { if (edita) void leer(); }, [leer, edita]);
   const { registrar } = useAsistente();
@@ -43,8 +44,9 @@ export function VistaOnboardings() {
         <small>{de.length ? `Para ${de.join(", ")}` : "Sin asociar a ningún producto"}</small>
         <small>{p.contenido.pasos.map((x) => TIPOS_PASO.find((t) => t.k === x.tipo)?.i).join(" ")} · {p.contenido.pasos.length === 1 ? "1 paso" : `${p.contenido.pasos.length} pasos`}</small>
         <small>Se hace solo: {[...new Set(accionesDe(p.contenido).map((a) => TIPOS_ACCION.find((t) => t.k === a.tipo)!.i))].join(" ") || "nada"}</small>
-        <div className="pr-acc"><Link className="btn mini primary" href={`/productos/onboarding/${p.id}`}>Editar</Link><button type="button" className="btn mini ghost" disabled={yendo} onClick={() => void crear(p)}>Duplicar</button>
+        <div className="pr-acc"><Link className="btn mini primary" href={`/productos/onboarding/${p.id}`}>Editar</Link><button type="button" className="btn mini" onClick={() => setSuelto(p.id)}>🔗 Sacar enlace</button><button type="button" className="btn mini ghost" disabled={yendo} onClick={() => void crear(p)}>Duplicar</button>
           <button type="button" className="btn mini ghost danger" onClick={() => window.confirm(`¿Borrar «${p.nombre}»? Los clientes que ya lo han empezado siguen igual.`) && void guardarPlantilla({ id: p.id, empresa_id: eid, archivada: true, activa: false }).then(() => { aviso("Onboarding borrado"); void leer(); }, (e) => aviso((e as Error).message))}>Borrar</button></div></div>; })}
     </div>}
+    {suelto && <SacarEnlace eid={eid} plantilla={suelto} onCerrar={() => setSuelto(null)} />}
   </>;
 }

@@ -168,6 +168,11 @@ type Venta = { empresa: string; compra: string; plantilla: string };
 export const preparar = (v: Venta) => llamar<Preparado>("preparar", v, true);
 export type Empezado = { id: string; enlace: string; /** Lo que ya está haciendo solo. */ hace?: string[] };
 export const empezar = (v: Venta & { grupo?: ModoGrupo }) => llamar<Empezado>("crear", v, true);
+/** Un enlace para alguien que no tiene una venta: basta con su nombre. */
+export type SinVenta = { empresa: string; plantilla: string; nombre: string; telefono?: string; email?: string; programa?: string; coach?: string; /** También el grupo, los mensajes y los emails. */ auto: boolean };
+export const sacarEnlace = (v: SinVenta) => llamar<Empezado>("enlace", v, true);
+/** Lo que ha contestado. «salud» = falta la evaluación inicial porque quien mira no la puede ver. */
+export const leerRespuestas = (id: string) => llamar<{ texto: string; salud: boolean }>("respuestas", { id }, true);
 export const llevarGrupo = (id: string, modo: "nuevo" | "previo" | "enlace" | "faltan" | "dentro", url?: string) => llamar<{ grupo: Grupo }>("grupo", { id, modo, url }, true);
 export const marcarPaso = (id: string, paso: string, hecho: boolean) => llamar<{ terminado: boolean }>("marcar", { id, paso, hecho }, true);
 export const repetirAccion = (id: string, que: string) => llamar<{ accion?: Resultado }>("repetir", { id, que }, true);

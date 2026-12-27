@@ -54,6 +54,13 @@ function Archivos({ p, al }: { p: PasoCliente; al: AlCliente | null }) {
     {!p.hecho && <Hecho p={p} al={al} t={falta ? "Sube lo que falta para seguir" : "Listo, seguir"} no={falta || !!yendo} />}
   </>;
 }
+/** La explicación y lo que hay que subir, en el mismo paso: primero se ve una y, con el botón del final, se pasa a lo otro. */
+function ConExplicacion({ p, t, children }: { p: PasoCliente; t: string; children: React.ReactNode }) {
+  const ps = p.pantallas ?? [], [ve, setVe] = useState(() => !!ps.length && !p.hecho && !p.piezas?.some((k) => k.archivos.length));
+  if (!ps.length) return <>{children}</>;
+  if (ve) return <GuiaVista pantallas={ps} fin={<button type="button" className="cf-boton" onClick={() => setVe(false)}>{t}</button>} />;
+  return <><button type="button" className="ob-otra" onClick={() => setVe(true)}>🧭 Ver otra vez la explicación</button>{children}</>;
+}
 function Hecho({ p, al, t = "Hecho", no, cl = "cf-boton" }: { p: PasoCliente; al: AlCliente | null; t?: string; no?: boolean; cl?: string }) {
   const [yendo, setYendo] = useState(false), [error, setError] = useState<string | null>(null);
   return <>{error && <p className="cf-error" role="alert">{error}</p>}<button type="button" className={cl} disabled={no || yendo} onClick={() => { if (!al) return; setYendo(true); setError(null); al.hecho(p.id).catch((e) => setError((e as Error).message)).finally(() => setYendo(false)); }}>{yendo ? "Guardando…" : t}</button></>;
@@ -71,8 +78,8 @@ function Cuerpo({ p, d, al, clave }: { p: PasoCliente; d: LeidoCliente; al: AlCl
   const texto = p.texto && <p className="ob-texto">{p.texto}</p>;
   if (p.tipo === "formulario" || p.tipo === "contrato" || p.tipo === "cita") return <>{texto}{p.hecho ? <p className="cf-peq">Ya está hecho.</p> : p.enlace && al ? <a className="cf-boton" href={p.enlace}>{SUBIR[p.tipo]}</a> : al ? <p className="ob-espera">{p.tipo === "contrato" ? "Tu contrato se está preparando. Vuelve en un rato: te saldrá aquí." : p.tipo === "cita" ? "Este calendario no está disponible ahora. Escríbenos y te buscamos hueco." : "Este formulario no está disponible ahora. Escríbenos y te ayudamos."}</p> : <button type="button" className="cf-boton">{SUBIR[p.tipo]}</button>}</>;
   if (p.tipo === "evaluacion") return <>{texto}{p.hecho ? <p className="cf-peq">Ya la hemos recibido.</p> : al ? <EvaluacionCliente clave={clave} datos={d.datos} enviar={(a) => al.evaluacion(p.id, a)} /> : <button type="button" className="cf-boton">{SUBIR.evaluacion}</button>}</>;
-  if (p.tipo === "archivos") return <>{texto}<Archivos p={p} al={al} /></>;
-  if (p.tipo === "ejercicios") return <>{texto}<Ejercicios p={p} al={al} /></>;
+  if (p.tipo === "archivos") return <>{texto}<ConExplicacion p={p} t={p.piezas?.every((k) => k.foto) ? "Subir mis fotos" : "Entendido, a subirlo"}><Archivos p={p} al={al} /></ConExplicacion></>;
+  if (p.tipo === "ejercicios") return <>{texto}<ConExplicacion p={p} t="Empezar"><Ejercicios p={p} al={al} /></ConExplicacion></>;
   if (p.tipo === "intermedio") return <>{texto}{(p.imagen?.url || p.imagen?.dibujo) && <div className="og-img"><Ima i={p.imagen} /></div>}<Marco url={p.url} titulo={p.titulo} />{!p.hecho && <Hecho p={p} al={al} t={p.boton || "Vamos"} />}</>;
   if (p.tipo === "video") return <>{texto}<Video p={p} al={al} /></>;
   if (p.tipo === "guia") return <>{texto}<GuiaVista pantallas={p.pantallas ?? []} fin={p.hecho ? undefined : <Hecho p={p} al={al} t="Entendido" />} /></>;
