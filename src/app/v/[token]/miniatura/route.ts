@@ -7,5 +7,5 @@ export async function GET(req: Request, { params }: { params: Promise<{ token: s
   const i = await infoEnlace(token);
   const img = i?.poster ? await miniaturaEnlace(i.poster) : null;
   if (img) return new Response(img, { headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=3600, s-maxage=86400" } });
-  return Response.redirect(new URL("/og-fitmanpower.png", req.url), 302);
+  return Response.redirect(new URL("/og-fitmanpower-2.png", req.url), 302);
 }

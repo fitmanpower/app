@@ -14,7 +14,7 @@ export async function generateMetadata({ params }: { params: Promise<{ token: st
   const dur = i?.duracion_s ? ` · ${Math.floor(i.duracion_s / 60)}:${String(Math.round(i.duracion_s % 60)).padStart(2, "0")}` : "";
   const titulo = i?.titulo ? `▶ ${i.titulo}` : "Vídeo · FitManPower";
   const texto = (i?.descripcion || i?.resumen || (i?.autor ? `Vídeo de ${i.autor}` : "Vídeo de FitManPower")).replace(/\s+/g, " ").slice(0, 180) + dur;
-  const imagen = i?.poster ? { url: `/v/${token}/miniatura`, width: 1200, height: 675, alt: i.titulo } : { url: "/og-fitmanpower.png", width: 1200, height: 630 };
+  const imagen = i?.poster ? { url: `/v/${token}/miniatura`, width: 1200, height: 675, alt: i.titulo } : { url: "/og-fitmanpower-2.png", width: 1200, height: 630 };
   return {
     title: titulo, description: texto, robots: { index: false },
     openGraph: { title: titulo, description: texto, siteName: "FitManPower", type: "video.other", url: `/v/${token}`, images: [imagen] },
