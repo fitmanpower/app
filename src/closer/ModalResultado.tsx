@@ -1,6 +1,6 @@
 "use client";
 // Paso guiado al poner cómo ha ido la llamada (es su estado), con lo mínimo:
-// · Cerrada / Reserva: producto y forma de pago (lo contratado, lo cobrado y la comisión salen solos) y, si hace falta, tiempo extra de programa; inicio y coach. El comprobante de pago es opcional.
+// · Cerrada / Reserva: producto y forma de pago (lo contratado, lo cobrado y la comisión salen solos) y el coach, si no se sabe. Lo demás ya va relleno y está en «Más datos».
 // · En follow-up: día y qué queda pendiente. · Pendiente de reagenda: día para volver a escribirle (cuenta como cancelada).
 // · No cerrada, no cualifica, devolución: tipo de lead (para saber en qué lanzamiento repescarle) y notas.
 // · No cualifica (antes o después de la llamada) y cancelada: el motivo, que queda en las notas.
@@ -10,6 +10,7 @@ import { leerCatalogo, leerComprobantes, subirComprobantes, type Comprobante, ty
 import { ElegirOferta, type Eleccion } from "@/productos/ElegirOferta";
 import { formaDeCodigo, opcionesCuotas, type Catalogo, type Forma } from "@/productos/logica";
 import { ContratoAlCerrar, MandarContrato, type ContratoElegido } from "@/productos/contratos/AlCerrar";
+import { MasDatos } from "./MasDatos";
 import { PagosRecibidos } from "@/productos/PagosRecibidos";
 import { useMarketing } from "@/marketing/Contexto";
 import "@/productos/productos.css";
@@ -49,7 +50,11 @@ export function ModalResultado({ llamada: l, coaches, inicial, titulo, otros, cf
   const [extra, setExtra] = useState(l.tiempo_extra ?? "");
   const [verExtra, setVerExtra] = useState(!!l.tiempo_extra);
   const [inicio, setInicio] = useState(l.inicio_programa ?? proximoLunes());
-  const [coach, setCoach] = useState(l.coach ?? "");
+  const [coach, setCoach] = useState(l.coach || (coaches.length === 1 ? coaches[0] : ""));
+  // El coach solo se pregunta si no se sabe ya.
+  const [pideCoach] = useState(!coach);
+  const [mas, setMas] = useState(false);
+  const [cambiaRes, setCambiaRes] = useState(false);
   const [notasCoach, setNotasCoach] = useState(l.notas_coach ?? "");
   const [nota, setNota] = useState("");
   const [tipo, setTipo] = useState(l.tipo_lead ?? "");
@@ -70,6 +75,9 @@ export function ModalResultado({ llamada: l, coaches, inicial, titulo, otros, cf
   const otrosVisibles = OTROS_FINALES.filter((o) => o.k !== "devolucion" || esCierre(l) || l.estado === "devolucion" || inicial === "devolucion");
   const soloUno = !!inicial && !RESULTADOS.some((r) => r.k === inicial) && !OTROS_FINALES.some((o) => o.k === inicial);
 
+  // Si ya se ha marcado como venta en la tabla, no se vuelve a preguntar cómo ha ido.
+  const verOpciones = cambiaRes || !(inicial === "cerrada" || inicial === "reserva");
+
   const comision = eleccion?.contratado != null && eleccion.pct != null ? Math.round(eleccion.contratado * eleccion.pct) / 100 : null;
 
   const guardar = async () => {
@@ -84,8 +92,8 @@ export function ModalResultado({ llamada: l, coaches, inicial, titulo, otros, cf
     // Sin ofertas creadas (o si no cargan) no se bloquea el cierre: se guarda y la oferta se pone después.
     if (cierre && catalogo?.ofertas.length && eleccion?.falta) return setError(eleccion.falta);
     if (cierre && !catalogo && !errorCat) return setError("Espera un momento: se están cargando los productos.");
-    if (cierre && exigir && !inicio) return setError("Pon el lunes en que empieza.");
-    if (cierre && exigir && !coach.trim()) return setError("Pon el coach.");
+    if (cierre && exigir && !inicio) { setMas(true); return setError("Pon el lunes en que empieza."); }
+    if (cierre && exigir && !coach.trim()) { if (!pideCoach) setMas(true); return setError("Pon el coach."); }
     const conContrato = res === "cerrada" && contrato && contrato.via !== "no" ? contrato : null;
     if (conContrato?.falta) return setError(conContrato.falta);
     const n = (v: number | null) => (v == null ? "" : String(v));
@@ -120,6 +128,8 @@ export function ModalResultado({ llamada: l, coaches, inicial, titulo, otros, cf
   const etNota = res === "en_fup" ? "¿Qué queda pendiente?" + (pideNota ? " *" : "") : conMotivo ? "Motivo" + (pideNota ? " *" : "") : "Notas de la llamada";
   const phNota = res === "en_fup" ? "Lo que tiene que decidir o consultar, y qué le vas a contar" : conMotivo ? (res === "cancelada" ? "Por qué la cancela" : "Por qué no cualifica")
     : "Lo importante de la llamada";
+  const campoNota = <label className="cl-ancho cl-nota">{etNota}<textarea rows={2} value={nota} onChange={(e) => setNota(e.target.value)} placeholder={phNota} autoFocus={conMotivo} /></label>;
+  const campoCoach = <label className={pideCoach ? "cl-ancho" : undefined}>Coach{exigir ? " *" : ""}<input list="cl-coaches" value={coach} onChange={(e) => setCoach(e.target.value)} /></label>;
 
   return (
     <div className="cl-modal" role="presentation" onClick={(e) => { if (e.target === e.currentTarget && !guardando) onCerrar(); }}>
@@ -128,14 +138,15 @@ export function ModalResultado({ llamada: l, coaches, inicial, titulo, otros, cf
           <div><h2>{titulo ?? (soloUno && inicial ? TITULOS[inicial] : "¿Cómo ha ido la llamada?")}</h2><small>{l.nombre || l.email || "Sin nombre"}</small></div>
           <button type="button" className="btn ghost mini" onClick={onCerrar} aria-label="Cerrar">✕</button>
         </div>
-        {!soloUno && <div className="cl-opciones" role="radiogroup">
+        {!soloUno && !verOpciones && <p className="cl-elegido"><b>{res === "reserva" ? "💰 Reserva" : "✅ Venta cerrada"}</b><button type="button" className="fc-link" onClick={() => setCambiaRes(true)}>Cambiar resultado</button></p>}
+        {!soloUno && verOpciones && <div className="cl-opciones" role="radiogroup">
           {RESULTADOS.map((o) => (
             <button key={o.k} type="button" role="radio" aria-checked={res === o.k} className={"cl-opcion r-" + o.k} onClick={() => setRes(o.k)}>
               <b>{o.t}</b><small>{o.d}</small>
             </button>
           ))}
         </div>}
-        {!soloUno && verOtros && <div className="cl-otros" role="radiogroup" aria-label="Otros">
+        {!soloUno && verOpciones && verOtros && <div className="cl-otros" role="radiogroup" aria-label="Otros">
           <span>O bien:</span>
           {otrosVisibles.map((o) => <button key={o.k} type="button" role="radio" aria-checked={res === o.k} onClick={() => setRes(o.k)}>{o.t}</button>)}
         </div>}
@@ -158,23 +169,27 @@ export function ModalResultado({ llamada: l, coaches, inicial, titulo, otros, cf
               contratado: l.estado === "cerrada" ? l.contratado : null, recolectado: l.estado === res ? l.recolectado : null,
               reservado: l.estado === "reserva" ? Number(l.recolectado) || 0 : l.pagos_medida?.length ? Math.max(0, Math.round(((Number(l.contratado) || 0) - l.pagos_medida.reduce((t, x) => t + Number(x.importe), 0)) * 100) / 100) : catalogo.formas.find((f) => f.id === l.forma_id)?.reserva ?? 0 }} />}
           {l.persona_id && <PagosRecibidos eid={l.empresa_id} personaId={l.persona_id} alCerrar onPagos={(ps) => { pagos.current = ps; sugerir(catalogo); }} />}
-          <SoltarComprobante archivos={archivos} onCambio={setArchivos} guardados={comps} />
-          <div className="cl-ancho">
-            {!verExtra ? <button type="button" className="fc-link" onClick={() => setVerExtra(true)}>＋ Tiempo extra de programa</button> : <>
-              <span className="cl-lbl">Tiempo extra de programa</span>
-              <div className="cl-pagos">
-                {TIEMPOS_EXTRA.map((t) => <button key={t} type="button" aria-pressed={extra === t} onClick={() => setExtra(t)}>{t}</button>)}
-                <input value={TIEMPOS_EXTRA.includes(extra) ? "" : extra} onChange={(e) => setExtra(e.target.value)} placeholder="Otro" className="cl-pagos-otra" />
-                <button type="button" className="fc-link" onClick={() => { setVerExtra(false); setExtra(""); }}>Quitar</button>
-              </div></>}
-          </div>
-          <label>Empieza el lunes<input type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} /></label>
-          <label>Coach{exigir ? " *" : ""}<input list="cl-coaches" value={coach} onChange={(e) => setCoach(e.target.value)} /></label>
-          <label className="cl-ancho">Notas para el coach<textarea rows={2} value={notasCoach} onChange={(e) => setNotasCoach(e.target.value)} placeholder="Qué le preocupa, objetivos, horarios…" /></label>
+          {pideCoach && campoCoach}
           {res === "cerrada" && catalogo && <ContratoAlCerrar eid={l.empresa_id} producto={catalogo.ofertas.find((o) => o.id === eleccion?.oferta_id)?.producto_id ?? null} email={l.email} cita={l.id} yaCerrada={l.estado === "cerrada"} onCambio={setContrato} />}
           {comision != null && <p className="cl-comision">Comisión estimada: <b>{euros(comision)}</b> ({eleccion?.pct} % de lo contratado)</p>}
+          <MasDatos abierto={mas} onAbrir={setMas} resumen={[inicio ? `Empieza el ${new Date(inicio + "T12:00").toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long" })}` : "Sin fecha de inicio", !pideCoach && coach.trim() && `Coach: ${coach.trim()}`, verExtra && extra.trim() && `Extra: ${extra.trim()}`, archivos.length + comps.length ? "Con comprobante" : "Comprobante, tiempo extra y notas"]}>
+            <SoltarComprobante archivos={archivos} onCambio={setArchivos} guardados={comps} />
+            <div className="cl-ancho">
+              {!verExtra ? <button type="button" className="fc-link" onClick={() => setVerExtra(true)}>＋ Tiempo extra de programa</button> : <>
+                <span className="cl-lbl">Tiempo extra de programa</span>
+                <div className="cl-pagos">
+                  {TIEMPOS_EXTRA.map((t) => <button key={t} type="button" aria-pressed={extra === t} onClick={() => setExtra(t)}>{t}</button>)}
+                  <input value={TIEMPOS_EXTRA.includes(extra) ? "" : extra} onChange={(e) => setExtra(e.target.value)} placeholder="Otro" className="cl-pagos-otra" />
+                  <button type="button" className="fc-link" onClick={() => { setVerExtra(false); setExtra(""); }}>Quitar</button>
+                </div></>}
+            </div>
+            <label>Empieza el lunes<input type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} /></label>
+            {!pideCoach && campoCoach}
+            <label className="cl-ancho">Notas para el coach<textarea rows={2} value={notasCoach} onChange={(e) => setNotasCoach(e.target.value)} placeholder="Qué le preocupa, objetivos, horarios…" /></label>
+            {campoNota}
+          </MasDatos>
         </div>}
-        {res && <label className="cl-ancho cl-nota">{etNota}<textarea rows={2} value={nota} onChange={(e) => setNota(e.target.value)} placeholder={phNota} autoFocus={conMotivo} /></label>}
+        {res && !cierre && campoNota}
 
         {error && <p className="cl-error">{error}</p>}
         <div className="cl-modal-pie">

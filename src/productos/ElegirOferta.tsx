@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { Cobrar, Copiar } from "./Cobrar";
 import { hoyLocal } from "./Contexto";
 import { filasDe, filasIniciales, leerFilas, PagosMedida, type FilaMedida } from "./PagosMedida";
-import { euros, importes, importesMedida, opcionesCuotas, reservasDe, textoCuota, textoForma, textoTransferencia, vigente, type Catalogo, type PagoMedida } from "./logica";
+import { euros, importes, importesMedida, opcionesCuotas, reservasDe, textoCuota, textoForma, textoTransferencia, vigente, type Catalogo, type Forma, type PagoMedida } from "./logica";
 
 export type Eleccion = {
   oferta_id: string; forma_id: string; forma: string; cuotas: number | null; contratado: number | null; recolectado: number | null;
@@ -24,6 +24,7 @@ export function ElegirOferta({ catalogo: c, modo, primero, inicial, onCambio }: 
   const [n, setN] = useState<number | null>(inicial.cuotas ?? null);
   const [reservado, setReservado] = useState(inicial.reservado ?? 0);
   const [senal, setSenal] = useState(modo === "reserva" && inicial.recolectado != null ? String(inicial.recolectado) : "");
+  const [verReserva, setVerReserva] = useState(!!inicial.reservado);
   const [pagado, setPagado] = useState(true);
   const [medida, setMedida] = useState<FilaMedida[] | null>(modo === "cierre" && inicial.pagos_medida?.length ? filasDe(inicial.pagos_medida) : null);
   // Importes cambiados a mano. Una venta ya cerrada empieza con los suyos: puede llevar cobros apuntados después.
@@ -39,6 +40,9 @@ export function ElegirOferta({ catalogo: c, modo, primero, inicial, onCambio }: 
   // Si no hay formas de pago para esa reserva, se usan las normales (descontando la reserva del importe).
   const propias = todas.filter((f) => f.reserva === reservado);
   const formas = propias.length ? propias : todas.filter((f) => !f.reserva);
+  const ponerForma = (f: Forma | null) => { setFId(f?.id ?? ""); const o = f ? opcionesCuotas(f) : []; setN(o.length === 1 ? o[0] : null); setMano(null); };
+  /** Si solo hay una forma de pago, no se pregunta. */
+  const unica = (oferta: string, r: number) => { const ts = c.formas.filter((f) => f.oferta_id === oferta && f.activa), suyas = ts.filter((f) => f.reserva === r), fs = suyas.length ? suyas : ts.filter((f) => !f.reserva); return fs.length === 1 ? fs[0] : null; };
   const forma = todas.find((f) => f.id === fId) ?? null;
   const ns = forma ? opcionesCuotas(forma) : [];
   const calc = importes(of?.precio ?? null, forma, ns.length ? n : null, reservado);
@@ -71,7 +75,7 @@ export function ElegirOferta({ catalogo: c, modo, primero, inicial, onCambio }: 
   const grupos = [grupo("nueva", "Ventas nuevas"), grupo("renovacion", "Renovaciones")];
   return (
     <>
-      <label className="cl-ancho">Producto *<select value={ofId} onChange={(e) => { setOfId(e.target.value); setFId(""); setN(null); setMano(null); setMedida(null); }}>
+      <label className="cl-ancho">Producto *<select value={ofId} onChange={(e) => { setOfId(e.target.value); setMedida(null); ponerForma(modo === "cierre" ? unica(e.target.value, reservado) : null); }}>
         <option value="">— Elige —</option>{primero === "nueva" ? grupos : grupos.reverse()}</select></label>
       {of?.notas && <p className="cl-ancho pr-nota">{of.notas}</p>}
       {modo === "reserva" && <div className="cl-ancho">
@@ -81,15 +85,15 @@ export function ElegirOferta({ catalogo: c, modo, primero, inicial, onCambio }: 
         {formasSenal.map((f) => <Cobrar key={f.id} forma={f} cobro={c.cobro} importe={num(senal)} />)}
       </div>}
       {modo === "cierre" && of && <>
-        {(reservas.length > 0 || reservado > 0) && <div className="cl-ancho"><span className="cl-lbl">¿Había pagado reserva?</span>
-          <div className="cl-pagos" role="radiogroup">{[...new Set([0, ...reservas, reservado])].sort((a, b) => a - b).map((r) => <button key={r} type="button" role="radio" aria-checked={reservado === r} onClick={() => { setReservado(r); setFId(""); setN(null); setMano(null); }}>{r ? euros(r) : "No"}</button>)}</div></div>}
+        {(reservas.length > 0 || reservado > 0) && (!verReserva ? <button type="button" className="fc-link cl-ancho" onClick={() => setVerReserva(true)}>＋ Ya había pagado una reserva</button> : <div className="cl-ancho"><span className="cl-lbl">¿Había pagado reserva?</span>
+          <div className="cl-pagos" role="radiogroup">{[...new Set([0, ...reservas, reservado])].sort((a, b) => a - b).map((r) => <button key={r} type="button" role="radio" aria-checked={reservado === r} onClick={() => { setReservado(r); ponerForma(medida ? null : unica(ofId, r)); }}>{r ? euros(r) : "No"}</button>)}</div></div>)}
         <div className="cl-ancho"><span className="cl-lbl">Forma de pago{todas.length || medida ? " *" : ""}</span>
-          <div className="cl-pagos" role="radiogroup">{formas.map((f) => <button key={f.id} type="button" role="radio" aria-checked={!medida && fId === f.id} onClick={() => { setFId(f.id); setMedida(null); setMano(null); const o = opcionesCuotas(f); setN(o.length === 1 ? o[0] : null); }}>{f.nombre}</button>)}
-            <button type="button" role="radio" aria-checked={!!medida} title="Otros importes, fechas o métodos, solo para esta venta" onClick={() => { if (medida) return; setMedida(filasIniciales(hoy)); setFId(""); setN(null); setMano(null); }}>＋ A medida</button></div></div>
+          <div className="cl-pagos" role="radiogroup">{formas.map((f) => <button key={f.id} type="button" role="radio" aria-checked={!medida && fId === f.id} onClick={() => { setMedida(null); ponerForma(f); }}>{f.nombre}</button>)}
+            <button type="button" role="radio" aria-checked={!!medida} title="Otros importes, fechas o métodos, solo para esta venta" onClick={() => { if (medida) return; setMedida(filasIniciales(hoy)); ponerForma(null); }}>＋ A medida</button></div></div>
         {medida && <PagosMedida filas={medida} onCambio={setMedida} precio={of.precio} reservado={reservado} />}
         {medida && <p className="cl-ancho cl-cobro">Contratado <b>{euros(contratado)}</b> · cobrado <b>{euros(recolectado)}</b>{reservado ? ` (con ${euros(reservado)} de reserva)` : ""}</p>}
         {medida?.some((f) => f.metodo === "Transferencia") && c.cobro.cuenta && <div className="cl-ancho pr-cobrar"><div className="pr-via"><span>Transferencia</span><code>{c.cobro.cuenta}</code><Copiar texto={textoTransferencia(c.cobro, m?.pagos.find((p) => p.metodo === "Transferencia")?.importe ?? null)} t="Copiar datos" /></div></div>}
-        {ns.length > 0 && <div className="cl-ancho"><span className="cl-lbl">¿En cuántas cuotas? *</span>
+        {(ns.length > 1 || (ns.length === 1 && !n)) && <div className="cl-ancho"><span className="cl-lbl">¿En cuántas cuotas? *</span>
           <div className="cl-pagos" role="radiogroup">{ns.map((x) => { const q = forma!.cuotas.find((y) => y.n === x); return <button key={x} type="button" role="radio" aria-checked={n === x} onClick={() => { setN(x); setMano(null); }}>{q?.cuota != null ? textoCuota(q) : x}</button>; })}</div></div>}
         {forma && <div className="cl-ancho"><Cobrar forma={forma} cobro={c.cobro} importe={calc.hoy} /></div>}
         {!medida && (forma || !todas.length) && (mano ? <>

@@ -46,7 +46,7 @@
 .ct-form .cl-campos label.ct-falta{color:var(--r)}.ct-form .cl-campos label.ct-falta :is(input,textarea){border-color:var(--r)}
 @media(max-width:860px){.ct-dos{grid-template-columns:1fr}.ct-dos>*{max-height:none}}
 .ct-mas{text-align:left;padding:4px 0}
-.ct-alcerrar{border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px}.ct-alcerrar p{margin:0}
+.ct-alcerrar{border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px}.ct-alcerrar p{margin:0}.ct-linea{font-size:13.5px;line-height:1.5}.ct-linea .fc-link{margin-left:4px}
 .ct-enlace input{width:100%;font:inherit;font-size:14px;border:1px solid var(--line);border-radius:9px;padding:10px 12px;margin:4px 0 12px;background:var(--soft);color:var(--ink)}
 /* Plantillas */
 .ct-tarj-t{color:inherit;text-decoration:none}.pr-tarj .pr-acc{margin:4px 0 0}
