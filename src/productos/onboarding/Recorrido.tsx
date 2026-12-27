@@ -13,7 +13,7 @@ const EvaluacionCliente = dynamic(() => import("./EvaluacionCliente").then((m) =
 const Grabador = dynamic(() => import("@/formularios/publico/Grabador").then((m) => m.Grabador), { loading: () => <p className="cf-peq">Cargando…</p>, ssr: false });
 const SUBIR: Record<PasoCliente["tipo"], string> = { formulario: "Rellenar", evaluacion: "Empezar", contrato: "Leer y firmar", archivos: "Subir", video: "Ver", guia: "Ver", texto: "Ver", cita: "Elegir día y hora", grupo: "Entrar en el grupo", app: "Descargar", enlace: "Abrir", confirmar: "Aceptar", ejercicios: "Empezar", intermedio: "Seguir" };
 export type AlCliente = {
-  hecho: (paso: string) => Promise<void>; evaluacion: (paso: string, a: Record<string, unknown>) => Promise<void>;
+  hecho: (paso: string) => Promise<void>; evaluacion: (paso: string, a: Record<string, unknown>) => Promise<void>; /** Pasa su audio a texto. */ oir: (paso: string, pregunta: string, b: Blob) => Promise<string>;
   subir: (paso: string, pieza: string, f: File, mini: string | null, progreso?: (p: number) => void) => Promise<void>; quitar: (id: string) => Promise<void>;
 };
 
@@ -77,7 +77,7 @@ function Video({ p, al }: { p: PasoCliente; al: AlCliente | null }) {
 function Cuerpo({ p, d, al, clave }: { p: PasoCliente; d: LeidoCliente; al: AlCliente | null; clave: string }) {
   const texto = p.texto && <p className="ob-texto">{p.texto}</p>;
   if (p.tipo === "formulario" || p.tipo === "contrato" || p.tipo === "cita") return <>{texto}{p.hecho ? <p className="cf-peq">Ya está hecho.</p> : p.enlace && al ? <a className="cf-boton" href={p.enlace}>{SUBIR[p.tipo]}</a> : al ? <p className="ob-espera">{p.tipo === "contrato" ? "Tu contrato se está preparando. Vuelve en un rato: te saldrá aquí." : p.tipo === "cita" ? "Este calendario no está disponible ahora. Escríbenos y te buscamos hueco." : "Este formulario no está disponible ahora. Escríbenos y te ayudamos."}</p> : <button type="button" className="cf-boton">{SUBIR[p.tipo]}</button>}</>;
-  if (p.tipo === "evaluacion") return <>{texto}{p.hecho ? <p className="cf-peq">Ya la hemos recibido.</p> : al ? <EvaluacionCliente clave={clave} datos={d.datos} enviar={(a) => al.evaluacion(p.id, a)} /> : <button type="button" className="cf-boton">{SUBIR.evaluacion}</button>}</>;
+  if (p.tipo === "evaluacion") return <>{texto}{p.hecho ? <p className="cf-peq">Ya la hemos recibido.</p> : al ? <EvaluacionCliente clave={clave} datos={d.datos} enviar={(a) => al.evaluacion(p.id, a)} oir={(q, b) => al.oir(p.id, q, b)} /> : <button type="button" className="cf-boton">{SUBIR.evaluacion}</button>}</>;
   if (p.tipo === "archivos") return <>{texto}<ConExplicacion p={p} t={p.piezas?.every((k) => k.foto) ? "Subir mis fotos" : "Entendido, a subirlo"}><Archivos p={p} al={al} /></ConExplicacion></>;
   if (p.tipo === "ejercicios") return <>{texto}<ConExplicacion p={p} t="Empezar"><Ejercicios p={p} al={al} /></ConExplicacion></>;
   if (p.tipo === "intermedio") return <>{texto}{(p.imagen?.url || p.imagen?.dibujo) && <div className="og-img"><Ima i={p.imagen} /></div>}<Marco url={p.url} titulo={p.titulo} />{!p.hecho && <Hecho p={p} al={al} t={p.boton || "Vamos"} />}</>;

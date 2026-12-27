@@ -12,6 +12,8 @@ import {
 import { PLANTILLAS } from "../plantillas";
 import { contenidoVacio } from "../motor";
 import { useAsistente } from "@/asistente/Contexto";
+import { SECCIONES_EV } from "@/clientes/nutri/cuestionario";
+import { contarEvaluaciones } from "../evaluacionInicial";
 import { pantallaLista } from "./asistenteLista";
 
 const fecha = (d: string) => new Date(d).toLocaleDateString("es-ES", { day: "numeric", month: "short" });
@@ -36,6 +38,9 @@ export function VistaFormularios() {
     .then(([l, c, cs]) => { setLista(l); setCuenta(c); setCarpetas(cs); }, (e) => setError(String(e.message ?? e)));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { leer(); }, [sesion.empresaId]);
+  /** La evaluación inicial de los clientes: viene con la app, no es un formulario propio. */
+  const [evals, setEvals] = useState<number | null>(null);
+  useEffect(() => { let vivo = true; contarEvaluaciones(sesion.empresaId).then((n) => vivo && setEvals(n), () => {}); return () => { vivo = false; }; }, [sesion.empresaId]);
 
   // El asistente de IA puede crear formularios desde aquí (en blanco o copiando otro) y seguir en su editor.
   const { registrar } = useAsistente();
@@ -157,7 +162,7 @@ export function VistaFormularios() {
 
       <div className="frm-carpetas-w">
         <nav className="frm-carpetas" aria-label="Carpetas">
-          <button type="button" aria-pressed={ver === "todas"} onClick={() => setVer("todas")}><span>📂 Todos</span><small>{lista.length}</small></button>
+          <button type="button" aria-pressed={ver === "todas"} onClick={() => setVer("todas")}><span>📂 Todos</span><small>{lista.length + 1}</small></button>
           {carpetas.map((c) => (
             <button key={c.id} type="button" aria-pressed={ver === c.id} onClick={() => setVer(c.id)}><span>📁 {c.nombre}</span><small>{lista.filter((f) => f.carpeta_id === c.id).length}</small></button>
           ))}
@@ -173,8 +178,15 @@ export function VistaFormularios() {
           <button type="button" className="btn mini danger" onClick={() => quitarCarpeta(actual)}>Borrar carpeta</button>
         </div>
       )}
-      {!visibles.length && !nuevo && <div className="empty">{lista.length ? "No hay formularios en esta carpeta." : "Aún no hay formularios. Crea el primero con «+ Nuevo formulario»."}</div>}
+      {!visibles.length && !nuevo && ver !== "todas" && <div className="empty">{lista.length ? "No hay formularios en esta carpeta." : "Aún no hay formularios. Crea el primero con «+ Nuevo formulario»."}</div>}
       <div className="frm-lista">
+        {ver === "todas" && <div className="frm-card">
+          <Link href="/formularios/evaluacion-inicial" className="frm-card-t"><b>🥗 Evaluación inicial</b><span className="meta">Clientes nuevos · {SECCIONES_EV.reduce((n, s) => n + s.preguntas.length, 0)} preguntas</span></Link>
+          <div className="frm-estado"><span className="pill">Viene con la app</span></div>
+          <span className="frm-cuenta">Se contesta en el enlace de bienvenida. Va a la ficha del cliente y con ella se crea su menú.</span>
+          <Link href="/formularios/evaluacion-inicial" className="frm-cuenta"><b>{evals ?? "…"}</b> respuestas</Link>
+          <div className="frm-acc"><Link className="btn mini primary" href="/formularios/evaluacion-inicial">Ver preguntas y respuestas</Link></div>
+        </div>}
         {visibles.map((f) => {
           const c = cuenta.get(f.id);
           const cambios = !!f.publicado && JSON.stringify(f.publicado) !== JSON.stringify(f.borrador);

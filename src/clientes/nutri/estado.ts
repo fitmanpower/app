@@ -4,7 +4,7 @@
 import type { Datos } from "../datos";
 import type { Doc } from "../modelo";
 import M from "./motor";
-import PREGUNTAS from "./evaluacion-preguntas.json";
+import { cerrar, seccionesDe } from "./cuestionario";
 
 export type Rac = { P: number; C: number; G: number };
 export type Nutri = {
@@ -13,7 +13,7 @@ export type Nutri = {
   compra?: Record<string, Record<string, boolean>>;
 };
 
-export const SECCIONES_EV: { titulo: string; intro?: string; preguntas: any[] }[] = PREGUNTAS as any;
+export { SECCIONES_EV } from "./cuestionario";
 export const R0 = (): Record<string, Rac> => Object.fromEntries(M.ALLM.map((m: string) => [m, { P: 0, C: 0, G: 0 }]));
 export const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
 const clon = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
@@ -100,8 +100,8 @@ export function reescalarBorradores(menus: Record<number, Doc>, n: Nutri, put: (
 }
 
 /** Guarda la evaluación como la manda la clienta (o la rellena el entrenador). */
-export function conEvaluacion(n: Nutri, a: Record<string, any>): Nutri {
-  const secs = SECCIONES_EV.map((s) => ({ t: s.titulo, q: s.preguntas.map((q) => ({ id: q.id, l: q.texto })) }));
+export function conEvaluacion(n: Nutri, dadas: Record<string, any>): Nutri {
+  const a = cerrar(dadas), secs = seccionesDe(a);
   return { ...n, eval: { a, secs, at: hoyISO() }, excl: M.exclFrom(a), noQty: M.flags(a).atracones };
 }
 

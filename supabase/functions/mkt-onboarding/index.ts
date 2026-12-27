@@ -7,6 +7,7 @@
 //   POST ?accion=marcar    (JWT) {id, paso, hecho}      POST ?accion=repetir (JWT) {id, que}      POST ?accion=reenviar | anular (JWT) {id}
 //   POST ?accion=leer      {t}                          lo que ve el cliente con su enlace
 //   POST ?accion=hecho     {t, paso}                    POST ?accion=evaluacion {t, paso, a}
+//   POST ?accion=dictar    {t, paso, pregunta, mime, audio} → {texto}   la respuesta hablada, pasada a texto
 //   POST ?accion=subir     {t, paso, pieza, nombre, mime, bytes} → subida firmada      ?accion=subido {t, id, mini?}      ?accion=quitar {t, id}
 //   POST ?accion=dibujar   (JWT) {empresa, que}         una ilustración para una explicación, hecha por la IA
 //   POST ?accion=tick      (cron o entrada en un grupo, x-sync-key) {jid?}
@@ -19,7 +20,8 @@ import { dibujar } from "./dibujar.ts";
 import { conEvaluacion, datosIniciales, menuInicial, nutriDe, tareasDePrograma } from "./clientes/altas.ts";
 import { aDoc, aFila, type Doc } from "./clientes/modelo.ts";
 import { tareasSeguimiento } from "./clientes/seguimiento.ts";
-import PREGUNTAS from "./clientes/nutri/evaluacion-preguntas.ts";
+import { cerrar, leidas, PARA_LA_LLAMADA, pega, SECCIONES_EV, toca } from "./clientes/nutri/cuestionario.ts";
+import { transcribir } from "./ia.ts";
 
 const URL_SB = Deno.env.get("SUPABASE_URL")!;
 const db = createClient(URL_SB, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
@@ -294,7 +296,7 @@ async function resumen(o: Onb, resp: Vivo["respuestas"], salud: boolean): Promis
   const val = (v: unknown, t = (x: string) => x) => (Array.isArray(v) ? v.map((x) => t(String(x))).join(", ") : typeof v === "object" && v ? "" : t(String(v ?? "")));
   for (const p of o.contenido.pasos) {
     const r = resp[p.id]; if (!r || (p.tipo === "evaluacion" && !salud)) continue;
-    const qs = p.tipo === "evaluacion" ? (PREGUNTAS as Fila[]).flatMap((x) => x.preguntas as Fila[]).map((q) => ({ t: q.texto, v: val(r[q.id]) }))
+    const qs = p.tipo === "evaluacion" ? [...leidas(r).filter((q) => !["nombre", "email", "tel"].includes(q.id)), { t: "Para hablar en la primera llamada", v: PARA_LA_LLAMADA.join("; ") }]
       : ((fs!.find((f) => f.id === p.formulario)?.publicado?.preguntas ?? []) as Fila[]).map((q) => ({ t: q.titulo, v: val(r[q.id], (x) => q.opciones?.find((y: Fila) => y.id === x)?.t ?? x) }));
     const xs = qs.filter((q) => q.v.trim()); if (xs.length) partes.push(`*${rellenar(p.titulo, varsDe(o))}*\n${xs.map((q) => `${corto(q.t, 140)}: ${q.v.trim()}`).join("\n")}`);
   }
@@ -656,11 +658,16 @@ async function evaluacion(p: P) {
   const o = await porEnlace(p.t); await repasar(o);
   const x = pasoAbierto(o, p.paso, "evaluacion"), dado = (p.a ?? {}) as Fila, a: Fila = {};
   // Solo las preguntas que existen, con su tipo.
-  for (const q of (PREGUNTAS as Fila[]).flatMap((s) => s.preguntas as Fila[])) {
-    const v = dado[q.id], lista = q.tipo === "check" || q.tipo === "foods";
-    const ok = lista ? (Array.isArray(v) ? v.map((y) => corto(y, 200)).filter(Boolean).slice(0, 60) : []) : String(v ?? "").trim().slice(0, 5000);
-    if (ok.length) a[q.id] = ok; else if (q.obligatoria && !(q.id === "peso" && a.afecta === "Sí")) throw new Aviso(`Falta contestar: ${q.texto}`);
+  const qs = SECCIONES_EV.flatMap((s) => s.preguntas), sabe: Fila = { nombre: o.cliente_nombre, email: o.cliente_email, tel: o.cliente_telefono }, tiene = Object.keys(sabe).filter((k) => sabe[k]);
+  for (const q of qs) {
+    const v = dado[q.id], ok = q.tipo === "check" && !q.enTexto ? (Array.isArray(v) ? v.map((y) => corto(y, 200)).filter(Boolean).slice(0, 60) : []) : String(v ?? "").trim().slice(0, 5000);
+    if (ok.length) a[q.id] = ok;
+    if (q.noDecir && dado[q.noDecir.id] === "Sí") a[q.noDecir.id] = "Sí";
+    if (q.tipo === "comidas") { const h = corto(dado.horasComida, 200); if (h) a.horasComida = h; }
   }
+  for (const k of tiene) a[k] = sabe[k];
+  for (const q of qs) { const m = toca(q, a, tiene) && pega(q, a, hoyMadrid()); if (m) throw new Aviso(`${q.texto} ${m}`); }
+  Object.assign(a, { afecta: a.afecta ?? "No" }); const limpias = cerrar(a, hoyMadrid()); for (const k of Object.keys(a)) if (!(k in limpias)) delete a[k]; Object.assign(a, limpias);
   await poner(o, "privado", "evaluacion", { ...(o.privado.evaluacion ?? {}), [x.id]: a });
   const c = await fichaDe(o);
   if (c) {
@@ -675,6 +682,20 @@ async function evaluacion(p: P) {
     if (Object.keys(n).length) { const { error } = await db.from("mkt_onboardings").update(n).eq("id", o.id); mal(error); }
   }
   return await cerrarPaso(o, x.id);
+}
+/** Pasa a texto lo que ha contestado hablando, para que lo repase. El audio no se guarda. */
+async function dictar(p: P) {
+  const o = await porEnlace(p.t), x = pasoAbierto(o, p.paso, "evaluacion"), q = SECCIONES_EV.flatMap((s) => s.preguntas).find((y) => y.id === p.pregunta && y.audio), b = String(p.audio ?? "");
+  if (!q || o.pasos[x.id]) throw new Aviso("Esa pregunta ya no está abierta");
+  if (!b || b.length > 14_000_000) throw new Aviso("Ese audio es demasiado largo. Grábalo en trozos.");
+  const n = Number((o.privado.audios as Fila | undefined)?.n) || 0; if (n >= 60) throw new Aviso("Has mandado muchos audios. Sigue escribiendo, por favor.");
+  await poner(o, "privado", "audios", { n: n + 1 });
+  const mime = /^(audio|video)\/[a-z0-9.+-]+$/i.test(String(p.mime)) ? String(p.mime) : "audio/webm", mal = "No hemos podido pasar tu audio a texto. Prueba otra vez o escríbelo.";
+  let blob: Blob; try { blob = new Blob([Uint8Array.from(atob(b), (c) => c.charCodeAt(0))], { type: mime }); } catch { throw new Aviso(mal); }
+  const r = await transcribir(db, o.empresa_id, { blob, mime, que: `Es la respuesta hablada de una persona a esta pregunta: «${q.texto}».` }, 90e3).catch((e) => { console.error("dictar", err(e)); throw new Aviso(mal, 503); });
+  const texto = r.lineas.map((l) => l.t).join(" ").trim().slice(0, 5000);
+  if (!texto) throw new Aviso("No se te oye. Acércate al micrófono y prueba otra vez, o escríbelo.");
+  return { texto };
 }
 async function subir(p: P) {
   const o = await porEnlace(p.t); await repasar(o);
@@ -762,6 +783,7 @@ Deno.serve(async (req) => {
     if (accion === "leer") return json(await leer(p));
     if (accion === "hecho") return json(await hecho(p));
     if (accion === "evaluacion") return json(await evaluacion(p));
+    if (accion === "dictar") return json(await dictar(p));
     if (accion === "subir") return json(await subir(p));
     if (accion === "subido") return json(await subido(p));
     if (accion === "quitar") return json(await quitar(p));

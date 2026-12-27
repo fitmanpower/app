@@ -17,7 +17,7 @@ import { accionNueva, CUANDO, EJEMPLO, EMPIEZA, cuenta, grupoDe, mandaEnlace, ME
 import { Recorrido } from "./Recorrido";
 
 const mover = <T,>(xs: T[], i: number, a: number) => { const y = [...xs]; const [x] = y.splice(i, 1); y.splice(i + a, 0, x); return y; };
-const EV: PreguntaCond[] = SECCIONES_EV.flatMap((s) => s.preguntas).filter((q) => q.opciones?.length).map((q) => ({ id: q.id, t: q.texto, opciones: q.opciones.map((o: string) => ({ v: o, t: o })) }));
+const EV: PreguntaCond[] = SECCIONES_EV.flatMap((s) => s.preguntas).filter((q) => q.opciones?.length).map((q) => ({ id: q.id, t: q.texto, opciones: q.opciones!.map((o) => ({ v: o, t: o })) }));
 
 type Edita<T> = { v: T; on: (x: Partial<T>) => void };
 

@@ -204,6 +204,11 @@ export type LeidoCliente = { estado: "en_curso" | "terminado" | "anulado"; titul
 export const leerComoCliente = (t: string) => llamar<LeidoCliente>("leer", { t }, false);
 export const hechoCliente = (t: string, paso: string) => llamar<{ terminado: boolean }>("hecho", { t, paso }, false);
 export const evaluacionCliente = (t: string, paso: string, a: Record<string, unknown>) => llamar<{ terminado: boolean }>("evaluacion", { t, paso, a }, false);
+/** Lo que ha dicho, escrito. El audio no se guarda. */
+export async function dictarCliente(t: string, paso: string, pregunta: string, b: Blob): Promise<string> {
+  const audio = await new Promise<string>((si, no) => { const r = new FileReader(); r.onload = () => si(String(r.result).split(",")[1] ?? ""); r.onerror = () => no(new Error("No se ha podido leer el audio. Prueba otra vez.")); r.readAsDataURL(b); });
+  return (await llamar<{ texto: string }>("dictar", { t, paso, pregunta, mime: b.type, audio }, false)).texto;
+}
 export const quitarArchivo = (t: string, id: string) => llamar<{ ok: true }>("quitar", { t, id }, false);
 export async function subirArchivo(t: string, paso: string, pieza: string, f: File, mini: string | null, progreso?: (p: number) => void) {
   if (f.size > MAX) throw new Error(f.type.startsWith("video/") ? "Ese vídeo pesa más de 50 MB. Grábalo aquí con «Grabar vídeo» o recórtalo un poco." : "El archivo puede ocupar como mucho 50 MB.");

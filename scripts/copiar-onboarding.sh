@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 F=supabase/functions/mkt-onboarding
 mkdir -p $F/clientes/nutri
 cp src/productos/onboarding/onboarding.ts supabase/functions/mkt-contratos/correo.ts supabase/functions/_compartido/envio-email.ts $F/
-for x in altas base modelo seguimiento nutri/motor nutri/datos-equipo nutri/estado; do
+for x in altas base modelo seguimiento nutri/motor nutri/datos-equipo nutri/cuestionario nutri/estado; do
   sed -E -e 's#^import type \{ (Kit|Datos) \} from .*#// deno-lint-ignore no-explicit-any\ntype \1 = Record<string, any>;#' \
     -e 's#from "(\.[^"]+)\.json"#from "\1.ts"#' -e '/\.ts"/!s#from "(\.[^"]+)"#from "\1.ts"#' src/clientes/$x.ts > $F/clientes/$x.ts
 done
