@@ -22,6 +22,7 @@ export function ContratoAlCerrar({ eid, producto, email, cita, yaCerrada, onCamb
   const [via, setVia] = useState<Via | "no">(yaCerrada ? "no" : emailValido(email?.trim()) ? "email" : "enlace");
   const [correo, setCorreo] = useState(email ?? "");
   const [pl, setPl] = useState<string | null>(null);
+  const [cambia, setCambia] = useState(!!yaCerrada);
   useEffect(() => {
     // Si no se puede leer, el cierre sigue como siempre y el contrato se envía después desde Contratos.
     Promise.all([leerPlantillas(eid), leerAjustes(eid), cita && yaCerrada ? contratoDeCita(cita) : null]).then(([p, a, c]) => { setPs(p.filter((x) => x.texto.trim())); setSinFirma(!a.firma); setYa(c); }, () => setPs([]));
@@ -42,12 +43,12 @@ export function ContratoAlCerrar({ eid, producto, email, cita, yaCerrada, onCamb
   const VIAS: { k: Via | "no"; t: string }[] = [{ k: "email", t: "Por email" }, { k: "enlace", t: "Con un enlace" }, { k: "no", t: "Ahora no" }];
   return (
     <div className="cl-ancho ct-alcerrar">
-      <span className="cl-lbl">📄 Contrato</span>
-      <div className="cl-pagos" role="radiogroup" aria-label="Cómo se le manda el contrato">{VIAS.map((x) => <button key={x.k} type="button" role="radio" aria-checked={via === x.k} onClick={() => setVia(x.k)}>{x.t}</button>)}</div>
+      <p className="ct-linea">📄 <span>{via === "no" ? "Contrato: ahora no se manda." : via === "email" ? <>Al guardar se envía {ops.length === 1 ? <b>{ops[0].nombre}</b> : "el contrato"} a <b>{correo.trim() || "su email"}</b>.</> : <>Al guardar te sale el enlace de {ops.length === 1 ? <b>{ops[0].nombre}</b> : "el contrato"} para mandárselo.</>}</span>
+        {!cambia && <button type="button" className="fc-link" onClick={() => setCambia(true)}>Cambiar</button>}</p>
+      {cambia && <div className="cl-pagos" role="radiogroup" aria-label="Cómo se le manda el contrato">{VIAS.map((x) => <button key={x.k} type="button" role="radio" aria-checked={via === x.k} onClick={() => setVia(x.k)}>{x.t}</button>)}</div>}
       {via !== "no" && <>
-        {ops.length === 1 ? <p className="pr-nota"><b>{ops[0].nombre}</b></p> : <div className="cl-pagos" role="radiogroup" aria-label="Qué contrato">{ops.map((o) => <button key={o.id} type="button" role="radio" aria-checked={elegida === o.id} onClick={() => setPl(o.id)}>{o.nombre}</button>)}</div>}
-        {via === "email" && <input className="cl-input" type="email" value={correo} onChange={(e) => setCorreo(e.target.value)} placeholder="Email del cliente" aria-label="Email del cliente" />}
-        <p className="pr-nota">{via === "email" ? "Al guardar le llega ya relleno." : "Al guardar te sale el enlace para mandárselo por WhatsApp, y queda como enviado."} El cliente solo pone sus datos y firma.</p>
+        {cambia && via === "email" && <input className="cl-input" type="email" value={correo} onChange={(e) => setCorreo(e.target.value)} placeholder="Email del cliente" aria-label="Email del cliente" />}
+        {ops.length > 1 && <div><span className="cl-lbl">¿Qué contrato? *</span><div className="cl-pagos" role="radiogroup" aria-label="Qué contrato">{ops.map((o) => <button key={o.id} type="button" role="radio" aria-checked={elegida === o.id} onClick={() => setPl(o.id)}>{o.nombre}</button>)}</div></div>}
         {sinFirma && <p className="cl-aviso">Aún no está puesta la firma de la empresa: saldrá sin ella. Se pone en Productos › Contratos › Avisos y firma.</p>}
       </>}
     </div>

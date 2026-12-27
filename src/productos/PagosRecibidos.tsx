@@ -49,7 +49,7 @@ export function PagosRecibidos({ eid, personaId, compras = [], alCerrar, onPagos
   const vivas = compras.filter((c) => c.estado === "activa" || c.estado === "reserva");
   return (
     <div className="cl-ancho pr-recibidos" aria-live="polite">
-      <span className="cl-lbl">Pagos recibidos</span>
+      {(!alCerrar || !!ps.length || otros) && <span className="cl-lbl">Pagos recibidos</span>}
       {ps.map((p) => (
         <div key={p.id} className="pr-recibido">
           <b>{importe(p)}</b>
@@ -62,7 +62,7 @@ export function PagosRecibidos({ eid, personaId, compras = [], alCerrar, onPagos
               <button type="button" className="btn mini ghost" disabled={yendo} onClick={() => void hacer(p, null)}>No es suyo</button>
             </>}
         </div>))}
-      {!ps.length && <p className="pr-nota">Aún no ha llegado ningún pago de Hotmart con su email o su teléfono.</p>}
+      {!ps.length && !alCerrar && <p className="pr-nota">Aún no ha llegado ningún pago de Hotmart con su email o su teléfono.</p>}
       {!otros ? <button type="button" className="fc-link" onClick={() => leerPagosSinDueno(eid).then(setOtros, (e) => setError((e as Error).message))}>¿Ha pagado con otro email? Buscar el pago</button> : <>
         <input type="search" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nombre, email o importe" aria-label="Buscar el pago" />
         {lista!.map((p) => <div key={p.id} className="pr-recibido"><b>{importe(p)}</b><span>{plataforma(p)} · {dia(p.fecha)}{p.producto ? " · " + p.producto : ""}<small>{quien(p)}</small></span>

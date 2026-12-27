@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useState } from "react";
 import "@/closer/closer.css";
 import { supabase } from "@/lib/supabase";
+import { MasDatos } from "@/closer/MasDatos";
 import { useMarketing } from "@/marketing/Contexto";
 import { hoyLocal } from "./Contexto";
 import { SoltarComprobante, VerComprobantes } from "./Comprobantes";
@@ -30,6 +31,7 @@ function NuevoPrograma({ eid, personaId, onCerrar, onHecho }: { eid: string; per
   const [fecha, setFecha] = useState(hoyLocal);
   const [inicio, setInicio] = useState("");
   const [coach, setCoach] = useState("");
+  const [mas, setMas] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [yendo, setYendo] = useState(false);
   useEffect(() => { leerCatalogo(eid).then(setCat, (x) => setError((x as Error).message)); }, [eid]);
@@ -51,10 +53,12 @@ function NuevoPrograma({ eid, personaId, onCerrar, onHecho }: { eid: string; per
         {mandando ? <MandarContrato eid={eid} compra={mandando.compra} elegido={mandando.c} onListo={onHecho} /> : <>
         <div className="cl-campos">
           {!cat ? <p className="cl-ancho cl-auto">Cargando productos…</p> : <ElegirOferta catalogo={cat} modo="cierre" primero="renovacion" inicial={{}} onCambio={setE} />}
-          <label>Fecha de compra<input type="date" value={fecha} onChange={(x) => setFecha(x.target.value)} /></label>
-          <label>Empieza<input type="date" value={inicio} onChange={(x) => setInicio(x.target.value)} /></label>
-          <label>Coach<input value={coach} onChange={(x) => setCoach(x.target.value)} /></label>
           {cat && email !== undefined && <ContratoAlCerrar eid={eid} producto={cat.ofertas.find((o) => o.id === e?.oferta_id)?.producto_id ?? null} email={email} onCambio={setContrato} />}
+          <MasDatos abierto={mas} onAbrir={setMas} resumen={[fecha === hoyLocal() ? "Comprado hoy" : `Comprado el ${dia(fecha)}`, inicio ? `empieza el ${dia(inicio)}` : "sin fecha de inicio", coach.trim() ? `coach: ${coach.trim()}` : "sin coach"]}>
+            <label>Fecha de compra<input type="date" value={fecha} onChange={(x) => setFecha(x.target.value)} /></label>
+            <label>Empieza<input type="date" value={inicio} onChange={(x) => setInicio(x.target.value)} /></label>
+            <label>Coach<input value={coach} onChange={(x) => setCoach(x.target.value)} /></label>
+          </MasDatos>
         </div>
         {error && <p className="cl-error">{error}</p>}
         <div className="cl-modal-pie"><button type="button" className="btn ghost" onClick={onCerrar} disabled={yendo}>Cancelar</button>

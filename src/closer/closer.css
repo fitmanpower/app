@@ -287,3 +287,8 @@ tr.cl-con-falta>td:first-child{box-shadow:inset 3px 0 0 light-dark(#d92d20,#f970
 /* Grabación en la fila */
 .cl-grab{margin-top:4px;display:inline-flex}
 .cl-sin-grab{display:block;margin-top:4px;color:var(--mut, #888);font-size:11px}
+/* Cierre de una venta: lo que ya se sabe, plegado */
+.cl-mas{border-top:1px solid var(--line);padding-top:8px}
+.cl-mas>button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;min-height:40px;border:0;background:none;padding:4px 0;font:inherit;font-size:13.5px;color:var(--ink);text-align:left;cursor:pointer}
+.cl-mas>button small{color:var(--mut);font-size:12.5px}.cl-mas>.cl-campos{margin-top:8px}
+.cl-elegido{margin:0;font-size:14px;display:flex;gap:8px;align-items:baseline}
