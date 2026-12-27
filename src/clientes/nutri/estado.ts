@@ -49,7 +49,7 @@ export type Mes = ReturnType<typeof meses>[number];
 
 export function menusDe(S: Datos, cid: string): Record<number, Doc> {
   const out: Record<number, Doc> = {};
-  for (const m of Object.values(S.menus || {})) if (m.clientId === cid && m.n) out[m.n] = m;
+  for (const m of Object.values<Doc>(S.menus || {})) if (m.clientId === cid && m.n) out[m.n] = m;
   return out;
 }
 

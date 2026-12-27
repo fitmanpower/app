@@ -1,0 +1,42 @@
+"use client";
+// El onboarding de un cliente, visto por el equipo: grupo, pasos, lo que ha subido y lo que ha pasado al acabar.
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { abrirArchivo, anular, enlaceDe, leerArchivos, llevarGrupo, marcarPaso, reenviar, repetirAccion, type Archivo, type Onboarding } from "./datos";
+import { EnlaceOnb } from "./Comun";
+import { TIPOS_ACCION, TIPOS_PASO } from "./onboarding";
+
+const cuando = (s?: string | null) => (s ? new Date(s).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
+/** Lo que tiene que arreglar el equipo. */
+export function necesita(o: Onboarding, sinCt = false): string[] {
+  const g = o.grupo, r: string[] = sinCt ? ["Falta mandarle el contrato"] : [];
+  if (g.estado === "error") r.push("El grupo de WhatsApp no está listo");
+  if (g.estado === "esperando" && g.detalle?.includes("no se pudo mandar")) r.push("Mándale tú el enlace del grupo");
+  if (g.jid && ((g.sin_tel?.length ?? 0) || (g.faltan ?? []).some((x) => x !== o.cliente_nombre))) r.push("Falta gente en su grupo");
+  for (const a of o.contenido.acciones) if (o.acciones[a.id]?.ok === false) r.push(`No ha salido: ${TIPOS_ACCION.find((t) => t.k === a.tipo)!.t.toLowerCase()}`);
+  return r;
+}
+export function Detalle({ o, sinCt, onCerrar, onCambio, aviso }: { o: Onboarding; sinCt: boolean; onCerrar: () => void; onCambio: () => Promise<unknown>; aviso: (t: string) => void }) {
+  const [as, setAs] = useState<Archivo[]>([]), [yendo, setYendo] = useState<string | null>(null), [url, setUrl] = useState<string | null>(null), g = o.grupo, vivo = o.estado === "en_curso";
+  // Quien no puede ver los archivos (el closer) recibe la lista vacía.
+  useEffect(() => { leerArchivos(o.id).then(setAs, () => {}); }, [o.id, o.pasos]);
+  const creando = g.estado === "creando"; useEffect(() => { if (!creando) return; const i = setInterval(() => void onCambio(), 3000); return () => clearInterval(i); }, [creando, onCambio]);
+  const con = async (k: string, fn: () => Promise<unknown>, bien?: string) => { setYendo(k); try { await fn(); if (bien) aviso(bien); } catch (e) { aviso((e as Error).message); } await onCambio(); setYendo(null); };
+  const b = (k: string, t: string, fn: () => Promise<unknown>, bien?: string, cl = "btn mini") => <button type="button" className={cl} disabled={!!yendo} onClick={() => void con(k, fn, bien)}>{yendo === k ? "Un momento…" : t}</button>;
+  const fuera = [...(g.sin_tel ?? []).map((x) => `${x} (sin teléfono)`), ...(g.faltan ?? []).filter((x) => x !== o.cliente_nombre)];
+  return <div className="cl-modal" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) onCerrar(); }}><div className="cl-modal-c ob-detalle" role="dialog" aria-label={`Onboarding de ${o.cliente_nombre}`}>
+    <div className="cl-modal-cab"><div><h2>{o.cliente_nombre}</h2><small>{o.programa} · {o.titulo}{o.coach && ` · coach: ${o.coach}`}</small></div><button type="button" className="btn ghost mini" aria-label="Cerrar" onClick={onCerrar}>✕</button></div>
+    <section><h3>Su enlace</h3><EnlaceOnb enlace={enlaceDe(o.token)} nombre={o.cliente_nombre} telefono={o.cliente_telefono} /><p className="pr-nota">{o.visto_at ? `Lo abrió por primera vez el ${cuando(o.visto_at)}.` : "Aún no lo ha abierto."}</p></section>
+    <section><h3>Grupo de WhatsApp</h3>
+      {!g.estado || g.estado === "error" ? <>{g.detalle ? <p className="cl-error">{g.detalle}</p> : <p className="pr-nota">No tiene grupo.</p>}<div className="pr-acc">{b("nuevo", "Crear grupo", () => llevarGrupo(o.id, "nuevo"))}<button type="button" className="btn mini" onClick={() => setUrl(url === null ? "" : null)}>Usar uno que ya existe</button></div>
+        {url !== null && <div className="ob-pieza"><input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://chat.whatsapp.com/…" aria-label="Enlace de invitación del grupo" />{b("enlace", "Usarlo", () => llevarGrupo(o.id, "enlace", url), undefined, "btn mini primary")}</div>}{url !== null && <p className="pr-nota">Pega su enlace de invitación. Uno de los números conectados tiene que estar ya dentro.</p>}</>
+        : <><p>{creando ? "Creándose…" : <>«{g.nombre}» {g.estado === "listo" ? <span className="pr-chip verde">{o.cliente_nombre.split(" ")[0]} está dentro</span> : <span className="pr-chip ambar">Falta que entre {o.cliente_nombre.split(" ")[0]}</span>}</>}</p>
+          {g.estado === "esperando" && <p className="pr-nota">El primer mensaje saldrá en cuanto entre.</p>}{g.detalle && <p className="pr-nota">{g.detalle}</p>}{!!fuera.length && <p className="cl-aviso">No están: {fuera.join(", ")}.</p>}
+          {!creando && <div className="pr-acc">{g.url && <button type="button" className="btn mini" onClick={() => void navigator.clipboard.writeText(g.url!).then(() => aviso("Enlace del grupo copiado"), () => aviso("No se pudo copiar"))}>Copiar enlace del grupo</button>}{g.estado === "esperando" && b("dentro", "Ya está dentro", () => llevarGrupo(o.id, "dentro"), "Sale el primer mensaje")}{!!fuera.length && b("faltan", "Añadir a quien falta", () => llevarGrupo(o.id, "faltan"))}</div>}</>}</section>
+    <section><h3>Pasos</h3>{sinCt && <p className="cl-aviso">No puede firmar: su contrato no está hecho. <Link href="/productos/contratos">Prepararlo en Contratos</Link> y le saldrá aquí solo.</p>}<ul className="ob-estado">{o.contenido.pasos.map((p) => { const h = o.pasos[p.id], mios = as.filter((a) => a.paso === p.id); return <li key={p.id} className={h ? "si" : ""}><i aria-hidden="true">{h ? "✓" : TIPOS_PASO.find((t) => t.k === p.tipo)?.i}</i><div><b>{p.titulo}</b><small>{h ? `${h.por === "equipo" ? "Marcado por el equipo" : "Hecho"} el ${cuando(h.at)}` : p.opcional ? "Opcional, sin hacer" : "Pendiente"}</small>
+      {!!mios.length && <span className="ob-archivos">{mios.map((a) => <button key={a.id} type="button" className="fc-link" onClick={() => void abrirArchivo(a.ruta).catch((e) => aviso((e as Error).message))}>{p.piezas?.find((k) => k.id === a.pieza)?.t || a.nombre}</button>)}</span>}</div>
+      {vivo && (!h ? b(p.id, "Marcar hecho", () => marcarPaso(o.id, p.id, true), undefined, "btn mini ghost") : h.por === "equipo" ? b(p.id, "Desmarcar", () => marcarPaso(o.id, p.id, false), undefined, "btn mini ghost") : null)}</li>; })}</ul></section>
+    {!!o.contenido.acciones.length && <section><h3>Al acabar</h3><ul className="ob-estado">{o.contenido.acciones.map((a) => { const r = o.acciones[a.id], t = TIPOS_ACCION.find((x) => x.k === a.tipo)!; return <li key={a.id} className={r?.ok ? "si" : r?.ok === false ? "no" : ""}><i aria-hidden="true">{r?.ok ? "✓" : r?.ok === false ? "!" : t.i}</i><div><b>{t.t}</b><small>{r?.detalle ?? "Cuando termine sus pasos"}</small></div>{r?.ok === false && b(a.id, "Probar otra vez", () => repetirAccion(o.id, a.id))}</li>; })}</ul></section>}
+    <div className="cl-modal-pie">{b("anular", "Anular", async () => { if (window.confirm(`¿Anular el onboarding de ${o.cliente_nombre}? Su enlace deja de funcionar. El grupo de WhatsApp no se toca.`)) { await anular(o.id); onCerrar(); } }, undefined, "btn ghost danger")}{vivo && o.cliente_email && b("email", "Mandar enlace por email", () => reenviar(o.id), `Enviado a ${o.cliente_email}`, "btn")}</div>
+  </div></div>;
+}

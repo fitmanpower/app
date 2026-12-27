@@ -4,7 +4,6 @@
 // (llamadas en las semanas 1 + N·k). Una semana antes se le pone a la clienta un recordatorio para que la reserve.
 
 import { addD, mon, today } from "./base";
-import { uid } from "./datos";
 import type { Kit } from "./kit";
 
 export const CADA_OPC: [string, string][] = [["", "Sin llamadas de seguimiento"], ["4", "Cada 4 semanas"], ["5", "Cada 5 semanas"], ["6", "Cada 6 semanas"]];
@@ -33,16 +32,18 @@ export function proximaLlamada(c: any): { semana: number; lunes: string } | null
   return w == null ? null : { semana: w, lunes: lunesSemana(c, w) };
 }
 
+/** Tareas de recordatorio (las próximas 13) según su frecuencia. */
+export const tareasSeguimiento = (c: any, hoy = today()): any[] => semanasLlamada(c).map((w) => ({ w, d: lunesSemana(c, w - 1) })).filter((x) => x.d >= hoy).slice(0, 13).map(({ w, d }) => ({
+  id: crypto.randomUUID(), clientId: c.id, type: "recordatorio", date: d, time: "10:00", auto: "seguimiento",
+  title: "Agenda tu llamada de seguimiento",
+  text: `La semana que viene (semana ${w}) toca tu llamada de seguimiento con tu entrenador. Resérvala en la pestaña «Seguimiento» de la app.`,
+}));
 /** Rehace los recordatorios automáticos de la clienta (los futuros) según su frecuencia. */
 export function recordatoriosSeguimiento(k: Kit, c: any) {
   const hoy = today();
   const viejos = k.d.tasksOf(c.id).filter((t: any) => t.auto === "seguimiento" && !t.done && t.date >= hoy);
   viejos.forEach((t: any) => k.del("tasks", t.id));
-  const nuevos = semanasLlamada(c).map((w) => ({ w, d: lunesSemana(c, w - 1) })).filter((x) => x.d >= hoy).slice(0, 13);
-  nuevos.forEach(({ w, d }, i) => k.put("tasks", {
-    id: uid(), clientId: c.id, type: "recordatorio", date: d, time: "10:00", auto: "seguimiento",
-    title: "Agenda tu llamada de seguimiento",
-    text: `La semana que viene (semana ${w}) toca tu llamada de seguimiento con tu entrenador. Resérvala en la pestaña «Seguimiento» de la app.`,
-  }, i < nuevos.length - 1));
+  const nuevos = tareasSeguimiento(c, hoy);
+  nuevos.forEach((t, i) => k.put("tasks", t, i < nuevos.length - 1));
   return nuevos.length;
 }

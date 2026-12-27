@@ -12,8 +12,10 @@ import { borrarCobro, borrarComprobante, crearCompra, estadoCompra, guardarCobro
 import { ElegirOferta, type Eleccion } from "./ElegirOferta";
 import { ESTADOS as ESTADOS_CONTRATO, pendiente } from "./contratos/contrato";
 import { contratosDeCompras, type ContratoFila } from "./contratos/datos";
-import { ContratoAlCerrar, MandarContrato, type ContratoElegido } from "./contratos/AlCerrar";
+import type { ContratoElegido } from "./contratos/AlCerrar";
+import { AltaAlCerrar, MandarAlta, type Alta, type OnbElegido } from "./onboarding/AlCerrar";
 import { ContratoDeCompra } from "./contratos/Enviar";
+import { OnboardingDeCompra } from "./onboarding/DeCompra";
 import { cuentas, euros, revisarEnFinanzas, type Catalogo, type Cobro, type Compra } from "./logica";
 import { METODOS } from "./PagosMedida";
 import { PagosRecibidos } from "./PagosRecibidos";
@@ -25,7 +27,8 @@ const ESTADOS: Record<Compra["estado"], string> = { reserva: "Reserva", activa: 
 function NuevoPrograma({ eid, personaId, onCerrar, onHecho }: { eid: string; personaId: string; onCerrar: () => void; onHecho: (aviso?: string) => void }) {
   const [email, setEmail] = useState<string | null | undefined>(undefined);
   const [contrato, setContrato] = useState<ContratoElegido | null>(null);
-  const [mandando, setMandando] = useState<{ compra: string; c: ContratoElegido } | null>(null);
+  const [mandando, setMandando] = useState<{ compra: string; a: Alta } | null>(null);
+  const [onb, setOnb] = useState<OnbElegido | null>(null);
   const [cat, setCat] = useState<Catalogo | null>(null);
   const [e, setE] = useState<Eleccion | null>(null);
   const [fecha, setFecha] = useState(hoyLocal);
@@ -40,20 +43,21 @@ function NuevoPrograma({ eid, personaId, onCerrar, onHecho }: { eid: string; per
     if (!e || e.falta) return setError(e?.falta ?? "Elige el producto.");
     const conContrato = contrato && contrato.via !== "no" ? contrato : null;
     if (conContrato?.falta) return setError(conContrato.falta);
+    if (onb && !onb.plantilla) return setError("Marca qué onboarding empieza.");
     setYendo(true); setError(null);
     try {
       const compra = await crearCompra(personaId, { oferta_id: e.oferta_id, forma_id: e.forma_id, forma: e.forma, cuotas: e.cuotas, pagos_medida: e.pagos_medida, contratado: e.contratado, recolectado: e.recolectado, fecha, inicio, coach });
-      if (conContrato) setMandando({ compra, c: conContrato }); else onHecho();
+      if (conContrato || onb) setMandando({ compra, a: { contrato: conContrato, onb } }); else onHecho();
     } catch (x) { setError((x as Error).message); setYendo(false); }
   };
   return (
     <div className="cl-modal" role="presentation" onClick={(x) => { if (x.target === x.currentTarget && !yendo && !mandando) onCerrar(); }}>
       <div className="cl-modal-c" role="dialog" aria-label="Añadir programa">
-        <div className="cl-modal-cab"><h2>{mandando ? "Contrato" : "Añadir programa"}</h2>{!mandando && <button type="button" className="btn ghost mini" onClick={onCerrar} aria-label="Cerrar">✕</button>}</div>
-        {mandando ? <MandarContrato eid={eid} compra={mandando.compra} elegido={mandando.c} onListo={onHecho} /> : <>
+        <div className="cl-modal-cab"><h2>{mandando ? mandando.a.onb ? "Onboarding" : "Contrato" : "Añadir programa"}</h2>{!mandando && <button type="button" className="btn ghost mini" onClick={onCerrar} aria-label="Cerrar">✕</button>}</div>
+        {mandando ? <MandarAlta eid={eid} compra={mandando.compra} alta={mandando.a} onListo={onHecho} /> : <>
         <div className="cl-campos">
           {!cat ? <p className="cl-ancho cl-auto">Cargando productos…</p> : <ElegirOferta catalogo={cat} modo="cierre" primero="renovacion" inicial={{}} onCambio={setE} />}
-          {cat && email !== undefined && <ContratoAlCerrar eid={eid} producto={cat.ofertas.find((o) => o.id === e?.oferta_id)?.producto_id ?? null} email={email} onCambio={setContrato} />}
+          {cat && email !== undefined && <AltaAlCerrar eid={eid} producto={cat.ofertas.find((o) => o.id === e?.oferta_id)?.producto_id ?? null} email={email} onCambio={setContrato} onOnb={setOnb} />}
           <MasDatos abierto={mas} onAbrir={setMas} resumen={[fecha === hoyLocal() ? "Comprado hoy" : `Comprado el ${dia(fecha)}`, inicio ? `empieza el ${dia(inicio)}` : "sin fecha de inicio", coach.trim() ? `coach: ${coach.trim()}` : "sin coach"]}>
             <label>Fecha de compra<input type="date" value={fecha} onChange={(x) => setFecha(x.target.value)} /></label>
             <label>Empieza<input type="date" value={inicio} onChange={(x) => setInicio(x.target.value)} /></label>
@@ -152,6 +156,7 @@ export function ProgramasPersona({ personaId, eid }: { personaId: string; eid: s
               <button type="button" className="btn mini" onClick={() => setAb({ t: "cobro", c, x: {} })}>＋ Pago</button>
               {d.contratos && <ContratoDeCompra eid={eid} compraId={c.id} activa={c.estado === "activa"} onCambio={() => void leer()}
                 contrato={ct ? { id: ct.id, ...ESTADOS_CONTRATO[ct.estado], vivo: pendiente(ct.estado) || ct.estado === "firmado" } : null} />}
+              {d.contratos && <OnboardingDeCompra eid={eid} compraId={c.id} activa={c.estado === "activa"} />}
               {!c.cita_id && c.estado === "activa" && <button type="button" className="btn mini ghost" onClick={() => window.confirm("¿Marcar como devolución? Se quitan los pagos pendientes.") && void hacer(() => estadoCompra(c.id, "devolucion"), "Marcado como devolución")}>Devolución</button>}
               {!c.cita_id && c.estado === "devolucion" && <button type="button" className="btn mini ghost" onClick={() => void hacer(() => estadoCompra(c.id, "activa"), "Programa activo otra vez")}>Volver a activar</button>}
               {!c.cita_id && <button type="button" className="btn mini ghost danger" onClick={() => window.confirm(`¿Borrar «${c.programa}» y todos sus pagos?`) && void hacer(() => estadoCompra(c.id, "borrar"), "Programa borrado")}>Borrar</button>}

@@ -40,9 +40,12 @@ export function PaginaFirma({ token }: { token: string }) {
   if (d.estado === "caducado") return marco(<div className="cf-aviso"><h1>El enlace ha caducado</h1><p>Escríbenos y te mandamos otro para que puedas firmar.</p></div>);
 
   const bajar = async () => { setError(null); try { window.location.href = (await pdfComoCliente(token)).url; } catch (x) { setError((x as Error).message); } };
+  // Viene de los pasos de su onboarding.
+  const vuelta = new URLSearchParams(window.location.search).get("volver") ?? "", aPasos = /^[0-9a-f]{48}$/.test(vuelta) ? `/bienvenida/${vuelta}` : null;
   if (d.estado === "firmado") return marco(<>
+    {aPasos && <a className="cf-boton cf-vuelta" href={aPasos}>Seguir con mis pasos</a>}
     <div className="cf-hecho"><h1>¡Listo! Tu contrato está firmado y enviado</h1>
-      <p>No tienes que hacer nada más:</p>
+      {!aPasos && <p>No tienes que hacer nada más:</p>}
       <ul><li>Nosotros ya lo hemos recibido.</li><li>{d.valores?.email ? <>Te mandamos tu copia en PDF a <b>{d.valores.email}</b>. Si no la ves en unos minutos, mira en spam.</> : "Te mandamos tu copia en PDF por email."}</li><li>También puedes descargarla ahora.</li></ul>
       {d.pdf ? <button type="button" className="cf-boton" onClick={() => void bajar()}>Descargar PDF</button> : <p className="cf-peq">Preparando tu PDF…</p>}{error && <p className="cf-error" role="alert">{error}</p>}
       <p className="cf-peq">Contrato {d.numero}, firmado el {d.firmado}.</p></div>

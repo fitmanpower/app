@@ -8,7 +8,7 @@ export const PROHIBIDAS = ["mkt_credenciales", "mkt_api_claves", "mkt_api_regist
 /** Columnas que no se enseñan nunca (tokens y configuraciones con secretos). */
 export const OCULTAS: Record<string, string[]> = {
   mkt_equipo: ["google", "token_google"], mkt_citas: ["token"], mkt_conexiones: ["cfg"], mkt_frm_respuestas: ["token"],
-  mkt_cl_clientes: ["token"], mkt_grabaciones: ["token"], mkt_contratos: ["token", "firma", "empresa_firma"], mkt_ctr_ajustes: ["datos"], mkt_em_contactos: ["token"], mkt_em_cola: ["token", "codigo"],
+  mkt_cl_clientes: ["token"], mkt_grabaciones: ["token"], mkt_contratos: ["token", "firma", "empresa_firma"], mkt_ctr_ajustes: ["datos"], mkt_onboardings: ["token", "privado"], mkt_onb_archivos: ["ruta"], mkt_em_contactos: ["token"], mkt_em_cola: ["token", "codigo"],
 };
 
 /** Apartados (permisos del puesto) que dan acceso a cada tabla. Sin entrada = solo administradores. */
@@ -21,6 +21,8 @@ const POR_TABLA: [RegExp, string[]][] = [
   [/^mkt_fin_/, ["finanzas"]],
   [/^mkt_(productos|ofertas|oferta_formas)$/, ["productos", "conv_closer"]],
   [/^mkt_(contratos|ctr_plantillas|ctr_eventos)$/, ["productos", "contratos", "crm_clientes", "finanzas"]],
+  [/^mkt_(onboardings|onb_plantillas|onb_guias)$/, ["productos", "contratos", "crm_clientes"]],
+  [/^mkt_onb_archivos$/, ["crm_clientes", "clientes", "productos"]],
   [/^mkt_pagos_recibidos$/, ["conv_closer", "crm_clientes", "finanzas"]],
   [/^mkt_(compras|cobros)$/, ["crm_todos", "crm_llamadas", "crm_clientes", "conv_closer"]],
   [/^mkt_cl_/, ["clientes"]],
@@ -46,6 +48,7 @@ export const DESCRIPCION: Record<string, string> = {
   mkt_compras: "Programas contratados por cada persona del CRM (una fila por venta o renovación; cita_id = la llamada en la que se vendió)",
   mkt_cobros: "Cobros de cada programa contratado: cobrado_el vacío = pendiente, con su vencimiento. No es el registro de Finanzas (mkt_fin_pagos): no sumar los dos",
   mkt_contratos: "Contratos enviados a firmar (estado: enviado, visto, firmado, caducado, anulado). Solo lectura: se envían y anulan desde Productos › Contratos. para = cliente o equipo", mkt_ctr_plantillas: "Plantillas de contrato con variables {{precio}}", mkt_ctr_eventos: "Historial de cada contrato: envíos, aperturas, recordatorios y emails",
+  mkt_onb_plantillas: "Onboardings: grupo de WhatsApp, pasos del cliente y lo que ocurre al acabar (contenido), y los productos a los que van", mkt_onboardings: "Onboarding de cada cliente (estado en_curso, terminado o anulado; pasos hechos, grupo de WhatsApp y acciones). Solo lectura: se lleva desde Productos › Onboarding", mkt_onb_guias: "Explicaciones gráficas: pantallas con imagen, puntos numerados y texto", mkt_onb_archivos: "Fotos y archivos que sube el cliente en su onboarding",
   mkt_pagos_recibidos: "Pagos que avisa Hotmart. cobro_id = el cobro de mkt_cobros que ha marcado (no sumar los dos); persona_id vacío = no se sabe de quién es",
   mkt_piezas: "Calendario de contenidos de Instagram: cada reel/post/story planificado o publicado, con guion, gancho, CTA y métricas",
   mkt_ig_media: "Publicaciones de Instagram sincronizadas desde Meta, con métricas y análisis de IA",

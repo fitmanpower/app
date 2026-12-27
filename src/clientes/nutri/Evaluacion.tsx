@@ -3,7 +3,7 @@
 // todas sus respuestas. Y el formulario de 6 pasos para rellenarla (la clienta desde su enlace o el entrenador).
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useEffect, useRef, useState } from "react";
-import { today } from "../base";
+import { datosIniciales } from "../altas";
 import type { Kit } from "../kit";
 import { conEvaluacion, SECCIONES_EV, type Nutri } from "./estado";
 import M from "./motor";
@@ -73,7 +73,7 @@ export function Evaluacion({ n, guardar, aplicar, editar }: { n: Nutri; guardar:
 const FragmentoQ = ({ l, val }: { l: string; val: string }) => <><dt>{l}</dt><dd>{val}</dd></>;
 
 /** Alimentos de la base de datos de un grupo, para «marca los alimentos que te gustaría incluir». */
-function Alimentos({ grupo, val, cambiar }: { grupo: string; val: string[]; cambiar: (v: string[]) => void }) {
+export function Alimentos({ grupo, val, cambiar }: { grupo: string; val: string[]; cambiar: (v: string[]) => void }) {
   const [q, setQ] = useState("");
   const qq = M.norm(q);
   const seen = new Set<string>();
@@ -140,21 +140,6 @@ export function RellenarEvaluacion({ k, c, n, listo, alta, total, intro }: { k: 
       </div>
     </div>
   );
-}
-
-/** En el alta, sus datos iniciales pasan a su ficha (solo lo que aún esté vacío) y el peso, a su primera medida. */
-export function datosIniciales(c: any, a: Record<string, any>) {
-  const v = (x: any) => (x == null ? "" : String(x).trim());
-  const num = (x: any) => { const f = parseFloat(v(x).replace(",", ".")); return Number.isFinite(f) && f > 0 ? f : null; };
-  const d: any = { ...c };
-  const pon = (campo: string, val: any) => { if (val != null && val !== "" && (d[campo] == null || d[campo] === "")) d[campo] = val; };
-  pon("name", v(a.nombre)); pon("email", v(a.email)); pon("phone", v(a.tel));
-  pon("sex", a.sexo === "Femenino" ? "m" : a.sexo === "Masculino" ? "h" : "");
-  pon("birth", v(a.nac)); pon("age", num(a.edad)); pon("height", num(a.altura));
-  pon("goal", v(a.objetivo)); pon("allergies", v(a.alergia));
-  const peso = num(a.peso);
-  if (peso && !(c.metrics || []).length) d.metrics = [{ date: today(), weight: peso }];
-  return d;
 }
 
 /** Lo que el equipo ya tiene de ella (ficha de la app de equipo, que viene del CRM) sale ya rellenado en el alta. */
