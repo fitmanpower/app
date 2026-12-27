@@ -1,6 +1,6 @@
 "use client";
 // Lo que ve quien firma con su enlace, en tres pasos: pone sus datos, lee el contrato ya relleno con ellos, y lo firma y envía.
-// Toda la información va antes del contrato; al final, solo la firma, la casilla y el botón.
+// Toda la información va antes del contrato; al final, lo opcional (los comentarios), la firma, la casilla y el botón.
 import { useEffect, useRef, useState } from "react";
 import { alFirmar, emailValido, maximo, pideCliente, vale, type Valores, type Variable } from "./contrato";
 import { firmarContrato, leerComoCliente, pdfComoCliente, type LeidoCliente } from "./datos";
@@ -49,7 +49,9 @@ export function PaginaFirma({ token }: { token: string }) {
     <Documento texto={d.texto!} valores={d.valores!} empresa={d.empresa} cliente={{ nombre: d.valores!.nombre, firma: d.firma, cuando: d.firmado }} para={d.para} />
   </>);
 
-  const pide = [...pideCliente(d.texto!).filter((x) => !x.vacia), ...(d.pide_email ? [EMAIL] : []), ...pideCliente(d.texto!).filter((x) => x.vacia)];
+  const pide = [...pideCliente(d.texto!).filter((x) => !x.vacia), ...(d.pide_email ? [EMAIL] : [])];
+  // Lo opcional se escribe al firmar, ya leído el contrato, y se ve en él según se escribe.
+  const alFinal = pideCliente(d.texto!).filter((x) => x.vacia);
   const bien = (x: Variable) => (x.k === "email" ? emailValido(v.email?.trim()) : vale(x, v[x.k]));
   const seguir = (e: React.FormEvent) => {
     e.preventDefault(); setError(null); setIntento(true);
@@ -71,6 +73,10 @@ export function PaginaFirma({ token }: { token: string }) {
   const hoy = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Madrid" });
   const lleno = Object.fromEntries(Object.entries(v).filter(([k, x]) => x.trim() || k !== "comentarios"));
   if (!lleno.comentarios) lleno.comentarios = "Sin comentarios";
+  const campo = (x: Variable) => {
+    const p = { name: x.k, value: v[x.k] ?? "", maxLength: x.k === "email" ? 200 : maximo(x.k), autoComplete: x.k === "email" ? "email" : AYUDA[x.k]?.auto, placeholder: x.k === "email" ? "Aquí te mandamos tu copia firmada" : AYUDA[x.k]?.ph, disabled: yendo, onChange: (e: { target: { value: string } }) => setV({ ...v, [x.k]: e.target.value }) };
+    return <label key={x.k}>{x.t}{x.vacia && " (opcional)"}{x.k === "comentarios" ? <textarea rows={3} {...p} /> : <input type={x.k === "email" ? "email" : "text"} {...p} aria-invalid={intento && !bien(x)} />}</label>;
+  };
   return marco(<>
     <div className="cf-cab"><p className="cf-peq">Tu contrato</p><h1>{d.programa}</h1><p>Son 3 pasos y unos minutos. Nada se envía hasta que pulses «Firmar y enviar».</p>
       <ol className="cf-pasos">{PASOS.map((x, i) => <li key={x.t} className={relleno ? (i ? "ahora" : "hecho") : i ? "" : "ahora"}><b>{x.t}</b><small>{x.d}</small></li>)}</ol></div>
@@ -80,10 +86,7 @@ export function PaginaFirma({ token }: { token: string }) {
       <button type="button" className="cf-enlace" onClick={cambiar} disabled={yendo}>Cambiar mis datos</button></section>
       : <form ref={datos} className="cf-form" onSubmit={seguir} noValidate>
         {paso(1, "Rellena tus datos")}
-        {pide.map((x) => {
-          const p = { name: x.k, value: v[x.k] ?? "", maxLength: x.k === "email" ? 200 : maximo(x.k), autoComplete: x.k === "email" ? "email" : AYUDA[x.k]?.auto, placeholder: x.k === "email" ? "Aquí te mandamos tu copia firmada" : AYUDA[x.k]?.ph, onChange: (e: { target: { value: string } }) => setV({ ...v, [x.k]: e.target.value }) };
-          return <label key={x.k}>{x.t}{x.vacia && " (opcional)"}{x.k === "comentarios" ? <textarea rows={3} {...p} /> : <input type={x.k === "email" ? "email" : "text"} {...p} aria-invalid={intento && !bien(x)} />}</label>;
-        })}
+        {pide.map(campo)}
         {error && <p className="cf-error" role="alert">{error}</p>}
         <button type="submit" className="cf-boton">Ver mi contrato</button>
         <p className="cf-peq">Ahora no se envía nada: te sale debajo el contrato con tus datos para que lo leas.</p>
@@ -99,6 +102,7 @@ export function PaginaFirma({ token }: { token: string }) {
       </section>
       <form id="firmar" className="cf-form" onSubmit={(e) => void firmar(e)} noValidate>
         {paso(3, "Firma y envíalo")}
+        {alFinal.map(campo)}
         <Firma onCambio={setFirma} />
         <label className="cf-check"><input type="checkbox" checked={acepto} onChange={(e) => setAcepto(e.target.checked)} /><span>He leído el contrato y lo acepto.</span></label>
         {error && <p className="cf-error" role="alert">{error}</p>}
