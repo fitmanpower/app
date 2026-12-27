@@ -186,3 +186,5 @@
 .gh-addcal .gh-video,.gh-addcal .gh-img{margin:0}
 .gh-addcal a.gh-addcal-btn{padding:0 16px}
 div.gh-fin-msg p{margin:0 0 6px}
+/* Vuelta a los pasos de su onboarding: siempre a la vista */
+.gh-btn.gh-seguir{position:sticky;bottom:12px;z-index:3;width:100%;max-width:460px;box-sizing:border-box;height:52px;margin-top:18px;border-radius:12px;background:#111;color:#fff;font-size:17px;font-weight:700}

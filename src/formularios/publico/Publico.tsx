@@ -19,7 +19,7 @@ const query = (k: string) => (typeof window === "undefined" ? null : new URLSear
 // Abierto desde un onboarding, cada cliente tiene su respuesta aunque compartan móvil.
 const clave = (slug: string) => { const o = query("onb"); return `fmp-form-${slug}${o ? "-" + o.slice(0, 8) : ""}`; };
 /** Página de pasos del cliente a la que se vuelve al terminar. */
-const volverA = () => { const t = query("volver"); return t && /^[0-9a-f]{48}$/.test(t) ? `/bienvenida/${t}` : null; };
+const volverA = () => { const t = query("volver"); return t && /^[0-9a-f]{48}$/.test(t) ? `/bienvenida/${t}?hecho=formulario` : null; };
 
 // Precarga (página de reserva): las preguntas se piden en cuanto se sabe qué formulario es, aunque el lead esté aún
 // en otro paso, para que al llegar a las preguntas salgan al momento.
@@ -324,7 +324,7 @@ export function Publico({ slug, prueba, contenido: local, nombre, inicio, enCale
         <h1 className="ff-titulo">{fase.f.titulo}</h1>
         {fase.f.texto && <Rico className="ff-ayuda" texto={fase.f.texto} />}
         {fase.f.boton?.url && <a className="ff-btn" href={fase.f.boton.url} target="_top" rel="noopener">{fase.f.boton.t || "Continuar"}</a>}
-        {!esLocal && volverA() && <a className="ff-btn" href={volverA()!}>Volver a mis pasos</a>}
+        {!esLocal && volverA() && <a className="ff-btn" href={volverA()!}>Seguir con mis pasos</a>}
         {fase.f.landing && !volverA() && <Landing {...fase.f.landing} hayBoton={!!fase.f.boton?.url} />}
         {fase.f.debug && <p className="ff-debug">{fase.f.debug}</p>}
         {esLocal && <button type="button" className="ff-btn-sec" onClick={() => { setR({}); setHist([]); setIdx(primera(c, {})); setFase({ t: "preguntas" }); }}>Volver a empezar</button>}
