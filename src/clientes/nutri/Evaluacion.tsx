@@ -5,19 +5,23 @@
 import { useEffect, useRef, useState } from "react";
 import { datosIniciales } from "../altas";
 import type { Kit } from "../kit";
-import { conEvaluacion, SECCIONES_EV, type Nutri } from "./estado";
+import { cerrar, pega, SECCIONES_EV, seccionesDe, toca, vacia } from "./cuestionario";
+import { conEvaluacion, type Nutri } from "./estado";
 import M from "./motor";
+import { Pregunta } from "./Pregunta";
 
 const r1 = (x: number) => M.fmt(Math.round(x * 10) / 10);
+/** Contestó algo que no es «No». */
+const hay = (x: any) => !vacia(x) && !/^(no|nada|ninguna?)\.?$/i.test(String(x).trim());
 const v = (x: any) => (Array.isArray(x) ? (x.length ? x.join(" · ") : "—") : x || "—");
 
 export function Evaluacion({ n, guardar, aplicar, editar }: { n: Nutri; guardar: (n: Nutri) => void; aplicar: (rac: number) => void; editar: () => void }) {
   const a = n.eval!.a;
   const k: any = M.calc({ eval: n.eval, pasos: n.pasos, deficit: n.deficit });
   const fl = M.flags(a);
-  const imp = [fl.atracones ? "Tiene atracones (" + (a.frecuencia || "frecuencia sin indicar") + ")" : "", a.alergia, a.medicacion ? "Medicación: " + a.medicacion : "",
-    a.dolorDesc ? "Dolor: " + a.dolorDesc : "", a.contraDesc ? "Contraindicaciones: " + a.contraDesc : "", a.extra ? "Ejercicio extra: " + a.extra : ""].filter(Boolean);
-  const secs = n.eval!.secs || SECCIONES_EV.map((s) => ({ t: s.titulo, q: s.preguntas.map((q) => ({ id: q.id, l: q.texto })) }));
+  const imp = [fl.atracones ? "Tiene atracones (" + (a.frecuencia || "frecuencia sin indicar") + ")" : "", hay(a.alergia) ? "Alergias o intolerancias: " + a.alergia : "", hay(a.medicacion) ? "Medicación: " + a.medicacion : "", a.tca && a.tca !== "No" ? "Trastorno alimentario: " + a.tca : "",
+    hay(a.dolorDesc) ? "Dolor, lesión o prohibición médica: " + a.dolorDesc : "", hay(a.contraDesc) ? "Contraindicaciones: " + a.contraDesc : "", hay(a.extra) ? "Ejercicio extra: " + a.extra : ""].filter(Boolean);
+  const secs = n.eval!.secs || seccionesDe(a);
   return <>
     <div className="evgrid">
       <div className="panel">
@@ -49,22 +53,22 @@ export function Evaluacion({ n, guardar, aplicar, editar }: { n: Nutri; guardar:
       </div>
       <div className="panel">
         <h3>Paso 1 · Aspectos a tener en cuenta</h3>
-        <dl className="facts"><dt>Objetivo principal</dt><dd>{v(a.objetivo)}{a.objetivoDef ? " (" + a.objetivoDef + ")" : ""}</dd><dt>Cómo tratarla si no cumple</dt><dd>{v(a.trato)}</dd><dt>Menú que tiene</dt><dd>{k.sinPeso ? "—" : k.rac + " raciones"}</dd></dl>
+        <dl className="facts"><dt>Objetivo principal</dt><dd>{v(a.objetivo)}{a.objetivoDef ? " (" + a.objetivoDef + ")" : ""}</dd>{!vacia(a.frenos) && <><dt>Qué le ha frenado</dt><dd>{v(a.frenos)}</dd></>}<dt>Cómo tratarla si no cumple</dt><dd>{v(a.trato)}</dd><dt>Menú que tiene</dt><dd>{k.sinPeso ? "—" : k.rac + " raciones"}</dd></dl>
         {imp.length > 0 && <><p className="lbl2">Puntos importantes</p><ul className="imp">{imp.map((x, i) => <li key={i}>{x}</li>)}</ul></>}
         <h3 style={{ marginTop: 16 }}>Paso 2 · Cambios a realizar en el menú</h3>
-        <dl className="facts"><dt>Nº de comidas</dt><dd>{v(a.comidas)} (horarios: {v(a.horasComida)})</dd><dt>Quitar estos alimentos</dt><dd>{v(a.noQuiere)}</dd><dt>Leche</dt><dd>{v(a.leche)}</dd>
-          <dt>Incluir en el desayuno</dt><dd>{v(a.desayunoFav)}</dd><dt>Incluir en el menú</dt><dd>{v(a.platosFav)}</dd><dt>Añadir este alimento</dt><dd>{v(a.indispensable)}</dd>
+        <dl className="facts"><dt>Nº de comidas</dt><dd>{v(a.comidas)} (horarios: {v(a.horasComida)})</dd><dt>Quitar estos alimentos</dt><dd>{v(a.noQuiere)}</dd>{a.leche && <><dt>Leche</dt><dd>{v(a.leche)}</dd></>}
+          <dt>{a.platosFav ? "Incluir en el desayuno" : "Su desayuno y sus platos"}</dt><dd>{v(a.desayunoFav)}</dd>{a.platosFav && <><dt>Incluir en el menú</dt><dd>{v(a.platosFav)}</dd></>}{a.indispensable && <><dt>Añadir este alimento</dt><dd>{v(a.indispensable)}</dd></>}
           <dt>Intolerancias y medicación</dt><dd>{v(a.alergia)} · {v(a.medicacion)}</dd><dt>«Pop y no stop»</dt><dd>{v(a.popStop)}</dd></dl>
         {(n.excl || []).length > 0 && <p className="excl">🚫 El generador ya evita: <b>{n.excl!.join(", ")}</b></p>}
         <h3 style={{ marginTop: 16 }}>Paso 3 · Ejercicio</h3>
         <dl className="facts"><dt>¿Cambiar programa a gym?</dt><dd>{fl.gym ? "Sí, poner rutina para gym" : fl.rack ? "Tiene rack en casa: mira su test inicial" : "No"}</dd>
-          <dt>¿Ajustar por dolores o contraindicaciones?</dt><dd>{fl.ajuste ? "Sí: " + [a.dolorDesc, a.contraDesc].filter(Boolean).join(" y ") : "No"}</dd></dl>
+          <dt>¿Ajustar por dolores o contraindicaciones?</dt><dd>{fl.ajuste ? "Sí: " + [a.dolorDesc, a.contraDesc].filter(hay).join(" y ") : "No"}</dd></dl>
       </div>
     </div>
-    <div className="panel"><h3>Sus alimentos favoritos</h3>
+    {["fPdes", "fCdes", "fGdes", "fPcom", "fCcom", "fGcom"].some((x) => !vacia(a[x])) && <div className="panel"><h3>Sus alimentos favoritos</h3>
       <dl className="facts"><dt>Proteína en desayuno y snacks</dt><dd>{v(a.fPdes)}</dd><dt>Hidratos en desayuno y snacks</dt><dd>{v(a.fCdes)}</dd><dt>Grasa en desayuno y snacks</dt><dd>{v(a.fGdes)}</dd>
         <dt>Proteína en comida y cena</dt><dd>{v(a.fPcom)}</dd><dt>Hidratos en comida y cena</dt><dd>{v(a.fCcom)}</dd><dt>Grasa en comida y cena</dt><dd>{v(a.fGcom)}</dd></dl>
-    </div>
+    </div>}
     <div className="panel"><div className="row between"><h3 style={{ margin: 0 }}>Todas sus respuestas</h3><button className="btn sm" type="button" onClick={editar}>Editar respuestas</button></div>
       {secs.map((s: any) => <details key={s.t}><summary>{s.t}</summary><dl className="facts">{s.q.map((q: any) => <FragmentoQ key={q.id} l={q.l} val={v(a[q.id])} />)}</dl></details>)}
     </div>
@@ -72,21 +76,7 @@ export function Evaluacion({ n, guardar, aplicar, editar }: { n: Nutri; guardar:
 }
 const FragmentoQ = ({ l, val }: { l: string; val: string }) => <><dt>{l}</dt><dd>{val}</dd></>;
 
-/** Alimentos de la base de datos de un grupo, para «marca los alimentos que te gustaría incluir». */
-export function Alimentos({ grupo, val, cambiar }: { grupo: string; val: string[]; cambiar: (v: string[]) => void }) {
-  const [q, setQ] = useState("");
-  const qq = M.norm(q);
-  const seen = new Set<string>();
-  const ops = M.F.filter((f: any) => f.db && f.m === grupo && (!qq || M.norm(f.n).includes(qq))).map((f: any) => f.n as string)
-    .filter((x: string) => { const key = M.norm(x); if (seen.has(key) || val.includes(x)) return false; seen.add(key); return true; }).slice(0, 12);
-  return <>
-    {val.length > 0 && <div className="ops" style={{ marginBottom: 6 }}>{val.map((x) => <label key={x} onClick={() => cambiar(val.filter((y) => y !== x))}><input type="checkbox" checked readOnly />{x} ×</label>)}</div>}
-    <input type="search" placeholder="Buscar alimento…" value={q} onChange={(e) => setQ(e.target.value)} />
-    <div className="ops" style={{ marginTop: 6 }}>{ops.map((x: string) => <label key={x} onClick={() => cambiar([...val, x])}><input type="checkbox" checked={false} readOnly />{x}</label>)}</div>
-  </>;
-}
-
-/** Formulario de evaluación inicial (6 pasos), con las mismas preguntas que la clienta. */
+/** Formulario de evaluación inicial por partes, con las mismas preguntas que contesta la clienta. */
 export function RellenarEvaluacion({ k, c, n, listo, alta, total, intro }: { k: Kit; c: any; n: Nutri; listo: () => void; alta?: boolean; total?: number; intro?: React.ReactNode }) {
   const [a, setA] = useState<Record<string, any>>(() => ({ ...datosDeFicha(c), ...(n.eval?.a || {}) }));
   const [paso, setPaso] = useState(0);
@@ -96,10 +86,10 @@ export function RellenarEvaluacion({ k, c, n, listo, alta, total, intro }: { k: 
   /* En el alta cada paso es una página: al cambiar de paso se vuelve arriba. */
   useEffect(() => { const bd = caja.current?.closest(".ph-bd"); if (bd) bd.scrollTop = 0; }, [paso]);
   const nPasos = total || SECCIONES_EV.length;
-  const set = (id: string, val: any) => { setA((x) => ({ ...x, [id]: val })); setFalta((f) => f.filter((y) => y !== id)); };
-  const vacia = (v: any) => v == null || (Array.isArray(v) ? v.length === 0 : String(v).trim() === "");
+  const [tiene] = useState(() => { const d = datosDeFicha(c); return ["nombre", "email", "tel"].filter((x) => !vacia(d[x])); });
+  const poner = (x: Record<string, any>) => { setA((y) => ({ ...y, ...x })); setFalta((f) => f.filter((y) => !(y in x))); };
   /* En el alta de la clienta, las preguntas obligatorias de un paso hay que contestarlas antes de seguir. */
-  const pendientes = (i: number) => (alta ? SECCIONES_EV[i].preguntas.filter((q: any) => q.obligatoria && vacia(a[q.id]) && !(q.id === "peso" && a.afecta === "Sí")).map((q: any) => q.id) : []);
+  const pendientes = (i: number) => (alta ? SECCIONES_EV[i].preguntas.filter((q) => toca(q, a, tiene) && pega(q, a)).map((q) => q.id) : []);
   const irA = (i: number) => {
     for (let j = 0; j < Math.min(i, SECCIONES_EV.length); j++) {
       const f = pendientes(j);
@@ -109,7 +99,7 @@ export function RellenarEvaluacion({ k, c, n, listo, alta, total, intro }: { k: 
   };
   const guardar = () => {
     if (alta && !irA(SECCIONES_EV.length)) return;
-    k.put("clients", alta ? { ...datosIniciales(c, a), nutri: conEvaluacion(n, a) } : { ...c, nutri: conEvaluacion(n, a) });
+    k.put("clients", alta ? { ...datosIniciales(c, cerrar(a)), nutri: conEvaluacion(n, a) } : { ...c, nutri: conEvaluacion(n, a) });
     k.toast(alta ? "¡Listo! Ya estás dada de alta" : "Evaluación inicial guardada. Revisa la calculadora y aplica sus raciones.");
     listo();
   };
@@ -121,14 +111,10 @@ export function RellenarEvaluacion({ k, c, n, listo, alta, total, intro }: { k: 
       {alta && paso === 0 && intro}
       {s.intro && <p className="muted" style={{ fontSize: 13 }}>{s.intro}</p>}
       {!alta && <div className="row" style={{ margin: "0 0 14px" }}>{SECCIONES_EV.map((x, i) => <button key={x.titulo} className="chip" type="button" aria-pressed={i === paso} onClick={() => irA(i)}>{i + 1}. {x.titulo}</button>)}</div>}
-      {s.preguntas.map((q: any) => (
+      {s.preguntas.filter((q) => toca(q, a, tiene)).map((q) => (
         <div key={q.id} className={"q" + (falta.includes(q.id) ? " falta" : "")}><b>{q.texto}{q.obligatoria ? " *" : ""}</b>
           {q.ayuda && <p className="ayuda">{q.ayuda}</p>}
-          {q.tipo === "radio" ? <div className="ops">{q.opciones.map((o: string) => <label key={o}><input type="radio" name={q.id} checked={a[q.id] === o} onChange={() => set(q.id, o)} />{o}</label>)}</div>
-            : q.tipo === "check" ? <div className="ops">{q.opciones.map((o: string) => { const arr: string[] = a[q.id] || []; return <label key={o}><input type="checkbox" checked={arr.includes(o)} onChange={(e) => set(q.id, e.target.checked ? [...arr, o] : arr.filter((y) => y !== o))} />{o}</label>; })}</div>
-              : q.tipo === "foods" ? <Alimentos grupo={q.grupo} val={a[q.id] || []} cambiar={(val) => set(q.id, val)} />
-                : q.tipo === "area" ? <textarea rows={3} value={a[q.id] || ""} onChange={(e) => set(q.id, e.target.value)} />
-                  : <input type={q.tipo === "number" ? "number" : q.tipo === "date" ? "date" : "text"} value={a[q.id] || ""} onChange={(e) => set(q.id, e.target.value)} />}
+          <Pregunta q={q} a={a} poner={poner} />
         </div>))}
       <div className="row" style={{ justifyContent: "space-between" }}>
         {alta && paso === 0 ? <span /> : <button className="btn" type="button" disabled={paso === 0} onClick={() => { setPaso(paso - 1); setFalta([]); }}>← Anterior</button>}

@@ -359,3 +359,6 @@
 .fpm .valta .btn.wa:not([disabled]){background:#25d366;border-color:#25d366;color:#fff}
 .fpm .valta textarea{border:1px solid rgba(0,0,0,.15);border-radius:12px;padding:10px;font:inherit;resize:vertical}
 .fpm .valta .btn.wa{display:flex;flex-direction:row;align-items:center;justify-content:center;gap:8px}
+.fpm .nu .ev-form .ev-otra{margin-top:8px}.fpm .nu .ev-form .ev-uno{display:flex;align-items:center;gap:8px}.fpm .nu .ev-form .ev-uno+.ops{margin-top:8px}
+.fpm .nu .ev-form .ev-horas{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-top:8px;font-size:13px}.fpm .nu .ev-form .ev-horas small{flex-basis:100%;color:var(--mu)}.fpm .nu .ev-form .ev-horas label{display:flex;gap:6px;align-items:center}.fpm .nu .ev-form .ev-horas input{width:auto}
+.fpm .nu .ev-form .ev-grupo{margin-bottom:8px}.fpm .nu .ev-form .ev-grupo small{display:block;color:var(--mu);margin-bottom:4px}.fpm .nu .ev-form .ev-quita{display:flex;flex-wrap:wrap;gap:6px}.fpm .nu .ev-form .ev-quita button{border:0;background:var(--soft);color:inherit;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:600;cursor:pointer}.fpm .nu .ev-form .ev-quita [aria-pressed=true]{background:#fbe4e1;color:#8f1d14;text-decoration:line-through}
