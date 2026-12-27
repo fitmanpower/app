@@ -127,6 +127,9 @@ Lo programado lleva siempre su etiqueta y el vídeo grabado, su aviso: la sala n
 - **Textos y vídeos** (`Campos.tsx`): todo texto que ve el cliente lleva las variables para pulsar y la función las rellena al leerlo (`rellenar`, `rellenarPantallas`). Un vídeo puede ser un enlace (YouTube, Loom, Vimeo, Drive), un archivo o una grabación de pantalla de la app; al elegir una de estas se activa su enlace público.
 - **Permisos**: los onboardings, quien tenga «Productos» y pueda editar; el seguimiento, «Contratos y onboarding» (cada closer sus ventas, el coach las suyas). Las fotos y la evaluación no las ve el closer.
 - **Publicar**: fusionar, esperar a «Aplicar migraciones» y desplegar `mkt-onboarding` con `verify_jwt = false`.
+- Un paso se abre a pantalla completa hasta terminarlo; «‹ Mis pasos» o el botón atrás del móvil vuelven a la lista. Contrato, formulario y calendario van directos a su página.
+- Llamada con su coach: el calendario de tipo «Clientes» con «solo su coach» recibe el enlace del onboarding (`?volver=`) y usa el coach de esa venta, aunque aún no esté en su ficha.
+- Logo en la foto del grupo (`logo.ts`): se le quita el fondo liso y pasan a blanco o negro los colores que se confunden con el color elegido.
 
 ## Contratos (/productos/contratos)
 - **Qué es**: contratos con firma, sin servicio externo. Plantilla con variables (`{{precio}}`, `{{duracion}}`, `{{forma_pago}}`…) que se rellenan con la venta (`mkt_compras` y `mkt_cobros`); el cliente abre `/firma/<token>`, pone sus datos, lee el contrato ya relleno, lo firma y envía, y recibe el PDF.

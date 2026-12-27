@@ -1,4 +1,5 @@
 // Lectura y guardado de onboardings (mkt_onb_*). Empezarlos, el grupo de WhatsApp y los pasos del cliente los lleva la función mkt-onboarding.
+import { contrastar, quitarFondo, recorte } from "./logo";
 import { supabase } from "@/lib/supabase";
 import { fallo } from "@/marketing/datos/sesion";
 import { claveFoto, conBase, pantallaAlDia, type Contenido, tipoMedia, type FotoGrupo, type Grupo, type Hechos, type Imagen, type Media, type Pantalla, type Resultado, type TipoPaso } from "./onboarding";
@@ -60,13 +61,24 @@ export async function subirImagen(eid: string, f: File): Promise<string> {
   return publicar(eid, f);
 }
 
+const logos = new Map<string, Promise<HTMLCanvasElement>>();
+/** El logo sin fondo, sin márgenes y con los colores que haga falta para verse sobre «fondo». */
+export function logoListo(url: string, fondo: string): Promise<HTMLCanvasElement> {
+  const k = url + "|" + fondo, ya = logos.get(k); if (ya) return ya;
+  const hacer = async () => {
+    const i = new Image(); i.crossOrigin = "anonymous"; i.src = url; await i.decode().catch(() => { throw new Error("No se pudo abrir el logo del grupo."); });
+    const e = Math.min(1, 640 / Math.max(i.width, i.height)), c = document.createElement("canvas"), x = c.getContext("2d", { willReadFrequently: true })!; c.width = Math.max(1, Math.round(i.width * e)); c.height = Math.max(1, Math.round(i.height * e)); x.drawImage(i, 0, 0, c.width, c.height);
+    const d = x.getImageData(0, 0, c.width, c.height); quitarFondo(d.data, c.width, c.height); contrastar(d.data, c.width, c.height, fondo); const r = recorte(d.data, c.width, c.height), z = document.createElement("canvas"); z.width = r.w; z.height = r.h; z.getContext("2d")!.putImageData(d, -r.x, -r.y); return z;
+  };
+  const p = hacer(); if (logos.size > 60) logos.clear(); logos.set(k, p); p.catch(() => logos.delete(k)); return p;
+}
 /** El emoji o el logo sobre su color, en un cuadrado: es lo que WhatsApp admite como foto de grupo. */
 async function dibujarFoto(f: FotoGrupo): Promise<File> {
   const c = document.createElement("canvas"), x = c.getContext("2d")!; c.width = c.height = 640;
   x.fillStyle = f.fondo || "#f9b900"; x.fillRect(0, 0, 640, 640);
   if (f.logo) {
-    const i = new Image(); i.crossOrigin = "anonymous"; i.src = f.logo; await i.decode().catch(() => { throw new Error("No se pudo abrir el logo del grupo."); });
-    const k = 520 / Math.max(i.width, i.height); x.imageSmoothingQuality = "high"; x.drawImage(i, 320 - (i.width * k) / 2, 320 - (i.height * k) / 2, i.width * k, i.height * k); return aJpg(c);
+    const l = await logoListo(f.logo, x.fillStyle), k = Math.min(560 / Math.max(l.width, l.height), 600 / Math.hypot(l.width, l.height)); // que quepa en el círculo
+    x.imageSmoothingQuality = "high"; x.drawImage(l, 320 - (l.width * k) / 2, 320 - (l.height * k) / 2, l.width * k, l.height * k); return aJpg(c);
   }
   x.font = '330px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif'; x.fillStyle = "#111"; x.textAlign = "center"; x.textBaseline = "alphabetic";
   const m = x.measureText(f.emoji!); x.fillText(f.emoji!, 320 + (m.actualBoundingBoxLeft - m.actualBoundingBoxRight) / 2, 320 + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);

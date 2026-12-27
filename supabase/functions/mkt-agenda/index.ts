@@ -98,8 +98,8 @@ async function agendaDe(slugIn: string) {
 }
 
 /** Calendario de clientes con «solo su coach»: busca al cliente (enlace personal, email o teléfono) y deja solo a su coach.
- *  bloquear = no se sabe quién es (o no tiene coach) y el calendario no deja reservar así. */
-async function soloSuCoach(a: Agenda, q: { l?: unknown; email?: unknown; telefono?: unknown }): Promise<{ a: Agenda; coach: string | null; bloquear: boolean }> {
+ *  onb = viene de su onboarding: vale el coach de esa venta. bloquear = no se sabe quién es (o no tiene coach) y el calendario no deja reservar así. */
+async function soloSuCoach(a: Agenda, q: { l?: unknown; email?: unknown; telefono?: unknown; onb?: unknown }): Promise<{ a: Agenda; coach: string | null; bloquear: boolean }> {
   const rc = a.reparto_cfg ?? {};
   if (a.tipo !== "clientes" || !rc.solo_coach) return { a, coach: null, bloquear: false };
   const eid = a.empresa_id;
@@ -116,6 +116,12 @@ async function soloSuCoach(a: Agenda, q: { l?: unknown; email?: unknown; telefon
   if (!cl?.coach_id && email) ({ data: cl } = await db.from("mkt_cl_clientes").select("coach_id").eq("empresa_id", eid).ilike("email", email).not("coach_id", "is", null).limit(1).maybeSingle());
   if (!cl?.coach_id && tel9.length === 9) ({ data: cl } = await db.from("mkt_cl_clientes").select("coach_id").eq("empresa_id", eid).ilike("telefono", `%${tel9}`).not("coach_id", "is", null).limit(1).maybeSingle());
   const coaches: { nombre?: string | null; email?: string | null; user_id?: string | null }[] = [];
+  // Viene de su onboarding: el coach es el de esa venta, aunque aún no esté en su ficha.
+  if (typeof q.onb === "string" && /^[0-9a-f]{48}$/.test(q.onb)) {
+    const { data: o } = await db.from("mkt_onboardings").select("coach,compra_id").eq("token", q.onb).eq("empresa_id", eid).neq("estado", "anulado").maybeSingle();
+    const { data: v } = o?.compra_id ? await db.from("mkt_compras").select("coach").eq("id", o.compra_id).maybeSingle() : { data: null };
+    const nombre = v?.coach?.trim() || o?.coach; if (nombre) coaches.push({ nombre });
+  }
   if (cl?.coach_id) { const { data: c } = await db.from("mkt_cl_equipo").select("nombre,email,user_id").eq("id", cl.coach_id).maybeSingle(); if (c) coaches.push(c); }
   if (p?.coach) coaches.push({ nombre: p.coach });
   if (coaches.length) {
@@ -1290,7 +1296,7 @@ Deno.serve(async (req) => {
     }
 
     if (accion === "huecos") {
-      const sc = await soloSuCoach(a, { l: body.l, email: body.email, telefono: body.telefono });
+      const sc = await soloSuCoach(a, { l: body.l, onb: body.onb, email: body.email, telefono: body.telefono });
       if (sc.bloquear) return json({ huecos: [], sin_coach: true });
       const { huecos } = await huecosDe(sc.a);
       return json({ huecos: huecos.map((h) => ({ inicio: h.inicio })) });
@@ -1317,7 +1323,7 @@ Deno.serve(async (req) => {
 
       // Calendario de clientes «solo su coach»: la hora tiene que estar libre con su coach.
       const fj = frm ? {} as Record<string, string> : ordenar(preguntas, r).fijos;
-      const sc = await soloSuCoach(a, { l: body.l, email: ctFrm?.email ?? body.contacto?.email ?? fj.email, telefono: ctFrm?.telefono ?? body.contacto?.telefono ?? fj.telefono });
+      const sc = await soloSuCoach(a, { l: body.l, onb: body.onb, email: ctFrm?.email ?? body.contacto?.email ?? fj.email, telefono: ctFrm?.telefono ?? body.contacto?.telefono ?? fj.telefono });
       if (sc.bloquear) return json({ error: "No encontramos a tu coach con estos datos. Pídele que te mande su enlace, por favor." }, 400);
       const { huecos, equipo } = await huecosDe(sc.a);
       const h = huecos.find((x) => x.inicio === new Date(body.inicio).toISOString());
