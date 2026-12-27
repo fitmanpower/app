@@ -12,7 +12,7 @@ export type OnbElegido = { /** null = hay varios y falta elegir. */ plantilla: s
 export type Alta = { contrato: ContratoElegido | null; onb: OnbElegido | null };
 /** Lo que se hace nada más empezar. */
 const alEmpezar = (p: Plantilla) => p.contenido.flujo.filter((r) => r.cuando.t === "empieza").flatMap((r) => r.haz).filter((a) => a.tipo !== "esperar").map((a) => resumenAccion(a));
-const firma = (p: Plantilla | undefined) => !!p?.contenido.pasos.some((x) => x.tipo === "contrato");
+const firma = (p: Plantilla | undefined) => !!p?.contenido.pasos.some((x) => x.tipo === "contrato" && !x.oculto);
 
 export function AltaAlCerrar({ onOnb, ...c }: React.ComponentProps<typeof ContratoAlCerrar> & { onOnb: (o: OnbElegido | null) => void }) {
   const { eid, producto, cita, yaCerrada } = c;

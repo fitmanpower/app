@@ -1,7 +1,7 @@
 // Lectura y guardado de onboardings (mkt_onb_*). Empezarlos, el grupo de WhatsApp y los pasos del cliente los lleva la función mkt-onboarding.
 import { supabase } from "@/lib/supabase";
 import { fallo } from "@/marketing/datos/sesion";
-import { claveFoto, conBase, pantallaAlDia, type Contenido, type FotoGrupo, type Grupo, type Hechos, type Pantalla, type Resultado, type TipoPaso } from "./onboarding";
+import { claveFoto, conBase, pantallaAlDia, type Contenido, tipoMedia, type FotoGrupo, type Grupo, type Hechos, type Imagen, type Media, type Pantalla, type Resultado, type TipoPaso } from "./onboarding";
 
 export type Plantilla = { id: string; empresa_id: string; nombre: string; productos: string[]; contenido: Contenido; /** Sale al cerrar la venta de sus productos. */ activa: boolean; archivada: boolean; updated_at: string };
 export type Guia = { id: string; empresa_id: string; nombre: string; pantallas: Pantalla[]; archivada: boolean; updated_at: string };
@@ -39,20 +39,35 @@ export async function asociar(eid: string, plantilla: string, producto: string, 
   const p = (await leerPlantillas(eid)).find((x) => x.id === plantilla); if (!p) throw new Error("Ese onboarding ya no existe.");
   await guardarPlantilla({ id: p.id, empresa_id: eid, productos: [...p.productos.filter((x) => x !== producto), ...(si ? [producto] : [])] });
 }
-/** Imagen de una explicación: pública, porque la ve el cliente sin entrar en la app. */
-export async function subirImagen(eid: string, f: File): Promise<string> {
-  if (!f.type.startsWith("image/")) throw new Error("Tiene que ser una imagen.");
-  if (f.size > 10 * 1024 * 1024) throw new Error("La imagen puede ocupar como mucho 10 MB.");
+const MAX = 50 * 1024 * 1024;
+async function publicar(eid: string, f: File): Promise<string> {
   const ext = (f.name.split(".").pop() || "png").toLowerCase().replace(/[^a-z0-9]/g, ""), ruta = `onboarding/${eid}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`, c = supabase().storage.from("mkt-portadas");
   const { error } = await c.upload(ruta, f, { upsert: false, contentType: f.type });
   if (error) throw new Error("No se pudo subir: " + error.message);
   return c.getPublicUrl(ruta).data.publicUrl;
 }
+/** Vídeo, foto, audio o documento para un WhatsApp o un ejercicio: público, porque lo abren WhatsApp y el cliente. */
+export async function subirMedia(eid: string, f: File, solo?: Media["tipo"]): Promise<Media> {
+  const tipo = tipoMedia(f.type || (/\.(mp4|mov|m4v|webm)$/i.test(f.name) ? "video/mp4" : ""));
+  if (solo && tipo !== solo) throw new Error(solo === "video" ? "Tiene que ser un vídeo." : "Ese archivo no es del tipo que toca.");
+  if (f.size > MAX) throw new Error(`${tipo === "video" ? "Ese vídeo" : "Ese archivo"} pesa ${Math.round(f.size / 1048576)} MB y el máximo son 50. Recórtalo o bájale la calidad a 720p.`);
+  return { tipo, url: await publicar(eid, f), nombre: f.name.slice(0, 120), mime: f.type || undefined };
+}
+/** Imagen de una explicación: pública, porque la ve el cliente sin entrar en la app. */
+export async function subirImagen(eid: string, f: File): Promise<string> {
+  if (!f.type.startsWith("image/")) throw new Error("Tiene que ser una imagen.");
+  if (f.size > 10 * 1024 * 1024) throw new Error("La imagen puede ocupar como mucho 10 MB.");
+  return publicar(eid, f);
+}
 
-/** El emoji sobre su color, en un cuadrado: es lo que WhatsApp admite como foto de grupo. */
-async function dibujarEmoji(f: FotoGrupo): Promise<File> {
+/** El emoji o el logo sobre su color, en un cuadrado: es lo que WhatsApp admite como foto de grupo. */
+async function dibujarFoto(f: FotoGrupo): Promise<File> {
   const c = document.createElement("canvas"), x = c.getContext("2d")!; c.width = c.height = 640;
   x.fillStyle = f.fondo || "#f9b900"; x.fillRect(0, 0, 640, 640);
+  if (f.logo) {
+    const i = new Image(); i.crossOrigin = "anonymous"; i.src = f.logo; await i.decode().catch(() => { throw new Error("No se pudo abrir el logo del grupo."); });
+    const k = 520 / Math.max(i.width, i.height); x.imageSmoothingQuality = "high"; x.drawImage(i, 320 - (i.width * k) / 2, 320 - (i.height * k) / 2, i.width * k, i.height * k); return aJpg(c);
+  }
   x.font = '330px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif'; x.fillStyle = "#111"; x.textAlign = "center"; x.textBaseline = "alphabetic";
   const m = x.measureText(f.emoji!); x.fillText(f.emoji!, 320 + (m.actualBoundingBoxLeft - m.actualBoundingBoxRight) / 2, 320 + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
   return aJpg(c);
@@ -64,9 +79,9 @@ export async function fotoCuadrada(f: File): Promise<File> {
   const b = await createImageBitmap(f).catch(() => { throw new Error("Esa imagen no se puede abrir. Prueba con un JPG o un PNG."); }), l = Math.min(b.width, b.height), c = document.createElement("canvas"); c.width = c.height = 640;
   const x = c.getContext("2d")!; x.fillStyle = "#fff"; x.fillRect(0, 0, 640, 640); x.drawImage(b, (b.width - l) / 2, (b.height - l) / 2, l, l, 0, 0, 640, 640); return aJpg(c);
 }
-/** Antes de guardar: dibuja y sube las fotos de emoji que hayan cambiado. */
+/** Antes de guardar: dibuja y sube las fotos de emoji o logo que hayan cambiado. */
 export async function conFotos(eid: string, c: Contenido): Promise<Contenido> {
-  const lista = async (f: FotoGrupo): Promise<FotoGrupo> => (!f.emoji || (f.url && f.hecha === claveFoto(f)) ? f : { ...f, url: await subirImagen(eid, await dibujarEmoji(f)), hecha: claveFoto(f) });
+  const lista = async (f: FotoGrupo): Promise<FotoGrupo> => (!claveFoto(f) || (f.url && f.hecha === claveFoto(f)) ? f : { ...f, url: await subirImagen(eid, await dibujarFoto(f)), hecha: claveFoto(f) });
   return { ...c, flujo: await Promise.all(c.flujo.map(async (r) => ({ ...r, haz: await Promise.all(r.haz.map(async (a) => {
     if (a.tipo !== "grupo" || !a.foto || a.foto.modo === "no") return a;
     const f = a.foto; return { ...a, foto: { ...f, ...(f.una ? { una: await lista(f.una) } : {}), ...(f.modo === "coach" && f.coach ? { coach: Object.fromEntries(await Promise.all(Object.entries(f.coach).map(async ([k, x]) => [k, await lista(x)] as const))) } : {}) } };
@@ -98,6 +113,12 @@ export async function abrirArchivo(ruta: string) {
   const w = window.open("", "_blank"), { data, error } = await supabase().storage.from("mkt-onboarding").createSignedUrl(ruta, 300);
   if (error || !data) { w?.close(); throw new Error("No se pudo abrir el archivo."); }
   if (w) { w.opener = null; w.location.href = data.signedUrl; } else window.location.href = data.signedUrl;
+}
+/** Librería de ejercicios de Clientes, para no volver a subir un vídeo que ya está. */
+export async function buscarEjercicios(eid: string, t: string): Promise<{ id: string; nombre: string; video: string }[]> {
+  let q = supabase().from("mkt_cl_ejercicios").select("id,nombre,video").eq("empresa_id", eid).like("video", "https://%").order("nombre").limit(12);
+  for (const w of t.trim().split(/\s+/).filter(Boolean).slice(0, 5)) q = q.ilike("nombre", `%${w.replace(/[%_\\]/g, "\\$&")}%`);
+  const { data, error } = await q; fallo(error); return data ?? [];
 }
 // Para elegir en el editor. Quien no ve ese apartado se queda con la lista vacía.
 type Cosa = { id: string; nombre: string };
@@ -135,18 +156,25 @@ export const marcarPaso = (id: string, paso: string, hecho: boolean) => llamar<{
 export const repetirAccion = (id: string, que: string) => llamar<{ accion?: Resultado }>("repetir", { id, que }, true);
 export const reenviar = (id: string) => llamar<{ para: string }>("reenviar", { id }, true);
 export const anular = (id: string) => llamar<{ ok: true }>("anular", { id }, true);
+/** La IA dibuja una ilustración y queda guardada. Pesa poco: la ve el cliente en el móvil. */
+export async function ilustrar(eid: string, que: string): Promise<string> {
+  const x = await llamar<{ mime: string; data: string }>("dibujar", { empresa: eid, que }, true), i = new Image(); i.src = `data:${x.mime};base64,${x.data}`; await i.decode();
+  const k = Math.min(1, 1000 / Math.max(i.width, i.height)), c = document.createElement("canvas"); c.width = Math.round(i.width * k); c.height = Math.round(i.height * k); c.getContext("2d")!.drawImage(i, 0, 0, c.width, c.height);
+  return subirImagen(eid, await aJpg(c));
+}
 export const enlaceDe = (token: string) => `${window.location.origin}/bienvenida/${token}`;
 
 // ───── Cliente ─────
-export type PasoCliente = { id: string; tipo: TipoPaso; titulo: string; texto: string; opcional: boolean; hecho: boolean; abierto: boolean; enlace?: string | null; piezas?: { id: string; t: string; opcional: boolean; foto: boolean; archivos: { id: string; nombre: string }[] }[]; url?: string; entero?: boolean; boton?: string; pantallas?: Pantalla[] };
+export type PasoCliente = { id: string; tipo: TipoPaso; titulo: string; texto: string; opcional: boolean; hecho: boolean; abierto: boolean; enlace?: string | null; piezas?: { id: string; t: string; opcional: boolean; foto: boolean; video?: boolean; url?: string; texto?: string; archivos: { id: string; nombre: string }[] }[]; imagen?: Imagen | null; url?: string; entero?: boolean; boton?: string; pantallas?: Pantalla[] };
 export type LeidoCliente = { estado: "en_curso" | "terminado" | "anulado"; titulo: string; texto: string; pasos: PasoCliente[]; fin: { titulo: string; texto: string }; app: { ios: string; android: string; texto: string }; grupo: { url: string } | null; datos: { nombre: string; email: string; tel: string } };
 export const leerComoCliente = (t: string) => llamar<LeidoCliente>("leer", { t }, false);
 export const hechoCliente = (t: string, paso: string) => llamar<{ terminado: boolean }>("hecho", { t, paso }, false);
 export const evaluacionCliente = (t: string, paso: string, a: Record<string, unknown>) => llamar<{ terminado: boolean }>("evaluacion", { t, paso, a }, false);
 export const quitarArchivo = (t: string, id: string) => llamar<{ ok: true }>("quitar", { t, id }, false);
-export async function subirArchivo(t: string, paso: string, pieza: string, f: File, mini: string | null) {
+export async function subirArchivo(t: string, paso: string, pieza: string, f: File, mini: string | null, progreso?: (p: number) => void) {
+  if (f.size > MAX) throw new Error(f.type.startsWith("video/") ? "Ese vídeo pesa más de 50 MB. Grábalo aquí con «Grabar vídeo» o recórtalo un poco." : "El archivo puede ocupar como mucho 50 MB.");
   const x = await llamar<{ id: string; url: string }>("subir", { t, paso, pieza, nombre: f.name, mime: f.type, bytes: f.size }, false);
-  const r = await fetch(x.url, { method: "PUT", headers: { "content-type": f.type || "application/octet-stream" }, body: f }).catch(() => null);
-  if (!r?.ok) throw new Error("No se ha podido subir. Mira tu conexión y prueba otra vez.");
+  const ok = await new Promise<boolean>((fin) => { const r = new XMLHttpRequest(); r.open("PUT", x.url); r.setRequestHeader("content-type", f.type || "application/octet-stream"); r.upload.onprogress = (e) => { if (e.lengthComputable) progreso?.(e.loaded / e.total); }; r.onload = () => fin(r.status >= 200 && r.status < 300); r.onerror = r.onabort = () => fin(false); r.send(f); });
+  if (!ok) throw new Error("No se ha podido subir. Mira tu conexión y prueba otra vez.");
   await llamar("subido", { t, id: x.id, mini }, false);
 }

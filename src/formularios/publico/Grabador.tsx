@@ -13,11 +13,11 @@ const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).
 const puedeGrabar = () => typeof window !== "undefined" && !!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== "undefined";
 
 type Estado =
-  | { t: "inicio" } | { t: "permiso" } | { t: "listo" } | { t: "grabando"; desde: number }
+  | { t: "inicio" } | { t: "permiso" } | { t: "listo" } | { t: "cuenta"; n: number } | { t: "grabando"; desde: number }
   | { t: "revisar"; blob: Blob; url: string; seg: number } | { t: "subiendo"; p: number } | { t: "hecho" } | { t: "error"; msg: string };
 
-export function Grabador({ tipo, segundos = 120, valor, onValor, subir, local }: {
-  tipo: "video" | "audio"; segundos?: number; valor: Valor; onValor: (v: Valor) => void; subir: Subida; local?: boolean;
+export function Grabador({ tipo, segundos = 120, cuenta = 0, valor, onValor, subir, local }: {
+  tipo: "video" | "audio"; segundos?: number; /** Cuenta atrás antes de grabar, para colocarse. */ cuenta?: number; valor: Valor; onValor: (v: Valor) => void; subir: Subida; local?: boolean;
 }) {
   const [e, setE] = useState<Estado>(valor?.archivo ? { t: "hecho" } : { t: "inicio" });
   const [seg, setSeg] = useState(0);
@@ -30,7 +30,7 @@ export function Grabador({ tipo, segundos = 120, valor, onValor, subir, local }:
 
   const parar = () => { stream.current?.getTracks().forEach((t) => t.stop()); stream.current = null; };
   useEffect(() => () => parar(), []);
-  useEffect(() => { if (vivo.current && stream.current && (e.t === "listo" || e.t === "grabando")) { vivo.current.srcObject = stream.current; vivo.current.play().catch(() => {}); } }, [e.t]);
+  useEffect(() => { if (vivo.current && stream.current && (e.t === "listo" || e.t === "cuenta" || e.t === "grabando")) { vivo.current.srcObject = stream.current; vivo.current.play().catch(() => {}); } }, [e.t]);
 
   // Contador mientras graba; corta solo al llegar al máximo.
   useEffect(() => {
@@ -74,6 +74,11 @@ export function Grabador({ tipo, segundos = 120, valor, onValor, subir, local }:
     setE({ t: "grabando", desde });
   };
 
+  // La cuenta atrás; al llegar a cero, graba.
+  const arranca = useRef(empezar); useEffect(() => { arranca.current = empezar; });
+  const quedan = e.t === "cuenta" ? e.n : -1;
+  useEffect(() => { if (quedan < 0) return; const i = setTimeout(() => (quedan <= 1 ? arranca.current() : setE({ t: "cuenta", n: quedan - 1 })), 1000); return () => clearTimeout(i); }, [quedan]);
+
   const usar = async (blob: Blob, meta: { nombre: string; segundos?: number; grabado: boolean }) => {
     if (local) { onValor({ archivo: "vista-previa", nombre: meta.nombre }); setE({ t: "hecho" }); return; }
     setE({ t: "subiendo", p: 0 });
@@ -110,12 +115,12 @@ export function Grabador({ tipo, segundos = 120, valor, onValor, subir, local }:
         </div>
       )}
       {e.t === "permiso" && <p className="ff-nota">Dale permiso a {tipo === "video" ? "la cámara y el micrófono" : "el micrófono"} en el aviso del navegador…</p>}
-      {(e.t === "listo" || e.t === "grabando") && (
+      {(e.t === "listo" || e.t === "cuenta" || e.t === "grabando") && (
         <div className="ff-grab-vivo">
-          {tipo === "video" ? <video ref={vivo} muted playsInline className="ff-video espejo" /> : <div className={"ff-onda" + (e.t === "grabando" ? " on" : "")}><span /><span /><span /><span /><span /></div>}
+          {tipo === "video" ? <div className="ff-vivo"><video ref={vivo} muted playsInline className="ff-video espejo" />{e.t === "cuenta" && <b role="status">{e.n}</b>}</div> : <div className={"ff-onda" + (e.t === "grabando" ? " on" : "")}><span /><span /><span /><span /><span /></div>}
           <div className="ff-grab-bar">
-            {e.t === "listo"
-              ? <><button type="button" className="ff-btn rec" onClick={empezar}>● Empezar a grabar</button><button type="button" className="ff-btn-sec" onClick={() => { parar(); setE({ t: "inicio" }); }}>Cancelar</button></>
+            {e.t === "cuenta" ? <button type="button" className="ff-btn-sec" onClick={() => setE({ t: "listo" })}>Parar la cuenta atrás</button> : e.t === "listo"
+              ? <><button type="button" className="ff-btn rec" onClick={() => (cuenta ? setE({ t: "cuenta", n: cuenta }) : empezar())}>● Empezar a grabar</button><button type="button" className="ff-btn-sec" onClick={() => { parar(); setE({ t: "inicio" }); }}>Cancelar</button></>
               : <><span className="ff-rec">● {mmss(seg)} / {mmss(segundos)}</span><button type="button" className="ff-btn" onClick={() => rec.current?.stop()}>■ Parar</button></>}
           </div>
         </div>

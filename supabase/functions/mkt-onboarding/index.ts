@@ -6,12 +6,14 @@
 //   POST ?accion=leer      {t}                          lo que ve el cliente con su enlace
 //   POST ?accion=hecho     {t, paso}                    POST ?accion=evaluacion {t, paso, a}
 //   POST ?accion=subir     {t, paso, pieza, nombre, mime, bytes} → subida firmada      ?accion=subido {t, id, mini?}      ?accion=quitar {t, id}
+//   POST ?accion=dibujar   (JWT) {empresa, que}         una ilustración para una explicación, hecha por la IA
 //   POST ?accion=tick      (cron o entrada en un grupo, x-sync-key) {jid?}
 // Despliegue con verify_jwt = false: la función valida el JWT, el enlace del cliente o la clave del cron.
 // El enlace puede acabar en un grupo de WhatsApp: con él nunca se devuelve lo que el cliente respondió ni sus fotos.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { abierto, accionesDe, avance, completo, conBase, cumple, diaInicio, emailValido, espera, estaDentro, grupoDe, GRUPO_BASE, pantallaAlDia, participantes, pendiente, quienEntra, rellenar, resumenAccion, tel9, telWa, tocan, webFuera, type Accion, type CfgGrupo, type Contenido, type Grupo, type Hechos, type Marcha, type Momento, type Paso, type Regla, type Resultado } from "./onboarding.ts";
+import { abierto, accionesDe, avance, completo, conBase, cumple, diaInicio, emailValido, espera, estaDentro, grupoDe, GRUPO_BASE, pantallaAlDia, participantes, pendiente, quienEntra, rellenar, resumenAccion, tel9, telWa, tocan, sinOcultos, webFuera, type Media, type Accion, type CfgGrupo, type Contenido, type Grupo, type Hechos, type Marcha, type Momento, type Paso, type Regla, type Resultado } from "./onboarding.ts";
 import { enviar as enviarEmail } from "./correo.ts";
+import { dibujar } from "./dibujar.ts";
 import { conEvaluacion, datosIniciales, menuInicial, nutriDe, tareasDePrograma } from "./clientes/altas.ts";
 import { aDoc, aFila, type Doc } from "./clientes/modelo.ts";
 import { tareasSeguimiento } from "./clientes/seguimiento.ts";
@@ -59,17 +61,17 @@ const poner = async (o: Onb, col: "pasos" | "acciones" | "privado", clave: strin
 
 // ───── WhatsApp: solo con números conectados por QR (la API oficial de Meta no crea grupos normales) ─────
 type Num = { herramienta: string; datos: Fila };
-type Evo = (ruta: string, cuerpo?: unknown) => Promise<Fila>;
+type Evo = (ruta: string, cuerpo?: unknown, tope?: number) => Promise<Fila>;
 async function whatsapp(eid: string): Promise<{ nums: Num[]; de: (n: Num) => { evo: Evo; ins: string } }> {
   const [{ data: ns, error }, { data: sv }] = await Promise.all([
     db.from("mkt_credenciales").select("herramienta,datos").eq("empresa_id", eid).like("herramienta", "wa\\_%"),
     db.from("mkt_credenciales").select("secreto,datos").eq("empresa_id", eid).eq("herramienta", "evolution").maybeSingle()]);
   mal(error);
   const nums = ((ns ?? []) as Num[]).filter((x) => x.datos?.modo === "evo" && x.datos?.instancia);
-  const evo: Evo = async (ruta, cuerpo) => {
+  const evo: Evo = async (ruta, cuerpo, tope = 60_000) => {
     if (!sv?.secreto || !sv.datos?.url) throw new Error("Falta el servidor de WhatsApp en Conexiones");
     const r = await fetch(String(sv.datos.url).replace(/\/+$/, "") + ruta, { method: cuerpo === undefined ? "GET" : "POST", headers: { apikey: sv.secreto, "content-type": "application/json" },
-      body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo), signal: AbortSignal.timeout(60_000) });
+      body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo), signal: AbortSignal.timeout(tope) });
     const t = await r.text(); let j: Fila = {}; try { j = JSON.parse(t); } catch { /* texto */ }
     if (!r.ok) throw new Error(`WhatsApp ${r.status}: ${String(j?.response?.message ?? j?.message ?? t).slice(0, 160)}`);
     return j;
@@ -125,7 +127,18 @@ async function grupoPrevio(o: Pick<Onb, "empresa_id" | "persona_id" | "compra_id
 }
 const guardarGrupo = async (o: Onb, g: Grupo) => { o.grupo = g; const { error } = await db.from("mkt_onboardings").update({ grupo: g }).eq("id", o.id); mal(error); };
 const leerDentro = async (evo: Evo, ins: string, jid: string) => participantes(await evo(`/group/participants/${ins}?groupJid=${encodeURIComponent(jid)}`));
-const mandar = (evo: Evo, ins: string, a: string, texto: string) => evo(`/message/sendText/${ins}`, { number: a, text: texto });
+const TIPO_WA = { video: "video", imagen: "image", documento: "document" } as const;
+/** Un WhatsApp. Con archivo, el texto va debajo (o aparte, si es largo o es una nota de voz). */
+async function mandar(evo: Evo, ins: string, a: string, texto: string, m?: Media | null) {
+  if (m && !m.url) throw new Error("Falta subir el archivo del mensaje");
+  if (m) {
+    const junto = m.tipo !== "audio" && texto.length <= 1000;
+    if (m.tipo === "audio") await evo(`/message/sendWhatsAppAudio/${ins}`, { number: a, audio: m.url, encoding: true }, 110_000);
+    else await evo(`/message/sendMedia/${ins}`, { number: a, mediatype: TIPO_WA[m.tipo], mimetype: m.mime || undefined, media: m.url, fileName: m.nombre || m.url.split("/").pop(), caption: junto && texto ? texto : undefined }, 110_000);
+    if (junto || !texto) return;
+  }
+  await evo(`/message/sendText/${ins}`, { number: a, text: texto });
+}
 
 /** Crea el grupo o sigue con uno que ya existe. Lo que haya que escribir en él espera en «cola» a que el cliente esté dentro. */
 async function montarGrupo(id: string, modo: "nuevo" | "previo" | "enlace" | "faltan", urlDada = "") {
@@ -201,13 +214,13 @@ async function montarGrupo(id: string, modo: "nuevo" | "previo" | "enlace" | "fa
   }
 }
 /** Escribe en su grupo desde el número elegido. Si ese no está dentro, desde el que lleva el grupo. */
-async function alGrupo(o: Onb, wa: Wa, eq: Equipo, texto: string, desde?: string): Promise<string> {
+async function alGrupo(o: Onb, wa: Wa, eq: Equipo, texto: string, desde?: string, m?: Media | null): Promise<string> {
   const lleva = wa.nums.find((x) => x.herramienta === o.grupo.numero), n = desde ? numeroDe(wa, eq, desde) : null;
-  if (n && n !== lleva) try { const { evo, ins } = wa.de(n); await mandar(evo, ins, o.grupo.jid!, texto); return nombreNum(n); }
+  if (n && n !== lleva) try { const { evo, ins } = wa.de(n); await mandar(evo, ins, o.grupo.jid!, texto, m); return nombreNum(n); }
   // Solo si WhatsApp ha dicho que no: con un corte no se sabe si salió.
   catch (e) { if (!lleva || !err(e).startsWith("WhatsApp ")) throw e; }
   if (!lleva) throw new Error("El número que lleva el grupo ya no está conectado");
-  const { evo, ins } = wa.de(lleva); await mandar(evo, ins, o.grupo.jid!, texto); return nombreNum(lleva);
+  const { evo, ins } = wa.de(lleva); await mandar(evo, ins, o.grupo.jid!, texto, m); return nombreNum(lleva);
 }
 /** El cliente ya está en el grupo: salen los mensajes que esperaban, en orden y una sola vez. */
 async function entro(o: Onb) {
@@ -215,7 +228,7 @@ async function entro(o: Onb) {
     .eq("id", o.id).eq("grupo->>estado", "esperando").select("*").maybeSingle(); mal(error);
   if (!data) return;
   const cola = [...(o.grupo.cola ?? [])];
-  try { if (cola.length) { const [wa, eq] = await Promise.all([whatsapp(o.empresa_id), equipoDe(o)]); while (cola.length) { await alGrupo(o, wa, eq, cola[0].t, cola[0].desde); cola.shift(); } } }
+  try { if (cola.length) { const [wa, eq] = await Promise.all([whatsapp(o.empresa_id), equipoDe(o)]); while (cola.length) { await alGrupo(o, wa, eq, cola[0].t, cola[0].desde, cola[0].media); cola.shift(); } } }
   catch (e) {
     // Vuelve a esperar: el repaso lo intenta otra vez, hasta 10 veces.
     const intentos = (o.grupo.intentos ?? 0) + 1, detalle = "El mensaje del grupo no ha salido: " + err(e);
@@ -305,18 +318,18 @@ async function hacer(o: Onb, a: Accion, resp: Vivo["respuestas"]): Promise<{ ok:
       o.grupo = (await releer(o.id)).grupo;
       if (o.grupo.estado !== "listo") {
         // Aún no está dentro (o el grupo no ha salido bien): espera a que entre.
-        const { data, error } = await db.from("mkt_onboardings").update({ grupo: { ...o.grupo, cola: [...(o.grupo.cola ?? []), { t: texto, ...(a.desde ? { desde: a.desde } : {}) }] } }).eq("id", o.id).or("grupo->>estado.is.null,grupo->>estado.neq.listo").select("grupo"); mal(error);
+        const { data, error } = await db.from("mkt_onboardings").update({ grupo: { ...o.grupo, cola: [...(o.grupo.cola ?? []), { t: texto, ...(a.desde ? { desde: a.desde } : {}), ...(a.media ? { media: a.media } : {}) }] } }).eq("id", o.id).or("grupo->>estado.is.null,grupo->>estado.neq.listo").select("grupo"); mal(error);
         if (data?.length) { o.grupo = data[0].grupo; return bien("Saldrá en cuanto entre en el grupo"); }
         o.grupo = (await releer(o.id)).grupo;
       }
-      return bien(`Enviado a su grupo desde ${await alGrupo(o, wa, eq, texto, a.desde)}`);
+      return bien(`Enviado a su grupo desde ${await alGrupo(o, wa, eq, texto, a.desde, a.media)}`);
     }
     const p = a.a === "coach" ? eq.coach : a.a === "closer" ? eq.closer : a.a === "equipo" ? eq.todos.find((x) => x.id === a.equipo) : null, tel = telWa(alCliente ? o.cliente_telefono : a.a === "otro" ? a.tel : p?.telefono);
     if (tel.length < 9) return no(alCliente ? "No se sabe su teléfono" : p ? `${p.nombre} no tiene teléfono en el equipo` : a.a === "coach" ? "No se sabe quién es su coach" : "No se sabe a qué teléfono");
     const pedido = a.desde ? numeroDe(wa, eq, a.desde) : null, n = pedido ?? wa.nums.find((x) => x.herramienta === o.grupo.numero) ?? deEmpresa(wa);
     if (!n) return no("No hay ningún número de WhatsApp conectado por QR");
     if (tel9(n.datos.numero) === tel9(tel)) return no("Es el mismo número que lo manda: elige otro");
-    const { evo, ins } = wa.de(n); await mandar(evo, ins, tel, texto);
+    const { evo, ins } = wa.de(n); await mandar(evo, ins, tel, texto, a.media);
     return bien(`Enviado ${alCliente ? "por privado" : `a ${p?.nombre ?? a.tel}`} desde ${nombreNum(n)}${a.desde && !pedido ? " (el elegido no está conectado)" : ""}`);
   }
   if (a.tipo === "email") {
@@ -375,7 +388,7 @@ async function hacer(o: Onb, a: Accion, resp: Vivo["respuestas"]): Promise<{ ok:
   const { error: e2 } = await db.rpc("mkt_onb_ficha", { p_cliente: c.id, p_extra: { nutri: r.nutri } }); mal(e2);
   return bien(a.publicar ? "Menú 1 creado y publicado" : "Menú 1 creado en borrador: revísalo y publícalo");
 }
-const momento = (o: Onb): Momento => ({ estado: o.estado, hechos: o.pasos, entro: o.grupo.entro_at, creado: o.created_at, marcha: Object.fromEntries(o.contenido.flujo.map((r) => [r.id, o.privado["m:" + r.id] as Marcha | undefined])) });
+const momento = (o: Onb): Momento => ({ estado: o.estado, hechos: o.pasos, entro: o.grupo.entro_at ?? (o.grupo.no ? o.created_at : null), creado: o.created_at, marcha: Object.fromEntries(o.contenido.flujo.map((r) => [r.id, o.privado["m:" + r.id] as Marcha | undefined])) });
 /** Si algo tiene que ocurrir ya, ocurre aparte: quien llama no espera. */
 const mover = (o: Onb) => { if (tocan(o.contenido, momento(o), Date.now()).length) aparte(correr(o.id)); };
 /** Reserva el turno: solo uno a la vez mueve un onboarding. Un turno sin señales de vida en 4 minutos se da por cortado. */
@@ -460,11 +473,19 @@ async function borrador(req: Request, p: P) {
   const venta = (v as Fila[] | null)?.[0]; if (!venta) throw new Aviso("Esa venta no existe o no la puedes llevar", 403);
   const { data: pl, error: e2 } = await db.from("mkt_onb_plantillas").select("id,nombre,contenido").eq("empresa_id", eid).eq("id", plantilla).eq("archivada", false).maybeSingle(); mal(e2);
   if (!pl) throw new Aviso("Ese onboarding ya no existe");
-  const contenido = conBase(pl.contenido);
+  const contenido = sinOcultos(conBase(pl.contenido));
   if (!contenido.pasos.length) throw new Aviso("Ese onboarding no tiene pasos");
   const fila = { empresa_id: eid, plantilla_id: pl.id, persona_id: venta.persona_id, compra_id: compra, titulo: pl.nombre, programa: venta.programa ?? "", cliente_nombre: corto(venta.nombre, 160) || "Cliente", cliente_email: corto(venta.email, 200) || null,
     cliente_telefono: corto(venta.telefono, 40) || null, coach: corto(venta.coach, 120) || null, inicio: venta.inicio, contenido, creado_por: s.uid };
   return { fila, o: { ...fila, id: "", token: "", pasos: {}, grupo: {}, acciones: {}, privado: {}, created_at: iso() } as unknown as Onb };
+}
+/** Solo quien puede cambiar los onboardings: cada dibujo tiene un coste. */
+async function ilustrar(req: Request, p: P) {
+  const s = await sesion(req), eid = String(p.empresa), que = corto(p.que, 700);
+  if (!UUID.test(eid) || que.length < 4) throw new Aviso("Di qué hay que dibujar");
+  const [{ data: m, error }, { data: v, error: e2 }] = await Promise.all([s.suya.rpc("mkt_es_miembro", { eid, puede_editar: true }), s.suya.rpc("mkt_ve_apartado", { eid, ap: "productos" })]); mal(error); mal(e2);
+  if (!m || !v) throw new Aviso("No tienes permiso para cambiar las explicaciones", 403);
+  try { return await dibujar(db, eid, que); } catch (e) { console.error("dibujar", err(e)); throw new Aviso(`La IA no ha podido hacer el dibujo: ${err(e)}`); }
 }
 async function preparar(req: Request, p: P) {
   const { o } = await borrador(req, p);
@@ -484,7 +505,7 @@ async function crear(req: Request, p: P) {
   if (error?.code === "23505") throw new Aviso("Esta venta ya tiene un onboarding en marcha");
   mal(error);
   aparte(correr(data!.id));
-  const hace = b.contenido.flujo.filter((r) => r.cuando.t === "empieza").flatMap((r) => r.haz).filter((a) => !(a.tipo === "grupo" && g.no)).map((a) => resumenAccion(a));
+  const hace = b.contenido.flujo.filter((r) => r.cuando.t === "empieza").flatMap((r) => r.haz).filter((a) => a.tipo !== "esperar" && !(a.tipo === "grupo" && g.no)).map((a) => resumenAccion(a));
   return { id: data!.id, enlace: enlaceDe(data!), hace, email: null, para: null };
 }
 async function grupo(req: Request, p: P) {
@@ -537,6 +558,7 @@ function pasoAbierto(o: Onb, id: unknown, tipo?: Paso["tipo"]): Paso {
   if (!abierto(o.contenido, o.pasos, p.id)) throw new Aviso("Haz antes los pasos anteriores");
   return p;
 }
+const esVideo = (p: Paso, k: { video?: boolean }) => p.tipo === "ejercicios" || !!k.video;
 const archivosDe = async (o: Onb) => { const { data, error } = await db.from("mkt_onb_archivos").select("id,paso,pieza,nombre,ruta,listo").eq("onboarding_id", o.id).order("created_at"); mal(error); return data ?? []; };
 async function leer(p: P) {
   const o = await porEnlace(p.t, false);
@@ -545,7 +567,7 @@ async function leer(p: P) {
   const v = await repasar(o); await siAcaba(o); mover(o);
   aparte(mirarGrupo(o, 20_000));
   const c = o.contenido, r = (t?: string) => rellenar(t ?? "", varsDe(o)), de = (k: "formulario" | "guia" | "agenda") => c.pasos.map((x) => x[k]).filter((x): x is string => !!x);
-  const [arch, fs, gs, ags] = await Promise.all([c.pasos.some((x) => x.tipo === "archivos") ? archivosDe(o) : [],
+  const [arch, fs, gs, ags] = await Promise.all([c.pasos.some((x) => x.tipo === "archivos" || x.tipo === "ejercicios") ? archivosDe(o) : [],
     de("formulario").length ? db.from("mkt_frm_formularios").select("id,slug,activo").eq("empresa_id", o.empresa_id).in("id", de("formulario")).then((x) => x.data ?? []) : [],
     de("guia").length ? db.from("mkt_onb_guias").select("id,pantallas").eq("empresa_id", o.empresa_id).in("id", de("guia")).then((x) => x.data ?? []) : [],
     de("agenda").length ? db.from("mkt_agendas").select("id,slug,activo").eq("empresa_id", o.empresa_id).in("id", de("agenda")).then((x) => x.data ?? []) : []]);
@@ -554,8 +576,9 @@ async function leer(p: P) {
     if (!ok) return base;
     if (x.tipo === "formulario") { const f = fs.find((y) => y.id === x.formulario && y.activo); return { ...base, enlace: f && !hecho ? `/f/${f.slug}?onb=${o.id}&volver=${o.token}` : null }; }
     if (x.tipo === "contrato") return { ...base, enlace: !hecho && v.contrato?.vale ? `/firma/${v.contrato.token}?volver=${o.token}` : null };
-    if (x.tipo === "archivos") return { ...base, piezas: (x.piezas ?? []).map((k) => ({ id: k.id, t: k.t, opcional: !!k.opcional, foto: !!k.pose, archivos: arch.filter((a) => a.listo && a.paso === x.id && a.pieza === k.id).map((a) => ({ id: a.id, nombre: a.nombre })) })) };
+    if (x.tipo === "archivos" || x.tipo === "ejercicios") return { ...base, piezas: (x.piezas ?? []).map((k) => ({ id: k.id, t: k.t, opcional: !!k.opcional, foto: !!k.pose, video: esVideo(x, k), url: k.url, texto: r(k.texto), archivos: arch.filter((a) => a.listo && a.paso === x.id && a.pieza === k.id).map((a) => ({ id: a.id, nombre: a.nombre })) })) };
     if (x.tipo === "video") return { ...base, url: x.url, entero: !!x.entero };
+    if (x.tipo === "intermedio") return { ...base, url: x.url, imagen: x.imagen, boton: r(x.boton) };
     if (x.tipo === "guia") return { ...base, pantallas: (gs.find((y) => y.id === x.guia)?.pantallas ?? []).map(pantallaAlDia) };
     if (x.tipo === "cita") { const a = ags.find((y) => y.id === x.agenda && y.activo), q = new URLSearchParams(Object.entries({ nombre: o.cliente_nombre, email: o.cliente_email ?? "", telefono: o.cliente_telefono ?? "", volver: o.token }).filter(([, y]) => y)); return { ...base, enlace: a && !hecho ? `/r/${a.slug}?${q}` : null }; }
     if (x.tipo === "grupo") return { ...base, enlace: o.grupo.url && !hecho ? o.grupo.url : null };
@@ -571,14 +594,14 @@ async function cerrarPaso(o: Onb, id: string) { await poner(o, "pasos", id, { at
 async function hecho(p: P) {
   const o = await porEnlace(p.t); await repasar(o);
   const x = pasoAbierto(o, p.paso);
-  if (x.tipo === "archivos") { const a = await archivosDe(o), f = (x.piezas ?? []).find((k) => !k.opcional && !a.some((y) => y.listo && y.paso === x.id && y.pieza === k.id)); if (f) throw new Aviso(`Falta subir: ${f.t}`); }
+  if (x.tipo === "archivos" || x.tipo === "ejercicios") { const a = await archivosDe(o), f = (x.piezas ?? []).find((k) => !k.opcional && !a.some((y) => y.listo && y.paso === x.id && y.pieza === k.id)); if (f) throw new Aviso(`Falta subir: ${f.t}`); }
   else if (x.tipo === "grupo") {
     if (!o.grupo.jid || o.grupo.estado === "creando") throw new Aviso("Tu grupo se está preparando. Prueba en un rato.");
     const wa = await whatsapp(o.empresa_id), n = wa.nums.find((y) => y.herramienta === o.grupo.numero), den = n ? await leerDentro(wa.de(n).evo, wa.de(n).ins, o.grupo.jid).catch(() => null) : null;
     if (den && estaDentro(den, o.cliente_telefono, o.grupo.seremos) === false) throw new Aviso("Aún no te vemos dentro. Entra con el botón y vuelve a probar.");
     if (o.grupo.estado === "esperando") aparte(entro(o));
   }
-  else if (!["video", "guia", "texto", "app", "enlace", "confirmar"].includes(x.tipo)) throw new Aviso("Este paso se marca solo al terminarlo");
+  else if (!["video", "guia", "texto", "app", "enlace", "confirmar", "intermedio"].includes(x.tipo)) throw new Aviso("Este paso se marca solo al terminarlo");
   return await cerrarPaso(o, x.id);
 }
 async function evaluacion(p: P) {
@@ -603,9 +626,10 @@ async function evaluacion(p: P) {
 }
 async function subir(p: P) {
   const o = await porEnlace(p.t); await repasar(o);
-  const x = pasoAbierto(o, p.paso, "archivos"), k = (x.piezas ?? []).find((y) => y.id === p.pieza), bytes = Number(p.bytes) || 0, nombre = corto(p.nombre, 160) || "archivo", mime = corto(p.mime, 100);
+  const x = pasoAbierto(o, p.paso), k = (x.piezas ?? []).find((y) => y.id === p.pieza), bytes = Number(p.bytes) || 0, nombre = corto(p.nombre, 160) || "archivo", mime = corto(p.mime, 100);
   if (!k) throw new Aviso("Eso ya no hace falta subirlo");
-  if (!bytes || bytes > MAX_BYTES) throw new Aviso("El archivo puede ocupar como mucho 50 MB");
+  if (!bytes || bytes > MAX_BYTES) throw new Aviso(esVideo(x, k) ? "Ese vídeo pesa más de 50 MB. Grábalo aquí con «Grabar vídeo» o recórtalo un poco." : "El archivo puede ocupar como mucho 50 MB");
+  if (esVideo(x, k) && !/^video\//.test(mime) && !/\.(mp4|mov|m4v|webm|3gp)$/i.test(nombre)) throw new Aviso("Aquí tiene que ir un vídeo");
   if (k.pose && !/^image\//.test(mime)) throw new Aviso("Aquí tiene que ir una foto");
   if ((await archivosDe(o)).length >= MAX_ARCHIVOS) throw new Aviso("Has subido demasiados archivos. Escríbenos y te ayudamos.");
   const ext = (nombre.match(/\.([a-z0-9]{1,8})$/i)?.[1] ?? "bin").toLowerCase(), ruta = `${o.empresa_id}/${o.id}/${crypto.randomUUID()}.${ext}`;
@@ -625,9 +649,9 @@ async function subido(p: P) {
   if (f.listo) return { ok: true };
   const { data: info, error } = await db.storage.from(CUBO).info(f.ruta);
   if (error || !info) throw new Aviso("El archivo no ha llegado entero: súbelo otra vez");
-  const k = o.contenido.pasos.find((x) => x.id === f.paso)?.piezas?.find((y) => y.id === f.pieza), mini = String(p.mini ?? "");
-  // Una foto con pose sustituye a la anterior que subió aquí.
-  if (k?.pose) await borrarArchivos(o, todos.filter((x) => x.id !== f.id && x.listo && x.paso === f.paso && x.pieza === f.pieza));
+  const paso = o.contenido.pasos.find((x) => x.id === f.paso), k = paso?.piezas?.find((y) => y.id === f.pieza), mini = String(p.mini ?? "");
+  // Una foto con pose, o un vídeo, sustituye al anterior que subió aquí.
+  if (paso && k && (k.pose || esVideo(paso, k))) await borrarArchivos(o, todos.filter((x) => x.id !== f.id && x.listo && x.paso === f.paso && x.pieza === f.pieza));
   const { error: e2 } = await db.from("mkt_onb_archivos").update({ listo: true }).eq("id", f.id); mal(e2);
   if (k?.pose && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(mini) && mini.length < 600_000) {
     const c = await fichaDe(o);
@@ -673,6 +697,7 @@ Deno.serve(async (req) => {
       if (!data?.valor || req.headers.get("x-sync-key") !== data.valor) throw new Aviso("No autorizado", 401);
       return json(await tick(p));
     }
+    if (accion === "dibujar") return json(await ilustrar(req, p));
     if (accion === "preparar") return json(await preparar(req, p));
     if (accion === "crear") return json(await crear(req, p));
     if (accion === "grupo") return json(await grupo(req, p));

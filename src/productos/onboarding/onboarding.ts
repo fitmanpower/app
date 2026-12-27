@@ -2,12 +2,14 @@
 // (npm run copiar-onboarding). Se prueba con node (onboarding.test.ts).
 
 // ───── Pasos ─────
-export type TipoPaso = "evaluacion" | "formulario" | "contrato" | "archivos" | "video" | "guia" | "texto" | "cita" | "grupo" | "app" | "enlace" | "confirmar";
+export type TipoPaso = "evaluacion" | "formulario" | "contrato" | "archivos" | "video" | "guia" | "texto" | "cita" | "grupo" | "app" | "enlace" | "confirmar" | "ejercicios" | "intermedio";
 export const TIPOS_PASO: { k: TipoPaso; i: string; t: string; d: string; titulo: string }[] = [
   { k: "formulario", i: "📝", t: "Rellenar un formulario", d: "Uno de los tuyos, del apartado Formularios", titulo: "Rellena este formulario" },
   { k: "evaluacion", i: "🥗", t: "Evaluación inicial", d: "La de siempre. Con ella se puede crear su menú", titulo: "Haz tu evaluación inicial" },
   { k: "contrato", i: "✍️", t: "Firmar el contrato", d: "El de su venta, sin mandar otro enlace", titulo: "Firma tu contrato" },
   { k: "archivos", i: "📷", t: "Subir fotos o archivos", d: "Tú dices cuáles: frente, perfil, analítica…", titulo: "Sube tus fotos" },
+  { k: "ejercicios", i: "🏋️", t: "Test de ejercicios", d: "Ve el vídeo de cada uno, se graba haciéndolo y lo sube", titulo: "Tu test inicial" },
+  { k: "intermedio", i: "💡", t: "Explicar lo que viene ahora", d: "Una pantalla entre dos pasos, con texto y, si quieres, imagen o vídeo", titulo: "Lo siguiente" },
   { k: "video", i: "🎬", t: "Ver un vídeo", d: "YouTube, Vimeo, Drive o una grabación de pantalla", titulo: "Mira este vídeo" },
   { k: "guia", i: "🧭", t: "Ver una explicación gráfica", d: "Bien y mal, dibujos, capturas con puntos… hecha aquí", titulo: "Así funciona" },
   { k: "texto", i: "✅", t: "Leer algo o hacer una tarea", d: "Un texto y el botón «Hecho»", titulo: "Tu primera tarea" },
@@ -18,20 +20,23 @@ export const TIPOS_PASO: { k: TipoPaso; i: string; t: string; d: string; titulo:
   { k: "confirmar", i: "☑️", t: "Aceptar algo", d: "Normas, compromiso… con una casilla", titulo: "Nuestro compromiso" },
 ];
 export type Pose = "frente" | "perfil" | "espalda";
-export type Pieza = { id: string; t: string; /** Con pose, la foto va también a «Imágenes de progreso» de su ficha. */ pose?: Pose | null; opcional?: boolean };
+export type Pieza = { id: string; t: string; /** Con pose, la foto va también a «Imágenes de progreso» de su ficha. */ pose?: Pose | null; opcional?: boolean;
+  /** Es un vídeo suyo: se puede grabar ahí mismo. */ video?: boolean; /** Lo que tiene que imitar: vídeo de ejemplo y en qué fijarse. */ url?: string; texto?: string };
 export type Paso = {
   id: string; tipo: TipoPaso; titulo: string; texto?: string; opcional?: boolean;
   /** formulario */ formulario?: string | null;
-  /** archivos */ piezas?: Pieza[];
-  /** video */ url?: string; entero?: boolean;
+  /** Aún no lo ve el cliente ni cuenta para activar: para dejarlo preparado. */ oculto?: boolean;
+  /** archivos y ejercicios */ piezas?: Pieza[];
+  /** video (y, si se quiere, intermedio) */ url?: string; entero?: boolean;
+  /** intermedio */ imagen?: Imagen | null;
   /** guia */ guia?: string | null;
   /** cita */ agenda?: string | null;
   /** enlace (la dirección va en url) y confirmar: texto del botón o de la casilla */ boton?: string;
 };
 // ───── Explicaciones gráficas: pantallas hechas con piezas que se ordenan ─────
 export type Marca = { x: number; y: number; t: string };
-/** Una foto subida o uno de los dibujos de la app (Dibujo.tsx). */
-export type Imagen = { url?: string | null; dibujo?: string | null };
+/** Una foto subida o uno de los dibujos de la app (Dibujo.tsx). pide = lo que se le pidió a la IA que dibujara. */
+export type Imagen = { url?: string | null; dibujo?: string | null; pide?: string };
 export type Bloque = { id: string } & (
   | { tipo: "texto"; t: string }
   | ({ tipo: "imagen"; /** Dentro de un móvil dibujado: para capturas. */ movil?: boolean; /** Puntos numerados, en % de su ancho y alto. */ marcas: Marca[] } & Imagen)
@@ -55,9 +60,9 @@ export type Rol = "cliente" | "coach" | "closer" | "empresa";
 export const ROLES: { k: Rol; t: string }[] = [{ k: "cliente", t: "El cliente" }, { k: "coach", t: "Su coach" }, { k: "closer", t: "El closer de la venta" }, { k: "empresa", t: "El número de la empresa" }];
 /** Alguien que entra siempre: head coach, dirección… Del equipo (con su ficha) o con su teléfono. */
 export type Fijo = { id: string; t: string; equipo?: string | null; tel?: string };
-/** Foto del grupo: una imagen, o un emoji sobre un color. «url» es lo que se manda a WhatsApp; con emoji la dibuja el editor al guardar («hecha» dice de qué). */
-export type FotoGrupo = { url?: string; emoji?: string; fondo?: string; hecha?: string };
-export const claveFoto = (f: FotoGrupo) => (f.emoji ? `${f.emoji}|${f.fondo ?? ""}` : "");
+/** Foto del grupo: una imagen, o un emoji o un logo (dirección de una imagen sin fondo) sobre un color. «url» es lo que se manda a WhatsApp; con emoji la dibuja el editor al guardar («hecha» dice de qué). */
+export type FotoGrupo = { url?: string; emoji?: string; logo?: string; fondo?: string; hecha?: string };
+export const claveFoto = (f: FotoGrupo) => (f.emoji || f.logo ? `${f.emoji ?? f.logo}|${f.fondo ?? ""}` : "");
 export type CfgGrupo = {
   nombre: string; descripcion?: string;
   /** Número que lo crea (solo conectados por QR): «empresa», «closer», «coach» o un wa_… Siempre es administrador. */ desde: string;
@@ -71,7 +76,7 @@ export type Grupo = {
   estado?: "creando" | "esperando" | "listo" | "error"; jid?: string; url?: string; nombre?: string; numero?: string; previo?: boolean;
   /** Los que WhatsApp no dejó añadir. */ faltan?: string[]; /** De los que no se sabe el teléfono. */ sin_tel?: string[]; detalle?: string; at?: string; visto_at?: string; entro_at?: string;
   /** Cuántos seremos cuando estén todos (0 = no se sabe, grupo de antes). */ seremos?: number;
-  /** Mensajes que salen en cuanto entre el cliente, y desde qué número. */ cola?: { t: string; desde?: string }[]; intentos?: number;
+  /** Mensajes que salen en cuanto entre el cliente, y desde qué número. */ cola?: { t: string; desde?: string; media?: Media | null }[]; intentos?: number;
   /** Se decidió al empezar: sin grupo. Lo que iba al grupo le llega por privado. */ no?: boolean; /** Elegido al empezar. */ modo?: "previo" | "nuevo";
 };
 
@@ -79,11 +84,15 @@ export type Grupo = {
 export type Cond = { paso: string; pregunta: string; valor: string };
 /** Desde qué número sale: "" = el que lleva su grupo (o el de la empresa), «empresa», «coach», «closer» o un wa_… */
 export type Desde = string;
+/** Archivo que acompaña a un WhatsApp. Sin url = falta subirlo. */
+export type Media = { tipo: "video" | "imagen" | "audio" | "documento"; url: string; nombre?: string; mime?: string };
+export const MEDIAS: { k: Media["tipo"]; i: string; t: string; un: string }[] = [{ k: "video", i: "🎬", t: "Vídeo", un: "el vídeo" }, { k: "imagen", i: "🖼️", t: "Imagen", un: "la imagen" }, { k: "audio", i: "🎙️", t: "Nota de voz", un: "el audio" }, { k: "documento", i: "📄", t: "Documento", un: "el documento" }];
+export const tipoMedia = (mime: string): Media["tipo"] => (mime.startsWith("video/") ? "video" : mime.startsWith("image/") ? "imagen" : mime.startsWith("audio/") ? "audio" : "documento");
 export type Quien = "cliente" | "coach" | "closer" | "equipo" | "otro";
 export type Unidad = "minutos" | "horas" | "dias";
 export type Accion = { id: string; /** Solo si respondió eso. */ si?: Cond | null } & (
   | ({ tipo: "grupo" } & CfgGrupo)
-  | { tipo: "mensaje"; a: "grupo" | Quien; desde: Desde; texto: string; /** a = equipo */ equipo?: string | null; /** a = otro */ tel?: string; /** Añade debajo lo que ha respondido. Nunca al cliente ni al grupo. */ respuestas?: boolean }
+  | { tipo: "mensaje"; a: "grupo" | Quien; desde: Desde; texto: string; media?: Media | null; /** a = equipo */ equipo?: string | null; /** a = otro */ tel?: string; /** Añade debajo lo que ha respondido. Nunca al cliente ni al grupo. */ respuestas?: boolean }
   | { tipo: "email"; a: Quien; asunto: string; texto: string; equipo?: string | null; email?: string; respuestas?: boolean }
   | { tipo: "esperar"; n: number; u: Unidad }
   | { tipo: "menu"; /** Plantilla de menú; vacío = la crea el generador. */ plantilla?: string | null; publicar: boolean }
@@ -100,7 +109,7 @@ export const CUANDO: { k: Cuando["t"]; i: string; t: string; d: string }[] = [
 export type Empieza = "manana" | "lunes" | "inicio";
 export const EMPIEZA: { k: Empieza; t: string }[] = [{ k: "inicio", t: "El día que empieza su programa" }, { k: "lunes", t: "El lunes siguiente" }, { k: "manana", t: "Al día siguiente" }];
 export const TIPOS_ACCION: { k: Accion["tipo"]; i: string; t: string; d: string }[] = [
-  { k: "mensaje", i: "💬", t: "Mandar un WhatsApp", d: "Al cliente, a su grupo o al equipo" },
+  { k: "mensaje", i: "💬", t: "Mandar un WhatsApp", d: "Texto, vídeo, foto o audio: al cliente, a su grupo o al equipo" },
   { k: "grupo", i: "👥", t: "Crear su grupo de WhatsApp", d: "Con su foto y las personas que elijas" },
   { k: "email", i: "✉️", t: "Mandar un email", d: "Al cliente, al equipo o a quien quieras" },
   { k: "esperar", i: "⏳", t: "Esperar", d: "Minutos, horas o días antes de seguir" },
@@ -188,7 +197,7 @@ const QUIENES: Record<Quien, string> = { cliente: "al cliente", coach: "a su coa
 export function resumenAccion(a: Accion, nombre: (tabla: "equipo" | "programas" | "menus", id: string) => string | undefined = () => undefined): string {
   const a_ = (x: { a: string; equipo?: string | null }, otro?: string) => (x.a === "grupo" ? "en su grupo" : x.a === "equipo" && x.equipo && nombre("equipo", x.equipo) ? "a " + nombre("equipo", x.equipo) : x.a === "otro" && otro ? "a " + otro : QUIENES[x.a as Quien]);
   switch (a.tipo) {
-    case "mensaje": return `WhatsApp ${a.a === "cliente" ? "por privado al cliente" : a_(a, a.tel)}`;
+    case "mensaje": return `WhatsApp${a.media ? ` con ${a.media.tipo === "documento" ? "un documento" : a.media.tipo === "imagen" ? "una imagen" : a.media.tipo === "audio" ? "nota de voz" : "vídeo"}` : ""} ${a.a === "cliente" ? "por privado al cliente" : a_(a, a.tel)}`;
     case "email": return `Email ${a_(a, a.email)}`;
     case "grupo": return "Crear su grupo de WhatsApp";
     case "esperar": return `Esperar ${a.n} ${a.n === 1 ? { minutos: "minuto", horas: "hora", dias: "día" }[a.u] : { minutos: "minutos", horas: "horas", dias: "días" }[a.u]}`;
@@ -200,17 +209,19 @@ export function resumenAccion(a: Accion, nombre: (tabla: "equipo" | "programas" 
   }
 }
 /** ¿Le llega su enlace solo? */
-export const mandaEnlace = (c: Contenido) => c.flujo.some((r) => r.cuando.t === "empieza" && r.haz.some((a) => (a.tipo === "email" && a.a === "cliente") || (a.tipo === "mensaje" && (a.a === "cliente" || a.a === "grupo") && a.texto.includes("{{enlace}}"))));
+export const mandaEnlace = (c: Contenido) => c.flujo.some((r) => (r.cuando.t === "empieza" || r.cuando.t === "grupo") && r.haz.some((a) => (a.tipo === "email" && a.a === "cliente") || (a.tipo === "mensaje" && (a.a === "cliente" || a.a === "grupo") && a.texto.includes("{{enlace}}"))));
 
 // ───── Estado ─────
 export const emailValido = (e: string | null | undefined): e is string => !!e && /^[^\s@,;<>()"]+@[^\s@,;<>()"]+\.[^\s@,;<>()"]{2,}$/.test(e);
 export const esHttps = (u: string | null | undefined): u is string => !!u && /^https:\/\/\S+$/i.test(u);
+/** Lo que de verdad tiene el cliente: sin los pasos que se están preparando. */
+export const sinOcultos = (c: Contenido): Contenido => (c.pasos.some((p) => p.oculto) ? { ...c, pasos: c.pasos.filter((p) => !p.oculto) } : c);
 /** Lo que impide usarlo. Vacío = se puede activar. */
 export function revisar(c: Contenido, o: { formularios?: string[]; guias?: string[]; agendas?: string[]; numeros?: number } = {}): string[] {
   const r: string[] = [], as = accionesDe(c), g = grupoDe(c);
-  if (!c.pasos.length) r.push("Añade al menos un paso.");
-  c.pasos.forEach((p, i) => {
-    const n = `Paso ${i + 1}`;
+  const pasos = sinOcultos(c).pasos; if (!pasos.some(cuenta)) r.push("Añade al menos un paso.");
+  pasos.forEach((p) => {
+    const n = `Paso ${c.pasos.indexOf(p) + 1}`;
     if (!p.titulo.trim()) r.push(`${n}: ponle un título.`);
     if (p.tipo === "formulario" && !p.formulario) r.push(`${n}: elige el formulario.`);
     else if (p.tipo === "formulario" && o.formularios && !o.formularios.includes(p.formulario!)) r.push(`${n}: ese formulario no está publicado.`);
@@ -219,24 +230,28 @@ export function revisar(c: Contenido, o: { formularios?: string[]; guias?: strin
     if (p.tipo === "video" && !esHttps(p.url)) r.push(`${n}: pon el enlace del vídeo.`);
     if (p.tipo === "enlace" && !esHttps(p.url)) r.push(`${n}: pon la dirección que se abre (https://…).`);
     if (p.tipo === "archivos" && !p.piezas?.some((x) => x.t.trim())) r.push(`${n}: di qué tiene que subir.`);
+    if (p.tipo === "ejercicios") { if (!p.piezas?.length) r.push(`${n}: añade los ejercicios.`); for (const k of p.piezas ?? []) if (!k.t.trim()) r.push(`${n}: ponle nombre a cada ejercicio.`); else if (!esHttps(k.url)) r.push(`${n}: pon el vídeo de «${k.t.trim()}».`); }
+    if (p.tipo === "intermedio" && !p.texto?.trim() && !p.url && !p.imagen?.url && !p.imagen?.dibujo) r.push(`${n}: escribe qué viene ahora.`);
     if (p.tipo === "grupo" && !g) r.push(`${n}: este onboarding no crea ningún grupo de WhatsApp.`);
     if (p.tipo === "app" && !esHttps(c.app.ios) && !esHttps(c.app.android)) r.push(`${n}: pon los enlaces de la app en «Bienvenida y app».`);
   });
   if (as.filter((a) => a.tipo === "grupo").length > 1) r.push("Solo se puede crear un grupo de WhatsApp por cliente: quita uno.");
   if (g && !g.nombre.trim()) r.push("Grupo de WhatsApp: ponle nombre.");
-  if (g?.foto && g.foto.modo !== "no" && !(g.foto.una?.url || g.foto.una?.emoji) && !(g.foto.modo === "coach" && Object.values(g.foto.coach ?? {}).some((f) => f.url || f.emoji))) r.push("Grupo de WhatsApp: elige su foto.");
+  for (const f of g?.fijos ?? []) if (!f.equipo && telWa(f.tel).length < 9) r.push(`Grupo de WhatsApp: elige quién es «${f.t.trim() || "la otra persona"}».`);
+  if (g?.foto && g.foto.modo !== "no" && !(g.foto.una?.url || claveFoto(g.foto.una ?? {})) && !(g.foto.modo === "coach" && Object.values(g.foto.coach ?? {}).some((f) => f.url || claveFoto(f)))) r.push("Grupo de WhatsApp: elige su foto.");
   if (o.numeros === 0 && as.some((a) => a.tipo === "grupo" || a.tipo === "mensaje")) r.push("WhatsApp: no hay ningún número conectado por QR en Conexiones.");
-  const ev = c.pasos.some((p) => p.tipo === "evaluacion");
+  const ev = pasos.some((p) => p.tipo === "evaluacion");
   for (const x of c.flujo) {
     const d = CUANDO.find((k) => k.k === x.cuando.t)!.t;
-    if (x.cuando.t === "paso" && !c.pasos.some((p) => p.id === (x.cuando as { paso: string }).paso)) r.push(`«${d}»: elige el paso.`);
+    if (x.cuando.t === "paso" && !pasos.some((p) => p.id === (x.cuando as { paso: string }).paso)) r.push(`«${d}»: elige el paso.`);
     if (x.cuando.t === "grupo" && !g) r.push(`«${d}»: este onboarding no crea ningún grupo de WhatsApp.`);
     if (x.cuando.t === "parado" && !(x.cuando.dias >= 1)) r.push(`«${d}»: pon cuántos días.`);
     if (!x.haz.length) r.push(`«${d}»: añade qué se hace, o quítalo.`);
     for (const a of x.haz) {
       if (a.tipo === "menu" && !ev) r.push(`«${d}»: para crear el menú hace falta el paso «Evaluación inicial».`);
       if (a.tipo === "programa" && !a.programa) r.push(`«${d}»: elige el programa de entrenamiento.`);
-      if ((a.tipo === "mensaje" || a.tipo === "email") && !a.texto.trim() && !a.respuestas) r.push(`«${d}»: escribe el ${a.tipo === "email" ? "email" : "WhatsApp"}.`);
+      if ((a.tipo === "mensaje" || a.tipo === "email") && !a.texto.trim() && !a.respuestas && !(a.tipo === "mensaje" && a.media)) r.push(`«${d}»: escribe el ${a.tipo === "email" ? "email" : "WhatsApp"}.`);
+      if (a.tipo === "mensaje" && a.media && !esHttps(a.media.url)) r.push(`«${d}»: sube ${MEDIAS.find((m) => m.k === a.media!.tipo)?.un ?? "el archivo"} del WhatsApp.`);
       if (a.tipo === "email" && !a.asunto.trim()) r.push(`«${d}»: ponle asunto al email.`);
       if (a.tipo === "mensaje" && a.a === "grupo" && !g) r.push(`«${d}»: el WhatsApp va al grupo, pero este onboarding no crea ninguno.`);
       if ((a.tipo === "mensaje" || a.tipo === "email") && a.a === "equipo" && !a.equipo) r.push(`«${d}»: elige a quién del equipo.`);
@@ -245,7 +260,7 @@ export function revisar(c: Contenido, o: { formularios?: string[]; guias?: strin
       if (a.tipo === "etiqueta" && !a.valor.trim()) r.push(`«${d}»: escribe la etiqueta.`);
       if (a.tipo === "webhook" && !webFuera(a.url)) r.push(`«${d}»: pon la dirección del webhook (https://…).`);
       if (a.tipo === "esperar" && !(a.n >= 1)) r.push(`«${d}»: pon cuánto se espera.`);
-      if (a.si && (!a.si.pregunta || !a.si.valor || !c.pasos.some((p) => p.id === a.si!.paso))) r.push(`«${d}»: termina de elegir la condición «Solo si».`);
+      if (a.si && (!a.si.pregunta || !a.si.valor || !pasos.some((p) => p.id === a.si!.paso))) r.push(`«${d}»: termina de elegir la condición «Solo si».`);
     }
   }
   return [...new Set(r)];
@@ -256,10 +271,12 @@ export function webFuera(u: string | null | undefined): u is string {
   try { const x = new URL(u); return !x.username && !x.port && /^([a-z0-9-]+\.)+[a-z]{2,}$/i.test(x.hostname) && !/\.(local|internal|localhost|lan|home|arpa)$/i.test(x.hostname); } catch { return false; }
 }
 export type Hechos = Record<string, { at: string; por?: string } | undefined>;
-export const completo = (c: Contenido, h: Hechos) => c.pasos.every((p) => p.opcional || h[p.id]);
+/** Las pantallas intermedias no son un paso más: ni se numeran ni hacen falta para acabar. */
+export const cuenta = (p: { tipo: TipoPaso }) => p.tipo !== "intermedio";
+export const completo = (c: Contenido, h: Hechos) => c.pasos.every((p) => p.opcional || !cuenta(p) || h[p.id]);
 /** Con orden, un paso se abre cuando están hechos los obligatorios de antes. */
 export const abierto = (c: Contenido, h: Hechos, id: string) => !c.orden || c.pasos.slice(0, c.pasos.findIndex((p) => p.id === id)).every((p) => p.opcional || h[p.id]);
-export const avance = (c: Contenido, h: Hechos) => ({ hechos: c.pasos.filter((p) => h[p.id]).length, total: c.pasos.length });
+export const avance = (c: Contenido, h: Hechos) => ({ hechos: c.pasos.filter((p) => cuenta(p) && h[p.id]).length, total: c.pasos.filter(cuenta).length });
 /** ¿Respondió eso? respuestas = {id del paso: {id de pregunta: valor o valores}}. */
 export function cumple(si: Cond | null | undefined, respuestas: Record<string, Record<string, unknown> | undefined>): boolean {
   if (!si) return true;
