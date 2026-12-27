@@ -1,5 +1,6 @@
 "use client";
 // Lo que ve quien firma con su enlace, en tres pasos: pone sus datos, lee el contrato ya relleno con ellos, y lo firma y envía.
+// Toda la información va antes del contrato; al final, solo la firma, la casilla y el botón.
 import { useEffect, useRef, useState } from "react";
 import { alFirmar, emailValido, maximo, pideCliente, vale, type Valores, type Variable } from "./contrato";
 import { firmarContrato, leerComoCliente, pdfComoCliente, type LeidoCliente } from "./datos";
@@ -90,17 +91,18 @@ export function PaginaFirma({ token }: { token: string }) {
 
     {relleno && <>
       <section ref={contrato} tabIndex={-1} className="cf-contrato" aria-label="Tu contrato">
-        <div className="cf-form">{paso(2, "Lee tu contrato")}<p>Ya lleva tus datos. Léelo con calma y comprueba que todo está bien. La firma va justo debajo.</p><a className="cf-enlace" href="#firmar">Ir a la firma ↓</a></div>
+        <div className="cf-form">{paso(2, "Lee tu contrato")}<p>Ya lleva tus datos. Léelo con calma y comprueba que todo está bien. La firma va al final.</p>
+          <div className="cf-luego"><b>Cuando lo firmes y lo envíes:</b><ul><li>Queda firmado con la fecha de hoy.</li><li>Nos llega a nosotros al momento.</li><li>Recibes tu copia en PDF en <b>{v.email?.trim() || "tu email"}</b>.</li></ul></div>
+          <p className="cf-peq">Guardamos la fecha, la hora y la dirección IP como prueba de la firma. El enlace funciona hasta el {d.caduca}.</p>
+          <a className="cf-enlace" href="#firmar">Ir a la firma ↓</a></div>
         <Documento texto={d.texto!} valores={alFirmar({ ...d.valores, ...lleno }, hoy)} empresa={d.empresa} cliente={{ nombre: v.nombre, firma: firma ?? undefined, cuando: "Falta tu firma" }} para={d.para} />
       </section>
       <form id="firmar" className="cf-form" onSubmit={(e) => void firmar(e)} noValidate>
         {paso(3, "Firma y envíalo")}
         <Firma onCambio={setFirma} />
         <label className="cf-check"><input type="checkbox" checked={acepto} onChange={(e) => setAcepto(e.target.checked)} /><span>He leído el contrato y lo acepto.</span></label>
-        <div className="cf-luego"><b>Al pulsar «Firmar y enviar»:</b><ul><li>El contrato queda firmado con la fecha de hoy.</li><li>Nos llega a nosotros al momento.</li><li>Recibes tu copia en PDF en <b>{v.email?.trim() || "tu email"}</b>.</li></ul></div>
         {error && <p className="cf-error" role="alert">{error}</p>}
         <button type="submit" className="cf-boton" disabled={yendo}>{yendo ? "Enviando…" : "Firmar y enviar"}</button>
-        <p className="cf-peq">Guardamos la fecha, la hora y la dirección IP como prueba de la firma. El enlace funciona hasta el {d.caduca}.</p>
       </form>
     </>}
   </>);
