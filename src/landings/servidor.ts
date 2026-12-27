@@ -55,7 +55,7 @@ export function versionDe(p: Publica, cubo: number): { v: string | null; l: Land
 export function htmlLanding({ slug, nombre, l, v, prueba = false, aviso }: { slug: string; nombre: string; l: Landing; v: string | null; prueba?: boolean; aviso?: string }): string {
   const a = l.ajustes, titulo = a.titulo || nombre;
   const cuerpo = aHtml(createElement(Render, { landing: l, publica: true }));
-  const imagen = a.imagen || "https://team.fitmanpower.com/og-fitmanpower.png";
+  const imagen = a.imagen || "https://team.fitmanpower.com/og-fitmanpower-2.png";
   // Lo primero que se ve (fondo de la primera sección o su primera imagen) se pide antes que nada.
   const s0 = l.secciones.find((s) => !s.ocultar);
   const precarga: string[] = [];

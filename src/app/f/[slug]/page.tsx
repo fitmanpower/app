@@ -24,7 +24,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   } catch { /* sin datos: título genérico */ }
   return {
     title: titulo, description: texto, robots: { index: false },
-    openGraph: { title: titulo, description: texto, siteName: "FitManPower", type: "website", images: [{ url: "/og-fitmanpower.png", width: 1200, height: 630 }] },
+    openGraph: { title: titulo, description: texto, siteName: "FitManPower", type: "website", images: [{ url: "/og-fitmanpower-2.png", width: 1200, height: 630 }] },
   };
 }
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#ffffff" };
