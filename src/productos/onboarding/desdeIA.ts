@@ -81,7 +81,8 @@ function accionDeIA(a: O, v: Accion | undefined, id: string, c: Catalogo, logo: 
     if (tipo === "email") return { ...comun, tipo, a: a_ as "coach", asunto: txt(a.asunto, 200) ?? (w?.tipo === "email" ? w.asunto : ""), email: w?.tipo === "email" ? w.email : undefined };
     const m = w?.tipo === "mensaje" ? w : null, md = obj(a.media), k = MEDIAS.find((y) => y.k === md.tipo)?.k; let media: Media | null | undefined = m?.media;
     if (a.media === null) media = null; else if (k) media = m?.media?.tipo === k && !esHttps(md.url as string) ? m.media : { tipo: k, url: esHttps(md.url as string) ? (md.url as string) : "" };
-    return { ...comun, tipo, a: a_ as "cliente", desde: desde(a.desde, m?.desde ?? ""), tel: m?.tel, media };
+    const i = obj(a.ia), ia = dentro || a.ia === null || a.ia === false ? null : a.ia ? { di: txt(i.di, 1000) ?? m?.ia?.di ?? "", parar: typeof i.parar === "boolean" ? i.parar : m?.ia?.parar ?? true } : m?.ia;
+    return { ...comun, tipo, a: a_ as "cliente", desde: desde(a.desde, m?.desde ?? ""), tel: m?.tel, media, ...(ia ? { ia } : {}) };
   }
   if (tipo === "esperar") { const w = v?.tipo === tipo ? v : null; return { ...base, tipo, n: num(a.n, 1, 365, w?.n ?? 1), u: a.u === "minutos" || a.u === "horas" || a.u === "dias" ? a.u : w?.u ?? "dias" }; }
   if (tipo === "menu") { const w = v?.tipo === tipo ? v : null; return { ...base, tipo, plantilla: a.plantilla === undefined ? w?.plantilla ?? null : elegir(a.plantilla, c.menus), publicar: typeof a.publicar === "boolean" ? a.publicar : !!w?.publicar }; }

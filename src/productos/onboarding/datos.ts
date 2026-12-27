@@ -1,8 +1,9 @@
 // Lectura y guardado de onboardings (mkt_onb_*). Empezarlos, el grupo de WhatsApp y los pasos del cliente los lleva la función mkt-onboarding.
 import { contrastar, quitarFondo, recorte } from "./logo";
+import type { Escrito } from "./redactar";
 import { supabase } from "@/lib/supabase";
 import { fallo } from "@/marketing/datos/sesion";
-import { claveFoto, conBase, pantallaAlDia, type Contenido, tipoMedia, type FotoGrupo, type Grupo, type Hechos, type Imagen, type Media, type Pantalla, type Resultado, type TipoPaso } from "./onboarding";
+import { claveFoto, conBase, pantallaAlDia, type Accion, type Contenido, tipoMedia, type FotoGrupo, type Grupo, type Hechos, type Imagen, type Media, type Pantalla, type Resultado, type TipoPaso } from "./onboarding";
 
 export type Plantilla = { id: string; empresa_id: string; nombre: string; productos: string[]; contenido: Contenido; /** Sale al cerrar la venta de sus productos. */ activa: boolean; archivada: boolean; updated_at: string };
 export type Guia = { id: string; empresa_id: string; nombre: string; pantallas: Pantalla[]; archivada: boolean; updated_at: string };
@@ -190,6 +191,8 @@ export const marcarPaso = (id: string, paso: string, hecho: boolean) => llamar<{
 export const repetirAccion = (id: string, que: string) => llamar<{ accion?: Resultado }>("repetir", { id, que }, true);
 export const reenviar = (id: string) => llamar<{ para: string }>("reenviar", { id }, true);
 export const anular = (id: string) => llamar<{ ok: true }>("anular", { id }, true);
+/** Qué escribiría la IA si el cliente hubiera dicho eso. No manda nada. */
+export const verEjemplo = (empresa: string, a: Accion, pasos: string[], dice: string) => llamar<Escrito>("ejemplo", { empresa, a, pasos, dice }, true);
 /** La IA dibuja una ilustración y queda guardada. Pesa poco: la ve el cliente en el móvil. */
 export async function ilustrar(eid: string, que: string): Promise<string> {
   const x = await llamar<{ mime: string; data: string }>("dibujar", { empresa: eid, que }, true), i = new Image(); i.src = `data:${x.mime};base64,${x.data}`; await i.decode();

@@ -79,7 +79,7 @@ export type Grupo = {
   estado?: "creando" | "esperando" | "listo" | "error"; jid?: string; url?: string; nombre?: string; numero?: string; previo?: boolean;
   /** Los que WhatsApp no dejó añadir. */ faltan?: string[]; /** De los que no se sabe el teléfono. */ sin_tel?: string[]; detalle?: string; at?: string; visto_at?: string; entro_at?: string;
   /** Cuántos seremos cuando estén todos (0 = no se sabe, grupo de antes). */ seremos?: number;
-  /** Mensajes que salen en cuanto entre el cliente, y desde qué número. */ cola?: { t: string; desde?: string; media?: Media | null }[]; intentos?: number;
+  /** Mensajes que salen en cuanto entre el cliente, y desde qué número. */ cola?: { t: string; desde?: string; media?: Media | null; /** La acción que lo pidió: la IA lo escribe al salir, con lo último que se haya hablado. */ ia?: string }[]; intentos?: number;
   /** Se decidió al empezar: sin grupo. Lo que iba al grupo le llega por privado. */ no?: boolean; /** Elegido al empezar. */ modo?: "previo" | "nuevo";
 };
 
@@ -92,10 +92,12 @@ export type Media = { tipo: "video" | "imagen" | "audio" | "documento"; url: str
 export const MEDIAS: { k: Media["tipo"]; i: string; t: string; un: string }[] = [{ k: "video", i: "🎬", t: "Vídeo", un: "el vídeo" }, { k: "imagen", i: "🖼️", t: "Imagen", un: "la imagen" }, { k: "audio", i: "🎙️", t: "Nota de voz", un: "el audio" }, { k: "documento", i: "📄", t: "Documento", un: "el documento" }];
 export const tipoMedia = (mime: string): Media["tipo"] => (mime.startsWith("video/") ? "video" : mime.startsWith("image/") ? "imagen" : mime.startsWith("audio/") ? "audio" : "documento");
 export type Quien = "cliente" | "coach" | "closer" | "equipo" | "otro";
+/** «texto» es lo que hay que decir, y lo que sale si la IA falla. di = algo más que tenga que conseguir. parar = si lo que ha dicho necesita a una persona, no se manda y se avisa al equipo. */
+export type PorIA = { di: string; parar: boolean };
 export type Unidad = "minutos" | "horas" | "dias";
 export type Accion = { id: string; /** Solo si respondió eso. */ si?: Cond | null } & (
   | ({ tipo: "grupo" } & CfgGrupo)
-  | { tipo: "mensaje"; a: "grupo" | Quien; desde: Desde; texto: string; media?: Media | null; /** a = equipo */ equipo?: string | null; /** a = otro */ tel?: string; /** Añade debajo lo que ha respondido. Nunca al cliente ni al grupo. */ respuestas?: boolean }
+  | { tipo: "mensaje"; a: "grupo" | Quien; desde: Desde; texto: string; media?: Media | null; /** a = equipo */ equipo?: string | null; /** a = otro */ tel?: string; /** Añade debajo lo que ha respondido. Nunca al cliente ni al grupo. */ respuestas?: boolean; /** Lo escribe la IA para ese cliente (redactar.ts). Solo al cliente o a su grupo. */ ia?: PorIA | null }
   | { tipo: "email"; a: Quien; asunto: string; texto: string; equipo?: string | null; email?: string; respuestas?: boolean }
   | { tipo: "esperar"; n: number; u: Unidad }
   | { tipo: "menu"; /** Plantilla de menú; vacío = la crea el generador. */ plantilla?: string | null; publicar: boolean }
@@ -196,6 +198,8 @@ export function conBase(c: (Partial<Contenido> & Viejo) | null | undefined): Con
   return { bienvenida: { ...b.bienvenida, ...c?.bienvenida }, orden: c?.orden ?? true, pasos: c?.pasos ?? [], fin: { ...b.fin, ...c?.fin }, app: { ...b.app, ...c?.app },
     flujo: c?.flujo ? c.flujo.map((r) => ({ ...r, haz: r.haz.map((a) => (a.tipo === "grupo" ? { ...GRUPO_BASE, ...a } : a)) })) : c ? flujoDeAntes(c) : [] };
 }
+/** ¿Lo escribe la IA? Al equipo nunca. */
+export const conIA = (a: Accion): a is Extract<Accion, { tipo: "mensaje" }> & { ia: PorIA } => a.tipo === "mensaje" && !!a.ia && (a.a === "cliente" || a.a === "grupo");
 export const accionesDe = (c: Contenido) => c.flujo.flatMap((r) => r.haz);
 export const grupoDe = (c: Contenido) => accionesDe(c).find((a): a is AccionGrupo => a.tipo === "grupo") ?? null;
 const QUIENES: Record<Quien, string> = { cliente: "al cliente", coach: "a su coach", closer: "al closer", equipo: "a alguien del equipo", otro: "a otra persona" };
@@ -203,7 +207,7 @@ const QUIENES: Record<Quien, string> = { cliente: "al cliente", coach: "a su coa
 export function resumenAccion(a: Accion, nombre: (tabla: "equipo" | "programas" | "menus", id: string) => string | undefined = () => undefined): string {
   const a_ = (x: { a: string; equipo?: string | null }, otro?: string) => (x.a === "grupo" ? "en su grupo" : x.a === "equipo" && x.equipo && nombre("equipo", x.equipo) ? "a " + nombre("equipo", x.equipo) : x.a === "otro" && otro ? "a " + otro : QUIENES[x.a as Quien]);
   switch (a.tipo) {
-    case "mensaje": return `WhatsApp${a.media ? ` con ${a.media.tipo === "documento" ? "un documento" : a.media.tipo === "imagen" ? "una imagen" : a.media.tipo === "audio" ? "nota de voz" : "vídeo"}` : ""} ${a.a === "cliente" ? "por privado al cliente" : a_(a, a.tel)}`;
+    case "mensaje": return `WhatsApp${a.media ? ` con ${a.media.tipo === "documento" ? "un documento" : a.media.tipo === "imagen" ? "una imagen" : a.media.tipo === "audio" ? "nota de voz" : "vídeo"}` : ""} ${a.a === "cliente" ? "por privado al cliente" : a_(a, a.tel)}${conIA(a) ? ", escrito por la IA" : ""}`;
     case "email": return `Email ${a_(a, a.email)}`;
     case "grupo": return "Crear su grupo de WhatsApp";
     case "esperar": return `Esperar ${a.n} ${a.n === 1 ? { minutos: "minuto", horas: "hora", dias: "día" }[a.u] : { minutos: "minutos", horas: "horas", dias: "días" }[a.u]}`;
@@ -265,6 +269,7 @@ export function revisar(c: Contenido, o: { formularios?: string[]; guias?: strin
       if (a.tipo === "menu" && !ev) r.push(`«${d}»: para crear el menú hace falta el paso «Evaluación inicial».`);
       if (a.tipo === "programa" && !a.programa) r.push(`«${d}»: elige el programa de entrenamiento.`);
       if ((a.tipo === "mensaje" || a.tipo === "email") && !a.texto.trim() && !a.respuestas && !(a.tipo === "mensaje" && a.media)) r.push(`«${d}»: escribe el ${a.tipo === "email" ? "email" : "WhatsApp"}.`);
+      if (conIA(a) && !a.texto.trim()) r.push(`«${d}»: escribe el texto del WhatsApp de la IA. Le sirve de base y sale si la IA falla.`);
       if (a.tipo === "mensaje" && a.media && !esHttps(a.media.url)) r.push(`«${d}»: sube ${MEDIAS.find((m) => m.k === a.media!.tipo)?.un ?? "el archivo"} del WhatsApp.`);
       if (a.tipo === "email" && !a.asunto.trim()) r.push(`«${d}»: ponle asunto al email.`);
       if (a.tipo === "mensaje" && a.a === "grupo" && !g) r.push(`«${d}»: el WhatsApp va al grupo, pero este onboarding no crea ninguno.`);

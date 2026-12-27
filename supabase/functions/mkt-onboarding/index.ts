@@ -10,18 +10,20 @@
 //   POST ?accion=dictar    {t, paso, pregunta, mime, audio} → {texto}   la respuesta hablada, pasada a texto
 //   POST ?accion=subir     {t, paso, pieza, nombre, mime, bytes} → subida firmada      ?accion=subido {t, id, mini?}      ?accion=quitar {t, id}
 //   POST ?accion=dibujar   (JWT) {empresa, que}         una ilustración para una explicación, hecha por la IA
+//   POST ?accion=ejemplo   (JWT) {empresa, a, dice}     qué escribiría la IA en ese WhatsApp si el cliente hubiera dicho eso
 //   POST ?accion=tick      (cron o entrada en un grupo, x-sync-key) {jid?}
 // Despliegue con verify_jwt = false: la función valida el JWT, el enlace del cliente o la clave del cron.
 // El enlace puede acabar en un grupo de WhatsApp: con él nunca se devuelve lo que el cliente respondió ni sus fotos.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { abierto, accionesDe, avance, completo, conBase, cumple, diaInicio, emailValido, espera, estaDentro, grupoDe, GRUPO_BASE, hayApp, pantallaAlDia, participantes, pendiente, quienEntra, rellenar, rellenarPantallas, resumenAccion, tel9, telWa, tocan, sinOcultos, sinVenta, webFuera, type Media, type Accion, type CfgGrupo, type Contenido, type Grupo, type Hechos, type Marcha, type Momento, type Paso, type Regla, type Resultado } from "./onboarding.ts";
+import { abierto, accionesDe, avance, completo, conBase, conIA, cuenta, cumple, diaInicio, EJEMPLO, emailValido, espera, estaDentro, grupoDe, GRUPO_BASE, hayApp, pantallaAlDia, participantes, pendiente, quienEntra, rellenar, rellenarPantallas, resumenAccion, tel9, telWa, tocan, sinOcultos, sinVenta, webFuera, type Media, type Accion, type CfgGrupo, type Contenido, type Grupo, type Hechos, type Marcha, type Momento, type Paso, type Regla, type Resultado } from "./onboarding.ts";
 import { enviar as enviarEmail } from "./correo.ts";
 import { dibujar } from "./dibujar.ts";
 import { conEvaluacion, datosIniciales, menuInicial, nutriDe, tareasDePrograma } from "./clientes/altas.ts";
 import { aDoc, aFila, type Doc } from "./clientes/modelo.ts";
 import { tareasSeguimiento } from "./clientes/seguimiento.ts";
 import { cerrar, leidas, PARA_LA_LLAMADA, pega, SECCIONES_EV, toca } from "./clientes/nutri/cuestionario.ts";
-import { transcribir } from "./ia.ts";
+import { charla, leerIA, pedido, type Dicho, type Escrito } from "./redactar.ts";
+import { ia, json as deJson, transcribir } from "./ia.ts";
 
 const URL_SB = Deno.env.get("SUPABASE_URL")!;
 const db = createClient(URL_SB, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
@@ -226,13 +228,50 @@ async function alGrupo(o: Onb, wa: Wa, eq: Equipo, texto: string, desde?: string
   if (!lleva) throw new Error("El número que lleva el grupo ya no está conectado");
   const { evo, ins } = wa.de(lleva); await mandar(evo, ins, o.grupo.jid!, texto, m); return nombreNum(lleva);
 }
+// ───── WhatsApps que escribe la IA, después de leer lo que se ha hablado con ese cliente ─────
+type ConIA = Extract<Accion, { tipo: "mensaje" }>;
+/** Lo último hablado con él, por privado y en su grupo. Las notas internas no: podrían acabar en el mensaje. */
+async function hablado(o: Onb): Promise<string> {
+  const cols = "mid,at,nos,texto,transcripcion,contacto,autor,autor_tel", tel = telWa(o.cliente_telefono), donde = [tel.length > 8 && tel, o.grupo.jid].filter((x): x is string => !!x);
+  const q = () => db.from("mkt_mensajes").select(cols).eq("empresa_id", o.empresa_id).neq("canal", "NOTA").is("borrado_at", null).order("at", { ascending: false }).limit(40);
+  const rs = await Promise.all([o.persona_id ? q().eq("persona_id", o.persona_id) : null, ...donde.map((c) => q().eq("contacto", c))]), m = new Map<string, Dicho>();
+  for (const r of rs) if (r) { mal(r.error); for (const x of r.data as (Dicho & { mid: string })[]) m.set(x.mid, x); }
+  return charla([...m.values()], o.cliente_telefono);
+}
+const FORMA = { type: "OBJECT", properties: { mandar: { type: "BOOLEAN" }, texto: { type: "STRING" }, motivo: { type: "STRING" } }, required: ["mandar", "texto"] };
+async function redacta(eid: string, a: Pick<ConIA, "texto" | "ia" | "a" | "media">, d: Omit<Parameters<typeof pedido>[1], "empresa" | "ahora">): Promise<Escrito> {
+  const { data: e } = await db.from("mkt_empresas").select("nombre").eq("id", eid).maybeSingle(), p = pedido(a, { ...d, empresa: corto(e?.nombre, 80), ahora: Date.now() });
+  const r = await ia(db, eid, p.sistema, [{ rol: "user", t: p.datos }], { tarea: "pensar", json: true, esquema: FORMA, max: 1500, esfuerzo: "low", tope: 50_000 });
+  return leerIA(deJson(r.texto), a.texto, d.vars, d.parar);
+}
+/** El texto que sale: el de la IA o, si falla, el que escribió el equipo. */
+async function escribir(o: Onb, a: ConIA, wa: Wa, eq: Equipo, parar: boolean): Promise<Escrito & { nota: string }> {
+  try {
+    const n = a.desde ? numeroDe(wa, eq, a.desde) : null, quien = n?.datos.equipo_id ? eq.todos.find((x) => x.id === n.datos.equipo_id) : null, titulos = (si: boolean) => o.contenido.pasos.filter((p) => cuenta(p) && !!o.pasos[p.id] === si).map((p) => rellenar(p.titulo, varsDe(o)));
+    const r = await redacta(o.empresa_id, { ...a, a: a.a === "grupo" && !o.grupo.no ? "grupo" : "cliente" }, { firma: quien ? `Escribes como ${quien.nombre}${quien.id === eq.coach?.id ? ", su coach" : ""}, en primera persona. ` : "", vars: varsDe(o), hechos: titulos(true), faltan: titulos(false), charla: await hablado(o), parar });
+    return { ...r, nota: " · escrito por la IA" };
+  } catch (e) { console.error("redactar", o.id, err(e)); return { mandar: true, texto: rellenar(a.texto, varsDe(o)).trim(), nota: " · con tu texto: la IA no ha podido" }; }
+}
+/** No se le ha mandado porque hace falta una persona: se entera su coach o, si no se sabe su teléfono, el closer. */
+async function haceFalta(o: Onb, wa: Wa, eq: Equipo, motivo: string): Promise<string> {
+  const n = deEmpresa(wa), p = [eq.coach, eq.closer].find((x) => x && telWa(x.telefono).length > 8 && tel9(x.telefono) !== tel9(n?.datos.numero)); let avisado = "";
+  if (n && p) try { const { evo, ins } = wa.de(n); await mandar(evo, ins, telWa(p.telefono), `⚠️ No le he mandado a ${o.cliente_nombre} el WhatsApp automático de su onboarding: ${motivo}. Mejor contéstale tú.\n${panelDe(o)}`); avisado = ` Avisado: ${p.nombre}.`; } catch (e) { console.error("aviso", err(e)); }
+  return `No se ha mandado: ${motivo}. Contéstale tú.${avisado}`;
+}
 /** El cliente ya está en el grupo: salen los mensajes que esperaban, en orden y una sola vez. */
 async function entro(o: Onb) {
   const { data, error } = await db.from("mkt_onboardings").update({ grupo: { ...o.grupo, estado: "listo", entro_at: o.grupo.entro_at ?? iso(), visto_at: iso(), cola: [], detalle: undefined, faltan: (o.grupo.faltan ?? []).filter((f) => f !== o.cliente_nombre) } })
     .eq("id", o.id).eq("grupo->>estado", "esperando").select("*").maybeSingle(); mal(error);
   if (!data) return;
   const cola = [...(o.grupo.cola ?? [])];
-  try { if (cola.length) { const [wa, eq] = await Promise.all([whatsapp(o.empresa_id), equipoDe(o)]); while (cola.length) { await alGrupo(o, wa, eq, cola[0].t, cola[0].desde, cola[0].media); cola.shift(); } } }
+  try { if (cola.length) { const [wa, eq] = await Promise.all([whatsapp(o.empresa_id), equipoDe(o)]); while (cola.length) {
+    const x = cola[0], a = x.ia ? accionesDe(o.contenido).find((y) => y.id === x.ia) : null;
+    if (a && conIA(a)) {
+      const dentro = { ...o, grupo: data.grupo as Grupo }, r = await escribir(dentro, a, wa, eq, a.ia.parar);
+      const res = r.mandar ? { ok: true, detalle: `Enviado a su grupo desde ${await alGrupo(o, wa, eq, r.texto, x.desde, x.media)}${r.nota}` } : { ok: false, detalle: await haceFalta(o, wa, eq, r.motivo) };
+      cola.shift(); await poner(o, "acciones", a.id, { ...res, at: iso() }).catch((e) => console.error("entro", err(e)));
+    } else { await alGrupo(o, wa, eq, x.t, x.desde, x.media); cola.shift(); }
+  } } }
   catch (e) {
     // Vuelve a esperar: el repaso lo intenta otra vez, hasta 10 veces.
     const intentos = (o.grupo.intentos ?? 0) + 1, detalle = "El mensaje del grupo no ha salido: " + err(e);
@@ -315,7 +354,8 @@ async function resumen(o: Onb, resp: Vivo["respuestas"], salud: boolean): Promis
   if (count) partes.push(`Ha subido ${count === 1 ? "1 archivo" : `${count} archivos`}: se ven en la app.`);
   const t = partes.join("\n\n"); return t.length > 12_000 ? t.slice(0, 12_000) + "…\n(El resto, en la app)" : t;
 }
-async function hacer(o: Onb, a: Accion, resp: Vivo["respuestas"]): Promise<{ ok: boolean; detalle: string }> {
+/** aMano = lo ha pedido alguien del equipo: la IA lo escribe, pero no lo frena. */
+async function hacer(o: Onb, a: Accion, resp: Vivo["respuestas"], aMano = false): Promise<{ ok: boolean; detalle: string }> {
   const eid = o.empresa_id, bien = (detalle: string) => ({ ok: true, detalle }), no = (detalle: string) => ({ ok: false, detalle });
   if (a.tipo === "esperar") return bien("Espera terminada");
   if (a.tipo === "grupo") {
@@ -327,25 +367,28 @@ async function hacer(o: Onb, a: Accion, resp: Vivo["respuestas"]): Promise<{ ok:
     return g.jid ? bien(previo ? `Sigue con «${g.nombre}»` : `Creado «${g.nombre}»`) : no(g.detalle ?? "No se pudo crear");
   }
   if (a.tipo === "mensaje") {
-    const alCliente = a.a === "grupo" || a.a === "cliente", texto = [rellenar(a.texto, varsDe(o)).trim(), !alCliente && a.respuestas && (await resumen(o, resp, a.a !== "closer"))].filter(Boolean).join("\n\n");
-    const [wa, eq] = await Promise.all([whatsapp(eid), equipoDe(o)]);
+    const alCliente = a.a === "grupo" || a.a === "cliente"; let texto = [rellenar(a.texto, varsDe(o)).trim(), !alCliente && a.respuestas && (await resumen(o, resp, a.a !== "closer"))].filter(Boolean).join("\n\n");
+    const [wa, eq] = await Promise.all([whatsapp(eid), equipoDe(o)]); let nota = "";
+    const redactado = async () => { if (!conIA(a)) return null; const r = await escribir(o, a, wa, eq, a.ia.parar && !aMano); if (!r.mandar) return no(await haceFalta(o, wa, eq, r.motivo)); texto = r.texto; nota = r.nota; return null; };
     if (a.a === "grupo" && !o.grupo.no) {
       o.grupo = (await releer(o.id)).grupo;
       if (o.grupo.estado !== "listo") {
         // Aún no está dentro (o el grupo no ha salido bien): espera a que entre.
-        const { data, error } = await db.from("mkt_onboardings").update({ grupo: { ...o.grupo, cola: [...(o.grupo.cola ?? []), { t: texto, ...(a.desde ? { desde: a.desde } : {}), ...(a.media ? { media: a.media } : {}) }] } }).eq("id", o.id).or("grupo->>estado.is.null,grupo->>estado.neq.listo").select("grupo"); mal(error);
+        const { data, error } = await db.from("mkt_onboardings").update({ grupo: { ...o.grupo, cola: [...(o.grupo.cola ?? []), { t: texto, ...(a.desde ? { desde: a.desde } : {}), ...(a.media ? { media: a.media } : {}), ...(conIA(a) ? { ia: a.id } : {}) }] } }).eq("id", o.id).or("grupo->>estado.is.null,grupo->>estado.neq.listo").select("grupo"); mal(error);
         if (data?.length) { o.grupo = data[0].grupo; return bien("Saldrá en cuanto entre en el grupo"); }
         o.grupo = (await releer(o.id)).grupo;
       }
-      return bien(`Enviado a su grupo desde ${await alGrupo(o, wa, eq, texto, a.desde, a.media)}`);
+      const para = await redactado(); if (para) return para;
+      return bien(`Enviado a su grupo desde ${await alGrupo(o, wa, eq, texto, a.desde, a.media)}${nota}`);
     }
     const p = a.a === "coach" ? eq.coach : a.a === "closer" ? eq.closer : a.a === "equipo" ? eq.todos.find((x) => x.id === a.equipo) : null, tel = telWa(alCliente ? o.cliente_telefono : a.a === "otro" ? a.tel : p?.telefono);
     if (tel.length < 9) return no(alCliente ? "No se sabe su teléfono" : p ? `${p.nombre} no tiene teléfono en el equipo` : a.a === "coach" ? "No se sabe quién es su coach" : "No se sabe a qué teléfono");
     const pedido = a.desde ? numeroDe(wa, eq, a.desde) : null, n = pedido ?? wa.nums.find((x) => x.herramienta === o.grupo.numero) ?? deEmpresa(wa);
     if (!n) return no("No hay ningún número de WhatsApp conectado por QR");
     if (tel9(n.datos.numero) === tel9(tel)) return no("Es el mismo número que lo manda: elige otro");
+    const para = await redactado(); if (para) return para;
     const { evo, ins } = wa.de(n); await mandar(evo, ins, tel, texto, a.media);
-    return bien(`Enviado ${alCliente ? "por privado" : `a ${p?.nombre ?? a.tel}`} desde ${nombreNum(n)}${a.desde && !pedido ? " (el elegido no está conectado)" : ""}`);
+    return bien(`Enviado ${alCliente ? "por privado" : `a ${p?.nombre ?? a.tel}`} desde ${nombreNum(n)}${a.desde && !pedido ? " (el elegido no está conectado)" : ""}${nota}`);
   }
   if (a.tipo === "email") {
     const eq = a.a === "coach" || a.a === "closer" || a.a === "equipo" ? await equipoDe(o) : null, cli = a.a === "cliente", p = a.a === "coach" ? eq!.coach : a.a === "closer" ? eq!.closer : a.a === "equipo" ? eq!.todos.find((x) => x.id === a.equipo) : null;
@@ -418,10 +461,10 @@ async function turno(id: string): Promise<{ sigo: () => Promise<boolean>; suelta
   };
   return (await pon(iso())) ? { sigo: () => pon(iso()), suelta: async () => { await pon(null); } } : null;
 }
-async function una(o: Onb, a: Accion, resp: Vivo["respuestas"]) {
+async function una(o: Onb, a: Accion, resp: Vivo["respuestas"], aMano = false) {
   if (!cumple(a.si, resp)) { if (a.tipo === "grupo" && !o.grupo.jid) await guardarGrupo(o, { ...o.grupo, no: true }); await poner(o, "acciones", a.id, { ok: true, detalle: "No hacía falta en este caso", at: iso() }); return; }
   await poner(o, "acciones", a.id, { ok: null, detalle: "En marcha…", at: iso() });
-  const r = await hacer(o, a, resp).catch((e) => { console.error("acción", a.tipo, err(e)); return { ok: false, detalle: err(e) }; });
+  const r = await hacer(o, a, resp, aMano).catch((e) => { console.error("acción", a.tipo, err(e)); return { ok: false, detalle: err(e) }; });
   await poner(o, "acciones", a.id, { ...r, at: iso() });
 }
 /** Una regla, desde donde se quedara hasta la siguiente espera. */
@@ -494,13 +537,25 @@ async function borrador(req: Request, p: P) {
     cliente_telefono: corto(venta.telefono, 40) || null, coach: corto(venta.coach, 120) || null, inicio: venta.inicio, contenido, creado_por: s.uid };
   return { fila, o: { ...fila, id: "", token: "", pasos: {}, grupo: {}, acciones: {}, privado: {}, created_at: iso() } as unknown as Onb };
 }
-/** Solo quien puede cambiar los onboardings: cada dibujo tiene un coste. */
-async function ilustrar(req: Request, p: P) {
-  const s = await sesion(req), eid = String(p.empresa), que = corto(p.que, 700);
-  if (!UUID.test(eid) || que.length < 4) throw new Aviso("Di qué hay que dibujar");
+/** Solo quien puede cambiar los onboardings: cada vez que se usa la IA tiene un coste. */
+async function cambia(req: Request, eid: string) {
+  const s = await sesion(req); if (!UUID.test(eid)) throw new Aviso("Falta la empresa");
   const [{ data: m, error }, { data: v, error: e2 }] = await Promise.all([s.suya.rpc("mkt_es_miembro", { eid, puede_editar: true }), s.suya.rpc("mkt_ve_apartado", { eid, ap: "productos" })]); mal(error); mal(e2);
-  if (!m || !v) throw new Aviso("No tienes permiso para cambiar las explicaciones", 403);
+  if (!m || !v) throw new Aviso("No tienes permiso para cambiar los onboardings", 403);
+}
+async function ilustrar(req: Request, p: P) {
+  const eid = String(p.empresa), que = corto(p.que, 700); await cambia(req, eid);
+  if (que.length < 4) throw new Aviso("Di qué hay que dibujar");
   try { return await dibujar(db, eid, que); } catch (e) { console.error("dibujar", err(e)); throw new Aviso(`La IA no ha podido hacer el dibujo: ${err(e)}`); }
+}
+/** Para verlo en el editor: con un cliente inventado y lo que se quiera que haya dicho. No manda nada. */
+async function ejemplo(req: Request, p: P): Promise<Escrito> {
+  const eid = String(p.empresa), x = (p.a ?? {}) as Fila, dice = String(p.dice ?? "").trim().slice(0, 1500); await cambia(req, eid);
+  const a = { texto: String(x.texto ?? "").slice(0, 4000), ia: { di: String(x.ia?.di ?? "").slice(0, 1000), parar: !!x.ia?.parar }, a: x.a === "grupo" ? "grupo" as const : "cliente" as const, media: x.media as Media | null };
+  if (!a.texto.trim()) throw new Aviso("Escribe antes el mensaje");
+  const contacto = a.a === "grupo" ? "x@g.us" : "34600000000", ayer = Date.now() - 86_400_000, dichos: Dicho[] = dice ? [{ at: new Date(ayer - MIN).toISOString(), nos: true, texto: "¡Hola! ¿Qué tal, cómo lo llevas?", contacto }, { at: new Date(ayer).toISOString(), nos: false, texto: dice, contacto, autor_tel: "34600000000" }] : [];
+  try { return await redacta(eid, a, { firma: "", vars: EJEMPLO, hechos: [], faltan: ((Array.isArray(p.pasos) ? p.pasos : []) as unknown[]).slice(0, 20).map((t) => rellenar(corto(t, 120), EJEMPLO)), charla: charla(dichos, "34600000000"), parar: a.ia.parar }); }
+  catch (e) { console.error("ejemplo", err(e)); throw new Aviso(`La IA no ha podido escribirlo: ${err(e)}. Si pasa con un cliente, sale tu texto.`); }
 }
 async function preparar(req: Request, p: P) {
   const { o } = await borrador(req, p);
@@ -582,7 +637,7 @@ async function repetir(req: Request, p: P) {
   const o = await suyo(req, p.id), a = accionesDe(o.contenido).find((x) => x.id === p.que);
   if (!a || a.tipo === "esperar" || a.tipo === "grupo" || o.estado === "anulado" || o.acciones[a.id]?.ok !== false) throw new Aviso("Eso no se puede repetir");
   const t = await turno(o.id); if (!t) throw new Aviso("Se está moviendo ahora mismo: prueba en un minuto");
-  try { const n = await releer(o.id), v = await repasar(n); await una(n, a, v.respuestas); } finally { await t.suelta(); }
+  try { const n = await releer(o.id), v = await repasar(n); await una(n, a, v.respuestas, true); } finally { await t.suelta(); }
   return { accion: (await releer(o.id)).acciones[a.id] };
 }
 async function anular(req: Request, p: P) {
@@ -779,6 +834,7 @@ Deno.serve(async (req) => {
       return json(await tick(p));
     }
     if (accion === "dibujar") return json(await ilustrar(req, p));
+    if (accion === "ejemplo") return json(await ejemplo(req, p));
     if (accion === "preparar") return json(await preparar(req, p));
     if (accion === "crear") return json(await crear(req, p));
     if (accion === "enlace") return json(await enlaceSuelto(req, p));

@@ -23,9 +23,9 @@ export function bienvenidaCompleta(guias: Record<"fotos" | "grabarse" | "app", s
         id: nid(), tipo: "grupo", nombre: "Seg. {{nombre_completo}}", desde: "closer", aprovechar: false, miembros: ["cliente", "closer", "empresa"], fijos: [{ id: "head", t: "Head coach", equipo: null }], admins: ["empresa", "head"], foto: { modo: "una", una: { emoji: "💪", fondo: "#f9b900" } },
         invitacion: "¡Hola, {{nombre}}! WhatsApp no nos deja añadirte directamente a tu grupo de seguimiento. Entra desde aquí: {{enlace_grupo}}" }] },
       { id: nid(), cuando: { t: "grupo" }, haz: [
-        { id: nid(), tipo: "mensaje", a: "grupo", desde: "", texto: "{{nombre}} te dejo por aquí las tareas que tienes que realizar en estos días. Cualquier duda, puedes preguntarle a {{coach}}, que en un ratito se presentará :)\n\nPara empezar el programa lo único que tienes que hacer es seguir lo que te dice este enlace. Lleva algo de tiempo, pero no te preocupes porque si lo dejas a medias luego puedes seguir por donde lo dejaste:\n\n{{enlace}}\n\nA partir de ahora, todas las dudas las comentas por aquí, vale?" },
+        { id: nid(), tipo: "mensaje", a: "grupo", desde: "", texto: "{{nombre}} te dejo por aquí las tareas que tienes que realizar en estos días. Cualquier duda, puedes preguntarle a {{coach}}, que en un ratito se presentará :)\n\nPara empezar el programa lo único que tienes que hacer es seguir lo que te dice este enlace. Lleva algo de tiempo, pero no te preocupes porque si lo dejas a medias luego puedes seguir por donde lo dejaste:\n\n{{enlace}}\n\nA partir de ahora, todas las dudas las comentas por aquí, vale?", ia: { di: "", parar: true } },
         { id: nid(), tipo: "esperar", n: 10, u: "minutos" },
-        { id: nid(), tipo: "mensaje", a: "grupo", desde: "empresa", texto: "¡Bienvenida, {{nombre}}!", media: { tipo: "video", url: "" } }] },
+        { id: nid(), tipo: "mensaje", a: "grupo", desde: "empresa", texto: "¡Bienvenida, {{nombre}}!", media: { tipo: "video", url: "" }, ia: { di: "", parar: true } }] },
       { id: nid(), cuando: { t: "acaba" }, haz: [{ id: nid(), tipo: "email", a: "coach", asunto: "{{nombre_completo}} ha terminado su onboarding", texto: "{{nombre_completo}} ha terminado sus primeros pasos de {{programa}}: evaluación, fotos y vídeos del test.", respuestas: true }] },
     ],
   };
