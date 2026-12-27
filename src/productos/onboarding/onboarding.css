@@ -87,3 +87,6 @@
 /* Texto con variables */
 .ob-cv{min-width:0}.ob-cv>label{display:flex;flex-direction:column;gap:4px}.ob-cv.corto{flex:1 1 190px;position:relative}.ob-cv.corto>:is(input,textarea){width:100%;box-sizing:border-box}.ob-cv.corto .ob-vars{display:none}/* Flotan: si empujaran lo de abajo, al salir se movería justo lo que se está pulsando. */
 .ob-cv.corto:focus-within .ob-vars{display:flex;position:absolute;z-index:6;top:100%;left:0;width:max-content;max-width:min(420px,calc(100vw - 60px));margin-top:3px;padding:6px;background:var(--bg);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 18px #0003}
+/* Lo que ha contestado */
+.ob-resp{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13.5px;line-height:1.5;max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.ob-otra{all:unset;cursor:pointer;font-size:14px;font-weight:600;text-decoration:underline;margin:0 0 12px}.ob-otra:focus-visible{outline:2px solid #f9b900;outline-offset:2px}

@@ -51,7 +51,7 @@ function pasosDeIA(x: unknown, antes: Paso[], c: Catalogo): Paso[] {
     for (const k of ["opcional", "oculto", "entero"] as const) if (typeof p[k] === "boolean") r[k] = p[k];
     if (esHttps(p.url as string)) r.url = p.url as string;
     if (tipo === "formulario" && p.formulario !== undefined) r.formulario = elegir(p.formulario, c.formularios);
-    if (tipo === "guia" && p.guia !== undefined) r.guia = elegir(p.guia, c.guias);
+    if (["guia", "archivos", "ejercicios"].includes(tipo) && p.guia !== undefined) r.guia = elegir(p.guia, c.guias);
     if (tipo === "cita" && p.agenda !== undefined) r.agenda = elegir(p.agenda, c.agendas);
     if (tipo === "intermedio" && p.imagen !== undefined) r.imagen = p.imagen ? imagen(obj(p.imagen), v?.imagen, c.dibujos) : null;
     if ((tipo === "archivos" || tipo === "ejercicios") && Array.isArray(p.piezas)) { const dk = ids(); r.piezas = lista(p.piezas, 30).map((k): Pieza => {

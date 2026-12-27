@@ -11,11 +11,8 @@ export function bienvenidaCompleta(guias: Record<"fotos" | "grabarse" | "app", s
     pasos: [
       { id: nid(), tipo: "contrato", titulo: "Firma tu contrato" },
       { id: nid(), tipo: "evaluacion", titulo: "Rellena tu evaluación inicial", texto: "Con esto preparamos tu menú y tu entrenamiento." },
-      { id: nid(), tipo: "guia", titulo: "Cómo deben ser tus fotos", guia: guias.fotos },
-      { id: nid(), tipo: "archivos", titulo: "Sube tus fotos iniciales", texto: "Solo las ve tu equipo. Sirven para comparar tu progreso.", piezas: [{ id: nid(), t: "De frente", pose: "frente" }, { id: nid(), t: "De perfil", pose: "perfil" }, { id: nid(), t: "De espaldas", pose: "espalda" }] },
-      { id: nid(), tipo: "intermedio", titulo: "Ahora, tus vídeos", texto: "Vas a ver vídeos de cómo se hacen unos ejercicios. Después de cada uno, grábate haciéndolo y súbelo aquí mismo.\n\nNo buscamos que salga perfecto: queremos ver cómo te mueves para preparar tu entrenamiento.", boton: "Entendido, vamos" },
-      { id: nid(), tipo: "guia", titulo: "Cómo grabarte", guia: guias.grabarse },
-      { id: nid(), tipo: "ejercicios", titulo: "Tu test inicial", texto: "Mira cada vídeo y grábate haciendo lo mismo.", piezas: [ejercicio(1), ejercicio(2), ejercicio(3)] },
+      { id: nid(), tipo: "archivos", titulo: "Tus fotos iniciales", guia: guias.fotos, texto: "Solo las ve tu equipo. Sirven para comparar tu progreso.", piezas: [{ id: nid(), t: "De frente", pose: "frente" }, { id: nid(), t: "De perfil", pose: "perfil" }, { id: nid(), t: "De espaldas", pose: "espalda" }] },
+      { id: nid(), tipo: "ejercicios", titulo: "Tu test inicial", guia: guias.grabarse, texto: "Vas a ver vídeos de cómo se hacen unos ejercicios. Después de cada uno, grábate haciéndolo y súbelo aquí mismo.\n\nNo buscamos que salga perfecto: queremos ver cómo te mueves para preparar tu entrenamiento.", piezas: [ejercicio(1), ejercicio(2), ejercicio(3)] },
       { id: nid(), tipo: "cita", titulo: "Reserva la llamada con tu coach", texto: "Elige el día y la hora que mejor te vengan.", agenda: null },
       { id: nid(), tipo: "app", titulo: "Instala la app", oculto: true },
       { id: nid(), tipo: "guia", titulo: "Cómo funciona la app", guia: guias.app, oculto: true },

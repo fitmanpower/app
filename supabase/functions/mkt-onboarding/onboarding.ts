@@ -29,7 +29,7 @@ export type Paso = {
   /** archivos y ejercicios */ piezas?: Pieza[];
   /** video (y, si se quiere, intermedio) */ url?: string; entero?: boolean;
   /** intermedio */ imagen?: Imagen | null;
-  /** guia */ guia?: string | null;
+  /** guia y, si se quiere, archivos y ejercicios: la ve antes de subir nada, en el mismo paso */ guia?: string | null;
   /** cita */ agenda?: string | null;
   /** enlace (la dirección va en url) y confirmar: texto del botón o de la casilla */ boton?: string;
 };
@@ -221,6 +221,12 @@ export const emailValido = (e: string | null | undefined): e is string => !!e &&
 export const esHttps = (u: string | null | undefined): u is string => !!u && /^https:\/\/\S+$/i.test(u);
 /** Lo que de verdad tiene el cliente: sin los pasos que se están preparando. */
 export const sinOcultos = (c: Contenido): Contenido => (c.pasos.some((p) => p.oculto) ? { ...c, pasos: c.pasos.filter((p) => !p.oculto) } : c);
+/** Para dar un enlace sin que haya una venta: sin el contrato (va con la venta) y, si no se pide lo automático, sin mandar nada. Tampoco lo que necesita una ficha de cliente. */
+export function sinVenta(c: Contenido, auto: boolean): Contenido {
+  const pasos = c.pasos.filter((p) => p.tipo !== "contrato" && (auto || p.tipo !== "grupo")), conFicha = ["menu", "programa", "seguimiento", "etiqueta"];
+  const flujo = auto ? c.flujo.filter((r) => r.cuando.t !== "paso" || pasos.some((p) => p.id === (r.cuando as { paso: string }).paso)).map((r) => ({ ...r, haz: r.haz.filter((a) => !conFicha.includes(a.tipo)) })).filter((r) => r.haz.some((a) => a.tipo !== "esperar")) : [];
+  return { ...c, pasos, flujo };
+}
 /** Lo que impide usarlo. Vacío = se puede activar. */
 export function revisar(c: Contenido, o: { formularios?: string[]; guias?: string[]; agendas?: string[]; numeros?: number } = {}): string[] {
   const r: string[] = [], as = accionesDe(c), g = grupoDe(c);
@@ -231,6 +237,7 @@ export function revisar(c: Contenido, o: { formularios?: string[]; guias?: strin
     if (p.tipo === "formulario" && !p.formulario) r.push(`${n}: elige el formulario.`);
     else if (p.tipo === "formulario" && o.formularios && !o.formularios.includes(p.formulario!)) r.push(`${n}: ese formulario no está publicado.`);
     if (p.tipo === "guia" && (!p.guia || (o.guias && !o.guias.includes(p.guia)))) r.push(`${n}: elige una explicación que tenga pantallas.`);
+    if ((p.tipo === "archivos" || p.tipo === "ejercicios") && p.guia && o.guias && !o.guias.includes(p.guia)) r.push(`${n}: su explicación ya no existe o no tiene pantallas.`);
     if (p.tipo === "cita" && (!p.agenda || (o.agendas && !o.agendas.includes(p.agenda)))) r.push(`${n}: elige el calendario.`);
     if (p.tipo === "video" && !esHttps(p.url)) r.push(`${n}: pon el enlace del vídeo.`);
     if (p.tipo === "enlace" && !esHttps(p.url)) r.push(`${n}: pon la dirección que se abre (https://…).`);

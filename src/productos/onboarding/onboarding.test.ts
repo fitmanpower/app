@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { abierto, accionesDe, avance, CANALES, completo, conBase, contenidoNuevo, cumple, diaInicio, espera, estaDentro, grupoDe, GRUPO_BASE, mandaEnlace, pantallaAlDia, participantes, pendiente, quienEntra, rellenar, rellenarPantallas, resumenAccion, revisar, telWa, tocan, video, webFuera, type Accion, type Contenido, type Momento, type Regla } from "./onboarding.ts";
+import { abierto, accionesDe, avance, CANALES, completo, conBase, contenidoNuevo, cumple, diaInicio, espera, estaDentro, grupoDe, GRUPO_BASE, mandaEnlace, pantallaAlDia, participantes, pendiente, quienEntra, rellenar, rellenarPantallas, resumenAccion, revisar, sinVenta, telWa, tocan, video, webFuera, type Accion, type Contenido, type Momento, type Regla } from "./onboarding.ts";
 
 const con = (x: Partial<Contenido>): Contenido => ({ ...contenidoNuevo(), ...x });
 const at = "2027-01-01T10:00:00Z";
@@ -80,4 +80,10 @@ test("vídeos de Loom y grabaciones de la app, dentro de la página", () => {
 test("las explicaciones llevan variables en todos sus textos", () => {
   const h = "Hola, {{nombre}}", ps = [{ id: "a", titulo: h, bloques: [{ id: "1", tipo: "texto", t: h }, { id: "2", tipo: "aviso", emoji: "💡", t: h, color: "amarillo" }, { id: "3", tipo: "lista", estilo: "puntos", items: [h] }, { id: "4", tipo: "imagen", url: null, marcas: [{ x: 1, y: 1, t: h }] }, { id: "5", tipo: "comparar", items: [{ t: h, vale: "bien" }] }, { id: "6", tipo: "video", url: "https://youtu.be/dQw4w9WgXcQ" }] }] as unknown as Parameters<typeof rellenarPantallas>[0];
   const t = JSON.stringify(rellenarPantallas(ps, { nombre: "Ana" })); assert.equal(t.split("Hola, Ana").length, 7); assert.ok(!t.includes("{{")); assert.ok(t.includes("dQw4w9WgXcQ"));
+});
+test("un enlace sin venta: sin contrato, sin nada automático salvo que se pida y sin lo que necesita ficha", () => {
+  const c = contenidoNuevo(), solo = sinVenta(c, false), todo = sinVenta(c, true);
+  assert.ok(c.pasos.some((p) => p.tipo === "contrato")); assert.ok(!solo.pasos.some((p) => p.tipo === "contrato" || p.tipo === "grupo")); assert.deepEqual(solo.flujo, []);
+  assert.ok(accionesDe(todo).some((a) => a.tipo === "grupo")); assert.ok(!accionesDe(todo).some((a) => ["menu", "programa", "seguimiento", "etiqueta"].includes(a.tipo)));
+  const x = con({ flujo: [{ id: "r", cuando: { t: "paso", paso: "no" }, haz: [{ id: "a", tipo: "mensaje", a: "cliente", desde: "", texto: "x" }] }] }); assert.deepEqual(sinVenta(x, true).flujo, []);
 });

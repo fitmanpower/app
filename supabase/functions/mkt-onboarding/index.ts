@@ -1,6 +1,8 @@
 // Onboarding: empezar el de un cliente, sus pasos y su automatización («cuando pase esto, haz esto»): grupo de WhatsApp, mensajes, emails, esperas, menú… La lógica común está en onboarding.ts y clientes/ (copias: npm run copiar-onboarding).
 //   POST ?accion=preparar  (JWT) {empresa, compra, plantilla}   quién entraría en el grupo y si ya hay uno de la prellamada
 //   POST ?accion=crear     (JWT) {empresa, compra, plantilla, grupo?: "previo" | "nuevo" | "no"}
+//   POST ?accion=enlace    (JWT) {empresa, plantilla, nombre, telefono?, email?, programa?, coach?, auto}   para alguien sin venta
+//   POST ?accion=respuestas (JWT) {id}                  lo que ha contestado
 //   POST ?accion=grupo     (JWT) {id, modo: "nuevo" | "previo" | "enlace" | "faltan" | "dentro", url?}
 //   POST ?accion=marcar    (JWT) {id, paso, hecho}      POST ?accion=repetir (JWT) {id, que}      POST ?accion=reenviar | anular (JWT) {id}
 //   POST ?accion=leer      {t}                          lo que ve el cliente con su enlace
@@ -11,7 +13,7 @@
 // Despliegue con verify_jwt = false: la función valida el JWT, el enlace del cliente o la clave del cron.
 // El enlace puede acabar en un grupo de WhatsApp: con él nunca se devuelve lo que el cliente respondió ni sus fotos.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { abierto, accionesDe, avance, completo, conBase, cumple, diaInicio, emailValido, espera, estaDentro, grupoDe, GRUPO_BASE, pantallaAlDia, participantes, pendiente, quienEntra, rellenar, rellenarPantallas, resumenAccion, tel9, telWa, tocan, sinOcultos, webFuera, type Media, type Accion, type CfgGrupo, type Contenido, type Grupo, type Hechos, type Marcha, type Momento, type Paso, type Regla, type Resultado } from "./onboarding.ts";
+import { abierto, accionesDe, avance, completo, conBase, cumple, diaInicio, emailValido, espera, estaDentro, grupoDe, GRUPO_BASE, pantallaAlDia, participantes, pendiente, quienEntra, rellenar, rellenarPantallas, resumenAccion, tel9, telWa, tocan, sinOcultos, sinVenta, webFuera, type Media, type Accion, type CfgGrupo, type Contenido, type Grupo, type Hechos, type Marcha, type Momento, type Paso, type Regla, type Resultado } from "./onboarding.ts";
 import { enviar as enviarEmail } from "./correo.ts";
 import { dibujar } from "./dibujar.ts";
 import { conEvaluacion, datosIniciales, menuInicial, nutriDe, tareasDePrograma } from "./clientes/altas.ts";
@@ -508,6 +510,33 @@ async function crear(req: Request, p: P) {
   const hace = b.contenido.flujo.filter((r) => r.cuando.t === "empieza").flatMap((r) => r.haz).filter((a) => a.tipo !== "esperar" && !(a.tipo === "grupo" && g.no)).map((a) => resumenAccion(a));
   return { id: data!.id, enlace: enlaceDe(data!), hace, email: null, para: null };
 }
+/** Sin venta ni ficha: solo su enlace y, si se pide, lo automático. */
+async function enlaceSuelto(req: Request, p: P) {
+  const s = await sesion(req), eid = String(p.empresa), nombre = corto(p.nombre, 160), telefono = corto(p.telefono, 40) || null, email = corto(p.email, 200) || null, auto = p.auto === true;
+  if (![eid, String(p.plantilla)].every((x) => UUID.test(x))) throw new Aviso("Faltan datos");
+  const { data: puede, error } = await s.suya.rpc("mkt_ctr_envia", { eid, p_compra: null }); mal(error);
+  if (!puede) throw new Aviso("No tienes permiso para sacar enlaces", 403);
+  if (!nombre) throw new Aviso("Pon su nombre");
+  if (telefono && telWa(telefono).length < 9) throw new Aviso("Ese teléfono no es válido");
+  if (email && !emailValido(email)) throw new Aviso("Ese email no es válido");
+  if (auto && !telefono) throw new Aviso("Para el grupo y los mensajes hace falta su teléfono");
+  const { data: pl, error: e2 } = await db.from("mkt_onb_plantillas").select("id,nombre,contenido").eq("empresa_id", eid).eq("id", String(p.plantilla)).eq("archivada", false).maybeSingle(); mal(e2);
+  if (!pl) throw new Aviso("Ese onboarding ya no existe");
+  const contenido = sinVenta(sinOcultos(conBase(pl.contenido)), auto), hay = (t: Paso["tipo"]) => contenido.pasos.some((x) => x.tipo === t);
+  if (!contenido.pasos.length) throw new Aviso("Quitando el contrato, ese onboarding no tiene pasos");
+  // La reserva se reconoce por su teléfono o su email; la evaluación los pregunta.
+  if (hay("cita") && !hay("evaluacion") && !telefono && !email) throw new Aviso("Pon su teléfono o su email: sin él no se sabe si ha reservado la llamada");
+  const { data, error: e3 } = await db.from("mkt_onboardings").insert({ empresa_id: eid, plantilla_id: pl.id, titulo: pl.nombre, programa: corto(p.programa, 160), cliente_nombre: nombre, cliente_email: email, cliente_telefono: telefono, coach: corto(p.coach, 120) || null, contenido, creado_por: s.uid }).select("*").single(); mal(e3);
+  if (auto) aparte(correr(data!.id));
+  return { id: data!.id, enlace: enlaceDe(data!), hace: contenido.flujo.filter((r) => r.cuando.t === "empieza").flatMap((r) => r.haz).filter((a) => a.tipo !== "esperar").map((a) => resumenAccion(a)) };
+}
+/** La evaluación inicial es de salud: solo la ven los mismos que ven sus fotos. */
+async function respuestas(req: Request, p: P) {
+  const o = await suyo(req, p.id), s = await sesion(req);
+  const ve = await Promise.all(["crm_clientes", "clientes", "productos"].map(async (ap) => { const { data, error } = await s.suya.rpc("mkt_ve_apartado", { eid: o.empresa_id, ap }); mal(error); return !!data; })), salud = ve.some(Boolean);
+  const v = await repasar(o);
+  return { texto: await resumen(o, v.respuestas, salud), salud: !salud && o.contenido.pasos.some((x) => x.tipo === "evaluacion" && v.respuestas[x.id]) };
+}
 async function grupo(req: Request, p: P) {
   const o = await suyo(req, p.id), modo = String(p.modo);
   if (o.estado === "anulado") throw new Aviso("Este onboarding está anulado");
@@ -571,15 +600,16 @@ async function leer(p: P) {
     de("formulario").length ? db.from("mkt_frm_formularios").select("id,slug,activo").eq("empresa_id", o.empresa_id).in("id", de("formulario")).then((x) => x.data ?? []) : [],
     de("guia").length ? db.from("mkt_onb_guias").select("id,pantallas").eq("empresa_id", o.empresa_id).in("id", de("guia")).then((x) => x.data ?? []) : [],
     de("agenda").length ? db.from("mkt_agendas").select("id,slug,activo").eq("empresa_id", o.empresa_id).in("id", de("agenda")).then((x) => x.data ?? []) : []]);
+  const suGuia = (x: Paso) => rellenarPantallas((gs.find((y) => y.id === x.guia)?.pantallas ?? []).map(pantallaAlDia), varsDe(o));
   const pasos = c.pasos.map((x) => {
     const hecho = !!v.hechos[x.id], ok = abierto(c, v.hechos, x.id), base = { id: x.id, tipo: x.tipo, titulo: r(x.titulo), texto: r(x.texto), opcional: !!x.opcional, hecho, abierto: ok };
     if (!ok) return base;
     if (x.tipo === "formulario") { const f = fs.find((y) => y.id === x.formulario && y.activo); return { ...base, enlace: f && !hecho ? `/f/${f.slug}?onb=${o.id}&volver=${o.token}` : null }; }
     if (x.tipo === "contrato") return { ...base, enlace: !hecho && v.contrato?.vale ? `/firma/${v.contrato.token}?volver=${o.token}` : null };
-    if (x.tipo === "archivos" || x.tipo === "ejercicios") return { ...base, piezas: (x.piezas ?? []).map((k) => ({ id: k.id, t: r(k.t), opcional: !!k.opcional, foto: !!k.pose, video: esVideo(x, k), url: k.url, texto: r(k.texto), archivos: arch.filter((a) => a.listo && a.paso === x.id && a.pieza === k.id).map((a) => ({ id: a.id, nombre: a.nombre })) })) };
+    if (x.tipo === "archivos" || x.tipo === "ejercicios") return { ...base, pantallas: x.guia ? suGuia(x) : undefined, piezas: (x.piezas ?? []).map((k) => ({ id: k.id, t: r(k.t), opcional: !!k.opcional, foto: !!k.pose, video: esVideo(x, k), url: k.url, texto: r(k.texto), archivos: arch.filter((a) => a.listo && a.paso === x.id && a.pieza === k.id).map((a) => ({ id: a.id, nombre: a.nombre })) })) };
     if (x.tipo === "video") return { ...base, url: x.url, entero: !!x.entero };
     if (x.tipo === "intermedio") return { ...base, url: x.url, imagen: x.imagen, boton: r(x.boton) };
-    if (x.tipo === "guia") return { ...base, pantallas: rellenarPantallas((gs.find((y) => y.id === x.guia)?.pantallas ?? []).map(pantallaAlDia), varsDe(o)) };
+    if (x.tipo === "guia") return { ...base, pantallas: suGuia(x) };
     if (x.tipo === "cita") { const a = ags.find((y) => y.id === x.agenda && y.activo), q = new URLSearchParams(Object.entries({ nombre: o.cliente_nombre, email: o.cliente_email ?? "", telefono: o.cliente_telefono ?? "", volver: o.token }).filter(([, y]) => y)); return { ...base, enlace: a && !hecho ? `/r/${a.slug}?${q}` : null }; }
     if (x.tipo === "grupo") return { ...base, enlace: o.grupo.url && !hecho ? o.grupo.url : null };
     if (x.tipo === "enlace") return { ...base, url: x.url, boton: r(x.boton) };
@@ -621,7 +651,11 @@ async function evaluacion(p: P) {
     await cambiarFicha(o, c.id, Object.fromEntries(["email", "telefono", "objetivo", "sexo", "nacimiento", "edad", "altura", "alergias"].filter((k) => n[k] !== antes[k] && n[k] != null).map((k) => [k, n[k]])));
     const { error } = await db.rpc("mkt_onb_ficha", { p_cliente: c.id, p_extra: { nutri } }); mal(error);
     if (d.metrics?.[0]?.weight && !(c.metrics ?? []).length) { const { error: e2 } = await db.from("mkt_cl_medidas").insert({ empresa_id: o.empresa_id, cliente_id: c.id, fecha: d.metrics[0].date, peso: d.metrics[0].weight }); if (e2) console.error("medida", e2.message); }
-  } else console.error("evaluación sin ficha", o.id);
+  } else {
+    // Sin ficha se lee desde su onboarding. El email y el teléfono que ha puesto sirven para reconocer su reserva.
+    const email = String(a.email ?? "").trim(), n = { ...(!o.cliente_email && emailValido(email) ? { cliente_email: corto(email, 200) } : {}), ...(!o.cliente_telefono && telWa(String(a.tel ?? "")).length > 8 ? { cliente_telefono: corto(a.tel, 40) } : {}) };
+    if (Object.keys(n).length) { const { error } = await db.from("mkt_onboardings").update(n).eq("id", o.id); mal(error); }
+  }
   return await cerrarPaso(o, x.id);
 }
 async function subir(p: P) {
@@ -700,6 +734,8 @@ Deno.serve(async (req) => {
     if (accion === "dibujar") return json(await ilustrar(req, p));
     if (accion === "preparar") return json(await preparar(req, p));
     if (accion === "crear") return json(await crear(req, p));
+    if (accion === "enlace") return json(await enlaceSuelto(req, p));
+    if (accion === "respuestas") return json(await respuestas(req, p));
     if (accion === "grupo") return json(await grupo(req, p));
     if (accion === "marcar") return json(await marcar(req, p));
     if (accion === "repetir") return json(await repetir(req, p));
