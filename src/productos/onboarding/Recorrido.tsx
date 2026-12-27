@@ -1,7 +1,7 @@
 "use client";
 // Los pasos del cliente, tal como los ve. Lo usan su página y la vista previa del editor.
 import dynamic from "next/dynamic";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { VideoAlta } from "@/clientes/vistas/app/VideoAlta";
 import { thumb } from "@/clientes/fotos";
 import type { LeidoCliente, PasoCliente } from "./datos";
@@ -95,20 +95,45 @@ function Aceptar({ p, al }: { p: PasoCliente; al: AlCliente | null }) {
   return <><label className="ob-acepto"><input type="checkbox" checked={si} onChange={(e) => setSi(e.target.checked)} /> {p.boton || ACEPTO}</label><Hecho p={p} al={al} t="Aceptar y seguir" no={!si} /></>;
 }
 
+/** Estos se hacen en su propia página: desde la lista se va directo. */
+const FUERA = (p: PasoCliente) => p.tipo === "formulario" || p.tipo === "contrato" || p.tipo === "cita";
+/** Un paso a pantalla completa: solo se ve ese, hasta terminarlo o salir. */
+function Completo({ p, n, de, d, al, clave, salir }: { p: PasoCliente; /** Su número; 0 si es una pantalla intermedia. */ n: number; de: number; d: LeidoCliente; al: AlCliente | null; clave: string; salir: () => void }) {
+  const tit = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { if (!al) return; window.scrollTo(0, 0); tit.current?.focus({ preventScroll: true }); /* solo al abrirlo */ // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return <section className="ob-full" aria-labelledby={"ob-t-" + p.id}>
+    <div className="ob-full-cab"><button type="button" onClick={salir}>‹ Mis pasos</button>{!!n && <span>Paso {n} de {de}</span>}</div>
+    <h1 id={"ob-t-" + p.id} ref={tit} tabIndex={-1}>{p.titulo}</h1>
+    <div className="ob-cuerpo"><Cuerpo p={p} d={d} al={al} clave={clave + p.id} /></div>
+  </section>;
+}
+
 export function Recorrido({ d, al, clave }: { d: LeidoCliente; /** null = vista previa: no guarda nada. */ al: AlCliente | null; clave: string }) {
-  const toca = d.pasos.find((p) => !p.hecho && p.abierto && !p.opcional) ?? d.pasos.find((p) => !p.hecho && p.abierto), [abre, setAbre] = useState<string | null | undefined>(undefined);
-  // Al terminar uno se abre el siguiente, salvo que haya abierto otro a mano.
-  const [ult, setUlt] = useState(toca?.id); if (ult !== toca?.id) { setUlt(toca?.id); setAbre(undefined); }
-  const fin = d.estado === "terminado", ver = abre === undefined ? fin ? null : toca?.id ?? null : abre, suyos = d.pasos.filter(cuenta), hechos = suyos.filter((p) => p.hecho).length;
+  const toca = d.pasos.find((p) => !p.hecho && p.abierto && !p.opcional) ?? d.pasos.find((p) => !p.hecho && p.abierto);
+  const [abre, setAbre] = useState<{ id: string; hecho: boolean } | null>(null), on = abre && d.pasos.find((p) => p.id === abre.id && p.abierto);
+  // Al terminarlo se vuelve a la lista, con el siguiente listo para empezar.
+  if (abre && (!on || (on.hecho && !abre.hecho))) setAbre(null);
+  // El botón «atrás» del móvil sale del paso, no de la página.
+  const dentro = !!al && !!on;
+  useEffect(() => {
+    const h = "#paso"; if (!dentro) { if (al && location.hash === h) history.replaceState(null, "", location.pathname + location.search); return; }
+    const f = () => { if (location.hash !== h) setAbre(null); };
+    if (location.hash !== h) history.pushState(null, "", h);
+    window.addEventListener("popstate", f);
+    return () => { window.removeEventListener("popstate", f); if (location.hash === h) history.back(); window.scrollTo(0, 0); };
+  }, [dentro, al !== null]); // eslint-disable-line react-hooks/exhaustive-deps
+  const fin = d.estado === "terminado", suyos = d.pasos.filter(cuenta), hechos = suyos.filter((p) => p.hecho).length;
+  if (on) return <Completo key={on.id} p={on} n={suyos.indexOf(on) + 1} de={suyos.length} d={d} al={al} clave={clave} salir={() => setAbre(null)} />;
   return <>
     {fin ? <div className="cf-hecho"><h1>{d.fin.titulo}</h1>{d.fin.texto && <p className="ob-texto">{d.fin.texto}</p>}</div>
       : <div className="cf-cab"><h1>{d.titulo}</h1>{d.texto && <p className="ob-texto">{d.texto}</p>}
         <div className="ob-barra" role="progressbar" aria-valuenow={hechos} aria-valuemin={0} aria-valuemax={suyos.length} aria-label="Pasos hechos"><i style={{ width: `${suyos.length ? (hechos / suyos.length) * 100 : 0}%` }} /></div><p className="cf-peq">{hechos} de {suyos.length} hechos</p></div>}
     {d.grupo && <div className="ob-grupo"><div><b>Entra en tu grupo de WhatsApp</b><small>Ahí te acompaña tu equipo.</small></div><a className="cf-boton wa" href={d.grupo.url} target="_blank" rel="noreferrer">Entrar en el grupo</a></div>}
-    <ol className="ob-pasos">{d.pasos.map((p) => { const on = ver === p.id; return (
-      <li key={p.id} className={(p.hecho ? "hecho" : p.abierto ? "" : "cerrado") + (cuenta(p) ? "" : " entre")}>
-        <button type="button" className="ob-cab" disabled={!p.abierto} aria-expanded={on} onClick={() => setAbre(on ? null : p.id)}><i aria-hidden="true">{p.hecho ? "✓" : cuenta(p) ? suyos.indexOf(p) + 1 : "💡"}</i><span><b>{p.titulo}</b>{!cuenta(p) ? null : p.hecho ? <small>Hecho</small> : !p.abierto ? <small>Se abre al terminar lo anterior</small> : p.opcional ? <small>Opcional</small> : null}</span></button>
-        {on && <div className="ob-cuerpo"><Cuerpo p={p} d={d} al={al} clave={clave + p.id} /></div>}
+    <ol className="ob-pasos">{d.pasos.map((p) => { const ya = !fin && p.id === toca?.id, abrir = () => setAbre({ id: p.id, hecho: p.hecho }); return (
+      <li key={p.id} className={(p.hecho ? "hecho" : p.abierto ? "" : "cerrado") + (cuenta(p) ? "" : " entre") + (ya ? " toca" : "")}>
+        <button type="button" className="ob-cab" disabled={!p.abierto} onClick={abrir}><i aria-hidden="true">{p.hecho ? "✓" : cuenta(p) ? suyos.indexOf(p) + 1 : "💡"}</i><span><b>{p.titulo}</b>{!cuenta(p) ? null : p.hecho ? <small>Hecho</small> : !p.abierto ? <small>Se abre al terminar lo anterior</small> : p.opcional ? <small>Opcional</small> : null}</span></button>
+        {ya && <div className="ob-cuerpo">{FUERA(p) && p.enlace && al ? <>{p.texto && <p className="ob-texto">{p.texto}</p>}<a className="cf-boton" href={p.enlace}>{SUBIR[p.tipo]}</a></> : <button type="button" className="cf-boton" onClick={abrir}>{FUERA(p) ? SUBIR[p.tipo] : "Empezar"}</button>}</div>}
       </li>); })}</ol>
     {(d.app.ios || d.app.android) && !d.pasos.some((p) => p.tipo === "app") && <div className="ob-app"><b>Descarga la app</b>{d.app.texto && <p>{d.app.texto}</p>}<div>{d.app.ios && <a className="cf-sec" href={d.app.ios} target="_blank" rel="noreferrer">iPhone</a>}{d.app.android && <a className="cf-sec" href={d.app.android} target="_blank" rel="noreferrer">Android</a>}</div></div>}
   </>;

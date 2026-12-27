@@ -62,9 +62,9 @@ export type Rol = "cliente" | "coach" | "closer" | "empresa";
 export const ROLES: { k: Rol; t: string }[] = [{ k: "cliente", t: "El cliente" }, { k: "coach", t: "Su coach" }, { k: "closer", t: "El closer de la venta" }, { k: "empresa", t: "El número de la empresa" }];
 /** Alguien que entra siempre: head coach, dirección… Del equipo (con su ficha) o con su teléfono. */
 export type Fijo = { id: string; t: string; equipo?: string | null; tel?: string };
-/** Foto del grupo: una imagen, o un emoji o un logo (dirección de una imagen sin fondo) sobre un color. «url» es lo que se manda a WhatsApp; con emoji la dibuja el editor al guardar («hecha» dice de qué). */
+/** Foto del grupo: una imagen, o un emoji o un logo sobre un color (se le quita el fondo y se adapta para que se vea). «url» es lo que se manda a WhatsApp; con emoji la dibuja el editor al guardar («hecha» dice de qué). */
 export type FotoGrupo = { url?: string; emoji?: string; logo?: string; fondo?: string; hecha?: string };
-export const claveFoto = (f: FotoGrupo) => (f.emoji || f.logo ? `${f.emoji ?? f.logo}|${f.fondo ?? ""}` : "");
+export const claveFoto = (f: FotoGrupo) => (f.emoji || f.logo ? `${f.emoji ?? f.logo}|${f.fondo ?? ""}${f.emoji ? "" : "|2"}` : "");
 export type CfgGrupo = {
   nombre: string; descripcion?: string;
   /** Número que lo crea (solo conectados por QR): «empresa», «closer», «coach» o un wa_… Siempre es administrador. */ desde: string;

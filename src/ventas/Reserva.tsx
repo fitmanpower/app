@@ -21,6 +21,8 @@ type Info = { nombre: string; descripcion: string; duracion_min: number; zona: s
   por_coach?: boolean };
 type Hueco = { inicio: string };
 type Paso = { t: "cargando" } | { t: "error"; msg: string } | { t: "fecha" } | { t: "datos" } | { t: "contacto" } | { t: "frm" } | { t: "bloqueado"; msg: string } | { t: "hecho"; titulo: string; msg: string; meet?: string; inicio?: string; fin?: string; calendario?: string; closer?: string; whatsapp?: string; bloques?: BloqueFin[]; nombre?: string; cita?: string };
+/** Enlace de su onboarding, si viene de ahí: dice quién es su coach. */
+const deOnb = () => new URLSearchParams(window.location.search).get("volver");
 /** Datos de contacto del paso propio (con formulario nuevo): los tres obligatorios. */
 const juntosEn = (orden: PasoReserva[], diseno?: string | null) => {
   const c = orden.indexOf("contacto"), p = orden.indexOf("preguntas");
@@ -216,7 +218,7 @@ export function Reserva({ slug }: { slug: string }) {
     // Quién es, si el enlace lo dice (enlace personal o de un recordatorio): para dejar la nota «ha abierto el enlace» en su conversación.
     const q0 = new URLSearchParams(window.location.search);
     // Con el enlace personal o su email/teléfono, un calendario de clientes ofrece solo los huecos de su coach.
-    huecosYa.current = llamar("huecos", { slug, l: q0.get("l"), email: q0.get("email"), telefono: q0.get("telefono") ?? q0.get("phone") ?? q0.get("tel") });
+    huecosYa.current = llamar("huecos", { slug, onb: q0.get("volver"), l: q0.get("l"), email: q0.get("email"), telefono: q0.get("telefono") ?? q0.get("phone") ?? q0.get("tel") });
     huecosYa.current.catch(() => { huecosYa.current = null; });
     despertarFormularios();
     const quien = { nombre: q0.get("nombre") ?? "", email: q0.get("email") ?? "", telefono: q0.get("telefono") ?? q0.get("phone") ?? q0.get("tel") ?? "", instagram: q0.get("instagram") ?? q0.get("ig") ?? "" };
@@ -284,7 +286,7 @@ export function Reserva({ slug }: { slug: string }) {
     // La precarga vale una vez; después (hora ocupada, o calendario de clientes en el que ya sabemos quién es) se piden de nuevo.
     const l = new URLSearchParams(window.location.search).get("l");
     const conDatos = info?.por_coach && (resp.email || resp.telefono);
-    const p = !conDatos && huecosYa.current ? huecosYa.current : llamar("huecos", { slug, l, email: resp.email || null, telefono: resp.telefono || null });
+    const p = !conDatos && huecosYa.current ? huecosYa.current : llamar("huecos", { slug, onb: deOnb(), l, email: resp.email || null, telefono: resp.telefono || null });
     huecosYa.current = null;
     p.then((j: { huecos: Hueco[]; sin_coach?: boolean }) => {
       if (j.sin_coach) setPaso({ t: "error", msg: "No encontramos a tu coach con estos datos. Usa el enlace que te ha mandado tu coach o escríbele, por favor." });
@@ -414,7 +416,7 @@ export function Reserva({ slug }: { slug: string }) {
       setEnviando(true); setAviso(null);
       try {
         const contacto = { nombre: String(resp.nombre ?? ""), email: String(resp.email ?? ""), telefono: String(resp.telefono ?? ""), instagram: String(resp.instagram ?? "") };
-        const j = await llamar("reservar", { slug, l: atribucion.l ?? null, inicio: horaYa, token: tokenRef.current, contacto, atribucion, zona, px: datosPixel() });
+        const j = await llamar("reservar", { slug, onb: deOnb(), l: atribucion.l ?? null, inicio: horaYa, token: tokenRef.current, contacto, atribucion, zona, px: datosPixel() });
         if (j.url) { window.location.assign(j.url); return; }
         setPaso({ t: "hecho", titulo: j.titulo, msg: j.mensaje, meet: j.meet_url, inicio: j.inicio, fin: j.fin, calendario: j.calendario, closer: j.closer, whatsapp: j.whatsapp, bloques: j.bloques, nombre: j.nombre ?? String(resp.nombre ?? ""), cita: j.cita });
       } catch (e) {
@@ -439,7 +441,7 @@ export function Reserva({ slug }: { slug: string }) {
       const respuestas = respuestasConOcultas();
       const c = await llamar("comprobar", { slug, respuestas });
       if (c.bloquear) { setPaso({ t: "bloqueado", msg: c.mensaje }); setEnviando(false); return; }
-      const j = await llamar("reservar", { slug, l: atribucion.l ?? null, inicio: hora, respuestas, atribucion, zona, px: datosPixel() });
+      const j = await llamar("reservar", { slug, onb: deOnb(), l: atribucion.l ?? null, inicio: hora, respuestas, atribucion, zona, px: datosPixel() });
       if (j.url) { window.location.assign(j.url); return; }
       setPaso({ t: "hecho", titulo: j.titulo, msg: j.mensaje, meet: j.meet_url, inicio: j.inicio, fin: j.fin, calendario: j.calendario, closer: j.closer, whatsapp: j.whatsapp, bloques: j.bloques, nombre: j.nombre ?? String(resp.nombre ?? ""), cita: j.cita });
     } catch (e) {
