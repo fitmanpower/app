@@ -205,7 +205,7 @@ export function Reserva({ slug }: { slug: string }) {
   const atribucion = useMemo(() => {
     if (typeof window === "undefined") return {};
     const q = new URLSearchParams(window.location.search), out: Record<string, string> = {};
-    q.forEach((v, k) => { if (v) out[k] = v.slice(0, 200); });
+    q.forEach((v, k) => { if (v && k !== "volver") out[k] = v.slice(0, 200); });
     return out;
   }, []);
 
@@ -520,6 +520,8 @@ export function Reserva({ slug }: { slug: string }) {
   if (paso.t === "cargando" || paso.t === "error" || !info)
     return <div className="gh-fondo"><div className="gh-card gh-solo">{paso.t === "error" ? <p className="gh-err">{paso.msg}</p> : <div className="gh-spin" />}</div></div>;
 
+  // Viene de su onboarding.
+  const vuelta = paso.t === "hecho" ? new URLSearchParams(window.location.search).get("volver") ?? "" : "", aPasos = /^[0-9a-f]{48}$/.test(vuelta) ? `/bienvenida/${vuelta}` : null;
   if (paso.t === "hecho" || paso.t === "bloqueado")
     return (
       <div className="gh-fondo" style={estilo}>
@@ -529,6 +531,7 @@ export function Reserva({ slug }: { slug: string }) {
             <FinBloques bloques={paso.bloques?.length ? paso.bloques : bloquesDefecto({ titulo: paso.titulo, mensaje: paso.msg })} zona={zona} duracion={info.duracion_min}
               d={{ inicio: paso.inicio, fin: paso.fin, meet: paso.meet, closer: paso.closer, whatsapp: paso.whatsapp, nombre: paso.nombre }}
               alClic={paso.cita ? (que) => { fetch(`${FN_AGENDA}?accion=clic`, { method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify({ slug, cita: paso.cita, que }) }).catch(() => {}); } : undefined} />
+            {aPasos && <a className="gh-btn" href={aPasos}>Volver a mis pasos</a>}
           </> : <>
             <h2>Gracias por tus respuestas</h2>
             <p className="gh-fin-msg">{paso.msg}</p>
