@@ -1,5 +1,5 @@
 // Explicaciones ya hechas, para cambiar lo que haga falta.
-import { nid, type Bloque, type Pantalla } from "./onboarding";
+import { nid, type Bloque, type Pantalla } from "./onboarding.ts";
 
 type Item = [string, "bien" | "mal" | "", string];
 const comparar = (...xs: Item[]): Bloque => ({ id: nid(), tipo: "comparar", items: xs.map(([dibujo, vale, t]) => ({ id: nid(), dibujo, vale, t })) });
@@ -21,6 +21,15 @@ export const PLANTILLAS_GUIA: { k: string; i: string; t: string; d: string; hace
   { k: "medidas", i: "📏", t: "Cómo medirte", d: "Dónde se pone la cinta", hacer: () => [
     pan("Dónde poner la cinta", comparar(["pecho", "", "Pecho: en la parte más ancha"], ["cintura", "", "Cintura: en la parte más estrecha"], ["cadera", "", "Cadera: en la parte más ancha"], ["muslo", "", "Muslo: a mitad"])),
     pan("Cómo hacerlo bien", lista("bien", "La cinta recta y pegada, sin apretar.", "De pie, sin aguantar la respiración.", "Siempre en el mismo lado del cuerpo."), aviso("✏️", "Mide dos veces y apunta la segunda."))] },
+  { k: "grabarse", i: "🎥", t: "Cómo grabarte haciendo los ejercicios", d: "El móvil, el encuadre y los fallos típicos, con dibujos", hacer: () => [
+    pan("Coloca el móvil", imagen("tripode"), lista("numeros", "En vertical y apoyado en algo firme, a la altura de la cadera.", "A unos 2 o 3 metros de ti.", "Con la luz delante de ti, no detrás.")),
+    pan("Que se te vea todo el cuerpo", comparar(["encuadre", "bien", "De la cabeza a los pies, también al bajar"], ["encuadre-mal", "mal", "Al bajar o subir te sales"], ["lejos", "mal", "Demasiado lejos"], ["oscura", "mal", "Poca luz"])),
+    pan("Ponte de lado", imagen("sentadilla"), texto("De lado se ven bien la espalda, la cadera y las rodillas. Si en algún ejercicio hace falta de frente, te lo diremos en su vídeo.")),
+    pan("Y a grabar", lista("bien", "Ropa ajustada o corta, para ver cómo te mueves.", "Haz 5 o 6 repeticiones, a tu ritmo.", "Al pulsar «Empezar a grabar» tienes 5 segundos para colocarte."), aviso("⚠️", "Si algo te duele, para. Súbelo hasta donde hayas llegado y cuéntanoslo por el grupo.", "rojo"))] },
+  { k: "app", i: "📲", t: "Cómo funciona la app", d: "Una pantalla por apartado, para tus capturas con puntos", hacer: () => [
+    pan("Tu día", imagen(null, true), texto("Aquí ves lo que te toca hoy: entrenamiento, menú y hábitos.")),
+    pan("Tu entrenamiento", imagen(null, true), texto("Abre cada ejercicio para ver su vídeo y apunta lo que haces.")),
+    pan("Tu menú", imagen(null, true), texto("Tus comidas de la semana y los cambios que puedes hacer."))] },
   { k: "captura", i: "📱", t: "Cómo funciona algo en el móvil", d: "Tus capturas dentro de un móvil, con puntos", hacer: () => [pan("Paso 1", imagen(null, true), texto("Sube tu captura y pulsa encima para poner los puntos."))] },
   { k: "blanco", i: "✏️", t: "En blanco", d: "Empieza con una pantalla vacía", hacer: () => [pantallaNueva()] },
 ];

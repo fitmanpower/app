@@ -17,6 +17,6 @@ export function PaginaBienvenida({ token }: { token: string }) {
   if (!d) return marco(<p className="cf-aviso">Cargando tus pasos…</p>);
   if (d.estado === "anulado") return marco(<div className="cf-aviso"><h1>Este enlace ya no está activo</h1><p>Mira si te hemos mandado otro o escríbenos.</p></div>);
   const tras = async (x: Promise<{ terminado: boolean }>) => { const { terminado } = await x; await leer(); if (terminado) window.scrollTo({ top: 0, behavior: "smooth" }); };
-  const al: AlCliente = { hecho: (p) => tras(hechoCliente(token, p)), evaluacion: (p, a) => tras(evaluacionCliente(token, p, a)), subir: async (p, k, f, m) => { await subirArchivo(token, p, k, f, m); await leer(); }, quitar: async (id) => { await quitarArchivo(token, id); await leer(); } };
+  const al: AlCliente = { hecho: (p) => tras(hechoCliente(token, p)), evaluacion: (p, a) => tras(evaluacionCliente(token, p, a)), subir: async (p, k, f, m, av) => { await subirArchivo(token, p, k, f, m, av); await leer(); }, quitar: async (id) => { await quitarArchivo(token, id); await leer(); } };
   return marco(<Recorrido d={d} al={al} clave={token.slice(0, 12)} />);
 }
