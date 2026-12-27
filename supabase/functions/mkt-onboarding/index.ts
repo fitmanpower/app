@@ -13,7 +13,7 @@
 // Despliegue con verify_jwt = false: la función valida el JWT, el enlace del cliente o la clave del cron.
 // El enlace puede acabar en un grupo de WhatsApp: con él nunca se devuelve lo que el cliente respondió ni sus fotos.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { abierto, accionesDe, avance, completo, conBase, cumple, diaInicio, emailValido, espera, estaDentro, grupoDe, GRUPO_BASE, pantallaAlDia, participantes, pendiente, quienEntra, rellenar, rellenarPantallas, resumenAccion, tel9, telWa, tocan, sinOcultos, sinVenta, webFuera, type Media, type Accion, type CfgGrupo, type Contenido, type Grupo, type Hechos, type Marcha, type Momento, type Paso, type Regla, type Resultado } from "./onboarding.ts";
+import { abierto, accionesDe, avance, completo, conBase, cumple, diaInicio, emailValido, espera, estaDentro, grupoDe, GRUPO_BASE, hayApp, pantallaAlDia, participantes, pendiente, quienEntra, rellenar, rellenarPantallas, resumenAccion, tel9, telWa, tocan, sinOcultos, sinVenta, webFuera, type Media, type Accion, type CfgGrupo, type Contenido, type Grupo, type Hechos, type Marcha, type Momento, type Paso, type Regla, type Resultado } from "./onboarding.ts";
 import { enviar as enviarEmail } from "./correo.ts";
 import { dibujar } from "./dibujar.ts";
 import { conEvaluacion, datosIniciales, menuInicial, nutriDe, tareasDePrograma } from "./clientes/altas.ts";
@@ -34,7 +34,7 @@ type P = Record<string, unknown>;
 // deno-lint-ignore no-explicit-any
 type Fila = Record<string, any>;
 type Onb = {
-  id: string; empresa_id: string; token: string; persona_id: string | null; compra_id: string | null; titulo: string; programa: string; cliente_nombre: string; cliente_email: string | null; cliente_telefono: string | null; coach: string | null;
+  id: string; empresa_id: string; plantilla_id: string | null; token: string; persona_id: string | null; compra_id: string | null; titulo: string; programa: string; cliente_nombre: string; cliente_email: string | null; cliente_telefono: string | null; coach: string | null;
   inicio: string | null; contenido: Contenido; pasos: Hechos; grupo: Grupo; acciones: Record<string, Resultado>; privado: Record<string, Fila>; estado: "en_curso" | "terminado" | "anulado"; visto_at: string | null; terminado_at: string | null; acciones_at: string | null; created_at: string;
 };
 const mal = (e: { message: string } | null) => { if (e) throw new Error(e.message); };
@@ -255,7 +255,7 @@ async function repasar(o: Onb): Promise<Vivo> {
   const forms = o.contenido.pasos.filter((p) => p.tipo === "formulario"), ctr = o.contenido.pasos.filter((p) => p.tipo === "contrato"), cts = o.contenido.pasos.filter((p) => p.tipo === "cita" && p.agenda && !o.pasos[p.id]), respuestas: Vivo["respuestas"] = { ...(o.privado.evaluacion ?? {}) };
   const [f, c, r] = await Promise.all([
     forms.length ? db.from("mkt_frm_respuestas").select("formulario_id,respuestas,completada_at").eq("params->>onb", o.id).eq("fase", "completa").order("completada_at") : Promise.resolve({ data: [], error: null }),
-    ctr.length && o.compra_id ? db.from("mkt_contratos").select("token,estado,caduca_at").eq("compra_id", o.compra_id).in("estado", ["enviado", "visto", "firmado"]).limit(1).maybeSingle() : Promise.resolve({ data: null, error: null }),
+    ctr.length && (o.compra_id || ctr[0].contrato) ? db.from("mkt_contratos").select("token,estado,caduca_at").eq("empresa_id", o.empresa_id).eq(o.compra_id ? "compra_id" : "id", o.compra_id ?? ctr[0].contrato!).in("estado", ["enviado", "visto", "firmado"]).limit(1).maybeSingle() : Promise.resolve({ data: null, error: null }),
     // Reservada después de empezar, con su ficha, su email o su teléfono.
     cts.length ? db.from("mkt_citas").select("agenda_id,persona_id,email,telefono").eq("empresa_id", o.empresa_id).in("agenda_id", cts.map((p) => p.agenda!)).not("estado", "in", "(cancelada,pendiente_reagenda)").gte("created_at", o.created_at).order("created_at", { ascending: false }).limit(500) : Promise.resolve({ data: [], error: null })]);
   mal(f.error); mal(c.error); mal(r.error);
@@ -510,7 +510,7 @@ async function crear(req: Request, p: P) {
   const hace = b.contenido.flujo.filter((r) => r.cuando.t === "empieza").flatMap((r) => r.haz).filter((a) => a.tipo !== "esperar" && !(a.tipo === "grupo" && g.no)).map((a) => resumenAccion(a));
   return { id: data!.id, enlace: enlaceDe(data!), hace, email: null, para: null };
 }
-/** Sin venta ni ficha: solo su enlace y, si se pide, lo automático. */
+/** Sin venta ni ficha: su enlace, con el contrato que se acaba de preparar para él y, si se pide, lo automático. */
 async function enlaceSuelto(req: Request, p: P) {
   const s = await sesion(req), eid = String(p.empresa), nombre = corto(p.nombre, 160), telefono = corto(p.telefono, 40) || null, email = corto(p.email, 200) || null, auto = p.auto === true;
   if (![eid, String(p.plantilla)].every((x) => UUID.test(x))) throw new Aviso("Faltan datos");
@@ -522,7 +522,13 @@ async function enlaceSuelto(req: Request, p: P) {
   if (auto && !telefono) throw new Aviso("Para el grupo y los mensajes hace falta su teléfono");
   const { data: pl, error: e2 } = await db.from("mkt_onb_plantillas").select("id,nombre,contenido").eq("empresa_id", eid).eq("id", String(p.plantilla)).eq("archivada", false).maybeSingle(); mal(e2);
   if (!pl) throw new Aviso("Ese onboarding ya no existe");
-  const contenido = sinVenta(sinOcultos(conBase(pl.contenido)), auto), hay = (t: Paso["tipo"]) => contenido.pasos.some((x) => x.tipo === t);
+  const contrato = p.contrato ? String(p.contrato) : null;
+  if (contrato) {
+    if (!UUID.test(contrato)) throw new Aviso("Ese contrato no vale");
+    const { data: k, error: e4 } = await db.from("mkt_contratos").select("id").eq("id", contrato).eq("empresa_id", eid).eq("creado_por", s.uid).eq("para", "cliente").is("compra_id", null).in("estado", ["enviado", "visto"]).maybeSingle(); mal(e4);
+    if (!k) throw new Aviso("Ese contrato ya no vale: prepara otro");
+  }
+  const contenido = sinVenta(sinOcultos(conBase(pl.contenido)), auto, contrato), hay = (t: Paso["tipo"]) => contenido.pasos.some((x) => x.tipo === t);
   if (!contenido.pasos.length) throw new Aviso("Quitando el contrato, ese onboarding no tiene pasos");
   // La reserva se reconoce por su teléfono o su email; la evaluación los pregunta.
   if (hay("cita") && !hay("evaluacion") && !telefono && !email) throw new Aviso("Pon su teléfono o su email: sin él no se sabe si ha reservado la llamada");
@@ -569,6 +575,12 @@ async function repetir(req: Request, p: P) {
 async function anular(req: Request, p: P) {
   const o = await suyo(req, p.id);
   const { error } = await db.from("mkt_onboardings").update({ estado: "anulado" }).eq("id", o.id); mal(error);
+  // El contrato que se preparó solo para este enlace se anula con él, y así no se le recuerda. Lo firmado no cambia.
+  const delEnlace = o.compra_id ? null : o.contenido.pasos.find((x) => x.contrato)?.contrato;
+  if (delEnlace) {
+    const { data: k, error: e2 } = await db.from("mkt_contratos").update({ estado: "anulado" }).eq("id", delEnlace).in("estado", ["enviado", "visto", "caducado"]).select("id"); mal(e2);
+    if (k?.length) await db.from("mkt_ctr_eventos").insert({ empresa_id: o.empresa_id, contrato_id: delEnlace, tipo: "anulado", datos: { motivo: "Se ha anulado su onboarding" }, por: (await sesion(req)).uid });
+  }
   return { ok: true };
 }
 
@@ -589,6 +601,12 @@ function pasoAbierto(o: Onb, id: unknown, tipo?: Paso["tipo"]): Paso {
 }
 const esVideo = (p: Paso, k: { video?: boolean }) => p.tipo === "ejercicios" || !!k.video;
 const archivosDe = async (o: Onb) => { const { data, error } = await db.from("mkt_onb_archivos").select("id,paso,pieza,nombre,ruta,listo").eq("onboarding_id", o.id).order("created_at"); mal(error); return data ?? []; };
+/** Si al empezar aún no había app, la que tenga ahora su onboarding: así les sale también a los que ya estaban. */
+async function appDe(o: Onb): Promise<Contenido["app"]> {
+  if (hayApp(o.contenido.app) || !o.plantilla_id) return o.contenido.app;
+  const { data } = await db.from("mkt_onb_plantillas").select("contenido").eq("id", o.plantilla_id).maybeSingle(), a = data?.contenido?.app;
+  return hayApp(a) ? a : o.contenido.app;
+}
 async function leer(p: P) {
   const o = await porEnlace(p.t, false);
   if (o.estado === "anulado") return { estado: "anulado" };
@@ -596,7 +614,7 @@ async function leer(p: P) {
   const v = await repasar(o); await siAcaba(o); mover(o);
   aparte(mirarGrupo(o, 20_000));
   const c = o.contenido, r = (t?: string) => rellenar(t ?? "", varsDe(o)), de = (k: "formulario" | "guia" | "agenda") => c.pasos.map((x) => x[k]).filter((x): x is string => !!x);
-  const [arch, fs, gs, ags] = await Promise.all([c.pasos.some((x) => x.tipo === "archivos" || x.tipo === "ejercicios") ? archivosDe(o) : [],
+  const [app, arch, fs, gs, ags] = await Promise.all([appDe(o), c.pasos.some((x) => x.tipo === "archivos" || x.tipo === "ejercicios") ? archivosDe(o) : [],
     de("formulario").length ? db.from("mkt_frm_formularios").select("id,slug,activo").eq("empresa_id", o.empresa_id).in("id", de("formulario")).then((x) => x.data ?? []) : [],
     de("guia").length ? db.from("mkt_onb_guias").select("id,pantallas").eq("empresa_id", o.empresa_id).in("id", de("guia")).then((x) => x.data ?? []) : [],
     de("agenda").length ? db.from("mkt_agendas").select("id,slug,activo").eq("empresa_id", o.empresa_id).in("id", de("agenda")).then((x) => x.data ?? []) : []]);
@@ -617,7 +635,7 @@ async function leer(p: P) {
     return base;
   });
   const g = o.grupo;
-  return { estado: o.estado, titulo: r(c.bienvenida.titulo), texto: r(c.bienvenida.texto), pasos, fin: { titulo: r(c.fin.titulo), texto: r(c.fin.texto) }, app: c.app, avance: avance(c, v.hechos),
+  return { estado: o.estado, titulo: r(c.bienvenida.titulo), texto: r(c.bienvenida.texto), pasos, fin: { titulo: r(c.fin.titulo), texto: r(c.fin.texto) }, app, avance: avance(c, v.hechos),
     grupo: g.estado === "esperando" && g.url && !g.entro_at && !c.pasos.some((x) => x.tipo === "grupo") ? { url: g.url } : null, datos: { nombre: o.cliente_nombre, email: o.cliente_email ?? "", tel: o.cliente_telefono ?? "" } };
 }
 async function cerrarPaso(o: Onb, id: string) { await poner(o, "pasos", id, { at: iso(), por: "cliente" }); const n = await releer(o.id); await repasar(n); const terminado = await siAcaba(n); mover(n); return { ok: true, terminado }; }

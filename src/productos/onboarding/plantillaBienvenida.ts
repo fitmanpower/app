@@ -7,15 +7,15 @@ export const GUIAS_BIENVENIDA = (["fotos", "grabarse", "app"] as const).map((k) 
 export function bienvenidaCompleta(guias: Record<"fotos" | "grabarse" | "app", string>): Contenido {
   const ejercicio = (n: number) => ({ id: nid(), t: `Ejercicio ${n}`, video: true });
   return {
-    bienvenida: { titulo: "¡Hola, {{nombre}}!", texto: "Estos son tus primeros pasos para empezar. Hazlos con calma: lo que lleves se queda guardado y puedes seguir por donde lo dejaste con este mismo enlace." }, orden: true,
+    bienvenida: { titulo: "¡Hola, {{nombre}}!", texto: "Estos son tus primeros pasos para empezar. Hazlos con calma: lo que lleves se queda guardado y puedes seguir por donde lo dejaste con este mismo enlace." }, orden: false,
     pasos: [
       { id: nid(), tipo: "contrato", titulo: "Firma tu contrato" },
       { id: nid(), tipo: "evaluacion", titulo: "Rellena tu evaluación inicial", texto: "Con esto preparamos tu menú y tu entrenamiento." },
       { id: nid(), tipo: "archivos", titulo: "Tus fotos iniciales", guia: guias.fotos, texto: "Solo las ve tu equipo. Sirven para comparar tu progreso.", piezas: [{ id: nid(), t: "De frente", pose: "frente" }, { id: nid(), t: "De perfil", pose: "perfil" }, { id: nid(), t: "De espaldas", pose: "espalda" }] },
       { id: nid(), tipo: "ejercicios", titulo: "Tu test inicial", guia: guias.grabarse, texto: "Vas a ver vídeos de cómo se hacen unos ejercicios. Después de cada uno, grábate haciéndolo y súbelo aquí mismo.\n\nNo buscamos que salga perfecto: queremos ver cómo te mueves para preparar tu entrenamiento.", piezas: [ejercicio(1), ejercicio(2), ejercicio(3)] },
       { id: nid(), tipo: "cita", titulo: "Reserva la llamada con tu coach", texto: "Elige el día y la hora que mejor te vengan.", agenda: null },
-      { id: nid(), tipo: "app", titulo: "Instala la app", oculto: true },
       { id: nid(), tipo: "guia", titulo: "Cómo funciona la app", guia: guias.app, oculto: true },
+      { id: nid(), tipo: "app", titulo: "Descarga la app" },
     ],
     fin: { titulo: "¡Listo, {{nombre}}!", texto: "Ya lo tenemos todo. Tu coach lo está preparando y te escribe por el grupo." }, app: { ios: "", android: "", texto: "" },
     flujo: [

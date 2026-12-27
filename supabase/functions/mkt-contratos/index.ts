@@ -106,6 +106,11 @@ async function enviar(req: Request, p: Record<string, unknown>) {
     caduca_at: new Date(Date.now() + a.caduca_dias * DIA).toISOString(), creado_por: s.uid, para, equipo_id: equipo } });
   if (e3) throw e3.code === "P0001" ? new Aviso(e3.message) : new Error(e3.message);
   const { data: c, error: e4 } = await db.from("mkt_contratos").select("*").eq("id", id).single(); mal(e4);
+  // El corregido ocupa su sitio en el onboarding que se sacó con un enlace (con venta, se encuentra por ella).
+  if (sustituye && !compra) {
+    const { data: os, error: e6 } = await db.from("mkt_onboardings").select("id,contenido").eq("empresa_id", eid).contains("contenido", { pasos: [{ contrato: sustituye }] }); if (e6) console.error("onboarding", e6.message);
+    for (const o of os ?? []) { const { error: e7 } = await db.from("mkt_onboardings").update({ contenido: { ...o.contenido, pasos: o.contenido.pasos.map((x: { contrato?: string }) => (x.contrato === sustituye ? { ...x, contrato: id } : x)) } }).eq("id", o.id); if (e7) console.error("onboarding", e7.message); }
+  }
   if (enlace) { const { error: e5 } = await db.from("mkt_ctr_eventos").update({ datos: { via: "enlace" } }).eq("contrato_id", id).eq("tipo", "enviado"); if (e5) console.error("evento", e5.message); }
   return { id, enlace: `${APP}/firma/${c.token}`, emails: await avisar(c as Contrato, "enviado", a, { sinCliente: enlace }) };
 }

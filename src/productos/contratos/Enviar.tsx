@@ -23,19 +23,19 @@ export type Destino = Quien & { persona?: string; /** Es alguien del equipo. */ 
 const deVenta = (v: VentaContrato): Venta => ({ ...v, closer: v.closer, coach: v.coach });
 
 /** Producto y forma de pago, sin venta: de aquí salen el precio, la duración y los pagos. Empieza el día que firme. */
-function DelCatalogo({ cat, onCambio }: { cat: Catalogo; onCambio: (v: Venta | null, producto: string | null) => void }) {
+export function DelCatalogo({ cat, onCambio }: { cat: Catalogo; /** faltaForma: tiene formas de pago y no se ha elegido ninguna. */ onCambio: (v: Venta | null, producto: string | null, faltaForma: boolean) => void }) {
   const [of, setOf] = useState(""), [forma, setForma] = useState("");
   const hoy = hoyLocal(), ofertas = cat.ofertas.filter((o) => vigente(o, hoy) && cat.productos.find((p) => p.id === o.producto_id)?.tipo !== "reserva");
   const formas = cat.formas.filter((f) => f.oferta_id === of && f.activa && !f.reserva).flatMap((f) => { const ns = opcionesCuotas(f); return ns.length ? ns.map((n) => ({ k: `${f.id}|${n}`, f, n: n as number | null })) : [{ k: f.id, f, n: null as number | null }]; });
   const elegir = (o1: string, f1: string) => {
     setOf(o1); setForma(f1);
     const o = ofertas.find((x) => x.id === o1), p = cat.productos.find((x) => x.id === o?.producto_id);
-    if (!o) return onCambio(null, null);
+    if (!o) return onCambio(null, null, false);
     const [fid, n] = f1.split("|"), f = cat.formas.find((x) => x.id === fid) ?? null, nn = n ? Number(n) : null, i = importes(o.precio, f, nn);
     const pagos: Pago[] = f?.tipo === "plan" ? f.pagos.map((x) => ({ importe: x.importe, fecha: sumar(hoy, x.meses ?? 0, x.dias ?? 0) }))
       : nn && i.contratado != null && i.hoy != null ? Array.from({ length: nn }, (_, k) => ({ importe: k ? Math.round(((i.contratado! - i.hoy!) / (nn - 1)) * 100) / 100 : i.hoy!, fecha: sumar(hoy, k) }))
       : f && i.contratado != null ? [{ importe: i.contratado, fecha: hoy }] : [];
-    onCambio({ programa: o.nombre, meses: p?.meses ?? null, unidad: p?.unidad, contratado: i.contratado, forma: f ? textoForma(f, nn) : null, pagos }, p?.id ?? null);
+    onCambio({ programa: o.nombre, meses: p?.meses ?? null, unidad: p?.unidad, contratado: i.contratado, forma: f ? textoForma(f, nn) : null, pagos }, p?.id ?? null, !f && cat.formas.some((x) => x.oferta_id === o1 && x.activa && !x.reserva));
   };
   return (<>
     <label className="cl-ancho">Producto<select value={of} onChange={(e) => elegir(e.target.value, "")}><option value="">— Elige —</option>{ofertas.map((o) => <option key={o.id} value={o.id}>{o.nombre} · {euros(o.precio)}</option>)}</select></label>

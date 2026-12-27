@@ -181,7 +181,7 @@ export const preparar = (v: Venta) => llamar<Preparado>("preparar", v, true);
 export type Empezado = { id: string; enlace: string; /** Lo que ya está haciendo solo. */ hace?: string[] };
 export const empezar = (v: Venta & { grupo?: ModoGrupo }) => llamar<Empezado>("crear", v, true);
 /** Un enlace para alguien que no tiene una venta: basta con su nombre. */
-export type SinVenta = { empresa: string; plantilla: string; nombre: string; telefono?: string; email?: string; programa?: string; coach?: string; /** También el grupo, los mensajes y los emails. */ auto: boolean };
+export type SinVenta = { empresa: string; plantilla: string; nombre: string; telefono?: string; email?: string; programa?: string; coach?: string; /** El contrato ya preparado que firma dentro. */ contrato?: string | null; /** También el grupo, los mensajes y los emails. */ auto: boolean };
 export const sacarEnlace = (v: SinVenta) => llamar<Empezado>("enlace", v, true);
 /** Lo que ha contestado. «salud» = falta la evaluación inicial porque quien mira no la puede ver. */
 export const leerRespuestas = (id: string) => llamar<{ texto: string; salud: boolean }>("respuestas", { id }, true);
