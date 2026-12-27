@@ -30,6 +30,7 @@ export function pantallasDeIA(x: unknown, antes: Pantalla[], dibujos: string[]):
   const r = lista(x, 30).map((p): Pantalla => ({ id: deP(p.id), titulo: txt(p.titulo, 200) ?? antes.find((y) => y.id === p.id)?.titulo ?? "", bloques: lista(p.bloques, 12).map((b): Bloque => {
     const v = deAntes(b, bloques), tipo = uno(b.tipo ?? v?.tipo, TIPOS_BLOQUE, "el bloque"), id = deB(b.id);
     if (tipo === "texto") return { id, tipo, t: txt(b.t) ?? (v?.tipo === tipo ? v.t : "") };
+    if (tipo === "video") return { id, tipo, url: esHttps(b.url as string) ? (b.url as string) : v?.tipo === tipo ? v.url : "" };
     if (tipo === "lista") return { id, tipo, estilo: b.estilo === "bien" || b.estilo === "mal" || b.estilo === "numeros" ? b.estilo : v?.tipo === tipo ? v.estilo : "numeros", items: Array.isArray(b.items) ? b.items.slice(0, 15).map((i) => txt(i, 400) ?? "").filter(Boolean) : v?.tipo === tipo ? v.items : [] };
     if (tipo === "aviso") { const a = v?.tipo === tipo ? v : null; return { id, tipo, emoji: txt(b.emoji, 8) ?? a?.emoji ?? "💡", t: txt(b.t, 1000) ?? a?.t ?? "", color: COLORES_AVISO.find((c) => c.k === b.color)?.k ?? a?.color ?? "amarillo" }; }
     if (tipo === "comparar") { const a = v?.tipo === tipo ? v : null, deI = ids(); if (!Array.isArray(b.items) && a) return a; return { id, tipo, items: lista(b.items, 8).map((i) => { const w = a?.items.find((y) => y.id === i.id); return { id: deI(i.id), vale: i.vale === "bien" || i.vale === "mal" || i.vale === "" ? i.vale : w?.vale ?? "", t: txt(i.t, 200) ?? w?.t ?? "", ...imagen(i, w, dibujos) }; }) }; }

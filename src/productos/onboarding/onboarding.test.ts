@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { abierto, accionesDe, avance, CANALES, completo, conBase, contenidoNuevo, cumple, diaInicio, espera, estaDentro, grupoDe, GRUPO_BASE, mandaEnlace, pantallaAlDia, participantes, pendiente, quienEntra, rellenar, resumenAccion, revisar, telWa, tocan, video, webFuera, type Accion, type Contenido, type Momento, type Regla } from "./onboarding.ts";
+import { abierto, accionesDe, avance, CANALES, completo, conBase, contenidoNuevo, cumple, diaInicio, espera, estaDentro, grupoDe, GRUPO_BASE, mandaEnlace, pantallaAlDia, participantes, pendiente, quienEntra, rellenar, rellenarPantallas, resumenAccion, revisar, telWa, tocan, video, webFuera, type Accion, type Contenido, type Momento, type Regla } from "./onboarding.ts";
 
 const con = (x: Partial<Contenido>): Contenido => ({ ...contenidoNuevo(), ...x });
 const at = "2027-01-01T10:00:00Z";
@@ -71,4 +71,13 @@ test("si está dentro o no se puede saber", () => {
 test("vídeos y variables", () => {
   assert.deepEqual(video("https://youtu.be/dQw4w9WgXcQ"), { tipo: "youtube", id: "dQw4w9WgXcQ" }); assert.equal(video("https://vimeo.com/123/abcdef12")?.tipo, "iframe"); assert.equal(video("https://x.es/a.mp4?t=1")?.tipo, "archivo"); assert.equal(video("javascript:alert(1)"), null); assert.equal(video("https://x.es/pagina"), null);
   assert.equal(rellenar("Hola {{ nombre }} {{nada}}", { nombre: "Ana" }), "Hola Ana {{nada}}");
+});
+test("vídeos de Loom y grabaciones de la app, dentro de la página", () => {
+  const id = "0123456789abcdef0123456789abcdef", loom = { tipo: "iframe", url: `https://www.loom.com/embed/${id}` };
+  assert.deepEqual(video(`https://www.loom.com/share/${id}?sid=x`), loom); assert.deepEqual(video(`https://www.loom.com/share/${id}`), loom); assert.deepEqual(video(loom.url), loom);
+  assert.equal(video("https://www.loom.com/looms/videos"), null); assert.equal(video("https://x.es/v/abc_DEF-123456789")?.url.startsWith("https://x.es/e/"), true);
+});
+test("las explicaciones llevan variables en todos sus textos", () => {
+  const h = "Hola, {{nombre}}", ps = [{ id: "a", titulo: h, bloques: [{ id: "1", tipo: "texto", t: h }, { id: "2", tipo: "aviso", emoji: "💡", t: h, color: "amarillo" }, { id: "3", tipo: "lista", estilo: "puntos", items: [h] }, { id: "4", tipo: "imagen", url: null, marcas: [{ x: 1, y: 1, t: h }] }, { id: "5", tipo: "comparar", items: [{ t: h, vale: "bien" }] }, { id: "6", tipo: "video", url: "https://youtu.be/dQw4w9WgXcQ" }] }] as unknown as Parameters<typeof rellenarPantallas>[0];
+  const t = JSON.stringify(rellenarPantallas(ps, { nombre: "Ana" })); assert.equal(t.split("Hola, Ana").length, 7); assert.ok(!t.includes("{{")); assert.ok(t.includes("dQw4w9WgXcQ"));
 });

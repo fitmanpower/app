@@ -42,11 +42,13 @@ export type Bloque = { id: string } & (
   | ({ tipo: "imagen"; /** Dentro de un móvil dibujado: para capturas. */ movil?: boolean; /** Puntos numerados, en % de su ancho y alto. */ marcas: Marca[] } & Imagen)
   | { tipo: "comparar"; items: ({ id: string; vale: "bien" | "mal" | ""; t: string } & Imagen)[] }
   | { tipo: "lista"; estilo: "numeros" | "bien" | "mal"; items: string[] }
+  | { tipo: "video"; url: string }
   | { tipo: "aviso"; emoji: string; t: string; color: ColorAviso });
 export type ColorAviso = "amarillo" | "verde" | "rojo" | "azul";
 export const COLORES_AVISO: { k: ColorAviso; t: string }[] = [{ k: "amarillo", t: "Amarillo" }, { k: "verde", t: "Verde" }, { k: "rojo", t: "Rojo" }, { k: "azul", t: "Azul" }];
 export const TIPOS_BLOQUE: { k: Bloque["tipo"]; i: string; t: string; d: string }[] = [
   { k: "comparar", i: "👍", t: "Bien y mal", d: "Fotos o dibujos con ✓ y ✗" }, { k: "imagen", i: "🖼️", t: "Imagen o captura", d: "Con puntos numerados y, si quieres, dentro de un móvil" },
+  { k: "video", i: "🎬", t: "Vídeo", d: "YouTube, Loom, una grabación tuya o subido" },
   { k: "lista", i: "📋", t: "Lista", d: "Pasos, lo que sí o lo que no" }, { k: "texto", i: "✏️", t: "Texto", d: "Un párrafo" }, { k: "aviso", i: "💡", t: "Recuadro", d: "Un consejo que destaque" }];
 export type Pantalla = { id: string; titulo: string; bloques: Bloque[] };
 /** Las de la primera versión tenían una imagen y un texto fijos. */
@@ -132,6 +134,9 @@ export const VARIABLES: { k: string; t: string; ej: string }[] = [
 export const VAR_EQUIPO = [{ k: "panel", t: "Enlace para verlo en la app" }];
 export const EJEMPLO: Record<string, string> = { ...Object.fromEntries(VARIABLES.map((v) => [v.k, v.ej])), enlace_grupo: "https://chat.whatsapp.com/…" };
 export const rellenar = (t: string, v: Record<string, string>) => t.replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (m, k: string) => v[k] ?? m);
+
+/** Las pantallas de una explicación, con sus variables puestas. */
+export const rellenarPantallas = (ps: Pantalla[], v: Record<string, string>): Pantalla[] => { const r = (t: string) => rellenar(t, v); return ps.map((p) => ({ ...p, titulo: r(p.titulo), bloques: p.bloques.map((b): Bloque => (b.tipo === "texto" || b.tipo === "aviso" ? { ...b, t: r(b.t) } : b.tipo === "lista" ? { ...b, items: b.items.map(r) } : b.tipo === "imagen" ? { ...b, marcas: b.marcas.map((m) => ({ ...m, t: r(m.t) })) } : b.tipo === "comparar" ? { ...b, items: b.items.map((i) => ({ ...i, t: r(i.t) })) } : b)) })); };
 
 export const nid = () => Math.random().toString(36).slice(2, 9);
 export const GRUPO_BASE: CfgGrupo = {
@@ -323,6 +328,7 @@ export function diaInicio(e: Empieza, hoy: string, inicio: string | null | undef
 export function video(u: string | null | undefined): { tipo: "youtube"; id: string } | { tipo: "iframe" | "archivo"; url: string } | null {
   if (!esHttps(u)) return null;
   const y = u.match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([\w-]{11})/); if (y) return { tipo: "youtube", id: y[1] };
+  const l = u.match(/loom\.com\/(?:share|embed)\/([0-9a-f]{32})/i); if (l) return { tipo: "iframe", url: `https://www.loom.com/embed/${l[1]}` };
   const v = u.match(/vimeo\.com\/(?:video\/)?(\d+)(?:\/([0-9a-f]{6,}))?/); if (v) return { tipo: "iframe", url: `https://player.vimeo.com/video/${v[1]}${v[2] ? "?h=" + v[2] : ""}` };
   const d = u.match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:.*&)?id=)([\w-]+)/); if (d) return { tipo: "iframe", url: `https://drive.google.com/file/d/${d[1]}/preview` };
   const p = u.match(/^(https:\/\/[^/]+)\/(?:v|e)\/([\w-]{16,})/); if (p) return { tipo: "iframe", url: `${p[1]}/e/${p[2]}` };

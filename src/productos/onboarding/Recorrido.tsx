@@ -5,7 +5,7 @@ import { useState } from "react";
 import { VideoAlta } from "@/clientes/vistas/app/VideoAlta";
 import { thumb } from "@/clientes/fotos";
 import type { LeidoCliente, PasoCliente } from "./datos";
-import { GuiaVista, Ima } from "./GuiaVista";
+import { GuiaVista, Ima, Marco } from "./GuiaVista";
 import { cuenta, esHttps, video } from "./onboarding";
 import "@/formularios/publico/publico.css";
 
@@ -57,12 +57,6 @@ function Archivos({ p, al }: { p: PasoCliente; al: AlCliente | null }) {
 function Hecho({ p, al, t = "Hecho", no, cl = "cf-boton" }: { p: PasoCliente; al: AlCliente | null; t?: string; no?: boolean; cl?: string }) {
   const [yendo, setYendo] = useState(false), [error, setError] = useState<string | null>(null);
   return <>{error && <p className="cf-error" role="alert">{error}</p>}<button type="button" className={cl} disabled={no || yendo} onClick={() => { if (!al) return; setYendo(true); setError(null); al.hecho(p.id).catch((e) => setError((e as Error).message)).finally(() => setYendo(false)); }}>{yendo ? "Guardando…" : t}</button></>;
-}
-/** Un vídeo sin más: el ejemplo de un ejercicio o el de una pantalla intermedia. */
-function Marco({ url, titulo }: { url?: string; titulo: string }) {
-  const v = video(url);
-  if (!v) return url ? <p><a href={esHttps(url) ? url : undefined} target="_blank" rel="noreferrer">Abrir el vídeo</a></p> : null;
-  return <div className="ob-video">{v.tipo === "archivo" ? <video src={v.url + "#t=0.1"} controls playsInline preload="metadata" /> : <iframe src={v.tipo === "youtube" ? `https://www.youtube-nocookie.com/embed/${v.id}?rel=0&playsinline=1` : v.url} title={titulo} allow="fullscreen; picture-in-picture; encrypted-media" allowFullScreen />}</div>;
 }
 function Video({ p, al }: { p: PasoCliente; al: AlCliente | null }) {
   const v = video(p.url), [fin, setFin] = useState(false);
