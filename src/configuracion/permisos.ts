@@ -24,7 +24,7 @@ export const APARTADOS: Apartado[] = [
   // Productos: definir lo que se vende y sus formas de pago. Los precios y enlaces los ve el closer en Llamadas de venta y el coach en Servicio.
   { k: "productos", t: "Productos (definir programas y formas de pago)", rutas: ["/productos"] },
   // Contratos: enviarlos y ver cómo van. Cada closer ve los de sus ventas; las plantillas y los avisos los cambia quien tiene «Productos».
-  { k: "contratos", t: "Contratos (enviar y ver firmados)", rutas: ["/productos/contratos"] },
+  { k: "contratos", t: "Contratos y onboarding (sus clientes)", rutas: ["/productos/contratos", "/productos/onboarding"] },
   // CRM: cada puesto ve su parte (la ficha de la persona, /crm/persona, la ve quien tenga cualquiera de las cuatro).
   { k: "crm_todos", t: "CRM · Todos", rutas: ["/crm/todos"] },
   { k: "crm_setting", t: "CRM · Setting", rutas: ["/crm/setting"] },

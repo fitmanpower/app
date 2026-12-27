@@ -314,11 +314,15 @@ const T = [
   steps:(x,s,v)=>[`Pesa ${x.g.d} y sírvelo en un cuenco pequeño: así controlas la ración.`, x.g.s==='fruto_seco'?'Tuéstalos 2 min en la sartén: están mucho más ricos.':null]}
 ];
 const match = (t, h) => h.includes(t) || (h.length>3 && t.includes(h));
+// Sin tildes: quien escribe «atún» tampoco come «atun». Se guarda porque se pregunta por cada alimento.
+let EXDE: string[] | null = null, EXN: string[] = [];
+const exclNorm = () => { if(EXDE !== EXCL){ EXDE = EXCL; EXN = EXCL.map(norm).filter(Boolean); } return EXN; };
 const isExcl = f => {
-  if(f.only && !EXCL.some(t => f.only.some(o => match(t, o)))) return true; // alternativa: solo si hace falta
-  if(!EXCL.length) return false;
+  const EX = exclNorm();
+  if(f.only && !EX.some(t => f.only.some(o => match(t, o)))) return true; // alternativa: solo si hace falta
+  if(!EX.length) return false;
   const hay = [norm(f.n).replace(/\bsin [a-z]+/g,''), ...(f.k||[]).map(norm)];
-  return EXCL.some(t => hay.some(h => h.trim() && match(t, h.trim())));
+  return EX.some(t => hay.some(h => h.trim() && match(t, h.trim())));
 };
 function opts(t, slot, rac, used){
   const subs = t[slot]; if(!subs) return [];

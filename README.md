@@ -110,6 +110,15 @@ Quien entra usa las rpc `mkt_sala_*` con el id secreto de su visita. El tiempo r
 Mientras una clase no tiene ninguna fecha hay una sesión previa (`empieza` null): se entra y se chatea sin cuenta atrás, y la primera fecha que se pone va a esa misma sesión.
 Lo programado lleva siempre su etiqueta y el vídeo grabado, su aviso: la sala no simula asistentes ni directos.
 
+## Onboarding (/productos/onboarding)
+- **Qué es**: lo que pasa desde que alguien compra hasta que empieza. Cada onboarding va con uno o varios productos y tiene tres partes: grupo de WhatsApp, los pasos del cliente en su enlace `/bienvenida/<token>` y lo que ocurre al acabar (menú, entrenamiento, seguimiento, mensaje o aviso).
+- **Código**: `src/productos/onboarding/` (la lógica, en `onboarding.ts`), función `mkt-onboarding` y tablas `mkt_onb_plantillas`, `mkt_onboardings`, `mkt_onb_guias` y `mkt_onb_archivos`. Los archivos del cliente van al almacén privado `mkt-onboarding`.
+- `npm run copiar-onboarding` copia a la función `onboarding.ts` y lo que usa de Clientes: hay que ejecutarlo al cambiarlos y volver a desplegarla.
+- **Empieza** solo al cerrar la venta de un producto con un onboarding activo (`AlCerrar.tsx`), o a mano desde la ficha o «Ventas sin empezar». Si tiene el paso «Firmar contrato», el contrato no se manda aparte. Cada cliente se queda con la versión con la que empezó; las explicaciones gráficas sí se actualizan.
+- **Grupo**: se crea desde un número conectado por QR. Si hay grupo de la prellamada se puede seguir con él. Si WhatsApp no deja añadir al cliente, le llega la invitación por privado y **en el grupo no se escribe nada hasta que entra** (webhook, y una revisión cada 5 minutos).
+- **Permisos**: los onboardings, quien tenga «Productos» y pueda editar; el seguimiento, «Contratos y onboarding» (cada closer sus ventas, el coach las suyas). Las fotos y la evaluación no las ve el closer.
+- **Publicar**: fusionar, esperar a «Aplicar migraciones» y desplegar `mkt-onboarding` con `verify_jwt = false`.
+
 ## Contratos (/productos/contratos)
 - **Qué es**: contratos con firma, sin servicio externo. Plantilla con variables (`{{precio}}`, `{{duracion}}`, `{{forma_pago}}`…) que se rellenan con la venta (`mkt_compras` y `mkt_cobros`); el cliente abre `/firma/<token>`, pone sus datos, lee el contrato ya relleno, lo firma y envía, y recibe el PDF.
 - **Código**: `src/productos/contratos/` (la lógica y la lista de variables, en `contrato.ts`), función `mkt-contratos` (envía, firma, hace el PDF, recordatorios) y tablas `mkt_ctr_plantillas`, `mkt_ctr_ajustes`, `mkt_contratos`, `mkt_ctr_eventos`. Los PDF van al almacén privado `mkt-contratos`.

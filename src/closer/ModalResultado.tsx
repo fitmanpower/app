@@ -9,7 +9,8 @@ import { SoltarComprobante } from "@/productos/Comprobantes";
 import { leerCatalogo, leerComprobantes, subirComprobantes, type Comprobante, type PagoRecibido } from "@/productos/datos";
 import { ElegirOferta, type Eleccion } from "@/productos/ElegirOferta";
 import { formaDeCodigo, opcionesCuotas, type Catalogo, type Forma } from "@/productos/logica";
-import { ContratoAlCerrar, MandarContrato, type ContratoElegido } from "@/productos/contratos/AlCerrar";
+import type { ContratoElegido } from "@/productos/contratos/AlCerrar";
+import { AltaAlCerrar, MandarAlta, type Alta, type OnbElegido } from "@/productos/onboarding/AlCerrar";
 import { MasDatos } from "./MasDatos";
 import { PagosRecibidos } from "@/productos/PagosRecibidos";
 import { useMarketing } from "@/marketing/Contexto";
@@ -62,7 +63,8 @@ export function ModalResultado({ llamada: l, coaches, inicial, titulo, otros, cf
   const { aviso } = useMarketing();
   const [contrato, setContrato] = useState<ContratoElegido | null>(null);
   // Venta guardada: ahora se manda su contrato, sin cerrar esta ventana hasta saber cómo ha ido.
-  const [mandando, setMandando] = useState<ContratoElegido | null>(null);
+  const [mandando, setMandando] = useState<Alta | null>(null);
+  const [onb, setOnb] = useState<OnbElegido | null>(null);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -96,6 +98,8 @@ export function ModalResultado({ llamada: l, coaches, inicial, titulo, otros, cf
     if (cierre && exigir && !coach.trim()) { if (!pideCoach) setMas(true); return setError("Pon el coach."); }
     const conContrato = res === "cerrada" && contrato && contrato.via !== "no" ? contrato : null;
     if (conContrato?.falta) return setError(conContrato.falta);
+    const conOnb = res === "cerrada" ? onb : null;
+    if (conOnb && !conOnb.plantilla) return setError("Marca qué onboarding empieza.");
     const n = (v: number | null) => (v == null ? "" : String(v));
     const cambios: Record<string, unknown> = { estado: res };
     cambios.fup_at = conDia ? deDia(fup) : "";
@@ -113,14 +117,14 @@ export function ModalResultado({ llamada: l, coaches, inicial, titulo, otros, cf
       // Primero los comprobantes: así se unen al pago que se apunta al guardar. Si algo falla después, no se suben dos veces.
       if (cierre && archivos.length) { await subirComprobantes(l.empresa_id, archivos, { cita_id: l.id }); setArchivos([]); setComps(await leerComprobantes({ citas: [l.id] })); }
       await onGuardar(cambios);
-      if (conContrato) setMandando(conContrato); else onCerrar();
+      if (conContrato || conOnb) setMandando({ contrato: conContrato, onb: conOnb }); else onCerrar();
     } catch (e) { setError((e as Error).message); setGuardando(false); }
   };
 
   if (mandando) return (
-    <div className="cl-modal" role="presentation"><div className="cl-modal-c" role="dialog" aria-label="Contrato">
-      <div className="cl-modal-cab"><div><h2>Contrato</h2><small>{l.nombre || l.email || "Sin nombre"}</small></div></div>
-      <MandarContrato eid={l.empresa_id} cita={l.id} elegido={mandando} onListo={(t) => { if (t) aviso(t); onCerrar(); }} />
+    <div className="cl-modal" role="presentation"><div className="cl-modal-c" role="dialog" aria-label={mandando.onb ? "Onboarding" : "Contrato"}>
+      <div className="cl-modal-cab"><div><h2>{mandando.onb ? "Onboarding" : "Contrato"}</h2><small>{l.nombre || l.email || "Sin nombre"}</small></div></div>
+      <MandarAlta eid={l.empresa_id} cita={l.id} alta={mandando} onListo={(t) => { if (t) aviso(t); onCerrar(); }} />
     </div></div>
   );
 
@@ -170,7 +174,7 @@ export function ModalResultado({ llamada: l, coaches, inicial, titulo, otros, cf
               reservado: l.estado === "reserva" ? Number(l.recolectado) || 0 : l.pagos_medida?.length ? Math.max(0, Math.round(((Number(l.contratado) || 0) - l.pagos_medida.reduce((t, x) => t + Number(x.importe), 0)) * 100) / 100) : catalogo.formas.find((f) => f.id === l.forma_id)?.reserva ?? 0 }} />}
           {l.persona_id && <PagosRecibidos eid={l.empresa_id} personaId={l.persona_id} alCerrar onPagos={(ps) => { pagos.current = ps; sugerir(catalogo); }} />}
           {pideCoach && campoCoach}
-          {res === "cerrada" && catalogo && <ContratoAlCerrar eid={l.empresa_id} producto={catalogo.ofertas.find((o) => o.id === eleccion?.oferta_id)?.producto_id ?? null} email={l.email} cita={l.id} yaCerrada={l.estado === "cerrada"} onCambio={setContrato} />}
+          {res === "cerrada" && catalogo && <AltaAlCerrar eid={l.empresa_id} producto={catalogo.ofertas.find((o) => o.id === eleccion?.oferta_id)?.producto_id ?? null} email={l.email} cita={l.id} yaCerrada={l.estado === "cerrada"} onCambio={setContrato} onOnb={setOnb} />}
           {comision != null && <p className="cl-comision">Comisión estimada: <b>{euros(comision)}</b> ({eleccion?.pct} % de lo contratado)</p>}
           <MasDatos abierto={mas} onAbrir={setMas} resumen={[inicio ? `Empieza el ${new Date(inicio + "T12:00").toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long" })}` : "Sin fecha de inicio", !pideCoach && coach.trim() && `Coach: ${coach.trim()}`, verExtra && extra.trim() && `Extra: ${extra.trim()}`, archivos.length + comps.length ? "Con comprobante" : "Comprobante, tiempo extra y notas"]}>
             <SoltarComprobante archivos={archivos} onCambio={setArchivos} guardados={comps} />

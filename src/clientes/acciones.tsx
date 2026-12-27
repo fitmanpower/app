@@ -1,6 +1,7 @@
 "use client";
 // Acciones del módulo Clientes que crean o cambian datos: clientas, tareas, programas, medidas y check-ins.
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { progWeeks, tareasDePrograma } from "./altas";
 import { CADA_OPC, recordatoriosSeguimiento } from "./seguimiento";
 import { useState } from "react";
 import { addD, daysBetween, fd, fdy, MESL, nowStamp, num, today, TT } from "./base";
@@ -14,45 +15,15 @@ import { PlanVista } from "./nutricion";
 import { Check, Fld, Icono, Sel, Ta } from "./ui";
 
 // ===== Programas =====
-export function progWeeks(p: any): any[] {
-  if (p.plan && p.plan.length) return p.plan;
-  const off = [0, 2, 4, 1, 3, 5, 6];
-  const wk = [...Array(Math.max(1, +p.weeks || 1))].map(() => ({ days: [[], [], [], [], [], [], []] as any[][] }));
-  wk.forEach((w) => (p.days || []).forEach((d: any, i: number) => w.days[off[i % 7]].push({ id: uid(), type: "workout", title: d.name, items: JSON.parse(JSON.stringify(d.items || [])) })));
-  return wk;
-}
+export { progWeeks };
 export const ptLabel = (k: Kit, t: any) => (t.type === "nutri" ? k.S.plans[t.planId]?.name || "Plan nutricional" : t.title || TT[t.type]?.[0]);
 export const progTasks = (p: any) => progWeeks(p).reduce((a, w) => a + w.days.reduce((b: number, d: any[]) => b + d.length, 0), 0);
 
-export function placeProgram(k: Kit, p: any, cid: string, start: string, depth = 0): number {
-  const { S, put } = k;
-  const W = progWeeks(p);
-  let n = 0;
-  let firstPlan: string | null = null;
-  W.forEach((w, wi) => w.days.forEach((d: any[], di: number) => d.forEach((t: any) => {
-    const date = addD(start, wi * 7 + di);
-    // Se copian todos los datos de la tarea del programa (vídeo, documento, formulario, texto…).
-    const o: any = { ...JSON.parse(JSON.stringify(t)), id: uid(), clientId: cid, type: t.type, date, title: ptLabel(k, t), programId: p.id, programName: p.name + " · semana " + (wi + 1) };
-    if (t.type === "workout") { o.items = JSON.parse(JSON.stringify(t.items || [])); o.wtype = t.wtype || "standard"; o.text = t.text || ""; o.wid = t.wid || ""; }
-    if (t.type === "habito") o.habId = t.habId;
-    if (t.type === "mensaje") o.msg = t.msg;
-    if (t.type === "nutri") { o.planId = t.planId; firstPlan = firstPlan || t.planId; }
-    if (t.type === "cardio") { o.text = t.text || ""; o.dist = t.dist; o.mins = t.mins; }
-    if (t.type === "recordatorio") { o.text = t.text || ""; o.time = t.time || ""; }
-    put("tasks", o, true);
-    n++;
-  })));
-  const end = addD(start, W.length * 7);
-  const c = S.clients[cid];
-  if (c) {
-    const u = { ...c };
-    if (firstPlan) u.nutritionId = firstPlan;
-    if (p.archiveEnd && !(p.nextProgram && S.programs[p.nextProgram] && depth < 4)) u.archiveOn = end;
-    if (firstPlan || u.archiveOn !== c.archiveOn) put("clients", u, true);
-  }
-  const nx = p.nextProgram && S.programs[p.nextProgram];
-  if (nx && depth < 4) n += placeProgram(k, p.archiveEnd ? { ...nx, archiveEnd: true } : nx, cid, end, depth + 1);
-  return n;
+export function placeProgram(k: Kit, p: any, cid: string, start: string): number {
+  const { tareas, ficha } = tareasDePrograma(k.S as any, p, cid, start), c = k.S.clients[cid];
+  tareas.forEach((t) => k.put("tasks", t, true));
+  if (c && (ficha.nutritionId || (ficha.archiveOn && ficha.archiveOn !== c.archiveOn))) k.put("clients", { ...c, ...ficha }, true);
+  return tareas.length;
 }
 
 function InfoPrograma({ k, p0 }: { k: Kit; p0: string }) {
