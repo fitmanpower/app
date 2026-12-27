@@ -1,16 +1,21 @@
-// Onboarding: tipos y lógica común. Sin dependencias: lo usan el panel, la página del cliente y la función mkt-onboarding, que lleva una copia
+// Onboarding: tipos y lógica común. Cada uno tiene los pasos del cliente y su automatización («cuando pase esto, haz esto»). Sin dependencias: lo usan el panel, la página del cliente y la función mkt-onboarding, que lleva una copia
 // (npm run copiar-onboarding). Se prueba con node (onboarding.test.ts).
 
 // ───── Pasos ─────
-export type TipoPaso = "evaluacion" | "formulario" | "contrato" | "archivos" | "video" | "guia" | "texto";
+export type TipoPaso = "evaluacion" | "formulario" | "contrato" | "archivos" | "video" | "guia" | "texto" | "cita" | "grupo" | "app" | "enlace" | "confirmar";
 export const TIPOS_PASO: { k: TipoPaso; i: string; t: string; d: string; titulo: string }[] = [
   { k: "formulario", i: "📝", t: "Rellenar un formulario", d: "Uno de los tuyos, del apartado Formularios", titulo: "Rellena este formulario" },
   { k: "evaluacion", i: "🥗", t: "Evaluación inicial", d: "La de siempre. Con ella se puede crear su menú", titulo: "Haz tu evaluación inicial" },
   { k: "contrato", i: "✍️", t: "Firmar el contrato", d: "El de su venta, sin mandar otro enlace", titulo: "Firma tu contrato" },
   { k: "archivos", i: "📷", t: "Subir fotos o archivos", d: "Tú dices cuáles: frente, perfil, analítica…", titulo: "Sube tus fotos" },
   { k: "video", i: "🎬", t: "Ver un vídeo", d: "YouTube, Vimeo, Drive o una grabación de pantalla", titulo: "Mira este vídeo" },
-  { k: "guia", i: "🧭", t: "Ver una explicación gráfica", d: "Pantallas con imagen y puntos numerados, hechas aquí", titulo: "Así funciona" },
+  { k: "guia", i: "🧭", t: "Ver una explicación gráfica", d: "Bien y mal, dibujos, capturas con puntos… hecha aquí", titulo: "Así funciona" },
   { k: "texto", i: "✅", t: "Leer algo o hacer una tarea", d: "Un texto y el botón «Hecho»", titulo: "Tu primera tarea" },
+  { k: "cita", i: "📅", t: "Reservar una llamada", d: "En uno de tus calendarios", titulo: "Reserva tu primera llamada" },
+  { k: "grupo", i: "💬", t: "Entrar en su grupo de WhatsApp", d: "Se marca solo cuando entra", titulo: "Entra en tu grupo" },
+  { k: "app", i: "📲", t: "Descargar la app", d: "Con los enlaces de iPhone y Android", titulo: "Descarga la app" },
+  { k: "enlace", i: "🔗", t: "Abrir un enlace", d: "Una web, un PDF, una tienda…", titulo: "Abre este enlace" },
+  { k: "confirmar", i: "☑️", t: "Aceptar algo", d: "Normas, compromiso… con una casilla", titulo: "Nuestro compromiso" },
 ];
 export type Pose = "frente" | "perfil" | "espalda";
 export type Pieza = { id: string; t: string; /** Con pose, la foto va también a «Imágenes de progreso» de su ficha. */ pose?: Pose | null; opcional?: boolean };
@@ -20,21 +25,45 @@ export type Paso = {
   /** archivos */ piezas?: Pieza[];
   /** video */ url?: string; entero?: boolean;
   /** guia */ guia?: string | null;
+  /** cita */ agenda?: string | null;
+  /** enlace (la dirección va en url) y confirmar: texto del botón o de la casilla */ boton?: string;
 };
+// ───── Explicaciones gráficas: pantallas hechas con piezas que se ordenan ─────
 export type Marca = { x: number; y: number; t: string };
-export type Pantalla = { id: string; titulo: string; texto: string; imagen?: string | null; /** Puntos numerados sobre la imagen, en % de su ancho y alto. */ marcas: Marca[] };
+/** Una foto subida o uno de los dibujos de la app (Dibujo.tsx). */
+export type Imagen = { url?: string | null; dibujo?: string | null };
+export type Bloque = { id: string } & (
+  | { tipo: "texto"; t: string }
+  | ({ tipo: "imagen"; /** Dentro de un móvil dibujado: para capturas. */ movil?: boolean; /** Puntos numerados, en % de su ancho y alto. */ marcas: Marca[] } & Imagen)
+  | { tipo: "comparar"; items: ({ id: string; vale: "bien" | "mal" | ""; t: string } & Imagen)[] }
+  | { tipo: "lista"; estilo: "numeros" | "bien" | "mal"; items: string[] }
+  | { tipo: "aviso"; emoji: string; t: string; color: ColorAviso });
+export type ColorAviso = "amarillo" | "verde" | "rojo" | "azul";
+export const COLORES_AVISO: { k: ColorAviso; t: string }[] = [{ k: "amarillo", t: "Amarillo" }, { k: "verde", t: "Verde" }, { k: "rojo", t: "Rojo" }, { k: "azul", t: "Azul" }];
+export const TIPOS_BLOQUE: { k: Bloque["tipo"]; i: string; t: string; d: string }[] = [
+  { k: "comparar", i: "👍", t: "Bien y mal", d: "Fotos o dibujos con ✓ y ✗" }, { k: "imagen", i: "🖼️", t: "Imagen o captura", d: "Con puntos numerados y, si quieres, dentro de un móvil" },
+  { k: "lista", i: "📋", t: "Lista", d: "Pasos, lo que sí o lo que no" }, { k: "texto", i: "✏️", t: "Texto", d: "Un párrafo" }, { k: "aviso", i: "💡", t: "Recuadro", d: "Un consejo que destaque" }];
+export type Pantalla = { id: string; titulo: string; bloques: Bloque[] };
+/** Las de la primera versión tenían una imagen y un texto fijos. */
+export function pantallaAlDia(p: Pantalla & { texto?: string; imagen?: string | null; marcas?: Marca[] }): Pantalla {
+  if (Array.isArray(p.bloques)) return p;
+  return { id: p.id, titulo: p.titulo ?? "", bloques: [...(p.imagen ? [{ id: p.id + "i", tipo: "imagen" as const, url: p.imagen, marcas: p.marcas ?? [] }] : []), ...(p.texto ? [{ id: p.id + "t", tipo: "texto" as const, t: p.texto }] : [])] };
+}
 
 // ───── Grupo de WhatsApp ─────
 export type Rol = "cliente" | "coach" | "closer" | "empresa";
 export const ROLES: { k: Rol; t: string }[] = [{ k: "cliente", t: "El cliente" }, { k: "coach", t: "Su coach" }, { k: "closer", t: "El closer de la venta" }, { k: "empresa", t: "El número de la empresa" }];
 /** Alguien que entra siempre: head coach, dirección… Del equipo (con su ficha) o con su teléfono. */
 export type Fijo = { id: string; t: string; equipo?: string | null; tel?: string };
+/** Foto del grupo: una imagen, o un emoji sobre un color. «url» es lo que se manda a WhatsApp; con emoji la dibuja el editor al guardar («hecha» dice de qué). */
+export type FotoGrupo = { url?: string; emoji?: string; fondo?: string; hecha?: string };
+export const claveFoto = (f: FotoGrupo) => (f.emoji ? `${f.emoji}|${f.fondo ?? ""}` : "");
 export type CfgGrupo = {
-  activo: boolean; nombre: string; descripcion?: string;
+  nombre: string; descripcion?: string;
   /** Número que lo crea (solo conectados por QR): «empresa», «closer», «coach» o un wa_… Siempre es administrador. */ desde: string;
   /** Si en la prellamada ya se usó un grupo con esta persona, seguir con ese. */ aprovechar: boolean;
   miembros: Rol[]; fijos: Fijo[]; /** Roles o ids de «fijos». */ admins: string[];
-  /** Sale cuando el cliente ya está dentro. */ mensaje: string;
+  foto?: { modo: "no" | "una" | "coach"; una?: FotoGrupo; /** Por id de la persona del equipo. Quien no tenga la suya usa «una». */ coach?: Record<string, FotoGrupo> };
   /** Por privado, si WhatsApp no deja añadirle. Lleva {{enlace_grupo}}. */ invitacion: string;
 };
 export type GrupoPrevio = { jid: string; nombre: string; url?: string };
@@ -42,67 +71,143 @@ export type Grupo = {
   estado?: "creando" | "esperando" | "listo" | "error"; jid?: string; url?: string; nombre?: string; numero?: string; previo?: boolean;
   /** Los que WhatsApp no dejó añadir. */ faltan?: string[]; /** De los que no se sabe el teléfono. */ sin_tel?: string[]; detalle?: string; at?: string; visto_at?: string; entro_at?: string;
   /** Cuántos seremos cuando estén todos (0 = no se sabe, grupo de antes). */ seremos?: number;
-  /** Mensajes que salen en cuanto entre el cliente. */ cola?: string[]; intentos?: number;
+  /** Mensajes que salen en cuanto entre el cliente, y desde qué número. */ cola?: { t: string; desde?: string }[]; intentos?: number;
+  /** Se decidió al empezar: sin grupo. Lo que iba al grupo le llega por privado. */ no?: boolean; /** Elegido al empezar. */ modo?: "previo" | "nuevo";
 };
 
-// ───── Al acabar ─────
+// ───── Automatización: «cuando pase esto, haz esto», en orden ─────
 export type Cond = { paso: string; pregunta: string; valor: string };
+/** Desde qué número sale: "" = el que lleva su grupo (o el de la empresa), «empresa», «coach», «closer» o un wa_… */
+export type Desde = string;
+export type Quien = "cliente" | "coach" | "closer" | "equipo" | "otro";
+export type Unidad = "minutos" | "horas" | "dias";
 export type Accion = { id: string; /** Solo si respondió eso. */ si?: Cond | null } & (
+  | ({ tipo: "grupo" } & CfgGrupo)
+  | { tipo: "mensaje"; a: "grupo" | Quien; desde: Desde; texto: string; /** a = equipo */ equipo?: string | null; /** a = otro */ tel?: string; /** Añade debajo lo que ha respondido. Nunca al cliente ni al grupo. */ respuestas?: boolean }
+  | { tipo: "email"; a: Quien; asunto: string; texto: string; equipo?: string | null; email?: string; respuestas?: boolean }
+  | { tipo: "esperar"; n: number; u: Unidad }
   | { tipo: "menu"; /** Plantilla de menú; vacío = la crea el generador. */ plantilla?: string | null; publicar: boolean }
   | { tipo: "programa"; programa: string | null; empieza: Empieza }
   | { tipo: "seguimiento"; cada: 4 | 5 | 6 }
-  | { tipo: "mensaje"; a: "grupo" | "cliente"; texto: string }
-  | { tipo: "aviso"; para: "coach" | "closer" | "otro"; email?: string; texto: string });
+  | { tipo: "etiqueta"; valor: string }
+  | { tipo: "webhook"; url: string });
+export type AccionGrupo = Extract<Accion, { tipo: "grupo" }>;
+export type Cuando = { t: "empieza" } | { t: "grupo" } | { t: "paso"; paso: string } | { t: "acaba" } | { t: "parado"; dias: number; veces: number };
+export type Regla = { id: string; cuando: Cuando; haz: Accion[] };
+export const CUANDO: { k: Cuando["t"]; i: string; t: string; d: string }[] = [
+  { k: "empieza", i: "🚀", t: "Al empezar", d: "Nada más cerrar la venta" }, { k: "grupo", i: "💬", t: "Cuando entre en el grupo", d: "En su grupo de WhatsApp" }, { k: "paso", i: "✅", t: "Cuando termine un paso", d: "El que elijas" },
+  { k: "acaba", i: "🏁", t: "Cuando acabe todos sus pasos", d: "Los obligatorios" }, { k: "parado", i: "⏰", t: "Si se queda parado", d: "Lleva unos días sin avanzar" }];
 export type Empieza = "manana" | "lunes" | "inicio";
 export const EMPIEZA: { k: Empieza; t: string }[] = [{ k: "inicio", t: "El día que empieza su programa" }, { k: "lunes", t: "El lunes siguiente" }, { k: "manana", t: "Al día siguiente" }];
 export const TIPOS_ACCION: { k: Accion["tipo"]; i: string; t: string; d: string }[] = [
-  { k: "menu", i: "🥗", t: "Crear su menú", d: "Con su evaluación inicial: calcula raciones y quita lo que no come" },
+  { k: "mensaje", i: "💬", t: "Mandar un WhatsApp", d: "Al cliente, a su grupo o al equipo" },
+  { k: "grupo", i: "👥", t: "Crear su grupo de WhatsApp", d: "Con su foto y las personas que elijas" },
+  { k: "email", i: "✉️", t: "Mandar un email", d: "Al cliente, al equipo o a quien quieras" },
+  { k: "esperar", i: "⏳", t: "Esperar", d: "Minutos, horas o días antes de seguir" },
+  { k: "menu", i: "🥗", t: "Crear su menú", d: "Desde su evaluación inicial" },
   { k: "programa", i: "🏋️", t: "Asignar un entrenamiento", d: "Un programa del Planificador" },
   { k: "seguimiento", i: "📞", t: "Asignar su seguimiento", d: "Llamadas cada 4, 5 o 6 semanas, con recordatorio" },
-  { k: "mensaje", i: "💬", t: "Mandar un WhatsApp", d: "A su grupo o por privado" },
-  { k: "aviso", i: "🔔", t: "Avisar al equipo por email", d: "Al coach, al closer o a quien quieras" },
+  { k: "etiqueta", i: "🏷️", t: "Ponerle una etiqueta", d: "En su ficha del CRM" },
+  { k: "webhook", i: "🔌", t: "Avisar a otra herramienta", d: "Manda sus datos a una dirección (webhook)" },
 ];
 export type Resultado = { ok: boolean | null; detalle: string; at: string };
 
 export type Contenido = {
-  bienvenida: { titulo: string; texto: string }; /** El enlace sale también por email al empezar. */ email: boolean; /** Hay que hacerlos en orden. */ orden: boolean; pasos: Paso[]; grupo: CfgGrupo;
-  fin: { titulo: string; texto: string }; /** La app, cuando exista. Sin enlaces no se enseña. */ app: { ios: string; android: string; texto: string }; acciones: Accion[];
+  bienvenida: { titulo: string; texto: string }; /** Hay que hacerlos en orden. */ orden: boolean; pasos: Paso[]; flujo: Regla[];
+  fin: { titulo: string; texto: string }; /** La app, cuando exista. Sin enlaces no se enseña. */ app: { ios: string; android: string; texto: string };
 };
 export const VARIABLES: { k: string; t: string; ej: string }[] = [
   { k: "nombre", t: "Nombre", ej: "Lucía" }, { k: "nombre_completo", t: "Nombre y apellidos", ej: "Lucía Pérez" }, { k: "programa", t: "Programa", ej: "Programa 6 meses" },
   { k: "coach", t: "Coach", ej: "Marta" }, { k: "enlace", t: "Enlace de sus pasos", ej: "https://team.fitmanpower.com/bienvenida/…" }];
+/** Solo en lo que se manda al equipo. */
+export const VAR_EQUIPO = [{ k: "panel", t: "Enlace para verlo en la app" }];
 export const EJEMPLO: Record<string, string> = { ...Object.fromEntries(VARIABLES.map((v) => [v.k, v.ej])), enlace_grupo: "https://chat.whatsapp.com/…" };
 export const rellenar = (t: string, v: Record<string, string>) => t.replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (m, k: string) => v[k] ?? m);
 
 export const nid = () => Math.random().toString(36).slice(2, 9);
 export const GRUPO_BASE: CfgGrupo = {
-  activo: true, nombre: "{{nombre}} · {{programa}}", desde: "empresa", aprovechar: true, miembros: ["cliente", "coach", "closer"], fijos: [], admins: ["coach"],
-  mensaje: "¡Hola, {{nombre}}! 👋 Este es tu grupo de seguimiento. Aquí tienes tus primeros pasos, los puedes hacer desde el móvil:\n{{enlace}}",
+  nombre: "{{nombre}} · {{programa}}", desde: "empresa", aprovechar: true, miembros: ["cliente", "coach", "closer"], fijos: [], admins: ["coach"], foto: { modo: "no" },
   invitacion: "¡Hola, {{nombre}}! WhatsApp no nos deja añadirte directamente a tu grupo de seguimiento. Entra desde aquí: {{enlace_grupo}}",
 };
-export const contenidoNuevo = (): Contenido => ({
-  bienvenida: { titulo: "¡Hola, {{nombre}}!", texto: "Estos son tus primeros pasos. Hazlos con calma: lo que lleves se queda guardado y puedes volver con este mismo enlace." },
-  email: true, orden: true,
+/** Cómo se le habla: es lo único que se pregunta al crear uno nuevo. Después se cambia todo. */
+export type Canal = "grupo" | "privado" | "app";
+export const CANALES: { k: Canal; i: string; t: string; d: string }[] = [
+  { k: "grupo", i: "👥", t: "Con un grupo de WhatsApp", d: "Se crea el grupo y ahí recibe su enlace" },
+  { k: "privado", i: "💬", t: "Con un WhatsApp privado", d: "Un mensaje con su enlace, sin grupo" },
+  { k: "app", i: "📲", t: "Sin WhatsApp", d: "El soporte va por la app: recibe su enlace por email" }];
+export const accionNueva = (tipo: Accion["tipo"], canal: Canal = "grupo"): Accion => {
+  const id = nid(), a = canal === "grupo" ? "grupo" as const : "cliente" as const;
+  if (tipo === "grupo") return { id, tipo, ...GRUPO_BASE };
+  if (tipo === "mensaje") return { id, tipo, a, desde: "", texto: "" };
+  if (tipo === "email") return { id, tipo, a: "coach", asunto: "{{nombre_completo}}: novedades de su onboarding", texto: "" };
+  if (tipo === "esperar") return { id, tipo, n: 1, u: "dias" };
+  if (tipo === "menu") return { id, tipo, plantilla: null, publicar: false };
+  if (tipo === "programa") return { id, tipo, programa: null, empieza: "inicio" };
+  if (tipo === "seguimiento") return { id, tipo, cada: 4 };
+  if (tipo === "etiqueta") return { id, tipo, valor: "" };
+  return { id, tipo: "webhook", url: "" };
+};
+const EMAIL_ENLACE = (): Accion => ({ id: nid(), tipo: "email", a: "cliente", asunto: "Tus primeros pasos", texto: "¡Hola, {{nombre}}!\n\nEstos son tus primeros pasos para empezar *{{programa}}*. Los puedes hacer desde el móvil y volver cuando quieras con este mismo enlace." });
+export const contenidoNuevo = (canal: Canal = "grupo"): Contenido => ({
+  bienvenida: { titulo: "¡Hola, {{nombre}}!", texto: "Estos son tus primeros pasos. Hazlos con calma: lo que lleves se queda guardado y puedes volver con este mismo enlace." }, orden: true,
   pasos: [
     { id: nid(), tipo: "contrato", titulo: "Firma tu contrato" },
     { id: nid(), tipo: "evaluacion", titulo: "Haz tu evaluación inicial", texto: "Con esto preparamos tu menú y tu entrenamiento." },
     { id: nid(), tipo: "archivos", titulo: "Sube tus fotos iniciales", texto: "Solo las ve tu equipo. Sirven para comparar tu progreso.", piezas: [{ id: nid(), t: "De frente", pose: "frente" }, { id: nid(), t: "De perfil", pose: "perfil" }, { id: nid(), t: "De espaldas", pose: "espalda" }] },
   ],
-  grupo: { ...GRUPO_BASE }, fin: { titulo: "¡Listo, {{nombre}}!", texto: "Ya lo tenemos todo. Tu coach lo está preparando y te escribe por el grupo." }, app: { ios: "", android: "", texto: "" },
-  acciones: [{ id: nid(), tipo: "menu", plantilla: null, publicar: false }, { id: nid(), tipo: "seguimiento", cada: 4 }],
+  fin: { titulo: "¡Listo, {{nombre}}!", texto: `Ya lo tenemos todo. Tu coach lo está preparando y te escribe ${canal === "grupo" ? "por el grupo" : canal === "privado" ? "por WhatsApp" : "por la app"}.` }, app: { ios: "", android: "", texto: "" },
+  flujo: [
+    { id: nid(), cuando: { t: "empieza" }, haz: [
+      ...(canal === "grupo" ? [accionNueva("grupo"), { id: nid(), tipo: "mensaje", a: "grupo", desde: "", texto: "¡Hola, {{nombre}}! 👋 Este es tu grupo de seguimiento. Aquí tienes tus primeros pasos, los puedes hacer desde el móvil:\n{{enlace}}" } as Accion]
+        : canal === "privado" ? [{ id: nid(), tipo: "mensaje", a: "cliente", desde: "", texto: "¡Hola, {{nombre}}! 👋 Aquí tienes tus primeros pasos, los puedes hacer desde el móvil:\n{{enlace}}" } as Accion] : []), EMAIL_ENLACE()] },
+    { id: nid(), cuando: { t: "acaba" }, haz: [
+      ...(canal === "app" ? [] : [{ id: nid(), tipo: "mensaje", a: canal === "grupo" ? "grupo" : "cliente", desde: "", texto: "¡Genial, {{nombre}}! Ya lo hemos recibido todo. {{coach}} se pone con ello y te escribe en cuanto esté. 💪" } as Accion]),
+      accionNueva("menu"), accionNueva("seguimiento"),
+      { id: nid(), tipo: "email", a: "coach", asunto: "{{nombre_completo}} ha terminado su onboarding", texto: "{{nombre_completo}} ha terminado sus primeros pasos de {{programa}}. Ya puedes revisar su menú y su entrenamiento.", respuestas: true }] },
+  ],
 });
-/** Completa lo guardado con lo que falte (contenidos de una versión anterior). */
-export function conBase(c: Partial<Contenido> | null | undefined): Contenido {
-  const b = contenidoNuevo();
-  return { bienvenida: { ...b.bienvenida, ...c?.bienvenida }, email: c?.email ?? true, orden: c?.orden ?? true, pasos: c?.pasos ?? [], grupo: { ...GRUPO_BASE, ...c?.grupo }, fin: { ...b.fin, ...c?.fin }, app: { ...b.app, ...c?.app }, acciones: c?.acciones ?? [] };
+/** Lo guardado con la primera versión: un grupo fijo al empezar y una lista de acciones al acabar. */
+type Viejo = { email?: boolean; grupo?: Partial<CfgGrupo> & { activo?: boolean; mensaje?: string }; acciones?: (Record<string, unknown> & { id: string; tipo: string })[] };
+function flujoDeAntes(c: Viejo): Regla[] {
+  const { activo, mensaje, ...g } = c.grupo ?? {}, ini: Accion[] = [];
+  if (activo) ini.push({ id: "grupo", tipo: "grupo", ...GRUPO_BASE, ...g }, ...(mensaje?.trim() ? [{ id: "grupo-m", tipo: "mensaje", a: "grupo", desde: "", texto: mensaje } as Accion] : []));
+  if (c.email !== false) ini.push({ ...EMAIL_ENLACE(), id: "email" });
+  const fin = (c.acciones ?? []).map((a) => (a.tipo === "aviso" ? { id: a.id, si: a.si, tipo: "email", a: a.para, email: a.email, asunto: "{{nombre_completo}} ha terminado su onboarding", texto: a.texto } : a.tipo === "mensaje" ? { desde: "", ...a } : a) as Accion);
+  return [{ id: "empieza", cuando: { t: "empieza" as const }, haz: ini }, { id: "acaba", cuando: { t: "acaba" as const }, haz: fin }].filter((r) => r.haz.length);
 }
+/** Completa lo guardado con lo que falte (contenidos de una versión anterior). */
+export function conBase(c: (Partial<Contenido> & Viejo) | null | undefined): Contenido {
+  const b = contenidoNuevo();
+  return { bienvenida: { ...b.bienvenida, ...c?.bienvenida }, orden: c?.orden ?? true, pasos: c?.pasos ?? [], fin: { ...b.fin, ...c?.fin }, app: { ...b.app, ...c?.app },
+    flujo: c?.flujo ? c.flujo.map((r) => ({ ...r, haz: r.haz.map((a) => (a.tipo === "grupo" ? { ...GRUPO_BASE, ...a } : a)) })) : c ? flujoDeAntes(c) : [] };
+}
+export const accionesDe = (c: Contenido) => c.flujo.flatMap((r) => r.haz);
+export const grupoDe = (c: Contenido) => accionesDe(c).find((a): a is AccionGrupo => a.tipo === "grupo") ?? null;
+const QUIENES: Record<Quien, string> = { cliente: "al cliente", coach: "a su coach", closer: "al closer", equipo: "a alguien del equipo", otro: "a otra persona" };
+/** En pocas palabras. nombre = para poner el de la persona del equipo, el programa o la plantilla. */
+export function resumenAccion(a: Accion, nombre: (tabla: "equipo" | "programas" | "menus", id: string) => string | undefined = () => undefined): string {
+  const a_ = (x: { a: string; equipo?: string | null }, otro?: string) => (x.a === "grupo" ? "en su grupo" : x.a === "equipo" && x.equipo && nombre("equipo", x.equipo) ? "a " + nombre("equipo", x.equipo) : x.a === "otro" && otro ? "a " + otro : QUIENES[x.a as Quien]);
+  switch (a.tipo) {
+    case "mensaje": return `WhatsApp ${a.a === "cliente" ? "por privado al cliente" : a_(a, a.tel)}`;
+    case "email": return `Email ${a_(a, a.email)}`;
+    case "grupo": return "Crear su grupo de WhatsApp";
+    case "esperar": return `Esperar ${a.n} ${a.n === 1 ? { minutos: "minuto", horas: "hora", dias: "día" }[a.u] : { minutos: "minutos", horas: "horas", dias: "días" }[a.u]}`;
+    case "menu": return a.publicar ? "Crear su menú y publicarlo" : "Crear su menú en borrador";
+    case "programa": return `Asignar ${(a.programa && nombre("programas", a.programa)) || "un entrenamiento"}`;
+    case "seguimiento": return `Seguimiento cada ${a.cada} semanas`;
+    case "etiqueta": return a.valor ? `Etiqueta «${a.valor}»` : "Ponerle una etiqueta";
+    case "webhook": return "Avisar a otra herramienta";
+  }
+}
+/** ¿Le llega su enlace solo? */
+export const mandaEnlace = (c: Contenido) => c.flujo.some((r) => r.cuando.t === "empieza" && r.haz.some((a) => (a.tipo === "email" && a.a === "cliente") || (a.tipo === "mensaje" && (a.a === "cliente" || a.a === "grupo") && a.texto.includes("{{enlace}}"))));
 
 // ───── Estado ─────
 export const emailValido = (e: string | null | undefined): e is string => !!e && /^[^\s@,;<>()"]+@[^\s@,;<>()"]+\.[^\s@,;<>()"]{2,}$/.test(e);
 export const esHttps = (u: string | null | undefined): u is string => !!u && /^https:\/\/\S+$/i.test(u);
 /** Lo que impide usarlo. Vacío = se puede activar. */
-export function revisar(c: Contenido, o: { formularios?: string[]; guias?: string[]; numeros?: number; productos?: number } = {}): string[] {
-  const r: string[] = [];
+export function revisar(c: Contenido, o: { formularios?: string[]; guias?: string[]; agendas?: string[]; numeros?: number } = {}): string[] {
+  const r: string[] = [], as = accionesDe(c), g = grupoDe(c);
   if (!c.pasos.length) r.push("Añade al menos un paso.");
   c.pasos.forEach((p, i) => {
     const n = `Paso ${i + 1}`;
@@ -110,24 +215,45 @@ export function revisar(c: Contenido, o: { formularios?: string[]; guias?: strin
     if (p.tipo === "formulario" && !p.formulario) r.push(`${n}: elige el formulario.`);
     else if (p.tipo === "formulario" && o.formularios && !o.formularios.includes(p.formulario!)) r.push(`${n}: ese formulario no está publicado.`);
     if (p.tipo === "guia" && (!p.guia || (o.guias && !o.guias.includes(p.guia)))) r.push(`${n}: elige una explicación que tenga pantallas.`);
+    if (p.tipo === "cita" && (!p.agenda || (o.agendas && !o.agendas.includes(p.agenda)))) r.push(`${n}: elige el calendario.`);
     if (p.tipo === "video" && !esHttps(p.url)) r.push(`${n}: pon el enlace del vídeo.`);
+    if (p.tipo === "enlace" && !esHttps(p.url)) r.push(`${n}: pon la dirección que se abre (https://…).`);
     if (p.tipo === "archivos" && !p.piezas?.some((x) => x.t.trim())) r.push(`${n}: di qué tiene que subir.`);
+    if (p.tipo === "grupo" && !g) r.push(`${n}: este onboarding no crea ningún grupo de WhatsApp.`);
+    if (p.tipo === "app" && !esHttps(c.app.ios) && !esHttps(c.app.android)) r.push(`${n}: pon los enlaces de la app en «Bienvenida y app».`);
   });
-  if (c.grupo.activo) {
-    if (!c.grupo.nombre.trim()) r.push("Grupo de WhatsApp: ponle nombre.");
-    if (!c.grupo.miembros.includes("cliente")) r.push("Grupo de WhatsApp: el cliente tiene que estar dentro.");
-    if (o.numeros === 0) r.push("Grupo de WhatsApp: no hay ningún número conectado por QR en Conexiones.");
-  }
+  if (as.filter((a) => a.tipo === "grupo").length > 1) r.push("Solo se puede crear un grupo de WhatsApp por cliente: quita uno.");
+  if (g && !g.nombre.trim()) r.push("Grupo de WhatsApp: ponle nombre.");
+  if (g?.foto && g.foto.modo !== "no" && !(g.foto.una?.url || g.foto.una?.emoji) && !(g.foto.modo === "coach" && Object.values(g.foto.coach ?? {}).some((f) => f.url || f.emoji))) r.push("Grupo de WhatsApp: elige su foto.");
+  if (o.numeros === 0 && as.some((a) => a.tipo === "grupo" || a.tipo === "mensaje")) r.push("WhatsApp: no hay ningún número conectado por QR en Conexiones.");
   const ev = c.pasos.some((p) => p.tipo === "evaluacion");
-  for (const a of c.acciones) {
-    if (a.tipo === "menu" && !ev) r.push("Al acabar: para crear el menú hace falta el paso «Evaluación inicial».");
-    if (a.tipo === "programa" && !a.programa) r.push("Al acabar: elige el programa de entrenamiento.");
-    if ((a.tipo === "mensaje" || a.tipo === "aviso") && !a.texto.trim()) r.push("Al acabar: escribe el texto del mensaje.");
-    if (a.tipo === "mensaje" && a.a === "grupo" && !c.grupo.activo) r.push("Al acabar: el mensaje va al grupo, pero este onboarding no crea grupo.");
-    if (a.tipo === "aviso" && a.para === "otro" && !emailValido(a.email?.trim())) r.push("Al acabar: pon el email al que se avisa.");
-    if (a.si && (!a.si.pregunta || !a.si.valor || !c.pasos.some((p) => p.id === a.si!.paso))) r.push("Al acabar: termina de elegir la condición «Solo si».");
+  for (const x of c.flujo) {
+    const d = CUANDO.find((k) => k.k === x.cuando.t)!.t;
+    if (x.cuando.t === "paso" && !c.pasos.some((p) => p.id === (x.cuando as { paso: string }).paso)) r.push(`«${d}»: elige el paso.`);
+    if (x.cuando.t === "grupo" && !g) r.push(`«${d}»: este onboarding no crea ningún grupo de WhatsApp.`);
+    if (x.cuando.t === "parado" && !(x.cuando.dias >= 1)) r.push(`«${d}»: pon cuántos días.`);
+    if (!x.haz.length) r.push(`«${d}»: añade qué se hace, o quítalo.`);
+    for (const a of x.haz) {
+      if (a.tipo === "menu" && !ev) r.push(`«${d}»: para crear el menú hace falta el paso «Evaluación inicial».`);
+      if (a.tipo === "programa" && !a.programa) r.push(`«${d}»: elige el programa de entrenamiento.`);
+      if ((a.tipo === "mensaje" || a.tipo === "email") && !a.texto.trim() && !a.respuestas) r.push(`«${d}»: escribe el ${a.tipo === "email" ? "email" : "WhatsApp"}.`);
+      if (a.tipo === "email" && !a.asunto.trim()) r.push(`«${d}»: ponle asunto al email.`);
+      if (a.tipo === "mensaje" && a.a === "grupo" && !g) r.push(`«${d}»: el WhatsApp va al grupo, pero este onboarding no crea ninguno.`);
+      if ((a.tipo === "mensaje" || a.tipo === "email") && a.a === "equipo" && !a.equipo) r.push(`«${d}»: elige a quién del equipo.`);
+      if (a.tipo === "mensaje" && a.a === "otro" && telWa(a.tel).length < 9) r.push(`«${d}»: pon el teléfono.`);
+      if (a.tipo === "email" && a.a === "otro" && !emailValido(a.email?.trim())) r.push(`«${d}»: pon el email.`);
+      if (a.tipo === "etiqueta" && !a.valor.trim()) r.push(`«${d}»: escribe la etiqueta.`);
+      if (a.tipo === "webhook" && !webFuera(a.url)) r.push(`«${d}»: pon la dirección del webhook (https://…).`);
+      if (a.tipo === "esperar" && !(a.n >= 1)) r.push(`«${d}»: pon cuánto se espera.`);
+      if (a.si && (!a.si.pregunta || !a.si.valor || !c.pasos.some((p) => p.id === a.si!.paso))) r.push(`«${d}»: termina de elegir la condición «Solo si».`);
+    }
   }
   return [...new Set(r)];
+}
+/** Dirección pública a la que se puede avisar: nunca una IP ni algo de dentro. */
+export function webFuera(u: string | null | undefined): u is string {
+  if (!esHttps(u)) return false;
+  try { const x = new URL(u); return !x.username && !x.port && /^([a-z0-9-]+\.)+[a-z]{2,}$/i.test(x.hostname) && !/\.(local|internal|localhost|lan|home|arpa)$/i.test(x.hostname); } catch { return false; }
 }
 export type Hechos = Record<string, { at: string; por?: string } | undefined>;
 export const completo = (c: Contenido, h: Hechos) => c.pasos.every((p) => p.opcional || h[p.id]);
@@ -140,6 +266,31 @@ export function cumple(si: Cond | null | undefined, respuestas: Record<string, R
   const v = respuestas[si.paso]?.[si.pregunta];
   return Array.isArray(v) ? v.map(String).includes(si.valor) : v != null && String(v) === si.valor;
 }
+// ───── Motor de la automatización ─────
+/** Por dónde va una regla: i = lo siguiente que toca; hasta = fin de la espera; n = veces que ha saltado (parado). */
+export type Marcha = { at: string; i: number; hasta?: string | null; n?: number; fin?: boolean };
+export type Momento = { estado: string; hechos: Hechos; entro?: string | null; creado: string; marcha: Record<string, Marcha | undefined> };
+const MS: Record<Unidad, number> = { minutos: 60_000, horas: 3600_000, dias: 86400_000 };
+export const espera = (a: { n: number; u: Unidad }, desde: number) => new Date(desde + a.n * MS[a.u]).toISOString();
+/** Lo que no responde a algo que el cliente acaba de hacer (recordatorios y esperas de horas o días) solo sale de día. */
+export const deDia = (ahora: number) => { const h = Number(new Date(ahora).toLocaleString("en-GB", { hour: "2-digit", hour12: false, timeZone: "Europe/Madrid" })); return h >= 9 && h < 21; };
+/** Reglas que tienen algo que hacer ahora. «nueva» = salta en este momento. */
+export function tocan(c: Contenido, m: Momento, ahora: number): { r: Regla; nueva: boolean }[] {
+  const ult = Math.max(Date.parse(m.creado), ...Object.values(m.hechos).map((h) => (h ? Date.parse(h.at) : 0)));
+  return c.flujo.flatMap((r): { r: Regla; nueva: boolean }[] => {
+    const s = m.marcha[r.id], q = r.cuando;
+    if (s && !s.fin) return !s.hasta || (Date.parse(s.hasta) <= ahora && (r.haz.slice(0, s.i + 1).every((a) => a.tipo !== "esperar" || a.u === "minutos") || deDia(ahora))) ? [{ r, nueva: false }] : [];
+    if (q.t === "parado") {
+      if (m.estado !== "en_curso" || !deDia(ahora) || (s?.n ?? 0) >= q.veces) return [];
+      return ahora - Math.max(ult, s ? Date.parse(s.at) : 0) >= q.dias * MS.dias ? [{ r, nueva: true }] : [];
+    }
+    if (s) return [];
+    return q.t === "empieza" || (q.t === "grupo" && m.entro) || (q.t === "paso" && m.hechos[q.paso]) || (q.t === "acaba" && m.estado === "terminado") ? [{ r, nueva: true }] : [];
+  });
+}
+/** ¿Queda algo a medias? (esperas incluidas) */
+export const pendiente = (c: Contenido, m: Momento, ahora: number) => tocan(c, m, ahora).length > 0 || c.flujo.some((r) => { const s = m.marcha[r.id]; return !!s && !s.fin; });
+
 const suma = (d: string, n: number) => new Date(Date.parse(d + "T12:00:00Z") + n * 86400_000).toISOString().slice(0, 10);
 /** Primer día del entrenamiento. Nunca antes de mañana. */
 export function diaInicio(e: Empieza, hoy: string, inicio: string | null | undefined): string {

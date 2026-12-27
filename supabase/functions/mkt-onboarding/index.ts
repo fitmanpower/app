@@ -1,6 +1,6 @@
-// Onboarding: empezar el de un cliente, su grupo de WhatsApp, sus pasos y lo que ocurre al acabar. La lógica común está en onboarding.ts y clientes/ (copias: npm run copiar-onboarding).
+// Onboarding: empezar el de un cliente, sus pasos y su automatización («cuando pase esto, haz esto»): grupo de WhatsApp, mensajes, emails, esperas, menú… La lógica común está en onboarding.ts y clientes/ (copias: npm run copiar-onboarding).
 //   POST ?accion=preparar  (JWT) {empresa, compra, plantilla}   quién entraría en el grupo y si ya hay uno de la prellamada
-//   POST ?accion=crear     (JWT) {empresa, compra, plantilla, grupo?: "previo" | "nuevo" | "no", via?: "enlace"}   via «enlace»: el email no sale
+//   POST ?accion=crear     (JWT) {empresa, compra, plantilla, grupo?: "previo" | "nuevo" | "no"}
 //   POST ?accion=grupo     (JWT) {id, modo: "nuevo" | "previo" | "enlace" | "faltan" | "dentro", url?}
 //   POST ?accion=marcar    (JWT) {id, paso, hecho}      POST ?accion=repetir (JWT) {id, que}      POST ?accion=reenviar | anular (JWT) {id}
 //   POST ?accion=leer      {t}                          lo que ve el cliente con su enlace
@@ -10,7 +10,7 @@
 // Despliegue con verify_jwt = false: la función valida el JWT, el enlace del cliente o la clave del cron.
 // El enlace puede acabar en un grupo de WhatsApp: con él nunca se devuelve lo que el cliente respondió ni sus fotos.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { abierto, avance, completo, conBase, cumple, diaInicio, emailValido, estaDentro, participantes, quienEntra, rellenar, tel9, telWa, type Accion, type Contenido, type Grupo, type Hechos, type Paso, type Resultado } from "./onboarding.ts";
+import { abierto, accionesDe, avance, completo, conBase, cumple, diaInicio, emailValido, espera, estaDentro, grupoDe, GRUPO_BASE, pantallaAlDia, participantes, pendiente, quienEntra, rellenar, resumenAccion, tel9, telWa, tocan, webFuera, type Accion, type CfgGrupo, type Contenido, type Grupo, type Hechos, type Marcha, type Momento, type Paso, type Regla, type Resultado } from "./onboarding.ts";
 import { enviar as enviarEmail } from "./correo.ts";
 import { conEvaluacion, datosIniciales, menuInicial, nutriDe, tareasDePrograma } from "./clientes/altas.ts";
 import { aDoc, aFila, type Doc } from "./clientes/modelo.ts";
@@ -31,7 +31,7 @@ type P = Record<string, unknown>;
 type Fila = Record<string, any>;
 type Onb = {
   id: string; empresa_id: string; token: string; persona_id: string | null; compra_id: string | null; titulo: string; programa: string; cliente_nombre: string; cliente_email: string | null; cliente_telefono: string | null; coach: string | null;
-  inicio: string | null; contenido: Contenido; pasos: Hechos; grupo: Grupo; acciones: Record<string, Resultado>; privado: Record<string, Fila>; estado: "en_curso" | "terminado" | "anulado"; visto_at: string | null; terminado_at: string | null; acciones_at: string | null;
+  inicio: string | null; contenido: Contenido; pasos: Hechos; grupo: Grupo; acciones: Record<string, Resultado>; privado: Record<string, Fila>; estado: "en_curso" | "terminado" | "anulado"; visto_at: string | null; terminado_at: string | null; acciones_at: string | null; created_at: string;
 };
 const mal = (e: { message: string } | null) => { if (e) throw new Error(e.message); };
 const iso = () => new Date().toISOString();
@@ -41,12 +41,19 @@ const err = (e: unknown) => ((e as Error)?.message ?? String(e)).slice(0, 220);
 // deno-lint-ignore no-explicit-any
 const aparte = (p: Promise<unknown>) => { const q = p.catch((e) => console.error("aparte", err(e))); (globalThis as any).EdgeRuntime?.waitUntil?.(q); };
 const enlaceDe = (o: Pick<Onb, "token">) => `${APP}/bienvenida/${o.token}`;
-const varsDe = (o: Onb): Record<string, string> => ({ nombre: o.cliente_nombre.split(" ")[0], nombre_completo: o.cliente_nombre, programa: o.programa, coach: o.coach || "tu coach", enlace: enlaceDe(o), enlace_grupo: o.grupo.url ?? "" });
+const panelDe = (o: Pick<Onb, "id">) => `${APP}/productos/onboarding/clientes?ver=${o.id}`;
+const varsDe = (o: Onb): Record<string, string> => ({ nombre: o.cliente_nombre.split(" ")[0], nombre_completo: o.cliente_nombre, programa: o.programa, coach: o.coach || "tu coach", enlace: enlaceDe(o), enlace_grupo: o.grupo.url ?? "", panel: panelDe(o) });
+/** Los empezados con la primera versión ya hicieron lo del principio (y, si acabaron, lo del final): no se repite. */
+function alDia(d: Fila): Onb {
+  const contenido = conBase(d.contenido), privado = { ...d.privado }, g = d.grupo ?? {}, hecho: Marcha = { at: d.created_at, i: 0, n: 1, fin: true };
+  if (!d.contenido?.flujo) { privado["m:empieza"] ??= hecho; if (d.acciones_at) privado["m:acaba"] ??= hecho; }
+  return { ...d, contenido, privado, grupo: g.cola ? { ...g, cola: g.cola.map((x: unknown) => (typeof x === "string" ? { t: x } : x)) } : g } as Onb;
+}
 async function releer(id: string): Promise<Onb> {
   const { data, error } = await db.from("mkt_onboardings").select("*").eq("id", id).single(); mal(error);
   // Muchas ventas se cierran sin saber el coach: al ponerlo después, el onboarding se entera.
   if (!data.coach && data.compra_id) { const { data: c } = await db.from("mkt_compras").select("coach").eq("id", data.compra_id).maybeSingle(); if (c?.coach?.trim()) { data.coach = corto(c.coach, 120); await db.from("mkt_onboardings").update({ coach: data.coach }).eq("id", id); } }
-  return { ...data, contenido: conBase(data.contenido) } as Onb;
+  return alDia(data);
 }
 const poner = async (o: Onb, col: "pasos" | "acciones" | "privado", clave: string, valor: unknown) => { const { error } = await db.rpc("mkt_onb_poner", { p_id: o.id, p_col: col, p_clave: clave, p_valor: valor }); mal(error); };
 
@@ -79,12 +86,18 @@ async function equipoDe(o: Pick<Onb, "empresa_id" | "compra_id" | "coach">) {
   const cw = palabras(o.coach), todos = eq ?? [], son = cw.size ? todos.filter((e) => { const w = palabras(e.nombre); return w.size && ([...w].every((x) => cw.has(x)) || [...cw].every((x) => w.has(x))); }) : [];
   return { todos, closer: todos.find((e) => e.id === c?.equipo_id) ?? null, coach: son.length === 1 ? son[0] : null };
 }
+type Wa = Awaited<ReturnType<typeof whatsapp>>; type Equipo = Awaited<ReturnType<typeof equipoDe>>;
+const nombreNum = (n: Num) => String(n.datos.nombre ?? n.datos.numero ?? "Número conectado");
+const deEmpresa = (wa: Wa) => wa.nums.find((x) => x.datos.principal && !x.datos.equipo_id) ?? wa.nums.find((x) => !x.datos.equipo_id) ?? null;
+/** El número elegido en el editor. null = esa persona no tiene el suyo conectado. */
+function numeroDe(wa: Wa, eq: Equipo, desde: string): Num | null {
+  const suyo = (id?: string) => (id ? wa.nums.find((x) => x.datos.equipo_id === id) ?? null : null);
+  return desde.startsWith("wa_") ? wa.nums.find((x) => x.herramienta === desde) ?? null : desde === "closer" ? suyo(eq.closer?.id) : desde === "coach" ? suyo(eq.coach?.id) : deEmpresa(wa);
+}
 /** Quién crea el grupo y quién entra, con lo que se sabe ahora. */
 async function planGrupo(o: Onb) {
-  const g = o.contenido.grupo, [wa, eq] = await Promise.all([whatsapp(o.empresa_id), equipoDe(o)]);
-  const empresa = wa.nums.find((x) => x.datos.principal && !x.datos.equipo_id) ?? wa.nums.find((x) => !x.datos.equipo_id) ?? null;
-  const suyo = (id?: string) => (id ? wa.nums.find((x) => x.datos.equipo_id === id) : undefined);
-  const creador = (g.desde.startsWith("wa_") ? wa.nums.find((x) => x.herramienta === g.desde) : g.desde === "closer" ? suyo(eq.closer?.id) : g.desde === "coach" ? suyo(eq.coach?.id) : null) ?? empresa;
+  const g: CfgGrupo = grupoDe(o.contenido) ?? { ...GRUPO_BASE, nombre: "{{nombre}} · {{programa}}" }, [wa, eq] = await Promise.all([whatsapp(o.empresa_id), equipoDe(o)]);
+  const empresa = deEmpresa(wa), creador = numeroDe(wa, eq, g.desde) ?? empresa;
   const tel = (k: string) => {
     if (k === "cliente") return { nombre: o.cliente_nombre, tel: o.cliente_telefono };
     if (k === "coach") return { nombre: eq.coach?.nombre ?? (o.coach || "su coach"), tel: eq.coach?.telefono };
@@ -94,7 +107,14 @@ async function planGrupo(o: Onb) {
     const e = f.equipo ? eq.todos.find((x) => x.id === f.equipo) : null;
     return { nombre: e?.nombre ?? (f.t || "otra persona"), tel: e?.telefono ?? f.tel };
   };
-  return { ...wa, creador, ...quienEntra(g, tel, creador?.datos.numero ?? "") };
+  const q = quienEntra(g, tel, creador?.datos.numero ?? "");
+  // Los números que van a escribir en el grupo tienen que estar dentro.
+  for (const a of accionesDe(o.contenido)) if (a.tipo === "mensaje" && a.a === "grupo" && a.desde) {
+    const n = numeroDe(wa, eq, a.desde), t = telWa(n?.datos.numero);
+    if (n && n !== creador && t.length > 8 && !q.entran.some((e) => tel9(e.tel) === tel9(t))) q.entran.push({ quien: nombreNum(n), clave: n.herramienta, tel: t });
+  }
+  const f = g.foto, suya = eq.coach && f?.modo === "coach" ? f.coach?.[eq.coach.id]?.url : null, foto = !f || f.modo === "no" ? null : suya || f.una?.url || null;
+  return { ...wa, eq, cfg: g, creador, foto, ...q };
 }
 /** El último grupo que creó la automatización de la prellamada con esta persona. */
 async function grupoPrevio(o: Pick<Onb, "empresa_id" | "persona_id" | "compra_id">): Promise<{ jid: string; nombre: string; url?: string } | null> {
@@ -107,19 +127,19 @@ const guardarGrupo = async (o: Onb, g: Grupo) => { o.grupo = g; const { error } 
 const leerDentro = async (evo: Evo, ins: string, jid: string) => participantes(await evo(`/group/participants/${ins}?groupJid=${encodeURIComponent(jid)}`));
 const mandar = (evo: Evo, ins: string, a: string, texto: string) => evo(`/message/sendText/${ins}`, { number: a, text: texto });
 
-/** Crea el grupo, o sigue con uno que ya existe, y deja preparado el primer mensaje: sale cuando el cliente está dentro. */
+/** Crea el grupo o sigue con uno que ya existe. Lo que haya que escribir en él espera en «cola» a que el cliente esté dentro. */
 async function montarGrupo(id: string, modo: "nuevo" | "previo" | "enlace" | "faltan", urlDada = "") {
   let o = await releer(id);
-  const cfg = o.contenido.grupo, antes = o.grupo;
+  const antes = o.grupo;
   // Uno solo a la vez: dos pulsaciones no crean dos grupos.
-  const claim: Grupo = { ...(modo === "faltan" ? antes : {}), estado: "creando", at: iso() };
+  const claim: Grupo = { ...(modo === "faltan" ? antes : {}), cola: antes.cola, estado: "creando", at: iso() };
   let q = db.from("mkt_onboardings").update({ grupo: claim }).eq("id", id);
   q = antes.estado ? q.eq("grupo->>estado", antes.estado).eq("grupo->>at", antes.at ?? "") : q.is("grupo->>estado", null);
   const { data: mio, error } = await q.select("id"); mal(error);
   if (!mio?.length) return;
   let creado: Grupo | null = null;
   try {
-    const pl = await planGrupo(o);
+    const pl = await planGrupo(o), cfg = pl.cfg;
     if (!pl.creador) throw new Error("No hay ningún número conectado por QR para llevar el grupo. Conecta uno en Conexiones › WhatsApp.");
     let num = pl.creador, jid = "", nombre = "", url = "", entran = pl.entran, faltan: typeof pl.entran = [], seremos = 0;
     if (modo === "nuevo") {
@@ -152,20 +172,19 @@ async function montarGrupo(id: string, modo: "nuevo" | "previo" | "enlace" | "fa
       if (entran.length) { const { evo, ins } = pl.de(num); await evo(`/group/updateParticipant/${ins}?groupJid=${encodeURIComponent(jid)}`, { action: "add", participants: entran.map((e) => e.tel) }).catch((e) => { ult = err(e); }); }
     }
     // Desde aquí el grupo existe: lo que falle no lo pierde.
-    creado = { estado: "esperando", jid, nombre, url, numero: num.herramienta, previo: modo !== "nuevo" && (modo !== "faltan" || !!antes.previo), sin_tel: pl.sinTel, seremos, at: iso() };
+    creado = { estado: "esperando", jid, nombre, url, numero: num.herramienta, previo: modo !== "nuevo" && (modo !== "faltan" || !!antes.previo), sin_tel: pl.sinTel, seremos, cola: antes.cola ?? [], at: iso() };
     await guardarGrupo(o, creado);
     // En Llamadas de venta, el alta ya no pide el grupo.
     if (o.compra_id) { const { data: c } = await db.from("mkt_compras").select("cita_id").eq("id", o.compra_id).maybeSingle(); if (c?.cita_id) await db.from("mkt_citas").update({ grupo_wa: true }).eq("id", c.cita_id).eq("empresa_id", o.empresa_id); }
     const { evo, ins } = pl.de(num), gj = encodeURIComponent(jid);
     if (!url) try { const j = await evo(`/group/inviteCode/${ins}?groupJid=${gj}`); creado.url = String(j?.inviteUrl ?? (j?.inviteCode ? `https://chat.whatsapp.com/${j.inviteCode}` : "")); } catch (e) { console.error("grupo enlace", err(e)); }
+    if (modo === "nuevo" && pl.foto) await evo(`/group/updateGroupPicture/${ins}?groupJid=${gj}`, { image: pl.foto }).catch((e) => { creado!.detalle = "No se pudo poner la foto: " + err(e); });
     const den = await leerDentro(evo, ins, jid).catch(() => null);
     if (den && !(den.ocultos && seremos && den.tels.size + den.ocultos >= seremos)) faltan = pl.entran.filter((e) => !den.tels.has(tel9(e.tel)) && tel9(e.tel) !== tel9(num.datos.numero) && !den.ocultos);
     const admins = pl.admins.filter((t) => tel9(t) !== tel9(num.datos.numero) && !faltan.some((f) => tel9(f.tel) === tel9(t)));
     if (admins.length) await evo(`/group/updateParticipant/${ins}?groupJid=${gj}`, { action: "promote", participants: admins }).catch((e) => { creado!.detalle = "No se pudo nombrar administradores: " + err(e); });
     creado.faltan = faltan.map((f) => f.quien);
-    const saludado = !!(modo === "faltan" && antes.entro_at), primero = rellenar(cfg.mensaje, { ...varsDe(o), enlace_grupo: creado.url ?? "" }).trim();
-    creado.cola = saludado ? antes.cola ?? [] : [...(primero ? [primero] : []), ...(modo === "faltan" ? (antes.cola ?? []).filter((x) => x !== primero) : [])];
-    if (saludado) { creado.estado = "listo"; creado.entro_at = antes.entro_at; }
+    if (modo === "faltan" && antes.entro_at) { creado.estado = "listo"; creado.entro_at = antes.entro_at; }
     await guardarGrupo(o, creado);
     if (!creado.estado || creado.estado === "listo") return;
     const dentro = den ? estaDentro(den, o.cliente_telefono, seremos) : null;
@@ -178,8 +197,17 @@ async function montarGrupo(id: string, modo: "nuevo" | "previo" | "enlace" | "fa
     }
   } catch (e) {
     console.error("grupo", id, err(e));
-    await guardarGrupo(o, creado ? { ...creado, detalle: err(e) } : modo === "faltan" ? { ...antes, detalle: err(e) } : { estado: "error", detalle: err(e), at: iso() });
+    await guardarGrupo(o, creado ? { ...creado, detalle: err(e) } : modo === "faltan" ? { ...antes, detalle: err(e) } : { estado: "error", detalle: err(e), at: iso(), cola: antes.cola });
   }
+}
+/** Escribe en su grupo desde el número elegido. Si ese no está dentro, desde el que lleva el grupo. */
+async function alGrupo(o: Onb, wa: Wa, eq: Equipo, texto: string, desde?: string): Promise<string> {
+  const lleva = wa.nums.find((x) => x.herramienta === o.grupo.numero), n = desde ? numeroDe(wa, eq, desde) : null;
+  if (n && n !== lleva) try { const { evo, ins } = wa.de(n); await mandar(evo, ins, o.grupo.jid!, texto); return nombreNum(n); }
+  // Solo si WhatsApp ha dicho que no: con un corte no se sabe si salió.
+  catch (e) { if (!lleva || !err(e).startsWith("WhatsApp ")) throw e; }
+  if (!lleva) throw new Error("El número que lleva el grupo ya no está conectado");
+  const { evo, ins } = wa.de(lleva); await mandar(evo, ins, o.grupo.jid!, texto); return nombreNum(lleva);
 }
 /** El cliente ya está en el grupo: salen los mensajes que esperaban, en orden y una sola vez. */
 async function entro(o: Onb) {
@@ -187,12 +215,13 @@ async function entro(o: Onb) {
     .eq("id", o.id).eq("grupo->>estado", "esperando").select("*").maybeSingle(); mal(error);
   if (!data) return;
   const cola = [...(o.grupo.cola ?? [])];
-  try { const wa = await whatsapp(o.empresa_id), n = wa.nums.find((x) => x.herramienta === o.grupo.numero); if (!n) throw new Error("El número que lleva el grupo ya no está conectado"); const { evo, ins } = wa.de(n); while (cola.length) { await mandar(evo, ins, o.grupo.jid!, cola[0]); cola.shift(); } }
+  try { if (cola.length) { const [wa, eq] = await Promise.all([whatsapp(o.empresa_id), equipoDe(o)]); while (cola.length) { await alGrupo(o, wa, eq, cola[0].t, cola[0].desde); cola.shift(); } } }
   catch (e) {
     // Vuelve a esperar: el repaso lo intenta otra vez, hasta 10 veces.
-    const intentos = (o.grupo.intentos ?? 0) + 1, detalle = "El primer mensaje no ha salido: " + err(e);
+    const intentos = (o.grupo.intentos ?? 0) + 1, detalle = "El mensaje del grupo no ha salido: " + err(e);
     await guardarGrupo(o, { ...data.grupo, estado: intentos < 10 ? "esperando" : "error", cola, intentos, detalle });
   }
+  aparte(correr(o.id));
 }
 /** Mira si ya ha entrado, como mucho cada «cada» ms. */
 async function mirarGrupo(o: Onb, cada: number) {
@@ -208,26 +237,31 @@ async function mirarGrupo(o: Onb, cada: number) {
 type Vivo = { hechos: Hechos; respuestas: Record<string, Record<string, unknown>>; contrato: { token: string; estado: string; vale: boolean } | null };
 /** Lo hecho fuera de esta página (formularios y contrato), apuntado como hecho. */
 async function repasar(o: Onb): Promise<Vivo> {
-  const forms = o.contenido.pasos.filter((p) => p.tipo === "formulario"), ctr = o.contenido.pasos.filter((p) => p.tipo === "contrato"), respuestas: Vivo["respuestas"] = { ...(o.privado.evaluacion ?? {}) };
-  const [f, c] = await Promise.all([
+  const forms = o.contenido.pasos.filter((p) => p.tipo === "formulario"), ctr = o.contenido.pasos.filter((p) => p.tipo === "contrato"), cts = o.contenido.pasos.filter((p) => p.tipo === "cita" && p.agenda && !o.pasos[p.id]), respuestas: Vivo["respuestas"] = { ...(o.privado.evaluacion ?? {}) };
+  const [f, c, r] = await Promise.all([
     forms.length ? db.from("mkt_frm_respuestas").select("formulario_id,respuestas,completada_at").eq("params->>onb", o.id).eq("fase", "completa").order("completada_at") : Promise.resolve({ data: [], error: null }),
-    ctr.length && o.compra_id ? db.from("mkt_contratos").select("token,estado,caduca_at").eq("compra_id", o.compra_id).in("estado", ["enviado", "visto", "firmado"]).limit(1).maybeSingle() : Promise.resolve({ data: null, error: null })]);
-  mal(f.error); mal(c.error);
+    ctr.length && o.compra_id ? db.from("mkt_contratos").select("token,estado,caduca_at").eq("compra_id", o.compra_id).in("estado", ["enviado", "visto", "firmado"]).limit(1).maybeSingle() : Promise.resolve({ data: null, error: null }),
+    // Reservada después de empezar, con su ficha, su email o su teléfono.
+    cts.length ? db.from("mkt_citas").select("agenda_id,persona_id,email,telefono").eq("empresa_id", o.empresa_id).in("agenda_id", cts.map((p) => p.agenda!)).not("estado", "in", "(cancelada,pendiente_reagenda)").gte("created_at", o.created_at).order("created_at", { ascending: false }).limit(500) : Promise.resolve({ data: [], error: null })]);
+  mal(f.error); mal(c.error); mal(r.error);
+  const suya = (x: Fila) => (o.persona_id && x.persona_id === o.persona_id) || (o.cliente_email && String(x.email ?? "").toLowerCase() === o.cliente_email.toLowerCase()) || (tel9(o.cliente_telefono).length === 9 && tel9(x.telefono) === tel9(o.cliente_telefono));
   const hechos: Hechos = { ...o.pasos }, nuevo = async (p: Paso) => { if (hechos[p.id]) return; hechos[p.id] = { at: iso(), por: "cliente" }; await poner(o, "pasos", p.id, hechos[p.id]); };
   for (const p of forms) { const r = (f.data as Fila[]).find((x) => x.formulario_id === p.formulario); if (r) { respuestas[p.id] = r.respuestas ?? {}; await nuevo(p); } }
   if (c.data?.estado === "firmado") for (const p of ctr) await nuevo(p);
+  for (const p of cts) if ((r.data as Fila[]).some((x) => x.agenda_id === p.agenda && suya(x))) await nuevo(p);
+  // Sin grupo no hay donde entrar: ese paso no frena.
+  if (o.grupo.entro_at || o.grupo.no) for (const p of o.contenido.pasos) if (p.tipo === "grupo") await nuevo(p);
   o.pasos = hechos;
   return { hechos, respuestas, contrato: c.data ? { token: c.data.token, estado: c.data.estado, vale: Date.parse(c.data.caduca_at) > Date.now() } : null };
 }
 async function siAcaba(o: Onb): Promise<boolean> {
   if (o.estado !== "en_curso" || !completo(o.contenido, o.pasos)) return false;
-  const { data, error } = await db.from("mkt_onboardings").update({ estado: "terminado", terminado_at: iso() }).eq("id", o.id).eq("estado", "en_curso").select("id"); mal(error);
+  const { error } = await db.from("mkt_onboardings").update({ estado: "terminado", terminado_at: iso() }).eq("id", o.id).eq("estado", "en_curso"); mal(error);
   o.estado = "terminado";
-  if (data?.length) aparte(alAcabar(o.id));
   return true;
 }
 
-// ───── Al acabar ─────
+// ───── Lo que se hace solo ─────
 async function fichaDe(o: Onb): Promise<Doc | null> {
   if (!o.persona_id) return null;
   const { data: p } = await db.from("mkt_personas").select("cliente_id").eq("id", o.persona_id).maybeSingle();
@@ -238,27 +272,74 @@ async function fichaDe(o: Onb): Promise<Doc | null> {
 }
 /** Cambia solo esas columnas de la ficha. */
 async function cambiarFicha(o: Onb, id: string, cambios: Fila) { if (Object.keys(cambios).length) { const { error } = await db.from("mkt_cl_clientes").update(cambios).eq("id", id).eq("empresa_id", o.empresa_id); mal(error); } }
-async function hacer(o: Onb, a: Accion): Promise<{ ok: boolean; detalle: string }> {
-  const eid = o.empresa_id, bien = (detalle: string) => ({ ok: true, detalle }), no = (detalle: string) => ({ ok: false, detalle });
-  if (a.tipo === "mensaje") {
-    const texto = rellenar(a.texto, varsDe(o)).trim();
-    if (a.a === "grupo" && !o.grupo.jid) return no("No tiene grupo de WhatsApp");
-    if (a.a === "grupo" && o.grupo.estado === "esperando") {
-      const { data } = await db.from("mkt_onboardings").update({ grupo: { ...o.grupo, cola: [...(o.grupo.cola ?? []), texto] } }).eq("id", o.id).eq("grupo->>estado", "esperando").select("id");
-      if (data?.length) return bien("Saldrá en cuanto entre en el grupo");
-      o.grupo = (await releer(o.id)).grupo;
-    }
-    const wa = await whatsapp(eid), n = wa.nums.find((x) => x.herramienta === o.grupo.numero) ?? (await planGrupo(o)).creador, tel = telWa(o.cliente_telefono);
-    if (!n) return no("No hay ningún número de WhatsApp conectado por QR");
-    if (a.a === "cliente" && tel.length < 9) return no("No se sabe su teléfono");
-    const { evo, ins } = wa.de(n); await mandar(evo, ins, a.a === "grupo" ? o.grupo.jid! : tel, texto);
-    return bien(a.a === "grupo" ? "Enviado a su grupo" : "Enviado por privado");
+/** Lo que ha respondido, para el equipo. La evaluación inicial es de salud: el closer no la recibe. */
+async function resumen(o: Onb, resp: Vivo["respuestas"], salud: boolean): Promise<string> {
+  const ids = o.contenido.pasos.map((p) => p.formulario).filter((x): x is string => !!x), partes: string[] = [];
+  const { data: fs, error } = ids.length ? await db.from("mkt_frm_formularios").select("id,publicado").in("id", ids) : { data: [], error: null }; mal(error);
+  const val = (v: unknown, t = (x: string) => x) => (Array.isArray(v) ? v.map((x) => t(String(x))).join(", ") : typeof v === "object" && v ? "" : t(String(v ?? "")));
+  for (const p of o.contenido.pasos) {
+    const r = resp[p.id]; if (!r || (p.tipo === "evaluacion" && !salud)) continue;
+    const qs = p.tipo === "evaluacion" ? (PREGUNTAS as Fila[]).flatMap((x) => x.preguntas as Fila[]).map((q) => ({ t: q.texto, v: val(r[q.id]) }))
+      : ((fs!.find((f) => f.id === p.formulario)?.publicado?.preguntas ?? []) as Fila[]).map((q) => ({ t: q.titulo, v: val(r[q.id], (x) => q.opciones?.find((y: Fila) => y.id === x)?.t ?? x) }));
+    const xs = qs.filter((q) => q.v.trim()); if (xs.length) partes.push(`*${p.titulo}*\n${xs.map((q) => `${corto(q.t, 140)}: ${q.v.trim()}`).join("\n")}`);
   }
-  if (a.tipo === "aviso") {
-    const eq = a.para === "otro" ? null : await equipoDe(o), para = a.para === "otro" ? a.email?.trim() : eq![a.para]?.email;
-    if (!emailValido(para)) return no(a.para === "otro" ? "El email no es válido" : `No hay email ${a.para === "coach" ? "del coach" : "del closer"} en el equipo`);
-    const ok = await enviarEmail(db, eid, { para, asunto: `${o.cliente_nombre} ha terminado su onboarding`, texto: rellenar(a.texto, varsDe(o)), boton: { url: `${APP}/productos/onboarding/clientes?ver=${o.id}`, t: "Ver su onboarding" }, adjunto: null });
-    return ok ? bien(`Email enviado a ${para}`) : no("El email no ha salido");
+  const { count } = await db.from("mkt_onb_archivos").select("id", { count: "exact", head: true }).eq("onboarding_id", o.id).eq("listo", true);
+  if (count) partes.push(`Ha subido ${count === 1 ? "1 archivo" : `${count} archivos`}: se ven en la app.`);
+  const t = partes.join("\n\n"); return t.length > 12_000 ? t.slice(0, 12_000) + "…\n(El resto, en la app)" : t;
+}
+async function hacer(o: Onb, a: Accion, resp: Vivo["respuestas"]): Promise<{ ok: boolean; detalle: string }> {
+  const eid = o.empresa_id, bien = (detalle: string) => ({ ok: true, detalle }), no = (detalle: string) => ({ ok: false, detalle });
+  if (a.tipo === "esperar") return bien("Espera terminada");
+  if (a.tipo === "grupo") {
+    if (o.grupo.no) return bien("Se empezó sin grupo");
+    if (o.grupo.jid) return bien("Ya tenía grupo");
+    const previo = o.grupo.modo !== "nuevo" && (o.grupo.modo === "previo" || a.aprovechar) && (await grupoPrevio(o));
+    await montarGrupo(o.id, previo ? "previo" : "nuevo");
+    const g = o.grupo = (await releer(o.id)).grupo;
+    return g.jid ? bien(previo ? `Sigue con «${g.nombre}»` : `Creado «${g.nombre}»`) : no(g.detalle ?? "No se pudo crear");
+  }
+  if (a.tipo === "mensaje") {
+    const alCliente = a.a === "grupo" || a.a === "cliente", texto = [rellenar(a.texto, varsDe(o)).trim(), !alCliente && a.respuestas && (await resumen(o, resp, a.a !== "closer"))].filter(Boolean).join("\n\n");
+    const [wa, eq] = await Promise.all([whatsapp(eid), equipoDe(o)]);
+    if (a.a === "grupo" && !o.grupo.no) {
+      o.grupo = (await releer(o.id)).grupo;
+      if (o.grupo.estado !== "listo") {
+        // Aún no está dentro (o el grupo no ha salido bien): espera a que entre.
+        const { data, error } = await db.from("mkt_onboardings").update({ grupo: { ...o.grupo, cola: [...(o.grupo.cola ?? []), { t: texto, ...(a.desde ? { desde: a.desde } : {}) }] } }).eq("id", o.id).or("grupo->>estado.is.null,grupo->>estado.neq.listo").select("grupo"); mal(error);
+        if (data?.length) { o.grupo = data[0].grupo; return bien("Saldrá en cuanto entre en el grupo"); }
+        o.grupo = (await releer(o.id)).grupo;
+      }
+      return bien(`Enviado a su grupo desde ${await alGrupo(o, wa, eq, texto, a.desde)}`);
+    }
+    const p = a.a === "coach" ? eq.coach : a.a === "closer" ? eq.closer : a.a === "equipo" ? eq.todos.find((x) => x.id === a.equipo) : null, tel = telWa(alCliente ? o.cliente_telefono : a.a === "otro" ? a.tel : p?.telefono);
+    if (tel.length < 9) return no(alCliente ? "No se sabe su teléfono" : p ? `${p.nombre} no tiene teléfono en el equipo` : a.a === "coach" ? "No se sabe quién es su coach" : "No se sabe a qué teléfono");
+    const pedido = a.desde ? numeroDe(wa, eq, a.desde) : null, n = pedido ?? wa.nums.find((x) => x.herramienta === o.grupo.numero) ?? deEmpresa(wa);
+    if (!n) return no("No hay ningún número de WhatsApp conectado por QR");
+    if (tel9(n.datos.numero) === tel9(tel)) return no("Es el mismo número que lo manda: elige otro");
+    const { evo, ins } = wa.de(n); await mandar(evo, ins, tel, texto);
+    return bien(`Enviado ${alCliente ? "por privado" : `a ${p?.nombre ?? a.tel}`} desde ${nombreNum(n)}${a.desde && !pedido ? " (el elegido no está conectado)" : ""}`);
+  }
+  if (a.tipo === "email") {
+    const eq = a.a === "coach" || a.a === "closer" || a.a === "equipo" ? await equipoDe(o) : null, cli = a.a === "cliente", p = a.a === "coach" ? eq!.coach : a.a === "closer" ? eq!.closer : a.a === "equipo" ? eq!.todos.find((x) => x.id === a.equipo) : null;
+    const para = (cli ? o.cliente_email : a.a === "otro" ? a.email : p?.email)?.trim();
+    if (!emailValido(para)) return no(cli ? "No se sabe su email" : a.a === "otro" ? "El email no es válido" : p ? `${p.nombre} no tiene email en el equipo` : a.a === "coach" ? "No se sabe quién es su coach" : "No se sabe a quién");
+    const texto = [rellenar(a.texto, varsDe(o)).trim(), !cli && a.respuestas && (await resumen(o, resp, a.a !== "closer"))].filter(Boolean).join("\n\n");
+    const ok = await enviarEmail(db, eid, { para, asunto: rellenar(a.asunto, varsDe(o)), texto, boton: cli ? { url: enlaceDe(o), t: "Ver mis pasos" } : { url: panelDe(o), t: "Ver su onboarding" }, adjunto: null });
+    return ok ? bien(`Enviado a ${para}`) : no("El email no ha salido");
+  }
+  if (a.tipo === "etiqueta") {
+    if (!o.persona_id) return no("No tiene ficha en el CRM");
+    const { data: p, error } = await db.from("mkt_personas").select("etiquetas").eq("id", o.persona_id).maybeSingle(); mal(error);
+    const v = corto(a.valor, 60), xs = (p?.etiquetas ?? []) as string[];
+    if (!xs.includes(v)) { const { error: e2 } = await db.from("mkt_personas").update({ etiquetas: [...xs, v] }).eq("id", o.persona_id).eq("empresa_id", eid); mal(e2); }
+    return bien(`Etiqueta «${v}» puesta`);
+  }
+  if (a.tipo === "webhook") {
+    if (!webFuera(a.url)) return no("Esa dirección no es válida");
+    const r = await fetch(a.url, { method: "POST", redirect: "manual", signal: AbortSignal.timeout(15_000), headers: { "content-type": "application/json" }, body: JSON.stringify({ id: `${o.id}:${a.id}`, at: iso(), estado: o.estado, onboarding: o.titulo, programa: o.programa, inicio: o.inicio, coach: o.coach,
+      cliente: { nombre: o.cliente_nombre, email: o.cliente_email, telefono: o.cliente_telefono }, enlace: enlaceDe(o), pasos: o.contenido.pasos.map((x) => ({ titulo: x.titulo, tipo: x.tipo, hecho: o.pasos[x.id]?.at ?? null })) }) });
+    await r.body?.cancel();
+    return r.ok ? bien("Avisada") : no(`La otra herramienta ha respondido ${r.status}`);
   }
   const c = await fichaDe(o);
   if (!c) return no("Aún no tiene ficha en Clientes");
@@ -294,25 +375,65 @@ async function hacer(o: Onb, a: Accion): Promise<{ ok: boolean; detalle: string 
   const { error: e2 } = await db.rpc("mkt_onb_ficha", { p_cliente: c.id, p_extra: { nutri: r.nutri } }); mal(e2);
   return bien(a.publicar ? "Menú 1 creado y publicado" : "Menú 1 creado en borrador: revísalo y publícalo");
 }
-/** Hace lo que quede por hacer. Lo que se manda solo se intenta una vez: si se cortó a medias, lo decide el equipo. */
-async function alAcabar(id: string, solo?: string) {
+const momento = (o: Onb): Momento => ({ estado: o.estado, hechos: o.pasos, entro: o.grupo.entro_at, creado: o.created_at, marcha: Object.fromEntries(o.contenido.flujo.map((r) => [r.id, o.privado["m:" + r.id] as Marcha | undefined])) });
+/** Si algo tiene que ocurrir ya, ocurre aparte: quien llama no espera. */
+const mover = (o: Onb) => { if (tocan(o.contenido, momento(o), Date.now()).length) aparte(correr(o.id)); };
+/** Reserva el turno: solo uno a la vez mueve un onboarding. Un turno sin señales de vida en 4 minutos se da por cortado. */
+async function turno(id: string): Promise<{ sigo: () => Promise<boolean>; suelta: () => Promise<void> } | null> {
   const { data: x, error: e0 } = await db.from("mkt_onboardings").select("intento_at").eq("id", id).single(); mal(e0);
-  if (!solo && x!.intento_at && Date.now() - Date.parse(x!.intento_at) < 4 * MIN) return;
-  // Solo sigue quien lo apunta primero.
-  const q = db.from("mkt_onboardings").update({ intento_at: iso() }).eq("id", id).eq("estado", "terminado");
-  const { data, error } = await (x!.intento_at ? q.eq("intento_at", x!.intento_at) : q.is("intento_at", null)).select("id"); mal(error);
-  if (!data?.length) return;
-  const o = await releer(id), v = await repasar(o);
-  for (const a of o.contenido.acciones) {
-    const antes = o.acciones[a.id], envia = a.tipo === "mensaje" || a.tipo === "aviso";
-    if (solo ? solo !== a.id : antes && antes.ok !== null) continue;
-    if (!solo && antes?.ok === null && envia) { await poner(o, "acciones", a.id, { ok: false, detalle: "Se cortó a medias: comprueba si salió antes de repetirlo", at: iso() }); continue; }
-    if (!cumple(a.si, v.respuestas)) { await poner(o, "acciones", a.id, { ok: true, detalle: "No hacía falta en este caso", at: iso() }); continue; }
-    await poner(o, "acciones", a.id, { ok: null, detalle: "En marcha…", at: iso() });
-    const r = await hacer(o, a).catch((e) => { console.error("acción", a.tipo, err(e)); return { ok: false, detalle: err(e) }; });
-    await poner(o, "acciones", a.id, { ...r, at: iso() });
+  let mio = x!.intento_at as string | null;
+  if (mio && Date.now() - Date.parse(mio) < 4 * MIN) return null;
+  const pon = async (v: string | null) => {
+    const q = db.from("mkt_onboardings").update({ intento_at: v }).eq("id", id).neq("estado", "anulado");
+    const { data, error } = await (mio ? q.eq("intento_at", mio) : q.is("intento_at", null)).select("intento_at"); mal(error);
+    if (data?.length) mio = data[0].intento_at; return !!data?.length;
+  };
+  return (await pon(iso())) ? { sigo: () => pon(iso()), suelta: async () => { await pon(null); } } : null;
+}
+async function una(o: Onb, a: Accion, resp: Vivo["respuestas"]) {
+  if (!cumple(a.si, resp)) { if (a.tipo === "grupo" && !o.grupo.jid) await guardarGrupo(o, { ...o.grupo, no: true }); await poner(o, "acciones", a.id, { ok: true, detalle: "No hacía falta en este caso", at: iso() }); return; }
+  await poner(o, "acciones", a.id, { ok: null, detalle: "En marcha…", at: iso() });
+  const r = await hacer(o, a, resp).catch((e) => { console.error("acción", a.tipo, err(e)); return { ok: false, detalle: err(e) }; });
+  await poner(o, "acciones", a.id, { ...r, at: iso() });
+}
+/** Una regla, desde donde se quedara hasta la siguiente espera. */
+async function regla(o: Onb, r: Regla, nueva: boolean, resp: Vivo["respuestas"], sigo: () => Promise<boolean>): Promise<boolean> {
+  const antes = o.privado["m:" + r.id] as Marcha | undefined;
+  let m: Marcha = nueva || !antes ? { at: iso(), i: 0, n: (antes?.n ?? 0) + 1 } : antes;
+  const guarda = async (x: Marcha) => { m = x; o.privado["m:" + r.id] = x; await poner(o, "privado", "m:" + r.id, x); };
+  if (nueva) await guarda(m); else if (m.hasta) { await poner(o, "acciones", r.haz[m.i].id, { ok: true, detalle: "Espera terminada", at: iso() }); await guarda({ ...m, i: m.i + 1, hasta: null }); }
+  // Un recordatorio que esperaba se deja si ya se ha movido.
+  if (r.cuando.t === "parado" && !nueva && (o.estado !== "en_curso" || Object.values(o.pasos).some((h) => h && h.at > m.at))) { await guarda({ ...m, fin: true, hasta: null }); return true; }
+  for (; m.i < r.haz.length; await guarda({ ...m, i: m.i + 1 })) {
+    if (!(await sigo())) return false;
+    const a = r.haz[m.i], ya = o.acciones[a.id];
+    if (a.tipo === "esperar") {
+      if (!cumple(a.si, resp)) { await una(o, a, resp); continue; }
+      const hasta = espera(a, Date.now()); await poner(o, "acciones", a.id, { ok: null, detalle: `Sigue el ${new Date(hasta).toLocaleString("es-ES", { timeZone: ZONA, day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}`, at: iso() });
+      await guarda({ ...m, hasta }); return true;
+    }
+    // Lo que se manda solo se intenta una vez: si se cortó a medias, lo decide el equipo.
+    if (ya?.ok === null && ya.at >= m.at && ["mensaje", "email", "webhook", "grupo"].includes(a.tipo)) { await poner(o, "acciones", a.id, { ok: false, detalle: "Se cortó a medias: comprueba si salió antes de repetirlo", at: iso() }); continue; }
+    if (ya && ya.ok !== null && ya.at >= m.at) continue;
+    await una(o, a, resp);
   }
-  const { error: e2 } = await db.from("mkt_onboardings").update({ acciones_at: iso() }).eq("id", id); mal(e2);
+  await guarda({ ...m, fin: true, hasta: null });
+  return true;
+}
+/** Mueve la automatización de un cliente: todo lo que toque ahora, en orden. */
+async function correr(id: string) {
+  const t = await turno(id); if (!t) return;
+  for (let k = 0; k < 20; k++) {
+    const o = await releer(id); if (o.estado === "anulado") break;
+    const v = await repasar(o); await siAcaba(o);
+    const x = tocan(o.contenido, momento(o), Date.now())[0]; if (!x) break;
+    if (!(await regla(o, x.r, x.nueva, v.respuestas, t.sigo))) return;
+  }
+  await t.suelta();
+  const o = await releer(id), m = momento(o), ahora = Date.now();
+  // Lo que haya pasado mientras se soltaba el turno.
+  if (o.estado !== "anulado" && tocan(o.contenido, m, ahora).length) return void aparte(correr(id));
+  if (o.estado === "terminado") { const falta = pendiente(o.contenido, m, ahora); if (falta === !!o.acciones_at) { const { error } = await db.from("mkt_onboardings").update({ acciones_at: falta ? null : iso() }).eq("id", id); mal(error); } }
 }
 
 // ───── Equipo ─────
@@ -343,31 +464,28 @@ async function borrador(req: Request, p: P) {
   if (!contenido.pasos.length) throw new Aviso("Ese onboarding no tiene pasos");
   const fila = { empresa_id: eid, plantilla_id: pl.id, persona_id: venta.persona_id, compra_id: compra, titulo: pl.nombre, programa: venta.programa ?? "", cliente_nombre: corto(venta.nombre, 160) || "Cliente", cliente_email: corto(venta.email, 200) || null,
     cliente_telefono: corto(venta.telefono, 40) || null, coach: corto(venta.coach, 120) || null, inicio: venta.inicio, contenido, creado_por: s.uid };
-  return { fila, o: { ...fila, id: "", token: "", pasos: {}, grupo: {}, acciones: {}, privado: {} } as unknown as Onb };
+  return { fila, o: { ...fila, id: "", token: "", pasos: {}, grupo: {}, acciones: {}, privado: {}, created_at: iso() } as unknown as Onb };
 }
 async function preparar(req: Request, p: P) {
   const { o } = await borrador(req, p);
-  if (!o.contenido.grupo.activo) return { grupo: null };
+  if (!grupoDe(o.contenido)) return { grupo: null };
   const [pl, previo] = await Promise.all([planGrupo(o), grupoPrevio(o)]);
-  return { grupo: { crea: pl.creador ? String(pl.creador.datos.nombre ?? pl.creador.datos.numero ?? "Número conectado") : null, entran: pl.entran.map((e) => ({ quien: e.quien, clave: e.clave, admin: pl.admins.some((t) => tel9(t) === tel9(e.tel)) })), sin_tel: pl.sinTel, previo: previo ? previo.nombre : null } };
+  return { grupo: { crea: pl.creador ? nombreNum(pl.creador) : null, entran: pl.entran.map((e) => ({ quien: e.quien, clave: e.clave, admin: pl.admins.some((t) => tel9(t) === tel9(e.tel)) })), sin_tel: pl.sinTel, previo: previo ? previo.nombre : null } };
 }
 async function emailEnlace(o: Onb): Promise<boolean> {
   if (!emailValido(o.cliente_email)) return false;
-  return await enviarEmail(db, o.empresa_id, { para: o.cliente_email, asunto: "Tus primeros pasos", texto: `¡Hola, ${varsDe(o).nombre}!\n\nEstos son tus primeros pasos para empezar${o.programa ? ` *${o.programa}*` : ""}. Los puedes hacer desde el móvil y volver cuando quieras con este mismo enlace.`, boton: { url: enlaceDe(o), t: "Empezar" }, adjunto: null })
+  const a = accionesDe(o.contenido).find((x) => x.tipo === "email" && x.a === "cliente"), suyo = a?.tipo === "email" && a.texto.trim() ? a : null;
+  return await enviarEmail(db, o.empresa_id, { para: o.cliente_email, asunto: rellenar(suyo?.asunto || "Tus primeros pasos", varsDe(o)), texto: suyo ? rellenar(suyo.texto, varsDe(o)) : `¡Hola, ${varsDe(o).nombre}!\n\nEstos son tus primeros pasos para empezar${o.programa ? ` *${o.programa}*` : ""}. Los puedes hacer desde el móvil y volver cuando quieras con este mismo enlace.`, boton: { url: enlaceDe(o), t: "Empezar" }, adjunto: null })
     .catch((e) => { console.error("email", err(e)); return false; });
 }
 async function crear(req: Request, p: P) {
-  const { fila, o: b } = await borrador(req, p);
-  const { data, error } = await db.from("mkt_onboardings").insert(fila).select("id").single();
+  const { fila, o: b } = await borrador(req, p), g: Grupo = p.grupo === "no" ? { no: true } : p.grupo === "previo" || p.grupo === "nuevo" ? { modo: p.grupo } : {};
+  const { data, error } = await db.from("mkt_onboardings").insert({ ...fila, grupo: g }).select("*").single();
   if (error?.code === "23505") throw new Aviso("Esta venta ya tiene un onboarding en marcha");
   mal(error);
-  const o = await releer(data!.id), g = o.contenido.grupo;
-  if (g.activo && p.grupo !== "no") {
-    const previo = p.grupo !== "nuevo" && (p.grupo === "previo" || g.aprovechar) && (await grupoPrevio(b));
-    aparte(montarGrupo(o.id, previo ? "previo" : "nuevo"));
-  }
-  const email = o.contenido.email && p.via !== "enlace" ? await emailEnlace(o) : null;
-  return { id: o.id, enlace: enlaceDe(o), email, para: email ? o.cliente_email : null };
+  aparte(correr(data!.id));
+  const hace = b.contenido.flujo.filter((r) => r.cuando.t === "empieza").flatMap((r) => r.haz).filter((a) => !(a.tipo === "grupo" && g.no)).map((a) => resumenAccion(a));
+  return { id: data!.id, enlace: enlaceDe(data!), hace, email: null, para: null };
 }
 async function grupo(req: Request, p: P) {
   const o = await suyo(req, p.id), modo = String(p.modo);
@@ -377,6 +495,8 @@ async function grupo(req: Request, p: P) {
     if (o.grupo.estado === "creando" && Date.now() - Date.parse(o.grupo.at ?? "") < 5 * MIN) throw new Aviso("Se está creando: espera un momento");
     if (modo !== "faltan" && o.grupo.jid) throw new Aviso("Ya tiene grupo");
     await montarGrupo(o.id, modo, String(p.url ?? ""));
+    const n = await releer(o.id), a = grupoDe(n.contenido);
+    if (a && n.grupo.jid && n.acciones[a.id]?.ok === false) await poner(n, "acciones", a.id, { ok: true, detalle: `Grupo «${n.grupo.nombre}»`, at: iso() });
   } else throw new Aviso("No sé qué hacer con el grupo");
   return { grupo: (await releer(o.id)).grupo };
 }
@@ -386,13 +506,15 @@ async function marcar(req: Request, p: P) {
   if (o.estado !== "en_curso") throw new Aviso("Este onboarding ya no está en marcha");
   await poner(o, "pasos", paso.id, p.hecho ? { at: iso(), por: "equipo" } : null);
   const n = await releer(o.id); await repasar(n);
-  return { terminado: await siAcaba(n) };
+  const terminado = await siAcaba(n); mover(n);
+  return { terminado };
 }
 async function repetir(req: Request, p: P) {
-  const o = await suyo(req, p.id);
-  if (o.estado !== "terminado" || !o.contenido.acciones.some((a) => a.id === p.que)) throw new Aviso("Esa acción no se puede repetir");
-  await alAcabar(o.id, String(p.que));
-  return { accion: (await releer(o.id)).acciones[String(p.que)] };
+  const o = await suyo(req, p.id), a = accionesDe(o.contenido).find((x) => x.id === p.que);
+  if (!a || a.tipo === "esperar" || a.tipo === "grupo" || o.estado === "anulado" || o.acciones[a.id]?.ok !== false) throw new Aviso("Eso no se puede repetir");
+  const t = await turno(o.id); if (!t) throw new Aviso("Se está moviendo ahora mismo: prueba en un minuto");
+  try { const n = await releer(o.id), v = await repasar(n); await una(n, a, v.respuestas); } finally { await t.suelta(); }
+  return { accion: (await releer(o.id)).acciones[a.id] };
 }
 async function anular(req: Request, p: P) {
   const o = await suyo(req, p.id);
@@ -405,7 +527,7 @@ async function porEnlace(t: unknown, vivo = true): Promise<Onb> {
   if (!/^[0-9a-f]{48}$/.test(String(t))) throw new Aviso("Este enlace no es válido", 404);
   const { data, error } = await db.from("mkt_onboardings").select("*").eq("token", String(t)).maybeSingle(); mal(error);
   if (!data) throw new Aviso("Este enlace no es válido", 404);
-  const o = { ...data, contenido: conBase(data.contenido) } as Onb;
+  const o = alDia(data);
   if (vivo && o.estado !== "en_curso") throw new Aviso(o.estado === "anulado" ? "Este enlace ya no está activo. Escríbenos." : "Ya has terminado todos tus pasos", 409);
   return o;
 }
@@ -420,12 +542,13 @@ async function leer(p: P) {
   const o = await porEnlace(p.t, false);
   if (o.estado === "anulado") return { estado: "anulado" };
   if (!o.visto_at) await db.from("mkt_onboardings").update({ visto_at: iso() }).eq("id", o.id).is("visto_at", null);
-  const v = await repasar(o); await siAcaba(o);
+  const v = await repasar(o); await siAcaba(o); mover(o);
   aparte(mirarGrupo(o, 20_000));
-  const c = o.contenido, r = (t?: string) => rellenar(t ?? "", varsDe(o)), de = (k: "formulario" | "guia") => c.pasos.map((x) => x[k]).filter((x): x is string => !!x);
-  const [arch, fs, gs] = await Promise.all([c.pasos.some((x) => x.tipo === "archivos") ? archivosDe(o) : [],
+  const c = o.contenido, r = (t?: string) => rellenar(t ?? "", varsDe(o)), de = (k: "formulario" | "guia" | "agenda") => c.pasos.map((x) => x[k]).filter((x): x is string => !!x);
+  const [arch, fs, gs, ags] = await Promise.all([c.pasos.some((x) => x.tipo === "archivos") ? archivosDe(o) : [],
     de("formulario").length ? db.from("mkt_frm_formularios").select("id,slug,activo").eq("empresa_id", o.empresa_id).in("id", de("formulario")).then((x) => x.data ?? []) : [],
-    de("guia").length ? db.from("mkt_onb_guias").select("id,pantallas").eq("empresa_id", o.empresa_id).in("id", de("guia")).then((x) => x.data ?? []) : []]);
+    de("guia").length ? db.from("mkt_onb_guias").select("id,pantallas").eq("empresa_id", o.empresa_id).in("id", de("guia")).then((x) => x.data ?? []) : [],
+    de("agenda").length ? db.from("mkt_agendas").select("id,slug,activo").eq("empresa_id", o.empresa_id).in("id", de("agenda")).then((x) => x.data ?? []) : []]);
   const pasos = c.pasos.map((x) => {
     const hecho = !!v.hechos[x.id], ok = abierto(c, v.hechos, x.id), base = { id: x.id, tipo: x.tipo, titulo: r(x.titulo), texto: r(x.texto), opcional: !!x.opcional, hecho, abierto: ok };
     if (!ok) return base;
@@ -433,19 +556,29 @@ async function leer(p: P) {
     if (x.tipo === "contrato") return { ...base, enlace: !hecho && v.contrato?.vale ? `/firma/${v.contrato.token}?volver=${o.token}` : null };
     if (x.tipo === "archivos") return { ...base, piezas: (x.piezas ?? []).map((k) => ({ id: k.id, t: k.t, opcional: !!k.opcional, foto: !!k.pose, archivos: arch.filter((a) => a.listo && a.paso === x.id && a.pieza === k.id).map((a) => ({ id: a.id, nombre: a.nombre })) })) };
     if (x.tipo === "video") return { ...base, url: x.url, entero: !!x.entero };
-    if (x.tipo === "guia") return { ...base, pantallas: gs.find((y) => y.id === x.guia)?.pantallas ?? [] };
+    if (x.tipo === "guia") return { ...base, pantallas: (gs.find((y) => y.id === x.guia)?.pantallas ?? []).map(pantallaAlDia) };
+    if (x.tipo === "cita") { const a = ags.find((y) => y.id === x.agenda && y.activo), q = new URLSearchParams(Object.entries({ nombre: o.cliente_nombre, email: o.cliente_email ?? "", telefono: o.cliente_telefono ?? "", volver: o.token }).filter(([, y]) => y)); return { ...base, enlace: a && !hecho ? `/r/${a.slug}?${q}` : null }; }
+    if (x.tipo === "grupo") return { ...base, enlace: o.grupo.url && !hecho ? o.grupo.url : null };
+    if (x.tipo === "enlace") return { ...base, url: x.url, boton: r(x.boton) };
+    if (x.tipo === "confirmar") return { ...base, boton: r(x.boton) };
     return base;
   });
   const g = o.grupo;
   return { estado: o.estado, titulo: r(c.bienvenida.titulo), texto: r(c.bienvenida.texto), pasos, fin: { titulo: r(c.fin.titulo), texto: r(c.fin.texto) }, app: c.app, avance: avance(c, v.hechos),
-    grupo: g.estado === "esperando" && g.url && !g.entro_at ? { url: g.url } : null, datos: { nombre: o.cliente_nombre, email: o.cliente_email ?? "", tel: o.cliente_telefono ?? "" } };
+    grupo: g.estado === "esperando" && g.url && !g.entro_at && !c.pasos.some((x) => x.tipo === "grupo") ? { url: g.url } : null, datos: { nombre: o.cliente_nombre, email: o.cliente_email ?? "", tel: o.cliente_telefono ?? "" } };
 }
-async function cerrarPaso(o: Onb, id: string) { await poner(o, "pasos", id, { at: iso(), por: "cliente" }); const n = await releer(o.id); await repasar(n); return { ok: true, terminado: await siAcaba(n) }; }
+async function cerrarPaso(o: Onb, id: string) { await poner(o, "pasos", id, { at: iso(), por: "cliente" }); const n = await releer(o.id); await repasar(n); const terminado = await siAcaba(n); mover(n); return { ok: true, terminado }; }
 async function hecho(p: P) {
   const o = await porEnlace(p.t); await repasar(o);
   const x = pasoAbierto(o, p.paso);
   if (x.tipo === "archivos") { const a = await archivosDe(o), f = (x.piezas ?? []).find((k) => !k.opcional && !a.some((y) => y.listo && y.paso === x.id && y.pieza === k.id)); if (f) throw new Aviso(`Falta subir: ${f.t}`); }
-  else if (x.tipo !== "video" && x.tipo !== "guia" && x.tipo !== "texto") throw new Aviso("Este paso se marca solo al terminarlo");
+  else if (x.tipo === "grupo") {
+    if (!o.grupo.jid || o.grupo.estado === "creando") throw new Aviso("Tu grupo se está preparando. Prueba en un rato.");
+    const wa = await whatsapp(o.empresa_id), n = wa.nums.find((y) => y.herramienta === o.grupo.numero), den = n ? await leerDentro(wa.de(n).evo, wa.de(n).ins, o.grupo.jid).catch(() => null) : null;
+    if (den && estaDentro(den, o.cliente_telefono, o.grupo.seremos) === false) throw new Aviso("Aún no te vemos dentro. Entra con el botón y vuelve a probar.");
+    if (o.grupo.estado === "esperando") aparte(entro(o));
+  }
+  else if (!["video", "guia", "texto", "app", "enlace", "confirmar"].includes(x.tipo)) throw new Aviso("Este paso se marca solo al terminarlo");
   return await cerrarPaso(o, x.id);
 }
 async function evaluacion(p: P) {
@@ -518,13 +651,13 @@ async function tick(p: P) {
   if (p.jid) await new Promise((r) => setTimeout(r, 4000));
   let n = 0;
   for (const f of data ?? []) try {
-    const o = { ...f, contenido: conBase(f.contenido) } as Onb, edad = Date.now() - Date.parse(o.grupo.at ?? f.created_at);
+    const o = alDia(f), edad = Date.now() - Date.parse(o.grupo.at ?? f.created_at);
     if (o.grupo.estado === "creando" && edad > 5 * MIN) await guardarGrupo(o, { ...o.grupo, estado: o.grupo.jid ? "esperando" : "error", detalle: "Se cortó a medias: mira en WhatsApp si el grupo llegó a crearse antes de repetirlo" });
     // Cuanto más tarda, menos se mira: al entrar avisa WhatsApp.
     await mirarGrupo(o, p.jid ? 0 : Math.max(4 * MIN, edad / 10));
     if (p.jid) { n++; continue; }
     if (o.estado === "en_curso") { await repasar(o); await siAcaba(o); }
-    else if (!o.acciones_at) await alAcabar(o.id);
+    if (tocan(o.contenido, momento(o), Date.now()).length || (o.estado === "terminado" && !o.acciones_at)) await correr(o.id);
     n++;
   } catch (e) { console.error("tick", f.id, err(e)); }
   return { n };

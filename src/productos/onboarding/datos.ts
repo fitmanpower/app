@@ -1,7 +1,7 @@
 // Lectura y guardado de onboardings (mkt_onb_*). Empezarlos, el grupo de WhatsApp y los pasos del cliente los lleva la función mkt-onboarding.
 import { supabase } from "@/lib/supabase";
 import { fallo } from "@/marketing/datos/sesion";
-import { conBase, type Contenido, type Grupo, type Hechos, type Pantalla, type Resultado, type TipoPaso } from "./onboarding";
+import { claveFoto, conBase, pantallaAlDia, type Contenido, type FotoGrupo, type Grupo, type Hechos, type Pantalla, type Resultado, type TipoPaso } from "./onboarding";
 
 export type Plantilla = { id: string; empresa_id: string; nombre: string; productos: string[]; contenido: Contenido; /** Sale al cerrar la venta de sus productos. */ activa: boolean; archivada: boolean; updated_at: string };
 export type Guia = { id: string; empresa_id: string; nombre: string; pantallas: Pantalla[]; archivada: boolean; updated_at: string };
@@ -24,7 +24,7 @@ export async function leerPlantillas(eid: string): Promise<Plantilla[]> {
 export async function leerGuias(eid: string): Promise<Guia[]> {
   const { data, error } = await supabase().from("mkt_onb_guias").select("*").eq("empresa_id", eid).eq("archivada", false).order("created_at");
   if (aunNo(error)) return [];
-  fallo(error); return (data ?? []) as Guia[];
+  fallo(error); return ((data ?? []) as Guia[]).map((g) => ({ ...g, pantallas: g.pantallas.map(pantallaAlDia) }));
 }
 async function guardar(tabla: "mkt_onb_plantillas" | "mkt_onb_guias", p: { id?: string; empresa_id: string } & Record<string, unknown>): Promise<string> {
   const { id, ...resto } = p, fila = { ...resto, updated_at: new Date().toISOString() }, t = supabase().from(tabla);
@@ -47,6 +47,30 @@ export async function subirImagen(eid: string, f: File): Promise<string> {
   const { error } = await c.upload(ruta, f, { upsert: false, contentType: f.type });
   if (error) throw new Error("No se pudo subir: " + error.message);
   return c.getPublicUrl(ruta).data.publicUrl;
+}
+
+/** El emoji sobre su color, en un cuadrado: es lo que WhatsApp admite como foto de grupo. */
+async function dibujarEmoji(f: FotoGrupo): Promise<File> {
+  const c = document.createElement("canvas"), x = c.getContext("2d")!; c.width = c.height = 640;
+  x.fillStyle = f.fondo || "#f9b900"; x.fillRect(0, 0, 640, 640);
+  x.font = '330px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif'; x.fillStyle = "#111"; x.textAlign = "center"; x.textBaseline = "alphabetic";
+  const m = x.measureText(f.emoji!); x.fillText(f.emoji!, 320 + (m.actualBoundingBoxLeft - m.actualBoundingBoxRight) / 2, 320 + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
+  return aJpg(c);
+}
+const aJpg = (c: HTMLCanvasElement) => new Promise<File>((ok, no) => c.toBlob((b) => (b ? ok(new File([b], "grupo.jpg", { type: "image/jpeg" })) : no(new Error("No se pudo preparar la foto."))), "image/jpeg", 0.92));
+/** Una foto cualquiera, recortada por el centro a cuadrado. */
+export async function fotoCuadrada(f: File): Promise<File> {
+  if (!f.type.startsWith("image/")) throw new Error("Tiene que ser una imagen.");
+  const b = await createImageBitmap(f).catch(() => { throw new Error("Esa imagen no se puede abrir. Prueba con un JPG o un PNG."); }), l = Math.min(b.width, b.height), c = document.createElement("canvas"); c.width = c.height = 640;
+  const x = c.getContext("2d")!; x.fillStyle = "#fff"; x.fillRect(0, 0, 640, 640); x.drawImage(b, (b.width - l) / 2, (b.height - l) / 2, l, l, 0, 0, 640, 640); return aJpg(c);
+}
+/** Antes de guardar: dibuja y sube las fotos de emoji que hayan cambiado. */
+export async function conFotos(eid: string, c: Contenido): Promise<Contenido> {
+  const lista = async (f: FotoGrupo): Promise<FotoGrupo> => (!f.emoji || (f.url && f.hecha === claveFoto(f)) ? f : { ...f, url: await subirImagen(eid, await dibujarEmoji(f)), hecha: claveFoto(f) });
+  return { ...c, flujo: await Promise.all(c.flujo.map(async (r) => ({ ...r, haz: await Promise.all(r.haz.map(async (a) => {
+    if (a.tipo !== "grupo" || !a.foto || a.foto.modo === "no") return a;
+    const f = a.foto; return { ...a, foto: { ...f, ...(f.una ? { una: await lista(f.una) } : {}), ...(f.modo === "coach" && f.coach ? { coach: Object.fromEntries(await Promise.all(Object.entries(f.coach).map(async ([k, x]) => [k, await lista(x)] as const))) } : {}) } };
+  })) }))) };
 }
 
 export async function leerOnboardings(eid: string, de: { compras?: string[]; id?: string } = {}): Promise<Onboarding[]> {
@@ -78,13 +102,14 @@ export async function abrirArchivo(ruta: string) {
 // Para elegir en el editor. Quien no ve ese apartado se queda con la lista vacía.
 type Cosa = { id: string; nombre: string };
 export type PreguntaCond = { id: string; t: string; opciones: { v: string; t: string }[] };
-export type Listas = { formularios: (Cosa & { preguntas: PreguntaCond[] })[]; programas: Cosa[]; menus: Cosa[]; equipo: (Cosa & { telefono: string | null; email: string | null })[] };
+export type Listas = { agendas: Cosa[]; formularios: (Cosa & { preguntas: PreguntaCond[] })[]; programas: Cosa[]; menus: Cosa[]; equipo: (Cosa & { telefono: string | null; email: string | null })[] };
 export async function leerListas(eid: string): Promise<Listas> {
-  const sb = supabase(), [f, p, m, e] = await Promise.all([
+  const sb = supabase(), [f, p, m, e, a] = await Promise.all([
     sb.from("mkt_frm_formularios").select("id,nombre,publicado").eq("empresa_id", eid).eq("activo", true).not("publicado", "is", null).order("nombre"), sb.from("mkt_cl_programas").select("id,nombre").eq("empresa_id", eid).order("nombre"),
-    sb.from("mkt_cl_menus").select("id,nombre").eq("empresa_id", eid).eq("tipo", "plantilla").order("nombre"), sb.from("mkt_equipo").select("id,nombre,telefono,email").eq("empresa_id", eid).eq("activo", true).order("nombre")]);
+    sb.from("mkt_cl_menus").select("id,nombre").eq("empresa_id", eid).eq("tipo", "plantilla").order("nombre"), sb.from("mkt_equipo").select("id,nombre,telefono,email").eq("empresa_id", eid).eq("activo", true).order("nombre"),
+    sb.from("mkt_agendas").select("id,nombre").eq("empresa_id", eid).eq("activo", true).order("nombre")]);
   type Pub = { preguntas?: { id: string; titulo: string; opciones?: { id: string; t: string }[] }[] };
-  return { formularios: (f.data ?? []).map((x) => ({ id: x.id, nombre: x.nombre, preguntas: ((x.publicado as Pub | null)?.preguntas ?? []).filter((q) => q.opciones?.length).map((q) => ({ id: q.id, t: q.titulo, opciones: q.opciones!.map((o) => ({ v: o.id, t: o.t })) })) })),
+  return { agendas: a.data ?? [], formularios: (f.data ?? []).map((x) => ({ id: x.id, nombre: x.nombre, preguntas: ((x.publicado as Pub | null)?.preguntas ?? []).filter((q) => q.opciones?.length).map((q) => ({ id: q.id, t: q.titulo, opciones: q.opciones!.map((o) => ({ v: o.id, t: o.t })) })) })),
     programas: p.data ?? [], menus: m.data ?? [], equipo: (e.data ?? []) as Listas["equipo"] };
 }
 
@@ -103,7 +128,7 @@ export type ModoGrupo = "previo" | "nuevo" | "no";
 export type Preparado = { grupo: { crea: string | null; entran: { quien: string; clave: string; admin: boolean }[]; sin_tel: string[]; previo: string | null } | null };
 type Venta = { empresa: string; compra: string; plantilla: string };
 export const preparar = (v: Venta) => llamar<Preparado>("preparar", v, true);
-export type Empezado = { id: string; enlace: string; /** null = no tocaba mandarlo. */ email: boolean | null; para: string | null };
+export type Empezado = { id: string; enlace: string; /** Lo que ya está haciendo solo. */ hace?: string[] };
 export const empezar = (v: Venta & { grupo?: ModoGrupo }) => llamar<Empezado>("crear", v, true);
 export const llevarGrupo = (id: string, modo: "nuevo" | "previo" | "enlace" | "faltan" | "dentro", url?: string) => llamar<{ grupo: Grupo }>("grupo", { id, modo, url }, true);
 export const marcarPaso = (id: string, paso: string, hecho: boolean) => llamar<{ terminado: boolean }>("marcar", { id, paso, hecho }, true);
@@ -113,7 +138,7 @@ export const anular = (id: string) => llamar<{ ok: true }>("anular", { id }, tru
 export const enlaceDe = (token: string) => `${window.location.origin}/bienvenida/${token}`;
 
 // ───── Cliente ─────
-export type PasoCliente = { id: string; tipo: TipoPaso; titulo: string; texto: string; opcional: boolean; hecho: boolean; abierto: boolean; enlace?: string | null; piezas?: { id: string; t: string; opcional: boolean; foto: boolean; archivos: { id: string; nombre: string }[] }[]; url?: string; entero?: boolean; pantallas?: Pantalla[] };
+export type PasoCliente = { id: string; tipo: TipoPaso; titulo: string; texto: string; opcional: boolean; hecho: boolean; abierto: boolean; enlace?: string | null; piezas?: { id: string; t: string; opcional: boolean; foto: boolean; archivos: { id: string; nombre: string }[] }[]; url?: string; entero?: boolean; boton?: string; pantallas?: Pantalla[] };
 export type LeidoCliente = { estado: "en_curso" | "terminado" | "anulado"; titulo: string; texto: string; pasos: PasoCliente[]; fin: { titulo: string; texto: string }; app: { ios: string; android: string; texto: string }; grupo: { url: string } | null; datos: { nombre: string; email: string; tel: string } };
 export const leerComoCliente = (t: string) => llamar<LeidoCliente>("leer", { t }, false);
 export const hechoCliente = (t: string, paso: string) => llamar<{ terminado: boolean }>("hecho", { t, paso }, false);
