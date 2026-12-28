@@ -5,10 +5,14 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMarketing } from "../../Contexto";
 import { claveCta, fCorta, titulo } from "../../logica/contenido";
-import { CATEGORIAS, borrar, corto, esCaso, guardar, leerEnlaces, leerRecursos, leerUno, apuntarEnlace, usable, type Enlace, type LM, type Recurso } from "../datos";
+import { CATEGORIAS, apuntarTraida, borrar, corto, esCaso, guardar, leerEnlaces, leerRecursos, leerUno, apuntarEnlace, usable, type Enlace, type LM, type Recurso, type Turno } from "../datos";
 import { errorFormula } from "../calculo";
-import { TIPOS, afines, avisosCopy, claveDe, configVacia, datosCaso, faltaPara, slugDe, type Bloque, type Config, type Contenido, type Pregunta, type TipoLM } from "../motor";
+import { avisosMedida, esReact, MAX_HTML } from "../medida";
+import { TIPOS, afines, avisosCopy, claveDe, configVacia, datosCaso, faltaPara, revisarCopy, slugDe, type Bloque, type Config, type Contenido, type Pregunta, type TipoLM } from "../motor";
+import { refrescarLM } from "../acciones";
+import { Agente } from "./Agente";
 import { EnlaceCorto } from "./EnlaceCorto";
+import { Traer } from "./Traer";
 
 const mover = <T,>(a: T[], i: number, d: number): T[] => { const b = [...a], j = i + d; if (j < 0 || j >= b.length) return a; [b[i], b[j]] = [b[j], b[i]]; return b; };
 const cambiar = <T,>(a: T[], i: number, x: Partial<T>): T[] => a.map((y, n) => (n === i ? { ...y, ...x } : y));
@@ -31,22 +35,30 @@ export function EditorLM({ id }: { id: string }) {
 
 function Ficha({ inicial, recursos, enlaces, leerEnlacesDeNuevo, editor, aviso, eid }: { inicial: LM; recursos: Recurso[]; enlaces: Map<string, Enlace>; leerEnlacesDeNuevo: () => void; editor: boolean; aviso: (t: string) => void; eid: string }) {
   const router = useRouter();
-  const [g, setG] = useState(inicial), [f, setF] = useState(inicial), [msg, setMsg] = useState(""), [yendo, setYendo] = useState(false), [seguro, setSeguro] = useState(false);
-  const tipo = f.tipo as TipoLM, c = f.config, sinGuardar = JSON.stringify(f) !== JSON.stringify(g);
+  const [g, setG] = useState(inicial), [f, setF] = useState(inicial), [msg, setMsg] = useState(""), [yendo, setYendo] = useState(false), [seguro, setSeguro] = useState(false), [vez, setVez] = useState(0);
+  const tipo = f.tipo as TipoLM, medida = tipo === "medida", c = f.config, sinGuardar = JSON.stringify(f) !== JSON.stringify(g);
   const set = (x: Partial<LM>) => { setF((y) => ({ ...y, ...x })); setMsg(""); };
   const setC = (x: Partial<Config>) => set({ config: { ...c, ...x } });
   const setE = (x: Partial<LM["entrega_cfg"]>) => set({ entrega_cfg: { ...f.entrega_cfg, ...x } });
   useEffect(() => { const h = (e: BeforeUnloadEvent) => { if (sinGuardar) e.preventDefault(); }; window.addEventListener("beforeunload", h); return () => window.removeEventListener("beforeunload", h); }, [sinGuardar]);
 
-  const falta = [...faltaPara(tipo, f.promesa, f.slug ?? "", c), ...(c.calculos ?? []).flatMap((k) => { const e = errorFormula(c, k.id, k.f); return e ? [`Fórmula ${k.id}: ${e}.`] : []; })];
-  const copy = avisosCopy(c, f.promesa, f.entrega_cfg);
+  const falta = [...faltaPara(tipo, f.promesa, f.slug ?? "", c, f.html), ...(medida && esReact(f.html) ? ["Falta que la IA convierta el artefacto."] : []), ...(c.calculos ?? []).flatMap((k) => { const e = errorFormula(c, k.id, k.f); return e ? [`Fórmula ${k.id}: ${e}.`] : []; })];
+  const copy = useMemo(() => [...new Set([...avisosCopy(c, f.promesa, f.entrega_cfg), ...(medida ? avisosMedida(f.html, revisarCopy) : [])])], [c, f.promesa, f.entrega_cfg, f.html, medida]);
+  /** Pone en el editor una versión del agente. Se guarda con el botón, como cualquier otro cambio. */
+  const usar = (t: Turno) => {
+    const x = t.cambios ?? {};
+    set({
+      ...(t.html ? { html: t.html } : {}), ...(x.config ? { config: x.config } : {}), ...(x.nombre ? { nombre: x.nombre } : {}), ...(x.promesa ? { promesa: x.promesa } : {}),
+      entrega_cfg: { ...f.entrega_cfg, ...(x.mensaje_envio ? { mensaje_envio: x.mensaje_envio } : {}), ...(x.instrucciones_ia ? { instrucciones_ia: x.instrucciones_ia } : {}) },
+    });
+  };
 
   const salvar = async (publicado: boolean) => {
     if (publicado && falta.length) { setMsg("Para publicar: " + falta.join(" ")); return; }
     setYendo(true); setMsg("Guardando…");
     const slug = f.slug || null, enlace_slug = f.enlace_slug || null;
     const cambios: Partial<LM> = {
-      nombre: f.nombre.trim(), slug, enlace_slug, tipo, promesa: f.promesa.trim(), config: c, pieza_ids: f.pieza_ids, entrega_cfg: f.entrega_cfg, publicado,
+      nombre: f.nombre.trim(), slug, enlace_slug, tipo, promesa: f.promesa.trim(), config: c, html: f.html, pieza_ids: f.pieza_ids, entrega_cfg: f.entrega_cfg, publicado,
       caso_ids: f.caso_ids.filter((i) => recursos.some((r) => r.id === i && r.contenido.autorizado)),
       ...(publicado ? { estado: "Listo", link: f.link || (enlace_slug ? corto(enlace_slug) : "") } : {}),
     };
@@ -54,6 +66,7 @@ function Ficha({ inicial, recursos, enlaces, leerEnlacesDeNuevo, editor, aviso, 
       await guardar(eid, f.id, cambios);
       const n = { ...f, ...cambios };
       setF(n); setG(n); setMsg("Guardado.");
+      void refrescarLM([...new Set([slug, g.slug])].filter((s): s is string => !!s)).catch(() => {});
       // Un enlace corto que aún no existe se crea solo al publicar. Si ya existe y lleva a otro sitio, se ofrece abajo y decide la persona.
       if (publicado && slug && enlace_slug && !enlaces.has(enlace_slug)) await apuntarEnlace(eid, n).then(() => { aviso(`Creado el enlace corto /l/${enlace_slug}`); leerEnlacesDeNuevo(); }, (e) => setMsg("Guardado, pero el enlace corto no: " + (e as Error).message));
     } catch (e) { setMsg("No se guardó: " + (e as Error).message); }
@@ -65,6 +78,7 @@ function Ficha({ inicial, recursos, enlaces, leerEnlacesDeNuevo, editor, aviso, 
   };
 
   return (
+    <>
     <fieldset className="lmg lmg-ed" disabled={!editor}>
       <Link href="/marketing/lead-magnets" className="meta">‹ Lead magnets</Link>
       <div className="lmg-cab">
@@ -77,24 +91,31 @@ function Ficha({ inicial, recursos, enlaces, leerEnlacesDeNuevo, editor, aviso, 
       {copy.length > 0 && <p className="alert">Revisa los textos: {copy.join("; ")}</p>}
       {falta.length > 0 && <p className="alert">Falta para publicar: {falta.join(" ")}</p>}
 
+      <Agente key={vez} f={f} eid={eid} editor={editor} recursos={recursos} onUsar={usar} />
+
       <section><h2>Lo básico</h2>
         <div className="grid">
           <label className="f w3">Promesa: qué consigue, en una frase<textarea rows={2} value={f.promesa} onChange={(e) => set({ promesa: e.target.value })} /></label>
           <label className="f">Nombre (sale al compartir el enlace)<input type="text" value={f.nombre} onChange={(e) => set({ nombre: e.target.value })} /></label>
           <label className="f">Página: /lm/<input type="text" value={f.slug ?? ""} onChange={(e) => set({ slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "") })} onBlur={() => set({ slug: slugDe(f.slug ?? "") })} /></label>
           <label className="f">Enlace corto: /l/<input type="text" value={f.enlace_slug ?? ""} onChange={(e) => set({ enlace_slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 40) })} /></label>
-          <label className="f">Tipo<select value={tipo} onChange={(e) => { const t = e.target.value as TipoLM; set({ tipo: t, ...(c.preguntas.length || c.resultado.bloques.some((b) => b.texto) ? {} : { config: configVacia(t) }) }); }}>{TIPOS.map((t) => <option key={t.k} value={t.k}>{t.t}</option>)}</select></label>
+          {!medida && <label className="f">Tipo<select value={tipo} onChange={(e) => { const t = e.target.value as TipoLM; set({ tipo: t, ...(c.preguntas.length || c.resultado.bloques.some((b) => b.texto) ? {} : { config: configVacia(t) }) }); }}>{TIPOS.filter((t) => t.k !== "medida").map((t) => <option key={t.k} value={t.k}>{t.t}</option>)}</select></label>}
         </div>
         <EnlaceCorto lm={g} enlace={enlaces.get(g.enlace_slug ?? "")} alCambiar={leerEnlacesDeNuevo} />
       </section>
 
-      {tipo !== "pdf_directo" && tipo !== "guia_interactiva" && <Preguntas tipo={tipo} c={c} setC={setC} />}
+      {!medida && tipo !== "pdf_directo" && tipo !== "guia_interactiva" && <Preguntas tipo={tipo} c={c} setC={setC} />}
       {tipo === "calculadora" && <Formulas c={c} setC={setC} />}
-      {tipo !== "pdf_directo" && <ResultadoEd tipo={tipo} c={c} setC={setC} recursos={recursos} />}
+      {!medida && tipo !== "pdf_directo" && <ResultadoEd tipo={tipo} c={c} setC={setC} recursos={recursos} />}
       {tipo === "pdf_directo" && <section><h2>Texto debajo de la promesa</h2><textarea aria-label="Texto debajo de la promesa" rows={3} value={c.resultado.intro ?? ""} onChange={(e) => setC({ resultado: { ...c.resultado, intro: e.target.value } })} /></section>}
       <CasosEd f={f} set={set} setC={setC} recursos={recursos} />
 
-      <section><h2>WhatsApp y PDF</h2>
+      {medida ? <section><h2>WhatsApp</h2>
+        <div className="grid">
+          <label className="f">Número, con prefijo<input type="text" inputMode="tel" value={c.whatsapp.numero} onChange={(e) => setC({ whatsapp: { ...c.whatsapp, numero: e.target.value.replace(/\D/g, "") } })} /></label>
+          <label className="f w3">Mensaje, si la página no pone otro<textarea rows={2} value={c.whatsapp.mensaje} onChange={(e) => setC({ whatsapp: { ...c.whatsapp, mensaje: e.target.value } })} /></label>
+        </div>
+      </section> : <section><h2>WhatsApp y PDF</h2>
         <div className="grid">
           <label className="f w3">Frase antes de los botones<textarea rows={2} value={c.whatsapp.texto ?? ""} onChange={(e) => setC({ whatsapp: { ...c.whatsapp, texto: e.target.value } })} /></label>
           <label className="f w3">Mensaje que llega ya escrito<textarea rows={2} value={c.whatsapp.mensaje} onChange={(e) => setC({ whatsapp: { ...c.whatsapp, mensaje: e.target.value } })} /></label>
@@ -105,7 +126,7 @@ function Ficha({ inicial, recursos, enlaces, leerEnlacesDeNuevo, editor, aviso, 
           <label className="f">{tipo === "pdf_directo" ? "Enlace del PDF" : "PDF ya hecho (vacío: se crea con su resultado)"}<input type="url" placeholder="https://…" value={c.pdf.url ?? ""} onChange={(e) => setC({ pdf: { ...c.pdf, url: e.target.value.trim() } })} /></label>
         </div>
         <label className="ck"><input type="checkbox" checked={c.pdf.activo} onChange={(e) => setC({ pdf: { ...c.pdf, activo: e.target.checked } })} /> Ofrecer el PDF</label>
-      </section>
+      </section>}
 
       <section><h2>Envío</h2>
         <div className="grid">
@@ -123,6 +144,11 @@ function Ficha({ inicial, recursos, enlaces, leerEnlacesDeNuevo, editor, aviso, 
         {seguro && <button type="button" className="btn ghost" onClick={() => setSeguro(false)}>No</button>}
       </section>
     </fieldset>
+    {medida && editor && <section className="lmg lmg-fuera">
+      <details className="box"><summary>Traer un artefacto</summary><Traer onTraer={async (html) => { await apuntarTraida(eid, f.id, html); set({ html }); setVez((n) => n + 1); window.scrollTo({ top: 0 }); }}><p className="sub">Sustituye la página que ves. Las versiones que hizo el agente siguen en el chat.</p></Traer></details>
+      <details className="box"><summary>Ver el código</summary><textarea aria-label="Código de la página" rows={16} spellCheck={false} maxLength={MAX_HTML} value={f.html} onChange={(e) => set({ html: e.target.value })} /></details>
+    </section>}
+    </>
   );
 }
 

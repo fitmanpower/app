@@ -1,13 +1,14 @@
 // Motor de los lead magnets: qué guarda «config», cómo se elige el resultado de cada persona y las reglas de copy.
 // Funciones puras, sin React ni base de datos. La función mkt-ia-lead-magnet lleva una copia: tras cambiarlo, npm run copiar-lead-magnets.
 
-export type TipoLM = "hibrido_2_pasos" | "quiz_diagnostico" | "guia_interactiva" | "calculadora" | "pdf_directo";
+export type TipoLM = "hibrido_2_pasos" | "quiz_diagnostico" | "guia_interactiva" | "calculadora" | "pdf_directo" | "medida";
 export const TIPOS: { k: TipoLM; t: string; ico: string; d: string }[] = [
   { k: "hibrido_2_pasos", t: "2 preguntas y resultado", ico: "⚡", d: "Dos toques y sale un plan personalizado, con PDF y WhatsApp." },
   { k: "quiz_diagnostico", t: "Test con diagnóstico", ico: "🧭", d: "Varias preguntas: cada respuesta suma a un perfil y sale el que más se repite." },
   { k: "guia_interactiva", t: "Guía por pasos", ico: "📖", d: "Los bloques se leen de uno en uno, sin preguntas." },
   { k: "calculadora", t: "Calculadora", ico: "🧮", d: "Pide números y los usa en fórmulas dentro del resultado." },
   { k: "pdf_directo", t: "PDF directo", ico: "📄", d: "La promesa y un botón para descargar un PDF ya hecho." },
+  { k: "medida", t: "Página a medida", ico: "✨", d: "La hace el agente de IA hablando contigo, o traes un artefacto. Se mide igual." },
 ];
 
 /** «texto» es cómo se escribe la opción dentro de una frase: «mi plan con {{dulce}}». «perfil», a qué perfil suma (test). */
@@ -33,7 +34,7 @@ export type Entrega = { proveedor: "zerochats" | "ia_interna"; palabra_clave: st
 export type Caso = { id?: string; nombre: string; edad?: number | null; kilos_perdidos?: number | null; cita?: string; tema?: string; foto_url?: string };
 export type RecursoPublico = { id: string; categoria: string; titulo: string; texto: string };
 /** Lo que ve la página pública (rpc mkt_lm_publico): nunca lleva la configuración de envío. */
-export type LMPublico = { slug: string; cta: string; nombre: string; tipo: TipoLM; promesa: string; config: Config; casos: Caso[]; recursos: RecursoPublico[] };
+export type LMPublico = { slug: string; cta: string; nombre: string; tipo: TipoLM; promesa: string; config: Config; casos: Caso[]; recursos: RecursoPublico[]; /** Solo en las páginas a medida. */ html?: string };
 
 /** Respuestas de una persona: id de la opción (o el número) y, si es libre, lo que ha escrito en «<pregunta>_texto». */
 export type Respuestas = Record<string, string>;
@@ -50,14 +51,16 @@ export const claveDe = (t: string, usadas: string[], base = "opcion") => {
 };
 
 export const entregaVacia = (cta = ""): Entrega => ({ proveedor: "zerochats", palabra_clave: cta, mensaje_envio: "", instrucciones_ia: "", auto_publicar: false });
+/** Tipos sin preguntas ni resultado de los de la app. */
+const sinPartes = (t: TipoLM) => t === "pdf_directo" || t === "medida";
 export function configVacia(tipo: TipoLM): Config {
   const op = (t: string, i: number): Opcion => ({ id: `opcion_${i}`, t, texto: t.toLowerCase() });
   const pregunta = (n: number): Pregunta => tipo === "calculadora"
     ? { id: `dato_${n}`, titulo: `Dato ${n}`, tipo: "numero", opciones: [] }
     : { id: `pregunta_${n}`, titulo: `Pregunta ${n}`, opciones: [op("Opción 1", 1), op("Opción 2", 2)] };
   return {
-    preguntas: tipo === "guia_interactiva" || tipo === "pdf_directo" ? [] : [pregunta(1), pregunta(2)],
-    resultado: { titulo: tipo === "pdf_directo" ? "" : "Tu resultado", bloques: tipo === "pdf_directo" ? [] : [{ id: "bloque", titulo: "Primer bloque", texto: "" }] },
+    preguntas: tipo === "guia_interactiva" || sinPartes(tipo) ? [] : [pregunta(1), pregunta(2)],
+    resultado: { titulo: sinPartes(tipo) ? "" : "Tu resultado", bloques: sinPartes(tipo) ? [] : [{ id: "bloque", titulo: "Primer bloque", texto: "" }] },
     casos: { titulo: "Personas que ya lo han hecho", max: 2, auto: false },
     whatsapp: { numero: WHATSAPP, mensaje: "Carlos, he visto tu guía y quiero saber más", boton: "Hablar con Carlos por WhatsApp" },
     pdf: { activo: true, boton: "Descargar mi plan en PDF" },
@@ -180,10 +183,11 @@ export function textosDe(c: Config, promesa = "", e?: Partial<Entrega>): string[
 export const avisosCopy = (c: Config, promesa = "", e?: Partial<Entrega>) => [...new Set(textosDe(c, promesa, e).flatMap(revisarCopy))];
 
 /** Lo que falta para poder publicar. */
-export function faltaPara(tipo: TipoLM, promesa: string, slug: string, c: Config): string[] {
+export function faltaPara(tipo: TipoLM, promesa: string, slug: string, c: Config, html = ""): string[] {
   const out: string[] = [];
   if (!promesa.trim()) out.push("Escribe la promesa.");
   if (!SLUG.test(slug)) out.push("Falta la dirección (solo minúsculas, números y guiones).");
+  if (tipo === "medida") { if (!html.trim()) out.push("Aún no hay página: pídesela al agente o trae un artefacto."); return out; }
   if (tipo === "pdf_directo") { if (!c.pdf.url) out.push("Pon el enlace del PDF (https://…)."); return out; }
   if (tipo === "hibrido_2_pasos" && c.preguntas.length !== 2) out.push("Este tipo lleva 2 preguntas justas.");
   if ((tipo === "quiz_diagnostico" || tipo === "calculadora") && !c.preguntas.length) out.push("Añade al menos una pregunta.");

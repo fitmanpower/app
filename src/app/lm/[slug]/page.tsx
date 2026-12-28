@@ -19,7 +19,7 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1, them
 
 async function Contenido({ params, searchParams }: Props) {
   const [{ slug }, q] = await Promise.all([params, searchParams]);
-  return <PaginaLM slug={slug} lm={await leerPublico(slug).catch(() => null)} prueba={q.prueba === "1"} />;
+  return <PaginaLM slug={slug} lm={await leerPublico(slug).catch(() => null)} prueba={q.prueba === "1"} vivo={q.vivo === "1"} />;
 }
 
 export default function PaginaLeadMagnet(props: Props) {

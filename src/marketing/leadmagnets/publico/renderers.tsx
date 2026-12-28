@@ -83,6 +83,6 @@ function PdfDirecto({ lm, ses }: Props) {
   );
 }
 
-export const RENDERERS: Record<TipoLM, ComponentType<Props>> = {
+export const RENDERERS: Record<Exclude<TipoLM, "medida">, ComponentType<Props>> = {
   hibrido_2_pasos: ConPreguntas, quiz_diagnostico: ConPreguntas, calculadora: ConPreguntas, guia_interactiva: Guia, pdf_directo: PdfDirecto,
 };

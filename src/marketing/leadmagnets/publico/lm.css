@@ -49,3 +49,7 @@
 .lmp-nota{font-size:14px;color:var(--mut);text-align:center}
 .lmp-nota:empty{display:none}
 @media(prefers-reduced-motion:reduce){.lmp-barra i{transition:none}}
+/* página a medida: ocupa la pantalla entera y se desplaza por dentro */
+.lmp-medida{position:fixed;inset:0;display:flex}
+.lmp-medida iframe{flex:1;width:100%;height:100%;border:0;background:#fff}
+.lmp-aviso{position:fixed;left:16px;right:16px;bottom:16px;max-width:480px;margin:0 auto!important;padding:12px 16px;border-radius:10px;background:var(--ink);color:#fff;font-size:15px}

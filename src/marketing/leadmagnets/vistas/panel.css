@@ -62,3 +62,30 @@
 .lmg-elegir{display:flex;flex-direction:column;gap:8px;margin:12px 0;align-items:flex-start}
 .lmg-elegir .ck{color:var(--ink)}
 @media(max-width:600px){.lmg-cab{position:static}.lmg-datos p>b,.lmg-corto p>b{display:block}.lmg-top>div{grid-template-columns:minmax(0,1fr) 60px 44px}}
+/* agente: chat a un lado y la página al otro */
+.lmg-dos{display:grid;grid-template-columns:minmax(0,1fr) 390px;gap:18px;align-items:stretch;margin-top:10px}
+.lmg-chat{display:flex;flex-direction:column;gap:10px;height:680px;min-width:0}
+.lmg-chat .alert{margin:0}
+.lmg-turnos{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:14px;padding-right:4px;overflow-wrap:anywhere}
+.lmg-turnos p{margin:0;white-space:pre-line}
+.lmg-turno{display:flex;flex-direction:column;gap:8px}
+.lmg-turno .yo{align-self:flex-end;max-width:85%;background:var(--soft);border-radius:12px;padding:9px 13px}
+.lmg-turno .ia{align-self:flex-start;max-width:92%;display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.lmg-turno .ia.mal{color:var(--bad,#b42318)}
+.lmg-ideas{display:flex;flex-direction:column;gap:6px;align-items:flex-start;margin-top:12px}
+.lmg-ideas .btn{text-align:left;white-space:normal;height:auto}
+.lmg-chat form{display:flex;flex-direction:column;gap:8px}
+.lmg-chat form textarea{width:100%}
+.lmg-chat form .bar,.lmg-agente>.bar,.lmg-traer .bar{margin:0}
+.lmg-agente>.bar h2{margin:0}
+.lmg-previa{height:680px;border:1px solid var(--line);border-radius:18px;overflow:hidden;background:#fff;display:flex}
+.lmg-previa iframe{flex:1;border:0;width:100%;height:100%}
+.lmg-previa .empty{margin:auto;color:#555;border:0}
+.lmg-traer{display:flex;flex-direction:column;gap:12px}
+.lmg-traer p{margin:0}
+.lmg-traer textarea{font-family:ui-monospace,monospace!important;font-size:12.5px!important}
+.lmg-solo-movil{display:none}
+@media(max-width:900px){.lmg-solo-movil{display:flex}.lmg-dos{grid-template-columns:minmax(0,1fr)}.lmg-chat{height:auto}.lmg-turnos{max-height:60vh}.lmg-agente[data-ver=chat] .lmg-previa,.lmg-agente[data-ver=pagina] .lmg-chat{display:none}.lmg-previa{height:75vh}}
+.lmg-fuera{margin-top:8px}
+.lmg-fuera details>form,.lmg-fuera details>textarea{margin-top:12px}
+.lmg-fuera details>textarea{width:100%;font-family:ui-monospace,monospace;font-size:12.5px}

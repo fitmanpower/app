@@ -9,8 +9,10 @@ export type LM = {
   id: string; cta: string; nombre: string; estado: string; link: string; slug: string | null; enlace_slug: string | null; tipo: TipoLM | null; promesa: string;
   config: Config; pieza_ids: string[]; caso_ids: string[]; origen: "manual" | "auto_contenido"; auto_cfg: Record<string, unknown>; entrega_cfg: Entrega;
   publicado: boolean; actualizado: string;
+  /** La página, si es a medida. En la lista no se lee (pesa). */
+  html: string;
 };
-export type Metricas = { lead_magnet_id: string; respuestas: number; semana: number; pdf: number; cta: number; ultima: string | null; top: { p: string; v: string; n: number }[] };
+export type Metricas = { lead_magnet_id: string; visitas: number; semana: number; respuestas: number; pdf: number; cta: number; ultima: string | null; top: { p: string; v: string; n: number }[]; clics: { v: string; n: number }[] };
 export type Categoria = "caso_exito" | "bloque_valor" | "objecion" | "cta";
 export const CATEGORIAS: { k: Categoria; t: string; ico: string }[] = [
   { k: "caso_exito", t: "Casos de éxito", ico: "🏆" }, { k: "bloque_valor", t: "Bloques de valor", ico: "💡" }, { k: "objecion", t: "Objeciones", ico: "💬" }, { k: "cta", t: "Llamadas a la acción", ico: "👉" },
@@ -26,7 +28,7 @@ export const corto = (slug: string) => `${WEB}/l/${slug}`;
 const CAMPOS = "id,cta,nombre,estado,link,slug,enlace_slug,tipo,promesa,config,pieza_ids,caso_ids,origen,auto_cfg,entrega_cfg,publicado,actualizado";
 const aLM = (f: Record<string, unknown>): LM => ({
   ...(f as unknown as LM), config: f.tipo ? normalizar(f.config, f.tipo as TipoLM) : configVacia("hibrido_2_pasos"),
-  entrega_cfg: { ...entregaVacia(String(f.cta ?? "")), ...(f.entrega_cfg as Partial<Entrega>) }, pieza_ids: (f.pieza_ids as string[]) ?? [], caso_ids: (f.caso_ids as string[]) ?? [],
+  entrega_cfg: { ...entregaVacia(String(f.cta ?? "")), ...(f.entrega_cfg as Partial<Entrega>) }, pieza_ids: (f.pieza_ids as string[]) ?? [], caso_ids: (f.caso_ids as string[]) ?? [], html: String(f.html ?? ""),
 });
 
 export async function leerTodos(eid: string): Promise<LM[]> {
@@ -35,7 +37,7 @@ export async function leerTodos(eid: string): Promise<LM[]> {
   return (data ?? []).map(aLM);
 }
 export async function leerUno(eid: string, id: string): Promise<LM | null> {
-  const { data, error } = await supabase().from("mkt_lead_magnets").select(CAMPOS).eq("empresa_id", eid).eq("id", id).maybeSingle();
+  const { data, error } = await supabase().from("mkt_lead_magnets").select(`${CAMPOS},html`).eq("empresa_id", eid).eq("id", id).maybeSingle();
   fallo(error);
   return data ? aLM(data) : null;
 }
@@ -49,7 +51,7 @@ export async function guardar(eid: string, id: string, cambios: Partial<Omit<LM,
 }
 
 /** Crea la página de una palabra clave, sin publicar. Si la palabra ya estaba en el calendario se completa su ficha, sin perder nada. */
-export async function crear(eid: string, d: { cta: string; tipo: TipoLM } & Partial<Pick<LM, "nombre" | "promesa" | "slug" | "config" | "caso_ids" | "pieza_ids" | "origen" | "auto_cfg" | "entrega_cfg">>): Promise<string> {
+export async function crear(eid: string, d: { cta: string; tipo: TipoLM } & Partial<Pick<LM, "nombre" | "promesa" | "slug" | "config" | "caso_ids" | "pieza_ids" | "origen" | "auto_cfg" | "entrega_cfg" | "html">>): Promise<string> {
   const cta = claveCta(d.cta), id = idLM(cta), sb = supabase();
   if (!cta) throw new Error("Escribe la palabra clave.");
   const antes = await leerUno(eid, id);
@@ -62,7 +64,7 @@ export async function crear(eid: string, d: { cta: string; tipo: TipoLM } & Part
   while (cogidos.has(slug)) slug = `${base.slice(0, 36)}-${i++}`;
   const fila = {
     slug, enlace_slug: slug, tipo: d.tipo, promesa: d.promesa ?? "", config: d.config ?? configVacia(d.tipo), pieza_ids: d.pieza_ids ?? [], caso_ids: d.caso_ids ?? [],
-    origen: d.origen ?? "manual", auto_cfg: d.auto_cfg ?? {}, entrega_cfg: d.entrega_cfg ?? entregaVacia(cta), publicado: false, actualizado: new Date().toISOString(),
+    origen: d.origen ?? "manual", auto_cfg: d.auto_cfg ?? {}, entrega_cfg: d.entrega_cfg ?? entregaVacia(cta), publicado: false, actualizado: new Date().toISOString(), html: d.html ?? "",
     nombre: antes?.nombre || d.nombre || "",
   };
   const { error } = antes ? await sb.from("mkt_lead_magnets").update(fila).eq("empresa_id", eid).eq("id", id)
@@ -130,15 +132,46 @@ export function casosDe(rs: Recurso[], ids: string[], c: Config["casos"]): Caso[
 export async function leerParaPrueba(slug: string): Promise<LMPublico | null> {
   const sb = supabase();
   if (!(await sb.auth.getSession()).data.session) return null;
-  const { data, error } = await sb.from("mkt_lead_magnets").select(`empresa_id,${CAMPOS}`).eq("slug", slug).maybeSingle();
+  const { data, error } = await sb.from("mkt_lead_magnets").select(`empresa_id,html,${CAMPOS}`).eq("slug", slug).maybeSingle();
   if (error || !data) return null;
   const lm = aLM(data), rs = await leerRecursos(String(data.empresa_id));
   if (!lm.tipo) return null;
+  return { ...paraVer(lm, rs), slug };
+}
+/** Lo que recibe la página, hecho con lo que hay en el editor. */
+export function paraVer(lm: LM, rs: Recurso[]): LMPublico {
   return {
-    slug, cta: lm.cta, nombre: lm.nombre, tipo: lm.tipo, promesa: lm.promesa, config: lm.config, casos: casosDe(rs, lm.caso_ids, lm.config.casos),
+    slug: lm.slug ?? "", html: lm.html, cta: lm.cta, nombre: lm.nombre, tipo: lm.tipo as TipoLM, promesa: lm.promesa, config: lm.config, casos: casosDe(rs, lm.caso_ids, lm.config.casos),
     recursos: (lm.config.recurso_ids ?? []).map((i) => rs.find((r) => r.id === i && r.activo && !esCaso(r))).filter((r): r is Recurso => !!r)
       .map((r) => ({ id: r.id, categoria: r.categoria, titulo: r.titulo, texto: r.contenido.texto ?? "" })),
   };
+}
+
+/* ---------- agente de IA ---------- */
+export type CambiosIA = { nombre?: string; promesa?: string; config?: Config; mensaje_envio?: string; instrucciones_ia?: string };
+/** Un mensaje al agente y lo que contestó. Si cambió algo, trae la versión entera (html o cambios.config). */
+export type Turno = { id: string; peticion: string; respuesta: string; estado: "haciendo" | "lista" | "error"; html: string | null; cambios: CambiosIA | null; avisos: string[]; created_at: string };
+const leerFallo = async (error: unknown) => {
+  const r = (error as { context?: Response }).context, j = r && typeof r.json === "function" ? await r.json().catch(() => null) : null;
+  return new Error(j?.error || "La IA no está disponible ahora mismo.");
+};
+export async function leerCharla(eid: string, id: string): Promise<Turno[]> {
+  const { data, error } = await supabase().from("mkt_lm_charla").select("id,peticion,respuesta,estado,html,cambios,avisos,created_at").eq("empresa_id", eid).eq("lead_magnet_id", id)
+    .order("created_at", { ascending: false }).limit(30);
+  fallo(error);
+  // Si la función se cortó a medias, la fila se queda en «haciendo»: a los 7 minutos se da por fallida.
+  return ((data ?? []) as Turno[]).reverse().map((t) => (t.estado === "haciendo" && Date.now() - Date.parse(t.created_at) > 7 * 60e3 ? { ...t, estado: "error", respuesta: "Se cortó antes de terminar. Vuelve a pedirlo." } : t));
+}
+/** Manda un mensaje con la página tal como está en el editor. Contesta en segundo plano: aparece en la charla aunque se cierre la app. */
+export async function pedirAlAgente(eid: string, lm: Pick<LM, "id" | "nombre" | "promesa" | "config" | "html">, mensaje: string) {
+  const { error } = await supabase().functions.invoke("mkt-ia-lead-magnet", { body: { accion: "charla", empresa: eid, id: lm.id, mensaje, nombre: lm.nombre, promesa: lm.promesa, config: lm.config, html: lm.html } });
+  if (error) throw await leerFallo(error);
+}
+/** Guarda en la charla una página traída de fuera, para poder volver a ella. */
+export async function apuntarTraida(eid: string, id: string, html: string) {
+  const sb = supabase(), { data } = await sb.auth.getSession();
+  const { error } = await sb.from("mkt_lm_charla").insert({ empresa_id: eid, lead_magnet_id: id, autor: data.session?.user.id, estado: "lista", peticion: "He traído una página ya hecha.", respuesta: "Página cargada.", html });
+  fallo(error);
 }
 
 /* ---------- contenido → lead magnet → envío ---------- */
@@ -146,10 +179,7 @@ export type Generado = { cta: string; nombre: string; promesa: string; tipo: Tip
 /** La IA lee la pieza y propone el lead magnet entero. No guarda nada. */
 export async function generarDesdeContenido(eid: string, pieza: string, tipo: TipoLM): Promise<Generado> {
   const { data, error } = await supabase().functions.invoke("mkt-ia-lead-magnet", { body: { accion: "generar", empresa: eid, pieza, tipo } });
-  if (error) {
-    const r = (error as { context?: Response }).context, j = r && typeof r.json === "function" ? await r.json().catch(() => null) : null;
-    throw new Error(j?.error || "La IA no está disponible ahora mismo.");
-  }
+  if (error) throw await leerFallo(error);
   return data as Generado;
 }
 export type EntregaLista = { id: string; cta: string; pagina: string; enlace: string; enlace_destino: string | null; enlace_al_dia: boolean; proveedor: string; mensaje_envio: string; instrucciones_ia: string; auto_publicar: boolean };
