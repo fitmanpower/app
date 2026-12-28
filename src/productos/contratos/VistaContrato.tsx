@@ -2,15 +2,15 @@
 // Un contrato: el documento, a quién se ha avisado y qué se puede hacer con él.
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
-import { ESTADOS, MOMENTOS, PAPELES, pendiente } from "./contrato";
+import { ESTADOS, MOMENTOS, nombreVar, PAPELES, pendiente } from "./contrato";
 import { abrirPdf, anularContrato, enlaceFirma, leerContrato, reenviarContrato, resumenEmails, type Contrato, type Evento } from "./datos";
 import { Documento } from "./Documento";
 import { EnviarContrato } from "./Enviar";
 
 const hora = (s: string) => new Date(s).toLocaleString("es-ES", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
-const TIPOS: Record<string, string> = { enviado: "Enviado para firmar", visto: "Abierto", recordatorio: "Recordatorio", firmado: "Firmado", caducado: "Caducado sin firmar", anulado: "Anulado" };
+const TIPOS: Record<string, string> = { enviado: "Enviado para firmar", visto: "Abierto", recordatorio: "Recordatorio", firmado: "Firmado", caducado: "Caducado sin firmar", anulado: "Anulado", importado: "Traído de GoHighLevel" };
 const deQuien = (p?: string) => PAPELES.find((x) => x.k === p)?.t.toLowerCase() ?? "";
 
 export function VistaContrato({ id }: { id: string }) {
@@ -43,7 +43,8 @@ export function VistaContrato({ id }: { id: string }) {
             <button type="button" className="btn ghost danger" disabled={yendo} onClick={() => window.confirm("¿Anular este contrato? Ya no se podrá firmar.") && void hacer(async () => { await anularContrato(c.id); return "Contrato anulado"; })}>Anular</button></>}
         </div></div>
       <div className="ct-detalle">
-        <div className="ct-previa"><Documento texto={c.texto} valores={{ ...c.valores, numero: c.numero }} empresa={c.empresa_firma} cliente={{ nombre: c.cliente_nombre, firma: c.firma?.imagen, cuando: c.firmado_at ? `Firmado el ${hora(c.firmado_at)}` : "Sin firmar" }} para={c.para} /></div>
+        <div className="ct-previa">{c.ghl_id && <section className="pr-caja"><h2>Firmado en GoHighLevel</h2><p className="pr-nota">El texto completo está en el PDF firmado. Estos son los datos que rellenó.</p><dl className="ct-datos">
+          {(["nombre", "dni", "domicilio", "comentarios"] as const).filter((k) => c.valores[k]).map((k) => <Fragment key={k}><dt>{nombreVar(k)}</dt><dd>{c.valores[k]}</dd></Fragment>)}</dl></section>}<Documento texto={c.texto} valores={{ ...c.valores, numero: c.numero }} empresa={c.ghl_id ? undefined : c.empresa_firma} cliente={{ nombre: c.cliente_nombre, firma: c.firma?.imagen, cuando: c.firmado_at ? `Firmado el ${hora(c.firmado_at)}` : "Sin firmar" }} para={c.para} /></div>
         <aside>
           <section className="pr-caja"><h2>Personas</h2><dl className="ct-datos">
             <dt>{c.para === "equipo" ? "Equipo" : "Cliente"}</dt><dd>{c.cliente_nombre}<small>{c.cliente_email || "sin email: lo pone al firmar"}</small></dd>
