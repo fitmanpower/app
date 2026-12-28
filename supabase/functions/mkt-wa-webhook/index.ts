@@ -302,14 +302,17 @@ async function resumirVideoMensaje(eid: string, mid: string, texto: string) {
   await db.from("mkt_mensajes").update({ transcripcion: frase }).eq("empresa_id", eid).eq("mid", mid);
   return frase;
 }
-/** Nota de voz original (OGG) que guarda el servidor de WhatsApp. Pesa unas 10 veces menos que la copia en MP4. */
+/** Nota de voz original (OGG) que guarda el servidor de WhatsApp. Pesa unas 10 veces menos que la copia en MP4.
+ *  Se lee por trozos: descodificar de golpe una de 20 minutos agotaba la memoria de la función. */
 async function audioOriginal(eid: string, inst: string, mid: string): Promise<Blob | null> {
-  const j = await evo(await servidor(eid), `/chat/getBase64FromMediaMessage/${encodeURIComponent(inst)}`, { message: { key: { id: mid.slice(3) } }, convertToMp4: false });
-  if (!j?.base64) return null;
-  return new Blob([Uint8Array.from(atob(String(j.base64)), (c) => c.charCodeAt(0))], { type: String(j.mimetype || "audio/ogg").split(";")[0] });
+  const a = await flujoEvo(await servidor(eid), inst, mid, false);
+  const datos = await new Response(a.flujo).blob();
+  return datos.size ? datos.slice(0, datos.size, a.leido.mime || "audio/ogg") : null;
 }
 /** Desde este tamaño (minuto y medio), Gemini rechaza casi siempre la copia en MP4 por «corrupted, or malformed»: se empieza por el original. */
 const MP4_GRANDE = 1.4e6;
+/** Notas de más de 5 minutos: necesitan más tiempo y se transcriben de una en una. */
+const esLarga = (adj: string) => Number(adj.split("|")[3]) > 300;
 /** Descarga la nota de voz de un mensaje, la transcribe y guarda el texto en el mensaje. */
 async function transcribirMensaje(eid: string, mid: string, adj: string) {
   const [donde, mime = ""] = adj.replace(/^(evo|st):/, "").split("|");
@@ -318,18 +321,21 @@ async function transcribirMensaje(eid: string, mid: string, adj: string) {
   const original = (inst: string) => async () => { const blob = await audioOriginal(eid, inst, mid); return blob?.size ? { blob, mime: blob.type } : null; };
   if (adj.startsWith("evo:")) vias.push(original(donde));
   else if (adj.startsWith("st:")) {
-    const [{ data: copia }, { data: m }] = await Promise.all([
-      db.storage.from(BUCKET).download(donde), db.from("mkt_mensajes").select("conv_id").eq("empresa_id", eid).eq("mid", mid).maybeSingle()]);
-    if (copia?.size) vias.push(() => Promise.resolve({ blob: copia, mime: tipo }));
-    if (tipo === "audio/mp4" && mid.startsWith("wa:") && m?.conv_id) vias[(copia?.size ?? 0) > MP4_GRANDE ? "unshift" : "push"](original(m.conv_id));
+    const corte = donde.lastIndexOf("/"), nombre = donde.slice(corte + 1);
+    const [{ data: hay }, { data: m }] = await Promise.all([
+      db.storage.from(BUCKET).list(donde.slice(0, corte), { search: nombre }), db.from("mkt_mensajes").select("conv_id").eq("empresa_id", eid).eq("mid", mid).maybeSingle()]);
+    // La copia solo se descarga si le toca: así no ocupa memoria mientras se prueba con el original.
+    vias.push(async () => { const { data: copia } = await db.storage.from(BUCKET).download(donde); return copia?.size ? { blob: copia, mime: tipo } : null; });
+    const pesa = Number(hay?.find((x) => x.name === nombre)?.metadata?.size) || 0;
+    if (tipo === "audio/mp4" && mid.startsWith("wa:") && m?.conv_id) vias[pesa > MP4_GRANDE ? "unshift" : "push"](original(m.conv_id));
   }
   let fallo: unknown = null;
   for (const via of vias) {
     try {
       const a = await via();
       if (!a) continue;
-      const { lineas } = await transcribir(db, eid, { ...a, que: "Es una nota de voz de WhatsApp." }, 100e3);
-      const texto = (juntar(lineas, 1e6).map((l) => l.t).join(" ") || "(sin voz)").slice(0, 8000);
+      const { lineas } = await transcribir(db, eid, { ...a, que: "Es una nota de voz de WhatsApp." }, esLarga(adj) ? 130e3 : 100e3);
+      const texto = (juntar(lineas, 1e6).map((l) => l.t).join(" ") || "(sin voz)").slice(0, 60000);
       await db.from("mkt_mensajes").update({ transcripcion: texto }).eq("empresa_id", eid).eq("mid", mid);
       return texto;
     } catch (e) {
@@ -339,9 +345,9 @@ async function transcribirMensaje(eid: string, mid: string, adj: string) {
   }
   throw fallo ?? new Error("El servidor ya no tiene este audio");
 }
-/** Pide a Evolution el archivo de un mensaje y lo sube a Storage sin cargarlo entero en memoria:
- *  lee la respuesta JSON por trozos, decodifica el campo "base64" sobre la marcha y lo envía en streaming. */
-async function evoAStorage(s: { url: string; key: string }, inst: string, mid: string, mp4: boolean, ruta: string, tipo: string): Promise<boolean> {
+/** Pide a Evolution el archivo de un mensaje sin cargarlo entero en memoria: lee la respuesta JSON por trozos
+ *  y decodifica el campo "base64" sobre la marcha. «leido» se va rellenando mientras se consume el flujo. */
+async function flujoEvo(s: { url: string; key: string }, inst: string, mid: string, mp4: boolean): Promise<{ flujo: ReadableStream<Uint8Array>; leido: { alguno: boolean; mime: string } }> {
   const r = await fetch(`${s.url}/chat/getBase64FromMediaMessage/${encodeURIComponent(inst)}`, {
     method: "POST", headers: { apikey: s.key, "content-type": "application/json" },
     body: JSON.stringify({ message: { key: { id: mid.slice(3) } }, convertToMp4: mp4 }),
@@ -350,7 +356,8 @@ async function evoAStorage(s: { url: string; key: string }, inst: string, mid: s
   const MARCA = '"base64":"';
   const dec = new TextDecoder();
   const lector = r.body.getReader();
-  let previo = "", dentro = false, resto = "", fin = false, alguno = false;
+  const leido = { alguno: false, mime: "" };
+  let previo = "", dentro = false, resto = "", fin = false;
   const bytes = (b64: string) => { const bin = atob(b64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; };
   const flujo = new ReadableStream<Uint8Array>({
     async pull(ctl) {
@@ -362,7 +369,8 @@ async function evoAStorage(s: { url: string; key: string }, inst: string, mid: s
         if (!dentro) {
           t = previo + t;
           const i = t.indexOf(MARCA);
-          if (i < 0) { previo = t.slice(-MARCA.length); continue; }
+          leido.mime = t.slice(0, i < 0 ? t.length : i).match(/"mimetype":"([^";]+)[^"]*"/)?.[1] ?? leido.mime;
+          if (i < 0) { previo = t.slice(-300); continue; }
           dentro = true; t = t.slice(i + MARCA.length);
         }
         const q = t.indexOf('"');
@@ -370,19 +378,24 @@ async function evoAStorage(s: { url: string; key: string }, inst: string, mid: s
         t = resto + t.replace(/\\\//g, "/").replace(/[^A-Za-z0-9+/=]/g, "");
         const corte = fin ? t.length : t.length - (t.length % 4);
         resto = t.slice(corte);
-        if (corte) { alguno = true; ctl.enqueue(bytes(t.slice(0, corte))); return; }
+        if (corte) { leido.alguno = true; ctl.enqueue(bytes(t.slice(0, corte))); return; }
       }
     },
     cancel() { lector.cancel().catch(() => {}); },
   });
+  return { flujo, leido };
+}
+/** Copia a Storage el archivo de un mensaje según llega del servidor de WhatsApp. */
+async function evoAStorage(s: { url: string; key: string }, inst: string, mid: string, mp4: boolean, ruta: string, tipo: string): Promise<boolean> {
+  const { flujo, leido } = await flujoEvo(s, inst, mid, mp4);
   const sb = Deno.env.get("SUPABASE_URL")!, k = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
   const up = await fetch(`${sb}/storage/v1/object/${BUCKET}/${ruta.split("/").map(encodeURIComponent).join("/")}`, {
     method: "POST", body: flujo, duplex: "half",
     headers: { authorization: `Bearer ${k}`, apikey: k, "content-type": tipo, "x-upsert": "true", "cache-control": "max-age=3600" },
   } as RequestInit);
   const txt = await up.text();
-  if (!up.ok) { if (!alguno) return false; throw new Error(`Almacén ${up.status}: ${txt.slice(0, 160)}`); }
-  return alguno;
+  if (!up.ok) { if (!leido.alguno) return false; throw new Error(`Almacén ${up.status}: ${txt.slice(0, 160)}`); }
+  return leido.alguno;
 }
 /** Copia a Storage el archivo de un mensaje que solo está en el servidor de WhatsApp y apunta el mensaje a la copia
  *  (adjunto «st:…»): así sigue en la app aunque se desvincule el número o se borre la instancia. Devuelve la ruta, o null si el servidor ya no lo tiene. */
@@ -809,8 +822,9 @@ async function resumenNoche(): Promise<Record<string, number>> {
   return { pendientes: cola.length, hechos, saltados, fallos };
 }
 
-/** Notas de voz de los últimos 7 días sin transcribir (cron): de la más nueva a la más antigua, cuatro a la vez.
- *  Si un audio falla por él mismo se deja para más tarde (mkt_ia_cola), hasta 6 veces; si no hay ninguna IA libre, se para y sigue en la próxima. */
+/** Notas de voz de los últimos 7 días sin transcribir (cron): de la más nueva a la más antigua, cuatro a la vez; al final, de una en una, las largas y las que ya fallaron.
+ *  Si un audio falla por él mismo se deja para más tarde (mkt_ia_cola), hasta 6 veces; si no hay ninguna IA libre, se para y sigue en la próxima.
+ *  El intento se apunta ANTES de empezar: si un audio tumba la función entera, la próxima vez no se vuelve a empezar por él. */
 async function transcribirPendientes(): Promise<Record<string, unknown>> {
   const t0 = Date.now(), ahora = new Date().toISOString();
   const [prueba, { data: ms }, { data: cola }] = await Promise.all([
@@ -821,19 +835,30 @@ async function transcribirPendientes(): Promise<Record<string, unknown>> {
   ]);
   const previos = new Map((cola ?? []).map((c: any) => [c.mid as string, c as { intentos: number; proximo: string }]));
   const lista = (ms ?? []).filter((m: any) => { if (prueba.has(m.numero) || String(m.adjunto).startsWith("meta:")) return false; const c = previos.get(m.mid); return !c || (c.intentos < 6 && Date.parse(c.proximo) <= t0); }) as { mid: string; empresa_id: string; adjunto: string }[];
-  let hechos = 0, fallos = 0, i = 0, parar = false;
-  const obrero = async () => {
-    while (!parar && i < lista.length && Date.now() - t0 < 45e3) {
-      const m = lista[i++];
-      try { await transcribirMensaje(m.empresa_id, m.mid, m.adjunto); hechos++; }
-      catch (e) {
-        if (e instanceof LimiteIA && !e.propio) { parar = true; return; }
-        fallos++;
-        const n = (previos.get(m.mid)?.intentos ?? 0) + 1;
-        await db.from("mkt_ia_cola").upsert({ mid: m.mid, empresa_id: m.empresa_id, intentos: n, proximo: new Date(t0 + 10 * 60e3 * 3 ** n).toISOString(), error: String((e as Error).message ?? e).slice(0, 300), updated_at: ahora });
+  let hechos = 0, fallos = 0, parar = false;
+  const hacer = async (m: { mid: string; empresa_id: string; adjunto: string }) => {
+    const antes = previos.get(m.mid), n = (antes?.intentos ?? 0) + 1;
+    const nota = { mid: m.mid, empresa_id: m.empresa_id, intentos: n, proximo: new Date(t0 + 10 * 60e3 * 3 ** n).toISOString(), error: "La función se cortó a medias", updated_at: ahora };
+    await db.from("mkt_ia_cola").upsert(nota);
+    try {
+      await transcribirMensaje(m.empresa_id, m.mid, m.adjunto);
+      hechos++;
+      await db.from("mkt_ia_cola").delete().eq("mid", m.mid);
+    } catch (e) {
+      if (e instanceof LimiteIA && !e.propio) { // no es culpa del audio: el intento no cuenta
+        parar = true;
+        await (antes ? db.from("mkt_ia_cola").upsert({ ...nota, intentos: antes.intentos, proximo: antes.proximo, error: e.message }) : db.from("mkt_ia_cola").delete().eq("mid", m.mid));
+        return;
       }
+      fallos++;
+      await db.from("mkt_ia_cola").upsert({ ...nota, error: String((e as Error).message ?? e).slice(0, 300) });
     }
   };
-  await Promise.all([obrero(), obrero(), obrero(), obrero()]);
+  const aparte = (m: { mid: string; adjunto: string }) => esLarga(m.adjunto) || previos.has(m.mid);
+  const juntas = lista.filter((m) => !aparte(m)), solas = lista.filter(aparte);
+  const obrero = async (cola: typeof lista, hasta: number) => { while (!parar && cola.length && Date.now() - t0 < hasta) await hacer(cola.shift()!); };
+  await Promise.all([1, 2, 3, 4].map(() => obrero(juntas, 45e3)));
+  // Una larga puede tardar más de dos minutos y la función se corta a los 150 s: solo se empieza si queda tiempo.
+  await obrero(solas, 15e3);
   return { pendientes: lista.length, hechos, fallos, sin_ia: parar };
 }
