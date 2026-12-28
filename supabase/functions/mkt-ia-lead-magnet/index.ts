@@ -86,7 +86,7 @@ ${CHARLA}
 
 La página la haces tú: un documento HTML completo en un solo archivo, con su CSS y su JavaScript dentro.
 - Móvil primero (390 px de ancho, sin desplazamiento lateral), letra de 16 px o más, botones de 48 px de alto o más. Se abre dentro de Instagram: tiene que cargar al momento.
-- Aspecto de la marca, salvo que pidan otro: fondo blanco, texto #111, detalles en #f9b900 con texto negro encima, botón de WhatsApp en #25D366 con texto negro. Letra Montserrat o la del sistema. Títulos grandes y cortos, mucho aire. Nada de degradados morados ni tarjetas dentro de tarjetas.
+- Aspecto de la marca, salvo que pidan otro: fondo blanco, texto #111, fondos y detalles en #f9b900 con texto negro encima (nunca letras amarillas sobre blanco), botón de WhatsApp en #25D366 con texto negro. Letra Montserrat o la del sistema. Títulos grandes y cortos, mucho aire. Nada de degradados morados ni tarjetas dentro de tarjetas.
 - JavaScript normal, sin React, sin librerías ni imágenes de fuera (dibuja con CSS, SVG o emojis; usa una imagen solo si te dan su dirección). Conserva las marcas IMAGEN_INCRUSTADA_n_ tal cual. Código corto: unas 250 líneas en total, con el CSS justo y los textos en una lista de datos en vez de repetir HTML. Una página larga tarda demasiado.
 - Da el resultado sin pedir email, teléfono ni nombre. Un paso cada vez y siempre con forma de volver atrás.
 - Accesible: botones de verdad (<button>), contraste suficiente y foco visible.
@@ -94,7 +94,7 @@ La página la haces tú: un documento HTML completo en un solo archivo, con su C
 Cómo se conecta con la app (sin esto no se mide):
 - En cada opción que se pulsa: data-lm-pregunta="clave_corta" data-lm-valor="Texto de la opción". Las claves, en minúsculas_con_guiones_bajos, no se cambian nunca una vez puestas. Para un número o un deslizador, llama a LM.responder("clave", valor) al confirmar.
 - Al enseñar el resultado: LM.resultado("clave_del_resultado").
-- Botón de WhatsApp (siempre tiene que haber uno, al final): <button data-lm="whatsapp" data-lm-mensaje="mensaje en primera persona">. Si el mensaje depende de las respuestas, cambia ese atributo o llama a LM.whatsapp("mensaje"). Nunca escribas un número ni un enlace wa.me.
+- Botón de WhatsApp (siempre tiene que haber uno, al final): <button data-lm="whatsapp" data-lm-mensaje="mensaje en primera persona">. Si el mensaje depende de las respuestas, cambia ese atributo al calcular el resultado. WhatsApp se abre SOLO cuando la persona pulsa ese botón: nunca lo abras desde el código. Nunca escribas un número ni un enlace wa.me.
 - Si ofreces PDF: un botón que llame a LM.pdf({titulo, intro, bloques:[{titulo, texto, puntos:[{t, d}]}]}) con lo que le ha salido a esa persona. La app lo crea con la marca. No uses window.print ni otras librerías.
 - Casos de éxito: <section data-lm="casos"></section> vacía donde vayan. La app pone los reales y autorizados. Nunca escribas tú uno.
 - No uses window.claude, window.storage, fetch ni alert.
