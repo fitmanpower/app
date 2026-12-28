@@ -25,7 +25,10 @@ test("nombres de documento y enlace del PDF", () => {
   assert.equal(tituloDe("Contrato X - SIN Copiar"), "Contrato X - SIN");
   assert.equal(programaDe("Contrato X"), "X");
   assert.equal(rutaPdf("L", doc("Contrato X - Template", {})), "location/L/documents/d1/Contrato_X_-_Template.pdf");
+  assert.equal(rutaPdf("L", doc("Contrato GARANTÍA", {})), "location/L/documents/d1/Contrato_GARANT%CDA.pdf");
   const u = "https://services.leadconnectorhq.com/proposals/document/public/download-pdf?p=location/L/documents/d1/Contrato_GARANT%C3%8DA.pdf";
   assert.equal(enlaceEnEmail(`Hola\nDownload PDF\n[${u.replace("d1", "otro")}]\n[${u}]\n`, "d1"), u);
+  const latin1 = u.replace("%C3%8D", "%CD");
+  assert.equal(enlaceEnEmail(`[${latin1}]`, "d1"), latin1);
   assert.equal(enlaceEnEmail("nada", "d1"), null);
 });

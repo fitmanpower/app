@@ -38,7 +38,7 @@ async function bajar(url: string): Promise<Uint8Array | null> {
   return new TextDecoder().decode(b.slice(0, 5)) === "%PDF-" ? b : null;
 }
 async function pdfDe(c: Cred, d: DocGhl, contacto: string): Promise<Uint8Array | null> {
-  const directo = await bajar(`${API}/proposals/document/public/download-pdf?p=${encodeURIComponent(rutaPdf(c.loc, d))}`);
+  const directo = await bajar(`${API}/proposals/document/public/download-pdf?p=${rutaPdf(c.loc, d)}`);
   if (directo || !contacto) return directo;
   const { conversations } = await ghl(c, `/conversations/search?locationId=${c.loc}&contactId=${contacto}`, { version: "2021-04-15" });
   for (const v of conversations ?? []) {
