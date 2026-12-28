@@ -8,7 +8,7 @@ export type ContratoFila = {
   id: string; numero: string; token: string; compra_id: string | null; persona_id: string | null; plantilla_id: string | null; titulo: string; programa: string; cliente_nombre: string; cliente_email: string; cliente_telefono: string | null;
   closer_nombre: string | null; closer_email: string | null; coach_nombre: string | null; coach_email: string | null; estado: Estado; enviado_at: string; visto_at: string | null; caduca_at: string; firmado_at: string | null; pdf_ruta: string | null; recordatorios: number; para?: Para; equipo_id?: string | null;
 };
-export type Contrato = ContratoFila & { texto: string; valores: Valores; empresa_firma: { firmante?: string; cargo?: string; firma?: string }; firma: { imagen: string; ip: string; huella: string } | null };
+export type Contrato = ContratoFila & { /** Traído de GoHighLevel: sin texto, solo su PDF. */ ghl_id?: string | null; texto: string; valores: Valores; empresa_firma: { firmante?: string; cargo?: string; firma?: string }; firma: { imagen: string; ip: string; huella: string } | null };
 export type Evento = { id: number; tipo: string; datos: { momento?: string; papel?: string; para?: string; ok?: boolean; otra_vez?: boolean; motivo?: string; via?: Via }; at: string };
 /** Una venta con lo que hace falta para su contrato (mkt_ctr_ventas). */
 export type VentaContrato = {
