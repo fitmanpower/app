@@ -845,8 +845,10 @@ async function transcribirPendientes(): Promise<Record<string, unknown>> {
       hechos++;
       await db.from("mkt_ia_cola").delete().eq("mid", m.mid);
     } catch (e) {
-      if (e instanceof LimiteIA && !e.propio) { // no es culpa del audio: el intento no cuenta
+      if (e instanceof LimiteIA && !e.propio) {
         parar = true;
+        if (esLarga(m.adjunto)) return; // puede haber agotado el tiempo por su duración: el intento sí cuenta, para no repetirla cada 5 minutos
+        // No es culpa del audio: el intento no cuenta.
         await (antes ? db.from("mkt_ia_cola").upsert({ ...nota, intentos: antes.intentos, proximo: antes.proximo, error: e.message }) : db.from("mkt_ia_cola").delete().eq("mid", m.mid));
         return;
       }
