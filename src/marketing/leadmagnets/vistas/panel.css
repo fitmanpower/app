@@ -1,0 +1,64 @@
+/* Lead magnets en el panel. Usa las variables y piezas de contenido.css (btn, pill, seg, f, grid…). */
+.lmg{max-width:1040px}
+.lmg-lista{display:flex;flex-direction:column;gap:14px}
+.lmg-ficha{border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+.lmg-ficha header{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.lmg-ficha header>div{flex:1 1 240px;display:flex;flex-direction:column}
+.lmg-ficha header>div span{color:var(--mut)}
+.lmg-num{display:flex;flex-wrap:wrap;gap:8px 40px;margin:14px 0}
+.lmg-num dt{font-size:12.5px;font-weight:700;color:var(--mut)}
+.lmg-num dd{margin:0;font-size:26px;font-weight:800;line-height:1.15;font-variant-numeric:tabular-nums}
+.lmg-num small{font-size:12px;color:var(--mut)}
+.lmg-top{margin:0 0 14px}
+.lmg-top h3,.lmg-elegir h3{font-size:13px;margin:0 0 6px}
+.lmg-top>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(60px,180px) 48px;gap:12px;align-items:center;font-size:13px;padding:3px 0}
+.lmg-top i{height:8px;border-radius:4px;background:var(--soft);overflow:hidden}
+.lmg-top em{display:block;height:100%;background:var(--y);border-radius:4px}
+.lmg-top b{text-align:right;font-variant-numeric:tabular-nums}
+.lmg-datos{border-top:1px solid var(--line);padding-top:10px;font-size:13px}
+.lmg-datos p,.lmg-corto p{margin:4px 0}
+.lmg-datos p>b,.lmg-corto p>b{display:inline-block;min-width:104px}
+.lmg-datos .btn,.lmg-corto .btn{min-height:32px;padding:4px 10px;font-size:12.5px}
+.lmg a:not(.btn){color:inherit}
+.lmg-corto .bar{margin:0}
+.lmg-pieza{border:0;background:none;padding:2px 0;margin-right:12px;text-decoration:underline;cursor:pointer;text-align:left}
+.lmg-hueco{display:inline-block;white-space:normal;border-radius:8px;padding:6px 10px}
+.lmg-nuevo{border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin:0 0 18px;display:flex;flex-direction:column;gap:12px}
+.lmg-nuevo h2,.lmg-nuevo .sub,.lmg-nuevo .bar,.lmg-nuevo .meta{margin:0}
+.lmg-tipos{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}
+.lmg-tipos button,.lmg-piezas button{display:flex;flex-direction:column;gap:2px;text-align:left;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:10px 12px;cursor:pointer}
+.lmg-tipos span,.lmg-piezas span{font-size:12.5px;color:var(--mut)}
+.lmg-tipos button[aria-pressed=true],.lmg-piezas button[aria-pressed=true]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink);background:var(--soft)}
+.lmg-piezas{display:flex;flex-direction:column;gap:6px;max-height:320px;overflow:auto;padding:2px}
+.lmg-recursos{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;align-items:start}
+.lmg-recursos .lmg-nuevo{grid-column:1/-1}
+.lmg-recursos article{border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:6px;align-items:flex-start;font-size:13px}
+.lmg-recursos article.off{opacity:.6}
+.lmg-recursos p{margin:0;white-space:pre-line}
+.lmg-permiso{color:var(--ink)!important;font-weight:700}
+.lmg textarea{min-height:0;font:inherit;font-size:14px;font-weight:500;resize:vertical}
+/* ficha */
+.lmg-ed{border:0;padding:0;margin:0}
+.lmg-ed section{margin-top:30px}
+.lmg-ed section>h2{margin:0 0 10px}
+.lmg-cab{position:sticky;top:0;z-index:4;background:var(--bg);display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid var(--line);margin-bottom:12px}
+.lmg-cab .sp,.lmg-fila .sp{flex:1}
+.lmg-cab .meta{max-width:440px}
+.lmg-caja{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:12px;display:flex;flex-direction:column;gap:8px}
+.lmg-caja p{margin:0}
+.lmg-fila{display:flex;gap:8px 14px;align-items:center;flex-wrap:wrap}
+.lmg-fila>input{flex:1;font-weight:700}
+.lmg-fila select{max-width:260px}
+.lmg-op{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.lmg-op>input{flex:1 1 150px}
+.lmg-op>input.ico{flex:0 0 48px;text-align:center}
+.lmg-orden{display:inline-flex;gap:2px}
+.lmg-orden button{width:32px;height:32px;border:0;border-radius:6px;background:none;color:var(--mut);cursor:pointer}
+.lmg-orden button:hover:not(:disabled){background:var(--soft);color:var(--ink)}
+.lmg-orden button:disabled{opacity:.3}
+.lmg-cont{display:flex;flex-direction:column;gap:6px}
+.lmg-caja details.box{margin:0}
+.lmg-caja details .lmg-cont{margin-top:10px}
+.lmg-elegir{display:flex;flex-direction:column;gap:8px;margin:12px 0;align-items:flex-start}
+.lmg-elegir .ck{color:var(--ink)}
+@media(max-width:600px){.lmg-cab{position:static}.lmg-datos p>b,.lmg-corto p>b{display:block}.lmg-top>div{grid-template-columns:minmax(0,1fr) 60px 44px}}

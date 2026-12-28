@@ -1,5 +1,6 @@
 "use client";
 // Vistas del calendario: mes, semana, tablero por estado y lista de lead magnets.
+import Link from "next/link";
 import { useMarketing } from "../../Contexto";
 import { Chip, FilaLM, Tarjeta, soltarEn } from "../../componentes/Piezas";
 import { claveCta, estadoDe, hoy, huecosLibres, idLM, leerHueco, lunes, pd, sumaDias, titulo, ymd, type Plan } from "../../logica/contenido";
@@ -113,7 +114,7 @@ export function LeadMagnets() {
   const n = (f: (e: string) => boolean) => arr.filter((x) => f(est(x.k))).length;
   return (
     <>
-      <p className="sub">Cada palabra clave (CTA) entrega algo: una guía, una clase, un test… Marca si ya existe o si hay que prepararlo. Así cada pieza del calendario avisa si su lead magnet no está.</p>
+      <p className="sub">Cada palabra clave (CTA) entrega algo: una guía, una clase, un test… Marca si ya existe o si hay que prepararlo. Así cada pieza del calendario avisa si su lead magnet no está. Las páginas, sus respuestas y los casos de éxito están en <Link href="/marketing/lead-magnets">Marketing › Lead magnets</Link>.</p>
       <div className="lmsum">
         <span className="pill bad">⚠ {n((e) => e === "Por preparar")} por preparar</span>
         <span className="pill">{n((e) => !e)} sin marcar</span>

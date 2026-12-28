@@ -131,6 +131,7 @@ export function Lateral() {
 
           {(ve("/marketing/hoy") || ve("/comunidades") || ve("/emails") || ve("/salas")) && <div className="lat-sec">Marketing</div>}
           {item("/marketing/instagram", "Instagram", IG.includes(ruta), <span className="lat-ico" aria-hidden><LogoIg /></span>)}
+          {item("/marketing/lead-magnets", "Lead magnets", ruta.startsWith("/marketing/lead-magnets"), <span className="lat-ico" aria-hidden>🧲</span>)}
           {item("/comunidades", "Comunidades de WhatsApp", ruta.startsWith("/comunidades"), <span className="lat-ico" aria-hidden><IconoComunidad size={16} /></span>)}
           {item("/emails", "Emails", ruta.startsWith("/emails"), <span className="lat-ico" aria-hidden>✉️</span>)}
           {item("/salas", "Clases en directo", ruta.startsWith("/salas"), <span className="lat-ico" aria-hidden>🎓</span>)}

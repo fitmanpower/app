@@ -1,0 +1,51 @@
+/* Lead magnet público: blanco, negro y #f9b900; WhatsApp en #25D366. Pensado para el móvil. */
+.lmp{--y:#f9b900;--ink:#111;--mut:#555;--line:#e2e2dc;color-scheme:light;min-height:100dvh;background:#fff;color:var(--ink);font-family:var(--font-montserrat),system-ui,sans-serif;font-size:17px;line-height:1.55}
+.lmp-barra{position:fixed;inset:0 0 auto;height:5px;background:#f1f1ec;z-index:2}
+.lmp-barra i{display:block;height:100%;background:var(--y);transition:width .3s}
+.lmp header{display:flex;align-items:center;gap:12px;padding:20px 20px 0;max-width:600px;margin:0 auto}
+.lmp header img{height:34px;display:block}
+.lmp header span{font-size:12px;font-weight:700;color:var(--mut)}
+.lmp main{max-width:600px;margin:0 auto;padding:24px 20px 56px}
+.lmp h1{font-size:clamp(25px,7vw,34px);line-height:1.18;font-weight:800;letter-spacing:-.015em;margin:0 0 14px;text-wrap:balance}
+.lmp h2{font-size:20px;line-height:1.3;font-weight:800;margin:0 0 8px;text-wrap:balance}
+.lmp p{margin:0;white-space:pre-line}
+.lmp-intro{color:var(--mut)}
+.lmp-paso{font-size:14px;font-weight:700;color:var(--mut);margin:22px 0 4px!important}
+.lmp-preg h2{margin-bottom:14px}
+.lmp button,.lmp input{font:inherit;color:inherit}
+.lmp :focus-visible{outline:3px solid var(--y);outline-offset:2px}
+.lmp-ops{display:flex;flex-direction:column;gap:10px}
+.lmp-ops>button{display:flex;align-items:center;gap:12px;width:100%;min-height:58px;padding:12px 16px;text-align:left;font-weight:700;font-size:16.5px;line-height:1.35;background:#fff;border:2px solid var(--line);border-radius:12px;cursor:pointer;touch-action:manipulation}
+.lmp-ops>button span{font-size:24px;line-height:1}
+.lmp-ops>button[aria-pressed=true],.lmp-ops>button:active{border-color:var(--ink);background:#fff8dc}
+@media(hover:hover){.lmp-ops>button:hover{border-color:var(--ink)}}
+.lmp-libre{display:flex;flex-direction:column;gap:12px;margin-top:4px}
+.lmp-libre label{display:flex;flex-direction:column;gap:6px;font-weight:700;font-size:15px}
+.lmp-libre input{min-height:54px;border:2px solid var(--ink);border-radius:12px;padding:10px 14px;font-size:17px;font-weight:500;background:#fff}
+.lmp-seguir{min-height:54px;width:100%;border:0;border-radius:12px;background:var(--y);font-weight:800;cursor:pointer;margin-top:4px}
+.lmp-preg>.lmp-seguir,.lmp-res>.lmp-seguir{margin-top:24px}
+.lmp-seguir:disabled{opacity:.45;cursor:default}
+.lmp-atras,.lmp-otra{border:0;background:none;padding:10px 0;min-height:44px;font-weight:700;font-size:15px;color:var(--mut);cursor:pointer}
+.lmp-otra{display:block;margin:12px auto 0;text-decoration:underline}
+.lmp-bloque{margin-top:30px}
+.lmp-bloque ul{list-style:none;margin:14px 0 0;padding:0;border-top:1px solid var(--line)}
+.lmp-bloque li{display:flex;flex-direction:column;padding:12px 0;border-bottom:1px solid var(--line)}
+.lmp-bloque li span{color:var(--mut)}
+.lmp-bloque.destacado{background:var(--y);border-radius:14px;padding:18px 18px 20px}
+.lmp-bloque.conciencia{background:var(--ink);color:#fff;border-radius:14px;padding:22px 20px 24px}
+.lmp-casos{margin-top:34px}
+.lmp-casos figure{display:flex;gap:14px;margin:0;padding:14px 0;border-bottom:1px solid var(--line)}
+.lmp-casos img{width:72px;height:72px;border-radius:12px;object-fit:cover;flex:none}
+.lmp-casos blockquote{margin:0 0 4px;font-weight:600}
+.lmp-casos figcaption{font-size:15px;color:var(--mut);font-weight:600}
+.lmp-casos.vacio{border:2px dashed #c9c9c0;border-radius:14px;padding:16px 18px;color:var(--mut);font-size:15px}
+.lmp-cierre{margin-top:34px;display:flex;flex-direction:column;gap:12px}
+.lmp-cierre>p:first-child{font-weight:600;margin-bottom:4px}
+.lmp-wa,.lmp-pdf{display:flex;align-items:center;justify-content:center;gap:10px;min-height:58px;padding:12px 16px;border-radius:12px;font-weight:800!important;text-align:center;text-decoration:none;cursor:pointer;color:var(--ink)}
+.lmp-wa{background:#25D366}
+.lmp-wa svg{fill:currentColor;flex:none}
+.lmp-pdf{background:#fff;border:2px solid var(--ink);width:100%}
+.lmp-pdf:disabled{opacity:.6}
+.lmp-nota{font-size:14px;color:var(--mut);text-align:center}
+.lmp-nota:empty{display:none}
+@media(prefers-reduced-motion:reduce){.lmp-barra i{transition:none}}

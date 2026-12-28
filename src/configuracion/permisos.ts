@@ -5,7 +5,7 @@ import { supabase } from "@/lib/supabase";
 
 export type Apartado = { k: string; t: string; rutas: string[] };
 export const APARTADOS: Apartado[] = [
-  { k: "instagram", t: "Instagram", rutas: ["/marketing/instagram", "/marketing/hoy", "/marketing/planificar", "/marketing/perfil", "/marketing/contenidos", "/marketing/stories"] },
+  { k: "instagram", t: "Instagram", rutas: ["/marketing/instagram", "/marketing/hoy", "/marketing/planificar", "/marketing/perfil", "/marketing/contenidos", "/marketing/stories", "/marketing/lead-magnets"] },
   { k: "embudos", t: "Embudos (webinar…)", rutas: ["/marketing/embudos"] },
   { k: "anuncios", t: "Anuncios (Meta Ads)", rutas: ["/marketing/anuncios"] },
   { k: "comunidades", t: "Comunidades de WhatsApp", rutas: ["/comunidades"] },
