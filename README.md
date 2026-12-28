@@ -60,6 +60,19 @@ Motor común (tipos, condiciones, recorrido, puntuación) en `src/formularios/mo
 después de cambiarlo, `npm run copiar-motor-formularios`. Tablas `mkt_frm_*` y bucket privado `mkt-formularios`
 (migración `20261216_mkt_frm_formularios.sql`). Independiente de los formularios de las agendas (`mkt_formularios`).
 
+## Lead magnets (/marketing/lead-magnets)
+- **Qué es**: páginas públicas `/lm/<slug>` para quien escribe una palabra clave, sin pedir email ni teléfono. Aparte de `mkt_formularios` (cualificación de llamadas) y de `mkt_frm_*`. Código en `src/marketing/leadmagnets`, migraciones `20270201_mkt_lead_magnets_modulo.sql` y `20270202_mkt_lm_agente.sql`.
+- **Datos**: `mkt_lead_magnets` (sin `tipo` = solo la palabra clave del calendario; con `tipo` = tiene página), `mkt_recursos_lm` (casos de éxito y bloques) y `mkt_lead_magnet_respuestas` (una fila por visita, con un id al azar). La página solo usa las rpc `mkt_lm_publico`, `mkt_lm_medir` (visita y clics), `mkt_lm_responder` y `mkt_lm_marcar`. Al guardar, `refrescarLM` renueva la página pública al momento.
+- **Tipos**: cada uno es una clave en `TIPOS` (`motor.ts`), en el check de la base de datos y un componente en `RENDERERS` (`publico/renderers.tsx`).
+- **Páginas a medida** (`tipo = "medida"`): HTML propio en la columna `html`, hecho por el agente o traído de un artefacto. Corre en un iframe aislado (`sandbox` sin `allow-same-origin`): nunca quitar ese aislamiento, porque la app guarda la sesión del equipo en el mismo dominio. `publico/puente.ts` se mete dentro y manda por mensajes respuestas, clics, WhatsApp y PDF a `publico/Medida.tsx`. En el HTML: `data-lm-pregunta` + `data-lm-valor`, `data-lm="whatsapp"`, `data-lm="casos"`, `LM.responder`, `LM.resultado`, `LM.whatsapp`, `LM.pdf`. Sin nada de eso se miden igual visitas, botones, enlaces y campos de elegir (nunca los de escribir).
+- **Agente**: `mkt-ia-lead-magnet` con `accion: "charla"`. Contesta en segundo plano en `mkt_lm_charla`, que guarda cada versión; el editor la carga sin guardar. En las páginas a medida devuelve HTML entero o trozos que cambiar; en los demás tipos, la configuración.
+- **Casos de éxito**: solo con `contenido.autorizado = true`; lo comprueban el trigger al asignarlos y `mkt_lm_publico` al enseñarlos.
+- **Envío**: `mkt_lm_por_palabra(empresa, palabra)` devuelve el lead magnet publicado, su enlace, `mensaje_envio` e `instrucciones_ia`. Desde fuera, `mkt-ia-lead-magnet` con `accion: "entrega"` y la cabecera `x-sync-key`.
+- **Generar desde contenido**: `mkt-ia-lead-magnet` con `accion: "generar"` lee una pieza y propone el lead magnet; no guarda nada. Tras cambiar `motor.ts` o `medida.ts`, `npm run copiar-lead-magnets`.
+- **Vista previa**: `/lm/<slug>?prueba=1` con sesión del equipo; no cuenta en las métricas.
+- **Reglas de copy**: `revisarCopy` (`motor.ts`) avisa de las palabras que no se usan.
+- **Publicar**: fusionar, esperar a «Aplicar migraciones» y desplegar `mkt-ia-lead-magnet` con `verify_jwt = false`.
+
 ## Recurrencia: lanzamientos (fechas y variables de un embudo)
 
 En cada embudo, pestaña **🔁 Recurrencia** (`?ver=recurrencia`). Un lanzamiento es una fila de `mkt_embudo_ediciones` con `fechas` (clases en directo, grabadas u otras) y `variables`; las comunes a todos están en `mkt_embudos.variables`. El cálculo vive en SQL (`20270102_mkt_lanzamientos.sql` y `20270105_mkt_recurrencia.sql`):

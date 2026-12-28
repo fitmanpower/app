@@ -13,7 +13,7 @@ export const OCULTAS: Record<string, string[]> = {
 
 /** Apartados (permisos del puesto) que dan acceso a cada tabla. Sin entrada = solo administradores. */
 const POR_TABLA: [RegExp, string[]][] = [
-  [/^mkt_(ig_|piezas$|leads$|conv_msgs$|peticiones_t$|lead_magnets$|toques$|excluidos$|enlaces$|clics$|pagina_eventos$|fp_docs$)/, ["instagram", "embudos"]],
+  [/^mkt_(ig_|piezas$|leads$|conv_msgs$|peticiones_t$|lead_magnets$|lead_magnet_respuestas$|lm_charla$|recursos_lm$|toques$|excluidos$|enlaces$|clics$|pagina_eventos$|fp_docs$)/, ["instagram", "embudos"]],
   [/^mkt_(embudo|wa_dia$|wa_grupos$|sendflow_fotos$|ghl_envios$)/, ["embudos"]],
   [/^mkt_frm_/, ["formularios"]],
   [/^mkt_em_/, ["emails"]],
@@ -57,7 +57,8 @@ export const DESCRIPCION: Record<string, string> = {
   mkt_ig_comentarios: "Comentarios de Instagram (quién y qué palabra clave)",
   mkt_leads: "Leads de Instagram: una fila por conversación con cada paso del embudo (respuesta, propuesta, enlace, agenda)",
   mkt_conv_msgs: "Mensajes de DM de Instagram (solo quién, cuándo y qué paso marcan; nunca el texto). MUY grande: filtra siempre",
-  mkt_peticiones_t: "Peticiones de CTA (palabra clave) y su avance hasta agenda", mkt_lead_magnets: "Lead magnets por CTA/palabra clave",
+  mkt_peticiones_t: "Peticiones de CTA (palabra clave) y su avance hasta agenda", mkt_lead_magnets: "Lead magnets por CTA/palabra clave. Con tipo: tienen página en /lm/<slug> (config = preguntas y resultado; entrega_cfg = cómo se envía)",
+  mkt_lead_magnet_respuestas: "Respuestas de cada visita a un lead magnet (sin datos de la persona): opciones elegidas, botones pulsados, si descargó el PDF y si pulsó WhatsApp. Una fila por visita. Solo lectura", mkt_lm_charla: "Conversación con el agente de cada lead magnet y sus versiones. No pidas la columna html: pesa mucho. Solo lectura", mkt_recursos_lm: "Biblioteca de los lead magnets: casos de éxito (solo se usan con contenido.autorizado = true), bloques, objeciones y CTA",
   mkt_embudos: "Embudos definidos (webinar, VSL…) y sus métricas", mkt_embudo_ediciones: "Ediciones (lanzamientos) de cada embudo con sus valores",
   mkt_embudo_dia: "Embudo diario agregado por fuente", mkt_embudo_diario: "Valores diarios de los embudos",
   mkt_wa_dia: "Grupo de WhatsApp de cada edición de embudo, por día: entradas, salidas y miembros", mkt_wa_grupos: "Grupos de WhatsApp",

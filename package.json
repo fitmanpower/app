@@ -12,7 +12,8 @@
     "copiar-motor-formularios": "cp src/formularios/motor.ts supabase/functions/mkt-formularios/motor.ts && cp supabase/functions/_compartido/actividad.ts supabase/functions/mkt-formularios/actividad.ts",
     "copiar-video": "cp supabase/functions/mkt-grabaciones/video.ts supabase/functions/mkt-agenda/video.ts",
     "copiar-emails": "cp src/emails/email.ts supabase/functions/mkt-emails/email.ts",
-    "copiar-ia": "for f in agenda asistente formularios grabaciones ia-captura ia-clasificar ia-embudo onboarding pantallas salas-ia wa-webhook; do cp supabase/functions/_compartido/ia.ts supabase/functions/_compartido/gemini-modelos.ts supabase/functions/mkt-$f/; done",
+    "copiar-ia": "for f in agenda asistente formularios grabaciones ia-captura ia-clasificar ia-embudo ia-lead-magnet onboarding pantallas salas-ia wa-webhook; do cp supabase/functions/_compartido/ia.ts supabase/functions/_compartido/gemini-modelos.ts supabase/functions/mkt-$f/; done",
+    "copiar-lead-magnets": "cp src/marketing/leadmagnets/motor.ts src/marketing/leadmagnets/medida.ts supabase/functions/mkt-ia-lead-magnet/",
     "copiar-wa-oficial": "for f in agenda comunidades conexiones crm formularios wa-oficial wa-webhook; do cp supabase/functions/_compartido/wa-oficial.ts supabase/functions/mkt-$f/; done",
     "copiar-contratos": "cp src/productos/contratos/contrato.ts src/formularios/rico-texto.ts supabase/functions/_compartido/envio-email.ts supabase/functions/mkt-contratos/",
     "copiar-onboarding": "sh scripts/copiar-onboarding.sh",
@@ -23,6 +24,7 @@
     "@supabase/supabase-js": "^2.120.0",
     "fix-webm-duration": "^1.0.6",
     "next": "16.5.1",
+    "pdf-lib": "^1.17.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "simple-icons": "^16.40.0"
