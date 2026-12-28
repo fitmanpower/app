@@ -33,10 +33,12 @@ export function leerDoc(d: DocGhl): Leido {
   return { ghl_id: d._id, contacto: r.id ?? "", email, propio: mismoFirmante(nombre, contacto, email), equipo: esDeEquipo(d.name ?? ""), titulo, programa: programaDe(titulo), nombre,
     dni: alReves ? b : a, domicilio: alReves ? a : b, comentarios: esDeEquipo(d.name ?? "") ? "" : campo(6), firma: /^data:image\/(png|jpe?g|svg\+xml);base64,/.test(r.imgUrl ?? "") ? r.imgUrl! : "", enviado_at: d.createdAt ?? null, firmado_at: firmado };
 }
-/** Dónde guarda GHL el PDF firmado. Con tildes o símbolos lo guarda de otra forma: entonces se usa el enlace del email de «firmado». */
-export const rutaPdf = (loc: string, d: DocGhl) => `location/${loc}/documents/${d._id}/${(d.name ?? "").replace(/ /g, "_")}.pdf`;
-/** El enlace de ese documento dentro del email que GHL mandó al firmar. */
+/** Parámetro del enlace directo al PDF firmado. GHL lee las tildes en latin1 (Í es %CD) y no encuentra algunos si las barras van codificadas.
+ *  Con símbolos de fuera de latin1 (€) no hay enlace directo que valga: se usa el del email de «firmado». */
+export const rutaPdf = (loc: string, d: DocGhl) => `location/${loc}/documents/${d._id}/${(d.name ?? "").replace(/ /g, "_")}.pdf`
+  .replace(/[^A-Za-z0-9/_.\-]/gu, (c) => (c.codePointAt(0)! < 256 ? "%" + c.codePointAt(0)!.toString(16).toUpperCase().padStart(2, "0") : encodeURIComponent(c)));
+/** El enlace de ese documento dentro del email que GHL mandó al firmar. No se descodifica entero: con tildes en latin1 no es UTF-8 válido. */
 export function enlaceEnEmail(cuerpo: string, id: string): string | null {
   const t = cuerpo.replace(/&amp;/g, "&").replace(/=\r?\n/g, "");
-  return [...t.matchAll(/https:\/\/services\.leadconnectorhq\.com\/proposals\/document\/public\/download-pdf\?p=[^\s"'<>\]]+/g)].map((m) => m[0]).find((u) => decodeURIComponent(u.replace(/%(?![0-9a-f]{2})/gi, "%25")).includes(`/documents/${id}/`)) ?? null;
+  return [...t.matchAll(/https:\/\/services\.leadconnectorhq\.com\/proposals\/document\/public\/download-pdf\?p=[^\s"'<>\]]+/g)].map((m) => m[0]).find((u) => u.replace(/%2F/gi, "/").includes(`/documents/${id}/`)) ?? null;
 }
