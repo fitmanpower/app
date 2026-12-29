@@ -41,7 +41,7 @@ test("renovación después de haber acabado: desde su fecha", () => {
 });
 test("app anterior: vale lo que acabe más tarde, con sus pausas", () => {
   const a = calcular(F({ ant_inicio: "2026-01-05", ant_semanas: 76, contratos: [C("2026-01-02", "24 semanas")] }), hoy);
-  assert.deepEqual([a.total, a.fuente], [77, "anterior"]);
+  assert.deepEqual([a.l0, a.total, a.fuente], ["2025-12-29", 77, "anterior"]); // guarda la semana 1: la 0 es la de antes
   const b = calcular(F({ ant_inicio: "2026-08-03", ant_semanas: 24, ant_pausa: 14, contratos: [C("2026-07-30", "24 semanas")] }), hoy);
   assert.deepEqual([b.total, b.fuente], [27, "contrato"]);
 });
