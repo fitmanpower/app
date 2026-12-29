@@ -31,10 +31,6 @@ export type Opciones = {
   imagenes?: { mime: string; data: string }[];
   /** Tiempo máximo en total, contando las reservas (ms). */
   tope?: number;
-  /** Tiempo máximo de cada intento (ms), para respuestas muy largas en segundo plano. Si no se pone, lo de siempre. */
-  intento?: number;
-  /** Que los Gemini 3 piensen poco: más rápido cuando lo que se pide es escribir mucho. */
-  pensarPoco?: boolean;
 };
 export type Salida = { texto: string; modelo: string };
 export type Linea = { s: number; q: string; t: string };
@@ -268,7 +264,7 @@ export async function ia(db: SupabaseClient, empresa: string, sistema: string, t
       generationConfig: {
         temperature: op.json ? 0.3 : 0.7, maxOutputTokens: (op.max ?? 16000) + PENSAR_TOKENS,
         ...(op.json ? { responseMimeType: "application/json", ...(op.esquema ? { responseSchema: op.esquema } : {}) } : {}),
-        ...(op.pensarPoco && /^gemini-3/.test(mo) ? { thinkingConfig: { thinkingLevel: "LOW" } } : pensarGemini(mo, op.json ? 2048 : 0)),
+        ...pensarGemini(mo, op.json ? 2048 : 0),
       },
     }, s);
     return { v: comprobar(r.v, op), uso: r.uso };
@@ -277,7 +273,7 @@ export async function ia(db: SupabaseClient, empresa: string, sistema: string, t
   const pasos = tarea === "pensar" ? [...claude(CLAUDE_FUERTE), ...gemini, ...claude(CLAUDE_LIGERO), ...groq]
     : tarea === "ver" ? [...gemini, ...claude(CLAUDE_LIGERO)]
     : [...gemini, ...claude(CLAUDE_LIGERO), ...groq];
-  const r = await enCadena(db, empresa, tarea, pasos, op.tope ?? (op.json ? 140e3 : 70e3), op.intento ?? (tarea === "pensar" && op.json ? 110e3 : op.json ? 90e3 : 40e3));
+  const r = await enCadena(db, empresa, tarea, pasos, op.tope ?? (op.json ? 140e3 : 70e3), tarea === "pensar" && op.json ? 110e3 : op.json ? 90e3 : 40e3);
   return { texto: r.v, modelo: r.modelo };
 }
 

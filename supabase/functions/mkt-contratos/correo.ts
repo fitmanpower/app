@@ -1,5 +1,5 @@
 // Email de los contratos: desde el Gmail de Conexiones y, si falla, por el gestor de envíos conectado. Admite el PDF adjunto.
-// Mismo orden que mkt-agenda y mkt-formularios.
+// Mismo orden que mkt-agenda y mkt-formularios. Se copia en mkt-lead-magnets (npm run copiar-lead-magnets).
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { enviarPorGestores } from "./envio-email.ts";
 
@@ -49,13 +49,13 @@ async function porGmail(db: SupabaseClient, eid: string, de: string, nombre: str
   if (!r.ok) { console.error("gmail", r.status, (await r.text()).slice(0, 200)); return false; }
   return true;
 }
-export async function enviar(db: SupabaseClient, eid: string, m: { para: string; asunto: string; texto: string; boton: { url: string; t: string }; adjunto: Adjunto | null }): Promise<boolean> {
+export async function enviar(db: SupabaseClient, eid: string, m: { para: string; asunto: string; texto: string; boton?: { url: string; t: string }; adjunto?: Adjunto | null }): Promise<boolean> {
   const d = await remitente(db, eid), admin = d.gmail?.trim().toLowerCase(), asunto = m.asunto.replace(/\s+/g, " ").trim();
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;max-width:540px;margin:0 auto;color:#1d2433">
   <img src="${LOGO_URL}" alt="FitManPower" width="90" style="display:block;margin:10px 0 18px">
-  <p style="font-size:15px;line-height:1.55">${aHtml(m.texto)}</p>
-  <p style="margin:22px 0"><a href="${esc(m.boton.url)}" style="display:inline-block;background:#f9b900;color:#111;text-decoration:none;font-weight:bold;padding:12px 20px;border-radius:8px">${esc(m.boton.t)}</a></p></div>`;
-  const correo = { para: m.para, asunto, html, texto: `${m.texto.replace(/\*([^*\n]+)\*/g, "$1")}\n\n${m.boton.t}: ${m.boton.url}`, reply_to: d.reply_to || admin || null, adjunto: m.adjunto };
+  <p style="font-size:15px;line-height:1.55">${aHtml(m.texto)}</p>${m.boton ? `
+  <p style="margin:22px 0"><a href="${esc(m.boton.url)}" style="display:inline-block;background:#f9b900;color:#111;text-decoration:none;font-weight:bold;padding:12px 20px;border-radius:8px">${esc(m.boton.t)}</a></p>` : ""}</div>`;
+  const correo = { para: m.para, asunto, html, texto: `${m.texto.replace(/\*([^*\n]+)\*/g, "$1")}${m.boton ? `\n\n${m.boton.t}: ${m.boton.url}` : ""}`, reply_to: d.reply_to || admin || null, adjunto: m.adjunto ?? null };
   if (admin) try { if (await porGmail(db, eid, admin, d.gmail_nombre || "FitManPower", { ...correo, reply_to: d.reply_to || null })) return true; } catch (e) { console.error("gmail", (e as Error).message); }
   return enviarPorGestores(db, eid, correo);
 }
