@@ -60,15 +60,13 @@ export function VistaRenovaciones() {
         </div>
         <div className="mt-tabla-caja">
           <table className="mt-tabla rn-tabla">
-            <thead><tr><th>Clienta</th>{datos.todas && <th>Coach</th>}<th>Le queda</th><th>Acaba</th><th>Va por</th><th>Semana 0</th><th><span className="rn-oculto">Corregir</span></th></tr></thead>
+            <thead><tr><th>Clienta</th>{datos.todas && <th>Coach</th>}<th>Le queda</th><th>Acaba</th><th>Semana 0</th><th><span className="rn-oculto">Corregir</span></th></tr></thead>
             <tbody>{lista.map((r, i) => (
               <tr key={r.cliente_id ?? `a${i}${r.nombre}`}>
                 <td className="rn-nom">{r.cliente_id ? <Link href={`/clientes/ficha/${r.cliente_id}/planificacion`}>{r.nombre}</Link> : <span title="Está en la app anterior; aquí todavía no tiene ficha">{r.nombre}</span>}{r.nota && <small>{r.nota}</small>}</td>
                 {datos.todas && <td data-t="Coach">{r.coach ?? <span className="meta">{SIN}</span>}</td>}
                 <td data-t="Le queda"><span className={`rn-queda ${r.estado}`}>{r.estado === "sin0" ? "Falta la semana 0" : r.estado === "sinDuracion" ? "Falta la duración" : textoQuedan(r.quedan)}</span></td>
-                <td data-t="Acaba">{r.fin ? fdy(r.fin) : "—"}</td>
-                <td data-t="Va por" title={r.fuente ? FUENTES[r.fuente] : undefined}>{r.semana == null ? "—" : r.semana < 0 ? "Aún no empieza" : r.estado === "vencida" ? `Acabó en la semana ${r.total! - 1}` : <>Semana {r.semana}{r.total ? ` de ${r.total - 1}` : ""}
-                  {r.total ? <span className="rn-barra" aria-hidden><i style={{ width: `${Math.min(100, Math.max(0, (r.semana / r.total) * 100))}%` }} /></span> : null}</>}</td>
+                <td data-t="Acaba" title={r.fuente ? FUENTES[r.fuente] : undefined}>{r.fin ? fdy(r.fin) : "—"}</td>
                 <td data-t="Semana 0">{r.l0 ? fdy(r.l0) : "—"}</td>
                 <td className="rn-acc">{r.cliente_id && <button type="button" className="btn ghost" aria-label={`Corregir ${r.nombre}`} onClick={() => setEd(r)}>Corregir</button>}</td>
               </tr>
