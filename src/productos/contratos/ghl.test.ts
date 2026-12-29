@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { enlaceEnEmail, leerDoc, mismoFirmante, programaDe, rutaPdf, tituloDe, type DocGhl } from "../../../supabase/functions/mkt-ghl-clientes/logica.ts";
+import { duracionDe, enlaceEnEmail, leerDoc, mismoFirmante, programaDe, rutaPdf, tituloDe, type DocGhl } from "../../../supabase/functions/mkt-ghl-clientes/logica.ts";
 
 const doc = (name: string, campos: Record<number, string>, contactName = "ana lópez", email = "Ana@Ejemplo.com"): DocGhl => ({ _id: "d1", name, status: "completed", createdAt: "2026-07-24T10:00:00Z", updatedAt: "2026-07-25T10:00:00Z",
   recipients: [{ id: "c1", contactName, email, hasCompleted: true, imgUrl: "data:image/png;base64,AAAA", signedDate: "2026-07-25T09:00:00Z" }], fillableFields: Object.entries(campos).map(([n, value]) => ({ fieldId: `text_field_${n}`, value })) });
@@ -31,4 +31,11 @@ test("nombres de documento y enlace del PDF", () => {
   const latin1 = u.replace("%C3%8D", "%CD");
   assert.equal(enlaceEnEmail(`[${latin1}]`, "d1"), latin1);
   assert.equal(enlaceEnEmail("nada", "d1"), null);
+});
+
+test("duración del programa dentro del texto del contrato", () => {
+  const t = (d: string) => `La duración del programa queda indicada en la llamada. - Servicio online de entrenamiento, nutrición y\ncoaching online de ${d} de  duración incluyendo la semana inicial. Pausa por un plazo máximo de 3 semanas consecutivas.`;
+  assert.deepEqual([t("24 semanas"), t("6 meses"), t("seis meses"), t("6 meses y 2 semanas"), t("24 (veinticuatro) semanas")].map((x) => duracionDe(x)), ["24 semanas", "6 meses", "6 meses", "6 meses y 2 semanas", "24 semanas"]);
+  assert.equal(duracionDe("Pausa por un plazo máximo de 3 semanas consecutivas o alternas."), "");
+  assert.equal(duracionDe("", "Contrato La última bala - 897 € 17 semanas"), "17 semanas");
 });

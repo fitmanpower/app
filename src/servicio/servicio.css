@@ -1,0 +1,37 @@
+/* Servicio › Renovaciones: usa las tarjetas y la tabla de Métricas (.mt-*). */
+.rn{display:flex;flex-direction:column;gap:14px}
+.rn h1{margin:0}
+.rn h1 .meta{font-size:15px;font-weight:600}
+.rn .mt-kpis{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.rn-kpi{font:inherit;color:var(--ink);text-align:left;cursor:pointer}
+.rn-kpi[aria-pressed=true]{outline:2px solid var(--ink);outline-offset:-1px}
+.rn-filtros{display:flex;flex-wrap:wrap;gap:8px}
+.rn-filtros .cl-input{width:auto;min-height:40px;flex:1 1 200px;max-width:320px}
+.rn .rn-tabla{font-size:13.5px}
+.rn .rn-tabla th,.rn .rn-tabla td{text-align:left;padding:7px 12px;vertical-align:middle}
+.rn .rn-tabla tbody tr:last-child td{border-bottom:0}
+.rn-nom{font-weight:700}
+.rn-nom a{color:var(--ink)}
+.rn .rn-nom small{display:block;font-weight:400;color:var(--mut);white-space:normal;max-width:260px}
+.rn-queda{font-weight:700}
+.rn-queda.vencida{color:var(--r)}.rn-queda.toca{color:var(--a)}
+.rn-queda.sin0,.rn-queda.sinDuracion{color:var(--mut);font-weight:400}
+.rn-barra{display:block;height:4px;border-radius:4px;background:var(--line);margin-top:5px;min-width:110px;overflow:hidden}
+.rn-barra i{display:block;height:100%;background:var(--ink)}
+.rn .rn-tabla .rn-acc{text-align:right}
+.rn-oculto{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.rn-nada{padding:14px;margin:0}
+.rn-modal{display:flex;flex-direction:column;gap:14px;max-width:420px}
+.rn-modal h2{margin:0;font-size:18px}
+.rn-modal label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:700}
+.rn-modal label .meta{font-weight:400}
+.rn-pie{display:flex;justify-content:flex-end;gap:8px}
+@media (max-width:700px){
+  .rn .rn-tabla thead{display:none}
+  .rn .rn-tabla,.rn .rn-tabla tbody{display:block}
+  .rn .rn-tabla tr{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;padding:12px;border-bottom:1px solid var(--line)}
+  .rn .rn-tabla td{display:block;padding:0;border:0;white-space:normal}
+  .rn .rn-tabla td[data-t]::before{content:attr(data-t);display:block;font-size:11px;color:var(--mut)}
+  .rn .rn-tabla .rn-nom{grid-column:1/-1;font-size:15px}
+  .rn .rn-tabla .rn-acc{text-align:left;align-self:end}
+}

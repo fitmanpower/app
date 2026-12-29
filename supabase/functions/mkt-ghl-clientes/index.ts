@@ -1,10 +1,12 @@
 // Traspaso de GoHighLevel: contratos firmados (con su PDF original) y clientes. Se puede repetir: lo ya traído se salta.
 //   POST ?accion=contratos {simular?, omitir?: [ids de GHL], max?}   contratos firmados; crea la ficha de quien no la tenga
+//   POST ?accion=duraciones {simular?, max?}                         cuánto dura cada contrato ya traído, leído de su PDF (para Renovaciones)
 //   POST ?accion=clientes  {simular?, etiqueta?: "cliente"}          contactos con esa etiqueta (el traspaso total)
 // No avisa a nadie: los contratos entran como ya avisados y no se crean ventas. Con simular no guarda nada.
 // Solo con x-sync-key; no la llama el panel. Despliegue con verify_jwt = false.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { enlaceEnEmail, leerDoc, rutaPdf, type DocGhl, type Leido } from "./logica.ts";
+import { extractText, getDocumentProxy } from "npm:unpdf@1.4.0";
+import { duracionDe, enlaceEnEmail, leerDoc, rutaPdf, type DocGhl, type Leido } from "./logica.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 const API = "https://services.leadconnectorhq.com", CUBO = "mkt-contratos", PRESUPUESTO_MS = 100_000;
@@ -57,6 +59,7 @@ async function traer(p: unknown) {
   if (error) throw new Error(error.message);
   return data as { contrato?: string; cliente?: string; nuevo?: boolean; estado?: string; ya?: boolean };
 }
+const textoPdf = async (pdf: Uint8Array) => (await extractText(await getDocumentProxy(new Uint8Array(pdf)), { mergePages: true })).text;
 /** De tres en tres, sin empezar nada nuevo si se acaba el tiempo. */
 async function aTandas<T>(xs: T[], hasta: number, fn: (x: T) => Promise<void>) {
   let i = 0;
@@ -81,13 +84,32 @@ async function contratos(c: Cred, p: { simular?: boolean; omitir?: string[]; max
       if (p.simular) { hechos++; return; }
       const ruta = `${c.eid}/ghl-${d._id}.pdf`, sube = await db.storage.from(CUBO).upload(ruta, pdf, { contentType: "application/pdf", upsert: true });
       if (sube.error) throw new Error(sube.error.message);
-      const valores = Object.fromEntries(Object.entries({ nombre: l.nombre, dni: l.dni, domicilio: l.domicilio, comentarios: l.comentarios, programa: l.programa }).filter(([, v]) => v));
+      const valores = Object.fromEntries(Object.entries({ nombre: l.nombre, dni: l.dni, domicilio: l.domicilio, comentarios: l.comentarios, programa: l.programa, duracion: l.equipo ? "" : duracionDe(await textoPdf(pdf).catch(() => ""), l.titulo) }).filter(([, v]) => v));
       const r = await traer({ empresa_id: c.eid, propio: l.propio, contacto: { id: l.contacto, nombre: l.nombre, email: l.email, telefono: contacto?.phone ?? null },
         contrato: { ghl_id: d._id, para: l.equipo ? "equipo" : "cliente", titulo: l.titulo, programa: l.programa, valores, enviado_at: l.enviado_at, firmado_at: l.firmado_at, firma: { imagen: l.firma, ip: "", agente: "", huella: "" }, pdf_ruta: ruta } });
       hechos++; if (r.nuevo) clientes++;
     } catch (e) { errores.push({ id: d._id, error: (e as Error).message.slice(0, 200) }); }
   });
   return { en_ghl: ds.length, ya_estaban: tengo.size, omitidos: ds.filter((d) => fuera.has(d._id)).length, traidos: hechos, clientes_nuevos: clientes, pendientes: leidos.length - hechos, firma_otra_persona: otroFirmante, sin_imagen_de_firma: sinFirma, errores };
+}
+
+async function duraciones(c: Cred, p: { simular?: boolean; max?: number }, hasta: number) {
+  const { data, error } = await db.from("mkt_contratos").select("id,numero,titulo,pdf_ruta,valores").eq("empresa_id", c.eid).eq("para", "cliente").not("ghl_id", "is", null).not("pdf_ruta", "is", null).is("valores->>duracion", null).order("numero");
+  if (error) throw new Error(error.message);
+  const errores: { numero: string; error: string }[] = [], sinDuracion: string[] = [], cuantas: Record<string, number> = {};
+  let hechos = 0;
+  await aTandas((data ?? []).slice(0, p.max ?? 1000), hasta, async (x) => {
+    try {
+      const f = await db.storage.from(CUBO).download(x.pdf_ruta);
+      if (f.error) throw new Error(f.error.message);
+      const d = duracionDe(await textoPdf(new Uint8Array(await f.data.arrayBuffer())), x.titulo);
+      hechos++;
+      if (!d) { sinDuracion.push(x.numero); return; }
+      cuantas[d] = (cuantas[d] ?? 0) + 1;
+      if (!p.simular) { const u = await db.from("mkt_contratos").update({ valores: { ...x.valores, duracion: d } }).eq("id", x.id); if (u.error) throw new Error(u.error.message); }
+    } catch (e) { errores.push({ numero: x.numero, error: (e as Error).message.slice(0, 200) }); }
+  });
+  return { por_leer: data?.length ?? 0, leidos: hechos, duraciones: cuantas, sin_duracion: sinDuracion, errores };
 }
 
 async function clientes(c: Cred, p: { simular?: boolean; etiqueta?: string }, hasta: number) {
@@ -123,6 +145,7 @@ Deno.serve(async (req) => {
       const c: Cred = { eid: x.empresa_id, clave: x.secreto, loc: x.datos?.location_id };
       if (!c.clave || !c.loc || (p.empresa && p.empresa !== c.eid)) continue;
       if (accion === "contratos") out.push(await contratos(c, p, hasta));
+      else if (accion === "duraciones") out.push(await duraciones(c, p, hasta));
       else if (accion === "clientes") out.push(await clientes(c, p, hasta));
       else return Response.json({ error: "Acción desconocida" }, { status: 400 });
     }

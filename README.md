@@ -124,6 +124,12 @@ Quien entra usa las rpc `mkt_sala_*` con el id secreto de su visita. El tiempo r
 Mientras una clase no tiene ninguna fecha hay una sesión previa (`empieza` null): se entra y se chatea sin cuenta atrás, y la primera fecha que se pone va a esa misma sesión.
 Lo programado lleva siempre su etiqueta y el vídeo grabado, su aviso: la sala no simula asistentes ni directos.
 
+## Renovaciones (/servicio/renovaciones)
+- Cuánto le queda a cada clienta. Cuenta desde la **semana 0** (el lunes de su primera planificación), no desde la firma, y dura lo que dice el contrato o la venta. Las cuentas están en `src/servicio/renovaciones.ts`; los datos y el permiso, en `mkt_renovaciones` (`20270203_mkt_renovaciones.sql`).
+- El coach (`renovaciones`) ve las suyas: por `mkt_cl_clientes.coach_id` o, mientras no lo tenga, por su email en la app anterior. Con `renovaciones_todas`, las de todo el equipo.
+- Mientras se use la app anterior (`clients`, solo lectura), de ahí salen la semana 0, las renovaciones y las pausas hechas allí, y vale lo que acabe más tarde. Al dejarla, quitar esa parte.
+- La duración de los contratos de GoHighLevel se lee de su PDF: `mkt-ghl-clientes?accion=duraciones` la guarda en `valores.duracion`.
+
 ## Onboarding (/productos/onboarding)
 - **Qué es**: lo que pasa desde que alguien compra hasta que empieza. Cada onboarding va con uno o varios productos y tiene los pasos del cliente, en su enlace `/bienvenida/<token>`, y una automatización: reglas «cuando pase esto, haz esto» (al empezar, al entrar en el grupo, al terminar un paso, al acabar, si se queda parado) con acciones en el orden que se quiera: WhatsApp, grupo, email, esperar, menú, entrenamiento, seguimiento, etiqueta y webhook. El grupo de WhatsApp es una acción más: puede no haberlo.
 - **Motor**: `tocan()` (`onboarding.ts`) dice qué reglas tienen algo que hacer y `correr()` (la función) lo hace, uno a la vez por cliente (`intento_at`). Por dónde va cada regla se guarda en `mkt_onboardings.privado` con la clave `m:<regla>`; cómo ha ido cada acción, en `acciones`. Lo que se manda se intenta una sola vez. Lo que va al grupo espera en `grupo.cola` a que el cliente entre; sin grupo, le llega por privado.
