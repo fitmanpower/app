@@ -8,7 +8,7 @@ import { addD, daysBetween, fd, fdy, MESL, nowStamp, num, today, TT } from "./ba
 import { uid } from "./datos";
 import { cardioTxt, isEx, pace, RST } from "./dominio";
 import { R, type Kit } from "./kit";
-import { EntrenoVista, leerResultados } from "./Entreno";
+import { leerResultados, VentanaEntreno } from "./Entreno";
 import { guardarNuevaTarea, NuevaTarea } from "./NuevaTarea";
 import { Miniatura } from "./Miniatura";
 import { PlanVista } from "./nutricion";
@@ -185,20 +185,27 @@ export function taskForm(k: Kit, clientId: string, date?: string, t0?: any) {
   });
 }
 
-function FilasTarea({ k, t, edit }: { k: Kit; t: any; edit: boolean }) {
-  let n = 0;
-  return <>{(t.items || []).map((it: any, i: number) => it.kind === "block"
-    ? <tr key={i}><td colSpan={5} style={{ background: "var(--blk)", color: "#fff", fontWeight: 700, borderRadius: 6 }}>{it.title || "Bloque"}</td></tr>
-    : it.kind === "rest"
-      ? <tr key={i}><td colSpan={5} className="muted"><Icono k="clock" style={{ width: 16, height: 16, verticalAlign: -3 }} /> Descansa durante {it.secs}</td></tr>
-      : <tr key={i}>
-        <td>{it.ss ? <span className="pill y">SS</span> : ++n}</td><td><b>{k.d.exName(it.ex)}</b></td><td>{it.sets} × {it.reps}</td><td>{it.rest || ""}</td>
-        <td>{edit ? <input name={"load" + i} inputMode="decimal" defaultValue={num(it.load) ?? ""} aria-label={"Carga de " + k.d.exName(it.ex)} style={{ maxWidth: 110 }} /> : <b>{t.loads?.[i] || it.load || "—"}</b>}</td>
-      </tr>)}</>;
-}
-
 export function completeTask(k: Kit, t: any) {
-  const w = t.type === "workout", simple = w && t.wtype === "simple";
+  // Entreno: ventana propia (fecha, botones y ejercicios desplegables).
+  if (t.type === "workout") {
+    const act = () => k.S.tasks[t.id] || t;
+    k.form({
+      titulo: t.title, ancho: true, propia: true,
+      cuerpo: <VentanaEntreno key={t.id} k={k} t0={t} acciones={{
+        editarTarea: () => { k.cerrarForm(); setTimeout(() => taskForm(k, t.clientId, act().date, act()), 0); },
+        pendiente: () => { k.cerrarForm(); k.put("tasks", { ...act(), done: false, doneAt: "", rpe: "", result: "" }); k.toast("Marcada como pendiente"); },
+        borrar: () => { k.cerrarForm(); k.del("tasks", t.id, "Tarea"); },
+      }} />,
+      guardar: (f) => {
+        if (f.modo !== "editar") return false;
+        const x = act(), { series, loads } = leerResultados(x, f);
+        const hora = (x.doneAt || nowStamp()).slice(11) || "00:00", done = f.result !== "missed";
+        k.put("tasks", { ...x, done, result: f.result, doneAt: done ? (f.fexec || today()) + " " + hora : "", rpe: done ? f.rpe : "", loads, series, dur: (f.dur || "").trim(), val: num(f.val) || "", note: f.note });
+        k.toast(done ? "Resultados guardados" : "Marcada como no realizada");
+      },
+    });
+    return;
+  }
   const extra = t.type === "cardio"
     ? <div className="card f">{t.text && <span style={{ whiteSpace: "pre-wrap" }}>{t.text}</span>}<span>Objetivo: <b>{cardioTxt(t) || "libre"}</b></span>
       {t.res && <span>Resultado: <b>{cardioTxt(t.res)}</b>{t.res.dist && t.res.mins ? " · ritmo " + pace(t.res) + " /km" : ""}</span>}</div>
@@ -210,32 +217,8 @@ export function completeTask(k: Kit, t: any) {
           : t.type === "formulario" ? <div className="card f"><b>{k.S.forms[t.formId]?.name || "Formulario"}</b>{t.answers?.length
             ? t.answers.map((a: any, i: number) => <p key={i} style={{ margin: "6px 0" }}><b>{a.q}</b><br />{a.a || "—"}</p>)
             : <span className="muted">{t.done ? "Sin respuestas guardadas." : "Aún no lo ha rellenado."}</span>}</div>
-          : simple ? <div className="card f" style={{ whiteSpace: "pre-wrap" }}>{t.text || ""}</div> : null;
+          : null;
   const editar = <button type="button" onClick={() => { k.cerrarForm(); setTimeout(() => taskForm(k, t.clientId, t.date, t), 0); }}><Icono k="edit" />Editar tarea</button>;
-  // Entreno con ejercicios: ventana propia con resumen, bloques y series (como la ve la clienta al hacerlo).
-  if (w && !simple && (t.items || []).length) {
-    const guardar = (f: Record<string, any>) => {
-      if (f.modo !== "editar") return;
-      const { series, loads } = leerResultados(t, f);
-      const hora = (t.doneAt || nowStamp()).slice(11) || "00:00";
-      const done = f.result !== "missed";
-      k.put("tasks", { ...t, done, result: f.result, doneAt: done ? (f.fexec || today()) + " " + hora : "", rpe: done ? f.rpe : "", loads, series, dur: (f.dur || "").trim(), val: num(f.val) || "", note: f.note });
-      k.toast(done ? "Resultados guardados" : "Marcada como no realizada");
-    };
-    k.form({
-      titulo: (t.done ? "✓ " : "") + t.title,
-      cuerpo: <EntrenoVista key={t.id + (t.done ? "h" : "p")} k={k} t={t} edit0={!t.done} />,
-      ancho: true,
-      ok: t.done ? "Cerrar" : "Guardar resultado",
-      extra: <>{editar}<button type="button" onClick={() => { k.cerrarForm(); k.go(R.ficha(t.clientId, "workout") + "/" + t.id); }}><Icono k="dumb" />Editar ejercicios</button>{t.done && <button type="button" className="g" onClick={() => { k.cerrarForm(); k.put("tasks", { ...t, done: false, doneAt: "", rpe: "", result: "" }); k.toast("Marcada como pendiente"); }}>Marcar como pendiente</button>}</>,
-      borrar: t.done ? null : () => k.del("tasks", t.id, "Tarea"),
-      guardar,
-    });
-    return;
-  }
-  const tbl = (edit: boolean) => w && !simple ? ((t.items || []).length
-    ? <div className="scroll"><table><thead><tr><th></th><th>Ejercicio</th><th>Series × reps</th><th>Descanso</th><th>{edit ? "Carga real (kg)" : "Carga"}</th></tr></thead><tbody><FilasTarea k={k} t={t} edit={edit} /></tbody></table></div>
-    : <p className="muted">Este entreno no tiene ejercicios.</p>) : null;
   if (t.done) {
     const r = RST.find((x) => x[0] === (t.result || "completed"))!;
     k.form({
@@ -244,7 +227,7 @@ export function completeTask(k: Kit, t: any) {
         <p><b>{t.title}</b> · {fdy(t.date)}</p>
         <div className="row"><span className={"pill " + r[2]}>{r[1]}</span><span className="muted">{t.doneAt || ""}{t.rpe ? " · RPE " + t.rpe : ""}</span></div>
         {t.note && <p style={{ whiteSpace: "pre-wrap" }}>{t.note}</p>}
-        {extra}{tbl(false)}
+        {extra}
       </>,
       ok: "Marcar como pendiente", extra: editar,
       guardar: () => { k.put("tasks", { ...t, done: false, doneAt: "", rpe: "", result: "" }); k.toast("Marcada como pendiente"); },
@@ -255,19 +238,14 @@ export function completeTask(k: Kit, t: any) {
     titulo: t.title,
     cuerpo: <>
       <p className="muted" style={{ margin: 0 }}>{TT[t.type]?.[0]} · {fdy(t.date)}{t.programName ? " · " + t.programName : ""}</p>
-      {extra}{tbl(true)}
-      {w && <div className="f2">
-        <Sel n="result" l="Resultado" v="completed" opts={RST.map(([a, b]) => [a, b] as [string, string])} />
-        <Sel n="rpe" l="Esfuerzo percibido (RPE 1-10)" v="7" opts={["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]} />
-      </div>}
+      {extra}
       <Ta n="note" l={<>Comentario <small>opcional</small></>} v={t.note} />
     </>,
     ok: "Guardar resultado", extra: editar,
     borrar: () => k.del("tasks", t.id, "Tarea"),
     guardar: (f) => {
-      const loads = w ? (t.items || []).map((_: any, i: number) => f["load" + i] || "") : [];
-      k.put("tasks", { ...t, done: f.result !== "missed", result: w ? f.result : "completed", doneAt: nowStamp(), rpe: w && f.result !== "missed" ? f.rpe : "", loads, note: f.note });
-      k.toast(f.result === "missed" ? "Marcada como no realizada" : "Tarea completada");
+      k.put("tasks", { ...t, done: true, result: "completed", doneAt: nowStamp(), rpe: "", loads: [], note: f.note });
+      k.toast("Tarea completada");
     },
   });
 }

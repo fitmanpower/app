@@ -545,7 +545,7 @@ function Tarea({ k, c, t }: { k: Kit; c: any; t: any }) {
         {t.rpe && <span>Esfuerzo: <b>{t.rpe}/10</b></span>}
         {t.note && <span style={{ whiteSpace: "pre-wrap" }}>{t.note}</span>}
       </div>}
-      {t.type === "workout" && t.wtype !== "simple" && (t.items || []).length > 0 && <div className="ea-hecho"><EntrenoVista k={k} t={t} edit0={false} soloVer /></div>}
+      {t.type === "workout" && t.wtype !== "simple" && (t.items || []).length > 0 && <div className="ea-hecho"><EntrenoVista k={k} t={t} /></div>}
       {t.type === "formulario" && t.answers?.length > 0 && <div className="card f">{t.answers.map((a: any, i: number) => <span key={i}><b>{a.q}</b><br />{a.a || "—"}</span>)}</div>}
       <div className="row">{grpBtn}<button onClick={() => { k.put("tasks", { ...t, done: false, doneAt: "", rpe: "", result: "" }); k.toast("Tarea pendiente de nuevo"); }}>Volver a pendiente</button></div>
     </>;
