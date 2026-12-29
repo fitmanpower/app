@@ -117,29 +117,46 @@ export function EditarPrecio({ o, producto, onCerrar }: { o: Partial<OfertaCat>;
   );
 }
 
+/** Cuotas guardadas → filas para escribir. «resto» lleva lo que no se edita aquí (primer pago, si está disponible, nota). */
+const filasCuota = (cs: Forma["cuotas"] | undefined) => (cs?.length ? cs : [{ n: 0 } as Forma["cuotas"][number]]).map(({ n, cuota, con, ...resto }): FilaCuota => ({ n: n ? String(n) : "", cuota: txt(cuota), con: con ?? "", resto }));
 type FilaCuota = { n: string; cuota: string; con: string; resto: Record<string, unknown> };
 type FilaPago = { importe: string; cada: string; unidad: "meses" | "dias" };
+/** A la vista, solo la forma de pago, el precio y el enlace (lo pidió Carlos). Lo demás, en «Más opciones»: se guarda igual aunque no se abra. */
 export function EditarForma({ x, oferta, onCerrar }: { x: Partial<Forma>; oferta: OfertaCat; onCerrar: () => void }) {
   const { eid, hacer, formas } = useProductos();
   const [f, setF] = useState({ tipo: x.tipo ?? "unico", nombre: x.nombre ?? "", transferencia: x.transferencia ?? !x.id, enlace: x.enlace ?? "", precio: txt(x.precio), reserva: txt(x.reserva || null), max: txt(x.max_cuotas), nota: x.nota ?? "", activa: x.activa ?? true });
-  const [cuotas, setCuotas] = useState<FilaCuota[]>(() => (x.cuotas?.length ? x.cuotas : [{ n: 0 }]).map((c) => { const { n, cuota, con, ...resto } = c as Forma["cuotas"][number]; return { n: n ? String(n) : "", cuota: txt(cuota), con: con ?? "", resto }; }));
+  // Lo que cobramos cada mes y los plazos de la financiera van aparte: cambiar de forma de pago no mezcla unas con otros.
+  const [cuotas, setCuotas] = useState(() => filasCuota(x.tipo === "cuotas" ? x.cuotas : undefined));
+  const [plazos, setPlazos] = useState(() => filasCuota(x.tipo === "financiera" ? x.cuotas : undefined));
+  const [mas, setMas] = useState(false);
   const [pagos, setPagos] = useState<FilaPago[]>(() => (x.pagos?.length ? x.pagos : [{ importe: 0 }, { importe: 0, meses: 1 }]).map((p: PagoPlan) => ({ importe: p.importe ? txt(p.importe) : "", cada: String(p.dias || p.meses || 0), unidad: p.dias ? "dias" : "meses" })));
+  const tipo = TIPOS_FORMA.find((t) => t.k === f.tipo)!;
+  /** El cliente elige las cuotas hasta un máximo: no hay importes que escribir. */
+  const elige = x.tipo === "cuotas" && !x.cuotas?.length && !!x.max_cuotas;
+  /** Se cobra el precio del producto: se enseña, pero se cambia en el producto. */
+  const fijo = f.tipo === "unico" || (f.tipo === "cuotas" && elige);
   const total = pagos.reduce((t, p) => t + (num(p.importe) || 0), 0), reservado = num(f.reserva) || 0;
   const poner = <T,>(xs: T[], i: number, c: Partial<T>) => xs.map((y, k) => (k === i ? { ...y, ...c } : y));
   const guardar = async () => {
     const precio = num(f.precio), reserva = num(f.reserva) ?? 0, max = num(f.max), enlace = f.enlace.trim();
-    if (mal(precio, reserva, max)) return "Los importes tienen que ser números.";
+    const enMas = (error: string) => { setMas(true); return error; };
+    if (mal(precio)) return "El precio tiene que ser un número.";
     if (enlace && !/^https:\/\/\S+$/i.test(enlace)) return "El enlace tiene que empezar por https://";
-    if (!enlace && !f.transferencia) return "Pon el enlace o marca que se cobra por transferencia.";
-    const cs = f.tipo === "cuotas" || f.tipo === "financiera" ? cuotas.filter((c) => c.n.trim() || c.cuota.trim()).map((c) => ({ ...c.resto, n: num(c.n) ?? NaN, cuota: num(c.cuota), ...(f.tipo === "financiera" && c.con.trim() ? { con: c.con.trim() } : {}) })) : [];
-    if (cs.some((c) => !Number.isInteger(c.n) || c.n < 1 || c.cuota == null || mal(c.cuota))) return "Rellena cuántos pagos son y de cuánto.";
-    if (f.tipo === "cuotas" && !cs.length && !max) return "Pon cuántos pagos son y de cuánto, o el máximo que puede elegir el cliente.";
+    if (mal(reserva, max)) return enMas("La reserva y el máximo de cuotas tienen que ser números.");
+    if (!enlace && !f.transferencia) return enMas("Pon el enlace o marca que se cobra por transferencia.");
+    const filas = f.tipo === "cuotas" ? cuotas : f.tipo === "financiera" ? plazos : [];
+    const cs = filas.filter((c) => c.n.trim() || c.cuota.trim()).map((c) => ({ ...c.resto, n: num(c.n) ?? NaN, cuota: num(c.cuota), ...(f.tipo === "financiera" && c.con.trim() ? { con: c.con.trim() } : {}) }));
+    if (cs.some((c) => !Number.isInteger(c.n) || c.n < 1 || c.cuota == null || mal(c.cuota))) { if (f.tipo === "financiera" || elige) setMas(true); return "Rellena cuántos pagos son y de cuánto."; }
+    if (f.tipo === "cuotas" && !cs.length && !max) return enMas("Pon cuántos pagos son y de cuánto, o el máximo que puede elegir el cliente.");
     const ps = f.tipo === "plan" ? pagos.filter((p) => p.importe.trim()).map((p) => ({ importe: num(p.importe) ?? NaN, [p.unidad]: num(p.cada) ?? 0 })) as PagoPlan[] : [];
     if (f.tipo === "plan" && (ps.length < 2 || ps.some((p) => !(p.importe > 0) || !Number.isInteger(p.meses ?? p.dias) || (p.meses ?? p.dias)! < 0))) return "Pon al menos dos pagos, cada uno con su importe y cuándo toca.";
     const dias = (p: PagoPlan) => (p.dias ?? 0) + (p.meses ?? 0) * 30;
     if (ps.some((p, i) => i > 0 && dias(p) < dias(ps[i - 1]))) return "Ordena los pagos del primero al último.";
-    const t = TIPOS_FORMA.find((y) => y.k === f.tipo)!.t;
-    const ok = await hacer(() => guardarFila("mkt_oferta_formas", { id: x.id, empresa_id: eid, oferta_id: oferta.id, tipo: f.tipo, nombre: f.nombre.trim() || t, transferencia: f.transferencia, enlace: enlace || null, precio: f.tipo === "financiera" ? precio : f.tipo === x.tipo ? x.precio ?? null : null, reserva,
+    // Al cambiar de forma de pago, el nombre de antes («Financiera…») ya no vale, salvo que lo hayan escrito ahora.
+    const cambia = !!x.id && f.tipo !== x.tipo, nombre = (cambia && f.nombre === x.nombre ? "" : f.nombre.trim()) || tipo.t;
+    const pierde = [x.cuotas?.length && "sus cuotas", x.pagos?.length && "sus pagos", x.max_cuotas && "su máximo de cuotas", x.tipo === "financiera" && x.precio != null && "su precio"].filter(Boolean);
+    if (cambia && !window.confirm(`«${x.nombre}» pasa a ser «${nombre}»${pierde.length ? ` y se borran ${new Intl.ListFormat("es").format(pierde as string[])}` : ""}. ¿Guardar?`)) return "No se ha cambiado nada.";
+    const ok = await hacer(() => guardarFila("mkt_oferta_formas", { id: x.id, empresa_id: eid, oferta_id: oferta.id, tipo: f.tipo, nombre, transferencia: f.transferencia, enlace: enlace || null, precio: f.tipo === "financiera" ? precio : f.tipo === x.tipo ? x.precio ?? null : null, reserva,
       cuotas: cs, ...(ps.length || x.pagos?.length ? { pagos: ps } : {}), max_cuotas: f.tipo === "cuotas" ? max : null, nota: f.nota.trim() || null, activa: f.activa, ...(x.id ? {} : { orden: Math.max(-1, ...formas.filter((y) => y.oferta_id === oferta.id).map((y) => y.orden)) + 1 }) }), "Forma de pago guardada");
     if (ok) onCerrar();
     return ok ? null : "No se ha guardado.";
@@ -147,11 +164,13 @@ export function EditarForma({ x, oferta, onCerrar }: { x: Partial<Forma>; oferta
   return (
     <Ventana titulo={x.id ? "Editar forma de pago" : "Nueva forma de pago"} onCerrar={onCerrar} onGuardar={guardar}
       onBorrar={x.id ? async () => { const ok = window.confirm(`¿Borrar «${x.nombre}»?`) && await hacer(() => borrarFila("mkt_oferta_formas", x.id!), "Forma de pago borrada"); if (ok) onCerrar(); return ok; } : undefined}>
-      <div className="cl-ancho"><p className="pr-nota">{oferta.nombre} · {euros(oferta.precio)}</p>
-        <div className="cl-pagos pr-tipos" role="radiogroup" aria-label="Cómo se paga">
-          {TIPOS_FORMA.map((t) => <button key={t.k} type="button" role="radio" aria-checked={f.tipo === t.k} onClick={() => setF({ ...f, tipo: t.k })}>{t.t}</button>)}
-        </div>
-        <p className="pr-nota">{TIPOS_FORMA.find((t) => t.k === f.tipo)!.d}.</p></div>
+      <div className="cl-ancho"><p className="pr-nota">{oferta.nombre}{(!fijo || reservado > 0) && ` · ${euros(oferta.precio)}`}{reservado > 0 && ` · ya pagó ${euros(reservado)} de reserva`}</p>
+        <div className="cl-pagos pr-tipos" role="radiogroup" aria-label="Forma de pago">
+          {TIPOS_FORMA.map((t) => <button key={t.k} type="button" role="radio" aria-checked={f.tipo === t.k} title={t.d} onClick={() => setF({ ...f, tipo: t.k })}>{t.t}</button>)}
+        </div></div>
+      {fijo && <div className="cl-ancho pr-fijo"><small>Precio</small><b>{euros(oferta.precio == null ? null : oferta.precio - reservado)}</b>
+        {f.tipo === "cuotas" && f.max.trim() && <span className="pr-cuando">hasta en {f.max} cuotas, las elige el cliente</span>}</div>}
+      {f.tipo === "financiera" && <label>Precio que paga el cliente<input inputMode="decimal" value={f.precio} onChange={(e) => setF({ ...f, precio: e.target.value })} placeholder={txt(oferta.precio)} /></label>}
       {f.tipo === "plan" && <div className="cl-ancho pr-filas">
         {pagos.map((p, i) => <div key={i}>
           <span>{i + 1}.º</span>
@@ -164,25 +183,35 @@ export function EditarForma({ x, oferta, onCerrar }: { x: Partial<Forma>; oferta
         <div><button type="button" className="btn mini" onClick={() => { const u = pagos[pagos.length - 1]; setPagos([...pagos, { importe: "", cada: String((num(u.cada) || 0) + (u.unidad === "dias" ? 30 : 1)), unidad: u.unidad }]); }}>＋ Otro pago</button>
           {total > 0 && <span className="pr-cuando">Total <b>{euros(total + reservado)}</b>{reservado ? " con la reserva" : ""}{oferta.precio != null && Math.abs(total + reservado - oferta.precio) > 0.01 ? ` (el precio es ${euros(oferta.precio)})` : ""}</span>}</div>
       </div>}
-      {(f.tipo === "cuotas" || f.tipo === "financiera") && <div className="cl-ancho pr-filas">
-        {f.tipo === "financiera" && <p className="pr-nota">Lo que paga el cliente cada mes (opcional, para que el closer lo tenga a mano):</p>}
-        {cuotas.map((c, i) => <div key={i}>
-          <input inputMode="numeric" className="corto" value={c.n} aria-label="Número de pagos" placeholder="3" onChange={(e) => setCuotas(poner(cuotas, i, { n: e.target.value }))} /><span>{c.resto.primera != null ? `pagos: ${euros(Number(c.resto.primera))} el primero y luego` : "pagos de"}</span>
-          <input inputMode="decimal" value={c.cuota} aria-label="Importe de cada pago" placeholder="€" onChange={(e) => setCuotas(poner(cuotas, i, { cuota: e.target.value }))} />
-          {f.tipo === "financiera" && <input value={c.con} aria-label="Con quién" placeholder="Klarna, SeQura…" onChange={(e) => setCuotas(poner(cuotas, i, { con: e.target.value }))} />}
-          {cuotas.length > 1 && <button type="button" className="btn mini ghost" aria-label="Quitar esta opción" onClick={() => setCuotas(cuotas.filter((_, k) => k !== i))}>✕</button>}
-        </div>)}
-        <div><button type="button" className="btn mini" onClick={() => setCuotas([...cuotas, { n: "", cuota: "", con: cuotas[cuotas.length - 1]?.con ?? "", resto: {} }])}>＋ Otra opción</button></div>
-      </div>}
-      {f.tipo === "cuotas" && <label>Si las elige el cliente, máximo<input inputMode="numeric" value={f.max} onChange={(e) => setF({ ...f, max: e.target.value })} placeholder="Vacío = solo las de arriba" /></label>}
-      {f.tipo === "financiera" && <label>Total que paga el cliente<input inputMode="decimal" value={f.precio} onChange={(e) => setF({ ...f, precio: e.target.value })} placeholder={txt(oferta.precio)} /></label>}
+      {f.tipo === "cuotas" && !elige && <FilasCuotas filas={cuotas} poner={setCuotas} />}
       <label className="cl-ancho">Enlace de pago<input type="url" value={f.enlace} onChange={(e) => setF({ ...f, enlace: e.target.value })} placeholder="https:// (Hotmart, Stripe…)" /></label>
-      <label className="cl-check cl-ancho"><input type="checkbox" checked={f.transferencia} onChange={(e) => setF({ ...f, transferencia: e.target.checked })} />También por transferencia</label>
-      <label>Nombre<input value={f.nombre} onChange={(e) => setF({ ...f, nombre: e.target.value })} placeholder={TIPOS_FORMA.find((t) => t.k === f.tipo)!.t} /></label>
-      <label>Si ya pagó reserva de<input inputMode="decimal" value={f.reserva} onChange={(e) => setF({ ...f, reserva: e.target.value })} placeholder="Vacío = sin reserva" /></label>
-      <label className="cl-ancho">Nota para quien vende<input value={f.nota} onChange={(e) => setF({ ...f, nota: e.target.value })} placeholder="P. ej. Último recurso" /></label>
-      <label className="cl-check cl-ancho"><input type="checkbox" checked={f.activa} onChange={(e) => setF({ ...f, activa: e.target.checked })} />Se puede usar</label>
+      <details className="cl-ancho pr-mas" open={mas} onToggle={(e) => setMas(e.currentTarget.open)}><summary>Más opciones</summary><div className="cl-campos">
+        {f.tipo === "financiera" && <div className="cl-ancho"><p className="pr-nota">Lo que paga el cliente cada mes a la financiera</p><FilasCuotas filas={plazos} poner={setPlazos} con /></div>}
+        {f.tipo === "cuotas" && elige && <div className="cl-ancho"><p className="pr-nota">Importe de cada cuota, si lo sabes</p><FilasCuotas filas={cuotas} poner={setCuotas} /></div>}
+        {f.tipo === "cuotas" && <label>Si las elige el cliente, máximo<input inputMode="numeric" value={f.max} onChange={(e) => setF({ ...f, max: e.target.value })} placeholder="Vacío = las que has puesto" /></label>}
+        <label>Si ya pagó reserva de<input inputMode="decimal" value={f.reserva} onChange={(e) => setF({ ...f, reserva: e.target.value })} placeholder="Vacío = sin reserva" /></label>
+        <label>Nombre<input value={f.nombre} onChange={(e) => setF({ ...f, nombre: e.target.value })} placeholder={tipo.t} /></label>
+        <label className="cl-ancho">Nota para quien vende<input value={f.nota} onChange={(e) => setF({ ...f, nota: e.target.value })} placeholder="P. ej. Último recurso" /></label>
+        <label className="cl-check cl-ancho"><input type="checkbox" checked={f.transferencia} onChange={(e) => setF({ ...f, transferencia: e.target.checked })} />También por transferencia</label>
+        <label className="cl-check cl-ancho"><input type="checkbox" checked={f.activa} onChange={(e) => setF({ ...f, activa: e.target.checked })} />Se puede usar</label>
+      </div></details>
     </Ventana>
+  );
+}
+
+/** «3 pagos de 299 €», una fila por opción. En la financiera, además, con quién. */
+function FilasCuotas({ filas, poner, con }: { filas: FilaCuota[]; poner: (xs: FilaCuota[]) => void; con?: boolean }) {
+  const cambia = (i: number, c: Partial<FilaCuota>) => poner(filas.map((y, k) => (k === i ? { ...y, ...c } : y)));
+  return (
+    <div className="cl-ancho pr-filas">
+      {filas.map((c, i) => <div key={i}>
+        <input inputMode="numeric" className="corto" value={c.n} aria-label="Número de pagos" placeholder="3" onChange={(e) => cambia(i, { n: e.target.value })} /><span>{c.resto.primera != null ? `pagos: ${euros(Number(c.resto.primera))} el primero y luego` : "pagos de"}</span>
+        <input inputMode="decimal" value={c.cuota} aria-label="Importe de cada pago" placeholder="€" onChange={(e) => cambia(i, { cuota: e.target.value })} />
+        {con && <input value={c.con} aria-label="Con quién" placeholder="Klarna, SeQura…" onChange={(e) => cambia(i, { con: e.target.value })} />}
+        {filas.length > 1 && <button type="button" className="btn mini ghost" aria-label="Quitar esta opción" onClick={() => poner(filas.filter((_, k) => k !== i))}>✕</button>}
+      </div>)}
+      <div><button type="button" className="btn mini ghost" onClick={() => poner([...filas, { n: "", cuota: "", con: filas[filas.length - 1]?.con ?? "", resto: {} }])}>＋ Otra opción</button></div>
+    </div>
   );
 }
 
