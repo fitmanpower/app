@@ -40,3 +40,18 @@ export function aplicarCambios(h: string, cs: Cambio[]): { html: string; mal: st
   }
   return mal.length ? { html: h, mal } : { html, mal };
 }
+
+export type SalidaMedida = { respuesta: string; ficha: Record<string, unknown>; html: string; cambios: Cambio[]; cortada: boolean };
+/** Lee lo que devuelve el agente. Va con etiquetas y no en JSON: metida dentro de un JSON, una página entera hace que Gemini se quede en bucle. */
+export function leerSalida(t: string): SalidaMedida {
+  // Quita el salto de línea de cada extremo y, si las pone, las ``` de código; el resto de espacios cuenta (los trozos tienen que ser exactos).
+  const limpio = (x: string) => x.replace(/^\r?\n/, "").replace(/\r?\n[ \t]*$/, "").replace(/^\s*```\w*\r?\n/, "").replace(/\r?\n```\s*$/, "");
+  // La página se busca hasta su última etiqueta de cierre, y lo demás, fuera de ella.
+  const a = t.indexOf("<lm-pagina>"), b = t.lastIndexOf("</lm-pagina>"), html = a >= 0 && b > a ? limpio(t.slice(a + 11, b)) : "", resto = html ? t.slice(0, a) + t.slice(b + 12) : t;
+  const una = (k: string) => resto.match(new RegExp(`<${k}>([\\s\\S]*?)</${k}>`))?.[1] ?? "";
+  let ficha: Record<string, unknown> = {};
+  try { const j = JSON.parse(limpio(una("lm-ficha")) || "{}"); if (j && typeof j === "object" && !Array.isArray(j)) ficha = j; } catch { /* sin ficha: se queda la que había */ }
+  const cambios = [...resto.matchAll(/<lm-buscar>([\s\S]*?)<\/lm-buscar>\s*<lm-poner>([\s\S]*?)<\/lm-poner>/g)].map((m) => ({ buscar: limpio(m[1]), cambiar: limpio(m[2]) }));
+  const abre = (k: string) => t.split(`<${k}>`).length - 1;
+  return { respuesta: una("lm-respuesta").trim(), ficha, html, cambios, cortada: (a >= 0 && !html) || abre("lm-buscar") !== cambios.length };
+}

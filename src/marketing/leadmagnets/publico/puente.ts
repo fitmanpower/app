@@ -2,6 +2,7 @@
 // La página corre aislada (iframe sin allow-same-origin): no ve la sesión del equipo ni nada de team.fitmanpower.com. Solo habla por mensajes con Medida.tsx.
 //   LM.responder("dulce", "Chocolate") o LM.responder({…}) · LM.resultado("clave") · LM.whatsapp("mensaje") · LM.pdf({titulo, intro, bloques}) · LM.casos
 //   En el HTML: data-lm-pregunta="dulce" data-lm-valor="Chocolate" · data-lm="whatsapp" data-lm-mensaje="…" · data-lm="casos"
+// LM.whatsapp solo abre WhatsApp si la página no tiene su botón; si lo tiene, le pone ese mensaje: así nadie sale de la página sin leer su resultado.
 // Sin nada de eso (un artefacto traído tal cual) mide igualmente visitas, botones pulsados, enlaces y campos de elegir. Nunca lee campos de escribir.
 import type { Caso } from "../motor";
 
@@ -12,7 +13,7 @@ const PUENTE = `(function(){
 var D=window.__LM__||{casos:[]};
 function env(t,d){try{parent.postMessage({lm:1,t:t,d:JSON.parse(JSON.stringify(d===undefined?null:d))},"*")}catch(e){}}
 ["localStorage","sessionStorage"].forEach(function(n){try{window[n].length}catch(e){var m={};var s={getItem:function(k){return Object.prototype.hasOwnProperty.call(m,k)?m[k]:null},setItem:function(k,v){m[k]=String(v)},removeItem:function(k){delete m[k]},clear:function(){m={}},key:function(i){return Object.keys(m)[i]||null}};Object.defineProperty(s,"length",{get:function(){return Object.keys(m).length}});try{Object.defineProperty(window,n,{value:s,configurable:true})}catch(x){}}});
-window.LM={casos:D.casos,responder:function(k,v){var o={};if(k&&typeof k==="object")o=k;else o[k]=v;env("responder",o)},resultado:function(c){env("resultado",String(c))},whatsapp:function(m){env("whatsapp",String(m||""))},pdf:function(p){env("pdf",p||{})}};
+window.LM={casos:D.casos,responder:function(k,v){var o={};if(k&&typeof k==="object")o=k;else o[k]=v;env("responder",o)},resultado:function(c){env("resultado",String(c))},whatsapp:function(m){var b=document.querySelector("[data-lm=whatsapp]");if(b)b.setAttribute("data-lm-mensaje",String(m||""));else env("whatsapp",String(m||""))},pdf:function(p){env("pdf",p||{})}};
 window.open=function(u){if(u)env("abrir",String(u));return{closed:false,focus:function(){},close:function(){}}};
 var imp=window.print;window.print=function(){env("imprimir");try{imp.call(window)}catch(e){}};
 if(D.prueba){window.addEventListener("error",function(e){if(e.message)env("error",e.message)});window.addEventListener("unhandledrejection",function(e){env("error",String(e.reason&&e.reason.message||e.reason))})}

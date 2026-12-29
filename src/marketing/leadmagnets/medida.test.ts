@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { aplicarCambios, avisosMedida, esReact, midePreguntas, sinImagenes } from "./medida.ts";
+import { aplicarCambios, avisosMedida, esReact, leerSalida, midePreguntas, sinImagenes } from "./medida.ts";
 import { revisarCopy } from "./motor.ts";
 
 test("los cambios del agente se aplican enteros o no se aplican", () => {
@@ -21,4 +21,13 @@ test("reconoce un artefacto de React y si la página mide las respuestas", () =>
   assert.ok(esReact('import { useState } from "react";\nexport default function App(){return <div className="p-4"/>}'));
   assert.ok(!esReact("<!DOCTYPE html><html><body><p>import x from \"y\"</p></body></html>"));
   assert.ok(midePreguntas('<button data-lm-pregunta="a">')); assert.ok(!midePreguntas("<button>a</button>"));
+});
+test("lee la respuesta del agente: página entera, retoques y cortes", () => {
+  const p = leerSalida('<lm-respuesta>Hecho.</lm-respuesta>\n<lm-ficha>{"nombre":"Test"}</lm-ficha>\n<lm-pagina>\n```html\n<!DOCTYPE html>\n<p>a "b" \\n</p>\n```\n</lm-pagina>');
+  assert.deepEqual(p, { respuesta: "Hecho.", ficha: { nombre: "Test" }, html: '<!DOCTYPE html>\n<p>a "b" \\n</p>', cambios: [], cortada: false });
+  const c = leerSalida("<lm-respuesta>Ok</lm-respuesta><lm-buscar>\n  <h1>A</h1>\n</lm-buscar>\n<lm-poner>\n  <h1>B</h1>\n</lm-poner><lm-buscar>x</lm-buscar><lm-poner></lm-poner>");
+  assert.deepEqual(c.cambios, [{ buscar: "  <h1>A</h1>", cambiar: "  <h1>B</h1>" }, { buscar: "x", cambiar: "" }]); assert.ok(!c.cortada);
+  assert.ok(leerSalida("<lm-respuesta>Ok</lm-respuesta><lm-pagina><html>").cortada);
+  assert.ok(leerSalida("<lm-respuesta>Ok</lm-respuesta><lm-buscar>x</lm-buscar><lm-poner>y").cortada);
+  assert.deepEqual(leerSalida("<lm-respuesta>Yo lo dejaría así.</lm-respuesta>").cambios, []);
 });
