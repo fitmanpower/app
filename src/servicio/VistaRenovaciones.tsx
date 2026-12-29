@@ -67,7 +67,7 @@ export function VistaRenovaciones() {
                 {datos.todas && <td data-t="Coach">{r.coach ?? <span className="meta">{SIN}</span>}</td>}
                 <td data-t="Le queda"><span className={`rn-queda ${r.estado}`}>{r.estado === "sin0" ? "Falta la semana 0" : r.estado === "sinDuracion" ? "Falta la duración" : textoQuedan(r.quedan)}</span></td>
                 <td data-t="Acaba">{r.fin ? fdy(r.fin) : "—"}</td>
-                <td data-t="Va por" title={r.fuente ? FUENTES[r.fuente] : undefined}>{r.semana == null ? "—" : r.semana < 0 ? "Aún no empieza" : r.estado === "vencida" ? `Terminado · duraba ${r.total}` : <>Semana {r.semana}{r.total ? ` · dura ${r.total}` : ""}
+                <td data-t="Va por" title={r.fuente ? FUENTES[r.fuente] : undefined}>{r.semana == null ? "—" : r.semana < 0 ? "Aún no empieza" : r.estado === "vencida" ? `Acabó en la semana ${r.total! - 1}` : <>Semana {r.semana}{r.total ? ` de ${r.total - 1}` : ""}
                   {r.total ? <span className="rn-barra" aria-hidden><i style={{ width: `${Math.min(100, Math.max(0, (r.semana / r.total) * 100))}%` }} /></span> : null}</>}</td>
                 <td data-t="Semana 0">{r.l0 ? fdy(r.l0) : "—"}</td>
                 <td className="rn-acc">{r.cliente_id && <button type="button" className="btn ghost" aria-label={`Corregir ${r.nombre}`} onClick={() => setEd(r)}>Corregir</button>}</td>
@@ -99,7 +99,7 @@ function Corregir({ r, cerrar, hecho }: { r: Renovacion; cerrar: () => void; hec
         <label>Semana 0<input type="date" className="cl-input" autoFocus value={dia} onChange={(e) => setDia(e.target.value)} />
           <span className="meta">{dia ? `Cuenta desde el lunes ${fdy(mon(dia))}` : r.l0 ? `Vacío: ${fdy(r.l0)}, de su primera planificación` : "Todavía no tiene planificación"}</span></label>
         <label>Duración total en semanas<input type="number" min={1} max={520} step={1} inputMode="numeric" className="cl-input" value={semanas} onChange={(e) => setSemanas(e.target.value)} />
-          <span className="meta">{!semanas && r.total && r.fuente ? `Vacío: ${r.total}. ${FUENTES[r.fuente]}` : "Desde la semana 0, con sus renovaciones y pausas"}</span></label>
+          <span className="meta">{!semanas && r.total && r.fuente ? `Vacío: ${r.total}, con la semana 0. ${FUENTES[r.fuente]}` : "Contando la semana 0, sus renovaciones y sus pausas"}</span></label>
         <label>Nota<input className="cl-input" maxLength={500} value={nota} onChange={(e) => setNota(e.target.value)} /></label>
         {mal && <p className="mt-mal" role="alert">{mal}</p>}
         <div className="rn-pie"><button type="button" className="btn" onClick={cerrar}>Cancelar</button><button type="submit" className="btn primary" disabled={ocupado}>Guardar</button></div>

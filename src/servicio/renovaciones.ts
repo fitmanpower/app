@@ -1,6 +1,7 @@
 // Renovaciones: cuándo acaba el programa de cada clienta y cuánto le queda. Sin dependencias de React: se prueba con node (renovaciones.test.ts).
 // Cuenta desde la semana 0 (el lunes de la primera planificación del coach), no desde la firma, y dura lo que dice el contrato.
-import { addD, daysBetween, mon, sumaMeses } from "../clientes/base.ts";
+// Regla de Carlos, en semanas con la 0 incluida: mes de prueba 5 (4 + la 0), 3 meses 13 (12 + la 0), 6 meses 25 (24 + la 0) y anual 52.
+import { addD, daysBetween, mon } from "../clientes/base.ts";
 
 export type Contrato = { id: string; programa: string; fecha: string; duracion: string | null };
 export type Compra = { programa: string; fecha: string; meses: number; extra: string | null };
@@ -10,28 +11,31 @@ export type Fila = {
   ant_inicio: string | null; ant_semanas: number | null; ant_pausa: number | null; plan: string | null;
   semana0: string | null; semanas: number | null; nota: string | null; ajustado: string | null; compras: Compra[]; contratos: Contrato[];
 };
-export type Dur = { meses: number; dias: number };
+/** Semanas del programa y lo que se añade aparte («+2 semanas»), en días. */
+export type Dur = { semanas: number; dias: number };
 export type Fuente = "contrato" | "venta" | "anterior" | "mano";
 export const FUENTES: Record<Fuente, string> = { contrato: "Según su contrato", venta: "Según su venta", anterior: "Según la app anterior", mano: "Puesto a mano" };
 export type Estado = "vencida" | "toca" | "pronto" | "bien" | "sin0" | "sinDuracion";
 export type Renovacion = Fila & {
   programa: string; /** Lunes de la semana 0. */ l0: string | null; /** Último día. */ fin: string | null; /** Días que quedan (negativo = hace cuánto acabó). */ quedan: number | null;
-  /** Semana en la que está, empezando en 0. */ semana: number | null; /** Semanas en total. */ total: number | null; fuente: Fuente | null; estado: Estado;
+  /** Semana en la que está, empezando en 0. */ semana: number | null; /** Semanas en total, con la 0: con 25, la última es la 24. */ total: number | null; fuente: Fuente | null; estado: Estado;
 };
 
-/** «24 semanas», «6 meses y 2 semanas», «1 año», «+15 días». null = no dice cuánto. */
+/** Un mes de programa son 4 semanas; un año, 52. */
+const deMeses = (m: number) => (Number.isInteger(m) ? Math.floor(m / 12) * 52 + (m % 12) * 4 : Math.round((m * 52) / 12));
+/** Con la semana 0: 24 → 25. Lo que ya no es múltiplo de 4 (25, 17) la lleva contada, y el anual son 52 justas. */
+export const conSemana0 = (n: number) => (n % 4 === 0 && n % 52 !== 0 ? n + 1 : n);
+/** «24 semanas», «6 meses y 2 semanas», «1 año». null = no dice cuánto. */
 export function leerDur(t: string | null | undefined): Dur | null {
-  let meses = 0, dias = 0, hay = false;
-  for (const m of (t ?? "").matchAll(/(\d+(?:[.,]\d+)?)\s*(semana|mes|d[ií]a|año)/gi)) {
+  const ps = [...(t ?? "").matchAll(/(\d+(?:[.,]\d+)?)\s*(semana|mes|d[ií]a|año)/gi)].map((m) => {
     const n = Number(m[1].replace(",", ".")), u = m[2].toLowerCase();
-    hay ||= n > 0;
-    if (u === "semana") dias += Math.round(n * 7); else if (u.startsWith("d")) dias += Math.round(n);
-    else { const x = u === "año" ? n * 12 : n; meses += Math.floor(x); dias += Math.round((x % 1) * 30); }
-  }
-  return hay ? { meses, dias } : null;
+    return u === "semana" ? { semanas: n, dias: 0 } : u.startsWith("d") ? { semanas: 0, dias: n } : { semanas: deMeses(u === "año" ? n * 12 : n), dias: 0 };
+  }).filter((x) => x.semanas || x.dias);
+  if (!ps.length) return null;
+  const [p, ...mas] = ps;
+  return { semanas: p.semanas, dias: p.dias + mas.reduce((d, x) => d + x.semanas * 7 + x.dias, 0) };
 }
-const mas = (d: string, x: Dur) => addD(x.meses ? sumaMeses(d, x.meses) : d, x.dias);
-const deCompra = (c: Compra): Dur => { const m = Number(c.meses), x = leerDur(c.extra); return { meses: Math.floor(m) + (x?.meses ?? 0), dias: Math.round((m % 1) * 30) + (x?.dias ?? 0) }; };
+const deCompra = (c: Compra): Dur => { const x = leerDur(c.extra); return { semanas: deMeses(Number(c.meses)), dias: x ? x.semanas * 7 + x.dias : 0 }; };
 
 type Prog = { programa: string; fecha: string; dur: Dur | null; de: "contrato" | "venta" };
 /** Sus programas por orden. Un contrato firmado a menos de 3 semanas de otro (o de su venta) es el mismo programa corregido, no uno más. */
@@ -58,12 +62,13 @@ export function calcular(f: Fila, hoy: string): Renovacion {
     for (const p of ps) {
       if (!p.dur || (f.semanas && p.fecha <= (f.ajustado ?? ""))) continue;
       // El primero va desde la semana 0; una renovación, desde que acaba el anterior o, si ya había acabado, desde su fecha.
-      const desde: string = daysBetween(l0, p.fecha) <= 60 && !fin ? l0 : fin && fin > p.fecha ? fin : mon(p.fecha);
-      fin = mas(desde, p.dur); fuente = p.de;
+      // La semana 0 es solo del primero.
+      const es1 = !fin && daysBetween(l0, p.fecha) <= 60, desde: string = es1 ? l0 : fin && fin > p.fecha ? fin : mon(p.fecha);
+      fin = addD(desde, (es1 ? conSemana0(p.dur.semanas) : p.dur.semanas) * 7 + p.dur.dias); fuente = p.de;
     }
     // La app anterior lleva las renovaciones y pausas hechas allí: vale lo que acabe más tarde.
     if (f.ant_inicio && !f.semanas) {
-      const pausa = f.ant_pausa ?? 0, ant = f.ant_semanas ? addD(l0, f.ant_semanas * 7 + pausa) : null;
+      const pausa = f.ant_pausa ?? 0, ant = f.ant_semanas ? addD(l0, conSemana0(f.ant_semanas) * 7 + pausa) : null;
       if (fin && pausa && ps.length === 1) fin = addD(fin, pausa);
       if (ant && (!fin || ant > fin)) { fin = ant; fuente = "anterior"; }
     }

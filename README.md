@@ -125,7 +125,7 @@ Mientras una clase no tiene ninguna fecha hay una sesión previa (`empieza` null
 Lo programado lleva siempre su etiqueta y el vídeo grabado, su aviso: la sala no simula asistentes ni directos.
 
 ## Renovaciones (/servicio/renovaciones)
-- Cuánto le queda a cada clienta. Cuenta desde la **semana 0** (el lunes de su primera planificación), no desde la firma, y dura lo que dice el contrato o la venta. Las cuentas están en `src/servicio/renovaciones.ts`; los datos y el permiso, en `mkt_renovaciones` (`20270203_mkt_renovaciones.sql`).
+- Cuánto le queda a cada clienta. Cuenta desde la **semana 0** (el lunes de su primera planificación), no desde la firma, y dura lo que dice el contrato o la venta. En semanas, con la 0 incluida: mes de prueba 5, 3 meses 13, 6 meses 25 y anual 52; las renovaciones no llevan otra semana 0. Las cuentas están en `src/servicio/renovaciones.ts`; los datos y el permiso, en `mkt_renovaciones` (`20270203_mkt_renovaciones.sql`).
 - El coach (`renovaciones`) ve las suyas: por `mkt_cl_clientes.coach_id` o, mientras no lo tenga, por su email en la app anterior. Con `renovaciones_todas`, las de todo el equipo.
 - Mientras se use la app anterior (`clients`, solo lectura), de ahí salen la semana 0, las renovaciones y las pausas hechas allí, y vale lo que acabe más tarde. Al dejarla, quitar esa parte.
 - La duración de los contratos de GoHighLevel se lee de su PDF: `mkt-ghl-clientes?accion=duraciones` la guarda en `valores.duracion`.
