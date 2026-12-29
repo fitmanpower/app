@@ -7,6 +7,8 @@ import { fd, TT, today } from "../../base";
 import { uid } from "../../datos";
 import { exCount, isEx } from "../../dominio";
 import { progTasks, progWeeks, ptLabel } from "../../acciones";
+import { diaEn, MenuSoltar, type Modo } from "../../MenuSoltar";
+import { llevarEnPlan } from "../../mover";
 import { NuevaTarea, plantillasTarea } from "../../NuevaTarea";
 import { R, useKit, type Kit } from "../../kit";
 import { Pagina } from "../../Marco";
@@ -165,10 +167,29 @@ function CamposTareaPrograma({ k, t }: { k: Kit; t: any }) {
 export function EditorPrograma({ id }: { id: string }) {
   const k = useKit();
   const src = k.S.programs[id];
-  const [p, setP] = useState<any>(() => { if (!src) return null; const d = clon(src); d.plan = progWeeks(d); delete d.days; return d; });
+  const [p, setP] = useState<any>(() => { if (!src) return null; const d = clon(src); d.plan = progWeeks(d); delete d.days; d.plan.forEach((w: any) => w.days.forEach((x: any[]) => x.forEach((t) => { t.id ||= uid(); }))); return d; });
+  // Arrastrar tareas entre días y semanas. Los días se identifican como «semana-día».
+  const [cogida, setCogida] = useState<{ id: string; desde: string } | null>(null);
+  const [sobre, setSobre] = useState("");
+  const [soltada, setSoltada] = useState<{ id: string; dia: string; x: number; y: number } | null>(null);
   if (!src || !p) return <Pagina sec="libreria" sub="programas"><h1>Programa no encontrado</h1><Link href={R.libreria("programas")}>Volver a programas</Link></Pagina>;
   const cambiar = (fn: (x: any) => void) => setP((d: any) => { const n = clon(d); fn(n); return n; });
   const salir = () => k.go(R.libreria("programas"));
+  const numDia = (dia: string) => { const [w, d] = dia.split("-").map(Number); return w * 7 + d + 1; };
+  const llevar = (modo: Modo) => {
+    if (!soltada) return;
+    const { id: tid, dia } = soltada, [w, d] = dia.split("-").map(Number), copia = modo === "duplicar" ? uid() : undefined;
+    const t0 = p.plan.flatMap((x: any) => x.days.flat()).find((t: any) => t.id === tid);
+    const ow = p.plan.findIndex((x: any) => x.days.some((y: any[]) => y.includes(t0))), od = p.plan[ow]?.days.findIndex((y: any[]) => y.includes(t0));
+    const oi = p.plan[ow]?.days[od]?.indexOf(t0);
+    setSoltada(null);
+    if (!t0) return;
+    cambiar((x) => { llevarEnPlan(x.plan, tid, w, d, copia); });
+    k.toast(`«${ptLabel(k, t0)}» ${copia ? "duplicada en el" : "movida al"} día ${numDia(dia)}`, () => cambiar((x) => {
+      if (copia) x.plan.forEach((s: any) => { s.days = s.days.map((y: any[]) => y.filter((t) => t.id !== copia)); });
+      else if (llevarEnPlan(x.plan, tid, ow, od)) { const y = x.plan[ow].days[od]; y.splice(oi, 0, y.pop()); }
+    }));
+  };
   const nx = p.nextProgram && k.S.programs[p.nextProgram];
 
   const tareaForm = (wi: number, di: number, ti?: number) => {
@@ -250,7 +271,11 @@ export function EditorPrograma({ id }: { id: string }) {
           <div className="row" style={{ justifyContent: "space-between" }}><div><b>Archivar cliente</b><div className="muted" style={{ fontSize: 13 }}>¿Quieres archivar a tus clientes cuando terminen este programa?</div></div><span className={"pill " + (p.archiveEnd ? "y" : "")}>{p.archiveEnd ? "Activado" : "Desactivado"}</span></div>
         </div>
       </div>
-      <div className="row" style={{ marginBottom: 8 }}><h2 style={{ margin: 0 }}>Contenido del programa</h2><span className="muted">El día 1 es el día en que empieza el programa al asignarlo.</span></div>
+      <div className="row" style={{ marginBottom: 8 }}><h2 style={{ margin: 0 }}>Contenido del programa</h2><span className="muted">El día 1 es el día en que empieza el programa al asignarlo.{k.editor && " Arrastra una tarea a otro día para moverla o duplicarla."}</span></div>
+      <div className="prog-sem"
+        onDragOver={(e) => { if (!cogida) return; const dia = diaEn(e); if (dia) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; } if (dia !== sobre) setSobre(dia); }}
+        onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setSobre(""); }}
+        onDrop={(e) => { if (!cogida) return; e.preventDefault(); const dia = diaEn(e); if (dia && dia !== cogida.desde) setSoltada({ id: cogida.id, dia, x: e.clientX, y: e.clientY }); setCogida(null); setSobre(""); }}>
       {p.plan.map((w: any, wi: number) => (
         <div key={wi} className="exday">
           <div className="row" style={{ marginBottom: 10 }}>
@@ -259,13 +284,17 @@ export function EditorPrograma({ id }: { id: string }) {
             {p.plan.length > 1 && <button className="s g" onClick={() => cambiar((x) => { x.plan.splice(wi, 1); })}><Icono k="trash" />Borrar</button>}
           </div>
           <div className="wkt">{w.days.map((d: any[], di: number) => (
-            <div key={di} className="dcol"><h4>Día {wi * 7 + di + 1}</h4>
-              {d.map((t, ti) => <span key={t.id || ti} className={"chip " + t.type} role="button" tabIndex={0} title={ptLabel(k, t)} onClick={() => tareaForm(wi, di, ti)} onKeyDown={(e) => { if (e.key === "Enter") tareaForm(wi, di, ti); }}><Icono k={TT[t.type]?.[1]} />{ptLabel(k, t)}</span>)}
+            <div key={di} data-dia={`${wi}-${di}`} className={"dcol" + ((cogida ? sobre : soltada?.dia) === `${wi}-${di}` ? " cae" : "")}><h4>Día {wi * 7 + di + 1}</h4>
+              {d.map((t, ti) => <span key={t.id || ti} className={"chip " + t.type + (cogida?.id === t.id ? " cogida" : "")} role="button" tabIndex={0} title={ptLabel(k, t)}
+                draggable={k.editor} onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/fpm-prog", t.id); setCogida({ id: t.id, desde: `${wi}-${di}` }); }} onDragEnd={() => { setCogida(null); setSobre(""); }}
+                onClick={() => tareaForm(wi, di, ti)} onKeyDown={(e) => { if (e.key === "Enter") tareaForm(wi, di, ti); }}><Icono k={TT[t.type]?.[1]} /><span className="chip-t">{ptLabel(k, t)}</span></span>)}
               <button className="s g ic" style={{ alignSelf: "center", marginTop: "auto" }} onClick={() => tareaForm(wi, di)} aria-label={`Añadir tarea el día ${wi * 7 + di + 1}`}><Icono k="plus" /></button>
             </div>
           ))}</div>
         </div>
       ))}
+      </div>
+      {soltada && <MenuSoltar key={soltada.dia + soltada.id} x={soltada.x} y={soltada.y} titulo={`Semana ${Math.floor((numDia(soltada.dia) - 1) / 7) + 1}, día ${numDia(soltada.dia)}`} elegir={llevar} cerrar={() => setSoltada(null)} />}
       <button onClick={() => cambiar((x) => { x.plan.push({ days: [[], [], [], [], [], [], []] }); })}><Icono k="plus" />Añadir semana</button>
     </Pagina>
   );
