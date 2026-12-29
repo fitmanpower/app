@@ -21,6 +21,9 @@ export const APARTADOS: Apartado[] = [
   { k: "conversaciones", t: "Setting · Conversaciones", rutas: ["/conversaciones"] },
   { k: "conv_closer", t: "Closer · Llamadas de venta", rutas: ["/closer"] },
   { k: "soporte", t: "Servicio · Soporte", rutas: ["/servicio/soporte", "/servicio/precios"] },
+  // Renovaciones: el coach ve cuánto les queda a sus clientas; con «de todo el equipo» (head coach, CEO), las de todos. El filtro lo hace mkt_renovaciones.
+  { k: "renovaciones", t: "Servicio · Renovaciones (sus clientas)", rutas: ["/servicio/renovaciones"] },
+  { k: "renovaciones_todas", t: "Servicio · Renovaciones de todo el equipo", rutas: ["/servicio/renovaciones"] },
   // Productos: definir lo que se vende y sus formas de pago. Los precios y enlaces los ve el closer en Llamadas de venta y el coach en Servicio.
   { k: "productos", t: "Productos (definir programas y formas de pago)", rutas: ["/productos"] },
   // Contratos: enviarlos y ver cómo van. Cada closer ve los de sus ventas; las plantillas y los avisos los cambia quien tiene «Productos».
@@ -59,7 +62,8 @@ export const PUESTOS: Puesto[] = [
   { k: "closer", t: "Closer", nivel: "lector", apartados: ["mi_agenda", "conv_closer", "crm_llamadas", "crm_grabaciones", "pantallas", "metricas_closing", "contratos"] },
   { k: "setter", t: "Setter", nivel: "editor", apartados: ["calendarios", "mi_agenda", "conversaciones", "crm_setting", "pantallas", "metricas_setting"] },
   { k: "marketing", t: "Marketing", nivel: "editor", apartados: ["instagram", "embudos", "anuncios", "comunidades", "emails", "formularios", "landings", "salas", "pantallas", "metricas_marketing"] },
-  { k: "coach", t: "Coach", nivel: "lector", apartados: ["mi_agenda", "soporte", "clientes", "crm_clientes", "crm_grabaciones", "pantallas", "metricas_servicio", "contratos"] },
+  { k: "coach", t: "Coach", nivel: "lector", apartados: ["mi_agenda", "soporte", "clientes", "crm_clientes", "crm_grabaciones", "pantallas", "metricas_servicio", "contratos", "renovaciones"] },
+  { k: "head_coach", t: "Head coach", nivel: "lector", apartados: ["mi_agenda", "soporte", "clientes", "crm_clientes", "crm_grabaciones", "pantallas", "metricas_servicio", "contratos", "renovaciones", "renovaciones_todas"] },
 ];
 
 /** Apartados que ve una persona: los de su puesto (puestos = los de la empresa); si no tiene puesto (usuarios antiguos), todos salvo los de solo ver (Mi agenda). */

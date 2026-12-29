@@ -42,3 +42,17 @@ export function enlaceEnEmail(cuerpo: string, id: string): string | null {
   const t = cuerpo.replace(/&amp;/g, "&").replace(/=\r?\n/g, "");
   return [...t.matchAll(/https:\/\/services\.leadconnectorhq\.com\/proposals\/document\/public\/download-pdf\?p=[^\s"'<>\]]+/g)].map((m) => m[0]).find((u) => u.replace(/%2F/gi, "/").includes(`/documents/${id}/`)) ?? null;
 }
+
+const NUM: Record<string, number> = { un: 1, una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10, once: 11, doce: 12, dieciseis: 16, veinte: 20, veinticuatro: 24, veinticinco: 25, veintiseis: 26, veintiocho: 28 };
+const TIEMPO = /(\d{1,3}|[a-záéíóú]+)\s*(?:\([^)]{1,20}\)\s*)?(semanas?|mes(?:es)?|años?|d[ií]as?)(?![\p{L}])/giu;
+function tiempos(t: string): string {
+  const xs = [...t.matchAll(TIEMPO)].map((m) => ({ n: /^\d/.test(m[1]) ? Number(m[1]) : NUM[plano(m[1])], u: plano(m[2]).replace(/^ano/, "año") })).filter((x) => x.n > 0);
+  return xs.map((x) => `${x.n} ${x.u}`).join(" y ");
+}
+/** Cuánto dura el programa, según el texto del contrato: «…coaching online de 24 semanas de duración…». Vacío si no lo dice.
+ *  Las «3 semanas» de pausa y las «2 semanas» sin responder no cuentan: solo vale lo que va pegado a «de duración» o en el nombre del contrato. */
+export function duracionDe(texto: string, titulo = ""): string {
+  const t = texto.normalize("NFC").replace(/\s+/g, " ");
+  const a = /coaching online\s*(?:de|durante|por)?\s*(.{1,80}?)\s*de\s*duraci[oó]n/i.exec(t)?.[1] ?? /((?:\S+\s){1,6})de duraci[oó]n incluyendo/i.exec(t)?.[1] ?? /una duraci[oó]n(?: total)? de (.{1,40})/i.exec(t)?.[1]?.split(/[.,;]/)[0] ?? "";
+  return tiempos(a) || tiempos(titulo);
+}
