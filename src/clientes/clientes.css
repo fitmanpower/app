@@ -997,6 +997,9 @@ body:has(.fpm .cal .cogida) .fpm-toast{pointer-events:none}
 .fpm .cal-res{display:flex;flex-wrap:wrap;gap:4px 18px;margin-bottom:12px;font-size:13px;color:var(--mut)}
 .fpm .cal-res b{font-weight:600;color:var(--ink)}
 .fpm .cal-res .mal b{color:var(--red)}
+.fpm .cal-sig{display:flex;align-items:center;gap:8px;margin:-4px 0 12px;font-size:13px;color:var(--mut)}
+.fpm .cal-sig b{font-weight:600;color:var(--ink)}
+.fpm .cal-sig svg{width:15px;height:15px;flex:none}
 @media (max-width:700px){
 .fpm .cal .c{min-height:70px;padding:0 1px 8px}
 .fpm .cal .cal-prog{margin-left:-1px;width:calc(var(--n) * (100% + 3px) - 1px)}

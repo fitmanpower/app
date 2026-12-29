@@ -4,7 +4,8 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { addD, daysBetween, DL, fd, fdy, ini, MESL, mon, num, pd, today, TT, ds } from "../base";
-import { assignProgram, checkForm, clientForm, completeTask, delCheck, delMetric, metricForm, taskForm } from "../acciones";
+import { siguientesDe, assignProgram, checkForm, clientForm, completeTask, delCheck, delMetric, metricForm, taskForm } from "../acciones";
+import { apareceEl } from "../altas";
 import { R, useKit, type Kit } from "../kit";
 import { moverPrograma, porHacer } from "../mover";
 import { ACAT, logros, Pregunta } from "../logros";
@@ -75,9 +76,12 @@ function Planificacion({ k, c }: { k: Kit; c: any }) {
     r.fechas.forEach((x) => antes.push({ id: x.id, date: String(k.S.tasks[x.id].date) }));
     fechar(r.fechas);
     if (r.archivarEl) archivar(r.archivarEl);
+    // El programa que viene detrás se mueve los mismos días.
+    const detras = siguientesDe(k, id).filter((x) => x.afterId === a.id);
+    detras.forEach((x) => k.put("nexts", { ...x, date: addD(x.date, n) }, true));
     k.pintar();
     const dias = Math.abs(n) + (Math.abs(n) === 1 ? " día" : " días");
-    k.toast(`Programa ${n > 0 ? "retrasado" : "adelantado"} ${dias}: ${r.fechas.length} ${r.fechas.length === 1 ? "tarea movida" : "tareas movidas"}`, () => { fechar(antes); if (r.archivarEl) archivar(archivo); k.pintar(); });
+    k.toast(`Programa ${n > 0 ? "retrasado" : "adelantado"} ${dias}: ${r.fechas.length} ${r.fechas.length === 1 ? "tarea movida" : "tareas movidas"}`, () => { fechar(antes); if (r.archivarEl) archivar(archivo); detras.forEach((x) => k.put("nexts", x, true)); k.pintar(); });
   };
   // Con algo cogido, quedarse encima de las flechas pasa de mes.
   const pasarMes = (n: number) => ({
@@ -110,6 +114,8 @@ function Planificacion({ k, c }: { k: Kit; c: any }) {
       <button className="p" onClick={() => taskForm(k, id, today())}><Icono k="plus" />Tarea</button>
     </div>
     <div className="cal-res"><span><b>{done}</b> completadas</span><span className={pending ? "mal" : ""}><b>{pending}</b> sin completar hasta hoy</span><span><b>{inM.length - done - pending}</b> futuras</span></div>
+    {siguientesDe(k, id).map((x) => <div key={x.id} className="cal-sig"><Icono k="grid" /><span>Después: <b>{k.S.programs[x.programId].name}</b>. {x.date < addD(today(), -7) ? `Tenía que empezar el ${fdy(x.date)}: asígnalo cuando toque.` : <>Empieza el {fdy(x.date)} y entra en su calendario el {fdy(apareceEl(x.date))}.</>}</span>
+      {k.editor && <button className="s g" onClick={() => k.del("nexts", x.id, "Programa siguiente")}>Quitar</button>}</div>)}
   </>;
   if (ui.calView === "lista") {
     const ls = inM.slice().sort((a, b) => (a.date < b.date ? -1 : 1));
