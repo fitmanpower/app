@@ -90,10 +90,10 @@ function Planificacion({ k, c }: { k: Kit; c: any }) {
     onDragLeave: (e: React.DragEvent) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) espera.current = 0; },
   });
   const chip = (t: any, extra?: React.CSSProperties, mover = false) => (
-    <span key={t.id} className={`chip ${t.type} ${t.done ? "done" : ""} ${t.result === "missed" ? "missed" : ""} ${arr?.id === t.id ? "cogida" : ""}`} title={t.title} style={extra}
+    <span key={t.id} className={`chip ${t.type} ${t.done ? "done" : ""} ${t.result === "missed" ? "missed" : ""} ${arr?.id === t.id ? "cogida" : ""}`} title={t.title + (t.result === "missed" ? " · no realizada" : t.done ? " · hecha" : "")} style={extra}
       draggable={mover} onDragStart={mover ? coger("tarea", t.id) : undefined} onDragEnd={mover ? acabar : undefined}
       onClick={(e) => { e.stopPropagation(); completeTask(k, t); }} role="button" tabIndex={0}>
-      <Icono k={TT[t.type]?.[1]} />{t.title}
+      <Icono k={t.result === "missed" ? "x" : t.done ? "check" : TT[t.type]?.[1]} /><span className="chip-t">{t.title}</span>
     </span>
   );
   const head = <>
@@ -109,11 +109,7 @@ function Planificacion({ k, c }: { k: Kit; c: any }) {
       <button onClick={() => assignProgram(k, [id])}><Icono k="grid" />Asignar programa</button>
       <button className="p" onClick={() => taskForm(k, id, today())}><Icono k="plus" />Tarea</button>
     </div>
-    <div className="row" style={{ gap: 28, marginBottom: 14 }}>
-      <div className="row"><span className="pill ok"><Icono k="check" style={{ width: 14, height: 14 }} />{done}</span><span className="muted">Tareas completadas</span></div>
-      <div className="row"><span className={"pill " + (pending ? "bad" : "")}>{pending}</span><span className="muted">Sin completar (hasta hoy)</span></div>
-      <div className="row"><span className="pill">{inM.length - done - pending}</span><span className="muted">Futuras</span></div>
-    </div>
+    <div className="cal-res"><span><b>{done}</b> completadas</span><span className={pending ? "mal" : ""}><b>{pending}</b> sin completar hasta hoy</span><span><b>{inM.length - done - pending}</b> futuras</span></div>
   </>;
   if (ui.calView === "lista") {
     const ls = inM.slice().sort((a, b) => (a.date < b.date ? -1 : 1));
@@ -169,8 +165,7 @@ function Planificacion({ k, c }: { k: Kit; c: any }) {
               ? b.llamada ? <span key={b.pid} className="cal-prog llamada" style={{ "--n": b.n } as React.CSSProperties} title={b.txt}><Icono k="video" />{b.txt}</span> : <Link key={b.pid} href={R.libreria("programas/" + b.pid)} className={`cal-prog ${arr?.id === b.pid ? "cogida" : ""}`} style={{ "--n": b.n } as React.CSSProperties} title={b.txt}
                 draggable={movibles.has(b.pid)} onDragStart={movibles.has(b.pid) ? coger("programa", b.pid) : (e) => e.preventDefault()} onDragEnd={acabar} onClick={(e) => e.stopPropagation()}><Icono k="grid" />{b.txt}</Link>
               : <span key={b.pid} className="cal-prog-h" aria-hidden />)}
-            {l.slice(0, 4).map((t) => chip(t, undefined, k.editor))}
-            {l.length > 4 && <span className="muted" style={{ fontSize: 12 }}>+{l.length - 4} más</span>}
+            {l.map((t) => chip(t, undefined, k.editor))}
           </div>
         );
       })}
