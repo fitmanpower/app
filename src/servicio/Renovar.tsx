@@ -15,11 +15,11 @@ import { ElegirOferta, type Eleccion } from "@/productos/ElegirOferta";
 import { euros, type Catalogo } from "@/productos/logica";
 import { METODOS } from "@/productos/PagosMedida";
 import "@/productos/productos.css";
-import { empieza, enMarcha, type Renovacion } from "./renovaciones";
+import { empieza, enMarcha, type Renovacion, type Renueva } from "./renovaciones";
 
 const alGuardar = (e: { code?: string; message: string }) => (e.code === "PGRST202" ? "Se está terminando de publicar. Prueba en un par de minutos." : e.message);
 
-export function Renovar({ eid, r, cerrar, hecho }: { eid: string; r: Renovacion; cerrar: () => void; hecho: (aviso?: string) => void }) {
+export function Renovar({ eid, r, cerrar, hecho, quitar }: { eid: string; r: Renovacion; cerrar: () => void; hecho: (aviso?: string) => void; /** Quitar la reserva. */ quitar: () => void }) {
   const reserva = r.renueva?.estado === "reserva" ? r.renueva : null, hoy = hoyLocal();
   const [fase, setFase] = useState<"reserva" | "pago">(reserva ? "pago" : "reserva");
   const [cat, setCat] = useState<Catalogo | null>(null);
@@ -59,12 +59,12 @@ export function Renovar({ eid, r, cerrar, hecho }: { eid: string; r: Renovacion;
           {!mandando && <button type="button" className="btn ghost mini" onClick={cerrar} disabled={yendo} aria-label="Cerrar">✕</button>}</div>
         {mandando ? <MandarContrato eid={eid} compra={mandando} elegido={contrato!} onListo={(t) => hecho(t ?? "Renovación guardada")} /> : <>
           <div className="cl-campos">
-            {reserva ? <p className="cl-ancho pr-nota">Reservó con <b>{euros(reservado)}</b> el {fdy(reserva.fecha)} para {reserva.programa}. Puedes cambiar el programa.</p>
+            {reserva ? <p className="cl-ancho pr-nota">Reservó con <b>{euros(reservado)}</b> el {fdy(reserva.fecha)}.</p>
               : <div className="cl-ancho"><span className="cl-lbl">¿Qué ha pagado?</span><div className="cl-pagos" role="radiogroup" aria-label="Qué ha pagado">
                 <button type="button" role="radio" aria-checked={!pago} onClick={() => { setFase("reserva"); setError(null); }}>Una reserva</button>
                 <button type="button" role="radio" aria-checked={pago} onClick={() => { setFase("pago"); setError(null); }}>La renovación</button></div></div>}
             {!cat ? !error && <p className="cl-ancho cl-auto">Cargando productos…</p>
-              : <ElegirOferta key={fase} catalogo={cat} modo={pago ? "cierre" : "reserva"} primero="renovacion" inicial={{ oferta_id: e?.oferta_id || reserva?.oferta_id, reservado }} onCambio={setE} />}
+              : <ElegirOferta key={fase} catalogo={cat} modo={pago ? "cierre" : "reserva"} primero="renovacion" limpio inicial={{ oferta_id: e?.oferta_id || reserva?.oferta_id, reservado }} onCambio={setE} />}
             {cat && !medida && <div className="cl-ancho"><span className="cl-lbl">¿Por dónde ha pagado? *</span><div className="cl-pagos" role="radiogroup" aria-label="Por dónde ha pagado">
               {METODOS.map((m) => <button key={m} type="button" role="radio" aria-checked={metodo === m} onClick={() => { setMetodo(m); setError(null); }}>{m}</button>)}</div></div>}
             {cat && pago && email !== undefined && <ContratoAlCerrar eid={eid} producto={cat.ofertas.find((o) => o.id === e?.oferta_id)?.producto_id ?? null} email={email} onCambio={setContrato} />}
@@ -74,7 +74,7 @@ export function Renovar({ eid, r, cerrar, hecho }: { eid: string; r: Renovacion;
             </MasDatos>}
           </div>
           {error && <p className="cl-error" role="alert">{error}</p>}
-          <div className="cl-modal-pie"><button type="button" className="btn ghost" onClick={cerrar} disabled={yendo}>Cancelar</button>
+          <div className="cl-modal-pie">{reserva && <><button type="button" className="fc-link" onClick={quitar} disabled={yendo}>Quitar la reserva</button><span className="sp" /></>}<button type="button" className="btn ghost" onClick={cerrar} disabled={yendo}>Cancelar</button>
             <button type="button" className="btn primary" onClick={() => void guardar()} disabled={yendo || !cat}>{yendo ? "Guardando…" : pago ? "Guardar renovación" : "Guardar reserva"}</button></div>
         </>}
       </div>
@@ -104,14 +104,28 @@ export function QuitarReserva({ r, cerrar, hecho }: { r: Renovacion; cerrar: () 
   );
 }
 
-/** Lo que sale en la tabla: el botón para renovar, la reserva pendiente de completar o cómo va el contrato. */
-export function CeldaRenueva({ eid, r, hoy, abrir, quitar, releer }: { eid: string; r: Renovacion; hoy: string; abrir: () => void; quitar: () => void; releer: () => void }) {
-  const x = enMarcha(r, hoy);
-  if (!x) return <button type="button" className="btn" aria-label={`Renovar a ${r.nombre}`} onClick={abrir}>Renueva</button>;
-  if (x.estado === "reserva") return <div className="rn-renueva"><span className="pr-chip">Reserva {euros(x.cobrado)}</span><small>{x.programa}</small>
-    <span><button type="button" className="btn primary" aria-label={`Completar el pago de ${r.nombre}`} onClick={abrir}>Completar pago</button> <button type="button" className="fc-link" onClick={quitar}>Quitar</button></span></div>;
-  const c = x.contrato && { ...x.contrato, estado: x.contrato.estado !== "firmado" && x.contrato.caduca.slice(0, 10) < hoy ? "caducado" as const : x.contrato.estado }, falta = Math.max(0, Number(x.contratado ?? 0) - Number(x.cobrado));
-  return <div className="rn-renueva"><span className="pr-chip verde">Renovada</span><small>{x.programa}</small>
-    {falta > 0 && <Link href={`/crm/persona/${x.persona_id}`}>Faltan {euros(falta)}</Link>}
-    <ContratoDeCompra eid={eid} compraId={x.id} activa contrato={c && { id: c.id, ...ESTADOS_CONTRATO[c.estado], vivo: c.estado !== "caducado" }} onCambio={releer} /></div>;
+/** Lo ya renovado: qué, cuánto falta y cómo va su contrato. */
+export function VerRenovada({ eid, r, hoy, cerrar, releer }: { eid: string; r: Renovacion; hoy: string; cerrar: () => void; releer: () => void }) {
+  const x = r.renueva!, c = contratoAlDia(x, hoy), falta = Math.max(0, Number(x.contratado ?? 0) - Number(x.cobrado));
+  return (
+    <div className="cl-modal" role="presentation" onKeyDown={(e) => { if (e.key === "Escape") cerrar(); }}>
+      <div className="cl-modal-c rn-modal" role="dialog" aria-modal="true" aria-label={`Renovación de ${r.nombre}`}>
+        <div className="cl-modal-cab"><h2>Renovación · {r.nombre}</h2><button type="button" className="btn ghost mini" autoFocus onClick={cerrar} aria-label="Cerrar">✕</button></div>
+        <dl className="rn-datos">
+          <dt>Programa</dt><dd>{x.programa}</dd>
+          <dt>Empieza</dt><dd>{fdy(x.inicio ?? x.fecha)}</dd>
+          <dt>Cobrado</dt><dd>{euros(x.cobrado)}{x.contratado != null && ` de ${euros(x.contratado)}`}{falta > 0 && <> · <Link href={`/crm/persona/${x.persona_id}`}>Apuntar otro pago</Link></>}</dd>
+          <dt>Contrato</dt><dd><ContratoDeCompra eid={eid} compraId={x.id} activa contrato={c && { id: c.id, ...ESTADOS_CONTRATO[c.estado], vivo: c.estado !== "caducado" }} onCambio={releer} /></dd>
+        </dl>
+      </div>
+    </div>
+  );
+}
+const contratoAlDia = (x: Renueva, hoy: string) => x.contrato && { ...x.contrato, estado: x.contrato.estado !== "firmado" && x.contrato.caduca.slice(0, 10) < hoy ? "caducado" as const : x.contrato.estado };
+
+/** En la tabla, un solo botón por clienta: lo demás se ve al abrirlo. */
+export function BotonRenueva({ r, hoy, abrir }: { r: Renovacion; hoy: string; abrir: () => void }) {
+  const x = enMarcha(r, hoy), firmado = x?.contrato?.estado === "firmado";
+  const [clase, texto, que] = !x ? ["", "Renueva", "Renovar a"] : x.estado === "reserva" ? ["reserva", `Reserva ${euros(x.cobrado)}`, "Completar el pago de"] : firmado ? ["hecha", "Renovada", "Ver la renovación de"] : ["hecha", "Renovada · sin firmar", "Ver la renovación de"];
+  return <button type="button" className={`rn-boton ${clase}`} title={x ? `${que} ${r.nombre}` : undefined} aria-label={x ? `${texto}. ${que} ${r.nombre}` : `${que} ${r.nombre}`} onClick={abrir}>{texto}</button>;
 }

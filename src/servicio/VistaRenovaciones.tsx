@@ -5,8 +5,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { fdy, mon, today } from "@/clientes/base";
 import { supabase } from "@/lib/supabase";
 import { useMarketing } from "@/marketing/Contexto";
-import { CeldaRenueva, QuitarReserva, Renovar } from "./Renovar";
-import { calcular, FUENTES, ordenar, textoQuedan, type Estado, type Fila, type Renovacion } from "./renovaciones";
+import { BotonRenueva, QuitarReserva, Renovar, VerRenovada } from "./Renovar";
+import { calcular, enMarcha, FUENTES, ordenar, textoQuedan, type Estado, type Fila, type Renovacion } from "./renovaciones";
 import "@/metricas/metricas.css";
 import "@/closer/closer.css";
 import "./servicio.css";
@@ -30,7 +30,7 @@ export function VistaRenovaciones() {
   const [coach, setCoach] = useState("");
   const [q, setQ] = useState("");
   const [ed, setEd] = useState<Renovacion | null>(null);
-  const [renueva, setRenueva] = useState<{ r: Renovacion; quitar?: boolean } | null>(null);
+  const [renueva, setRenueva] = useState<{ r: Renovacion; que: "renovar" | "quitar" | "ver" } | null>(null);
   const leer = useCallback(async () => {
     const r = await supabase().rpc("mkt_renovaciones", { p_empresa: eid });
     if (r.error) setError(r.error.code === "PGRST202" ? "Se está terminando de publicar. Vuelve a entrar en un par de minutos." : r.error.message);
@@ -65,21 +65,22 @@ export function VistaRenovaciones() {
             <thead><tr><th>Clienta</th>{datos.todas && <th>Coach</th>}<th>Le queda</th><th>Acaba</th><th>Semana 0</th><th>Renovación</th><th><span className="rn-oculto">Corregir</span></th></tr></thead>
             <tbody>{lista.map((r, i) => (
               <tr key={r.cliente_id ?? `a${i}${r.nombre}`}>
-                <td className="rn-nom">{r.cliente_id ? <Link href={`/clientes/ficha/${r.cliente_id}/planificacion`}>{r.nombre}</Link> : <span title="Está en la app anterior; aquí todavía no tiene ficha">{r.nombre}</span>}{r.nota && <small>{r.nota}</small>}</td>
+                <td className="rn-nom">{r.cliente_id ? <Link href={`/clientes/ficha/${r.cliente_id}/planificacion`}>{r.nombre}</Link> : <span title="Está en la app anterior; aquí todavía no tiene ficha">{r.nombre}</span>}</td>
                 {datos.todas && <td data-t="Coach">{r.coach ?? <span className="meta">{SIN}</span>}</td>}
                 <td data-t="Le queda"><span className={`rn-queda ${r.estado}`}>{r.estado === "sin0" ? "Falta la semana 0" : r.estado === "sinDuracion" ? "Falta la duración" : textoQuedan(r.quedan)}</span></td>
-                <td data-t="Acaba" title={r.fuente ? FUENTES[r.fuente] : undefined}>{r.fin ? fdy(r.fin) : "—"}</td>
+                <td data-t="Acaba" title={[r.fuente && FUENTES[r.fuente], r.nota].filter(Boolean).join(" · ") || undefined}>{r.fin ? fdy(r.fin) : "—"}</td>
                 <td data-t="Semana 0">{r.l0 ? fdy(r.l0) : "—"}</td>
-                <td data-t="Renovación">{(r.cliente_id || r.anterior_id) && <CeldaRenueva eid={eid} r={r} hoy={hoy} abrir={() => setRenueva({ r })} quitar={() => setRenueva({ r, quitar: true })} releer={() => void leer()} />}</td>
-                <td className="rn-acc">{r.cliente_id && <button type="button" className="btn ghost" aria-label={`Corregir ${r.nombre}`} onClick={() => setEd(r)}>Corregir</button>}</td>
+                <td data-t="Renovación">{(r.cliente_id || r.anterior_id) && <BotonRenueva r={r} hoy={hoy} abrir={() => setRenueva({ r, que: enMarcha(r, hoy)?.estado === "activa" ? "ver" : "renovar" })} />}</td>
+                <td className="rn-acc">{r.cliente_id && <button type="button" className="rn-lapiz" title="Corregir semana 0, duración o nota" aria-label={`Corregir ${r.nombre}`} onClick={() => setEd(r)}>✎</button>}</td>
               </tr>
             ))}</tbody>
           </table>
           {!lista.length && <p className="meta rn-nada">Ninguna clienta con ese filtro.</p>}
         </div>
       </>}
-      {renueva && (renueva.quitar ? <QuitarReserva r={renueva.r} cerrar={() => setRenueva(null)} hecho={async (t) => { setRenueva(null); await leer(); aviso(t); }} />
-        : <Renovar eid={eid} r={renueva.r} cerrar={() => setRenueva(null)} hecho={async (t) => { setRenueva(null); await leer(); aviso(t ?? "Guardado"); }} />)}
+      {renueva?.que === "renovar" && <Renovar eid={eid} r={renueva.r} cerrar={() => setRenueva(null)} quitar={() => setRenueva({ r: renueva.r, que: "quitar" })} hecho={async (t) => { setRenueva(null); await leer(); aviso(t ?? "Guardado"); }} />}
+      {renueva?.que === "quitar" && <QuitarReserva r={renueva.r} cerrar={() => setRenueva(null)} hecho={async (t) => { setRenueva(null); await leer(); aviso(t); }} />}
+      {renueva?.que === "ver" && <VerRenovada eid={eid} r={renueva.r} hoy={hoy} cerrar={() => setRenueva(null)} releer={async () => { setRenueva(null); await leer(); }} />}
       {ed && <Corregir r={ed} cerrar={() => setEd(null)} hecho={async () => { setEd(null); await leer(); aviso("Guardado"); }} />}
     </main>
   );
