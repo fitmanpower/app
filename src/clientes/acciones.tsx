@@ -13,6 +13,7 @@ import { guardarNuevaTarea, NuevaTarea } from "./NuevaTarea";
 import { Miniatura } from "./Miniatura";
 import { PlanVista } from "./nutricion";
 import { Check, Fld, Icono, Sel, Ta } from "./ui";
+import { CampoFormulario, tituloFormulario } from "./CampoFormulario";
 
 // ===== Programas =====
 export { progWeeks };
@@ -139,9 +140,7 @@ function CamposTarea({ k, t, isNew }: { k: Kit; t: any; isNew: boolean }) {
         <div className="f2"><Fld n="cdist" l="Distancia objetivo (km)" v={t.dist ?? ""} t="number" x={{ step: 0.1, min: 0 }} /><Fld n="cmin" l="Duración objetivo (min)" v={t.mins ?? ""} t="number" x={{ min: 0 }} /></div>
         <Ta n="ctext" l="Indicaciones" v={t.type === "cardio" ? t.text : ""} x={{ placeholder: "Ej: rodaje suave en zona 2" }} />
       </>}
-      {ty === "formulario" && (k.d.arr("forms").length ? <><Sel n="formId" l="Formulario" v={t.formId || k.d.arr("forms")[0].id} opts={k.d.arr("forms").map((x) => [x.id, x.name] as [string, string])} />
-        <p className="note">Le aparece en su app ese día como tarea. Para que sea semanal, elige «Cada semana» en Repetir.</p></>
-        : <p className="note">Crea primero un formulario en Librería › Formularios.</p>)}
+      {ty === "formulario" && <CampoFormulario k={k} id={t.formId} />}
       {ty === "recordatorio" && <><Fld n="rtime" l="Hora" v={t.time || "09:00"} t="time" /><Ta n="rtext" l="Descripción" v={t.type === "recordatorio" ? t.text : ""} /></>}
       <Fld n="title" l={<>Título <small>opcional, si lo dejas vacío se usa el nombre</small></>} v={isNew ? "" : t.title} />
       {isNew && <div className="f2">
@@ -170,7 +169,8 @@ export function taskForm(k: Kit, clientId: string, date?: string, t0?: any) {
       const n = isNew ? Math.max(1, Math.min(60, +f.times || 1)) : 1;
       const w = k.S.workouts[f.wid];
       const h = k.d.allHab().find((x) => x.id === f.habId);
-      const title = (f.title || "").trim() || (f.type === "workout" ? w?.name || "Entreno" : f.type === "habito" ? h?.name || "Hábito" : f.type === "nutri" ? k.S.plans[f.planId]?.name || "Plan nutricional" : f.type === "formulario" ? k.S.forms[f.formId]?.name || "Formulario" : TT[f.type][0]);
+      if (f.type === "formulario" && !k.S.forms[f.formId]) { k.toast("Elige un formulario"); return false; }
+      const title = f.type === "formulario" ? tituloFormulario(k, f.title || "", t.formId, f.formId) : (f.title || "").trim() || (f.type === "workout" ? w?.name || "Entreno" : f.type === "habito" ? h?.name || "Hábito" : f.type === "nutri" ? k.S.plans[f.planId]?.name || "Plan nutricional" : TT[f.type][0]);
       for (let i = 0; i < n; i++) {
         const d = f.rep === "d" ? addD(f.date, i) : f.rep === "w" ? addD(f.date, i * 7) : f.date;
         const o: any = { ...t, id: i ? uid() : t.id, type: f.type, date: d, title, wid: f.type === "workout" ? f.wid : "", habId: f.type === "habito" ? f.habId : "", msg: f.type === "mensaje" ? f.msg : "", planId: f.type === "nutri" ? f.planId : "", formId: f.type === "formulario" ? f.formId : "" };

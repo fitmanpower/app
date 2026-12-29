@@ -11,6 +11,7 @@ import { NuevaTarea, plantillasTarea } from "../../NuevaTarea";
 import { R, useKit, type Kit } from "../../kit";
 import { Pagina } from "../../Marco";
 import { Check, Fld, Icono, Sel, Ta, Tabla } from "../../ui";
+import { CampoFormulario, tituloFormulario } from "../../CampoFormulario";
 
 const clon = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
 
@@ -151,6 +152,9 @@ function CamposTareaPrograma({ k, t }: { k: Kit; t: any }) {
       {ty === "workout" && (wks.length ? <Sel n="wid" l="Workout de tu librería" v={t.wid || ""} opts={[["", "Elige un workout…"], ...wks.map((w) => [w.id, w.name] as [string, string])]} /> : <p className="note">Crea primero un workout en Librería.</p>)}
       {ty === "habito" && <Sel n="habId" l="Hábito o cardio" v={t.habId || ""} opts={k.d.allHab().map((h) => [h.id, h.name] as [string, string])} />}
       {ty === "nutri" && (plans.length ? <Sel n="planId" l="Plan nutricional" v={t.planId || ""} opts={plans.map((x) => [x.id, x.name] as [string, string])} /> : <p className="note">Crea primero un plan nutricional.</p>)}
+      {ty === "formulario" && <CampoFormulario k={k} id={t.formId} />}
+      {ty === "video" && <Sel n="videoId" l="Vídeo" v={k.S.videos[t.videoId] ? t.videoId : ""} req opts={[["", "Elige un vídeo…"], ...k.d.arr("videos").map((x) => [x.id, x.name] as [string, string])]} />}
+      {ty === "documento" && <Sel n="docId" l="Documento" v={k.S.docs[t.docId] ? t.docId : ""} req opts={[["", "Elige un documento…"], ...k.d.arr("docs").map((x) => [x.id, x.name] as [string, string])]} />}
       {ty === "mensaje" && <Ta n="msg" l="Mensaje para el cliente" v={t.msg} />}
       {ty === "cardio" && <>
         <div className="f2"><Fld n="cdist" l="Distancia objetivo (km)" v={t.dist ?? ""} t="number" x={{ step: 0.1, min: 0 }} /><Fld n="cmin" l="Duración objetivo (min)" v={t.mins ?? ""} t="number" x={{ min: 0 }} /></div>
@@ -202,10 +206,15 @@ export function EditorPrograma({ id }: { id: string }) {
       guardar: (f) => {
         const w = k.S.workouts[f.wid];
         const h = k.d.allHab().find((x) => x.id === f.habId);
-        const o: any = { id: t.id, type: f.type, title: (f.title || "").trim() || (f.type === "workout" ? w?.name : f.type === "habito" ? h?.name : f.type === "nutri" ? k.S.plans[f.planId]?.name : TT[f.type][0]) || TT[f.type][0] };
+        if (f.type === "formulario" && !k.S.forms[f.formId]) { k.toast("Elige un formulario"); return false; }
+        // Si no cambia el tipo se conserva lo que esta ventana no enseña (p. ej. las indicaciones de un hábito o un vídeo).
+        const o: any = { ...(f.type === t.type ? t : {}), id: t.id, type: f.type, title: f.type === "formulario" ? tituloFormulario(k, f.title || "", t.formId, f.formId) : (f.title || "").trim() || (f.type === "workout" ? w?.name : f.type === "habito" ? h?.name : f.type === "nutri" ? k.S.plans[f.planId]?.name : f.type === "video" ? k.S.videos[f.videoId]?.name : f.type === "documento" ? k.S.docs[f.docId]?.name : TT[f.type][0]) || TT[f.type][0] };
         if (f.type === "workout") { o.wid = f.wid; const s = w || t; o.items = clon(s.items || []); o.wtype = s.wtype || "standard"; o.text = s.text || ""; }
         if (f.type === "habito") o.habId = f.habId;
         if (f.type === "mensaje") o.msg = f.msg;
+        if (f.type === "formulario") o.formId = f.formId;
+        if (f.type === "video") o.videoId = f.videoId;
+        if (f.type === "documento") o.docId = f.docId;
         if (f.type === "nutri") o.planId = f.planId;
         if (f.type === "cardio") { o.text = f.ctext || ""; o.dist = f.cdist === "" ? null : +f.cdist; o.mins = f.cmin === "" ? null : +f.cmin; }
         if (f.type === "recordatorio") { o.text = f.rtext || ""; o.time = f.rtime || ""; }

@@ -837,6 +837,14 @@
 .fpm .nt-opts label:hover{background:var(--soft)}
 .fpm .nt-opts label span{display:grid}
 .fpm .nt-opts small{color:var(--mut);font-size:12.5px}
+/* Preguntas de un formulario al ponerlo en un programa o en el calendario */
+.fpm .fpreg{border:1px solid var(--line);border-radius:10px;padding:10px 14px}
+.fpm .fpreg summary{cursor:pointer;display:flex;align-items:center;gap:8px;list-style:none}
+.fpm .fpreg summary::-webkit-details-marker{display:none}
+.fpm .fpreg summary::after{content:"";margin-left:auto;width:7px;height:7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);transition:transform .15s}
+.fpm .fpreg[open] summary::after{transform:rotate(-135deg)}
+.fpm .fpreg ol{margin:10px 0 0;padding:0 8px 0 24px;max-height:300px;overflow:auto;display:grid;gap:12px;font-weight:400;font-size:14px;line-height:1.45}
+.fpm .fpreg li small{display:block;color:var(--mut);font-size:12.5px}
 .fpm .nt-checks{display:grid;gap:10px}
 @media (max-width:700px){.fpm .nt-2{grid-template-columns:1fr}}
 .fpm .nt-pie{gap:10px}

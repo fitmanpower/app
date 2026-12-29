@@ -7,6 +7,7 @@ import { addD, mon, pd, today } from "./base";
 import { uid } from "./datos";
 import { R, type Kit } from "./kit";
 import { Icono } from "./ui";
+import { PreguntasFormulario } from "./CampoFormulario";
 
 export const SECCIONES: [k: string, titulo: string, color: string][] = [
   ["workout", "Workout", "#f9b900"], ["cardio", "Cardio", "#e5484d"], ["video", "Vídeo", "#c8906a"], ["nutri", "Nutrición", "#5bb5a8"],
@@ -30,7 +31,7 @@ export function fechasRepeticion(f: Record<string, any>): string[] {
   return out.length ? out : [inicio];
 }
 
-function Lista({ items, nombre = "ref", vacio }: { items: { id: string; name: string; sub?: string }[]; nombre?: string; vacio: React.ReactNode }) {
+function Lista({ items, nombre = "ref", vacio, elegir }: { items: { id: string; name: string; sub?: string }[]; nombre?: string; vacio: React.ReactNode; elegir?: (id: string) => void }) {
   const [q, setQ] = useState("");
   const v = items.filter((x) => x.name.toLowerCase().includes(q.toLowerCase()));
   if (!items.length) return <p className="muted">{vacio}</p>;
@@ -38,7 +39,7 @@ function Lista({ items, nombre = "ref", vacio }: { items: { id: string; name: st
     <div className="nt-lista">
       <div className="search"><Icono k="search" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar por nombre" aria-label="Buscar por nombre" /></div>
       <div className="nt-opts" role="radiogroup">
-        {v.map((x) => <label key={x.id}><input type="radio" name={nombre} value={x.id} required /><span>{x.name}{x.sub && <small>{x.sub}</small>}</span></label>)}
+        {v.map((x) => <label key={x.id}><input type="radio" name={nombre} value={x.id} required onChange={elegir && (() => elegir(x.id))} /><span>{x.name}{x.sub && <small>{x.sub}</small>}</span></label>)}
         {!v.length && <p className="muted" style={{ margin: 8 }}>Sin resultados.</p>}
       </div>
     </div>
@@ -65,6 +66,7 @@ export function NuevaTarea({ k, cid, fecha, programa }: { k: Kit; cid: string; f
   const [date, setDate] = useState(fecha);
   const [dias, setDias] = useState<number[]>(() => [programa ? programa.dia : (pd(fecha).getDay() + 6) % 7]);
   const [fin, setFin] = useState("durante");
+  const [form, setForm] = useState("");
   const ir = (h: string) => { k.cerrarForm(); k.go(h); };
   const nuevo = (h: string) => <button type="button" className="s" onClick={() => ir(h)}><Icono k="plus" />Nuevo</button>;
   const sp = (id: string, ch: React.ReactNode, extra?: React.ReactNode) => <Seccion id={id} abierta={abierta} setAbierta={setAbierta} extra={extra}>{ch}</Seccion>;
@@ -135,7 +137,8 @@ export function NuevaTarea({ k, cid, fecha, programa }: { k: Kit; cid: string; f
         </>)}
         {sp("formulario", <>
           <div className="nt-fila"><b>Selecciona un formulario</b><button type="button" className="s" onClick={() => ir(R.libreria("formularios"))}>Ir a Formularios</button></div>
-          <Lista items={k.d.arr("forms").map((f) => ({ id: f.id, name: f.name }))} vacio="Crea un formulario en Librería › Formularios." />
+          <Lista items={k.d.arr("forms").map((f) => ({ id: f.id, name: f.name }))} vacio="Crea un formulario en Librería › Formularios." elegir={setForm} />
+          <PreguntasFormulario key={form} fm={k.S.forms[form]} />
         </>)}
       </div>
     </div>
