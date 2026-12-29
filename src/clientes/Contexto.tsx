@@ -16,6 +16,8 @@ export type DefFormulario = {
   ok?: string;
   extra?: React.ReactNode;
   ancho?: boolean;
+  /** La ventana pone su propia cabecera y sus botones. */
+  propia?: boolean;
 };
 
 type Ctx = {
@@ -152,7 +154,7 @@ function Dialogo({ def, cerrar }: { def: DefFormulario | null; cerrar: () => voi
     if (def && !d.open) d.showModal();
     if (!def && d.open) d.close();
     if (def) {
-      const f = d.querySelector<HTMLElement>("input:not([type=radio]):not([type=hidden]):not([type=checkbox]),select,textarea");
+      const f = d.querySelector<HTMLElement>(def.propia ? "[data-foco]" : "input:not([type=radio]):not([type=hidden]):not([type=checkbox]),select,textarea");
       f?.focus();
     }
   }, [def]);
@@ -169,9 +171,9 @@ function Dialogo({ def, cerrar }: { def: DefFormulario | null; cerrar: () => voi
       <dialog ref={ref} onClose={cerrar} className={def?.ancho ? "ancho" : ""}>
         {def && (
           <form onSubmit={enviar} key={String(def.titulo)}>
-            <h2>{def.titulo}<button type="button" className="g ic" onClick={cerrar} aria-label="Cerrar">✕</button></h2>
+            {!def.propia && <h2>{def.titulo}<button type="button" className="g ic" onClick={cerrar} aria-label="Cerrar">✕</button></h2>}
             {def.cuerpo}
-            <div className="row" style={{ justifyContent: "space-between" }}>
+            {!def.propia && <div className="row" style={{ justifyContent: "space-between" }}>
               <div className="row">
                 {def.borrar && <button type="button" className="g" onClick={() => { const b = def.borrar; cerrar(); b?.(); }}>Eliminar</button>}
                 {def.extra}
@@ -180,7 +182,7 @@ function Dialogo({ def, cerrar }: { def: DefFormulario | null; cerrar: () => voi
                 {def.ok !== "Cerrar" && <button type="button" onClick={cerrar}>Cancelar</button>}
                 <button className="p" type="submit">{def.ok || "Guardar"}</button>
               </div>
-            </div>
+            </div>}
           </form>
         )}
       </dialog>
