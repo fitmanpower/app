@@ -51,6 +51,11 @@ export type ConvCrm = {
 
 export type Mensaje = { mid?: string; at: string; nos: boolean; texto: string; story?: string | null; adjunto?: string | null };
 
+/** Etiqueta que pone mkt_lm_lead a quien lo marca en un lead magnet. */
+export const QUIERE_CONTACTO = "Quiere que la contactemos";
+/** Un lead magnet que ha hecho la persona. */
+export type LeadMagnetHecho = { id: string; lead_at: string; respuestas: Record<string, string>; acepta: boolean | null; mkt_lm_paginas: { nombre: string; slug: string; palabra: string } | null };
+
 /** Etapas de la persona, en orden del embudo. */
 export const ETAPAS: { k: string; t: string; c: string }[] = [
   { k: "nuevo", t: "Escribió", c: "#8a8a8a" },
@@ -67,7 +72,7 @@ export const etapaDe = (k: string) => ETAPAS.find((e) => e.k === k) ?? { k, t: k
 /** Zona del perfil / sistema por el que entró (mkt_leads.fuente). */
 export const FUENTES: Record<string, string> = {
   dm: "DM info", boton: "Botón info", destacadas: "Destacadas", stories: "Stories", reels: "Reel", anclados: "Reel anclado",
-  bienvenida: "Bienvenida", comentarios: "Respuesta a comentario", enlace: "Enlace de la bio", whatsapp: "WhatsApp", otros: "Revisar",
+  bienvenida: "Bienvenida", comentarios: "Respuesta a comentario", enlace: "Enlace de la bio", whatsapp: "WhatsApp", lead_magnet: "Lead magnet", otros: "Revisar",
 };
 /** Nombre del origen: el que haya puesto la empresa en Configuración → Orígenes de Instagram, o el de serie. */
 export const fuenteTxt = (f: string | null) => (!f ? "—" : ORIGENES.some((o) => o.k === f) ? nombreOrigen(f) : FUENTES[f] ?? f.charAt(0) + f.slice(1).toLowerCase());

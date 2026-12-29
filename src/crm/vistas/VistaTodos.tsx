@@ -4,8 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
-import { actualizarCrm, leerPersonas, POR_PAGINA } from "../datos";
-import { ETAPAS, euros, fCorta, nombreDe, origenPersona, viaTxt, type PersonaCrm } from "../tipos";
+import { actualizarCrm, leerLeadMagnets, leerPersonas, POR_PAGINA } from "../datos";
+import { ETAPAS, euros, fCorta, nombreDe, origenPersona, QUIERE_CONTACTO, viaTxt, type PersonaCrm } from "../tipos";
 import { origenesActuales, sistemasDe, subsDe } from "@/marketing/logica/origenes";
 import { Cabecera, Etapa, Paginas, useRetraso } from "./Cabecera";
 import { Duplicados } from "./Duplicados";
@@ -16,6 +16,7 @@ export function VistaTodos() {
   const [q, setQ] = useState("");
   const [etapa, setEtapa] = useState("");
   const [canal, setCanal] = useState("");
+  const [lm, setLm] = useState(""), [lms, setLms] = useState<{ id: string; nombre: string; slug: string }[]>([]), [contacto, setContacto] = useState(false);
   const [pagina, setPagina] = useState(0);
   const [res, setRes] = useState<{ filas: PersonaCrm[]; total: number } | null>(null);
   const [ocupado, setOcupado] = useState("");
@@ -23,12 +24,13 @@ export function VistaTodos() {
   const [recarga, setRecarga] = useState(0);
   const qd = useRetraso(q);
 
+  useEffect(() => { leerLeadMagnets(sesion.empresaId).then(setLms, () => {}); }, [sesion.empresaId]);
   useEffect(() => {
     let vivo = true;
-    leerPersonas(sesion.empresaId, { q: qd, etapas: etapa ? [etapa] : [], captacion: canal.split("|")[0] || undefined, subsistema: canal.split("|")[1] || undefined, pagina })
+    leerPersonas(sesion.empresaId, { q: qd, etapas: etapa ? [etapa] : [], captacion: canal.split("|")[0] || undefined, subsistema: canal.split("|")[1] || undefined, leadMagnet: lm || undefined, etiqueta: contacto ? QUIERE_CONTACTO : undefined, pagina })
       .then((r) => vivo && setRes(r), (e) => aviso("No se pudo leer el CRM: " + e.message));
     return () => { vivo = false; };
-  }, [sesion.empresaId, qd, etapa, canal, pagina, aviso, ocupado, recarga]);
+  }, [sesion.empresaId, qd, etapa, canal, lm, contacto, pagina, aviso, ocupado, recarga]);
 
   const accion = async (k: string, f: () => Promise<unknown>, ok: (r: any) => string) => { // eslint-disable-line @typescript-eslint/no-explicit-any
     setOcupado(k);
@@ -58,6 +60,11 @@ export function VistaTodos() {
             ...subsDe(origenesActuales()).filter((u) => u.sistema === x.k).map((u) => <option key={`${x.k}|${u.k}`} value={`${x.k}|${u.k}`}>{"\u00a0\u00a0\u00a0"}› {u.nombre}</option>),
           ])}
         </select>
+        {lms.length > 0 && <select value={lm} onChange={(e) => { setPagina(0); setLm(e.target.value); }} aria-label="Lead magnet">
+          <option value="">Todos los lead magnets</option>
+          {lms.map((x) => <option key={x.id} value={x.id}>{x.nombre || x.slug}</option>)}
+        </select>}
+        {(lms.length > 0 || contacto) && <button type="button" className={`btn ${contacto ? "primary" : ""}`} aria-pressed={contacto} onClick={() => { setPagina(0); setContacto(!contacto); }}>{QUIERE_CONTACTO}</button>}
         <span className="sp" />
         {res && <span className="crm-tot">{res.total.toLocaleString("es-ES")} personas</span>}
       </div>
