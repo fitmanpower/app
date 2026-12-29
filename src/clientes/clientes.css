@@ -959,3 +959,38 @@
 .fpm .cal .cogida{opacity:.45}
 .fpm .cal .c.cae{background:color-mix(in srgb,var(--y) 40%,transparent);box-shadow:inset 0 0 0 2px var(--y)}
 body:has(.fpm .cal .cogida) .fpm-toast{pointer-events:none}
+
+/* Calendario limpio y compacto: barras finas casi a todo el ancho del día, un color por tipo y números en gris */
+.fpm .chip{border:0}
+.fpm .chip.workout{background:light-dark(#121212,#444)}
+.fpm .chip-t{overflow:hidden;text-overflow:ellipsis}
+.fpm .chip.metricas,.fpm .chip.foto{background:#8fcdf5;color:#0b2a3d}
+.fpm .chip.mensaje{background:#8754c9;color:#fff}
+.fpm .chip.formulario{background:#1f5a46;color:#fff}
+.fpm .chip.nutri{background:#0f766b;color:#fff}
+.fpm .chip.cardio{background:#c2410c;color:#fff}
+.fpm .chip.recordatorio{background:#dcdcd6;color:#121212}
+.fpm .chip.video,.fpm .chip.documento{background:#dba88a;color:#2e1a0e}
+.fpm .chip.done,.fpm .chip.missed{opacity:.55;text-decoration:none}
+.fpm .chip.missed{background:#f3c9c7;color:#8f1d1d;opacity:.85}
+.fpm .cal .dh{font-size:12px;font-weight:400;padding:6px 0}
+.fpm .cal .c{min-height:104px;padding:0 2px 14px;gap:1px}
+.fpm .cal .c.out{background:none}
+.fpm .cal .c:hover{background:color-mix(in srgb,var(--soft) 60%,transparent)}
+.fpm .cal .c.td,.fpm .cal .c.td:hover{background:color-mix(in srgb,var(--y) 13%,transparent)}
+.fpm .cal .n{font-size:13px;font-weight:400;color:var(--mut);padding:5px 5px 4px}
+.fpm .cal .c.out .n{opacity:.45}
+.fpm .cal .chip{font-size:11.5px;font-weight:400;line-height:16px;height:17px;padding:0 5px;border-radius:3px;gap:5px;flex:none}
+.fpm .cal .chip svg{width:11px;height:11px}
+.fpm .cal .cal-prog,.fpm .cal .cal-prog-h{height:17px}
+.fpm .cal .cal-prog{margin-left:-2px;width:calc(var(--n) * (100% + 5px) - 1px);border-radius:0;padding:0 7px;font-size:11.5px;font-weight:400;background:#757575}
+.fpm .cal .cal-prog.llamada{background:var(--y);color:#111}
+.fpm .cal .c.cae{background:color-mix(in srgb,var(--y) 40%,transparent)}
+.fpm .cal-res{display:flex;flex-wrap:wrap;gap:4px 18px;margin-bottom:12px;font-size:13px;color:var(--mut)}
+.fpm .cal-res b{font-weight:600;color:var(--ink)}
+.fpm .cal-res .mal b{color:var(--red)}
+@media (max-width:700px){
+.fpm .cal .c{min-height:70px;padding:0 1px 8px}
+.fpm .cal .cal-prog{margin-left:-1px;width:calc(var(--n) * (100% + 3px) - 1px)}
+.fpm .cal .chip,.fpm .cal .cal-prog{font-size:10px;padding:0 3px;gap:3px}
+}
