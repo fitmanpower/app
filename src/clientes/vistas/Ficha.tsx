@@ -119,7 +119,8 @@ function Planificacion({ k, c }: { k: Kit; c: any }) {
     ))}</ul> : <p className="muted">Sin tareas este mes.</p>}</>;
   }
   const start = mon(first);
-  const cells = [...Array(42)].map((_, i) => addD(start, i));
+  // Solo las semanas que tienen algún día de este mes (4, 5 o 6).
+  const cells = [...Array(daysBetween(start, mon(last)) + 7)].map((_, i) => addD(start, i));
   const by: Record<string, any[]> = {};
   ts.forEach((t) => (by[t.date] = by[t.date] || []).push(t));
   // Barra gris del programa: desde su primera hasta su última tarea, cortada por semanas.
