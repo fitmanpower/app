@@ -28,8 +28,8 @@ class Fallo extends Error { constructor(public status: number, m: string) { supe
 // ───── Qué tablas se ven y cuáles se pueden cambiar ─────
 const LEER = ["mkt_agendas", "mkt_citas", "mkt_clics", "mkt_conexiones", "mkt_conv_msgs", "mkt_embudo_dia", "mkt_embudo_ediciones", "mkt_embudos",
   "mkt_empresas", "mkt_enlaces", "mkt_equipo", "mkt_excluidos", "mkt_formularios", "mkt_ig_comentarios", "mkt_ig_cuenta_dia", "mkt_ig_cuentas",
-  "mkt_ig_media", "mkt_ig_media_dia", "mkt_ig_seguidores_dia", "mkt_lead_magnets", "mkt_leads", "mkt_lm_casos", "mkt_peticiones", "mkt_piezas", "mkt_toques", "mkt_wa_dia"];
-const ESCRIBIR = ["mkt_piezas", "mkt_lead_magnets", "mkt_lm_casos", "mkt_embudos", "mkt_embudo_ediciones", "mkt_agendas", "mkt_formularios", "mkt_enlaces", "mkt_excluidos", "mkt_wa_dia"];
+  "mkt_ig_media", "mkt_ig_media_dia", "mkt_ig_seguidores_dia", "mkt_lead_magnets", "mkt_leads", "mkt_peticiones", "mkt_piezas", "mkt_toques", "mkt_wa_dia"];
+const ESCRIBIR = ["mkt_piezas", "mkt_lead_magnets", "mkt_embudos", "mkt_embudo_ediciones", "mkt_agendas", "mkt_formularios", "mkt_enlaces", "mkt_excluidos", "mkt_wa_dia"];
 const OCULTAS: Record<string, string[]> = { mkt_equipo: ["google", "token_google"], mkt_citas: ["token"], mkt_conexiones: ["cfg"] };
 const DESC: Record<string, string> = {
   mkt_piezas: "Calendario de contenidos: cada reel/post/story planificado o publicado, con sus métricas",
@@ -41,8 +41,7 @@ const DESC: Record<string, string> = {
   mkt_peticiones: "Peticiones de CTA (palabra clave) y su avance hasta agenda", mkt_toques: "Contactos de un lead con una publicación",
   mkt_embudo_dia: "Embudo diario agregado por fuente", mkt_embudos: "Embudos definidos (webinar…) y sus métricas", mkt_embudo_ediciones: "Ediciones de cada embudo con sus valores",
   mkt_agendas: "Calendarios de reserva de llamadas", mkt_citas: "Citas reservadas", mkt_formularios: "Formularios de cualificación", mkt_equipo: "Personas del equipo de ventas y su horario",
-  mkt_lead_magnets: "Lead magnets por CTA",
-  mkt_lm_casos: "Casos de éxito reales para los lead magnets. Lo que se escribe por la API entra siempre sin permiso (autorizado = false): lo confirma una persona en la app", mkt_enlaces: "Enlaces cortos con contador", mkt_clics: "Clics en enlaces cortos", mkt_excluidos: "Usuarios o palabras excluidas de las métricas",
+  mkt_lead_magnets: "Lead magnets por CTA", mkt_enlaces: "Enlaces cortos con contador", mkt_clics: "Clics en enlaces cortos", mkt_excluidos: "Usuarios o palabras excluidas de las métricas",
   mkt_wa_dia: "Grupo de WhatsApp de cada edición de embudo, por día: entradas y salidas de ese día y miembros al final. Clave (edicion_id, fecha). Lo rellena Sendflow; lo escrito por la API (fuente 'api') no se pisa",
   mkt_conexiones: "Estado de las conexiones con herramientas externas", mkt_empresas: "La empresa: pasos del proceso, listas, plantilla semanal, ajustes del perfil",
 };
@@ -120,8 +119,6 @@ async function escribirTabla(c: Clave, t: string, modo: "crear" | "cambiar" | "b
   const limpiar = (r: Record<string, unknown>): Record<string, unknown> => {
     if (!r || typeof r !== "object" || Array.isArray(r)) throw new Fallo(400, "Cada fila debe ser un objeto");
     for (const k of Object.keys(r)) if (!cols.includes(k)) throw new Fallo(400, `Columna desconocida en ${t}: ${k}`);
-    // Un caso de éxito solo se usa si una persona confirma en la app que hay permiso; si la API lo cambia, hay que confirmarlo otra vez.
-    if (t === "mkt_lm_casos") return { ...r, autorizado: false, [ce]: c.empresa_id };
     // En mkt_wa_dia, lo escrito por la API queda marcado para que la sincronización de Sendflow no lo pise.
     return t === "mkt_wa_dia" ? { fuente: "api", ...r, [ce]: c.empresa_id, updated_at: new Date().toISOString() } : { ...r, [ce]: c.empresa_id };
   };
