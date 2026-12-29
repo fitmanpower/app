@@ -53,9 +53,11 @@ export const TOCA = 34, PRONTO = 62;
 
 export function calcular(f: Fila, hoy: string): Renovacion {
   const ps = programas(f), primero = ps[0];
-  // Semana 0: la puesta a mano; la de la app anterior, donde empezó; o la primera planificación hecha aquí. A quien vino de fuera ya empezada,
+  // Semana 0: la puesta a mano; la de la app anterior; o la primera planificación hecha aquí. A quien vino de fuera ya empezada,
   // su primera planificación aquí solo le vale si es de cuando firmó.
-  const plan = f.plan && !(f.traspaso && primero && daysBetween(primero.fecha, f.plan) > 60) ? f.plan : null, ini = f.semana0 ?? f.ant_inicio ?? plan, l0 = ini ? mon(ini) : null;
+  const plan = f.plan && !(f.traspaso && primero && daysBetween(primero.fecha, f.plan) > 60) ? f.plan : null, ant1 = f.ant_inicio ? mon(f.ant_inicio) : null;
+  // La app anterior guarda el inicio de la semana 1 y la duración sin la semana 0: su semana 0 es la de antes.
+  const l0 = f.semana0 ? mon(f.semana0) : ant1 ? addD(ant1, -7) : plan ? mon(plan) : null;
   let fin: string | null = null, fuente: Fuente | null = null; // aquí, «fin» es el primer día que ya no entra
   if (l0) {
     if (f.semanas) { fin = addD(l0, f.semanas * 7); fuente = "mano"; }
@@ -67,8 +69,8 @@ export function calcular(f: Fila, hoy: string): Renovacion {
       fin = addD(desde, (es1 ? conSemana0(p.dur.semanas) : p.dur.semanas) * 7 + p.dur.dias); fuente = p.de;
     }
     // La app anterior lleva las renovaciones y pausas hechas allí: vale lo que acabe más tarde.
-    if (f.ant_inicio && !f.semanas) {
-      const pausa = f.ant_pausa ?? 0, ant = f.ant_semanas ? addD(l0, conSemana0(f.ant_semanas) * 7 + pausa) : null;
+    if (ant1 && !f.semanas) {
+      const pausa = f.ant_pausa ?? 0, ant = f.ant_semanas ? addD(ant1, f.ant_semanas * 7 + pausa) : null;
       if (fin && pausa && ps.length === 1) fin = addD(fin, pausa);
       if (ant && (!fin || ant > fin)) { fin = ant; fuente = "anterior"; }
     }
