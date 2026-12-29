@@ -3,9 +3,10 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { addD, DL, fd, fdy, ini, MESL, mon, num, pd, today, TT, ds } from "../base";
+import { addD, daysBetween, DL, fd, fdy, ini, MESL, mon, num, pd, today, TT, ds } from "../base";
 import { assignProgram, checkForm, clientForm, completeTask, delCheck, delMetric, metricForm, taskForm } from "../acciones";
 import { R, useKit, type Kit } from "../kit";
+import { moverPrograma, porHacer } from "../mover";
 import { ACAT, logros, Pregunta } from "../logros";
 import { Pagina } from "../Marco";
 import { duracion, fin, useProgramas } from "../programas";
@@ -28,8 +29,16 @@ export const PESTANAS: [string, string, string, string][] = [
 ];
 
 // ===== Planificación =====
+/** Lo que se está arrastrando en el calendario: una tarea o un programa entero, y el día desde el que se cogió. */
+type Arrastre = { tipo: "tarea" | "programa"; id: string; desde: string };
+/** Día del calendario bajo el puntero (la barra de un programa tapa varios días, así que no vale con el elemento). */
+const diaEn = (e: React.DragEvent) => document.elementsFromPoint(e.clientX, e.clientY).map((x) => (x as HTMLElement).dataset?.dia).find(Boolean) || "";
+
 function Planificacion({ k, c }: { k: Kit; c: any }) {
   const { ui, setUi, d } = k;
+  const [arr, setArr] = useState<Arrastre | null>(null);
+  const [sobre, setSobre] = useState("");
+  const espera = useRef(0);
   const id = c.id, base = new Date();
   base.setDate(1); base.setMonth(base.getMonth() + ui.calM);
   const y = base.getFullYear(), m = base.getMonth();
@@ -38,16 +47,59 @@ function Planificacion({ k, c }: { k: Kit; c: any }) {
   if (ui.calF) ts = ts.filter((t) => t.type === ui.calF);
   const inM = ts.filter((t) => t.date >= first && t.date <= last);
   const done = inM.filter((t) => t.done).length, pending = inM.filter((t) => !t.done && t.date <= today()).length;
-  const chip = (t: any, extra?: React.CSSProperties) => (
-    <span key={t.id} className={`chip ${t.type} ${t.done ? "done" : ""} ${t.result === "missed" ? "missed" : ""}`} title={t.title} style={extra}
+  const coger = (tipo: Arrastre["tipo"], xid: string) => (e: React.DragEvent) => {
+    e.stopPropagation();
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/fpm-cal", xid);
+    setArr({ tipo, id: xid, desde: diaEn(e) });
+  };
+  const acabar = () => { setArr(null); setSobre(""); espera.current = 0; };
+  const soltar = (dia: string) => {
+    const a = arr, n = a && a.desde && dia ? daysBetween(a.desde, dia) : 0;
+    acabar();
+    if (!a || !n) return;
+    const antes: { id: string; date: string }[] = [], ficha = k.S.clients[id], archivo = ficha?.archiveOn;
+    const fechar = (xs: { id: string; date: string }[]) => xs.forEach((x) => { const t = k.S.tasks[x.id]; if (t) k.put("tasks", { ...t, date: x.date }, true); });
+    const archivar = (f: any) => k.put("clients", { ...k.S.clients[id], archiveOn: f }, true);
+    if (a.tipo === "tarea") {
+      const t = k.S.tasks[a.id];
+      if (!t) return;
+      antes.push({ id: t.id, date: String(t.date) });
+      fechar([{ id: t.id, date: addD(String(t.date), n) }]);
+      k.pintar();
+      k.toast(`«${t.title}» movida al ${fd(dia)}`, () => { fechar(antes); k.pintar(); });
+      return;
+    }
+    const r = moverPrograma(d.tasksOf(id), a.id, n, archivo as string | undefined);
+    if (!r.fechas.length) return;
+    r.fechas.forEach((x) => antes.push({ id: x.id, date: String(k.S.tasks[x.id].date) }));
+    fechar(r.fechas);
+    if (r.archivarEl) archivar(r.archivarEl);
+    k.pintar();
+    const dias = Math.abs(n) + (Math.abs(n) === 1 ? " día" : " días");
+    k.toast(`Programa ${n > 0 ? "retrasado" : "adelantado"} ${dias}: ${r.fechas.length} ${r.fechas.length === 1 ? "tarea movida" : "tareas movidas"}`, () => { fechar(antes); if (r.archivarEl) archivar(archivo); k.pintar(); });
+  };
+  // Con algo cogido, quedarse encima de las flechas pasa de mes.
+  const pasarMes = (n: number) => ({
+    onDragOver: () => {
+      if (!arr) return;
+      const ya = Date.now();
+      if (!espera.current) espera.current = ya;
+      else if (ya - espera.current > 700) { espera.current = ya; setSobre(""); setUi({ calM: ui.calM + n }); }
+    },
+    onDragLeave: (e: React.DragEvent) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) espera.current = 0; },
+  });
+  const chip = (t: any, extra?: React.CSSProperties, mover = false) => (
+    <span key={t.id} className={`chip ${t.type} ${t.done ? "done" : ""} ${t.result === "missed" ? "missed" : ""} ${arr?.id === t.id ? "cogida" : ""}`} title={t.title} style={extra}
+      draggable={mover} onDragStart={mover ? coger("tarea", t.id) : undefined} onDragEnd={mover ? acabar : undefined}
       onClick={(e) => { e.stopPropagation(); completeTask(k, t); }} role="button" tabIndex={0}>
       <Icono k={TT[t.type]?.[1]} />{t.title}
     </span>
   );
   const head = <>
     <div className="row" style={{ marginBottom: 14 }}>
-      <button className="ic" aria-label="Mes anterior" onClick={() => setUi({ calM: ui.calM - 1 })}><Icono k="left" /></button>
-      <button className="ic" aria-label="Mes siguiente" onClick={() => setUi({ calM: ui.calM + 1 })}><Icono k="right" /></button>
+      <button className="ic" aria-label="Mes anterior" {...pasarMes(-1)} onClick={() => setUi({ calM: ui.calM - 1 })}><Icono k="left" /></button>
+      <button className="ic" aria-label="Mes siguiente" {...pasarMes(1)} onClick={() => setUi({ calM: ui.calM + 1 })}><Icono k="right" /></button>
       <button onClick={() => setUi({ calM: 0 })}>Hoy</button>
       <div className="seg">{([["mes", "Mes"], ["lista", "Lista"]] as [string, string][]).map(([x, l]) => <button key={x} className={ui.calView === x ? "on" : ""} onClick={() => setUi({ calView: x })}>{l}</button>)}</div>
       <h2 style={{ margin: "0 10px" }}>{MESL[m][0].toUpperCase() + MESL[m].slice(1)} {y}</h2><span className="sp" />
@@ -95,26 +147,35 @@ function Planificacion({ k, c }: { k: Kit; c: any }) {
       return { pid, ini0, n, txt: `${r.name} · semana ${sem}`, llamada: false };
     })];
   };
+  // Días en los que caería lo que se arrastra (un programa ocupa varios).
+  const n = arr?.desde && sobre ? daysBetween(arr.desde, sobre) : 0;
+  const pend = arr?.tipo === "programa" ? d.tasksOf(id).filter((t) => t.programId === arr.id && porHacer(t)).map((t) => String(t.date)).sort() : [];
+  const cae = (dd: string) => !!arr && !!sobre && (arr.tipo === "tarea" ? dd === sobre : !!pend.length && dd >= addD(pend[0], n) && dd <= addD(pend[pend.length - 1], n));
+  const movibles = new Set(k.editor ? d.tasksOf(id).filter((t) => t.programId && porHacer(t)).map((t) => t.programId) : []);
   return <>
     {head}
-    <div className="cal">
+    <div className="cal"
+      onDragOver={(e) => { if (!arr) return; const dia = diaEn(e); if (dia) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; } if (dia !== sobre) setSobre(dia); }}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setSobre(""); }}
+      onDrop={(e) => { if (!arr) return; e.preventDefault(); soltar(diaEn(e)); }}>
       {DL.map((x) => <div key={x} className="dh">{x}</div>)}
       {cells.map((dd, i) => {
         const l = (by[dd] || []).sort((a, b) => (a.type > b.type ? 1 : -1));
         const bs = barras(cells[i - (i % 7)]), col = i % 7;
         return (
-          <div key={dd} className={`c ${dd.slice(0, 7) !== first.slice(0, 7) ? "out" : ""} ${dd === today() ? "td" : ""}`} onClick={() => taskForm(k, id, dd)}>
+          <div key={dd} data-dia={dd} className={`c ${cae(dd) ? "cae" : ""} ${dd.slice(0, 7) !== first.slice(0, 7) ? "out" : ""} ${dd === today() ? "td" : ""}`} onClick={() => taskForm(k, id, dd)}>
             <div className="n">{pd(dd).getDate()}</div>
             {bs.map((b) => b.ini0 === col
-              ? b.llamada ? <span key={b.pid} className="cal-prog llamada" style={{ "--n": b.n } as React.CSSProperties} title={b.txt}><Icono k="video" />{b.txt}</span> : <Link key={b.pid} href={R.libreria("programas/" + b.pid)} className="cal-prog" style={{ "--n": b.n } as React.CSSProperties} title={b.txt} onClick={(e) => e.stopPropagation()}><Icono k="grid" />{b.txt}</Link>
+              ? b.llamada ? <span key={b.pid} className="cal-prog llamada" style={{ "--n": b.n } as React.CSSProperties} title={b.txt}><Icono k="video" />{b.txt}</span> : <Link key={b.pid} href={R.libreria("programas/" + b.pid)} className={`cal-prog ${arr?.id === b.pid ? "cogida" : ""}`} style={{ "--n": b.n } as React.CSSProperties} title={b.txt}
+                draggable={movibles.has(b.pid)} onDragStart={movibles.has(b.pid) ? coger("programa", b.pid) : (e) => e.preventDefault()} onDragEnd={acabar} onClick={(e) => e.stopPropagation()}><Icono k="grid" />{b.txt}</Link>
               : <span key={b.pid} className="cal-prog-h" aria-hidden />)}
-            {l.slice(0, 4).map((t) => chip(t))}
+            {l.slice(0, 4).map((t) => chip(t, undefined, k.editor))}
             {l.length > 4 && <span className="muted" style={{ fontSize: 12 }}>+{l.length - 4} más</span>}
           </div>
         );
       })}
     </div>
-    <p className="note">Pulsa un día para añadir una tarea, o una tarea para completarla o editarla.</p>
+    <p className="note">Pulsa un día para añadir una tarea, o una tarea para completarla o editarla.{k.editor && " Arrastra una tarea a otro día para moverla, o la barra gris para mover el programa entero (lo ya hecho se queda en su día)."}</p>
   </>;
 }
 
