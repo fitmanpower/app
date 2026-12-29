@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { fdy, mon, today } from "@/clientes/base";
 import { supabase } from "@/lib/supabase";
 import { useMarketing } from "@/marketing/Contexto";
+import { CeldaRenueva, QuitarReserva, Renovar } from "./Renovar";
 import { calcular, FUENTES, ordenar, textoQuedan, type Estado, type Fila, type Renovacion } from "./renovaciones";
 import "@/metricas/metricas.css";
 import "@/closer/closer.css";
@@ -29,6 +30,7 @@ export function VistaRenovaciones() {
   const [coach, setCoach] = useState("");
   const [q, setQ] = useState("");
   const [ed, setEd] = useState<Renovacion | null>(null);
+  const [renueva, setRenueva] = useState<{ r: Renovacion; quitar?: boolean } | null>(null);
   const leer = useCallback(async () => {
     const r = await supabase().rpc("mkt_renovaciones", { p_empresa: eid });
     if (r.error) setError(r.error.code === "PGRST202" ? "Se está terminando de publicar. Vuelve a entrar en un par de minutos." : r.error.message);
@@ -60,7 +62,7 @@ export function VistaRenovaciones() {
         </div>
         <div className="mt-tabla-caja">
           <table className="mt-tabla rn-tabla">
-            <thead><tr><th>Clienta</th>{datos.todas && <th>Coach</th>}<th>Le queda</th><th>Acaba</th><th>Semana 0</th><th><span className="rn-oculto">Corregir</span></th></tr></thead>
+            <thead><tr><th>Clienta</th>{datos.todas && <th>Coach</th>}<th>Le queda</th><th>Acaba</th><th>Semana 0</th><th>Renovación</th><th><span className="rn-oculto">Corregir</span></th></tr></thead>
             <tbody>{lista.map((r, i) => (
               <tr key={r.cliente_id ?? `a${i}${r.nombre}`}>
                 <td className="rn-nom">{r.cliente_id ? <Link href={`/clientes/ficha/${r.cliente_id}/planificacion`}>{r.nombre}</Link> : <span title="Está en la app anterior; aquí todavía no tiene ficha">{r.nombre}</span>}{r.nota && <small>{r.nota}</small>}</td>
@@ -68,6 +70,7 @@ export function VistaRenovaciones() {
                 <td data-t="Le queda"><span className={`rn-queda ${r.estado}`}>{r.estado === "sin0" ? "Falta la semana 0" : r.estado === "sinDuracion" ? "Falta la duración" : textoQuedan(r.quedan)}</span></td>
                 <td data-t="Acaba" title={r.fuente ? FUENTES[r.fuente] : undefined}>{r.fin ? fdy(r.fin) : "—"}</td>
                 <td data-t="Semana 0">{r.l0 ? fdy(r.l0) : "—"}</td>
+                <td data-t="Renovación">{(r.cliente_id || r.anterior_id) && <CeldaRenueva eid={eid} r={r} hoy={hoy} abrir={() => setRenueva({ r })} quitar={() => setRenueva({ r, quitar: true })} releer={() => void leer()} />}</td>
                 <td className="rn-acc">{r.cliente_id && <button type="button" className="btn ghost" aria-label={`Corregir ${r.nombre}`} onClick={() => setEd(r)}>Corregir</button>}</td>
               </tr>
             ))}</tbody>
@@ -75,6 +78,8 @@ export function VistaRenovaciones() {
           {!lista.length && <p className="meta rn-nada">Ninguna clienta con ese filtro.</p>}
         </div>
       </>}
+      {renueva && (renueva.quitar ? <QuitarReserva r={renueva.r} cerrar={() => setRenueva(null)} hecho={async (t) => { setRenueva(null); await leer(); aviso(t); }} />
+        : <Renovar eid={eid} r={renueva.r} cerrar={() => setRenueva(null)} hecho={async (t) => { setRenueva(null); await leer(); aviso(t ?? "Guardado"); }} />)}
       {ed && <Corregir r={ed} cerrar={() => setEd(null)} hecho={async () => { setEd(null); await leer(); aviso("Guardado"); }} />}
     </main>
   );
@@ -97,7 +102,7 @@ function Corregir({ r, cerrar, hecho }: { r: Renovacion; cerrar: () => void; hec
         <label>Semana 0<input type="date" className="cl-input" autoFocus value={dia} onChange={(e) => setDia(e.target.value)} />
           <span className="meta">{dia ? `Cuenta desde el lunes ${fdy(mon(dia))}` : r.l0 ? `Vacío: ${fdy(r.l0)}, de su primera planificación` : "Todavía no tiene planificación"}</span></label>
         <label>Duración total en semanas<input type="number" min={1} max={520} step={1} inputMode="numeric" className="cl-input" value={semanas} onChange={(e) => setSemanas(e.target.value)} />
-          <span className="meta">{!semanas && r.total && r.fuente ? `Vacío: ${r.total}, con la semana 0. ${FUENTES[r.fuente]}` : "Contando la semana 0, sus renovaciones y sus pausas"}</span></label>
+          <span className="meta">{!semanas && r.total && r.fuente ? `Vacío: ${r.total}, con la semana 0. ${FUENTES[r.fuente]}` : "Contando la semana 0, sus pausas y sus renovaciones de antes. Las que apuntas con «Renueva» se suman solas"}</span></label>
         <label>Nota<input className="cl-input" maxLength={500} value={nota} onChange={(e) => setNota(e.target.value)} /></label>
         {mal && <p className="mt-mal" role="alert">{mal}</p>}
         <div className="rn-pie"><button type="button" className="btn" onClick={cerrar}>Cancelar</button><button type="submit" className="btn primary" disabled={ocupado}>Guardar</button></div>

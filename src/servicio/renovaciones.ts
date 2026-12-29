@@ -4,12 +4,18 @@
 import { addD, daysBetween, mon } from "../clientes/base.ts";
 
 export type Contrato = { id: string; programa: string; fecha: string; duracion: string | null };
-export type Compra = { programa: string; fecha: string; meses: number; extra: string | null };
+export type Compra = { programa: string; fecha: string; meses: number; extra: string | null; /** Apuntada desde Renovaciones: siempre se suma a lo de antes. */ renovacion?: boolean };
+/** La última renovación apuntada aquí. */
+export type Renueva = {
+  id: string; persona_id: string; estado: "reserva" | "activa"; programa: string; oferta_id: string | null; fecha: string; inicio: string | null; contratado: number | null; cobrado: number;
+  contrato: { id: string; estado: "enviado" | "visto" | "firmado" | "caducado"; caduca: string } | null;
+};
 /** Lo que devuelve mkt_renovaciones. ant_* = la app anterior; plan = primera planificación en esta. */
 export type Fila = {
   /** null = todavía solo está en la app anterior. */ cliente_id: string | null; nombre: string; coach: string | null; suya: boolean | null; traspaso: boolean;
   ant_inicio: string | null; ant_semanas: number | null; ant_pausa: number | null; plan: string | null;
   semana0: string | null; semanas: number | null; nota: string | null; ajustado: string | null; compras: Compra[]; contratos: Contrato[];
+  /** Su id allí, si solo está en la app anterior. */ anterior_id?: number | null; renueva?: Renueva | null;
 };
 /** Semanas del programa y lo que se añade aparte («+2 semanas»), en días. */
 export type Dur = { semanas: number; dias: number };
@@ -52,7 +58,7 @@ export function programas(f: Pick<Fila, "compras" | "contratos">): Prog[] {
 export const TOCA = 34, PRONTO = 62;
 
 export function calcular(f: Fila, hoy: string): Renovacion {
-  const ps = programas(f), primero = ps[0];
+  const ps = programas({ ...f, compras: f.compras.filter((c) => !c.renovacion) }), primero = ps[0];
   // Semana 0: la puesta a mano; la de la app anterior; o la primera planificación hecha aquí. A quien vino de fuera ya empezada,
   // su primera planificación aquí solo le vale si es de cuando firmó.
   const plan = f.plan && !(f.traspaso && primero && daysBetween(primero.fecha, f.plan) > 60) ? f.plan : null, ant1 = f.ant_inicio ? mon(f.ant_inicio) : null;
@@ -74,11 +80,26 @@ export function calcular(f: Fila, hoy: string): Renovacion {
       if (fin && pausa && ps.length === 1) fin = addD(fin, pausa);
       if (ant && (!fin || ant > fin)) { fin = ant; fuente = "anterior"; }
     }
+    // Las renovaciones apuntadas aquí van detrás de todo lo anterior, aunque la duración esté puesta a mano.
+    for (const c of f.compras.filter((x) => x.renovacion).sort((a, b) => a.fecha.localeCompare(b.fecha))) {
+      const d = deCompra(c);
+      fin = addD(fin && fin > c.fecha ? fin : mon(c.fecha), d.semanas * 7 + d.dias); fuente = "venta";
+    }
   }
   const ultimo = fin ? addD(fin, -1) : null, quedan = ultimo ? daysBetween(hoy, ultimo) : null;
   const estado: Estado = !l0 ? "sin0" : quedan == null ? "sinDuracion" : quedan < 0 ? "vencida" : quedan <= TOCA ? "toca" : quedan <= PRONTO ? "pronto" : "bien";
   return { ...f, programa: ps.at(-1)?.programa ?? "", l0, fin: ultimo, quedan, semana: l0 ? Math.floor(daysBetween(l0, hoy) / 7) : null, total: l0 && fin ? Math.round(daysBetween(l0, fin) / 7) : null, fuente, estado };
 }
+/** Su renovación mientras haya algo que hacer o que ver: la reserva, hasta que empieza lo renovado y firma el contrato (como mucho, dos meses). Después se puede volver a renovar. */
+export function enMarcha(r: Pick<Fila, "renueva">, hoy: string): Renueva | null {
+  const x = r.renueva;
+  if (!x || x.estado === "reserva") return x ?? null;
+  const ini = x.inicio ?? x.fecha;
+  return ini > hoy || (x.contrato?.estado !== "firmado" && daysBetween(ini, hoy) <= 60) ? x : null;
+}
+/** Cuándo empieza lo renovado: al acabar lo que tiene o, si ya acabó, el día del pago. */
+export const empieza = (fin: string | null, pago: string) => (fin && fin >= pago ? addD(fin, 1) : pago);
+
 /** Primero lo más urgente; al final, a quien le falta algún dato. */
 export const ordenar = (rs: Renovacion[]) => [...rs].sort((a, b) => (a.fin ?? "9999").localeCompare(b.fin ?? "9999") || a.nombre.localeCompare(b.nombre, "es"));
 

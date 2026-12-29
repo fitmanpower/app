@@ -16,6 +16,9 @@
 .rn-queda{font-weight:700}
 .rn-queda.vencida{color:var(--r)}.rn-queda.toca{color:var(--a)}
 .rn-queda.sin0,.rn-queda.sinDuracion{color:var(--mut);font-weight:400}
+.rn-renueva{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+.rn-renueva>a:not(.pr-chip){color:var(--ink);font-size:12.5px}
+.rn-renueva small{color:var(--mut);white-space:normal;max-width:220px}
 .rn .rn-tabla .rn-acc{text-align:right}
 .rn-oculto{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .rn-nada{padding:14px;margin:0}
