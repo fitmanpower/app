@@ -11,14 +11,14 @@
 //   POST ?accion=subir     {t, paso, pieza, nombre, mime, bytes} → subida firmada      ?accion=subido {t, id, mini?}      ?accion=quitar {t, id}
 //   POST ?accion=dibujar   (JWT) {empresa, que}         una ilustración para una explicación, hecha por la IA
 //   POST ?accion=ejemplo   (JWT) {empresa, a, dice}     qué escribiría la IA en ese WhatsApp si el cliente hubiera dicho eso
-//   POST ?accion=tick      (cron o entrada en un grupo, x-sync-key) {jid?}
+//   POST ?accion=tick      (cron o entrada en un grupo, x-sync-key) {jid?}   {siguientes: true}: pone los programas enlazados que ya tocan
 // Despliegue con verify_jwt = false: la función valida el JWT, el enlace del cliente o la clave del cron.
 // El enlace puede acabar en un grupo de WhatsApp: con él nunca se devuelve lo que el cliente respondió ni sus fotos.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { abierto, accionesDe, avance, completo, conBase, conIA, cuenta, cumple, diaInicio, EJEMPLO, emailValido, espera, estaDentro, grupoDe, GRUPO_BASE, hayApp, pantallaAlDia, participantes, pendiente, quienEntra, rellenar, rellenarPantallas, resumenAccion, tel9, telWa, tocan, sinOcultos, sinVenta, webFuera, type Media, type Accion, type CfgGrupo, type Contenido, type Grupo, type Hechos, type Marcha, type Momento, type Paso, type Regla, type Resultado } from "./onboarding.ts";
 import { enviar as enviarEmail } from "./correo.ts";
 import { dibujar } from "./dibujar.ts";
-import { conEvaluacion, datosIniciales, menuInicial, nutriDe, tareasDePrograma } from "./clientes/altas.ts";
+import { conEvaluacion, datosIniciales, menuInicial, nutriDe, type Siguiente, tareasDePrograma } from "./clientes/altas.ts";
 import { aDoc, aFila, type Doc } from "./clientes/modelo.ts";
 import { tareasSeguimiento } from "./clientes/seguimiento.ts";
 import { cerrar, leidas, PARA_LA_LLAMADA, pega, SECCIONES_EV, toca } from "./clientes/nutri/cuestionario.ts";
@@ -428,10 +428,11 @@ async function hacer(o: Onb, a: Accion, resp: Vivo["respuestas"], aMano = false)
     const [{ data: ps, error }, { data: pl, error: e2 }] = await Promise.all([db.from("mkt_cl_programas").select("*").eq("empresa_id", eid), db.from("mkt_cl_planes").select("id,nombre").eq("empresa_id", eid)]); mal(error); mal(e2);
     const programs = Object.fromEntries((ps ?? []).map((x) => [x.id, aDoc("programs", x)])), plans = Object.fromEntries((pl ?? []).map((x) => [x.id, { name: x.nombre }])), p = programs[a.programa ?? ""];
     if (!p) return no("Ese programa ya no existe");
-    const desde = diaInicio(a.empieza, hoyMadrid(), o.inicio), { tareas, ficha } = tareasDePrograma({ programs, plans }, p, c.id, desde);
+    const desde = diaInicio(a.empieza, hoyMadrid(), o.inicio), { tareas, ficha, siguiente } = tareasDePrograma({ programs, plans }, p, c.id, desde, hoyMadrid());
     if (!tareas.length) return no("Ese programa no tiene tareas");
     // De una vez: o entran todas o ninguna.
     const { error: e3 } = await db.from("mkt_cl_tareas").insert(tareas.map((t) => aFila("tasks", eid, { ...t, onb: o.id }))); mal(e3);
+    await apuntarSiguiente(eid, c.id, siguiente);
     await cambiarFicha(o, c.id, { ...(ficha.nutritionId ? { plan_nutricional_id: ficha.nutritionId } : {}), ...(ficha.archiveOn ? { archivar_el: ficha.archiveOn } : {}) });
     return bien(`«${p.name}» desde el ${desde.split("-").reverse().join("/")}`);
   }
@@ -802,6 +803,34 @@ async function quitar(p: P) {
   return { ok: true };
 }
 
+// ───── Programas enlazados ─────
+/** Deja apuntado el programa que viene después. Cada programa espera una sola vez por clienta. */
+async function apuntarSiguiente(eid: string, cliente: string, s: Siguiente | null) {
+  if (!s) return;
+  const { data: ya, error } = await db.from("mkt_cl_siguientes").select("id").eq("cliente_id", cliente).eq("programa_id", s.programId).is("puesto_el", null).limit(1); mal(error);
+  const { error: e2 } = await db.from("mkt_cl_siguientes").upsert(aFila("nexts", eid, { id: ya?.[0]?.id ?? crypto.randomUUID(), clientId: cliente, ...s })); mal(e2);
+}
+/** Pone en el calendario los que ya tocan. Si se corta a medias, la siguiente vez sigue donde estaba sin repetir tareas. */
+async function ponerSiguientes() {
+  const { data, error } = await db.rpc("mkt_cl_siguientes_tocan"); mal(error);
+  let n = 0;
+  for (const s of (data ?? []) as Fila[]) try {
+    const eid = s.empresa_id, [{ data: ps, error: e1 }, { data: pl, error: e2 }, { data: ya, error: e3 }] = await Promise.all([
+      db.from("mkt_cl_programas").select("*").eq("empresa_id", eid), db.from("mkt_cl_planes").select("id,nombre").eq("empresa_id", eid),
+      db.from("mkt_cl_tareas").select("id").eq("cliente_id", s.cliente_id).eq("extra->>sig", s.id).limit(1)]); mal(e1); mal(e2); mal(e3);
+    const programs = Object.fromEntries((ps ?? []).map((x) => [x.id, aDoc("programs", x)])), plans = Object.fromEntries((pl ?? []).map((x) => [x.id, { name: x.nombre }])), p = programs[s.programa_id];
+    const { tareas, ficha, siguiente } = tareasDePrograma({ programs, plans }, s.extra?.archiveEnd ? { ...p, archiveEnd: true } : p, s.cliente_id, s.empieza, hoyMadrid());
+    // De una vez: o entran todas o ninguna.
+    if (!ya?.length && tareas.length) { const { error: e4 } = await db.from("mkt_cl_tareas").insert(tareas.map((t) => aFila("tasks", eid, { ...t, sig: s.id }))); mal(e4); }
+    await apuntarSiguiente(eid, s.cliente_id, siguiente);
+    const cambios = { ...(ficha.nutritionId ? { plan_nutricional_id: ficha.nutritionId } : {}), ...(ficha.archiveOn ? { archivar_el: ficha.archiveOn } : {}) };
+    if (Object.keys(cambios).length) { const { error: e5 } = await db.from("mkt_cl_clientes").update(cambios).eq("id", s.cliente_id).eq("empresa_id", eid); mal(e5); }
+    const { error: e6 } = await db.from("mkt_cl_siguientes").update({ puesto_el: iso() }).eq("id", s.id); mal(e6);
+    n++;
+  } catch (e) { console.error("siguiente", s.id, err(e)); }
+  return { n };
+}
+
 // ───── Repaso ─────
 async function tick(p: P) {
   let q = db.from("mkt_onboardings").select("*").neq("estado", "anulado");
@@ -831,7 +860,7 @@ Deno.serve(async (req) => {
     if (accion === "tick") {
       const { data } = await db.from("mkt_config").select("valor").eq("clave", "sync_key").maybeSingle();
       if (!data?.valor || req.headers.get("x-sync-key") !== data.valor) throw new Aviso("No autorizado", 401);
-      return json(await tick(p));
+      return json(p.siguientes ? await ponerSiguientes() : await tick(p));
     }
     if (accion === "dibujar") return json(await ilustrar(req, p));
     if (accion === "ejemplo") return json(await ejemplo(req, p));

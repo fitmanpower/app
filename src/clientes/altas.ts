@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Lo que se crea para una clienta sin nadie delante: tareas de su programa, sus datos iniciales y su primer menú.
 // Lógica pura: la usan la ficha y la función mkt-onboarding, que lleva una copia (npm run copiar-onboarding).
-import { addD, today, TT } from "./base";
+import { addD, mon, today, TT } from "./base";
 import type { Doc } from "./modelo";
 import { conEvaluacion, meses, nutriDe, type Nutri } from "./nutri/estado";
 import M from "./nutri/motor";
@@ -17,26 +17,33 @@ export function progWeeks(p: any): any[] {
   return wk;
 }
 type Libreria = { programs: Record<string, any>; plans: Record<string, any> };
-/** Todas las tareas de un programa (y de los que le siguen) desde ese día, y lo que cambia en su ficha. */
-export function tareasDePrograma(S: Libreria, p: any, cid: string, start: string, depth = 0): { tareas: Doc[]; ficha: { nutritionId?: string; archiveOn?: string } } {
-  const W = progWeeks(p), tareas: Doc[] = [], ficha: { nutritionId?: string; archiveOn?: string } = {};
-  W.forEach((w, wi) => w.days.forEach((d: any[], di: number) => d.forEach((t: any) => {
-    // Se copian todos los datos de la tarea del programa (vídeo, documento, formulario, texto…).
-    const title = t.type === "nutri" ? S.plans[t.planId]?.name || "Plan nutricional" : t.title || TT[t.type]?.[0];
-    const o: any = { ...clon(t), id: crypto.randomUUID(), clientId: cid, type: t.type, date: addD(start, wi * 7 + di), title, programId: p.id, programName: p.name + " · semana " + (wi + 1) };
-    if (t.type === "workout") { o.items = clon(t.items || []); o.wtype = t.wtype || "standard"; o.text = t.text || ""; o.wid = t.wid || ""; }
-    if (t.type === "nutri") ficha.nutritionId = ficha.nutritionId || t.planId;
-    if (t.type === "cardio") o.text = t.text || "";
-    if (t.type === "recordatorio") { o.text = t.text || ""; o.time = t.time || ""; }
-    tareas.push(o);
-  })));
-  const end = addD(start, W.length * 7), nx = p.nextProgram && S.programs[p.nextProgram], sigue = nx && depth < 4;
-  if (p.archiveEnd && !sigue) ficha.archiveOn = end;
-  if (sigue) {
-    const r = tareasDePrograma(S, p.archiveEnd ? { ...nx, archiveEnd: true } : nx, cid, end, depth + 1);
-    tareas.push(...r.tareas); Object.assign(ficha, r.ficha);
+/** El programa enlazado que viene después: sus tareas no se crean hasta el lunes de la semana anterior a su inicio. */
+export type Siguiente = { programId: string; afterId: string; date: string; archiveEnd?: boolean };
+export const apareceEl = (empieza: string) => addD(mon(empieza), -7);
+
+/** Tareas de un programa desde ese día, lo que cambia en la ficha y el programa que queda apuntado para después. */
+export function tareasDePrograma(S: Libreria, p: any, cid: string, start: string, hoy = today()): { tareas: Doc[]; ficha: { nutritionId?: string; archiveOn?: string }; siguiente: Siguiente | null } {
+  const tareas: Doc[] = [], ficha: { nutritionId?: string; archiveOn?: string } = {};
+  let archivar = !!p.archiveEnd;
+  // Si el siguiente ya tendría que verse (programa muy corto o con inicio en el pasado), se pone también.
+  for (let vuelta = 0; ; vuelta++) {
+    const W = progWeeks(p);
+    W.forEach((w, wi) => w.days.forEach((d: any[], di: number) => d.forEach((t: any) => {
+      // Se copian todos los datos de la tarea del programa (vídeo, documento, formulario, texto…).
+      const title = t.type === "nutri" ? S.plans[t.planId]?.name || "Plan nutricional" : t.title || TT[t.type]?.[0];
+      const o: any = { ...clon(t), id: crypto.randomUUID(), clientId: cid, type: t.type, date: addD(start, wi * 7 + di), title, programId: p.id, programName: p.name + " · semana " + (wi + 1) };
+      if (t.type === "workout") { o.items = clon(t.items || []); o.wtype = t.wtype || "standard"; o.text = t.text || ""; o.wid = t.wid || ""; }
+      if (t.type === "nutri") ficha.nutritionId = ficha.nutritionId || t.planId;
+      if (t.type === "cardio") o.text = t.text || "";
+      if (t.type === "recordatorio") { o.text = t.text || ""; o.time = t.time || ""; }
+      tareas.push(o);
+    })));
+    const end = addD(start, W.length * 7), nx = p.nextProgram && S.programs[p.nextProgram];
+    if (!nx) { if (archivar) ficha.archiveOn = end; return { tareas, ficha, siguiente: null }; }
+    archivar ||= !!nx.archiveEnd;
+    if (apareceEl(end) > hoy || vuelta >= 20) return { tareas, ficha, siguiente: { programId: nx.id, afterId: p.id, date: end, ...(archivar ? { archiveEnd: true } : {}) } };
+    p = nx; start = end;
   }
-  return { tareas, ficha };
 }
 
 // ===== Evaluación inicial =====

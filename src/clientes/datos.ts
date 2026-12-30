@@ -15,7 +15,10 @@ async function todas(tabla: string, empresaId: string, filtro?: [string, string]
   for (let desde = 0; ; desde += 1000) {
     let q = sb.from(tabla).select("*").eq("empresa_id", empresaId);
     if (filtro) q = q.eq(filtro[0], filtro[1]);
+    if (tabla === MAPAS.nexts.tabla) q = q.is("puesto_el", null);
     const { data, error } = await q.order(tabla === "mkt_cl_ajustes" ? "empresa_id" : "id").range(desde, desde + 999);
+    // La web se publica un par de minutos antes que esta tabla.
+    if (error?.code === "PGRST205" && tabla === MAPAS.nexts.tabla) return [];
     if (error) throw error;
     out.push(...(data ?? []));
     if (!data || data.length < 1000) break;

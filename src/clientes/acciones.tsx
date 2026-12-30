@@ -20,9 +20,16 @@ export { progWeeks };
 export const ptLabel = (k: Kit, t: any) => (t.type === "nutri" ? k.S.plans[t.planId]?.name || "Plan nutricional" : t.title || TT[t.type]?.[0]);
 export const progTasks = (p: any) => progWeeks(p).reduce((a, w) => a + w.days.reduce((b: number, d: any[]) => b + d.length, 0), 0);
 
+/** Programas enlazados que esperan a que esa clienta acabe el anterior. */
+export const siguientesDe = (k: Kit, cid: string): any[] => k.d.arr("nexts").filter((x) => x.clientId === cid && k.S.programs[x.programId]);
+
 export function placeProgram(k: Kit, p: any, cid: string, start: string): number {
-  const { tareas, ficha } = tareasDePrograma(k.S as any, p, cid, start), c = k.S.clients[cid];
+  const { tareas, ficha, siguiente } = tareasDePrograma(k.S as any, p, cid, start), c = k.S.clients[cid];
   tareas.forEach((t) => k.put("tasks", t, true));
+  // Lo que se pone ahora deja de estar pendiente, y un mismo programa solo espera una vez.
+  const puestos = new Set(tareas.map((t) => t.programId)), esperan = siguientesDe(k, cid), igual = siguiente && esperan.find((x) => x.programId === siguiente.programId);
+  esperan.filter((x) => x !== igual && puestos.has(x.programId)).forEach((x) => k.del("nexts", x.id));
+  if (siguiente) k.put("nexts", { id: igual ? igual.id : uid(), clientId: cid, ...siguiente }, true);
   if (c && (ficha.nutritionId || (ficha.archiveOn && ficha.archiveOn !== c.archiveOn))) k.put("clients", { ...c, ...ficha }, true);
   return tareas.length;
 }
@@ -35,7 +42,7 @@ function InfoPrograma({ k, p0 }: { k: Kit; p0: string }) {
     <>
       <Sel n="pid" l="Programa" v={pid} onChange={setPid} opts={k.d.arr("programs").map((x) => [x.id, x.name + " · " + progWeeks(x).length + " semanas"])} />
       <Fld n="start" l="Fecha de inicio (día 1)" v={addD(today(), 1)} t="date" req />
-      {p && <p className="hint">{progTasks(p)} tareas en {progWeeks(p).length} semanas.{nx ? ` Al terminar empieza «${nx.name}».` : ""}{p.archiveEnd ? " El cliente se archiva al terminar." : ""}</p>}
+      {p && <p className="hint">{progTasks(p)} tareas en {progWeeks(p).length} semanas.{nx ? ` Al terminar empieza «${nx.name}», que entra en su calendario el lunes de la semana anterior.` : ""}{p.archiveEnd ? " El cliente se archiva al terminar." : ""}</p>}
     </>
   );
 }

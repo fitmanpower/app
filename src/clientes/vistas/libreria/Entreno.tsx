@@ -228,7 +228,7 @@ export function EditorPrograma({ id }: { id: string }) {
     titulo: "Automatizaciones",
     cuerpo: <>
       <p className="muted" style={{ margin: 0 }}>Configura las acciones automáticas cuando finalice este programa.</p>
-      <div className="card f"><b>Programa enlazado</b><span className="muted">Comienza otro programa de tu elección en el calendario de tus clientes cuando finaliza el programa en curso.</span>
+      <div className="card f"><b>Programa enlazado</b><span className="muted">Comienza otro programa de tu elección cuando finaliza el programa en curso. Entra en el calendario del cliente el lunes de la semana anterior.</span>
         <Sel n="nextProgram" l="Programa enlazado" v={p.nextProgram || ""} opts={[["", "Ninguno"], ...k.d.arr("programs").filter((x) => x.id !== p.id).map((x) => [x.id, x.name] as [string, string])]} /></div>
       <div className="card f"><b>Archivar cliente</b><span className="muted">Archiva al cliente una vez finalice el programa. Si hay un programa enlazado, se archiva al terminar el último.</span>
         <Check n="archiveEnd" l="Archivar cliente al finalizar el programa" v={p.archiveEnd} /></div>
