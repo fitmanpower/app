@@ -67,7 +67,7 @@ export function NutricionApp({ k, c }: { k: Kit; c: any }) {
       const elegir = (items: [string, number][]) => {
         const x = clon(mo);
         const prev = clon(r.items);
-        const nuevo = cambiarIngrediente(r, v.i, items);
+        const nuevo = cambiarIngrediente(r, v.i, items, n.excl);
         nuevo.mod = true;
         x.week[v.d][v.meal] = nuevo;
         x.changes = [...(x.changes || []), { id: uid(), d: v.d, meal: v.meal, status: "pendiente", from: ingTxt(r.items[v.i][0], r.items[v.i][1]), to: items.map(([id, q]) => ingTxt(id, q)).join(" + "), prev, at: hoy }];
@@ -76,7 +76,7 @@ export function NutricionApp({ k, c }: { k: Kit; c: any }) {
         setV({ t: "plato", mn: v.mn, d: v.d, meal: v.meal });
       };
       return <div className="nu napp">{atras({ t: "plato", mn: v.mn, d: v.d, meal: v.meal })}
-        <Equivalencias r={r} i={v.i} elegir={elegir} cerrar={() => setV({ t: "plato", mn: v.mn, d: v.d, meal: v.meal })} aviso="Tu entrenador verá el cambio." sinCantidades={n.noQty} /></div>;
+        <Equivalencias excl={n.excl} r={r} i={v.i} elegir={elegir} cerrar={() => setV({ t: "plato", mn: v.mn, d: v.d, meal: v.meal })} aviso="Tu entrenador verá el cambio." sinCantidades={n.noQty} /></div>;
     }
     const ok = hecho(v.mn, v.d, v.meal);
     return (
@@ -236,7 +236,7 @@ function Ideas({ k, n, act, volver }: { k: Kit; n: Nutri; act: { mo: Doc; n: num
       <p className="muted small">Recetas sencillas que cuadran con tus raciones.</p>
       <div className="row">{meals.map((m) => <button key={m} type="button" className="chip" aria-pressed={meal === m} onClick={() => { setMeal(m); setR(null); }}>{M.MN[m]}</button>)}</div>
       <button type="button" className="mm-btn" onClick={() => generar()}>{r ? "Otra idea" : "Dame una idea"}</button>
-      {r && eq !== null && <Equivalencias r={r} i={eq} sinCantidades={n.noQty} cerrar={() => setEq(null)} elegir={(items) => { setR(cambiarIngrediente(r, eq, items)); setEq(null); }} />}
+      {r && eq !== null && <Equivalencias excl={n.excl} r={r} i={eq} sinCantidades={n.noQty} cerrar={() => setEq(null)} elegir={(items) => { setR(cambiarIngrediente(r, eq, items, n.excl)); setEq(null); }} />}
       {r && eq === null && <div className="mm-dish">
         <div className="img">{M.dishEmoji(r)}</div>
         <h3>{r.name}</h3>

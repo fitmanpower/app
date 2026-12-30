@@ -8,7 +8,7 @@ import { coaches } from "../coaches";
 import { uid } from "../datos";
 import { R, useKit } from "../kit";
 import { Pagina } from "../Marco";
-import { cambiarIngrediente, clon, estadoTxt, guardadas, meses, menusDe, nutriDe, racDia, siguiente } from "./estado";
+import { cambiarIngrediente, clon, estadoTxt, guardadas, meses, menusDe, nutriDe, platoPara, racDia, siguiente } from "./estado";
 import M from "./motor";
 import { EditorPlato, type PlatoEditado } from "./EditorPlato";
 import { Contador, Equivalencias, Hoja, Plato } from "./piezas";
@@ -138,7 +138,7 @@ export function Generador() {
   const ponerDia = (i: number) => {
     const n = nutriDe(cli), nm = siguiente(meses(n)), mo = menusDe(k.S, cli.id)[nm.n];
     const week = clon(mo.week);
-    week[i][meal] = clon({ ...r, items: M.scaleTo(r.items, n.rac[meal]) });
+    week[i][meal] = platoPara(clon({ ...r, items: M.scaleTo(r.items, n.rac[meal]) }), meal, n, week[i]);
     k.put("menus", { ...mo, week });
     setDias(false);
     k.toast(`Añadido al ${M.DAYS[i].toLowerCase()} de ${cli.name.split(" ")[0]}`);
@@ -172,7 +172,7 @@ export function Generador() {
               </div>) : <div className="panel empty"><p className="muted">Elige la comida y las raciones y pulsa «Generar receta».</p></div>}
           </div>
         </div>
-        {eq !== null && r && <Equivalencias r={r} i={eq} cerrar={() => setEq(null)} elegir={(items) => { setR(cambiarIngrediente(r, eq, items)); setEq(null); }} />}
+        {eq !== null && r && <Equivalencias excl={cli ? nutriDe(cli).excl : []} r={r} i={eq} cerrar={() => setEq(null)} elegir={(items) => { setR(cambiarIngrediente(r, eq, items, cli ? nutriDe(cli).excl : [])); setEq(null); }} />}
         {dias && cli && (() => {
           const n = nutriDe(cli), nm = siguiente(meses(n)), mo = menusDe(k.S, cli.id)[nm.n];
           return (

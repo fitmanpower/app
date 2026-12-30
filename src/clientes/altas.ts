@@ -76,12 +76,12 @@ export function menuInicial(c: any, plantilla: Doc | null, publicar: boolean, in
   let week: any[];
   if (plantilla?.week?.length) {
     week = clon(plantilla.week);
-    // Un plato de la plantilla con algo que no come se cambia por otro.
-    const vale = (r: any) => !!r && !(r.items || []).some(([id]: [string, number]) => { const f = M.byId(id); return f && M.excluido(f, nutri.excl); });
     week.forEach((day: any) => {
-      nutri.meals.forEach((m) => { if (vale(day[m])) { day[m].items = M.scaleTo(day[m].items, nutri.rac[m]); day[m].mod = false; } else day[m] = M.generar(m, nutri.rac[m], { excl: nutri.excl }); });
+      nutri.meals.forEach((m) => { if (day[m]) { day[m].items = M.scaleTo(day[m].items, nutri.rac[m]); day[m].mod = false; } else day[m] = M.generar(m, nutri.rac[m], { excl: nutri.excl }); });
       Object.keys(day).forEach((m) => { if (!nutri.meals.includes(m)) delete day[m]; });
     });
+    // En los platos de la plantilla con algo que no come se cambia ese ingrediente, el nombre y la preparación.
+    M.semanaSinVetados(week, nutri.meals, nutri.rac, nutri.excl);
   } else week = M.semana({ ...nutri, eval: nutri.eval }, "auto");
   return { nutri, menu: { id: crypto.randomUUID(), clientId: c.id, n: 1, mes: meses(nutri)[0].mes, status: publicar ? "publicado" : "borrador", meals: nutri.meals, week, changes: [] } };
 }

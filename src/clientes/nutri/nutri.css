@@ -362,3 +362,6 @@
 .fpm .nu .ev-form .ev-otra{margin-top:8px}.fpm .nu .ev-form .ev-uno{display:flex;align-items:center;gap:8px}.fpm .nu .ev-form .ev-uno+.ops{margin-top:8px}
 .fpm .nu .ev-form .ev-horas{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-top:8px;font-size:13px}.fpm .nu .ev-form .ev-horas small{flex-basis:100%;color:var(--mu)}.fpm .nu .ev-form .ev-horas label{display:flex;gap:6px;align-items:center}.fpm .nu .ev-form .ev-horas input{width:auto}
 .fpm .nu .ev-form .ev-grupo{margin-bottom:8px}.fpm .nu .ev-form .ev-grupo small{display:block;color:var(--mu);margin-bottom:4px}.fpm .nu .ev-form .ev-quita{display:flex;flex-wrap:wrap;gap:6px}.fpm .nu .ev-form .ev-quita button{border:0;background:var(--soft);color:inherit;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:600;cursor:pointer}.fpm .nu .ev-form .ev-quita [aria-pressed=true]{background:#fbe4e1;color:#8f1d14;text-decoration:line-through}
+.fpm .nu .vetos{display:flex;gap:10px 16px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:12px 0;padding:10px 14px;border-radius:10px;font-size:13px;background:light-dark(#FDECEA,#35110d)}
+.fpm .nu .veto{margin:2px 0 6px;font-size:12px;font-weight:700;color:light-dark(#B3261E,#FF9B8F)}
+.fpm .nu .adap{margin:2px 0 6px;font-size:12px;color:var(--mut)}
