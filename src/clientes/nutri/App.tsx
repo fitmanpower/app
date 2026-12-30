@@ -18,7 +18,7 @@ type Vista =
 
 const hoyDia = () => (new Date().getDay() + 6) % 7;
 const mins = (r: any) => parseInt(r?.time) || 15;
-const racs = (r: any) => M.fmt(r.items.reduce((a: number, [, x]: [string, number]) => a + x, 0));
+const racs = (r: any) => M.fmt(Math.round(r.items.reduce((a: number, [id, x]: [string, number]) => a + (M.byId(id)?.libre ? 0 : x), 0) * 4) / 4);
 const GRUPOS: [string, string][] = [["P", "Proteínas"], ["C", "Hidratos"], ["G", "Grasas"], ["V", "Verduras y libres"]];
 
 function lockTxt(mo: Doc | undefined, m: Mes, hoy: string) {
@@ -69,7 +69,7 @@ export function NutricionApp({ k, c }: { k: Kit; c: any }) {
         const prev = clon(r.items);
         const nuevo = cambiarIngrediente(r, v.i, items, n.excl);
         nuevo.mod = true;
-        x.week[v.d][v.meal] = nuevo;
+        x.week[v.d][v.meal] = M.conAl(nuevo);
         x.changes = [...(x.changes || []), { id: uid(), d: v.d, meal: v.meal, status: "pendiente", from: ingTxt(r.items[v.i][0], r.items[v.i][1]), to: items.map(([id, q]) => ingTxt(id, q)).join(" + "), prev, at: hoy }];
         k.put("menus", x, true);
         k.toast("Cambiado. Tu entrenador lo verá en tu ficha.");
@@ -119,14 +119,19 @@ export function NutricionApp({ k, c }: { k: Kit; c: any }) {
   if (v.t === "compra") {
     const mo = act && menus[act.n];
     // Se suma por nombre (la base tiene el mismo alimento en varias marcas): gramos o unidades de cada uno.
-    const agg: Record<string, { name: string; g: string; q: string; n: number; cant: number; u: any }> = {};
+    const agg: Record<string, { name: string; g: string; q: string; n: number; cant: number; u: any; f?: any; poco?: boolean }> = {};
     const veg = new Set<string>();
     (mo?.week || []).forEach((day: any) => (mo.meals || n.meals).forEach((meal: string) => {
       const r = day?.[meal]; if (!r) return;
-      r.items.forEach(([id, q]: [string, number]) => {
+      r.items.forEach(([id, q0]: [string, number], i: number) => {
         const f = M.byId(id); if (!f) return;
-        const key = f.n.toLowerCase() + (f.u ? "|u" : "");
-        const a = (agg[key] ||= { name: f.n, g: f.m.includes("P") ? "P" : f.m.includes("C") ? "C" : f.libre ? "V" : "G", q: "", n: 0, cant: 0, u: f.u ? f : null });
+        // De los guisos se cocina la olla entera
+        const q = r.cuchara && i < r.cuchara.n ? (q0 / r.cuchara.factor) * r.cuchara.personas : q0;
+        const key = f.n.toLowerCase() + (f.u ? "|u" : f.ml ? "|ml" : "");
+        const g = f.m.includes("P") ? "P" : f.m.includes("C") ? "C" : f.libre ? "V" : "G";
+        const a = (agg[key] ||= { name: f.n, g, q: "", n: 0, cant: 0, u: f.u ? f : null, f, poco: true });
+        if (!f.pizca) { a.poco = false; a.g = g; }
+        if (!a.f?.pu && f.pu) a.f = f;
         a.n += q; a.cant += f.u ? f.u * q : f.g * q;
       });
       (r.veg || []).forEach((x: string) => veg.add(x));
@@ -134,7 +139,9 @@ export function NutricionApp({ k, c }: { k: Kit; c: any }) {
     Object.values(agg).forEach((a) => {
       // La lista de la compra va siempre en cantidades, aunque su menú sea «sin cantidades».
       if (a.u) { const u = Math.round(a.cant * 2) / 2; a.q = M.fmt(u) + " " + (u === 1 ? a.u.one : a.u.many); }
-      else a.q = Math.round(a.cant) + " g";
+      else if (a.poco && a.cant < 30) a.q = "un poco";
+      else if (a.f?.pu) a.q = M.amt(a.f, a.cant / a.f.g);
+      else a.q = Math.round(a.cant) + (a.f?.ml ? " ml" : " g");
     });
     veg.forEach((x) => { agg["veg_" + x] = { name: x.charAt(0).toUpperCase() + x.slice(1), g: "V", q: "", n: 0, cant: 0, u: null }; });
     const checks: Record<string, boolean> = n.compra?.[act?.n || 0] || {};
@@ -223,7 +230,7 @@ function Ideas({ k, n, act, volver }: { k: Kit; n: Nutri; act: { mo: Doc; n: num
     const x = clon(act.mo);
     const prevDish = x.week?.[d]?.[meal] || null;
     if (!x.week?.[d]) { k.toast("Tu menú no tiene este día"); return; }
-    x.week[d][meal] = { ...clon(r), mod: true };
+    x.week[d][meal] = M.conAl({ ...clon(r), mod: true });
     x.changes = [...(x.changes || []), { id: uid(), d, meal, status: "pendiente", from: prevDish?.name || "Sin plato", to: r.name, prevDish, at: hoyISO() }];
     k.put("menus", x, true);
     k.toast("Puesto para hoy. Tu entrenador lo verá.");

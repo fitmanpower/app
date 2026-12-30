@@ -6,12 +6,13 @@ type Datos = Record<string, any>;
 import type { Doc } from "../modelo.ts";
 import M from "./motor.ts";
 import { cerrar, seccionesDe } from "./cuestionario.ts";
+import { cambiar, cuadraPlato, type Dieta } from "./recetario/platos.ts";
 
 export type Rac = { P: number; C: number; G: number };
 export type Nutri = {
   meals: string[]; rac: Record<string, Rac>; excl?: string[]; noQty?: boolean; pasos?: number | null; deficit?: "std" | "alt";
   eval?: { a: Record<string, any>; secs?: any[]; at?: string } | null; inicio?: string | null; done?: Record<string, number>;
-  compra?: Record<string, Record<string, boolean>>;
+  compra?: Record<string, Record<string, boolean>>; dieta?: Dieta;
 };
 
 export { SECCIONES_EV } from "./cuestionario.ts";
@@ -24,6 +25,12 @@ export function hoyISO() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
+/** Vegetariana o vegana, si lo cuenta en su evaluación. El equipo puede cambiarlo en «Comidas y raciones». */
+export function dietaDe(a?: Record<string, any>): Dieta {
+  const t = M.norm([a?.noQuiere, a?.alergia, a?.dietas].filter((x) => typeof x === "string").join(" · "));
+  return /\b(soy|dieta|alimentacion)( \w+)? vegan[ao]\b/.test(t) ? "vegana" : /\b(soy|dieta|alimentacion)( \w+)? (ovolacto)?vegetarian[ao]\b/.test(t) ? "vegetariana" : "todo";
+}
+
 /** Ajustes de nutrición de una clienta, con valores por defecto. */
 export function nutriDe(c: any): Nutri {
   const n = (c && c.nutri) || {};
@@ -31,7 +38,7 @@ export function nutriDe(c: any): Nutri {
   for (const [m, r] of Object.entries(n.rac || {})) rac[m] = { ...rac[m], ...(r as Rac) };
   const ev = n.eval || null;
   return {
-    meals: n.meals || [], rac, noQty: n.noQty ?? (ev ? !!M.flags(ev.a).atracones : false), pasos: n.pasos ?? null, deficit: n.deficit || "std", eval: ev, inicio: n.inicio || null, done: n.done || {}, compra: n.compra || {},
+    meals: n.meals || [], rac, noQty: n.noQty ?? (ev ? !!M.flags(ev.a).atracones : false), pasos: n.pasos ?? null, deficit: n.deficit || "std", eval: ev, inicio: n.inicio || null, done: n.done || {}, compra: n.compra || {}, dieta: n.dieta || dietaDe(ev?.a),
     // Lo que no quiere comer y sus intolerancias se sacan de la evaluación la primera vez.
     excl: n.excl ?? (ev ? M.exclFrom(ev.a) : []),
   };
@@ -50,7 +57,7 @@ export type Mes = ReturnType<typeof meses>[number];
 
 export function menusDe(S: Datos, cid: string): Record<number, Doc> {
   const out: Record<number, Doc> = {};
-  for (const m of Object.values<Doc>(S.menus || {})) if (m.clientId === cid && m.n) out[m.n] = m;
+  for (const m of Object.values<Doc>(S.menus || {})) if (m.clientId === cid && m.n) { M.registrarDe(m.week); out[m.n] = m; }
   return out;
 }
 
@@ -75,10 +82,11 @@ export function racDia(n: Nutri): Rac {
 }
 
 /** ¿Cuadran todos los platos de la semana con sus raciones? */
-export const todoCuadra = (week: any[], n: Nutri) => week.every((day) => n.meals.every((m) => day[m] && M.fits(day[m].items, n.rac[m])));
+export const todoCuadra = (week: any[], n: Nutri) => week.every((day) => n.meals.every((m) => day[m] && cuadraPlato(day[m], n.rac[m])));
 
 /** Cambia un ingrediente de un plato por su equivalencia (uno o dos alimentos), y rehace nombre y preparación. */
 export function cambiarIngrediente(r: any, i: number, items: [string, number][], excl?: string[]) {
+  if (r.rx) return M.limpiar(cambiar(r, i, items), excl);
   const x = clon(r);
   const [oid] = x.items[i];
   x.items.splice(i, 1, ...items);
@@ -104,7 +112,7 @@ export function reescalarBorradores(menus: Record<number, Doc>, n: Nutri, put: (
   Object.values(menus).forEach((mo) => {
     if (mo.status !== "borrador") return;
     const week = clon(mo.week || []);
-    week.forEach((day: any) => n.meals.forEach((m) => { if ((!solo || solo === m) && day[m]) day[m].items = M.scaleTo(day[m].items, n.rac[m]); }));
+    week.forEach((day: any) => n.meals.forEach((m) => { if ((!solo || solo === m) && day[m]) day[m] = day[m].rx ? M.aRaciones(day[m], n.rac[m], n.excl, m, n.dieta) : { ...day[m], items: M.scaleTo(day[m].items, n.rac[m]) }; }));
     put({ ...mo, week, meals: n.meals });
   });
 }
@@ -115,12 +123,12 @@ export function conEvaluacion(n: Nutri, dadas: Record<string, any>): Nutri {
   return { ...n, eval: { a, secs, at: hoyISO() }, excl: M.exclFrom(a), noQty: M.flags(a).atracones };
 }
 
-export { clon };
+export { clon, cuadraPlato };
 
 /** Recetas guardadas desde el generador (van en la librería de recetas, marcadas con «nutri»). */
 export function guardadas(S: Datos): any[] {
-  return Object.values(S.recipes || {}).filter((r: any) => r.nutri).map((r: any) => ({
+  return Object.values(S.recipes || {}).filter((r: any) => r.nutri).map((r: any) => (M.registrarDe(r.nutri), {
     id: r.id, name: r.name, meal: r.nutri.meal, time: r.nutri.time || "", items: r.nutri.items || [], veg: r.nutri.veg || [],
-    steps: r.nutri.steps || [], sabor: r.nutri.sabor || "", src: r.nutri.manual ? "Creada por el equipo" : "Guardada del generador",
+    steps: r.nutri.steps || [], al: r.nutri.al, sabor: r.nutri.sabor || "", src: r.nutri.manual ? "Creada por el equipo" : "Guardada del generador",
   }));
 }

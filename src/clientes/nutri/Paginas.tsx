@@ -11,7 +11,9 @@ import { Pagina } from "../Marco";
 import { cambiarIngrediente, clon, estadoTxt, guardadas, meses, menusDe, nutriDe, platoPara, racDia, siguiente } from "./estado";
 import M from "./motor";
 import { EditorPlato, type PlatoEditado } from "./EditorPlato";
-import { Contador, Equivalencias, Hoja, Plato } from "./piezas";
+import { AlimentoPropio, Contador, Equivalencias, Hoja, Plato } from "./piezas";
+import { useBusqueda, usarAlimento, useRecetas } from "./recetario/base";
+import { platoBase } from "./recetario/platos";
 
 const fichaNutri = (id: string) => R.ficha(id, "nutricion");
 
@@ -69,32 +71,37 @@ export function Recetario() {
   const [ver, setVer] = useState<any>(null);
   const [editar, setEditar] = useState<any>(null);
   const lib = guardadas(k.S);
+  const recetas = useRecetas();
+  const [max, setMax] = useState(60);
   const guardarReceta = (p: PlatoEditado) => {
     const id = editar?.id || uid();
-    k.put("recipes", { ...(editar?.id ? k.S.recipes[editar.id] : {}), id, name: p.name, mins: parseInt(p.time) || null, steps: p.steps.join("\n"), nutri: { meal: p.meal, time: p.time, items: p.items, veg: p.veg, steps: p.steps, manual: true } });
+    k.put("recipes", { ...(editar?.id ? k.S.recipes[editar.id] : {}), id, name: p.name, mins: parseInt(p.time) || null, steps: p.steps.join("\n"), nutri: { meal: p.meal, time: p.time, items: p.items, veg: p.veg, steps: p.steps, manual: true, al: p.al } });
     setEditar(null); setVer(null);
     k.toast("Receta guardada en el recetario");
   };
   const qq = M.norm(q);
-  const list = M.libAll(lib).filter((r: any) => (f === "todas" || r.meal === f) && (!qq || M.norm(r.name).includes(qq) || r.items.some(([id]: any) => M.norm(M.byId(id)?.n || "").includes(qq))));
+  const TIPO: Record<string, string> = { desayuno: "des", comida: "com", cena: "cen", snack: "snk" };
+  const nuevas = (recetas || []).map((r) => ({ key: "rec|" + r.id, receta: r, name: r.nombre, meal: TIPO[r.comida], time: (r.minutos || 15) + " min", src: r.cuchara ? "🥣 De cuchara" : r.categoria || "Recetario", items: r.ingredientes.map((i) => [i.alimento.id, 1]) }));
+  const list = [...M.libAll(lib), ...nuevas].filter((r: any) => (f === "todas" || (f === "cuch" ? r.receta?.cuchara : r.meal === f)) && (!qq || M.norm(r.name).includes(qq) || r.items.some(([id]: any) => M.norm(M.byId(id)?.n || "").includes(qq))));
   return (
     <Pagina sec="nutricion" sub="recetario">
       <div className="nu">
         <div className="pagehead"><div><h2>Recetario</h2><p className="muted">Vuestras recetas (de la hoja del equipo), las plantillas, las guardadas desde el generador y las que creáis a mano. En cada menú, las cantidades se calculan con las raciones de la clienta.</p></div>
           <button className="btn k" type="button" onClick={() => setEditar({})}>＋ Nueva receta</button></div>
         <div className="toolbar">
-          <input className="search" type="search" placeholder="Buscar receta o ingrediente…" value={q} onChange={(e) => setQ(e.target.value)} />
-          <div className="row">{[["todas", "Todas"], ["des", "Desayunos"], ["com", "Comidas"], ["cen", "Cenas"], ["snk", "Snacks"]].map(([key, l]) => <button key={key} className="chip" type="button" aria-pressed={f === key} onClick={() => setF(key)}>{l}</button>)}</div>
+          <input className="search" type="search" placeholder="Buscar receta o ingrediente…" value={q} onChange={(e) => { setQ(e.target.value); setMax(60); }} />
+          <div className="row">{[["todas", "Todas"], ["des", "Desayunos"], ["com", "Comidas"], ["cen", "Cenas"], ["snk", "Snacks"], ["cuch", "De cuchara"]].map(([key, l]) => <button key={key} className="chip" type="button" aria-pressed={f === key} onClick={() => { setF(key); setMax(60); }}>{l}</button>)}</div>
         </div>
-        <p className="muted small">{list.length} recetas</p>
-        <div className="cards rec" style={{ marginTop: 8 }}>{list.map((r: any) => (
+        <p className="muted small">{M.miles(list.length)} recetas{recetas ? "" : " · cargando el resto…"}</p>
+        <div className="cards rec" style={{ marginTop: 8 }}>{list.slice(0, max).map((r: any) => (
           <button key={r.key} className="rcard" type="button" onClick={() => setVer(r)}><span className="img sm">{M.dishEmoji(r)}</span><b>{r.name}</b>
             <span className="muted small">{M.MKN[r.meal]} · {r.time}</span><span className="pill">{r.src}</span></button>))}
         </div>
+        {list.length > max && <button className="btn full" type="button" onClick={() => setMax(max + 120)}>Ver más ({M.miles(list.length - max)})</button>}
         {ver && (
           <Hoja cerrar={() => setVer(null)}>
             <p className="eyebrow">{ver.src} · {M.MKN[ver.meal]}</p>
-            <Plato r={{ name: ver.name, time: ver.time, items: ver.items, veg: ver.veg, steps: ver.steps, sabor: ver.sabor || "", src: "plantilla" }} />
+            <Plato r={ver.receta ? platoBase(ver.receta) : { name: ver.name, time: ver.time, items: ver.items, veg: ver.veg, steps: ver.steps, sabor: ver.sabor || "", src: "plantilla" }} />
             <p className="sub" style={{ marginTop: 10 }}>Cantidades de referencia: en cada menú se ajustan a las raciones de la clienta.</p>
             {ver.key.startsWith("lib|") && <div className="row"><button className="btn sm" type="button" onClick={() => setEditar(ver)}>✎ Editar</button><button className="btn sm" type="button" onClick={() => { k.del("recipes", ver.id, "Receta"); setVer(null); }}>Quitar del recetario</button></div>}
           </Hoja>)}
@@ -125,7 +132,7 @@ export function Generador() {
     setR(x);
   };
   const guardar = () => {
-    k.put("recipes", { id: uid(), name: r.name, mins: parseInt(r.time) || null, steps: r.steps.join("\n"), nutri: { meal: M.MK[meal], time: r.time, items: r.items, veg: r.veg, sabor: r.sabor, steps: r.steps } });
+    k.put("recipes", { id: uid(), name: r.name, mins: parseInt(r.time) || null, steps: r.steps.join("\n"), nutri: { meal: M.MK[meal], time: r.time, items: r.items, al: M.conAl(r).al, veg: r.veg, sabor: r.sabor, steps: r.steps } });
     k.toast("Guardada en el recetario");
   };
   const anadir = () => {
@@ -139,7 +146,7 @@ export function Generador() {
     const n = nutriDe(cli), nm = siguiente(meses(n)), mo = menusDe(k.S, cli.id)[nm.n];
     const week = clon(mo.week);
     week[i][meal] = platoPara(clon({ ...r, items: M.scaleTo(r.items, n.rac[meal]) }), meal, n, week[i]);
-    k.put("menus", { ...mo, week });
+    k.put("menus", { ...mo, week: M.semanaConAl(week) });
     setDias(false);
     k.toast(`Añadido al ${M.DAYS[i].toLowerCase()} de ${cli.name.split(" ")[0]}`);
   };
@@ -193,18 +200,24 @@ export function Alimentos() {
   const [nMax, setN] = useState(60);
   const qq = M.norm(q);
   const all = M.F.filter((f: any) => f.db && (t === "todos" || f.m === (t === "V" ? "" : t)) && (!qq || M.norm(f.n).includes(qq)));
+  const base = useBusqueda(q, t === "todos" ? undefined : (t as "P"), 100).filter((a) => !all.some((f: any) => M.norm(f.n) === M.norm(a.nombre)));
+  const [nuevo, setNuevo] = useState(false);
   const list = all.slice(0, nMax);
   return (
     <Pagina sec="nutricion" sub="alimentos">
       <div className="nu">
-        <div className="pagehead"><div><h2>Base de datos de alimentos</h2><p className="muted">{M.F.filter((f: any) => f.db).length} alimentos con su ración y medida casera (hoja «BBDD alimentos y recetas» del equipo). Es la que usan las equivalencias.</p></div></div>
+        <div className="pagehead"><div><h2>Base de datos de alimentos</h2><p className="muted">{M.F.filter((f: any) => f.db).length} alimentos con su ración y medida casera (hoja «BBDD alimentos y recetas» del equipo). Es la que usan las equivalencias. Al buscar salen también los de la base completa: genéricos y de supermercado.</p></div>
+          <button className="btn k" type="button" onClick={() => setNuevo(true)}>＋ Añadir alimento</button></div>
+        {nuevo && <Hoja cerrar={() => setNuevo(false)}><AlimentoPropio nombre={q} volver={() => setNuevo(false)} listo={(_, a) => { setNuevo(false); setQ(a.nombre); }} /></Hoja>}
         <div className="toolbar">
           <input className="search" type="search" placeholder="Buscar alimento o marca…" value={q} onChange={(e) => { setQ(e.target.value); setN(60); }} />
           <div className="row">{[["todos", "Todos"], ["P", "Proteína"], ["C", "Hidrato"], ["G", "Grasa"], ["PG", "P+G"], ["PC", "P+C"], ["CG", "C+G"], ["V", "Libre"]].map(([key, l]) => <button key={key} className="chip" type="button" aria-pressed={t === key} onClick={() => { setT(key); setN(60); }}>{l}</button>)}</div>
         </div>
         <div className="tablewrap"><table className="ftab"><thead><tr><th>Alimento</th><th>Grupo</th><th>1 ración</th><th>Medida casera</th><th>P / C / G por 100 g</th></tr></thead>
           <tbody>{list.map((f: any) => (
-            <tr key={f.id}><td><span className={"dot d" + (f.m || "V")} /> {f.n}</td><td>{M.MACN[f.m] || f.m}</td><td><b>{f.libre ? "libre" : M.amt(f, 1)}</b></td><td>{f.casa || "—"}</td><td>{f.per.map(M.fmt).join(" / ")}</td></tr>))}</tbody>
+            <tr key={f.id}><td><span className={"dot d" + (f.m || "V")} /> {f.n}</td><td>{M.MACN[f.m] || f.m}</td><td><b>{f.libre ? "libre" : M.amt(f, 1)}</b></td><td>{f.casa || "—"}</td><td>{f.per.map(M.fmt).join(" / ")}</td></tr>))}
+            {base.map((a) => { const f = usarAlimento(a); return (
+              <tr key={a.id}><td><span className={"dot d" + (f.m || "V")} /> {f.n}{a.marca ? <small className="muted"> · {a.marca}</small> : null}</td><td>{M.MACN[f.m] || f.m}</td><td><b>{f.libre ? "libre" : M.amt(f, 1)}</b></td><td>{a.casera.toLowerCase() || "—"}</td><td>{[a.proteinas, a.hidratos, a.grasas].map((x) => (x == null ? "—" : M.fmt(Number(x)))).join(" / ")}{a.unidad === "ud" ? " (1 ud)" : ""}</td></tr>); })}</tbody>
         </table></div>
         {all.length > list.length && <button className="btn full" type="button" onClick={() => setN(nMax + 100)}>Ver más ({all.length - list.length})</button>}
       </div>
