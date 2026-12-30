@@ -185,6 +185,7 @@ export function EditorWorkout({ id, propio }: { id: string; propio?: Propio }) {
             <div className="row" style={{ flexWrap: "nowrap", minWidth: 0 }}>
               <button className="ic" onClick={salir} aria-label="Volver"><Icono k="left" /></button>
               <h1 style={{ whiteSpace: "nowrap" }}>{propio ? propio.titulo : "Editar workout"}</h1>
+              {propio && <span className="muted wdonde" title={propio.migas}>{propio.migas}</span>}
               <div className="seg" role="radiogroup" aria-label="Tipo de workout">
                 {[["standard", "Normal"], ["simple", "Sencillo"]].map(([kk, l]) =>
                   <button key={kk} className={w.wtype === kk ? "on" : ""} role="radio" aria-checked={w.wtype === kk} onClick={() => cambiar((x) => { x.wtype = kk; })}>{l}</button>)}
@@ -201,7 +202,7 @@ export function EditorWorkout({ id, propio }: { id: string; propio?: Propio }) {
             {nombre
               ? <input autoFocus value={w.name || ""} onChange={(e) => { const v = e.target.value; cambiar((x) => { x.name = v; }); }} onBlur={() => setNombre(false)} onKeyDown={(e) => { if (e.key === "Enter") setNombre(false); }} placeholder="Nombre del workout" aria-label="Nombre del workout" />
               : <h2>{w.name || "Sin nombre"}</h2>}
-            <button className="ic" onClick={() => setNombre(!nombre)} aria-label="Cambiar nombre"><Icono k="edit" /></button>
+            {!nombre && <button className="ic" onClick={() => setNombre(true)} aria-label="Cambiar nombre"><Icono k="edit" /></button>}
             {(!propio || enLibreria) && <input className="grow" value={w.desc || ""} onChange={(e) => { const v = e.target.value; cambiar((x) => { x.desc = v; }); }} placeholder="Descripción (opcional)" aria-label="Descripción del workout" />}
           </div>
           {w.wtype === "simple"
