@@ -1,6 +1,7 @@
 "use client";
 // Acciones del módulo Clientes que crean o cambian datos: clientas, tareas, programas, medidas y check-ins.
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { coaches } from "./coaches";
 import { progWeeks, tareasDePrograma } from "./altas";
 import { CADA_OPC, recordatoriosSeguimiento } from "./seguimiento";
 import { useState } from "react";
@@ -103,7 +104,7 @@ export function clientForm(k: Kit, c0?: any) {
           <Fld n="height" l="Altura (cm)" v={c.height} t="number" />
           <Fld n="start" l="Fecha de alta" v={c.start} t="date" />
           <Sel n="status" l="Estado" v={c.status || "activo"} opts={[["activo", "Activo"], ["pausado", "Pausado"], ["archivado", "Archivado"]]} />
-          <Sel n="coachId" l="Profesional" v={c.coachId || ""} opts={[["", "Yo"], ...k.d.arr("team").map((t) => [t.id, t.name] as [string, string])]} />
+          <Sel n="coachId" l="Profesional" v={c.coachId || ""} opts={[["", "Sin asignar"], ...coaches(k.d.arr("team"), c.coachId)]} />
           <Fld n="fee" l="Cuota mensual (€)" v={c.fee} t="number" x={{ min: 0, step: 0.01 }} />
           <Sel n="seguimientoCada" l="Llamada de seguimiento" v={String(c.seguimientoCada || "")} opts={CADA_OPC} />
         </div>

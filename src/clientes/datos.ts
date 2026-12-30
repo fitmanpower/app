@@ -126,9 +126,9 @@ export async function borrar(empresaId: string, col: Col, d: Doc) {
 /** Id nuevo para cualquier documento (las tablas usan uuid). */
 export const uid = () => crypto.randomUUID();
 
-// Orden de carga para respetar las referencias entre tablas.
+// Orden de carga para respetar las referencias entre tablas. «team» no se carga: es el equipo general de la app (mkt_equipo).
 const ORDEN: Col[] = [
-  "team", "settings", "exercises", "workouts", "plans", "programs", "recipes", "foods", "plangroups", "forms", "docs", "videos",
+  "settings", "exercises", "workouts", "plans", "programs", "recipes", "foods", "plangroups", "forms", "docs", "videos",
   "achievements", "tags", "stypes", "schedules", "products", "coupons", "clients", "tasks", "groups", "sessions", "payments",
   "vouchers", "leads",
 ];

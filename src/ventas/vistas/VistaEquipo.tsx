@@ -70,7 +70,7 @@ export function VistaEquipo() {
 
 function Ficha({ p, editor, aviso, onGuardado, onBorrado }: { p: Persona; editor: boolean; aviso: (t: string) => void; onGuardado: () => void; onBorrado: () => void }) {
   const { admin, sesion } = useMarketing();
-  const [f, setF] = useState({ nombre: p.nombre, email: p.email ?? "", zona: p.zona, activo: p.activo, closer: p.roles.includes("closer"), setter: p.roles.includes("setter"), titulo: p.gcal_titulo ?? "", telefono: p.telefono ?? "" });
+  const [f, setF] = useState({ nombre: p.nombre, email: p.email ?? "", zona: p.zona, activo: p.activo, closer: p.roles.includes("closer"), setter: p.roles.includes("setter"), coach: p.roles.includes("coach"), titulo: p.gcal_titulo ?? "", telefono: p.telefono ?? "" });
   const [horario, setHorario] = useState<Horario>(p.horario ?? {});
   const [ex, setEx] = useState<Excepcion[]>(p.excepciones ?? []);
   const [cambios, setCambios] = useState(false);
@@ -79,7 +79,7 @@ function Ficha({ p, editor, aviso, onGuardado, onBorrado }: { p: Persona; editor
   const mal = [...Object.values(horario), ...ex.map((e) => e.franjas)].some((fr) => (fr ?? []).some(([a, b]) => !a || !b || a >= b)) || ex.some((e) => !e.fecha);
 
   const guardar = async () => {
-    const roles = [f.closer && "closer", f.setter && "setter"].filter(Boolean) as string[];
+    const roles = [f.closer && "closer", f.setter && "setter", f.coach && "coach"].filter(Boolean) as string[];
     const limpio: Horario = {};
     for (const [d] of DIAS) if (horario[d]?.length) limpio[d] = horario[d];
     try {
@@ -112,6 +112,7 @@ function Ficha({ p, editor, aviso, onGuardado, onBorrado }: { p: Persona; editor
       <div className="gd-roles">
         <label className="ge-switch"><input type="checkbox" checked={f.closer} disabled={!editor} onChange={(e) => { setF({ ...f, closer: e.target.checked }); setCambios(true); }} /><span />Closer</label>
         <label className="ge-switch"><input type="checkbox" checked={f.setter} disabled={!editor} onChange={(e) => { setF({ ...f, setter: e.target.checked }); setCambios(true); }} /><span />Setter</label>
+        <label className="ge-switch"><input type="checkbox" checked={f.coach} disabled={!editor} onChange={(e) => { setF({ ...f, coach: e.target.checked }); setCambios(true); }} /><span />Coach</label>
         <label className="ge-switch"><input type="checkbox" checked={f.activo} disabled={!editor} onChange={(e) => { setF({ ...f, activo: e.target.checked }); setCambios(true); }} /><span />Activo</label>
         {mal && <span className="err">Revisa las horas: la de inicio tiene que ser antes que la de fin.</span>}
       </div>
