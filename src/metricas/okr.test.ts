@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { noEntrenan, okrPeso, okrSemana, okrTresMeses, ultimaSemana, ultimoMesCerrado, videosSoporte, type Clienta, type Semana } from "../../supabase/functions/mkt-metricas/okr.ts";
+import { mezclar, noEntrenan, okrPeso, okrSemana, okrTresMeses, pasarALaApp, pesosDeLaApp, ultimaSemana, ultimoMesCerrado, videosSoporte, type Clienta, type Semana } from "../../supabase/functions/mkt-metricas/okr.ts";
 import type { Fila } from "../../supabase/functions/mkt-metricas/hojas.ts";
 import type { FilaMes } from "./datos.ts";
 import { coachesDe, mesDe, OKR_BASE, tresMeses, valor } from "./okr.ts";
@@ -69,4 +69,48 @@ test("OKR 3: solo cuentan las activas con 13 semanas o más desde su semana 0", 
     new Map([[2, "2026-08-31"], [3, "2026-09-07"]]), "2026-11"));
   assert.equal(tresMeses(f, "2026-11", "Ana"), 2); // la 1 por su inicio y la 2 por la semana 0 ajustada
   assert.equal(tresMeses(f, "2026-12", "Ana"), 0);
+});
+
+test("al empezar a entrenar en la app, cada clienta pasa a contar por ella, sin contar dos veces", () => {
+  const S0 = "2027-01-04", S1 = "2027-01-11", S2 = "2027-01-18";
+  const ficha = (id: string, anterior: number | null, mas = {}) => ({ id, nombre: "Ficha " + id, telefono: null, extra: anterior ? { anterior } : {}, coach_id: null, estado: "activo", ...mas });
+  const t = (cliente_id: string, fecha: string, hecha = true, app: string | null = "true") => ({ cliente_id, fecha, hecha, app });
+  const fichas = [ficha("a", 1), ficha("b", 2), ficha("c", null, { coach_id: "e1" }), ficha("d", null, { extra: { demo: "true" } })];
+  const tareas = [
+    t("a", "2027-01-11"), t("a", "2027-01-13"), t("a", "2027-01-15", true, null), // empieza el lunes 11; el del 15 se lo marca el coach en la ficha
+    t("a", "2027-01-18"), t("a", "2027-01-20", false),
+    t("b", "2027-01-11", true, null), // solo lo ha marcado el coach: sigue por la app anterior
+    t("c", "2027-01-11"), t("c", "2027-01-11"), t("c", "2027-01-12"), t("c", "2027-01-18", false), // dos el mismo día son un día
+    t("d", "2027-01-11")];
+  const r = pasarALaApp({ clientas: [cli(1, "x"), cli(2, "x")], fichas, coaches: new Map([["x", "Ana"], ["y", "Eva Ruiz"]]) }, tareas, [{ id: "e1", nombre: "eva" }]);
+  const tr = [S0, S1, S2].flatMap((s) => [sem(1, s, 4, 2), sem(2, s, 3)]);
+  const f = filas([S0, S1, S2].flatMap((s) => okrSemana({ ...r, fuera: new Set() }, mezclar(tr, r.app, s), s, null)));
+  const hay = (s: string, coach = "") => f.filter((x) => x.dim === "sem:" + s + (coach && "|coach:" + coach) && x.metrica.startsWith("okr_dias_")).map((x) => x.metrica.slice(9) + "x" + x.valor).sort();
+  assert.deepEqual(hay(S0), ["3x1", "4x1"]); // aún todo de la app anterior
+  assert.deepEqual(hay(S1), ["2x1", "3x1", "5x1"]); // la 1: lunes a jueves de la anterior y viernes de la app
+  assert.deepEqual(hay(S2), ["0x1", "1x1", "3x1"]); // la 1 ya solo por la app, aunque el coach marque 4
+  assert.deepEqual(hay(S1, "Eva Ruiz"), ["2x1"]);
+});
+
+test("en la app, una semana sin entrenos puestos o de una clienta en pausa no cuenta", () => {
+  const t = (fecha: string, hecha: boolean) => ({ cliente_id: "a", fecha, hecha, app: hecha ? "true" : null });
+  const dias = (estado: string, s: string) => {
+    const r = pasarALaApp({ clientas: [], fichas: [{ id: "a", nombre: "Ana", telefono: null, extra: null, estado }], coaches: new Map() }, [t("2027-01-04", true), t("2027-01-11", false)], []);
+    return okrSemana({ ...r, fuera: new Set() }, mezclar([], r.app, s), s, null).map((x) => x.metrica);
+  };
+  assert.deepEqual(dias("activo", "2027-01-11"), ["okr_dias_0"]);
+  assert.deepEqual(dias("pausado", "2027-01-11"), []);
+  assert.deepEqual(dias("activo", "2027-01-18"), []);
+});
+
+test("OKR 4 en la app: sigue con el peso de la ficha, sin repetir la semana, y entra quien nunca estuvo en la anterior", () => {
+  const w = (client_id: number, week_start: string, weight: number): Semana => ({ client_id, week_start, train_apuntado: false, weight });
+  const m = (cliente_id: string, fecha: string, peso: number) => ({ cliente_id, fecha, peso });
+  const medidas = [m("a", "2026-12-14", 99), m("a", "2027-01-06", 50), m("a", "2027-01-27", 70), m("n", "2026-12-30", 80), m("n", "2027-01-25", 79)];
+  const r = pasarALaApp({ clientas: [cli(1, "x")], fichas: [{ id: "a", nombre: "Ana", telefono: null, extra: { anterior: 1 } }, { id: "n", nombre: "Nueva", telefono: null, extra: null, estado: "activo" }], coaches: new Map([["x", "Ana"]]) }, [], [], medidas);
+  const tr = [w(1, "2026-12-28", 72), w(1, "2027-01-04", 71)], nuevos = pesosDeLaApp(r, tr, medidas);
+  assert.deepEqual(nuevos.map((x) => [x.client_id, x.week_start, x.weight]), [[-1, "2026-12-28", 80], [-1, "2027-01-25", 79], [1, "2027-01-25", 70]]);
+  const f = filas(okrPeso({ ...r, fuera: new Set() }, [...tr, ...nuevos], "2027-01"));
+  assert.deepEqual(valor(PESO, f, "2027-02-01", ""), { si: 1, de: 2 });
+  assert.equal(r.app.size, 0); // pesarse en la app no cambia de dónde salen los entrenos
 });

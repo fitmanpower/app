@@ -6,12 +6,12 @@
 //   · Finanzas (oficial) › Ingresos   → registro de pagos (espejo en mkt_fin_pagos, apartado Finanzas). Es la única pestaña en la que se escribe:
 //     una fila nueva por cada pago cobrado en la app que aún no esté (POST ?accion=apuntar cada 5 min si hay alguno, y tras cada lectura)
 //   · Marketing y ventas › Setter KPI y Setter KPI IA → setting por setter y sistema de captación
-//   · App anterior (clients y tracking) y grupos de Soporte, solo lectura → OKR del servicio por coach (okr.ts)
+//   · Entrenos de la app, app anterior (clients y tracking) y grupos de Soporte, solo lectura → OKR del servicio por coach (okr.ts)
 //   · Marketing y ventas › 📞 Llamadas → closing por closer, setter y sistema (no se importa nada al CRM)
 // Acceso: credencial «sheets» (Google, permiso spreadsheets; con spreadsheets.readonly solo lee) que se conecta en Configuración › Conexiones.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { leerCeo, leerFinanzas, leerIngresos, peticionIngresos, leerLlamadas, leerSetter, type Fila } from "./hojas.ts";
-import { DESDE_ENTRENOS, dia, enlazar, iso, noEntrenan, nombreCoach, okrPeso, okrSemana, okrTresMeses, ultimaSemana, ultimoMesCerrado, videosSoporte, type Clienta, type Ficha, type Grupo, type Mensaje, type Semana } from "./okr.ts";
+import { DESDE_ENTRENOS, dia, DESDE_PESOS, enlazar, iso, mezclar, noEntrenan, nombreCoach, okrPeso, okrSemana, okrTresMeses, pasarALaApp, pesosDeLaApp, ultimaSemana, ultimoMesCerrado, videosSoporte, type Clienta, type Ficha, type Grupo, type Medida, type Mensaje, type Semana, type Tarea } from "./okr.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type, apikey, x-client-info, x-sync-key" };
@@ -95,16 +95,24 @@ async function okrServicio(eid: string) {
   for (let i = 0, m = mes; i < 6; i++, m = iso(dia(m + "-01") - 1).slice(0, 7)) if (toca(m, m === mes && Number(hoy.slice(8)) <= 7)) meses.push(m);
   if (!semanas.length && !meses.length) return 0;
 
-  const [clientas, tr, pr, fichas, r0, r1] = await Promise.all([
+  const [clientas0, tr, pr, fichas0, r0, r1, tareas, equipo, medidas] = await Promise.all([
     todas<Clienta>((a, b) => db.from("clients").select("id,coach_id,name,surname,phone,no_gym,status,start_date").eq("organization_id", org).order("id").range(a, b)),
     todas<Semana>((a, b) => db.from("tracking").select("client_id,week_start,train_apuntado,weight,mon_train,tue_train,wed_train,thu_train,fri_train,sat_train,sun_train,mon_video,tue_video,wed_video,thu_video,fri_video,sat_video,sun_video")
       .eq("organization_id", org).gte("week_start", iso(dia(hoy) - 270)).order("id").range(a, b)),
     todas<{ id: string; name: string }>((a, b) => db.from("profiles").select("id,name").order("id").range(a, b)),
-    todas<Ficha>((a, b) => db.from("mkt_cl_clientes").select("id,nombre,telefono,extra").eq("empresa_id", eid).order("id").range(a, b)),
+    todas<Ficha>((a, b) => db.from("mkt_cl_clientes").select("id,nombre,telefono,extra,coach_id,estado,alta").eq("empresa_id", eid).order("id").range(a, b)),
     todas<{ cliente_id: string; semana0: string | null }>((a, b) => db.from("mkt_cl_renovaciones").select("cliente_id,semana0").eq("empresa_id", eid).order("cliente_id").range(a, b)),
     todas<{ anterior_id: number; semana0: string | null }>((a, b) => db.from("mkt_cl_renovaciones_anterior").select("anterior_id,semana0").eq("empresa_id", eid).order("anterior_id").range(a, b)),
+    // Entrenos puestos en la app: con 100 días se cubren todas las semanas que se pueden rellenar.
+    todas<Tarea>((a, b) => db.from("mkt_cl_tareas").select("cliente_id,fecha,hecha,app:extra->>fromApp").eq("empresa_id", eid).eq("tipo", "workout")
+      .gte("fecha", iso(dia(hoy) - 100)).lt("fecha", iso(dia(sem) + 7)).order("id").range(a, b)),
+    todas<{ id: string; nombre: string | null }>((a, b) => db.from("mkt_equipo").select("id,nombre").eq("empresa_id", eid).order("id").range(a, b)),
+    todas<Medida>((a, b) => db.from("mkt_cl_medidas").select("cliente_id,fecha,peso").eq("empresa_id", eid).gt("peso", 0).gte("fecha", DESDE_PESOS).gte("fecha", iso(dia(hoy) - 270)).order("id").range(a, b)),
   ]);
-  const base = { clientas, fuera: noEntrenan(clientas, fichas), coaches: new Map(pr.filter((p) => p.name && !p.name.includes("@")).map((p) => [p.id, nombreCoach(p.name)])) };
+  const perfiles = new Map(pr.filter((p) => p.name && !p.name.includes("@")).map((p) => [p.id, nombreCoach(p.name)]));
+  const { clientas, fichas, coaches, app } = pasarALaApp({ clientas: clientas0, fichas: fichas0, coaches: perfiles }, tareas, equipo, medidas);
+  const pesos = [...tr, ...pesosDeLaApp({ clientas, fichas }, tr, medidas)];
+  const base = { clientas, fuera: noEntrenan(clientas, fichas), coaches };
   const poner = async (filas: Fila[], donde: { dim: string; anio: number; mes: number }) => {
     if (!filas.length) return 0;
     const { error: e1 } = await db.from("mkt_metricas_mes").delete().eq("empresa_id", eid).eq("fuente", "okr").eq("anio", donde.anio).eq("mes", donde.mes).like("dim", donde.dim + "%");
@@ -121,12 +129,12 @@ async function okrServicio(eid: string) {
       .gte("at", iso(dia(s) - 1)).lt("at", iso(dia(s) + 8)).order("at").order("mid").range(a, b));
     // Los grupos se guardan desde la tarde del 14 de diciembre: si no hay mensajes de antes del lunes, la semana no está entera y no se mide con Soporte.
     const completa = ms.length > 0 && dia(ms[0].at) < dia(s);
-    n += await poner(okrSemana(base, tr, s, completa ? videosSoporte(clientas, fichas, grupos, ms, s) : null), { dim: "sem:" + s, anio: Number(s.slice(0, 4)), mes: Number(s.slice(5, 7)) });
+    n += await poner(okrSemana(base, mezclar(tr, app, s), s, completa ? videosSoporte(clientas, fichas, grupos, ms, s) : null), { dim: "sem:" + s, anio: Number(s.slice(0, 4)), mes: Number(s.slice(5, 7)) });
   }
   const deFicha = enlazar(clientas, fichas), s0f = new Map(r0.filter((x) => x.semana0).map((x) => [x.cliente_id, x.semana0!])), semana0 = new Map(r1.filter((x) => x.semana0).map((x) => [x.anterior_id, x.semana0!]));
   for (const [id, f] of deFicha) if (s0f.has(f.id)) semana0.set(id, s0f.get(f.id)!);
   // Quién sigue activa solo se sabe hoy: las que llevan 3 meses se cuentan para el último mes, no para los pasados.
-  for (const m of meses) n += await poner([...okrPeso(base, tr, m), ...(m === mes ? okrTresMeses(base, semana0, m) : [])], { dim: "mes", anio: Number(m.slice(0, 4)), mes: Number(m.slice(5)) });
+  for (const m of meses) n += await poner([...okrPeso(base, pesos, m), ...(m === mes ? okrTresMeses(base, semana0, m) : [])], { dim: "mes", anio: Number(m.slice(0, 4)), mes: Number(m.slice(5)) });
   return n;
 }
 

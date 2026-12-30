@@ -1,4 +1,5 @@
-// Métricas › Servicio › OKR, por coach: seguimiento semanal de la app anterior y vídeos de los grupos de Soporte (solo lectura).
+// Métricas › Servicio › OKR, por coach: entrenos completados en la app (de quien aún no la usa, el seguimiento semanal de la app anterior),
+// pesos de las dos y vídeos de los grupos de Soporte (solo lectura).
 // Sin dependencias de Deno: se prueba con node.
 import type { Fila } from "./hojas.ts";
 
@@ -11,7 +12,9 @@ import type { Fila } from "./hojas.ts";
 //   okr_3meses          clientas que llevan 3 meses o más en el programa     (las que cuentan para el OKR de fuerza)
 export type Clienta = { id: number; coach_id: string | null; name: string | null; surname: string | null; phone: string | null; no_gym: boolean | null; status: string | null; start_date: string | null };
 export type Semana = { client_id: number; week_start: string; train_apuntado: boolean | null; weight: number | null } & Record<string, unknown>;
-export type Ficha = { id: string; nombre: string | null; telefono: string | null; extra: { anterior?: unknown; sinEntreno?: unknown } | null };
+export type Ficha = { id: string; nombre: string | null; telefono: string | null; extra: { anterior?: unknown; sinEntreno?: unknown; demo?: unknown } | null; coach_id?: string | null; estado?: string | null; alta?: string | null };
+/** Entreno del calendario de la app. `app` = lo completó la clienta desde su app. */
+export type Tarea = { cliente_id: string; fecha: string | null; hecha: boolean | null; app: string | null };
 export type Mensaje = { contacto: string; autor_tel: string | null; at: string; adjunto: string | null };
 export type Grupo = { jid: string; nombre: string | null };
 const DIAS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
@@ -89,6 +92,75 @@ export function videosSoporte(clientas: Clienta[], fichas: Ficha[], grupos: Grup
     // Los grupos comunes (los que salen para varias clientas) no son su grupo de Soporte.
     const suyo = [...gs].filter((g) => vivos.has(g) && (veces.get(g) ?? 0) <= 2);
     if (suyo.length) out.set(id, new Set(suyo.flatMap((g) => [...(dias.get(g) ?? [])])).size);
+  }
+  return out;
+}
+
+/** Peso apuntado en la app (por la clienta o su coach). */
+export type Medida = { cliente_id: string; fecha: string | null; peso: number | null };
+/** Los pesos de antes de este lunes que hay en las fichas son una copia de la app anterior. */
+export const DESDE_PESOS = "2026-12-28";
+type DeApp = { ids: number[]; desde: string; dias: Map<string, Set<number>>; previstas: Set<string>; activa: boolean };
+const lunes = (f: string) => { const n = dia(f); return iso(n - ((n + 3) % 7)); };
+/** Pesos apuntados en la app, como filas semanales. Si esa semana ya hay peso en la app anterior, manda ese: una clienta, un peso por semana. */
+export function pesosDeLaApp(b: { clientas: Clienta[]; fichas: Ficha[] }, semanas: Semana[], medidas: Medida[]): Semana[] {
+  const deFicha = new Map<string, number>(), hay = new Set(semanas.filter((x) => Number(x.weight) > 0).map((x) => x.client_id + x.week_start)), out = new Map<string, Semana>();
+  for (const [id, f] of enlazar(b.clientas, b.fichas)) if (!deFicha.has(f.id) || b.clientas.find((c) => c.id === id)?.status === "activo") deFicha.set(f.id, id);
+  for (const m of [...medidas].sort((a, c) => String(a.fecha).localeCompare(String(c.fecha)))) {
+    const id = deFicha.get(m.cliente_id);
+    if (id == null || !m.fecha || m.fecha < DESDE_PESOS || !(Number(m.peso) > 0)) continue;
+    const s = lunes(m.fecha);
+    if (!hay.has(id + s)) out.set(id + s, { client_id: id, week_start: s, train_apuntado: false, weight: Number(m.peso) });
+  }
+  return [...out.values()];
+}
+/** Clientas que ya entrenan con la app: desde la semana de su primer entreno completado en ella, sus días salen de ahí.
+ *  Las que no estaban en la app anterior y entrenan o se pesan en esta se añaden (con id negativo). El coach es el de su ficha; si no tiene, el de la app anterior. */
+export function pasarALaApp(b: { clientas: Clienta[]; fichas: Ficha[]; coaches: Map<string, string> }, tareas: Tarea[], equipo: { id: string; nombre: string | null }[], medidas: Medida[] = []) {
+  const suyas = new Map<string, Tarea[]>(), app = new Map<number, DeApp>(), deFicha = new Map<string, Clienta[]>();
+  for (const t of tareas) if (t.fecha) suyas.set(t.cliente_id, [...(suyas.get(t.cliente_id) ?? []), t]);
+  for (const [id, f] of enlazar(b.clientas, b.fichas)) deFicha.set(f.id, [...(deFicha.get(f.id) ?? []), b.clientas.find((c) => c.id === id)!]);
+  let clientas = b.clientas, fichas = b.fichas;
+  const coaches = new Map(b.coaches), nombres = [...new Set(b.coaches.values())];
+  // El mismo coach puede estar como «Cristian Diana» en un sitio y «Cristian Diana Sotos» en el otro.
+  for (const e of equipo) if (e.nombre) {
+    const n = plano(e.nombre), iguales = nombres.filter((x) => plano(x) === n), cortos = nombres.filter((x) => plano(x).startsWith(n + " ") || n.startsWith(plano(x) + " "));
+    coaches.set("eq:" + e.id, iguales[0] ?? (cortos.length === 1 ? cortos[0] : nombreCoach(e.nombre)));
+  }
+  let nueva = 0;
+  const pesan = new Set(medidas.filter((m) => m.fecha && m.fecha >= DESDE_PESOS && Number(m.peso) > 0).map((m) => m.cliente_id));
+  for (const f of b.fichas) {
+    const ts = suyas.get(f.id) ?? [], primera = ts.filter((t) => t.hecha && t.app === "true").map((t) => t.fecha!).sort()[0];
+    if ((!primera && !pesan.has(f.id)) || String(f.extra?.demo) === "true") continue;
+    const dias = new Map<string, Set<number>>(), previstas = new Set<string>();
+    for (const t of ts) {
+      const l = lunes(t.fecha!);
+      previstas.add(l);
+      if (t.hecha) dias.set(l, (dias.get(l) ?? new Set()).add(dia(t.fecha!) - dia(l)));
+    }
+    const viejas = [...(deFicha.get(f.id) ?? [])].sort((a, c) => Number(c.status === "activo") - Number(a.status === "activo") || c.id - a.id), coach = f.coach_id ? "eq:" + f.coach_id : null;
+    let ids = viejas.map((c) => c.id);
+    if (!ids.length) {
+      ids = [--nueva];
+      clientas = [...clientas, { id: nueva, coach_id: coach, name: f.nombre, surname: null, phone: f.telefono, no_gym: false, status: f.estado ?? null, start_date: f.alta ?? null }];
+      fichas = fichas.map((x) => (x.id === f.id ? { ...x, extra: { ...x.extra, anterior: nueva } } : x));
+    } else if (coach && coaches.has(coach)) clientas = clientas.map((c) => (c.id === ids[0] ? { ...c, coach_id: coach } : c));
+    if (primera) app.set(ids[0], { ids, desde: lunes(primera), dias, previstas, activa: !["pausado", "archivado"].includes(f.estado ?? "") });
+  }
+  return { clientas, fichas, coaches, app };
+}
+/** Las filas de una semana, una por clienta. De quien ya usa la app no cuenta lo que marca el coach en la anterior;
+ *  la semana en que empieza se juntan los días de las dos, y el día que está en ambas cuenta una vez. */
+export function mezclar(semanas: Semana[], app: Map<number, DeApp>, semana: string): Semana[] {
+  const suya = semanas.filter((x) => x.week_start === semana), usan = [...app].filter(([, a]) => a.desde <= semana), quitar = new Set(usan.flatMap(([, a]) => a.ids));
+  const out = suya.filter((x) => !quitar.has(x.client_id));
+  for (const [id, a] of usan) {
+    const viejas = suya.filter((x) => a.ids.includes(x.client_id)), primera = a.desde === semana, hechos = a.dias.get(semana);
+    const de = (t: string) => DIAS.map((d) => viejas.some((x) => x[`${d}_${t}`] === true));
+    const entrena = de("train").map((x, i) => (primera && x) || !!hechos?.has(i)), video = de("video");
+    // Sin entrenos hechos solo cuenta si los tenía puestos esa semana y no está de baja o en pausa.
+    const cuenta = entrena.some(Boolean) || (a.activa && a.previstas.has(semana)) || (primera && viejas.some((x) => x.train_apuntado));
+    out.push({ client_id: id, week_start: semana, train_apuntado: cuenta, weight: null, ...Object.fromEntries(DIAS.flatMap((d, i) => [[d + "_train", entrena[i]], [d + "_video", video[i]]])) });
   }
   return out;
 }
