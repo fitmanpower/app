@@ -137,7 +137,7 @@ function Tabla({ items, cambiar, sel, setSel }: { items: any[]; cambiar: (fn: (a
 }
 
 /** Workout de un programa o de una clienta: se guarda allí, y en la librería solo si se marca. hecho y recuerda: el aviso al guardar. */
-export type Propio = { w: any; titulo: string; guardarTxt: string; hecho: string; recuerda?: string; guardar: (w: any) => void; salir: () => void; migas: string };
+export type Propio = { w: any; titulo: string; guardarTxt: string; hecho: string; recuerda?: string; guardar: (w: any) => void; borrar?: () => void; salir: () => void; migas: string };
 
 export function EditorWorkout({ id, propio }: { id: string; propio?: Propio }) {
   const k = useKit();
@@ -191,6 +191,7 @@ export function EditorWorkout({ id, propio }: { id: string; propio?: Propio }) {
               </div>
             </div>
             <div className="row">
+              {propio?.borrar && <button className="g" onClick={() => { propio.borrar?.(); propio.salir(); }}>Eliminar</button>}
               {!propio && <button className="g" onClick={() => { k.del("workouts", id, "Workout"); salir(); }}>Eliminar</button>}
               {!propio && <button onClick={() => { const c = { ...clon(w), id: uid(), name: w.name + " (copia)", created: today() }; k.put("workouts", c, true); k.toast("Workout duplicado"); k.go(R.libreria("workouts/" + c.id)); }}><Icono k="copy" />Duplicar</button>}
               <button onClick={() => k.form({ titulo: "Así lo verá tu cliente", cuerpo: <VistaWorkout k={k} w={w} />, ok: "Cerrar" })}><Icono k="eye" />Vista del cliente</button>
