@@ -9,7 +9,7 @@ import type { Doc } from "../modelo";
 import { Evaluacion, RellenarEvaluacion } from "./Evaluacion";
 import {
   actual, clon, desbloqueado, estadoTxt, guardadas, meses, menusDe, nutriDe, racDia, reescalarBorradores, siguiente, todoCuadra,
-  cambiarIngrediente, type Nutri,
+  cambiarIngrediente, platoPara, vetadosDe, type Nutri,
 } from "./estado";
 import M from "./motor";
 import { EditorPlato } from "./EditorPlato";
@@ -98,11 +98,21 @@ export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
         Object.keys(day).forEach((m) => { if (!n.meals.includes(m)) delete day[m]; });
       });
     } else week = M.semana(ctx, how);
+    const cambiados = tpl || how === "copy" ? vetadosDe(week, n).length : 0;
+    if (cambiados) M.semanaSinVetados(week, n.meals, n.rac, n.excl);
     if (!n.inicio) guardarN(conInicio(n));
     putMenu({ id: uid(), clientId: c.id, n: sel, mes: mes.mes, status: "borrador", meals: n.meals, week, changes: [] });
     setDia(0);
     cerrar();
-    k.toast(tpl ? `Menú creado desde «${tpl.name}», ajustado a sus raciones` : "Menú creado. Revísalo día a día y publícalo.");
+    k.toast((tpl ? `Menú creado desde «${tpl.name}», ajustado a sus raciones` : "Menú creado. Revísalo día a día y publícalo.") + (cambiados ? `. ${cambiados === 1 ? "1 plato cambiado" : cambiados + " platos cambiados"} por lo que no puede o no quiere comer` : ""));
+  };
+  const vetados = mo ? vetadosDe(mo.week, n) : [];
+  const quitarVetados = () => {
+    const week = clon(mo.week);
+    M.semanaSinVetados(week, n.meals, n.rac, n.excl);
+    putMenu({ ...mo, week });
+    const quedan = vetadosDe(week, n).length;
+    k.toast(quedan ? `Quedan ${quedan} platos por cambiar a mano` : `Hecho: ${vetados.length === 1 ? "1 plato cambiado" : vetados.length + " platos cambiados"}`);
   };
   const plantillas = Object.values(k.S.mplantillas || {});
   const publicar = () => {
@@ -223,15 +233,20 @@ export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
               : <><span className="pill pub">{estadoTxt(menus, ms, sel)}</span><button className="btn sm" type="button" onClick={() => { putMenu({ ...mo, status: "borrador" }); k.toast("Vuelve a borrador: su app no lo verá hasta que lo publiques"); }}>Pasar a borrador</button></>}
           </div>
         </div>
+        {vetados.length > 0 && (
+          <div className="vetos"><span><b>{vetados.length === 1 ? "1 plato lleva" : vetados.length + " platos llevan"} algo que {nombre} no puede o no quiere comer</b>: {[...new Set(vetados.flatMap((x) => x.txt))].join(", ")}.</span>
+            <button className="btn sm k" type="button" onClick={quitarVetados}>Cambiarlos solos</button></div>)}
         <h3 className="dayh">{M.DAYS[dia]}</h3>
         <div className="dishes">{n.meals.map((m) => {
           const r = mo.week[dia]?.[m];
           const ok = r && M.fits(r.items, n.rac[m]);
+          const lleva = vetados.find((x) => x.d === dia && x.m === m);
           return (
             <article key={m} className={"dish" + (r?.mod ? " ch" : "")}>
               <div className="dh"><span>{M.MN[m]}</span><span className={"ok " + (ok ? "" : "bad")}>{r ? (ok ? "✓ " + (["P", "C", "G"] as const).filter((key) => n.rac[m][key]).map((key) => M.fmt(n.rac[m][key]) + key).join(" ") : "⚠ revisar") : ""}</span></div>
               {r ? (
                 <div className="db"><div className="img">{M.dishEmoji(r)}</div><h4>{r.name}</h4>
+                  {lleva ? <p className="veto">⚠ Lleva {lleva.txt.join(", ")}</p> : r.adaptado && <p className="adap">Adaptado: {r.adaptado.join("; ")}</p>}
                   <Ingredientes r={r} onSwap={(i) => setModal({ t: "eq", d: dia, m, i })} />
                   <details><summary>Preparación</summary><ol className="steps">{(r.steps || []).map((s: string, i: number) => <li key={i}>{s}</li>)}</ol></details>
                 </div>) : <div className="db"><p className="muted">Sin plato</p></div>}
@@ -267,12 +282,12 @@ export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
         <button className="opt gen" type="button" onClick={() => setModal({ t: "nueva", d, m })}><span>✎ Crear una receta a mano</span><b>→</b></button>
         <p className="lbl">Del recetario</p>
         {list.map((r: any) => (
-          <button key={r.key} className="opt" type="button" onClick={() => { setPlato(d, m, M.fromLib(r.key, m, n.rac[m], lib)); cerrar(); }}>
+          <button key={r.key} className="opt" type="button" onClick={() => { const x0 = M.fromLib(r.key, m, n.rac[m], lib), x = platoPara(x0, m, n, mo?.week[d]); setPlato(d, m, x); if (x !== x0 && x?.adaptado) k.toast("Adaptado a lo que no come: " + x.adaptado.join("; ")); cerrar(); }}>
             <span>{M.dishEmoji(r)} {r.name}</span><small className="muted">{r.src}</small></button>))}
       </Hoja>);
   } else if (modal?.t === "eq" && mo) {
     const { d, m, i } = modal;
-    ventana = <Equivalencias r={mo.week[d][m]} i={i} cerrar={cerrar} elegir={(items) => { setPlato(d, m, cambiarIngrediente(mo.week[d][m], i, items)); cerrar(); }} />;
+    ventana = <Equivalencias excl={n.excl} r={mo.week[d][m]} i={i} cerrar={cerrar} elegir={(items) => { setPlato(d, m, cambiarIngrediente(mo.week[d][m], i, items, n.excl)); cerrar(); }} />;
   } else if (modal?.t === "edit" && mo) {
     const { d, m } = modal;
     const r0 = mo.week[d][m];

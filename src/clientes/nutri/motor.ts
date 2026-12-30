@@ -8,6 +8,7 @@ const HOJA: any[] = JSON.parse(JSON.stringify(HOJA0));
 let EXCL: string[] = [];
 let GENCUCH = false;
 let GENEXCL: string[] = [];
+let SOLOBASE = false;
 const F = [
  // Proteínas
  {id:'pollo',n:'Pechuga de pollo',t:'pollo',d:'la pechuga de pollo',g:90,m:'P',s:'ave',k:['pollo','carne','ave']},
@@ -327,7 +328,7 @@ const isExcl = f => {
 function opts(t, slot, rac, used){
   const subs = t[slot]; if(!subs) return [];
   return F.filter(f => {
-    if(!subs.includes(f.s) || isExcl(f) || used.includes(f.id)) return false;
+    if(!subs.includes(f.s) || (SOLOBASE && f.db) || isExcl(f) || used.includes(f.id)) return false;
     if(slot==='p') return f.m.includes('P') && (!f.m.includes('G') || rac.G>=rac.P) && (!f.m.includes('C') || rac.C>=rac.P);
     if(slot==='c'||slot==='c2') return f.m==='C';
     return f.m==='G';
@@ -537,7 +538,7 @@ const PRESETS = {'10':{desayuno:{P:.5,C:1.5,G:1},comida:{P:1.5,C:1,G:1},cena:{P:
 // ===== Recetario del equipo: clasificación, preparación al estilo de la app y reglas de cantidades =====
 const SKW = [[/clara/,'claras'],[/huevo/,'huevo'],[/pavo en lonchas|jamon|fiambre|taquitos|lacon|lomo embuchado|pechuga de pavo cocida|braseada/,'fiambre'],[/pollo|pavo|pechuga/,'ave'],[/ternera|vacuno|carne picada|hamburguesa|cerdo|lomo|solomillo/,'ternera'],[/ahumad/,'ahumado'],[/salmon|caballa|sardina|atun fresco|bonito/,'azul'],[/atun claro|atun en|en conserva de|lata/,'lata'],[/merluza|bacalao|dorada|lubina|pescado|mero|rape|calamar/,'pescado'],[/gamba|langostino|pulpo|sepia|mejillon/,'marisco'],[/garbanzo|lenteja|alubia|legumbre/,'legumbre'],[/tofu/,'tofu'],[/soja texturizada/,'soja'],[/whey|proteina en polvo|batido de proteina/,'polvo'],[/yogur|kefir|skyr|cottage|queso fresco batido|requeson|queso untar|philadelphia|queso de untar/,'lacteo'],[/arroz|quinoa|cuscus|cous|bulgur/,'grano'],[/pasta|tallarin|fideo|espagueti|macarron|noodle/,'pasta'],[/patata|boniato|batata/,'tuberculo'],[/^pan|tostada|wasa|biscote|tortilla(s)? de trigo|fajita|thins/,'pan'],[/avena|cereal|cornflakes|muesli|granola|crunchy|weetabix/,'avena'],[/aceite/,'aceite'],[/almendra|nuez|nueces|anacardo|avellana|cacahuete|pistacho|frutos secos|semillas|crema de|mantequilla de|cacao/,'fseco'],[/aguacate|guacamole/,'aguacate'],[/gazpacho|salmorejo/,'frio'],[/queso/,'queso'],[/leche|nata/,'leche'],[/fresa|frutos rojos|fruta|platano|manzana|kiwi|melon|pina|pera|naranja|mango|mandarina|higo|melocoton/,'fruta']];
 function cleanName(n){ return n.replace(/\s*\(.*$/,'').replace(/\s*\/.*$/,'').toLowerCase().trim(); }
-function artOf(t){ const w = t.split(' ')[0]; return /as$/.test(w) ? 'las ' : /[oe]s$/.test(w) ? 'los ' : /a$/.test(w) ? 'la ' : 'el '; }
+function artOf(t){ const w = t.split(' ')[0]; if(/^(leche|carne)$/.test(w)) return 'la '; if(w==='legumbres') return 'las '; return /as$/.test(w) ? 'las ' : /[oe]s$/.test(w) ? 'los ' : /a$/.test(w) ? 'la ' : 'el '; }
 F.forEach(f => { if(!f.db) return; const k = norm(f.n); const hit = SKW.find(([re]) => re.test(k)); f.s = hit ? hit[1] : 'otro'; f.t = cleanName(f.n); f.d = artOf(f.t) + f.t; });
 const RANG = [[/huevo/,1,3,'U'],[/clara/,100,300],[/jamon|fiambre|lonchas|taquitos|lomo embuchado/,30,100],[/pollo|pavo|ternera|vacuno|cerdo|lomo|carne|hamburguesa/,100,250],[/merluza|bacalao|atun|salmon|dorada|lubina|sardina|caballa|pescado|gamba|langostino|calamar|pulpo|sepia|mejillon/,100,300],[/soja texturizada/,20,50],[/tofu/,100,300],[/(garbanzo|lenteja|alubia|legumbre).*(conserva|bote|cocid|elegir)|legumbres en conserva/,100,250],[/^(patata|boniato|batata)/,130,400],[/^(arroz|pasta|fideo|quinoa|cous|tallarin)/,30,120],[/avena|cereal|cornflakes|muesli|granola|crunchy/,15,45],[/almendra|nuez|nueces|anacardo|avellana|cacahuete|pistacho|frutos secos|cacao|semillas/,7.5,30],[/^(fruta|fresa|platano|manzana|kiwi|melon|pina|pera|naranja|mango)/,100,300],[/^(aceite|mantequilla|mayonesa)/,5,20],[/leche/,150,500],[/yogur|kefir|skyr/,100,300],[/aguacate|guacamole/,25,100]];
 function clampRange(items){ return items.map(it => { const f = byId(it[0]); if(!f) return it; const k = norm(f.n); const rg = RANG.find(([re]) => re.test(k)); if(!rg) return it; const per = f.u || f.g; if(!per) return it;
@@ -561,7 +562,8 @@ function cookProt(p, sab, mode){ if(!p) return null;
   if(p.s==='claras') return `Bate ${p.d} con una pizca de sal y pimienta.`; if(p.s==='tofu') return `Seca ${p.d}, córtalo en dados y dóralo 5 min en la sartén con ${sab||'pimentón y ajo en polvo'}.`;
   if(p.s==='soja') return `Hidrata ${p.d} 10 min en caldo caliente y escúrrela bien.`; if(p.s==='legumbre') return `Escurre y enjuaga ${p.d}.`; return null; }
 function fatTxt(g){ if(!g) return null; switch(g.s){ case 'aceite': return `aliña con ${g.d} en crudo`; case 'aguacate': return `añade ${g.d} en láminas`; case 'queso': return `añade ${g.d} desmenuzado o rallado`; case 'fseco': return `termina con ${g.d} por encima`; default: return `añade ${g.d}`; } }
-function prepFor(r){ const fs = r.items.map(([id]) => byId(id)).filter(Boolean); const nm = norm(r.name); const tp = dishType(r.name);
+const SPREP = {cerdo:'ternera', wrap:'pan', tortitas:'pan', cereal:'avena', fruto_seco:'fseco', semilla:'fseco', crema:'fseco', chocolate:'fseco', aceituna:'aguacate', edamame:'legumbre', mozza:'queso'};
+function prepFor(r){ const fs = r.items.map(([id]) => byId(id)).filter(Boolean).map(f => SPREP[f.s] ? Object.assign({}, f, {s: SPREP[f.s]}) : f); const nm = norm(r.name); const tp = dishType(r.name);
   const PS = ['ave','ternera','pescado','azul','marisco','lata','fiambre','ahumado','huevo','claras','tofu','soja'];
   const prot = fs.filter(f => PS.includes(f.s)), lact = fs.filter(f => ['lacteo','polvo'].includes(f.s)), leg = fs.filter(f => f.s==='legumbre'), carb = fs.filter(f => ['grano','pasta','tuberculo','pan','avena'].includes(f.s));
   const fruit = fs.filter(f => f.s==='fruta'), fat = fs.filter(f => ['aceite','aguacate','queso','fseco','otro'].includes(f.s) && !f.m.includes('P') || (f.s==='queso')), cold = fs.filter(f => f.s==='frio'), milk = fs.filter(f => f.s==='leche');
@@ -635,22 +637,23 @@ function tope(f){for(const [re,max,u] of TOPES){if(!re.test(f.key))continue;if(u
 function fitsTope(f, n){ const key = norm(f.n); const u = f.u ? 'UD' : 'G'; for(const [re,max,uu] of TOPES){ if(!re.test(key)) continue; if(uu==='ANY') return true; if(uu===u) return (f.u ? f.u*n : f.g*n) <= max + 1e-9; } return true; }
 // ===== Equivalencias con toda la base de datos =====
 const SPLIT = {PG:[['pollo','aceite'],['pavo','aguacate'],['merluza','aceite']], PC:[['pollo','arroz'],['pavo','patata'],['merluza','pani']], CG:[['pani','aceite'],['avena','nueces']]};
-function eqList(id, n, q){ const f = byId(id); q = norm(q||'');
-  const pool = F.filter(x => x.id!==id && x.m===f.m && !x.only && fitsTope(x, n) && (!q || norm(x.n).includes(q)));
+function eqList(id, n, q, excl){ const f = byId(id); q = norm(q||''); const vet = x => (excl||[]).length > 0 && excluido(x, excl);
+  const pool = F.filter(x => x.id!==id && !vet(x) && x.m===f.m && !x.only && fitsTope(x, n) && (!q || norm(x.n).includes(q)));
   pool.sort((a,b) => ((b.s===f.s)-(a.s===f.s)) || ((!b.db)-(!a.db)) || a.n.localeCompare(b.n,'es'));
   const seenN = new Set([norm(f.n)]); const uniq = pool.filter(x => { const k = norm(x.n).replace(/\s*\(.*$/,''); if(seenN.has(k)) return false; seenN.add(k); return true; });
   pool.length = 0; uniq.forEach(x => pool.push(x));
   return pool.slice(0, q ? 40 : 14).map(x => ({items:[[x.id,n]], label:x.n, q:amt(x,n), casa:x.casa||''}))
-    .concat(q ? [] : (SPLIT[f.m]||[]).map(([a,b2]) => ({items:[[a,n],[b2,n]], label:byId(a).n+' + '+byId(b2).n, q:amt(byId(a),n)+' + '+amt(byId(b2),n), split:true}))); }
-function eqGroup(m, n, q){ q = norm(q||''); const seen = new Set();
-  return F.filter(x => x.m===m && !x.only && fitsTope(x, n) && (!q || norm(x.n).includes(q))).sort((a,b) => ((!b.db)-(!a.db)) || a.n.localeCompare(b.n,'es'))
+    .concat(q ? [] : (SPLIT[f.m]||[]).filter(([a,b2]) => !vet(byId(a)) && !vet(byId(b2))).map(([a,b2]) => ({items:[[a,n],[b2,n]], label:byId(a).n+' + '+byId(b2).n, q:amt(byId(a),n)+' + '+amt(byId(b2),n), split:true}))); }
+function eqGroup(m, n, q, excl){ q = norm(q||''); const seen = new Set();
+  return F.filter(x => x.m===m && !((excl||[]).length && excluido(x, excl)) && !x.only && fitsTope(x, n) && (!q || norm(x.n).includes(q))).sort((a,b) => ((!b.db)-(!a.db)) || a.n.localeCompare(b.n,'es'))
     .filter(x => { const k2 = norm(x.n).replace(/\s*\(.*$/,''); if(seen.has(k2)) return false; seen.add(k2); return true; }).slice(0, q ? 40 : 14).map(x => ({items:[[x.id,n]], label:x.n, q:amt(x,n), casa:x.casa||''})); }
 function fromLib(key, m, rac, lib){ const r = libAll(lib).find(x => x.key===key); if(key.startsWith('hj')){ const dd = {name:r.name, time:r.time, items: allocTo(r.items, rac), veg: r.veg.slice(), steps: [], sabor:'', src:'plantilla', hj:+key.split('|')[1], mod:false}; dd.steps = prepFor(dd); return dd; } return {name:r.name, time:r.time, items: scaleTo(r.items, rac), veg: r.veg.slice(), steps: r.steps.slice(), sabor: r.sabor||'', src: r.key.startsWith('pl')?'plantilla':'auto', mod:false}; }
 // ===== Evaluación inicial: exclusiones y calculadora =====
-const EXKW = ['lactosa','gluten','frutos secos','marisco','huevo','pescado','lechuga','cebolla','ajo','soja','cacahuete','nueces','fresa','kiwi','pimiento','tomate','champiñon','setas','cerdo','ternera'];
-function exclFrom(a){ const out = []; const nq = String(a.noQuiere||'').trim(); const none = /^(no|nada|ninguno|ninguna|todo|no tengo)|todo .*(me gusta|puedo)/i;
-  if(nq && !none.test(nq)) nq.split(/,|;|\by\b/i).map(s => s.trim().toLowerCase()).filter(s => s && s.length < 30).forEach(s => out.push(s));
-  const al = norm(a.alergia||''); EXKW.forEach(kw => { if(al.includes(norm(kw))) out.push(kw); }); return [...new Set(out)]; }
+const EXKW = ['lactosa','lacteo','leche','gluten','trigo','frutos secos','marisco','huevo','pescado','lechuga','cebolla','ajo','soja','cacahuete','almendra','avellana','nueces','sesamo','legumbre','fresa','kiwi','melocoton','platano','pimiento','tomate','champiñon','setas','cerdo','ternera'];
+// Respuestas largas del test inicial («Aguacate/guacamole (si te gusta alguno…)»): sin paréntesis ni marca, y cada alimento por separado.
+function exclFrom(a){ const out = []; const nq = String(a.noQuiere||'').replace(/\([^)]*\)?/g,' ').trim(); const none = /^(no|nada|ningun[oa]?|todo|no tengo)[\s.]*$|todo .*(me gusta|puedo)/i;
+  if(nq && !none.test(nq)) nq.split(/,|;|\/|\n|\by\b/i).map(s => s.trim().toLowerCase().replace(/^(no (me gustan?|quiero|como|puedo comer)|nada de|ni|tampoco|sin)\s+/,'').replace(/^(el|la|los|las)\s+/,'').replace(/[\s.]+$/,'')).filter(s => s.length > 1 && s.length < 40 && !none.test(s)).forEach(s => out.push(s));
+  const al = norm(a.alergia||''); EXKW.forEach(kw => { if(new RegExp('\\b' + norm(kw).replace(/(es|s)$/,'')).test(al)) out.push(kw); }); if(/celiac/.test(al)) out.push('gluten'); return [...new Set(out)]; }
 const PASOS = {'Menos de 5.000':4000,'Entre 5.000 y 9.000':7000,'Entre 9.000 y 12.000':10000,'Más de 12.000':13000,'No lo sé, pero mi trabajo es casi todo el rato de pie y en movimiento (enfermera, repartidor...)':10000,'No lo sé, pero mi trabajo es sedentario en oficina o desde casa':5000};
 const factorAct = p => p < 5000 ? 1.2 : p < 9000 ? 1.375 : p < 12000 ? 1.45 : p < 16000 ? 1.55 : 1.7;
 const mround = (x, m) => Math.round(x / m) * m;
@@ -682,9 +685,106 @@ function applyEval(c, racN){ const a = c.eval.a; c.meals = (MEALSBY[a.comidas] |
   // Snacks flexibles como en vuestros menús modelo: 1 o 2 snacks (merienda y media mañana) con sus raciones
   ['merienda','media'].slice(0, P0.snacks || 1).forEach(m => { if(!c.meals.includes(m)) c.meals.push(m); });
   c.meals.sort((x,y) => ALLM.indexOf(x) - ALLM.indexOf(y)); Object.assign(c.rac, repartir(c.meals, racN)); }
+// ===== Alimentos que no quiere o que le dan alergia: se cambian solos en cualquier menú =====
+// Los alimentos de la hoja solo traen el nombre: aquí se les pone lo que llevan (lácteos, gluten, huevo…), para que una alergia no dependa de cómo se llamen.
+const LLEVA = [
+ [/(^|\W)leche(?! de (almendra|soja|coco|avena|arroz|nueces|avellana)| (almendra|avena|soja|nueces|ecomil))|yogur|yogh?urt|kefir|skyr|cuajada|requeson|quark|queso|quesito|mozz?ar|burrata|feta\b|fiocchi|cottage|philadelphia|ric+ot|parmesan|grana padano|nata\b|mantequilla(?! de (cacahuete|anacardo))|whey|casein|mousse|flan|natilla|panacota|helado|magnum|yopro|fage|tsatsiki|batido de proteina|batido \+|pudding?|postre|chocolate con leche|chocolate blanco|bollicao|kitkat|pizza|lasan|canelon|croqueta|tortelloni|bizcoc|croissant|donut|napol|galleta|coulant|arroz con leche|salsa (yogur|holandesa)|ehrmann|valio|milbona|cafe latte|bifrutas|preparado lacteo|gratin/, ['leche','lacteo','lactosa'], /soja|vegan|veganas|vegano|alpro|almendra|begetal|violife|felices las vacas|avena/],
+ [/\bpan\b|tostad|tosta|biscote|\bpasta(?! de (lenteja|guisante|garbanzo))|fideo|fideua|espagueti|tagliatelle|tortelloni|macarr|tallarin|noodle|cous|cuscus|bulgur|espelta|centeno|trigo|weetabix|cereal|avena|muesli|granola|galleta|bizcoc|pizza|piadina|empanad|croqueta|gyoza|siao|lasan|canelon|croissant|donut|bollicao|napol|magdal|wasa|picatoste|picos|rosquilleta|migas|tempura|masa|gnocchi|gnoqui|noqui|seitan|saitan|cerveza|kombirra|crackers|salsa de? ?soja|pancakes|kebab|fajita|sandwich|burguer|hamburguesa|albondiga|nugget|principe|marbu|dinosaur|filipinos|hojaldre|fillo|cookies|rellenito|barrita|kitkat|gulas|surimi/, ['gluten'], /sin gluten|espagueti de soja|espaguetis de soja|de arroz|pasta (gallo|helice) lenteja|sarraceno/],
+ [/huevo|clara\b|claras|tortilla (de )?patata|mayonesa|mahonesa|ensaladilla|ensalada rusa|flan|pancakes|bizcoc|croissant|magdal|tempura|croqueta|all uovo|holandesa|natilla|coulant|protein burger|donut/, ['huevo']],
+ [/atun|salmon|merluza|bacalao|dorada|lubina|sardina|caballa|emperador|mero\b|trucha|besugo|pargo|lenguado|pescad|brotola|salmonete|jurel|fletan|txitxarro|verdel|abadejo|boqueron|anchoa|bonito|gulas|surimi|boca de mar|huevas|anguri|ensatun|california|sushi/, ['pescado']],
+ [/gamba|gambon|langostino|calamar|pulpo|sepia|mejillon|almeja|marisco|surimi|boca de mar|anguri|camaron|paella|fideua/, ['marisco']],
+ [/almendra|nuez|nueces|anacardo|avellana|cacahuete|pistacho|pinones|frutos secos|nocciolata|hazelnut|nutella|speculos|nutbar|granola|muesli|nobe?rasco|turron|barrita|muzzalmendra/, ['frutos secos']],
+ [/cacahuete|peanut/, ['cacahuete']], [/soja|tofu|tempe|edamame|miso|heura/, ['soja']],
+ [/cerdo|jamon|lomo(?! de pavo)|bacon|panceta|tocino|chorizo(?! de pavo)|salami|fuet|paleta|pulled pork|taquitos|bresaola|porc\b/, ['cerdo']],
+ [/tahin|sesamo|hummus|mutabal/, ['sesamo']], [/garbanzo|lenteja|alubia|legumbre|hummus|altramu/, ['legumbre']],
+ [/ternera|vacuno|anojo|angus|bresaola|res\b/, ['ternera','vacuno','carne']], [/pollo|pavo|cerdo|conejo|cordero|codorniz|corzo|jabali|carne(?! vegetal)/, ['carne']],
+ [/fruta|fresa|platano|manzana|kiwi|melon|sandia|pina\b|pera\b|naranja|mango|mandarina|higo|melocoton|ciruela|uva|cereza|arandano|frambuesa|caqui|granada|albaricoque|durazno|datil|pasas/, ['fruta']]
+];
+F.forEach(f => { if(!f.db) return; const nm = norm(f.n); const sinL = /sin lactos/.test(nm);
+  LLEVA.forEach(([re, ks, no]) => { if(re.test(nm) && !(no && no.test(nm))) ks.forEach(k => { if(!(sinL && k==='lactosa')) f.k.push(k); }); }); });
+// Palabras que delatan cada veto en un nombre o en una preparación
+const ab = s => s.replace(/a/g,'[aá]').replace(/e/g,'[eé]').replace(/i/g,'[ií]').replace(/o/g,'[oó]').replace(/u/g,'[uúü]').replace(/n/g,'[nñ]');
+const LET = 'a-záéíóúüñ';
+const FAMTXT = {lactosa:'leche|queso\\w*|yogur\\w*|nata|mantequilla|mozzarella|skyr|kefir|requeson|parmesano|cottage|feta|lacteos?', gluten:'pan|tostadas?|pasta|cuscus|fideos|harina|trigo|salsa de soja|cous cous|bulgur|picatostes', huevo:'huevos?|claras?|revueltos?|mayonesa|tortilla(?! de (?:trigo|ma[ií]z))|shakshuka',
+ 'frutos secos':'almendras?|nuez|nueces|anacardos?|avellanas?|pistachos?|cacahuetes?|frutos secos|romesco', marisco:'mariscos?|gambas?|langostinos?|calamar(?:es)?|sepia|mejillon(?:es)?|pulpo|almejas?', pescado:'pescados?|merluza|bacalao|atun|salmon|lubina|dorada|sardinas?|caballa', soja:'soja|tofu|edamame|miso|teriyaki', cerdo:'cerdo|jamon|lomo|bacon|chorizo'};
+FAMTXT.lacteo = FAMTXT.lacteos = FAMTXT.leche = FAMTXT.lactosa; FAMTXT.trigo = FAMTXT.gluten;
+const PALT = {};
+function palabra(t){ t = norm(t); if(PALT[t]) return PALT[t]; let p = FAMTXT[t]; if(!p){ if(t.length < 3) return PALT[t] = null; const raiz = t.replace(/ces$/,'z').replace(/([rlndj])es$/,'$1').replace(/([aeiou])s$/,'$1'); p = raiz.replace(/[.*+?^${}()|[\]\\]/g,'\\$&') + '(?:s|es)?'; if(/z$/.test(raiz)) p += '|' + raiz.slice(0,-1) + 'ces'; }
+  return PALT[t] = p.replace(/\\w|\(\?[:!]|\[[^\]]*\]|[a-z]/g, m => m.length > 1 ? m : ab(m)); }
+const reVeto = (t, fl) => { const p = palabra(t); return p ? new RegExp('(?<![' + LET + '])(?:' + p + ')(?![' + LET + '])', fl||'i') : null; };
+const alVetos = excl => { const o = (excl||[]).map(norm).filter(Boolean); if(o.some(t => t==='trigo' || /^celiac/.test(t))) o.push('gluten'); return [...new Set(o)]; };
+const esRe = s => s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+// Términos vetados que se nombran en un texto. Los alimentos del plato que sí puede tomar no cuentan («pan sin gluten», «queso batido sin lactosa»).
+function vetoTxt(txt, excl, items){ let s = String(txt||''); const ok = (items||[]).map(([id]) => byId(id)).filter(f => f && !excluido(f, excl)); const alt = new Set(ok.flatMap(f => f.only || []));
+  ok.flatMap(f => [f.n, f.d, f.t]).sort((a,b) => b.length-a.length).forEach(x => { s = s.replace(new RegExp(esRe(x),'gi'),' · '); }); s = s.replace(/bebidas? (de|vegetal)( \w+)?( sin azúcar)?/gi, m => /soja|almendra|avena/i.test(m) ? m : ' · ').replace(/leche de (almendras?|soja|coco|avena|arroz)/gi,'bebida de $1').replace(/\w+ sin (lactosa|gluten)/gi,' · ');
+  return excl.filter(t => { const re = alt.has(t) && FAMTXT[t] ? (t==='gluten' || t==='trigo' ? /salsa de soja|harina|picatostes/i : null) : reVeto(t); return re && re.test(s); }); }
+/** Lo que un plato lleva y no debería: ingredientes, verduras y lo que nombran el título o la preparación. */
+function vetos(r, excl0){ const excl = alVetos(excl0); const out = {items:[], veg:[], nombre:[], pasos:[], hay:false, txt:[]}; if(!r || !excl.length) return out;
+  (r.items||[]).forEach(([id], i) => { const f = byId(id); if(f && !f.only && excluido(f, excl)) out.items.push(i); });
+  out.veg = (r.veg||[]).filter(v => vetoTxt(v, excl, []).length); out.nombre = vetoTxt(r.name, excl, r.items); out.pasos = vetoTxt((r.steps||[]).join(' \n '), excl, r.items);
+  out.txt = [...new Set(out.items.map(i => byId(r.items[i][0]).n.toLowerCase()).concat(out.veg.map(v => v.toLowerCase()), out.items.length || out.veg.length ? [] : out.nombre.concat(out.pasos)))]; out.hay = out.txt.length > 0; return out; }
+// Quita un condimento o una verdura de una frase sin romperla: «con ajo y perejil» → «con perejil».
+function quitarDe(s, t){ const p = palabra(t); if(!p) return s;
+  const W = '(?:(?:\\d+|una?|unos|unas) (?:cucharadas?|cucharaditas?|chorrito|trozo|pizca|poco|hojas?|gotas?) de )?(?:salsa de |zumo de )?(?:(?:el|la|los|las|una?|medio|media) )?(?:' + p + ')(?![' + LET + '])(?: (?:picad[oa]s?|en polvo|triturad[oa]|natural|rallad[oa]|roj[oa]s?|verdes?|ahumado|dulce|madur[oa]|cherry|en rodajas|en tiras|fresc[oa]s?|morad[oa]|de soja))*';
+  if(new RegExp('^[' + LET + ']+ ' + W + '(?!\\s*(?:,| y | e ))','i').test(s)) return '';
+  return s.replace(new RegExp(',\\s*' + W + '(?= y )','gi'),'').replace(new RegExp('(?<![' + LET + '])' + W + '(?:, | y )','gi'),'').replace(new RegExp(' y con ' + W + '| (?:con|y|en|sin|de) ' + W + '|,\\s*' + W,'gi'),'').replace(/\s+([,.;:])/g,'$1').replace(/\s{2,}/g,' ').trim(); }
+/** Deja la preparación y el sabor sin nombrar lo vetado (condimentos, sofritos…). */
+function limpiar(r, excl0){ const excl = alVetos(excl0); if(!excl.length) return r; const x = Object.assign({}, r);
+  if(x.sabor && vetoTxt(x.sabor, excl, []).length){ const viejo = x.sabor; const s = Object.values(SAB).find(l => l.includes(viejo)) || []; x.sabor = s.find(y => !vetoTxt(y, excl, []).length) || 'sal y pimienta'; x.steps = (x.steps||[]).map(p => p.split(viejo).join(x.sabor)); }
+  x.steps = (x.steps||[]).map(p => { vetoTxt(p, excl, x.items).forEach(t => { p = quitarDe(p, t); }); return p && cap1(p); }).filter(p => p && p.length > 6); return x; }
+// Por cuáles se cambia cada tipo de alimento, de lo más parecido a lo menos
+const PARECE = {ave:['ave','cerdo','ternera','pescado','tofu','marisco'], cerdo:['cerdo','ternera','ave','pescado','tofu'], ternera:['ternera','cerdo','ave','pescado','tofu'], pescado:['pescado','ave','marisco','cerdo','tofu'], azul:['azul','ave','pescado','tofu'], marisco:['marisco','ave','pescado','tofu'], lata:['lata','ave','marisco','fiambre','tofu'],
+ fiambre:['fiambre','ahumado','ave','lata','claras'], ahumado:['ahumado','fiambre','lata','ave'], huevo:['huevo','fiambre','ahumado','ave','azul','tofu'], claras:['claras','lacteo','polvo','fiambre','ave','lata'], tofu:['tofu','azul','ave'], soja:['soja','legumbre','ave','ternera'], edamame:['edamame','legumbre','soja'], legumbre:['legumbre','edamame','soja'], mozza:['mozza','tofu','fiambre'],
+ lacteo:['lacteo','polvo','claras','fiambre'], polvo:['polvo','lacteo','claras'], grano:['grano','tuberculo','pasta','pan'], pasta:['pasta','grano','tuberculo'], tuberculo:['tuberculo','grano','pasta'], pan:['pan','wrap','tortitas','tuberculo','grano'], wrap:['wrap','pan','tortitas'], tortitas:['tortitas','pan','fruta'], avena:['avena','cereal','fruta','pan'], cereal:['cereal','avena','fruta'], fruta:['fruta','cereal','avena'],
+ aceite:['aceite','aguacate','aceituna'], aguacate:['aguacate','aceituna','queso','aceite'], aceituna:['aceituna','aguacate','queso','aceite'], queso:['queso','aguacate','aceituna','aceite'], fruto_seco:['fruto_seco','semilla','chocolate','aguacate'], fseco:['fruto_seco','crema','semilla','chocolate','aguacate'], semilla:['semilla','fruto_seco','chocolate','aguacate'], crema:['crema','chocolate','semilla','fruto_seco'], chocolate:['chocolate','fruto_seco','crema','semilla'], leche:['lacteo','polvo','avena','fruta']};
+const DEPLATO = ['ave','cerdo','ternera','pescado','azul','marisco','legumbre','soja','edamame','tofu','grano','pasta','tuberculo','mozza'], SALADO = ['fiambre','ahumado','lata','aguacate','aceituna','aceite','queso','claras','huevo'], DULCE = ['lacteo','polvo','fruta','avena','cereal','crema','chocolate','fruto_seco','fseco','semilla','leche'];
+function esDulce(meal, items, sinId){ if(['comida','cena'].includes(meal)) return false; const yo = byId(sinId); const propio = !!yo && (DULCE.includes(yo.s) || /mousse|flan|postre|batido|pudding|chocolate/.test(norm(yo.n))); const s = items.filter(([id]) => id!==sinId).map(([id]) => byId(id)).filter(Boolean).map(f => f.s); return !s.some(x => ['fiambre','ahumado','lata','aguacate','aceituna','aceite','queso','huevo'].includes(x) || DEPLATO.includes(x)) && (propio || s.some(x => DULCE.includes(x))); }
+const FBASE = F.filter(f => !f.db);
+function sustituto(f, m, meal, items, excl){ const plato = ['comida','cena'].includes(meal), dulce = esDulce(meal, items, f.id), yaS = items.map(([id]) => byId(id)).filter(Boolean).map(x => x.s);
+  const vale = x => x.m===m && x.id!==f.id && !excluido(x, excl) && !items.some(([id]) => id===x.id) && norm(x.t)!==norm(f.t) && (plato ? !['polvo','lacteo','crema','chocolate','avena','cereal'].includes(x.s) || x.s===f.s : (!DEPLATO.includes(x.s) || x.s===f.s) && !(dulce && SALADO.includes(x.s)) && !(!dulce && ['lacteo','polvo','crema'].includes(x.s) && x.s!==f.s));
+  const orden = (PARECE[f.s] || []).concat(m==='P' ? (plato ? ['ave','pescado','ternera'] : dulce ? ['lacteo','polvo'] : ['fiambre','lata']) : m==='C' ? (plato ? ['grano','tuberculo','pan'] : ['fruta','avena','pan']) : m==='G' ? (plato || !dulce ? ['aceite','aguacate','queso'] : ['fruto_seco','semilla','chocolate']) : m==='PC' ? ['legumbre'] : plato ? ['ave','azul','tofu'] : ['fiambre','ahumado']);
+  // «Avena/cornflakes/…» o «frutos secos o cacao»: si alguno de los de la propia línea sí lo toma, es ese
+  if(/\/| o /.test(f.n)){ const nm = norm(f.n); const o = FBASE.filter(x => x.m===m && !excluido(x, excl) && !items.some(([id]) => id===x.id) && nm.includes(norm(x.id==='choco' ? 'cacao' : x.t).split(' ')[0])); if(o.length) return rnd(o); }
+  for(const s of orden){ const o = FBASE.filter(x => x.s===s && vale(x)); const nuevo = o.filter(() => s===f.s || !yaS.includes(s)); const l = nuevo.length ? nuevo : (s===f.s ? o : []); if(l.length) return rnd(l); }
+  const l = FBASE.filter(x => vale(x) && orden.includes(x.s)); return l.length ? rnd(l) : null; }
+const ESENCIA = [[/tortilla(?! (de (trigo|ma[ií]z)|rellena))|revuelto|huevos? (rotos?|cocidos?|poch|a la|en|con)|shakshuka|frances|torrija|crepe|muffin|mug|tortitas de|omelette|frittata/i, ['huevo','claras']], [/pudding|megayogur|bol de|batido/i, ['lacteo','polvo','semilla']], [/quesad|caprese/i, ['queso','mozza']], [/tostad|s[aá]ndwich|pan tumaca|torrija/i, ['pan']], [/wrap|fajita|quesadilla|burrito|taco/i, ['wrap']], [/macarr|espagueti|fideu|lasa/i, ['pasta']], [/crepe|porridge|gachas|barrita|tortitas|fitmancocho|bizcocho/i, ['avena']], [/hummus|potaje|lentejas/i, ['legumbre']]];
+const raizP = w => norm(w).replace(/[^a-z0-9ñ%]/g,'').replace(/([rlndj])es$/,'$1').replace(/([aeiou])s$/,'$1');
+// Cambia en el título las palabras seguidas que nombran el alimento viejo («Yogur griego ligero con fresas» → «Queso batido con fresas»).
+function ponNombre(name, of, nf){ const suyas = new Set(norm(of.n).split(/[\s/(),]+/).map(raizP).filter(w => w.length > 1)); const nexo = new Set(['de','del','o','la','el','al','85%','0%']); const ps = name.split(' ');
+  const es = w => { const t = w.split('/').map(raizP).filter(Boolean); return t.length > 0 && t.every(x => suyas.has(x)); }; const fuerte = w => es(w) && w.split('/').some(x => { const y = norm(x).replace(/[^a-zñ]/g,''); return y.length > 2 && !nexo.has(y) && (!GENW.has(y) || y==='pechuga'); });
+  let a = ps.findIndex(fuerte); if(a < 0) return name; let b = a; while(b+1 < ps.length && !/[,;:)]$/.test(ps[b]) && (es(ps[b+1]) || nexo.has(norm(ps[b+1])))) b++; while(b > a && !fuerte(ps[b]) && !/%/.test(ps[b])) b--; while(b+1 < ps.length && !/[,;:)]$/.test(ps[b]) && /^(fresc[oa]s?|liger[oa]|light|curado|natural)[,;:)]*$/i.test(ps[b+1])) b++;
+  const cola = (ps[b].match(/[,;:)]+$/)||[''])[0], ini = (ps[a].match(/^\(+/)||[''])[0]; return cap1(ps.slice(0,a).concat(ini + nf.t + cola, ps.slice(b+1)).join(' ')); }
+// Que ningún ingrediente se quede fuera de la preparación
+function completa(steps, r){ const t = norm(steps.join(' ')); const f = r.items.map(([id]) => byId(id)).filter(x => x && !t.includes(norm(x.t))); if(!f.length) return steps; const k = Math.max(0, steps.findIndex(s => /^(Para toda la familia|Se congela|Truco|Si te apetece)/.test(s))) || steps.length; return steps.slice(0,k).concat('Añade ' + joinY(f.map(x => x.d)) + '.', steps.slice(k)); }
+/** Quita de un plato lo que la clienta no quiere o no puede: cambia ingrediente, nombre y preparación con las mismas raciones; si el plato no se entiende sin ese alimento, pone otro. */
+function sinVetados(r, rac, excl0, meal, usados){ const excl = alVetos(excl0); if(!r || !excl.length) return r; const usado = nm => usados && usados.has(nm); const v0 = vetos(r, excl); if(!v0.hay) return r;
+  const otra = () => { const prev = GENEXCL; GENEXCL = excl; SOLOBASE = true; try { let rep = null; for(let i=0; i<60; i++){ let g = genRecipe(meal, rac, []); if(!g) break; g = limpiar(g, excl); if(vetos(g, excl).hay || !g.steps.length) continue; g.adaptado = ['Plato nuevo en lugar de «' + r.name + '»']; if(!usado(g.name)) return g; rep = rep || g; } return rep || r; } finally { GENEXCL = prev; SOLOBASE = false; } };
+  let x = JSON.parse(JSON.stringify(r)); const cambios = [];
+  for(const i of v0.items){ const of = byId(r.items[i][0]), n = r.items[i][1]; if(ESENCIA.some(([re, ss]) => re.test(r.name) && ss.includes(of.s) && !FBASE.some(y => y.s===of.s && y.m===of.m && !excluido(y, excl)))) return otra();
+    const j = x.items.findIndex(([id]) => id===of.id); let nf = sustituto(of, of.m, meal, x.items, excl), nuevos = nf ? [nf] : [];
+    if(!nf && of.m.length > 1){ const acc = x.items.slice(); for(const k of of.m){ const g = sustituto(of, k, meal, acc, excl); if(!g) return otra(); acc.push([g.id, n]); nuevos.push(g); } }
+    if(!nuevos.length) return otra();
+    x.items.splice(j, 1, ...nuevos.map(g => [g.id, n])); x.name = ponNombre(x.name, of, nuevos[0]); if(nuevos[1] && !(x.steps||[]).length) x.name += (/ con /.test(x.name) ? ' y ' : ' con ') + nuevos[1].t; const dn = g => g.alt || g.t===of.t ? g.n.toLowerCase() : g.t; cambios.push(cap1(of.t) + ' → ' + nuevos.map(dn).join(' y ')); }
+  if(v0.veg.length){ const res = []; for(const linea of x.veg){ if(!v0.veg.includes(linea)){ res.push(linea); continue; }
+      const trozos = linea.split(/,\s*|\s+y\s+/).filter(Boolean); const fin = []; for(const p of trozos){ if(!vetoTxt(p, excl, []).length){ fin.push(p); continue; }
+        const fija = /triturad|concentrad|frito|zumo|salsa/i.test(p); const vieja = fija ? null : VEG.find(v => norm(p).includes(norm(v.n).replace(/(es|s)$/,'').split(' ')[0])); const todo = norm(res.concat(fin, trozos, x.veg).join(' ')); const art = v => v.d.split(' ')[0];
+        const donde = !vieja ? '' : (x.steps||[]).filter(s => vetoTxt(s, [norm(vieja.n)], []).length).join(' '); const coc = /salte|sofr|poch|horn|asa|rehog|cue[cz]/i.test(donde); const cs = !vieja ? [] : VEG.filter(v => v.id!==vieja.id && (coc ? v.v.some(c => c!=='crudo') && v.id!=='pepino' : v.v.some(c => vieja.v.includes(c))) && !vetoTxt(v.n, excl, []).length && !todo.includes(norm(v.n).split(' ')[0])); const nv = cs.length ? rnd(cs.filter(v => art(v)===art(vieja)).length ? cs.filter(v => art(v)===art(vieja)) : cs) : null;
+        if(nv){ fin.push(nv.n); const raiz = ab(norm(vieja.n).split(' ')[0].replace(/([rlndj])es$/,'$1').replace(/([aeiou])s$/,'$1')); const w = '(?:' + raiz + ')(?:s|es)?(?![' + LET + '])(?! (?:triturad|madur|frito|concentrad|natural|en rodajas|en polvo))';
+          const nn = x.name.replace(new RegExp('(?<!salsa) (con|y|de) ' + w,'i'), (q, a) => ' ' + a + ' ' + nv.n); x.name = nn;
+          x.steps = (x.steps||[]).map(s => s.replace(new RegExp('(?<![' + LET + '])(?:el|la|los|las) ' + w,'gi'), nv.d).replace(new RegExp('(?<![' + LET + '])' + w,'gi'), nv.n)); cambios.push(cap1(p) + ' → ' + nv.n); }
+        else cambios.push('Sin ' + p.toLowerCase()); }
+      if(fin.length) res.push(cap1(joinY(fin))); } x.veg = res; }
+  if(vetoTxt(x.name, excl, x.items).length) return otra();
+  const vacios = !(r.steps||[]).length;
+  if(!vacios){ if(v0.items.length){ const p0 = x.items.map(([id]) => byId(id)).find(f => SAB[f.s] && f.m.includes('P')); x.sabor = p0 ? SAB[p0.s].find(s => !vetoTxt(s, excl, []).length) || 'sal y pimienta' : ''; x.steps = completa(prepFor(x), x); }
+    x = limpiar(x, excl); if(vetos(x, excl).hay || !x.steps.length){ x.steps = completa(prepFor(x), x); x = limpiar(x, excl); } }
+  if(vetos(x, excl).hay || (!vacios && !x.steps.length) || usado(x.name)) return otra();
+  if(!cambios.length) cambios.push('Preparación sin ' + v0.txt.join(', ')); x.adaptado = cambios; return x; }
+/** La semana entera sin lo vetado, y sin repetir plato en la misma comida. */
+function semanaSinVetados(week, meals, rac, excl){ if(!(excl||[]).length) return week; meals.forEach(m => { const usados = new Set(week.map(d => d[m]).filter(r => r && !vetos(r, excl).hay).map(r => r.name)); week.forEach(d => { if(!d[m]) return; const x = sinVetados(d[m], rac[m], excl, m, usados); if(x!==d[m]){ d[m] = x; usados.add(x.name); } }); }); return week; }
 // ===== API para la app =====
-function generar(meal, rac, opts){ opts = opts || {}; GENCUCH = !!opts.cuchara; GENEXCL = opts.excl || []; try { return genRecipe(meal, rac, opts.avoid); } finally { GENCUCH = false; GENEXCL = []; } }
-function semana(c, how){ return weekFrom(c, how); }
+function generar(meal, rac, opts){ opts = opts || {}; GENCUCH = !!opts.cuchara; GENEXCL = opts.excl || []; try { let x = null; for(let i=0; i<30; i++){ x = genRecipe(meal, rac, opts.avoid); if(!x || !GENEXCL.length) return x; x = limpiar(x, GENEXCL); if(!vetos(x, GENEXCL).hay && x.steps.length) return x; } return x; } finally { GENCUCH = false; GENEXCL = []; } }
+function semana(c, how){ return semanaSinVetados(weekFrom(c, how), c.meals, c.rac, c.excl); }
 function excluido(f, excl){ const prev = EXCL; EXCL = excl || []; try { return isExcl(f); } finally { EXCL = prev; } }
-const M: any = { generar, semana, excluido, F, VEG, SAB, MN, ALLM, DAYS, MK, MKN, MACN, PRESETS, PASOS, TRANCE, MEALSBY, byId, norm, fmt, amt, totals, scaleTo, fits, ajustar, allocTo, clampRange, classify, dishType, prepFor, renameDish, afterSwap, libAll, fromLib, fromPlantilla, eqList, eqGroup, fitsTope, dishEmoji, dayRac, calc, flags, exclFrom, presetFor, repartir, applyEval, cap1 };
+const M: any = { generar, semana, excluido, vetos, sinVetados, semanaSinVetados, limpiar, F, VEG, SAB, MN, ALLM, DAYS, MK, MKN, MACN, PRESETS, PASOS, TRANCE, MEALSBY, byId, norm, fmt, amt, totals, scaleTo, fits, ajustar, allocTo, clampRange, classify, dishType, prepFor, renameDish, afterSwap, libAll, fromLib, fromPlantilla, eqList, eqGroup, fitsTope, dishEmoji, dayRac, calc, flags, exclFrom, presetFor, repartir, applyEval, cap1 };
 export default M;

@@ -71,7 +71,7 @@ const GRN: Record<string, string> = { P: "proteína", C: "hidratos", G: "grasa" 
  * Cambiar un ingrediente por otro equivalente (toda la base de datos, mismo grupo, gramos calculados y dentro de
  * rango). Si cuenta en dos grupos, primero se elige el modo: «otro que cuente igual» o «uno de cada grupo».
  */
-export function Equivalencias({ r, i, elegir, cerrar, aviso, sinCantidades }: { r: any; i: number; elegir: (items: [string, number][]) => void; cerrar: () => void; aviso?: string; sinCantidades?: boolean }) {
+export function Equivalencias({ r, i, elegir, cerrar, aviso, sinCantidades, excl }: { excl?: string[]; r: any; i: number; elegir: (items: [string, number][]) => void; cerrar: () => void; aviso?: string; sinCantidades?: boolean }) {
   const [id, n] = r.items[i];
   const f = M.byId(id);
   const [modo, setModo] = useState<null | "same" | "split">(null);
@@ -110,10 +110,10 @@ export function Equivalencias({ r, i, elegir, cerrar, aviso, sinCantidades }: { 
     cuerpo = <>
       <p className="eyebrow">Paso {p1 ? 2 : 1} de 2</p><h4>{p1 ? "Completa con " + GRN[k] : "Elige un alimento de " + GRN[k]}</h4>
       <p className="sub">{p1 ? "Ya tienes " + M.byId(p1[0]).n.toLowerCase() + ". " : ""}Faltan {M.fmt(n)} rac. de {GRN[k]}.</p>
-      {buscador("Buscar alimento…")}{lista(M.eqGroup(k, n, q))}
+      {buscador("Buscar alimento…")}{lista(M.eqGroup(k, n, q, excl))}
     </>;
   } else {
-    const os = M.eqList(id, n, q).filter((o: any) => modo !== "same" || !o.split);
+    const os = M.eqList(id, n, q, excl).filter((o: any) => modo !== "same" || !o.split);
     cuerpo = <>
       <p className="eyebrow">Cambiar ingrediente</p><h4>{f.n} · {sinCantidades ? M.fmt(n) + " rac." : M.amt(f, n)}</h4>
       <p className="sub">{M.MACN[f.m]}: {M.fmt(n)} rac. {sinCantidades ? "Cualquiera de estos cuenta igual." : "Mismo valor en raciones, gramos calculados con la base de datos."}</p>

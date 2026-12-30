@@ -78,14 +78,23 @@ export function racDia(n: Nutri): Rac {
 export const todoCuadra = (week: any[], n: Nutri) => week.every((day) => n.meals.every((m) => day[m] && M.fits(day[m].items, n.rac[m])));
 
 /** Cambia un ingrediente de un plato por su equivalencia (uno o dos alimentos), y rehace nombre y preparación. */
-export function cambiarIngrediente(r: any, i: number, items: [string, number][]) {
+export function cambiarIngrediente(r: any, i: number, items: [string, number][], excl?: string[]) {
   const x = clon(r);
   const [oid] = x.items[i];
   x.items.splice(i, 1, ...items);
   x.items = M.clampRange(x.items);
   M.afterSwap(x, oid, items.map((it) => it[0]));
-  return x;
+  return M.limpiar(x, excl);
 }
+
+/** Lo que lleva el menú y la clienta no puede o no quiere comer, plato a plato. */
+export function vetadosDe(week: any[], n: Nutri): { d: number; m: string; name: string; txt: string[] }[] {
+  if (!n.excl?.length) return [];
+  return week.flatMap((day, d) => n.meals.flatMap((m) => { const v = day[m] ? M.vetos(day[m], n.excl) : null; return v?.hay ? [{ d, m, name: day[m].name, txt: v.txt }] : []; }));
+}
+
+/** El plato sin lo que no puede o no quiere comer: cambia ingrediente, nombre y preparación. */
+export const platoPara = (r: any, m: string, n: Nutri, day?: any) => (r && n.excl?.length ? M.sinVetados(r, n.rac[m], n.excl, m, new Set(Object.keys(day || {}).filter((x) => x !== m).map((x) => day[x]?.name))) : r);
 
 /** Texto «Pechuga de pollo 135 g» de un ingrediente. */
 export const ingTxt = (id: string, n: number) => { const f = M.byId(id); return f ? f.n + " " + M.amt(f, n) : id; };
