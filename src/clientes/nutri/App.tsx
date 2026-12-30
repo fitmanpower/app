@@ -11,6 +11,8 @@ import type { Doc } from "../modelo";
 import M from "./motor";
 import { GRUPOS, listaCompra } from "./compra";
 import { clon, desbloqueado, hoyISO, ingTxt, meses, menusDe, nutriDe, vetaDe, cambiarIngrediente, type Mes, type Nutri } from "./estado";
+import { useRecetas } from "./recetario/base";
+import { otraReceta } from "./recetario/platos";
 import { Equivalencias, Ingredientes } from "./piezas";
 
 type Vista =
@@ -37,6 +39,8 @@ export function NutricionApp({ k, c }: { k: Kit; c: any }) {
   const nombre = String(c.name || "").split(" ")[0];
   const abiertos = ms.filter((m) => desbloqueado(menus[m.n], m, hoy));
   const act = abiertos[abiertos.length - 1];
+  // Los meses que ya pasaron sin menú en la app (empezó antes de usarla) no se enseñan.
+  const visibles = ms.filter((m) => menus[m.n] || m.mes >= hoy.slice(0, 7) + "-01");
   const atras = (to: Vista = { t: "inicio" }) => <button type="button" className="mm-back" onClick={() => setV(to)} aria-label="Volver">← Volver</button>;
 
   const guardarNutri = (x: Nutri) => k.put("clients", { ...c, nutri: x }, true);
@@ -144,18 +148,18 @@ export function NutricionApp({ k, c }: { k: Kit; c: any }) {
     );
   }
 
-  // ===== Ideas: generador con sus raciones =====
+  // ===== Ideas: recetas del equipo con sus raciones =====
   if (v.t === "ideas") return <Ideas k={k} n={n} act={act ? { mo: menus[act.n], n: act.n } : null} volver={() => setV({ t: "inicio" })} />;
 
   // ===== Inicio =====
   if (!act) return (
     <div className="nu napp">
       <p className="mm-hello">{n.eval ? <>¡Gracias, <b>{nombre}</b>! 💛</> : <>Hola, <b>{nombre}</b> 👋</>}</p>
-      <div className="mm-wait"><span className="plate">🧑‍🍳</span><b>Tu entrenador está preparando tu Menú 1</b>
+      <div className="mm-wait"><span className="plate">🧑‍🍳</span><b>Tu entrenador está preparando tu menú</b>
         <p>{n.eval ? "Ha recibido tu evaluación inicial y está ajustando tus raciones y tus comidas a lo que nos has contado." : "Está ajustando tus raciones y tus comidas."} En cuanto lo publique, te aparecerá aquí.</p></div>
       <p className="mm-h2">Mientras tanto</p>
       <div className="mm-list">
-        {n.meals.length > 0 && <button type="button" className="mm-row mm-rowb" onClick={() => setV({ t: "ideas" })}><span className="plate sm">🍳</span><span className="txt"><b>Prueba el generador de recetas</b><span className="meta">Ideas sencillas con tus raciones</span></span><span className="chev">›</span></button>}
+        {n.meals.length > 0 && <button type="button" className="mm-row mm-rowb" onClick={() => setV({ t: "ideas" })}><span className="plate sm">🍳</span><span className="txt"><b>Mira ideas de recetas</b><span className="meta">Ideas sencillas con tus raciones</span></span><span className="chev">›</span></button>}
       </div>
     </div>
   );
@@ -178,9 +182,9 @@ export function NutricionApp({ k, c }: { k: Kit; c: any }) {
         <button type="button" onClick={() => setV({ t: "compra" })}>🛒 Lista de la compra</button>
         <button type="button" onClick={() => setV({ t: "ideas" })}>🍳 Ideas de recetas</button>
       </div>
-      <div className="mm-h2 row2"><span>Tus menús</span><span className="mm-count">{abiertos.length} de {ms.length}</span></div>
-      <div className="mm-track"><div style={{ width: Math.round((abiertos.length / ms.length) * 100) + "%" }} /></div>
-      <div className="mm-menus">{ms.map((m) => desbloqueado(menus[m.n], m, hoy)
+      <div className="mm-h2 row2"><span>Tus menús</span><span className="mm-count">{abiertos.length} de {visibles.length}</span></div>
+      <div className="mm-track"><div style={{ width: Math.round((abiertos.length / visibles.length) * 100) + "%" }} /></div>
+      <div className="mm-menus">{visibles.map((m) => desbloqueado(menus[m.n], m, hoy)
         ? <button key={m.n} type="button" className="mm-menu" onClick={() => { setDia(m.n === act.n ? d0 : 0); setV({ t: "menu", mn: m.n }); }}><span className="num">{m.n}</span><b>{m.nombre}</b><span>{m.n === act.n ? "Activo" : "Anterior"}</span></button>
         : <div key={m.n} className="mm-menu locked"><span className="num">🔒</span><b>{m.nombre}</b><span>{lockTxt(menus[m.n], m, hoy)}</span></div>)}</div>
     </div>
@@ -193,11 +197,16 @@ function Ideas({ k, n, act, volver }: { k: Kit; n: Nutri; act: { mo: Doc; n: num
   const [meal, setMeal] = useState(meals.includes("comida") ? "comida" : meals[0]);
   const [r, setR] = useState<any>(null);
   const [eq, setEq] = useState<number | null>(null);
+  const [vistas, setVistas] = useState<string[]>([]);
+  const recetas = useRecetas();
   const generar = (m = meal) => {
     const rac = n.rac[m] && n.rac[m].P + n.rac[m].C + n.rac[m].G > 0 ? n.rac[m] : { P: 1, C: 1, G: 1 };
-    const x = M.generar(m, { ...rac }, { cuchara: false, excl: vetaDe(n) });
+    // Que no salga lo que ya tiene esta semana ni la idea que acaba de ver
+    const semana = (act?.mo.week || []).map((day: any) => day?.[m]?.rx?.id).filter(Boolean);
+    const x = (recetas?.length && otraReceta(recetas, m, rac, { excl: n.excl, dieta: n.dieta }, [...semana, ...vistas])) || M.generar(m, { ...rac }, { cuchara: false, excl: vetaDe(n) });
     if (!x) { k.toast("No encuentro ideas con tus raciones"); return; }
     setR(x); setEq(null);
+    if (x.rx) setVistas([...vistas, x.rx.id].slice(-30));
   };
   const usarHoy = () => {
     if (!act) return;
@@ -217,7 +226,7 @@ function Ideas({ k, n, act, volver }: { k: Kit; n: Nutri; act: { mo: Doc; n: num
       <p className="mm-h2">Ideas de recetas</p>
       <p className="muted small">Recetas sencillas que cuadran con tus raciones.</p>
       <div className="row">{meals.map((m) => <button key={m} type="button" className="chip" aria-pressed={meal === m} onClick={() => { setMeal(m); setR(null); }}>{M.MN[m]}</button>)}</div>
-      <button type="button" className="mm-btn" onClick={() => generar()}>{r ? "Otra idea" : "Dame una idea"}</button>
+      <button type="button" className="mm-btn" disabled={!recetas} onClick={() => generar()}>{!recetas ? "Cargando recetas…" : r ? "Otra idea" : "Dame una idea"}</button>
       {r && eq !== null && <Equivalencias excl={vetaDe(n)} r={r} i={eq} sinCantidades={n.noQty} cerrar={() => setEq(null)} elegir={(items) => { setR(cambiarIngrediente(r, eq, items, vetaDe(n))); setEq(null); }} />}
       {r && eq === null && <div className="mm-dish">
         <div className="img">{M.dishEmoji(r)}</div>
