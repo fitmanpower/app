@@ -14,7 +14,7 @@ import "./imprimir.css";
 
 type Parte = "menu" | "instrucciones" | "equivalencias" | "preguntas" | "compra";
 const PARTES: [Parte, string][] = [["menu", "Menú"], ["instrucciones", "Instrucciones"], ["equivalencias", "Equivalencias"], ["preguntas", "Preguntas frecuentes"], ["compra", "Lista de la compra"]];
-const COLUMNAS: [string, string][] = [["V", "Vegetales y libres"], ["P", "Proteínas"], ["C", "Carbohidratos"], ["G", "Grasas"]];
+const COLUMNAS: [string, string][] = [["V", "Vegetales y libres"], ["P", "Proteínas"], ["C", "Carbohidratos"], ["G", "Grasas"], ["D", "De despensa: mira si ya lo tienes"]];
 /** Libres que no son vegetales: aquí la cantidad de la receta sí orienta. */
 const CON_CANTIDAD = /limon|lima|caldo|edulcorante|sirope|jengibre|perejil|cilantro|fresa|zumo|vinagre|salsa/;
 
@@ -110,6 +110,7 @@ export function ImprimirMenu({ nombre, titulo, week, meals, sinCantidades, aviso
     ["fuera", "preguntas", <ComerFuera key="f" />],
     ["compra", "compra", <div key="c">
       <header className="ip-cab">{logo}<h1>Tu lista de la compra</h1><p><b>{nombre}</b>{titulo}</p></header>
+      <p className="ip-elige">Lleva lo necesario para preparar todas las opciones una vez. Si vas a repetir o a saltarte alguna, compra solo lo de las que elijas.</p>
       <div className="ip-lc">{COLUMNAS.map(([g, l]) => <section key={g} className={"g" + g}><h3>{l}</h3><ul>{compra.filter((a) => a.g === g).map((a) => <li key={a.key}><i /><span>{a.name}</span><b>{a.q}</b></li>)}</ul></section>)}</div>
     </div>],
   ];
