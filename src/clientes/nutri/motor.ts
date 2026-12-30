@@ -450,20 +450,23 @@ F.push(
  {id:'melon',n:'Melón',t:'melón',d:'el melón',g:270,m:'C',s:'fruta',k:['melon','fruta']},
  {id:'fideos',n:'Fideos',t:'fideos',d:'los fideos',g:30,raw:1,m:'C',s:'pasta',k:['fideos','pasta','gluten']}
 );
-DB.forEach((d: any,i: number) => { if(d[1]==='V' || !d[3]) return; const nm = d[0].charAt(0) + d[0].slice(1).toLowerCase(); const o = {id:'db'+i, n:nm, t:nm.toLowerCase(), d:'el '+nm.toLowerCase(), m:d[1], s:'db', casa:d[4].toLowerCase(), k:[], db:1, per:[d[5],d[6],d[7]]};
+// Regla 1 del criterio oficial: toda verdura es libre y no cuenta raciones. Estas venían en la hoja con raciones (listado aprobado por Carlos el 30-dic).
+// Siguen en F, sin grupo, para que un plato guardado que las lleve enseñe su cantidad como «libre».
+const LIBRES = new Set([101,149,161,190,392,468,481,679,729,755,770,828,859]);
+DB.forEach((d: any,i: number) => { if(d[1]==='V' || !d[3]) return; const nm = d[0].charAt(0) + d[0].slice(1).toLowerCase(); const o = {id:'db'+i, n:nm, t:nm.toLowerCase(), d:'el '+nm.toLowerCase(), m:d[1], s:'db', casa:d[4].toLowerCase(), k:[], db:1, per:[d[5],d[6],d[7]]}; if(LIBRES.has(i)){ o.m = ''; o.libre = true; }
   if(d[2]==='UD'){ o.u = d[3]; o.one = 'ud'; o.many = 'uds'; } else o.g = d[3]; F.push(o); });
 function amt(f,n){ if(f.u){ const q = Math.round(f.u*n*2)/2; return fmt(q)+' '+(q===1?f.one:f.many); } return Math.round(f.g*n)+' g'+(f.raw?' (crudo)':''); }
-const MACN = {P:'Proteína',C:'Hidrato',G:'Grasa',PG:'Proteína + grasa',PC:'Proteína + hidrato',CG:'Hidrato + grasa'};
+const MACN = {'':'Libre',P:'Proteína',C:'Hidrato',G:'Grasa',PG:'Proteína + grasa',PC:'Proteína + hidrato',CG:'Hidrato + grasa'};
 const SAVSUB = ['ave','cerdo','ternera','pescado','azul','marisco','lata','fiambre','ahumado','huevo','claras','tofu','soja','edamame','legumbre','grano','pasta','tuberculo','pan','tortitas','wrap'];
 function isSav(meal, items){ return ['comida','cena'].includes(meal) || items.some(([id]) => SAVSUB.includes(byId(id).s)); }
 function totals(items){ const t={P:0,C:0,G:0}; items.forEach(([id,r]) => [...byId(id).m].forEach(k => t[k]+=r)); return t; }
 function scaleTo(items, rac){ const t = totals(items); const fac={}; ['P','C','G'].forEach(k => fac[k] = t[k]>0 ? rac[k]/t[k] : 1);
-  return items.map(([id,r]) => { const ks=[...byId(id).m]; const f = ks.reduce((a,k)=>a+fac[k],0)/ks.length; return [id, Math.max(.25, rq(r*f))]; }); }
+  return items.map(([id,r]) => { const ks=[...byId(id).m]; if(!ks.length) return [id, r]; const f = ks.reduce((a,k)=>a+fac[k],0)/ks.length; return [id, Math.max(.25, rq(r*f))]; }); }
 // «Ajustar»: escala el plato a sus raciones y, si le falta un macro que el plato no tiene (p. ej. proteína en un gazpacho), añade un alimento sencillo.
 const RELLENO = {P:['batido','batidosl','pavol','jamonc'], C:['pani','manzana','tortitas'], G:['nueces','almendras','aceite']};
 function ajustar(items, rac, excl){
   const a = scaleTo(items, rac); if(fits(a, rac)) return {items:a, added:[]};
-  let b = null; try { b = allocTo(items, rac); } catch(e) { b = null; } if(b && fits(b, rac)) return {items:b, added:[]};
+  const lib = items.filter(([id]) => byId(id).libre), cuentan = items.filter(([id]) => !byId(id).libre); let b = null; try { b = cuentan.length ? allocTo(cuentan, rac).concat(lib) : null; } catch(e) { b = null; } if(b && fits(b, rac)) return {items:b, added:[]};
   const it = a.slice(); const added = []; const t = totals(it);
   ['P','C','G'].forEach(k => { const falta = rq((rac[k]||0) - t[k]); if(falta < .25) return;
     const f = RELLENO[k].map(byId).find(x => x && !excluido(x, excl) && !it.some(([id]) => id===x.id));
@@ -502,6 +505,9 @@ const MN = {desayuno:'Desayuno', media:'Media mañana', comida:'Comida', meriend
 const ALLM = ['desayuno','media','comida','merienda','cena'];
 const DAYS = ['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
 function weekFrom(c, how){ GENEXCL = c.excl || []; const out = sinRepetir(weekFrom0(c, how), c); GENEXCL = []; return out; }
+/** El plato con las raciones de esa comida. Si al quedar libre una verdura le falta algo, se completa. */
+function aRaciones(r, rac, excl){ const x = Object.assign({}, r, {items: scaleTo(r.items, rac), mod: false}); if(fits(x.items, rac) || !x.items.some(([id]) => byId(id).libre)) return x;
+  const a = ajustar(x.items, rac, excl); x.items = a.items; if(a.added.length && (x.steps||[]).length) x.steps = completa(x.steps, x); return x; }
 // Ningún plato se repite en la misma comida dentro de la semana (las meriendas de plantilla u hoja tienen pocas opciones):
 // si sale repetido, se cambia por una receta del generador con las mismas raciones.
 function sinRepetir(w, c){ c.meals.forEach(m => { const vistos = new Set(), tids = [];
@@ -760,7 +766,7 @@ function completa(steps, r){ const t = norm(steps.join(' ')); const f = r.items.
 function sinVetados(r, rac, excl0, meal, usados){ const excl = alVetos(excl0); if(!r || !excl.length) return r; const usado = nm => usados && usados.has(nm); const v0 = vetos(r, excl); if(!v0.hay) return r;
   const otra = () => { const prev = GENEXCL; GENEXCL = excl; SOLOBASE = true; try { let rep = null; for(let i=0; i<60; i++){ let g = genRecipe(meal, rac, []); if(!g) break; g = limpiar(g, excl); if(vetos(g, excl).hay || !g.steps.length) continue; g.adaptado = ['Plato nuevo en lugar de «' + r.name + '»']; if(!usado(g.name)) return g; rep = rep || g; } return rep || r; } finally { GENEXCL = prev; SOLOBASE = false; } };
   let x = JSON.parse(JSON.stringify(r)); const cambios = [];
-  for(const i of v0.items){ const of = byId(r.items[i][0]), n = r.items[i][1]; if(ESENCIA.some(([re, ss]) => re.test(r.name) && ss.includes(of.s) && !FBASE.some(y => y.s===of.s && y.m===of.m && !excluido(y, excl)))) return otra();
+  for(const i of v0.items){ const of = byId(r.items[i][0]), n = r.items[i][1]; if(of.libre){ x.items = x.items.filter(([id]) => id!==of.id); cambios.push('Sin ' + of.t); if(!x.items.length) return otra(); continue; } if(ESENCIA.some(([re, ss]) => re.test(r.name) && ss.includes(of.s) && !FBASE.some(y => y.s===of.s && y.m===of.m && !excluido(y, excl)))) return otra();
     const j = x.items.findIndex(([id]) => id===of.id); let nf = sustituto(of, of.m, meal, x.items, excl), nuevos = nf ? [nf] : [];
     if(!nf && of.m.length > 1){ const acc = x.items.slice(); for(const k of of.m){ const g = sustituto(of, k, meal, acc, excl); if(!g) return otra(); acc.push([g.id, n]); nuevos.push(g); } }
     if(!nuevos.length) return otra();
@@ -786,5 +792,5 @@ function semanaSinVetados(week, meals, rac, excl){ if(!(excl||[]).length) return
 function generar(meal, rac, opts){ opts = opts || {}; GENCUCH = !!opts.cuchara; GENEXCL = opts.excl || []; try { let x = null; for(let i=0; i<30; i++){ x = genRecipe(meal, rac, opts.avoid); if(!x || !GENEXCL.length) return x; x = limpiar(x, GENEXCL); if(!vetos(x, GENEXCL).hay && x.steps.length) return x; } return x; } finally { GENCUCH = false; GENEXCL = []; } }
 function semana(c, how){ return semanaSinVetados(weekFrom(c, how), c.meals, c.rac, c.excl); }
 function excluido(f, excl){ const prev = EXCL; EXCL = excl || []; try { return isExcl(f); } finally { EXCL = prev; } }
-const M: any = { generar, semana, excluido, vetos, sinVetados, semanaSinVetados, limpiar, F, VEG, SAB, MN, ALLM, DAYS, MK, MKN, MACN, PRESETS, PASOS, TRANCE, MEALSBY, byId, norm, fmt, amt, totals, scaleTo, fits, ajustar, allocTo, clampRange, classify, dishType, prepFor, renameDish, afterSwap, libAll, fromLib, fromPlantilla, eqList, eqGroup, fitsTope, dishEmoji, dayRac, calc, flags, exclFrom, presetFor, repartir, applyEval, cap1 };
+const M: any = { aRaciones, generar, semana, excluido, vetos, sinVetados, semanaSinVetados, limpiar, F, VEG, SAB, MN, ALLM, DAYS, MK, MKN, MACN, PRESETS, PASOS, TRANCE, MEALSBY, byId, norm, fmt, amt, totals, scaleTo, fits, ajustar, allocTo, clampRange, classify, dishType, prepFor, renameDish, afterSwap, libAll, fromLib, fromPlantilla, eqList, eqGroup, fitsTope, dishEmoji, dayRac, calc, flags, exclFrom, presetFor, repartir, applyEval, cap1 };
 export default M;

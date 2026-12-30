@@ -192,7 +192,7 @@ export function Alimentos() {
   const [t, setT] = useState("todos");
   const [nMax, setN] = useState(60);
   const qq = M.norm(q);
-  const all = M.F.filter((f: any) => f.db && (t === "todos" || f.m === t) && (!qq || M.norm(f.n).includes(qq)));
+  const all = M.F.filter((f: any) => f.db && (t === "todos" || f.m === (t === "V" ? "" : t)) && (!qq || M.norm(f.n).includes(qq)));
   const list = all.slice(0, nMax);
   return (
     <Pagina sec="nutricion" sub="alimentos">
@@ -200,11 +200,11 @@ export function Alimentos() {
         <div className="pagehead"><div><h2>Base de datos de alimentos</h2><p className="muted">{M.F.filter((f: any) => f.db).length} alimentos con su ración y medida casera (hoja «BBDD alimentos y recetas» del equipo). Es la que usan las equivalencias.</p></div></div>
         <div className="toolbar">
           <input className="search" type="search" placeholder="Buscar alimento o marca…" value={q} onChange={(e) => { setQ(e.target.value); setN(60); }} />
-          <div className="row">{[["todos", "Todos"], ["P", "Proteína"], ["C", "Hidrato"], ["G", "Grasa"], ["PG", "P+G"], ["PC", "P+C"], ["CG", "C+G"]].map(([key, l]) => <button key={key} className="chip" type="button" aria-pressed={t === key} onClick={() => { setT(key); setN(60); }}>{l}</button>)}</div>
+          <div className="row">{[["todos", "Todos"], ["P", "Proteína"], ["C", "Hidrato"], ["G", "Grasa"], ["PG", "P+G"], ["PC", "P+C"], ["CG", "C+G"], ["V", "Libre"]].map(([key, l]) => <button key={key} className="chip" type="button" aria-pressed={t === key} onClick={() => { setT(key); setN(60); }}>{l}</button>)}</div>
         </div>
         <div className="tablewrap"><table className="ftab"><thead><tr><th>Alimento</th><th>Grupo</th><th>1 ración</th><th>Medida casera</th><th>P / C / G por 100 g</th></tr></thead>
           <tbody>{list.map((f: any) => (
-            <tr key={f.id}><td><span className={"dot d" + f.m} /> {f.n}</td><td>{M.MACN[f.m] || f.m}</td><td><b>{M.amt(f, 1)}</b></td><td>{f.casa || "—"}</td><td>{f.per.map(M.fmt).join(" / ")}</td></tr>))}</tbody>
+            <tr key={f.id}><td><span className={"dot d" + (f.m || "V")} /> {f.n}</td><td>{M.MACN[f.m] || f.m}</td><td><b>{f.libre ? "libre" : M.amt(f, 1)}</b></td><td>{f.casa || "—"}</td><td>{f.per.map(M.fmt).join(" / ")}</td></tr>))}</tbody>
         </table></div>
         {all.length > list.length && <button className="btn full" type="button" onClick={() => setN(nMax + 100)}>Ver más ({all.length - list.length})</button>}
       </div>

@@ -70,8 +70,8 @@ export function EditorPlato({ r, rac, nueva, titulo, guardar, cerrar }: {
           const f = M.byId(id);
           if (!f) return null;
           return (
-            <li key={id}><span className={"dot d" + f.m} /><span className="nm">{f.n}<small>{M.MACN[f.m] || f.m} · {M.amt(f, v)}</small></span>
-              <Contador k="rac" v={v} paso={0.25} min={0.25} cambiar={(x) => cambiar(i, x)} />
+            <li key={id}><span className={"dot d" + (f.m || "V")} /><span className="nm">{f.n}<small>{M.MACN[f.m] || f.m} · {M.amt(f, v)}</small></span>
+              {f.libre ? <b>libre</b> : <Contador k="rac" v={v} paso={0.25} min={0.25} cambiar={(x) => cambiar(i, x)} />}
               <button type="button" className="del" onClick={() => quitar(i)} aria-label={"Quitar " + f.n}>×</button></li>);
         })}</ul>
         <input className="search" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="＋ Añadir alimento: busca en la base de datos…" autoComplete="off" />

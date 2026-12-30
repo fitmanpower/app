@@ -77,7 +77,7 @@ export function menuInicial(c: any, plantilla: Doc | null, publicar: boolean, in
   if (plantilla?.week?.length) {
     week = clon(plantilla.week);
     week.forEach((day: any) => {
-      nutri.meals.forEach((m) => { if (day[m]) { day[m].items = M.scaleTo(day[m].items, nutri.rac[m]); day[m].mod = false; } else day[m] = M.generar(m, nutri.rac[m], { excl: nutri.excl }); });
+      nutri.meals.forEach((m) => { if (day[m]) day[m] = M.aRaciones(day[m], nutri.rac[m], nutri.excl); else day[m] = M.generar(m, nutri.rac[m], { excl: nutri.excl }); });
       Object.keys(day).forEach((m) => { if (!nutri.meals.includes(m)) delete day[m]; });
     });
     // En los platos de la plantilla con algo que no come se cambia ese ingrediente, el nombre y la preparación.

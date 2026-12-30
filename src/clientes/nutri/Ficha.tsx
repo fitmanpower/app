@@ -94,7 +94,7 @@ export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
     if (how === "copy" || tpl) {
       week = clon(tpl ? tpl.week : menus[sel - 1].week);
       week.forEach((day: any) => {
-        n.meals.forEach((m) => { if (day[m]) { day[m].items = M.scaleTo(day[m].items, n.rac[m]); day[m].mod = false; } else day[m] = M.generar(m, n.rac[m], { excl: n.excl }); });
+        n.meals.forEach((m) => { if (day[m]) day[m] = M.aRaciones(day[m], n.rac[m], n.excl); else day[m] = M.generar(m, n.rac[m], { excl: n.excl }); });
         Object.keys(day).forEach((m) => { if (!n.meals.includes(m)) delete day[m]; });
       });
     } else week = M.semana(ctx, how);

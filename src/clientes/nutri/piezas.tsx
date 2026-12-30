@@ -39,9 +39,9 @@ export function Ingredientes({ r, onSwap, sinCantidades }: { r: any; onSwap?: (i
         const f = M.byId(id);
         if (!f) return null;
         return (
-          <li key={i}><span className={"dot d" + f.m} /><span>{f.n}<small className="mac">{M.MACN[f.m] || f.m}: {M.fmt(n)} rac.{f.casa ? " · " + f.casa : ""}</small></span>
-            <b>{sinCantidades ? M.fmt(n) + " rac." : M.amt(f, n)}</b>
-            {onSwap ? <button className="swap" type="button" onClick={() => onSwap(i)} aria-label={"Cambiar " + f.n}>⇄</button> : <span />}
+          <li key={i}><span className={"dot d" + (f.m || "V")} /><span>{f.n}<small className="mac">{f.libre ? "Verdura libre" : <>{M.MACN[f.m] || f.m}: {M.fmt(n)} rac.</>}{f.casa ? " · " + f.casa : ""}</small></span>
+            <b>{f.libre && sinCantidades ? "libre" : sinCantidades ? M.fmt(n) + " rac." : M.amt(f, n)}</b>
+            {onSwap && !f.libre ? <button className="swap" type="button" onClick={() => onSwap(i)} aria-label={"Cambiar " + f.n}>⇄</button> : <span />}
           </li>
         );
       })}
