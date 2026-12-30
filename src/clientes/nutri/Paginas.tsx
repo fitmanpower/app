@@ -4,6 +4,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import Link from "next/link";
 import { useState } from "react";
+import { coaches } from "../coaches";
 import { uid } from "../datos";
 import { R, useKit } from "../kit";
 import { Pagina } from "../Marco";
@@ -30,10 +31,11 @@ export function Clientas() {
           {!lista.length && <p className="muted">Todavía no hay clientas. Comparte tu enlace de evaluación para empezar.</p>}
           {lista.map((c: any) => {
             const n = nutriDe(c), ms = meses(n), menus = menusDe(k.S, c.id), nm = siguiente(ms), p = pend(c);
-            const coach = equipo.length > 0 && (
+            const opciones = coaches(equipo, c.coachId);
+            const coach = opciones.length > 0 && (
               <label className="coachsel">Entrenador
-                <select value={c.coachId || ""} onChange={(e) => { k.put("clients", { ...c, coachId: e.target.value || null }); k.toast(`${c.name} asignada`); }}>
-                  <option value="">Sin asignar</option>{equipo.map((t: any) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                <select value={c.coachId || ""} onChange={(e) => { k.put("clients", { ...c, coachId: e.target.value || null }); k.toast(e.target.value ? `${c.name} asignada` : `${c.name} queda sin asignar`); }}>
+                  <option value="">Sin asignar</option>{opciones.map(([id, n]) => <option key={id} value={id}>{n}</option>)}
                 </select></label>);
             if (!n.meals.length && !Object.keys(menus).length) {
               return (

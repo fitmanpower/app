@@ -253,7 +253,7 @@ function Informacion({ k, c }: { k: Kit; c: any }) {
       <div className="card" style={{ gridColumn: "1 / -1" }}><h2>Contratos</h2><ContratosPersona eid={k.empresaId} cliente={c.id} nombre={c.name ?? ""} email={c.email} telefono={c.phone} planificador /></div>
       <div className="card"><h2>Datos personales</h2><table><tbody>
         {([["Email", c.email], ["Teléfono", c.phone], ["Objetivo", c.goal], ["Fecha de nacimiento", c.birth && fdy(c.birth)], ["Edad", c.age && c.age + " años"], ["Altura", c.height && c.height + " cm"],
-          ["Sexo", c.sex === "m" ? "Mujer" : c.sex === "h" ? "Hombre" : ""], ["Alta", c.start && fdy(c.start)], ["Profesional", S.team[c.coachId]?.name || programas[0]?.coach || "Yo"],
+          ["Sexo", c.sex === "m" ? "Mujer" : c.sex === "h" ? "Hombre" : ""], ["Alta", c.start && fdy(c.start)], ["Profesional", S.team[c.coachId]?.name || programas[0]?.coach || "Sin asignar"],
           ["Estado", ({ pausado: "Pausado", archivado: "Archivado" } as Record<string, string>)[c.status] || "Activo"]] as [string, any][]).map(([x, v]) => (
           <tr key={x}><td className="muted" style={{ width: "40%" }}>{x}</td><td>{v || "—"}</td></tr>))}
       </tbody></table></div>

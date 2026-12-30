@@ -35,7 +35,7 @@ export default function Lista() {
       cols={[
         { l: "Cliente", v: (c) => <Who c={c} sub={c.email} />, s: (c) => c.name.toLowerCase() },
         { l: "Etiquetas", v: (c) => (c.tags || []).length ? (c.tags as string[]).map((t) => <span key={t} className="pill">{t}</span>) : <span className="muted">—</span> },
-        { l: "Profesional", v: (c) => prof(c) || "Yo", s: prof },
+        { l: "Profesional", v: (c) => prof(c) || "Sin asignar", s: prof },
         { l: "Plan", v: (c) => { const lp = d.lastPay(c.id); return lp ? S.products[lp.productId]?.name || lp.concept : programas.get(c.id)?.[0]?.programa || "—"; } },
         { l: "Estado del plan", v: (c) => { const [s, x] = d.planState(c); return <span className={"pill " + x}>{s}</span>; }, s: (c) => d.planState(c)[0] },
         { l: "Último pago", v: (c) => fd(d.lastPay(c.id)?.date), s: (c) => d.lastPay(c.id)?.date || "" },

@@ -6,11 +6,13 @@ import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useMarketing } from "@/marketing/Contexto";
 import { borrarGrupo, guardarGrupo, leerGrupos, type GrupoEquipo } from "@/crm/grabaciones";
+import { guardarFichaUsuario, leerEquipo } from "@/ventas/datos";
 import { AjustesCloser } from "@/closer/AjustesCloser";
+import { PUESTOS_COACH } from "@/ventas/ficha-usuario";
 import { APARTADOS, NIVELES, PUESTOS, apartadosDe, borrarPuesto, guardarPuesto, leerPuestos, slugPuesto, type Nivel, type Puesto } from "./permisos";
 
 type Usuario = { email: string; user_id: string | null; rol: Nivel; puesto: string | null; apartados: string[] | null; estado: "activo" | "pendiente"; ultimo_acceso: string | null; equipos: string[] | null };
-type Edicion = { email: string; puesto: string; equipos: string[]; nuevo: boolean };
+type Edicion = { nombre: string; email: string; puesto: string; equipos: string[]; nuevo: boolean };
 type Pestana = "personas" | "puestos" | "equipos" | "closers";
 
 export function VistaUsuarios() {
@@ -18,6 +20,7 @@ export function VistaUsuarios() {
   const [lista, setLista] = useState<Usuario[] | null>(null);
   const [puestos, setPuestos] = useState<Puesto[]>(PUESTOS);
   const [grupos, setGrupos] = useState<GrupoEquipo[]>([]);
+  const [nombres, setNombres] = useState<Map<string, string>>(new Map());
   const [ed, setEd] = useState<Edicion | null>(null);
   const [yendo, setYendo] = useState(false);
   const [pest, setPest] = useState<Pestana>("personas");
@@ -26,7 +29,9 @@ export function VistaUsuarios() {
     supabase().rpc("mkt_usuarios", { p_empresa: sesion.empresaId }),
     leerPuestos(sesion.empresaId),
     leerGrupos(sesion.empresaId).catch(() => [] as GrupoEquipo[]),
-  ]).then(([{ data, error }, ps, gs]) => {
+    leerEquipo(sesion.empresaId).catch(() => []),
+  ]).then(([{ data, error }, ps, gs, eq]) => {
+    setNombres(new Map(eq.filter((p) => p.email).map((p) => [p.email!.trim().toLowerCase(), p.nombre])));
     if (error) aviso("No se pudieron leer los usuarios: " + error.message);
     else setLista(((data ?? []) as Usuario[]).sort((a, b) => a.estado.localeCompare(b.estado) || a.email.localeCompare(b.email)));
     setPuestos(ps); setGrupos(gs);
@@ -37,8 +42,8 @@ export function VistaUsuarios() {
 
   const nombrePuesto = (k: string | null) => puestos.find((p) => p.k === k)?.t ?? "Sin puesto";
   const abrir = (u?: Usuario) => setEd(u
-    ? { email: u.email, puesto: u.puesto ?? "", equipos: u.equipos ?? [], nuevo: false }
-    : { email: "", puesto: puestos.find((p) => p.k === "closer")?.k ?? puestos[0]?.k ?? "", equipos: [], nuevo: true });
+    ? { nombre: nombres.get(u.email) ?? "", email: u.email, puesto: u.puesto ?? "", equipos: u.equipos ?? [], nuevo: false }
+    : { nombre: "", email: "", puesto: puestos.find((p) => p.k === "closer")?.k ?? puestos[0]?.k ?? "", equipos: [], nuevo: true });
   const guardar = async () => {
     if (!ed) return;
     const p = puestos.find((x) => x.k === ed.puesto);
@@ -47,8 +52,12 @@ export function VistaUsuarios() {
     // Los apartados salen siempre del puesto (todos los del puesto ven lo mismo).
     const { error } = await supabase().rpc("mkt_guardar_usuario", { p_empresa: sesion.empresaId, p_email: ed.email, p_rol: p.nivel, p_puesto: p.k, p_apartados: null, p_equipos: ed.equipos });
     if (error) { setYendo(false); return aviso("No se pudo guardar: " + error.message); }
+    // Su ficha del equipo: con ella sale en los calendarios y, si es coach, al asignar clientas.
+    let fallo = "";
+    if (ed.nombre.trim()) await guardarFichaUsuario(sesion.empresaId, { email: ed.email, nombre: ed.nombre, puesto: p.k }).catch((e: Error) => { fallo = e.message; });
     if (ed.nuevo) await invitar(ed.email);
-    else aviso("Cambios guardados");
+    if (fallo) aviso("Tiene acceso, pero no se pudo guardar su nombre: " + fallo);
+    else if (!ed.nuevo) aviso("Cambios guardados");
     setYendo(false); setEd(null); leer();
   };
   // Email con el enlace para poner su contraseña (sirve también si ya tenía cuenta en la app antigua).
@@ -69,6 +78,7 @@ export function VistaUsuarios() {
     aviso("Acceso quitado"); setEd(null); leer();
   };
   const enlace = typeof window !== "undefined" ? window.location.origin + "/login" : "/login";
+  const faltaNombre = !!ed && PUESTOS_COACH.includes(ed.puesto) && !ed.nombre.trim();
   const puestoEd = ed ? puestos.find((p) => p.k === ed.puesto) : null;
 
   return (
@@ -91,7 +101,7 @@ export function VistaUsuarios() {
             <tbody>
               {lista.map((u) => (
                 <tr key={u.email} onClick={() => abrir(u)}>
-                  <td>{u.email}{u.user_id === sesion.userId && <span className="meta"> (tú)</span>}</td>
+                  <td>{nombres.has(u.email) && <div>{nombres.get(u.email)}</div>}{u.email}{u.user_id === sesion.userId && <span className="meta"> (tú)</span>}</td>
                   <td>{nombrePuesto(u.puesto)}<div className="meta">{NIVELES.find((n) => n.k === u.rol)?.t}</div></td>
                   <td>{(u.equipos ?? []).map((id) => grupos.find((g) => g.id === id)).filter(Boolean).map((g) => <span key={g!.id} className="usr-eq" style={{ borderColor: g!.color, color: g!.color }}>{g!.nombre}</span>)}
                     {!(u.equipos ?? []).length && <span className="meta">—</span>}</td>
@@ -114,6 +124,8 @@ export function VistaUsuarios() {
           <div className="usr-panel" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Usuario">
             <h3>{ed.nuevo ? "Añadir usuario" : ed.email}</h3>
             {ed.nuevo && <label className="ge-campo">Email<input type="email" value={ed.email} autoFocus onChange={(e) => setEd({ ...ed, email: e.target.value })} placeholder="nombre@fitmanpower.com" /></label>}
+            <label className="ge-campo">Nombre<input type="text" value={ed.nombre} onChange={(e) => setEd({ ...ed, nombre: e.target.value })} placeholder="Nombre y apellido" />
+              {PUESTOS_COACH.includes(ed.puesto) && <small>Con este nombre se le asignan clientas en el Planificador.</small>}</label>
             <div className="ge-campo">Puesto
               <div className="usr-puestos">{puestos.map((p) => <button key={p.k} type="button" className={ed.puesto === p.k ? "on" : ""} onClick={() => setEd({ ...ed, puesto: p.k })}>{p.t}</button>)}</div>
               {puestoEd && <small>{NIVELES.find((n) => n.k === puestoEd.nivel)?.t} · ve {apartadosDe(puestoEd.nivel, puestoEd.k, null, puestos).map((a) => APARTADOS.find((x) => x.k === a)?.t).filter(Boolean).join(", ")}.
@@ -130,7 +142,7 @@ export function VistaUsuarios() {
               {!ed.nuevo && <button type="button" className="btn" disabled={yendo} onClick={async () => { setYendo(true); await invitar(ed.email); setYendo(false); }}>Reenviar invitación</button>}
               <span />
               <button type="button" className="btn" onClick={() => setEd(null)}>Cancelar</button>
-              <button type="button" className="btn primary" disabled={yendo || !ed.email.includes("@") || !puestoEd} onClick={guardar}>{yendo ? "Guardando…" : "Guardar"}</button>
+              <button type="button" className="btn primary" disabled={yendo || !ed.email.includes("@") || !puestoEd || faltaNombre} onClick={guardar}>{yendo ? "Guardando…" : "Guardar"}</button>
             </div>
           </div>
         </div>
