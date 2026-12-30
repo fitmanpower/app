@@ -448,7 +448,7 @@ function Seguimiento({ k, c }: { k: Kit; c: any }) {
     {ck.length ? <ul className="list">{ck.map((x: any) => (
       <li key={x.id} style={{ alignItems: "flex-start" }}>
         <div style={{ width: 80, flex: "none" }}><b>{fd(x.date)}</b><div className="muted">{pd(x.date).getFullYear()}</div></div>
-        <div className="grow"><div className="row" style={{ marginBottom: 4 }}><span className="pill y">Energía {x.energy}/5</span><span className="pill">Adherencia {x.adh}%</span></div>
+        <div className="grow">{(x.energy || x.adh) && <div className="row" style={{ marginBottom: 4 }}>{x.energy && <span className="pill y">Energía {x.energy}/5</span>}{x.adh && <span className="pill">Adherencia {x.adh}%</span>}</div>}
           <div style={{ whiteSpace: "pre-wrap" }}>{x.text}</div></div>
         <button className="s g" onClick={() => delCheck(k, c.id, x.id)}>Borrar</button>
       </li>))}</ul> : <p className="muted">Sin check-ins todavía.</p>}
