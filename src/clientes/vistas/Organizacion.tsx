@@ -1,5 +1,5 @@
 "use client";
-// Organización de clientes: grupos (lista y ficha con pestañas), etiquetas, ajustes de la app de la clienta y equipo.
+// Organización de clientes: grupos (lista y ficha con pestañas), etiquetas y ajustes de la app de la clienta.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import Link from "next/link";
 import { useState } from "react";
@@ -241,44 +241,6 @@ export function AjustesApp() {
         </div>
         <div className="row" style={{ marginTop: 14 }}><span className="sp" /><button className="p" type="submit">Guardar ajustes</button></div>
       </form>
-    </Pagina>
-  );
-}
-
-// ===== Equipo =====
-function colaboradorForm(k: Kit, t0?: any) {
-  const isNew = !t0;
-  const t = t0 || { id: uid(), role: "Entrenador" };
-  k.form({
-    titulo: isNew ? "Añadir colaborador" : "Editar colaborador",
-    cuerpo: <>
-      <div className="f2"><Fld n="name" l="Nombre" v={t.name} req /><Fld n="email" l="Email" v={t.email} t="email" /><Sel n="role" l="Rol" v={t.role} opts={["Entrenador", "Nutricionista", "Fisioterapeuta", "Recepción"]} /></div>
-      <p className="hint">Es una ficha interna para asignar clientes; tu colaborador no recibe acceso.</p>
-    </>,
-    guardar: (f) => { k.put("team", { ...t, ...f }); k.toast("Colaborador guardado"); },
-    borrar: isNew ? null : () => k.del("team", t.id, "Colaborador"),
-  });
-}
-
-export function Equipo() {
-  const k = useKit();
-  const rows = [{ id: "", name: "Yo", role: "Titular", me: true }, ...k.d.arr("team")] as any[];
-  const clientes = k.d.arr("clients");
-  const cs = (r: any) => clientes.filter((c) => (c.coachId || "") === r.id && c.status !== "archivado");
-  const media = (r: any) => { const v = cs(r).map((c) => k.d.compliance(c.id)).filter((x) => x != null) as number[]; return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; };
-  return (
-    <Pagina sec="equipo" sub="colaboradores">
-      <div className="head"><h1>Equipo <sup>{rows.length}</sup></h1></div>
-      <Tabla rows={rows.map((r) => ({ ...r, id: r.id || "yo" }))} find={(r) => r.name} ph="Buscar colaborador por nombre"
-        actions={<button className="p" onClick={() => colaboradorForm(k)}><Icono k="plus" />Añadir colaborador</button>}
-        cols={[
-          { l: "Nombre", v: (r) => <Who c={r} sub={r.email} />, s: (r) => r.name },
-          { l: "Rol", v: (r) => r.role || "Entrenador" },
-          { l: "Clientes activos", v: (r) => cs(r.me ? { id: "" } : r).length, s: (r) => cs(r.me ? { id: "" } : r).length },
-          { l: "Cumplimiento", v: (r) => <Meter v={media(r.me ? { id: "" } : r)} /> },
-          { l: "", v: (r) => (r.me ? "" : <button className="s" onClick={() => colaboradorForm(k, k.S.team[r.id])}>Editar</button>) },
-        ]} />
-      <p className="note">Asigna un profesional a cada cliente desde Editar en su ficha.</p>
     </Pagina>
   );
 }

@@ -2,6 +2,7 @@
 import { supabase } from "@/lib/supabase";
 import { fallo } from "@/marketing/datos/sesion";
 import type { Agenda, Cita, Formulario, Persona } from "./logica";
+import { fichaDeUsuario } from "./ficha-usuario";
 import type { ReglasAtrib } from "./atribucion";
 import type { GrabCita, Grabs } from "./tipos";
 
@@ -18,6 +19,11 @@ export async function guardarPersona(p: Partial<Persona> & { empresa_id: string 
   const q = id ? supabase().from("mkt_equipo").update(resto).eq("id", id) : supabase().from("mkt_equipo").insert(resto);
   const { error } = await q;
   fallo(error);
+}
+/** Al dar acceso en Usuarios, su ficha del equipo (nombre y qué hace), para poder elegirla en calendarios y como coach de una clienta. */
+export async function guardarFichaUsuario(eid: string, u: { email: string; nombre: string; puesto: string }) {
+  const f = fichaDeUsuario(await leerEquipo(eid), u);
+  if (f) await guardarPersona({ ...f, empresa_id: eid });
 }
 export async function borrarPersona(id: string) {
   const { error } = await supabase().from("mkt_equipo").delete().eq("id", id);
