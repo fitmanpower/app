@@ -54,6 +54,28 @@ export function meses(n: Nutri) {
 }
 export type Mes = ReturnType<typeof meses>[number];
 
+const numMes = (iso: string) => +iso.slice(0, 4) * 12 + +iso.slice(5, 7) - 1;
+/** Meses que se pueden elegir para el Menú 1: de 5 meses atrás a 2 más adelante, y el que ya tenga. */
+export function mesesInicio(n: Nutri, hoy = hoyISO()) {
+  const a = numMes(hoy), ya = numMes(meses(n)[0].mes), xs = Array.from({ length: 8 }, (_, i) => a - 5 + i);
+  return (xs.includes(ya) ? xs : [...xs, ya].sort((x, y) => x - y)).map((x) => ({ mes: `${Math.floor(x / 12)}-${String((x % 12) + 1).padStart(2, "0")}-01`, txt: `${MESES[x % 12]} ${Math.floor(x / 12)}` }));
+}
+/**
+ * Cambia el mes del Menú 1. El menú que ya tenga se queda en su mes y cambia de número (con sus comidas hechas y su compra).
+ * null = no se puede: tiene varios menús, o el suyo quedaría fuera de los seis meses.
+ */
+export function moverInicio(n: Nutri, menus: Record<number, Doc>, inicio: string): { nutri: Nutri; menu: Doc | null; salto: number } | null {
+  const suyos = Object.values(menus), salto = numMes(meses(n)[0].mes) - numMes(inicio);
+  if (suyos.length > 1) return null;
+  const mo = suyos[0], a = mo ? mo.n + salto : 1;
+  if (a < 1 || a > 6) return null;
+  const nutri: Nutri = { ...n, inicio };
+  if (!mo) return { nutri, menu: null, salto };
+  nutri.done = Object.fromEntries(Object.entries(n.done || {}).filter(([key]) => key.startsWith(mo.n + "|")).map(([key, x]) => [a + key.slice(key.indexOf("|")), x]));
+  nutri.compra = n.compra?.[mo.n] ? { [a]: n.compra[mo.n] } : {};
+  return { nutri, menu: { ...mo, n: a, mes: meses(nutri)[a - 1].mes }, salto };
+}
+
 export function menusDe(S: Datos, cid: string): Record<number, Doc> {
   const out: Record<number, Doc> = {};
   for (const m of Object.values<Doc>(S.menus || {})) if (m.clientId === cid && m.n) { M.registrarDe(m.week); out[m.n] = m; }

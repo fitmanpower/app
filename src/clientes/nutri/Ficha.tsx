@@ -8,7 +8,7 @@ import type { Kit } from "../kit";
 import type { Doc } from "../modelo";
 import { Evaluacion, RellenarEvaluacion } from "./Evaluacion";
 import {
-  actual, clon, desbloqueado, estadoTxt, guardadas, meses, menusDe, nutriDe, racDia, reescalarBorradores, siguiente, todoCuadra,
+  actual, clon, desbloqueado, estadoTxt, guardadas, meses, mesesInicio, menusDe, moverInicio, nutriDe, racDia, reescalarBorradores, siguiente, todoCuadra,
   cambiarIngrediente, cuadraPlato, platoPara, vetadosDe, vetaDe, type Nutri,
 } from "./estado";
 import M from "./motor";
@@ -68,6 +68,21 @@ export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
   const conInicio = (nn: Nutri) => (nn.inicio ? nn : { ...nn, inicio: ms[0].mes });
   const ctx = { meals: n.meals, rac: n.rac, excl: veta };
   const cerrar = () => setModal(null);
+  /** Un plato de vuestro recetario para esa comida; el generador solo entra si ninguna receta le vale. */
+  const platoNuevo = (m: string, evitar: string[] = [], cuchara = false) => {
+    const rs = cuchara ? recetas?.filter((x) => x.cuchara) : recetas, { P, C, G } = n.rac[m];
+    return (rs?.length && P + C + G > 0 && otraReceta(rs, m, n.rac[m], op, evitar)) || M.generar(m, n.rac[m], { excl: veta, ...(cuchara ? { cuchara } : {}) });
+  };
+  const usadasEn = (week: any[], m: string): string[] => week.map((day) => day[m]?.rx?.id).filter(Boolean);
+  const cambiarInicio = (inicio: string) => {
+    const x = moverInicio(n, menus, inicio);
+    if (!x) return;
+    guardarN(x.nutri);
+    if (x.menu) putMenu(x.menu);
+    const s2 = x.menu ? x.menu.n : actual(meses(x.nutri)).n;
+    setSel(s2); setDia(0);
+    k.toast(x.menu && x.salto ? `Guardado. El menú que ya tenía sigue en su mes y ahora es el Menú ${s2}` : "Guardado");
+  };
 
   const setPlato = (d: number, m: string, r: any) => {
     if (!mo) return;
@@ -87,7 +102,7 @@ export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
       Object.values(menus).forEach((x) => {
         if (x.status !== "borrador") return;
         const week = clon(x.week);
-        week.forEach((day: any) => { if (!day[m]) day[m] = M.generar(m, n.rac[m], { excl: veta }); });
+        week.forEach((day: any) => { if (!day[m]) day[m] = platoNuevo(m, usadasEn(week, m)); });
         putMenu({ ...x, week, meals });
       });
     }
@@ -115,13 +130,13 @@ export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
   const cambiarDieta = (dieta: Dieta) => guardarN({ ...n, dieta }, "Dieta guardada. Las recetas nuevas ya la respetan; revisa los platos que ya tenía.");
 
   // ===== Crear y editar el menú =====
-  const crear = (how: "plantilla" | "hoja" | "auto" | "copy", tpl?: Doc) => {
+  const crear = (how: "plantilla" | "hoja" | "copy", tpl?: Doc) => {
     let week: any[];
     if (how === "copy" || tpl) {
       week = clon(tpl ? tpl.week : menus[sel - 1].week);
       M.registrarDe(week);
       week.forEach((day: any) => {
-        n.meals.forEach((m) => { if (day[m]) day[m] = M.aRaciones(day[m], n.rac[m], veta, m, n.dieta); else day[m] = M.generar(m, n.rac[m], { excl: veta }); });
+        n.meals.forEach((m) => { if (day[m]) day[m] = M.aRaciones(day[m], n.rac[m], veta, m, n.dieta); else day[m] = platoNuevo(m, usadasEn(week, m)); });
         Object.keys(day).forEach((m) => { if (!n.meals.includes(m)) delete day[m]; });
       });
     } else if (how === "hoja" && recetas?.length) week = semanaRecetario(recetas, n);
@@ -236,6 +251,12 @@ export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
               <span className="row"><button className="btn sm" type="button" onClick={() => resolver(x, ch.id, true)}>Aprobar</button><button className="btn sm" type="button" onClick={() => resolver(x, ch.id, false)}>Deshacer</button></span>
             </div>))}
         </div>)}
+      <label className="mesini"><span>El Menú 1 es el de</span>
+        <select value={ms[0].mes} disabled={Object.keys(menus).length > 1} onChange={(e) => cambiarInicio(e.target.value)}>
+          {mesesInicio(n).map((x) => <option key={x.mes} value={x.mes} disabled={!moverInicio(n, menus, x.mes)}>{x.txt}</option>)}
+        </select>
+        {!hayMenus && <span className="muted">Si ya lleva unos meses, elige el mes en que empezó.</span>}
+      </label>
       <div className="mtabs">{ms.map((x) => (
         <button key={x.n} type="button" className="mtab" aria-pressed={sel === x.n} onClick={() => { setSel(x.n); setDia(0); }}>
           <b>Menú {x.n}</b><span>{x.nombre} · {estadoTxt(menus, ms, x.n)}</span></button>))}
@@ -247,7 +268,6 @@ export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
           <div className="opts3">
             <button className="bigopt" type="button" onClick={() => (plantillas.length ? setModal({ t: "tpl" }) : crear("plantilla"))}><span className="ico">📋</span><b>Desde una plantilla</b><span>Plantilla FITMANPOWER, adaptada a sus raciones.</span></button>
             <button className="bigopt" type="button" disabled={!recetas} onClick={() => crear("hoja")}><span className="ico">📗</span><b>Con vuestro recetario</b><span>{!recetas ? "Cargando las recetas…" : recetas.length ? `Las que mejor encajan de vuestras ${M.miles(recetas.length)} recetas, ajustadas a sus raciones.` : "Las recetas de vuestra hoja, con cantidades según sus raciones."}</span></button>
-            <button className="bigopt" type="button" onClick={() => crear("auto")}><span className="ico">✨</span><b>Generar automático</b><span>7 días variados con el generador de recetas.</span></button>
             {prev && <button className="bigopt" type="button" onClick={() => crear("copy")}><span className="ico">↺</span><b>Copiar Menú {sel - 1}</b><span>El mismo menú, ajustado a sus raciones actuales.</span></button>}
           </div>
         </div>
@@ -288,9 +308,9 @@ export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
                 <button className="btn sm" type="button" onClick={() => setModal({ t: "pick", d: dia, m })}>Cambiar plato</button>
                 {r && <button className="btn sm" type="button" onClick={() => setModal({ t: "edit", d: dia, m })}>✎ Editar</button>}
                 <button className="btn sm" type="button" onClick={() => {
-                  const x = r?.rx && recetas?.length ? otraReceta(recetas, m, n.rac[m], op, mo.week.map((day: any) => day[m]?.rx?.id).filter(Boolean)) : M.generar(m, n.rac[m], { excl: veta });
+                  const x = platoNuevo(m, usadasEn(mo.week, m));
                   if (x) setPlato(dia, m, x); else k.toast("No encuentro otra receta con esas raciones");
-                }}>{r?.rx ? "📗 Otra receta" : "✨ Otro automático"}</button>
+                }}>📗 Otra receta</button>
                 {r && !ok && <button className="btn sm" type="button" onClick={() => {
                   if (r.rx) {
                     const y = M.aRaciones(r, n.rac[m], veta, m, n.dieta);
@@ -301,7 +321,7 @@ export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
                   const x = M.ajustar(r.items, n.rac[m], veta);
                   const name = x.added.length ? r.name + " con " + x.added.map((f: any) => f.t).join(" y ") : r.name;
                   setPlato(dia, m, { ...r, name, items: x.items });
-                  if (!M.fits(x.items, n.rac[m])) k.toast("No cuadra del todo: retócalo con «Editar» o pulsa «Otro automático»");
+                  if (!M.fits(x.items, n.rac[m])) k.toast("No cuadra del todo: retócalo con «Editar» o pulsa «Otra receta»");
                   else if (x.added.length) k.toast("Ajustado: añadido " + x.added.map((f: any) => f.t).join(" y "));
                 }}>Ajustar</button>}
               </div>
@@ -316,12 +336,12 @@ export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
   if (modal?.t === "pick") {
     const { d, m } = modal;
     const list = M.libAll(lib).filter((r: any) => r.meal === M.MK[m]);
-    const gen = (cuchara?: boolean) => { const x = M.generar(m, n.rac[m], { excl: veta, cuchara }); if (x) setPlato(d, m, x); else k.toast("No encuentro platos con esas raciones"); cerrar(); };
+    const gen = (cuchara?: boolean) => { const x = platoNuevo(m, usadasEn(mo?.week || [], m), cuchara); if (x) setPlato(d, m, x); else k.toast("No encuentro platos con esas raciones"); cerrar(); };
     ventana = (
       <Hoja cerrar={cerrar}>
         <p className="eyebrow">{M.DAYS[d]} · {M.MN[m]}</p><h4>Elige el plato</h4>
-        <button className="opt gen" type="button" onClick={() => gen()}><span>✨ Generar uno nuevo automáticamente</span><b>→</b></button>
-        {["comida", "cena"].includes(m) && <button className="opt gen" type="button" onClick={() => gen(true)}><span>🥣 Generar un plato de cuchara</span><b>→</b></button>}
+        <button className="opt gen" type="button" onClick={() => gen()}><span>📗 Elegir una receta por mí</span><b>→</b></button>
+        {["comida", "cena"].includes(m) && <button className="opt gen" type="button" onClick={() => gen(true)}><span>🥣 Elegir un plato de cuchara</span><b>→</b></button>}
         <button className="opt gen" type="button" onClick={() => setModal({ t: "nueva", d, m })}><span>✎ Crear una receta a mano</span><b>→</b></button>
         {recetas && recetas.length > 0 && <ElegirReceta recetas={recetas} n={n} m={m} poner={(r) => { setPlato(d, m, hacerPlato(r, m, n.rac[m], op)); cerrar(); }} />}
         <p className="lbl">{recetas?.length ? "Las de siempre" : "Del recetario"}</p>
@@ -375,9 +395,9 @@ export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
     ventana = (
       <Hoja cerrar={cerrar}>
         <p className="eyebrow">Menú {sel}</p><h4>¿Generar una semana nueva?</h4>
-        <p className="sub">Se reemplazan todos los platos de este menú.</p>
+        <p className="sub">Se reemplazan todos los platos de este menú por otros de vuestro recetario.</p>
         <div className="row"><button className="btn" type="button" onClick={cerrar}>Cancelar</button>
-          <button className="btn k" type="button" onClick={() => { putMenu({ ...mo, week: M.semana(ctx, "auto") }); cerrar(); }}>✨ Generar semana nueva</button></div>
+          <button className="btn k" type="button" disabled={!recetas} onClick={() => { putMenu({ ...mo, week: recetas?.length ? semanaRecetario(recetas, n) : M.semana(ctx, "hoja") }); cerrar(); }}>✨ Generar semana nueva</button></div>
       </Hoja>);
   }
 
