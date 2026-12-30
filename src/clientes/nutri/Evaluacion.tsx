@@ -43,6 +43,7 @@ export function Evaluacion({ n, guardar, aplicar, editar }: { n: Nutri; guardar:
             <tr><td>Hidratos</td><td>{k.hcG} g</td><td><b>{M.fmt(k.rC)}</b></td></tr>
             <tr className="tot"><td>Total</td><td>{Math.round(k.obj)} kcal</td><td><b>{k.rac} raciones</b></td></tr>
           </tbody></table>
+          {k.rP + k.rG + k.rC !== k.rac && <p className="muted small">Cada fila se redondea a medias raciones. Manda el total, que sale de los gramos exactos.</p>}
         </>}
         <p className={"sendmode " + (fl.atracones ? "warn" : "")}>Forma de enviarlo: <b>{fl.atracones ? "SIN CANTIDADES" : "CON CANTIDADES"}</b>{fl.atracones ? " · ha marcado que tiene atracones" : ""}</p>
         <label className="chk"><input type="checkbox" checked={!!n.noQty} onChange={(e) => guardar({ ...n, noQty: e.target.checked })} /> Ocultar los gramos en su app (verá solo raciones)</label>
