@@ -7,7 +7,9 @@ import { addD, daysBetween, DL, fd, fdy, ini, MESL, mon, num, pd, today, TT, ds 
 import { siguientesDe, assignProgram, checkForm, clientForm, completeTask, delCheck, delMetric, metricForm, taskForm } from "../acciones";
 import { apareceEl } from "../altas";
 import { R, useKit, type Kit } from "../kit";
-import { moverPrograma, porHacer } from "../mover";
+import { diaEn, MenuSoltar, type Modo } from "../MenuSoltar";
+import { archivadoAlDuplicar, copiaTarea, duplicarPrograma, grupoPrograma, moverPrograma, porHacer } from "../mover";
+import { uid } from "../datos";
 import { ACAT, logros, Pregunta } from "../logros";
 import { Pagina } from "../Marco";
 import { duracion, fin, useProgramas } from "../programas";
@@ -32,13 +34,13 @@ export const PESTANAS: [string, string, string, string][] = [
 // ===== Planificación =====
 /** Lo que se está arrastrando en el calendario: una tarea o un programa entero, y el día desde el que se cogió. */
 type Arrastre = { tipo: "tarea" | "programa"; id: string; desde: string };
-/** Día del calendario bajo el puntero (la barra de un programa tapa varios días, así que no vale con el elemento). */
-const diaEn = (e: React.DragEvent) => document.elementsFromPoint(e.clientX, e.clientY).map((x) => (x as HTMLElement).dataset?.dia).find(Boolean) || "";
+type Soltado = { a: Arrastre; dia: string; x: number; y: number; modo: Modo };
 
 function Planificacion({ k, c }: { k: Kit; c: any }) {
   const { ui, setUi, d } = k;
   const [arr, setArr] = useState<Arrastre | null>(null);
   const [sobre, setSobre] = useState("");
+  const [soltado, setSoltado] = useState<Soltado | null>(null);
   const espera = useRef(0);
   const id = c.id, base = new Date();
   base.setDate(1); base.setMonth(base.getMonth() + ui.calM);
@@ -54,14 +56,32 @@ function Planificacion({ k, c }: { k: Kit; c: any }) {
     e.dataTransfer.setData("text/fpm-cal", xid);
     setArr({ tipo, id: xid, desde: diaEn(e) });
   };
+  // Programas con algo pendiente: se pueden mover. Los acabados, solo duplicar.
+  const movibles = new Set(d.tasksOf(id).filter((t) => t.programId && porHacer(t)).map(grupoPrograma));
   const acabar = () => { setArr(null); setSobre(""); espera.current = 0; };
-  const soltar = (dia: string) => {
-    const a = arr, n = a && a.desde && dia ? daysBetween(a.desde, dia) : 0;
+  const soltar = (e: React.DragEvent) => {
+    const a = arr, dia = diaEn(e);
     acabar();
-    if (!a || !n) return;
+    if (a && a.desde && dia && dia !== a.desde) setSoltado({ a, dia, x: e.clientX, y: e.clientY, modo: a.tipo === "programa" && !movibles.has(a.id) ? "duplicar" : "mover" });
+  };
+  const aplicar = (modo: Modo) => {
+    if (!soltado) return;
+    const { a, dia } = soltado, n = daysBetween(a.desde, dia);
+    setSoltado(null);
     const antes: { id: string; date: string }[] = [], ficha = k.S.clients[id], archivo = ficha?.archiveOn;
     const fechar = (xs: { id: string; date: string }[]) => xs.forEach((x) => { const t = k.S.tasks[x.id]; if (t) k.put("tasks", { ...t, date: x.date }, true); });
     const archivar = (f: any) => k.put("clients", { ...k.S.clients[id], archiveOn: f }, true);
+    if (modo === "duplicar") {
+      const t = k.S.tasks[a.id];
+      const copias = a.tipo === "programa" ? duplicarPrograma(d.tasksOf(id), a.id, n, uid) : t ? [copiaTarea(t, uid(), addD(String(t.date), n))] : [];
+      if (!copias.length) return;
+      const arch = a.tipo === "programa" ? archivadoAlDuplicar(d.tasksOf(id), a.id, n, archivo as string | undefined) : null;
+      copias.forEach((x) => k.put("tasks", x, true));
+      if (arch) archivar(arch);
+      k.pintar();
+      k.toast(a.tipo === "programa" ? `Programa duplicado: ${copias.length} ${copias.length === 1 ? "tarea" : "tareas"}` : `«${t.title}» duplicada el ${fd(dia)}`, () => { copias.forEach((x) => k.del("tasks", x.id)); if (arch) { archivar(archivo); k.pintar(); } });
+      return;
+    }
     if (a.tipo === "tarea") {
       const t = k.S.tasks[a.id];
       if (!t) return;
@@ -130,10 +150,11 @@ function Planificacion({ k, c }: { k: Kit; c: any }) {
   const by: Record<string, any[]> = {};
   ts.forEach((t) => (by[t.date] = by[t.date] || []).push(t));
   // Barra gris del programa: desde su primera hasta su última tarea, cortada por semanas.
-  const progs: Record<string, { a: string; b: string; name: string }> = {};
+  const progs: Record<string, { a: string; b: string; prog: string; name: string }> = {};
   for (const t of d.tasksOf(id)) {
-    if (!t.programId) continue;
-    const r = progs[t.programId] || (progs[t.programId] = { a: t.date, b: t.date, name: k.S.programs[t.programId]?.name || String(t.programName || "Programa").replace(/ · semana \d+$/, "") });
+    const g = grupoPrograma(t);
+    if (!t.programId || !g) continue;
+    const r = progs[g] || (progs[g] = { a: t.date, b: t.date, prog: t.programId, name: k.S.programs[t.programId]?.name || String(t.programName || "Programa").replace(/ · semana \d+$/, "") });
     if (t.date < r.a) r.a = t.date;
     if (t.date > r.b) r.b = t.date;
   }
@@ -141,26 +162,28 @@ function Planificacion({ k, c }: { k: Kit; c: any }) {
   const barras = (lunes: string) => {
     const dom = addD(lunes, 6);
     const sw = semanaDe(c, lunes);
-    const extra = sw != null && llam.has(sw) ? [{ pid: "llamada", ini0: 0, n: 7, txt: `Semana ${sw} · llamada de seguimiento`, llamada: true }] : [];
+    const extra = sw != null && llam.has(sw) ? [{ pid: "llamada", prog: "", ini0: 0, n: 7, txt: `Semana ${sw} · llamada de seguimiento`, llamada: true }] : [];
     return [...extra, ...Object.entries(progs).filter(([, r]) => r.a <= dom && r.b >= lunes).map(([pid, r]) => {
       const a = r.a > lunes ? r.a : lunes, b = r.b < dom ? r.b : dom;
       const ini0 = Math.round((pd(a).getTime() - pd(lunes).getTime()) / 864e5);
       const n = Math.round((pd(b).getTime() - pd(a).getTime()) / 864e5) + 1;
       const sem = Math.floor((pd(lunes).getTime() - pd(mon(r.a)).getTime()) / (7 * 864e5)) + 1;
-      return { pid, ini0, n, txt: `${r.name} · semana ${sem}`, llamada: false };
+      return { pid, prog: r.prog, ini0, n, txt: `${r.name} · semana ${sem}`, llamada: false };
     })];
   };
-  // Días en los que caería lo que se arrastra (un programa ocupa varios).
-  const n = arr?.desde && sobre ? daysBetween(arr.desde, sobre) : 0;
-  const pend = arr?.tipo === "programa" ? d.tasksOf(id).filter((t) => t.programId === arr.id && porHacer(t)).map((t) => String(t.date)).sort() : [];
-  const cae = (dd: string) => !!arr && !!sobre && (arr.tipo === "tarea" ? dd === sobre : !!pend.length && dd >= addD(pend[0], n) && dd <= addD(pend[pend.length - 1], n));
-  const movibles = new Set(k.editor ? d.tasksOf(id).filter((t) => t.programId && porHacer(t)).map((t) => t.programId) : []);
+  // Días en los que caería lo que se arrastra (un programa ocupa varios; al duplicarlo cuenta también lo ya hecho).
+  const act = arr ?? soltado?.a, hasta = arr ? sobre : soltado?.dia;
+  const n = act?.desde && hasta ? daysBetween(act.desde, hasta) : 0;
+  const delProg = act?.tipo === "programa" ? d.tasksOf(id).filter((t) => grupoPrograma(t) === act.id) : [];
+  const pend = delProg.filter(porHacer), todo = !pend.length || (!arr && soltado?.modo === "duplicar");
+  const dias = (todo ? delProg : pend).map((t) => String(t.date)).sort();
+  const cae = (dd: string) => !!act && !!hasta && (act.tipo === "tarea" ? dd === hasta : !!dias.length && dd >= addD(dias[0], n) && dd <= addD(dias[dias.length - 1], n));
   return <>
     {head}
     <div className="cal"
       onDragOver={(e) => { if (!arr) return; const dia = diaEn(e); if (dia) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; } if (dia !== sobre) setSobre(dia); }}
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setSobre(""); }}
-      onDrop={(e) => { if (!arr) return; e.preventDefault(); soltar(diaEn(e)); }}>
+      onDrop={(e) => { if (!arr) return; e.preventDefault(); soltar(e); }}>
       {DL.map((x) => <div key={x} className="dh">{x}</div>)}
       {cells.map((dd, i) => {
         const l = (by[dd] || []).sort((a, b) => (a.type > b.type ? 1 : -1));
@@ -169,15 +192,17 @@ function Planificacion({ k, c }: { k: Kit; c: any }) {
           <div key={dd} data-dia={dd} className={`c ${cae(dd) ? "cae" : ""} ${dd.slice(0, 7) !== first.slice(0, 7) ? "out" : ""} ${dd === today() ? "td" : ""}`} onClick={() => taskForm(k, id, dd)}>
             <div className="n">{pd(dd).getDate()}</div>
             {bs.map((b) => b.ini0 === col
-              ? b.llamada ? <span key={b.pid} className="cal-prog llamada" style={{ "--n": b.n } as React.CSSProperties} title={b.txt}><Icono k="video" />{b.txt}</span> : <Link key={b.pid} href={R.libreria("programas/" + b.pid)} className={`cal-prog ${arr?.id === b.pid ? "cogida" : ""}`} style={{ "--n": b.n } as React.CSSProperties} title={b.txt}
-                draggable={movibles.has(b.pid)} onDragStart={movibles.has(b.pid) ? coger("programa", b.pid) : (e) => e.preventDefault()} onDragEnd={acabar} onClick={(e) => e.stopPropagation()}><Icono k="grid" />{b.txt}</Link>
+              ? b.llamada ? <span key={b.pid} className="cal-prog llamada" style={{ "--n": b.n } as React.CSSProperties} title={b.txt}><Icono k="video" />{b.txt}</span> : <Link key={b.pid} href={R.libreria("programas/" + b.prog)} className={`cal-prog ${arr?.id === b.pid ? "cogida" : ""}`} style={{ "--n": b.n } as React.CSSProperties} title={b.txt}
+                draggable={k.editor} onDragStart={k.editor ? coger("programa", b.pid) : (e) => e.preventDefault()} onDragEnd={acabar} onClick={(e) => e.stopPropagation()}><Icono k="grid" />{b.txt}</Link>
               : <span key={b.pid} className="cal-prog-h" aria-hidden />)}
             {l.map((t) => chip(t, undefined, k.editor))}
           </div>
         );
       })}
     </div>
-    <p className="note">Pulsa un día para añadir una tarea, o una tarea para completarla o editarla.{k.editor && " Arrastra una tarea a otro día para moverla, o la barra gris para mover el programa entero (lo ya hecho se queda en su día)."}</p>
+    <p className="note">Pulsa un día para añadir una tarea, o una tarea para completarla o editarla.{k.editor && " Arrastra una tarea o la barra gris de un programa a otro día para moverlo o duplicarlo."}</p>
+    {soltado && <MenuSoltar key={soltado.dia + soltado.a.id} x={soltado.x} y={soltado.y} titulo={fd(soltado.dia)} soloDuplicar={soltado.a.tipo === "programa" && !movibles.has(soltado.a.id)}
+      apuntar={(modo) => { if (modo !== soltado.modo) setSoltado({ ...soltado, modo }); }} elegir={aplicar} cerrar={() => setSoltado(null)} />}
   </>;
 }
 
