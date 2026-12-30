@@ -42,3 +42,12 @@ test("la semana rellena todas las comidas y lo guardado lleva sus alimentos", ()
   assert.equal(w.length, 7);
   for (const d of M.semanaConAl(w)) assert.ok(d.comida.items.length);
 });
+
+test("los huevos que se miden por unidades también salen enteros", () => {
+  const huevos = id("huevos cocidos"), [r] = leerRecetas([{ ...base, id: "T9", n: "Huevos con pan", in: [[huevos, 2], [id("pan integral"), 45]], st: ["Cuece los huevos."] }]);
+  for (const P of [0.5, 0.75, 1, 1.25, 1.5]) {
+    const [x, n] = hacerPlato(r, "cena", { P, C: 1, G: P }).items[0];
+    const uds = n * M.byId(x).u;
+    assert.ok(Math.abs(uds - Math.round(uds)) < 1e-9 && uds >= 1 && uds <= 3, `${P}: ${uds}`);
+  }
+});

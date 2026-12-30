@@ -2,6 +2,7 @@
 // como un plato del menú (con sus ingredientes en raciones). El plato guarda lo justo de la receta (`rx`) para poder
 // rehacerlo si cambian las raciones, sin tener que cargar el recetario.
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { deDespensa, familia, libresDePasos } from "../familias.ts";
 import M from "../motor.ts";
 import { normalizar, type TipoAlimento, type Unidad } from "./clasificar.ts";
 import { nombreConCambio, pasosConCambio, pasosDe } from "./preparacion.ts";
@@ -193,11 +194,39 @@ function elegir(cands: Candidata[], n: number, usadas: Set<string>): RecetaMenu[
   return [...primero, ...unicas.filter((r) => !primero.includes(r))].slice(0, n);
 }
 
+/** Lo que hay que comprar para una receta, sin contar la despensa ni las pizcas. */
+const compraDe = (r: RecetaMenu) => new Set([...r.ingredientes.filter((i) => !esPizca(i)).map((i) => i.alimento.nombre), ...libresDePasos(r.pasos)].filter((x) => !deDespensa(x)).map((x) => familia(x).nombre));
+const principal = (r: RecetaMenu) => { const i = r.ingredientes.find((x) => x.alimento.tipo.includes("P") && !esPizca(x)); return i ? familia(i.alimento.nombre).nombre : ""; };
+
+/**
+ * n recetas que cuadran y aprovechan lo que ya se compra para el resto de la semana, para que la lista de la compra sea corta.
+ * Dentro de una misma comida se evita repetir el tipo de plato y el alimento principal. `compra` se va llenando.
+ */
+function elegirCompartiendo(cands: Candidata[], n: number, usadas: Set<string>, compra: Set<string>): RecetaMenu[] {
+  const lista = cands.filter((x) => !usadas.has(x.receta.id)), propias = lista.filter((x) => x.cuadra && x.receta.comida === cands[0]?.receta.comida);
+  if (propias.length < n) { const rs = elegir(cands, n, usadas); rs.forEach((r) => compraDe(r).forEach((f) => compra.add(f))); return rs; }
+  // Solo se mira una parte al azar: así cada menú sale distinto.
+  const bolsa = propias.map((x) => ({ r: x.receta, compra: compraDe(x.receta), azar: Math.random() })).sort((a, b) => a.azar - b.azar).slice(0, Math.max(n * 5, Math.ceil(propias.length / 2)));
+  const out: RecetaMenu[] = [], veces = (de: (r: RecetaMenu) => string, r: RecetaMenu) => out.filter((x) => de(x) && de(x) === de(r)).length;
+  while (out.length < n) {
+    let mejor: (typeof bolsa)[number] | null = null, menos = Infinity;
+    for (const x of bolsa) {
+      if (out.some((r) => r.nombre === x.r.nombre)) continue;
+      const pega = [...x.compra].filter((f) => !compra.has(f)).length + 1.5 * veces(principal, x.r) + 0.5 * veces((r) => r.categoria, x.r) + x.azar;
+      if (pega < menos) { menos = pega; mejor = x; }
+    }
+    if (!mejor) break;
+    out.push(mejor.r);
+    mejor.compra.forEach((f) => compra.add(f));
+  }
+  return out;
+}
+
 /** Una semana entera con las recetas del recetario, sin repetir ninguna. Si no hay bastantes, completa el generador. */
 export function semanaRecetario(recetas: RecetaMenu[], c: { meals: string[]; rac: Record<string, PCG>; excl?: string[]; dieta?: Dieta }): any[] {
-  const week: any[] = Array.from({ length: 7 }, () => ({})), usadas = new Set<string>(), op = { excl: c.excl, dieta: c.dieta };
+  const week: any[] = Array.from({ length: 7 }, () => ({})), usadas = new Set<string>(), op = { excl: c.excl, dieta: c.dieta }, compra = new Set<string>();
   for (const m of c.meals) {
-    const rs = totalRaciones(c.rac[m]) > 0 ? elegir(recetasPara(recetas, m, c.rac[m], op), 7, usadas) : [];
+    const rs = totalRaciones(c.rac[m]) > 0 ? elegirCompartiendo(recetasPara(recetas, m, c.rac[m], op), 7, usadas, compra) : [];
     for (let d = 0; d < 7; d++) {
       const r = rs[d];
       if (r) usadas.add(r.id);

@@ -34,6 +34,23 @@ export function Contador({ k, v, cambiar, min = 0, max = 6, paso = 0.5 }: { k: s
   );
 }
 
+/** Lo que se pesa de un ingrediente. En los guisos, lo de la olla entera; si es «sin cantidades», solo raciones. */
+export function cantidadDe(r: any, i: number, sinCantidades?: boolean): string {
+  const [id, n] = r.items[i], f = M.byId(id), olla = r.cuchara;
+  if (sinCantidades) return f.libre ? (f.pizca ? "un poco" : "libre") : M.fmt(n) + " rac.";
+  return M.amt(f, olla && i < olla.n ? (n / olla.factor) * olla.personas : n);
+}
+
+/** Cuánto servirse de un guiso y qué hacer con lo que sobra. */
+export function Reparto({ r, sinCantidades }: { r: any; sinCantidades?: boolean }) {
+  const olla = r.cuchara;
+  return (
+    <p className="reparto"><b>{sinCantidades || !olla.gramos ? "Sirve su parte del guiso." : `Sirve unos ${olla.gramos} g de guiso ya cocinado.`}</b>{" "}
+      {!sinCantidades && olla.total ? `La olla entera pesa unos ${M.fmt(olla.total)} g: pésala vacía y llena, y remueve bien antes de servir. ` : ""}
+      {sinCantidades ? "" : `Cada una de las ${olla.personas} raciones de la receta lleva ${olla.aporte}. `}Lo que sobre aguanta 3 o 4 días en la nevera o 3 meses congelado.</p>
+  );
+}
+
 /** Ingredientes de un plato: grupo, raciones, medida casera y cantidad (o solo raciones si es «sin cantidades»). */
 export function Ingredientes({ r, onSwap, sinCantidades }: { r: any; onSwap?: (i: number) => void; sinCantidades?: boolean }) {
   const olla = r.cuchara, n0 = olla?.n ?? 0;
@@ -45,16 +62,14 @@ export function Ingredientes({ r, onSwap, sinCantidades }: { r: any; onSwap?: (i
         if (!f) return null;
         return (
           <li key={i}><span className={"dot d" + (f.m || "V")} /><span>{f.n}<small className="mac">{f.pizca ? "Poca cantidad, no cuenta" : f.libre ? "Libre" : <>{M.MACN[f.m] || f.m}: {M.fmt(n)} rac.{olla && i < n0 ? " en su parte" : ""}</>}{olla && i >= n0 ? " · aparte, para completar" : ""}{f.casa ? " · " + f.casa : ""}</small></span>
-            <b>{f.libre && sinCantidades ? (f.pizca ? "un poco" : "libre") : sinCantidades ? M.fmt(n) + " rac." : M.amt(f, olla && i < n0 ? (n / olla.factor) * olla.personas : n)}</b>
+            <b>{cantidadDe(r, i, sinCantidades)}</b>
             {onSwap && !f.libre ? <button className="swap" type="button" onClick={() => onSwap(i)} aria-label={"Cambiar " + f.n}>⇄</button> : <span />}
           </li>
         );
       })}
       {r.veg?.length > 0 && <li><span className="dot dV" /><span>{r.src === "auto" ? "Verduras" : "Libre"}: {r.veg.join(", ")}</span><b>libre</b><span /></li>}
     </ul>
-    {olla && <p className="reparto"><b>{sinCantidades || !olla.gramos ? "Sirve su parte del guiso." : `Sirve unos ${olla.gramos} g de guiso ya cocinado.`}</b>{" "}
-      {!sinCantidades && olla.total ? `La olla entera pesa unos ${M.fmt(olla.total)} g: pésala vacía y llena, y remueve bien antes de servir. ` : ""}
-      {sinCantidades ? "" : `Cada una de las ${olla.personas} raciones de la receta lleva ${olla.aporte}. `}Lo que sobre aguanta 3 o 4 días en la nevera o 3 meses congelado.</p>}
+    {olla && <Reparto r={r} sinCantidades={sinCantidades} />}
   </>);
 }
 

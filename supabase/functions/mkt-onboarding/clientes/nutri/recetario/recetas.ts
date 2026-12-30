@@ -236,9 +236,10 @@ export function gramosPorUnidad(casera: string): number | null {
   return m ? Number(m[1].replace(',', '.')) : null
 }
 
-/** Huevos, claras y yemas: siempre en unidades enteras. */
-export function vaPorUnidades(alimento: Pick<AlimentoReceta, 'nombre' | 'casera'>): number | null {
-  return /\b(huevos?|claras?|yemas?)\b/.test(normalizar(alimento.nombre)) ? gramosPorUnidad(alimento.casera) : null
+/** Huevos, claras y yemas: siempre en unidades enteras. Devuelve cuánto es 1 unidad (1 si ya se mide en unidades). Las claras de bote van en gramos. */
+export function vaPorUnidades(alimento: Pick<AlimentoReceta, 'nombre' | 'casera' | 'unidad'>): number | null {
+  if (!/\b(huevos?|claras?|yemas?)\b/.test(normalizar(alimento.nombre))) return null
+  return alimento.unidad === 'ud' ? 1 : gramosPorUnidad(alimento.casera)
 }
 
 /** Redondeo para la cocina: medias por debajo de 5, enteros hasta 50 y de 5 en 5 a partir de ahí. */
