@@ -670,16 +670,21 @@ function calc(c){ const a = c.eval.a; const num = x => parseFloat(String(x||'').
   return {imc, graso, clas, pIdeal, usaIdeal: clas!=='Peso normal', tmb, pasos, fa, gasto, objStd, objAlt, obj, deficit, protG, grasaG, hcG, rP, rG, rC, rac: total}; }
 function flags(a){ const sit = a.situaciones || []; return {atracones: sit.includes(TRANCE), gym: a.dondeEntrena==='En gimnasio', rack: (a.equipo||[]).includes('Rack'), ajuste: a.dolor==='Sí' || a.contra==='Sí'}; }
 const MEALSBY = {'3':['desayuno','comida','cena'], '4':['desayuno','comida','merienda','cena'], '5':['desayuno','media','comida','merienda','cena']};
-function presetFor(n){ const key = String(n).replace('.',','); if(PRESETS[key]) return JSON.parse(JSON.stringify(PRESETS[key])); const base = PRESETS['11'], f = n/11, out = {};
-  Object.keys(base).forEach(m => { out[m] = {}; ['P','C','G'].forEach(k => out[m][k] = base[m][k] ? Math.max(.5, Math.round(base[m][k]*f*2)/2) : 0); }); return out; }
+// Modelo de raciones más cercano por abajo (con menos de 10, el de 10); lo que falte o sobre lo cuadra repartir().
+function presetFor(n){ const ks = Object.keys(PRESETS).map(Number).sort((a,b) => a-b); return JSON.parse(JSON.stringify(PRESETS[String(ks.filter(k => k <= n).pop() || ks[0])])); }
+// Raciones de cada comida que suman justo n. Se parte del modelo y se quita o se pone de media en media: primero hidratos, luego grasa y al final proteína.
+function repartir(meals, n){ const P0 = presetFor(n), rac = {}; meals.forEach(m => { rac[m] = Object.assign({}, m==='merienda' || m==='media' ? P0.snack : P0[m]); });
+  const suma = () => meals.reduce((a,m) => a + rac[m].P + rac[m].C + rac[m].G, 0); const pral = ['cena','comida','desayuno'].filter(m => meals.includes(m));
+  while(suma() - n >= .5){ let hay = false; for(const k of ['C','G','P']){ const m = ['desayuno','comida','cena'].filter(x => meals.includes(x) && rac[x][k] > .5).sort((a,b) => rac[b][k]-rac[a][k])[0]; if(m){ rac[m][k] -= .5; hay = true; break; } } if(!hay) break; }
+  while(pral.length && n - suma() >= .5){ const m = pral.slice().sort((a,b) => rac[a].C-rac[b].C)[0]; rac[m].C += .5; }
+  return rac; }
 function applyEval(c, racN){ const a = c.eval.a; c.meals = (MEALSBY[a.comidas] || MEALSBY['4']).slice(); const P0 = presetFor(racN);
-  ['desayuno','comida','cena'].forEach(m => c.rac[m] = Object.assign({}, P0[m]));
   // Snacks flexibles como en vuestros menús modelo: 1 o 2 snacks (merienda y media mañana) con sus raciones
-  const sn = ['merienda','media'].slice(0, P0.snacks || 1); sn.forEach(m => { if(!c.meals.includes(m)) c.meals.push(m); c.rac[m] = Object.assign({}, P0.snack); });
-  c.meals.sort((x,y) => ALLM.indexOf(x) - ALLM.indexOf(y)); }
+  ['merienda','media'].slice(0, P0.snacks || 1).forEach(m => { if(!c.meals.includes(m)) c.meals.push(m); });
+  c.meals.sort((x,y) => ALLM.indexOf(x) - ALLM.indexOf(y)); Object.assign(c.rac, repartir(c.meals, racN)); }
 // ===== API para la app =====
 function generar(meal, rac, opts){ opts = opts || {}; GENCUCH = !!opts.cuchara; GENEXCL = opts.excl || []; try { return genRecipe(meal, rac, opts.avoid); } finally { GENCUCH = false; GENEXCL = []; } }
 function semana(c, how){ return weekFrom(c, how); }
 function excluido(f, excl){ const prev = EXCL; EXCL = excl || []; try { return isExcl(f); } finally { EXCL = prev; } }
-const M: any = { generar, semana, excluido, F, VEG, SAB, MN, ALLM, DAYS, MK, MKN, MACN, PRESETS, PASOS, TRANCE, MEALSBY, byId, norm, fmt, amt, totals, scaleTo, fits, ajustar, allocTo, clampRange, classify, dishType, prepFor, renameDish, afterSwap, libAll, fromLib, fromPlantilla, eqList, eqGroup, fitsTope, dishEmoji, dayRac, calc, flags, exclFrom, presetFor, applyEval, cap1 };
+const M: any = { generar, semana, excluido, F, VEG, SAB, MN, ALLM, DAYS, MK, MKN, MACN, PRESETS, PASOS, TRANCE, MEALSBY, byId, norm, fmt, amt, totals, scaleTo, fits, ajustar, allocTo, clampRange, classify, dishType, prepFor, renameDish, afterSwap, libAll, fromLib, fromPlantilla, eqList, eqGroup, fitsTope, dishEmoji, dayRac, calc, flags, exclFrom, presetFor, repartir, applyEval, cap1 };
 export default M;

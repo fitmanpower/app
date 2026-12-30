@@ -29,3 +29,15 @@ test("con las respuestas nuevas sale un menú sin lo que ha quitado", () => {
 test("lo contestado en la evaluación larga se sigue leyendo", () => {
   const xs = leidas({ fortalezas: "Constancia", nombre: "Ana", fPdes: ["Huevo", "Yogur"] }); assert.deepEqual(xs.map((x: { v: string }) => x.v), ["Ana", "Constancia", "Huevo, Yogur"]);
 });
+test("las raciones del menú suman las de la calculadora y ninguna comida queda vacía", () => {
+  type R = Record<string, { P: number; C: number; G: number }>;
+  const suma = (r: { P: number; C: number; G: number }) => r.P + r.C + r.G;
+  for (const comidas of ["3", "4", "5"]) for (let n = 7; n <= 24; n++) {
+    const c = { meals: [] as string[], rac: {} as R, eval: { a: { comidas } } }; M.applyEval(c, n);
+    assert.equal(c.meals.reduce((t, m) => t + suma(c.rac[m]), 0), n, `${n} raciones, ${comidas} comidas`);
+    for (const m of c.meals) { assert.ok(suma(c.rac[m]) > 0, `${m} vacía con ${n} y ${comidas}`); if (n < 18) assert.ok(M.generar(m, c.rac[m]), `sin platos: ${m} con ${n} y ${comidas}`); }
+  }
+  // Los modelos del equipo siguen igual.
+  const c = { meals: [] as string[], rac: {} as R, eval: { a: { comidas: "4" } } }; M.applyEval(c, 10);
+  for (const m of ["desayuno", "comida", "cena"]) assert.deepEqual(c.rac[m], M.PRESETS["10"][m]); assert.deepEqual(c.rac.merienda, M.PRESETS["10"].snack);
+});

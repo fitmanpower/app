@@ -34,6 +34,9 @@ export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
   const mes = ms[sel - 1];
   const mo = menus[sel];
   const dr = racDia(n);
+  // Con qué empezar: lo que dice su calculadora. Sin evaluación (o sin peso, altura o edad), 11 raciones.
+  const calc: any = n.eval ? M.calc({ eval: n.eval, pasos: n.pasos, deficit: n.deficit }) : null;
+  const racIni: number = calc && !calc.sinPeso ? calc.rac : 11, comIni = n.eval?.a.comidas || "4";
   const lib = guardadas(k.S);
 
   const guardarN = (nn: Nutri, msg?: string) => { k.put("clients", { ...c, nutri: nn }); if (msg) k.toast(msg); };
@@ -72,16 +75,12 @@ export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
     reescalarBorradores(menus, nn, putMenu, m);
   };
   const preset = (p: string) => {
-    const P0 = M.PRESETS[p];
-    const rac = clon(n.rac);
-    ["desayuno", "comida", "cena"].forEach((m) => { if (n.meals.includes(m)) rac[m] = { ...P0[m] }; });
-    ["merienda", "media"].forEach((m) => { if (n.meals.includes(m)) rac[m] = { ...P0.snack }; });
-    const nn = { ...n, rac };
+    const nn = { ...n, rac: { ...clon(n.rac), ...M.repartir(n.meals, +p) } };
     guardarN(nn, `Raciones de ${p} aplicadas. Revisa cada comida si hace falta.`);
     reescalarBorradores(menus, nn, putMenu);
   };
   const aplicarEval = (racN: number) => {
-    const x: any = { meals: [...n.meals], rac: clon(n.rac), eval: n.eval };
+    const x: any = { meals: [...n.meals], rac: clon(n.rac), eval: n.eval || { a: {} } };
     M.applyEval(x, racN);
     const nn = conInicio({ ...n, meals: x.meals, rac: x.rac });
     guardarN(nn, `Aplicadas ${M.fmt(racN)} raciones y ${x.meals.length} comidas. Ya puedes crear su Menú 1.`);
@@ -142,7 +141,7 @@ export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
   const cab = (
     <div className="pagehead">
       <div>
-        <p className="muted" style={{ margin: 0 }}>{n.meals.length ? n.meals.map((m) => M.MN[m]).join(" · ") + ` — ${M.fmt(dr.P)}P · ${M.fmt(dr.C)}C · ${M.fmt(dr.G)}G al día` : "Sin comidas ni raciones todavía"}</p>
+        <p className="muted" style={{ margin: 0 }}>{n.meals.length ? n.meals.map((m) => M.MN[m]).join(" · ") + ` — ${M.fmt(dr.P + dr.C + dr.G)} raciones al día: ${M.fmt(dr.P)}P · ${M.fmt(dr.C)}C · ${M.fmt(dr.G)}G` : "Sin comidas ni raciones todavía"}</p>
         {n.noQty && <p className="adh" style={{ color: "#8a5a00" }}>Menú SIN CANTIDADES: en su app no ve gramos</p>}
         {act && <p className="adh"><b>{hechas} de {7 * n.meals.length}</b> comidas de esta semana marcadas como hechas</p>}
       </div>
@@ -182,7 +181,7 @@ export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
         <p className="muted">{n.eval ? "Abre «Evaluación inicial» y aplica las raciones sugeridas, o pulsa «Comidas y raciones»." : "Rellena su evaluación inicial (la calculadora te dará sus raciones) o pulsa «Comidas y raciones»."}</p>
         <div className="row" style={{ marginTop: 12 }}>
           <button className="btn k" type="button" onClick={() => setTab(n.eval ? "eval" : "rellenar")}>{n.eval ? "Ver evaluación inicial" : "Rellenar evaluación inicial"}</button>
-          <button className="btn" type="button" onClick={() => { const x: any = { meals: [], rac: clon(n.rac), eval: { a: { comidas: "4" } } }; M.applyEval(x, 11); guardarN(conInicio({ ...n, meals: x.meals, rac: x.rac })); setEditRac(true); }}>Empezar con 11 raciones · 4 comidas</button>
+          <button className="btn" type="button" onClick={() => { aplicarEval(racIni); setEditRac(true); }}>Empezar con {M.fmt(racIni)} raciones · {comIni} comidas</button>
         </div>
       </div>
     );
