@@ -1076,3 +1076,16 @@ body:has(.fpm .cal .cogida) .fpm-toast{pointer-events:none}
 .fpm .wkt .dcol .cogida{opacity:.45}
 .fpm .wkt .dcol.cae{background:color-mix(in srgb,var(--y) 30%,transparent);border-color:var(--y);box-shadow:inset 0 0 0 1px var(--y)}
 body:has(.fpm .wkt .cogida) .fpm-toast{pointer-events:none}
+
+/* Editor de workouts abierto encima de un programa o de la ficha, sin salir de la página */
+.fpm.fpm-capa{position:fixed;inset:0;z-index:1000;display:grid;height:auto;padding:20px;background:rgba(0,0,0,.55)}
+.fpm-capa .frame{margin:0;min-height:0}
+.fpm-capa~.fpm-toast{z-index:1010;top:28px;bottom:auto}
+.fpm .weditor .wpie .interr{margin-right:auto;font-size:14px}
+@media (max-width:700px){.fpm.fpm-capa{padding:0}.fpm .weditor .wpie{flex-wrap:wrap}.fpm .weditor .wpie .interr{flex:1 1 100%}}
+/* Pantallas estrechas: la librería de ejercicios va debajo de la tabla */
+@media (max-width:1100px){.fpm .weditor{grid-template-columns:minmax(0,1fr)}}
+@container (max-width:660px){
+.fpm .weditor .wcab{display:none}
+.fpm .weditor .wfila.wex{grid-template-columns:repeat(4,minmax(0,1fr))}
+}

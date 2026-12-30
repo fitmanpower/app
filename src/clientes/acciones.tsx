@@ -133,13 +133,14 @@ function CamposTarea({ k, t, isNew }: { k: Kit; t: any; isNew: boolean }) {
   const [ty, setTy] = useState<string>(t.type);
   const wks = k.d.arr("workouts");
   const plans = k.d.arr("plans");
+  const propio = t.type === "workout" && !t.wid && (t.items?.length || t.text);
   return (
     <>
       <div className="f2">
         <Sel n="type" l="Tipo de tarea" v={t.type} onChange={setTy} opts={Object.entries(TT).map(([kk, [l]]) => [kk, l] as [string, string])} />
         <Fld n="date" l="Fecha" v={t.date} t="date" req />
       </div>
-      {ty === "workout" && (wks.length ? <Sel n="wid" l="Workout" v={t.wid || ""} opts={[["", "Elige un workout…"], ...wks.map((w) => [w.id, w.name] as [string, string])]} />
+      {ty === "workout" && (wks.length ? <Sel n="wid" l="Workout" v={t.wid || ""} opts={[["", propio ? "Hecho solo para este cliente" : "Elige un workout…"], ...wks.map((w) => [w.id, w.name] as [string, string])]} />
         : <p className="note">No tienes workouts. Puedes escribir un título y añadir ejercicios después en Librería.</p>)}
       {ty === "habito" && <Sel n="habId" l="Hábito o cardio" v={t.habId || ""} opts={k.d.allHab().map((h) => [h.id, h.name] as [string, string])} />}
       {ty === "mensaje" && <Ta n="msg" l="Mensaje para el cliente" v={t.msg} />}
@@ -163,10 +164,11 @@ export function taskForm(k: Kit, clientId: string, date?: string, t0?: any) {
   const isNew = !t0;
   const t = t0 || { id: uid(), clientId, date: date || today(), type: "workout" };
   if (isNew) {
+    const guardar = (f: Record<string, any>) => guardarNuevaTarea(k, clientId, f, placeProgram);
     k.form({
       titulo: "Añadir nueva tarea", ancho: true,
-      cuerpo: <NuevaTarea k={k} cid={clientId} fecha={t.date} />,
-      guardar: (f) => guardarNuevaTarea(k, clientId, f, placeProgram),
+      cuerpo: <NuevaTarea k={k} cid={clientId} fecha={t.date} guardar={guardar} />,
+      guardar,
     });
     return;
   }

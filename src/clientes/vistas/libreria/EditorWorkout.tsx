@@ -7,7 +7,6 @@ import { MUS, today } from "../../base";
 import { uid } from "../../datos";
 import { R, useKit, type Kit } from "../../kit";
 import { Pagina } from "../../Marco";
-import { BORRADOR } from "../../NuevaTarea";
 import { Icono } from "../../ui";
 import { esVideo, Portada, Reproductor, tienePortada } from "../../Miniatura";
 import { CalculadoraRM } from "../app/Pantallas";
@@ -137,15 +136,16 @@ function Tabla({ items, cambiar, sel, setSel }: { items: any[]; cambiar: (fn: (a
   );
 }
 
-/** Editor de un workout para una clienta: una copia que se guarda solo en sus tareas, no en la librería. */
-export type Propio = { w: any; titulo: string; guardarTxt: string; guardar: (w: any) => void; salir: () => void; migas: React.ReactNode };
+/** Workout de un programa o de una clienta: se guarda allí, y en la librería solo si se marca. hecho y recuerda: el aviso al guardar. */
+export type Propio = { w: any; titulo: string; guardarTxt: string; hecho: string; recuerda?: string; guardar: (w: any) => void; borrar?: () => void; salir: () => void; migas: string };
 
 export function EditorWorkout({ id, propio }: { id: string; propio?: Propio }) {
   const k = useKit();
   const src = propio ? propio.w : k.S.workouts[id];
   const [w, setW] = useState<any>(() => (src ? { wtype: "standard", ...clon(src) } : null));
   const [menu, setMenu] = useState(false);
-  const [nombre, setNombre] = useState(false);
+  const [nombre, setNombre] = useState(!!propio && !propio.w.name);
+  const [enLibreria, setEnLibreria] = useState(false);
   const [sel, setSel] = useState<number[]>([]);
   const [sustituir, setSustituir] = useState(false);
   if (!src || !w) return <Pagina sec="libreria" sub="workouts"><h1>Workout no encontrado</h1><Link href={R.libreria("workouts")}>Volver a workouts</Link></Pagina>;
@@ -164,8 +164,21 @@ export function EditorWorkout({ id, propio }: { id: string; propio?: Propio }) {
     if (sustituir && uno) { items((a) => { a[ejs[0]].ex = ex; }); k.toast("Ejercicio sustituido"); cerrarSel(); return; }
     items((a) => { a.push(nuevoEj(ex)); });
   };
+  const guardarPropio = () => {
+    if (!propio) return;
+    const name = String(w.name || "").trim();
+    if (!name) { k.toast("Ponle un nombre al workout"); setNombre(true); return; }
+    const x = { ...w, name };
+    if (enLibreria) {
+      const repetido = k.d.arr("workouts").some((o) => o.name === name);
+      k.put("workouts", { id: uid(), name: repetido ? name + " (copia)" : name, desc: w.desc || "", wtype: w.wtype || "standard", text: w.text || "", items: clon(w.items || []), created: today() }, true);
+    }
+    propio.guardar(x);
+    k.toast([propio.hecho + (enLibreria ? " y guardado en la librería." : "."), propio.recuerda].filter(Boolean).join(" "));
+    propio.salir();
+  };
   return (
-    <Pagina {...(propio ? { migas: propio.migas } : { sec: "libreria", sub: "workouts", mas: w.name || "Workout" })}>
+    <Pagina {...(propio ? { migas: <><span className="muted">{propio.migas}</span><span className="sep">/</span><b>{propio.titulo}</b></> } : { sec: "libreria", sub: "workouts", mas: w.name || "Workout" })}>
       <div className="weditor">
         <div className="wprin">
           <div className="head">
@@ -178,6 +191,7 @@ export function EditorWorkout({ id, propio }: { id: string; propio?: Propio }) {
               </div>
             </div>
             <div className="row">
+              {propio?.borrar && <button className="g" onClick={() => { propio.borrar?.(); propio.salir(); }}>Eliminar</button>}
               {!propio && <button className="g" onClick={() => { k.del("workouts", id, "Workout"); salir(); }}>Eliminar</button>}
               {!propio && <button onClick={() => { const c = { ...clon(w), id: uid(), name: w.name + " (copia)", created: today() }; k.put("workouts", c, true); k.toast("Workout duplicado"); k.go(R.libreria("workouts/" + c.id)); }}><Icono k="copy" />Duplicar</button>}
               <button onClick={() => k.form({ titulo: "Así lo verá tu cliente", cuerpo: <VistaWorkout k={k} w={w} />, ok: "Cerrar" })}><Icono k="eye" />Vista del cliente</button>
@@ -185,10 +199,10 @@ export function EditorWorkout({ id, propio }: { id: string; propio?: Propio }) {
           </div>
           <div className="wnombre">
             {nombre
-              ? <input autoFocus value={w.name || ""} onChange={(e) => { const v = e.target.value; cambiar((x) => { x.name = v; }); }} onBlur={() => setNombre(false)} onKeyDown={(e) => { if (e.key === "Enter") setNombre(false); }} aria-label="Nombre del workout" />
+              ? <input autoFocus value={w.name || ""} onChange={(e) => { const v = e.target.value; cambiar((x) => { x.name = v; }); }} onBlur={() => setNombre(false)} onKeyDown={(e) => { if (e.key === "Enter") setNombre(false); }} placeholder="Nombre del workout" aria-label="Nombre del workout" />
               : <h2>{w.name || "Sin nombre"}</h2>}
             <button className="ic" onClick={() => setNombre(!nombre)} aria-label="Cambiar nombre"><Icono k="edit" /></button>
-            <input className="grow" value={w.desc || ""} onChange={(e) => { const v = e.target.value; cambiar((x) => { x.desc = v; }); }} placeholder="Descripción (opcional)" aria-label="Descripción del workout" />
+            {(!propio || enLibreria) && <input className="grow" value={w.desc || ""} onChange={(e) => { const v = e.target.value; cambiar((x) => { x.desc = v; }); }} placeholder="Descripción (opcional)" aria-label="Descripción del workout" />}
           </div>
           {w.wtype === "simple"
             ? <div className="card f"><label>Instrucciones del entreno<textarea value={w.text || ""} onChange={(e) => { const v = e.target.value; cambiar((x) => { x.text = v; }); }} style={{ minHeight: 260 }} placeholder="Ej.: 20 minutos de rodaje suave, 6 rectas de 80 m, 10 minutos de estiramientos" /></label></div>
@@ -221,8 +235,9 @@ export function EditorWorkout({ id, propio }: { id: string; propio?: Propio }) {
               </div>}
             </>}
           <div className="wpie">
+            {propio && <label className="interr"><input type="checkbox" checked={enLibreria} onChange={(e) => setEnLibreria(e.target.checked)} /><span />Guardar también en la librería de workouts</label>}
             <button onClick={salir}>Cancelar</button>
-            {propio ? <button className="p" onClick={() => propio.guardar(w)}>{propio.guardarTxt}</button>
+            {propio ? <button className="p" onClick={guardarPropio}>{propio.guardarTxt}</button>
               : <button className="p" onClick={() => { k.put("workouts", w, true); k.toast("Workout guardado"); salir(); }}>Guardar workout</button>}
           </div>
         </div>
@@ -233,29 +248,20 @@ export function EditorWorkout({ id, propio }: { id: string; propio?: Propio }) {
 }
 
 
-/** /clientes/ficha/[cid]/workout/[tid]: «nuevo» = borrador de «Modificar y añadir»; si no, el entreno de esa tarea. */
-export function EditorWorkoutTarea({ cid, tid }: { cid: string; tid: string }) {
-  const k = useKit();
-  const c = k.S.clients[cid];
-  const [b] = useState<any>(() => { if (tid !== "nuevo" || typeof window === "undefined") return null; try { return JSON.parse(sessionStorage.getItem(BORRADOR) || "null"); } catch { return null; } });
-  const t = tid === "nuevo" ? null : k.S.tasks[tid];
-  const base = b ? k.S.workouts[b.wid] : null;
-  const w0 = t ? { name: t.title, wtype: t.wtype || "standard", text: t.text || "", desc: "", items: t.items || [] } : base ? clon(base) : null;
-  const volver = () => k.go(R.ficha(cid));
-  const migas = <><Link href={R.lista}>Clientes</Link><span className="sep">/</span><Link href={R.ficha(cid)}>{c?.name || "Cliente"}</Link><span className="sep">/</span><b>{t ? "Editar entreno" : "Modificar y añadir"}</b></>;
-  if (!c || !w0 || (b && b.cid !== cid)) return <Pagina migas={migas}><h1>No hay ningún entreno que editar</h1><p><Link href={R.ficha(cid)}>Volver a la ficha</Link></p></Pagina>;
-  const datos = (w: any) => ({ title: w.name || "Entreno", wtype: w.wtype || "standard", text: w.text || "", items: w.items || [] });
-  return <EditorWorkout id="" propio={{
-    w: w0, migas, salir: volver,
-    titulo: t ? "Entreno de " + String(c.name).split(" ")[0] : "Modificar y añadir",
-    guardarTxt: t ? "Guardar entreno" : (b.fechas?.length > 1 ? `Añadir ${b.fechas.length} tareas` : "Añadir a su planificación"),
-    guardar: (w) => {
-      if (t) { k.put("tasks", { ...t, ...datos(w) }); k.toast("Entreno de la tarea guardado"); volver(); return; }
-      const fechas: string[] = b.fechas?.length ? b.fechas : [today()];
-      fechas.forEach((d, i) => k.put("tasks", { id: uid(), clientId: cid, type: "workout", date: d, wid: b.wid, ...clon(datos(w)) }, i < fechas.length - 1));
-      try { sessionStorage.removeItem(BORRADOR); } catch { /* nada */ }
-      k.toast(fechas.length > 1 ? fechas.length + " tareas creadas" : "Tarea guardada");
-      volver();
-    },
-  }} />;
+/** Lo que se copia de un workout a una tarea de un programa o de una clienta. */
+export const datosWorkout = (w: any) => ({ title: w.name || "Entreno", wtype: w.wtype || "standard", text: w.text || "", items: w.items || [] });
+
+/** Abre el editor encima de la página en la que se está, sin pasar por la librería. */
+export function abrirEditorWorkout(k: Kit, p: Omit<Propio, "salir">) {
+  k.capa(<EditorWorkout id="" propio={{ ...p, salir: () => k.capa(null) }} />);
+}
+
+/** Cambia los ejercicios de un entreno ya puesto en el calendario de una clienta. */
+export function editarEntreno(k: Kit, t: any) {
+  const nombre = String(k.S.clients[t.clientId]?.name || "tu cliente");
+  abrirEditorWorkout(k, {
+    w: { name: t.title, wtype: t.wtype || "standard", text: t.text || "", items: t.items || [] },
+    titulo: "Entreno de " + nombre.split(" ")[0], migas: nombre, guardarTxt: "Guardar entreno", hecho: "Entreno guardado",
+    guardar: (w) => k.put("tasks", { ...(k.S.tasks[t.id] || t), ...datosWorkout(w) }),
+  });
 }

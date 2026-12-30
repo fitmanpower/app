@@ -13,6 +13,7 @@ import { NuevaTarea, plantillasTarea } from "../../NuevaTarea";
 import { R, useKit, type Kit } from "../../kit";
 import { Pagina } from "../../Marco";
 import { Check, Fld, Icono, Sel, Ta, Tabla } from "../../ui";
+import { abrirEditorWorkout, datosWorkout } from "./EditorWorkout";
 import { CampoFormulario, tituloFormulario } from "../../CampoFormulario";
 
 const clon = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
@@ -200,29 +201,42 @@ export function EditorPrograma({ id }: { id: string }) {
     const isNew = ti == null;
     if (isNew) {
       // El mismo panel que al añadir una tarea a una clienta en el planificador.
+      const guardar = (f: Record<string, any>) => {
+        const ps = plantillasTarea(k, f);
+        if (!ps) return false;
+        const dias = f.rep === "si" ? ([] as string[]).concat(f.dias || []).map(Number).filter((n) => n >= 0 && n < 7) : [di];
+        const semanas = f.rep === "si" ? Math.max(1, Math.min(104, Number(f.semanas) || 1)) : 1;
+        let n = 0;
+        cambiar((x) => {
+          for (let w = wi; w < wi + semanas; w++) {
+            while (x.plan.length <= w) x.plan.push({ days: [[], [], [], [], [], [], []] });
+            for (const d of (dias.length ? dias : [di]).sort()) for (const pl of ps) { x.plan[w].days[d].push({ ...clon(pl), id: uid() }); n++; }
+          }
+        });
+        k.toast(n > 1 ? n + " tareas añadidas al programa" : "Tarea añadida al programa");
+      };
       k.form({
         titulo: `Añadir nueva tarea · Semana ${wi + 1}, día ${wi * 7 + di + 1}`, ancho: true,
-        cuerpo: <NuevaTarea k={k} cid="" fecha={today()} programa={{ dia: di }} />,
-        guardar: (f) => {
-          const ps = plantillasTarea(k, f);
-          if (!ps) return false;
-          const dias = f.rep === "si" ? ([] as string[]).concat(f.dias || []).map(Number).filter((n) => n >= 0 && n < 7) : [di];
-          const semanas = f.rep === "si" ? Math.max(1, Math.min(104, Number(f.semanas) || 1)) : 1;
-          let n = 0;
-          cambiar((x) => {
-            for (let w = wi; w < wi + semanas; w++) {
-              while (x.plan.length <= w) x.plan.push({ days: [[], [], [], [], [], [], []] });
-              for (const d of (dias.length ? dias : [di]).sort()) for (const pl of ps) { x.plan[w].days[d].push({ ...clon(pl), id: uid() }); n++; }
-            }
-          });
-          k.toast(n > 1 ? n + " tareas añadidas al programa" : "Tarea añadida al programa");
-        },
+        cuerpo: <NuevaTarea k={k} cid="" fecha={today()} programa={{ dia: di, donde: `${p.name || "Programa"} · Semana ${wi + 1}, día ${wi * 7 + di + 1}` }} guardar={guardar} />,
+        guardar,
       });
       return;
     }
     const t = p.plan[wi].days[di][ti];
+    // Un workout se abre directamente en su editor. Lo que se cambie es solo de este programa: deja de depender del de la librería.
+    if (t.type === "workout") {
+      const enDia = (fn: (d: any[], i: number) => void) => cambiar((x) => { const d = x.plan[wi].days[di], i = d.findIndex((y: any) => y.id === t.id); if (i >= 0) fn(d, i); });
+      abrirEditorWorkout(k, {
+        w: { name: t.title, wtype: t.wtype || "standard", text: t.text || "", items: t.items || [] },
+        titulo: "Editar workout", migas: `${p.name || "Programa"} · Semana ${wi + 1}, día ${wi * 7 + di + 1}`,
+        guardarTxt: "Guardar en el programa", hecho: "Workout cambiado en el programa", recuerda: "Pulsa «Guardar programa» al terminar.",
+        guardar: (w) => enDia((d, i) => { d[i] = { ...d[i], wid: "", ...clon(datosWorkout(w)) }; }),
+        borrar: () => { enDia((d, i) => d.splice(i, 1)); k.toast("Workout quitado del programa"); },
+      });
+      return;
+    }
     k.form({
-      titulo: isNew ? `Nueva tarea · Semana ${wi + 1}, día ${wi * 7 + di + 1}` : "Editar tarea del programa",
+      titulo: "Editar tarea del programa",
       cuerpo: <CamposTareaPrograma k={k} t={t} />,
       guardar: (f) => {
         const w = k.S.workouts[f.wid];
