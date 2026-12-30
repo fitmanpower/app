@@ -13,6 +13,7 @@ import { NuevaTarea, plantillasTarea } from "../../NuevaTarea";
 import { R, useKit, type Kit } from "../../kit";
 import { Pagina } from "../../Marco";
 import { Check, Fld, Icono, Sel, Ta, Tabla } from "../../ui";
+import { abrirEditorWorkout, datosWorkout } from "./EditorWorkout";
 import { CampoFormulario, tituloFormulario } from "../../CampoFormulario";
 
 const clon = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
@@ -144,14 +145,18 @@ export function Programas() {
   );
 }
 
-function CamposTareaPrograma({ k, t }: { k: Kit; t: any }) {
+function CamposTareaPrograma({ k, t, editar }: { k: Kit; t: any; editar: (f: { wid: string; title: string }) => void }) {
   const [ty, setTy] = useState<string>(t.type);
   const wks = k.d.arr("workouts");
   const plans = k.d.arr("plans");
+  const propio = t.type === "workout" && !t.wid && (t.items?.length || t.text);
   return (
     <>
       <Sel n="type" l="Tipo de tarea" v={t.type} onChange={setTy} opts={Object.entries(TT).map(([kk, [l]]) => [kk, l] as [string, string])} />
-      {ty === "workout" && (wks.length ? <Sel n="wid" l="Workout de tu librería" v={t.wid || ""} opts={[["", "Elige un workout…"], ...wks.map((w) => [w.id, w.name] as [string, string])]} /> : <p className="note">Crea primero un workout en Librería.</p>)}
+      {ty === "workout" && <>
+        {(wks.length > 0 || propio) && <Sel n="wid" l="Workout" v={t.wid || ""} opts={[["", propio ? "Hecho solo para este programa" : "Elige un workout…"], ...wks.map((w) => [w.id, w.name] as [string, string])]} />}
+        <div><button type="button" onClick={(e) => { const fd = new FormData(e.currentTarget.form!); editar({ wid: String(fd.get("wid") || ""), title: String(fd.get("title") || "").trim() }); }}><Icono k="edit" />Editar ejercicios</button></div>
+      </>}
       {ty === "habito" && <Sel n="habId" l="Hábito o cardio" v={t.habId || ""} opts={k.d.allHab().map((h) => [h.id, h.name] as [string, string])} />}
       {ty === "nutri" && (plans.length ? <Sel n="planId" l="Plan nutricional" v={t.planId || ""} opts={plans.map((x) => [x.id, x.name] as [string, string])} /> : <p className="note">Crea primero un plan nutricional.</p>)}
       {ty === "formulario" && <CampoFormulario k={k} id={t.formId} />}
@@ -200,30 +205,43 @@ export function EditorPrograma({ id }: { id: string }) {
     const isNew = ti == null;
     if (isNew) {
       // El mismo panel que al añadir una tarea a una clienta en el planificador.
+      const guardar = (f: Record<string, any>) => {
+        const ps = plantillasTarea(k, f);
+        if (!ps) return false;
+        const dias = f.rep === "si" ? ([] as string[]).concat(f.dias || []).map(Number).filter((n) => n >= 0 && n < 7) : [di];
+        const semanas = f.rep === "si" ? Math.max(1, Math.min(104, Number(f.semanas) || 1)) : 1;
+        let n = 0;
+        cambiar((x) => {
+          for (let w = wi; w < wi + semanas; w++) {
+            while (x.plan.length <= w) x.plan.push({ days: [[], [], [], [], [], [], []] });
+            for (const d of (dias.length ? dias : [di]).sort()) for (const pl of ps) { x.plan[w].days[d].push({ ...clon(pl), id: uid() }); n++; }
+          }
+        });
+        k.toast(n > 1 ? n + " tareas añadidas al programa" : "Tarea añadida al programa");
+      };
       k.form({
         titulo: `Añadir nueva tarea · Semana ${wi + 1}, día ${wi * 7 + di + 1}`, ancho: true,
-        cuerpo: <NuevaTarea k={k} cid="" fecha={today()} programa={{ dia: di }} />,
-        guardar: (f) => {
-          const ps = plantillasTarea(k, f);
-          if (!ps) return false;
-          const dias = f.rep === "si" ? ([] as string[]).concat(f.dias || []).map(Number).filter((n) => n >= 0 && n < 7) : [di];
-          const semanas = f.rep === "si" ? Math.max(1, Math.min(104, Number(f.semanas) || 1)) : 1;
-          let n = 0;
-          cambiar((x) => {
-            for (let w = wi; w < wi + semanas; w++) {
-              while (x.plan.length <= w) x.plan.push({ days: [[], [], [], [], [], [], []] });
-              for (const d of (dias.length ? dias : [di]).sort()) for (const pl of ps) { x.plan[w].days[d].push({ ...clon(pl), id: uid() }); n++; }
-            }
-          });
-          k.toast(n > 1 ? n + " tareas añadidas al programa" : "Tarea añadida al programa");
-        },
+        cuerpo: <NuevaTarea k={k} cid="" fecha={today()} programa={{ dia: di, donde: `${p.name || "Programa"} · Semana ${wi + 1}, día ${wi * 7 + di + 1}` }} guardar={guardar} />,
+        guardar,
       });
       return;
     }
     const t = p.plan[wi].days[di][ti];
+    // Los ejercicios se cambian solo en este programa: la tarea deja de depender del workout de la librería.
+    const editar = (f: { wid: string; title: string }) => {
+      const lib = f.wid !== (t.wid || "") && k.S.workouts[f.wid];
+      const s = lib || (t.type === "workout" ? t : { items: [] });
+      k.cerrarForm();
+      abrirEditorWorkout(k, {
+        w: { name: lib && f.title === (t.title || "") ? lib.name : f.title || t.title, wtype: s.wtype || "standard", text: s.text || "", items: s.items || [] },
+        titulo: "Editar workout", migas: `${p.name || "Programa"} · Semana ${wi + 1}, día ${wi * 7 + di + 1}`,
+        guardarTxt: "Guardar en el programa", hecho: "Workout cambiado en el programa", recuerda: "Pulsa «Guardar programa» al terminar.",
+        guardar: (w) => cambiar((x) => { const d = x.plan[wi].days[di], i = d.findIndex((y: any) => y.id === t.id); if (i >= 0) d[i] = { ...(t.type === "workout" ? d[i] : {}), id: t.id, type: "workout", wid: "", ...clon(datosWorkout(w)) }; }),
+      });
+    };
     k.form({
-      titulo: isNew ? `Nueva tarea · Semana ${wi + 1}, día ${wi * 7 + di + 1}` : "Editar tarea del programa",
-      cuerpo: <CamposTareaPrograma k={k} t={t} />,
+      titulo: "Editar tarea del programa",
+      cuerpo: <CamposTareaPrograma k={k} t={t} editar={editar} />,
       guardar: (f) => {
         const w = k.S.workouts[f.wid];
         const h = k.d.allHab().find((x) => x.id === f.habId);

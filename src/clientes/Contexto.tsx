@@ -3,6 +3,7 @@
 // (tablas mkt_cl_*) con aviso y «Deshacer», y el diálogo de formularios.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 import { useMarketing } from "@/marketing/Contexto";
 import { borrar as borrarBD, cargar, guardar as guardarBD, sembrarEjemplo, type Datos } from "./datos";
 import { COLS, type Col, type Doc } from "./modelo";
@@ -33,6 +34,8 @@ type Ctx = {
   toast: (msg: string, deshacer?: () => void) => void;
   form: (d: DefFormulario) => void;
   cerrarForm: () => void;
+  /** Abre algo grande (el editor de workouts) encima de la página, sin salir de ella ni perder lo que esté a medias. null = cerrar. */
+  capa: (n: React.ReactNode) => void;
   ui: Record<string, any>;
   setUi: (cambios: Record<string, any>) => void;
 };
@@ -65,6 +68,11 @@ export function ClientesProvider({ children }: { children: React.ReactNode }) {
   const [estado, setEstado] = useState<"cargando" | "listo" | "error">("cargando");
   const [aviso, setAviso] = useState<{ msg: string; deshacer?: () => void } | null>(null);
   const [dlg, setDlg] = useState<DefFormulario | null>(null);
+  const [capa, setCapa] = useState<React.ReactNode>(null);
+  const ruta = usePathname();
+  const [rutaCapa, setRutaCapa] = useState(ruta);
+  // Lo abierto encima pertenece a su página: si se cambia de página, se cierra.
+  if (rutaCapa !== ruta) { setRutaCapa(ruta); setCapa(null); }
   const [ui, setUiState] = useState<Record<string, any>>({ t: {}, calM: 0, week: 0, calView: "mes", calF: "", ctab: {}, per: "mes", cTab: "activos", col: true });
   const cola = useRef<Record<string, Promise<void>>>({});
   const tAviso = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -126,7 +134,7 @@ export function ClientesProvider({ children }: { children: React.ReactNode }) {
 
   const valor: Ctx = {
     S: S.current, v, editor, empresaId, arr, put, del, refrescar, pintar: bump, toast,
-    form: setDlg, cerrarForm: () => setDlg(null), ui, setUi,
+    form: setDlg, cerrarForm: () => setDlg(null), capa: setCapa, ui, setUi,
   };
 
   if (estado === "cargando") return <div className="fpm fpm-raiz"><div className="fpm-carga muted">Cargando tus clientes…</div></div>;
@@ -134,7 +142,8 @@ export function ClientesProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <C.Provider value={valor}>
-      {children}
+      <div style={{ display: "contents" }} inert={!!capa}>{children}</div>
+      {capa && <div className="fpm fpm-raiz fpm-capa" role="dialog" aria-modal="true" aria-label="Editor de workout">{capa}</div>}
       <Dialogo def={dlg} cerrar={() => setDlg(null)} />
       {aviso && (
         <div className="fpm fpm-toast" role="status">

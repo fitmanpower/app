@@ -8,13 +8,13 @@ import { uid } from "./datos";
 import { R, type Kit } from "./kit";
 import { Icono } from "./ui";
 import { PreguntasFormulario } from "./CampoFormulario";
+import { abrirEditorWorkout, datosWorkout } from "./vistas/libreria/EditorWorkout";
 
 export const SECCIONES: [k: string, titulo: string, color: string][] = [
   ["workout", "Workout", "#f9b900"], ["cardio", "Cardio", "#e5484d"], ["video", "Vídeo", "#c8906a"], ["nutri", "Nutrición", "#5bb5a8"],
   ["documento", "Documento", "#2140a8"], ["evolucion", "Registrar evolución", "#6cc3f0"], ["sesion", "Sesión presencial / online", "#9b9be8"],
   ["programa", "Asignar programa", "#6b6b6b"], ["mensaje", "Programar mensaje", "#9b4fd1"], ["formulario", "Formulario", "#1f5a43"],
 ];
-export const BORRADOR = "fpm-borrador-workout";
 const DIAS = ["L", "M", "X", "J", "V", "S", "D"];
 
 /** Fechas de la tarea según la repetición elegida (máximo 200). */
@@ -59,8 +59,16 @@ function Seccion({ id, abierta, setAbierta, extra, children }: { id: string; abi
   );
 }
 
-/** programa: dentro del editor de programas (sin fecha; se repite por días de la semana y semanas del programa). */
-export function NuevaTarea({ k, cid, fecha, programa }: { k: Kit; cid: string; fecha: string; programa?: { dia: number } }) {
+/** Lo que hay puesto en el panel, tal como lo recibe «guardar». */
+function leerPanel(form: HTMLFormElement) {
+  const fd = new FormData(form), f: Record<string, any> = {};
+  for (const a of new Set(fd.keys())) { const v = fd.getAll(a); f[a] = v.length > 1 ? v : v[0]; }
+  return f;
+}
+
+/** programa: dentro del editor de programas (sin fecha; se repite por días de la semana y semanas del programa).
+ *  guardar: lo mismo que hace el botón Guardar del panel; lo usa también el editor de workouts al terminar. */
+export function NuevaTarea({ k, cid, fecha, programa, guardar }: { k: Kit; cid: string; fecha: string; programa?: { dia: number; donde: string }; guardar: (f: Record<string, any>) => unknown }) {
   const [abierta, setAbierta] = useState("");
   const [rep, setRep] = useState(false);
   const [date, setDate] = useState(fecha);
@@ -70,14 +78,22 @@ export function NuevaTarea({ k, cid, fecha, programa }: { k: Kit; cid: string; f
   const ir = (h: string) => { k.cerrarForm(); k.go(h); };
   const nuevo = (h: string) => <button type="button" className="s" onClick={() => ir(h)}><Icono k="plus" />Nuevo</button>;
   const sp = (id: string, ch: React.ReactNode, extra?: React.ReactNode) => <Seccion id={id} abierta={abierta} setAbierta={setAbierta} extra={extra}>{ch}</Seccion>;
-  // «Modificar y añadir»: guarda la elección y abre el editor con una copia solo para esta clienta.
+  // El editor se abre encima de la página. Lo que salga es solo de este programa o de esta clienta, con las fechas ya elegidas en el panel.
+  const editor = (form: HTMLFormElement, w: any, titulo: string) => {
+    const f = leerPanel(form), nombre = String(k.S.clients[cid]?.name || "tu cliente");
+    k.cerrarForm();
+    abrirEditorWorkout(k, {
+      w, titulo, migas: programa ? programa.donde : nombre,
+      guardarTxt: programa ? "Guardar en el programa" : "Guardar en su planificación",
+      hecho: programa ? "Workout añadido al programa" : "Workout añadido a la planificación de " + nombre.split(" ")[0],
+      recuerda: programa && "Pulsa «Guardar programa» al terminar.",
+      guardar: (x) => { guardar({ ...f, sec: "workout", propio: x }); },
+    });
+  };
   const modificar = (e: React.MouseEvent<HTMLButtonElement>) => {
-    const fd = new FormData(e.currentTarget.form!);
-    const f: Record<string, any> = {};
-    for (const [a] of fd) { const v = fd.getAll(a); f[a] = v.length > 1 ? v : v[0]; }
-    if (!f.ref || !k.S.workouts[String(f.ref)]) { k.toast("Elige primero un workout"); return; }
-    try { sessionStorage.setItem(BORRADOR, JSON.stringify({ cid, wid: f.ref, fechas: fechasRepeticion(f) })); } catch { /* nada */ }
-    ir(R.ficha(cid, "workout") + "/nuevo");
+    const form = e.currentTarget.form!, w = k.S.workouts[String(leerPanel(form).ref)];
+    if (!w) { k.toast("Elige primero un workout"); return; }
+    editor(form, w, "Modificar y añadir");
   };
 
   return (
@@ -103,9 +119,9 @@ export function NuevaTarea({ k, cid, fecha, programa }: { k: Kit; cid: string; f
 
       <div className="nt-secs">
         {sp("workout", <>
-          <div className="nt-fila"><b>Selecciona el workout</b>{nuevo(R.libreria("workouts"))}</div>
-          <Lista items={k.d.arr("workouts").map((w) => ({ id: w.id, name: w.name, sub: (w.items || []).length ? (w.items || []).filter((x: any) => !x.kind || x.kind === "ex").length + " ejercicios" : "" }))} vacio="Aún no tienes workouts." />
-        </>, programa ? undefined : <button type="button" onClick={modificar}><Icono k="edit" />Modificar y añadir</button>)}
+          <div className="nt-fila"><b>Selecciona el workout</b><button type="button" className="s" onClick={(e) => editor(e.currentTarget.form!, { name: "", items: [] }, "Nuevo workout")}><Icono k="plus" />Nuevo</button></div>
+          <Lista items={k.d.arr("workouts").map((w) => ({ id: w.id, name: w.name, sub: (w.items || []).length ? (w.items || []).filter((x: any) => !x.kind || x.kind === "ex").length + " ejercicios" : "" }))} vacio="Aún no tienes workouts en la librería. Pulsa «Nuevo» para crear uno." />
+        </>, <button type="button" onClick={modificar}><Icono k="edit" />Modificar y añadir</button>)}
         {sp("cardio", <div className="nt-2">
           <div><div className="nt-fila"><b>Selecciona un cardio</b>{nuevo(R.libreria("habitos"))}</div>
             <Lista items={[{ id: "__libre", name: "Cardio libre (distancia y tiempo)" }, ...k.d.allHab().map((h) => ({ id: h.id, name: h.name }))]} vacio="" /></div>
@@ -173,9 +189,10 @@ export function plantillasTarea(k: Kit, f: Record<string, any>, comun: Record<st
   const base = (type: string, title: string, o: Record<string, any> = {}) => ({ ...comun, type, title, ...o });
   let plantillas: any[] = [];
   if (sec === "workout") {
-    const w = k.S.workouts[f.ref];
+    // f.propio: hecho en el editor solo para este programa o esta clienta, sin enlace con la librería.
+    const w = f.propio || k.S.workouts[f.ref];
     if (!w) { k.toast("Elige un workout"); return false; }
-    plantillas = [base("workout", w.name, { wid: w.id, items: w.items || [], wtype: w.wtype || "standard", text: w.text || "" })];
+    plantillas = [{ ...comun, type: "workout", wid: f.propio ? "" : w.id, ...datosWorkout(w) }];
   } else if (sec === "cardio") {
     if (f.ref === "__libre") plantillas = [base("cardio", "Cardio", { text: f.obj || "" })];
     else { const h = k.d.allHab().find((x) => x.id === f.ref); if (!h) { k.toast("Elige un cardio"); return false; } plantillas = [base("habito", h.name, { habId: h.id, text: f.obj || "" })]; }
