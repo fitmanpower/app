@@ -37,6 +37,11 @@ test("la dieta vegana no deja pasar carne ni pescado", () => {
     assert.ok(!/merluza|pollo|pavo|atun|huevo/.test(M.norm(p.items.map(([x]) => M.byId(x).n).join(" "))), JSON.stringify(p.items));
   }
 });
+test("en una receta de su dieta no quedan aclaraciones de la versión con pescado", () => {
+  const [t] = leerRecetas([{ ...base, id: "T3", n: "Brochetas de tofu", et: ["Vegana"], in: [[id("tofu"), 150], [id("aceite de oliva virgen"), 10]], st: ["Dora las brochetas 10 minutos (las de pescado y gambas, 5 minutos) y sirve (con limón)."] }]);
+  assert.deepEqual(hacerPlato(t, "comida", rac, { dieta: "vegana" }).steps[0], "Dora las brochetas 10 minutos y sirve (con limón).");
+  assert.match(hacerPlato(t, "comida", rac, {}).steps[0], /gambas/);
+});
 test("la semana rellena todas las comidas y lo guardado lleva sus alimentos", () => {
   const w = semanaRecetario(recetas, { meals: ["comida"], rac: { comida: rac } });
   assert.equal(w.length, 7);

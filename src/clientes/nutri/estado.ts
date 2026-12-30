@@ -5,7 +5,7 @@ import type { Datos } from "../datos";
 import type { Doc } from "../modelo";
 import M from "./motor";
 import { cerrar, seccionesDe } from "./cuestionario";
-import { cambiar, cuadraPlato, type Dieta } from "./recetario/platos";
+import { cambiar, cuadraPlato, vetaDe, type Dieta } from "./recetario/platos";
 
 export type Rac = { P: number; C: number; G: number };
 export type Nutri = {
@@ -96,12 +96,13 @@ export function cambiarIngrediente(r: any, i: number, items: [string, number][],
 
 /** Lo que lleva el menú y la clienta no puede o no quiere comer, plato a plato. */
 export function vetadosDe(week: any[], n: Nutri): { d: number; m: string; name: string; txt: string[] }[] {
-  if (!n.excl?.length) return [];
-  return week.flatMap((day, d) => n.meals.flatMap((m) => { const v = day[m] ? M.vetos(day[m], n.excl) : null; return v?.hay ? [{ d, m, name: day[m].name, txt: v.txt }] : []; }));
+  const veta = vetaDe(n);
+  if (!veta.length) return [];
+  return week.flatMap((day, d) => n.meals.flatMap((m) => { const v = day[m] ? M.vetos(day[m], veta) : null; return v?.hay ? [{ d, m, name: day[m].name, txt: v.txt }] : []; }));
 }
 
 /** El plato sin lo que no puede o no quiere comer: cambia ingrediente, nombre y preparación. */
-export const platoPara = (r: any, m: string, n: Nutri, day?: any) => (r && n.excl?.length ? M.sinVetados(r, n.rac[m], n.excl, m, new Set(Object.keys(day || {}).filter((x) => x !== m).map((x) => day[x]?.name))) : r);
+export const platoPara = (r: any, m: string, n: Nutri, day?: any) => (r && vetaDe(n).length ? M.sinVetados(r, n.rac[m], vetaDe(n), m, new Set(Object.keys(day || {}).filter((x) => x !== m).map((x) => day[x]?.name))) : r);
 
 /** Texto «Pechuga de pollo 135 g» de un ingrediente. */
 export const ingTxt = (id: string, n: number) => { const f = M.byId(id); return f ? f.n + " " + M.amt(f, n) : id; };
@@ -111,7 +112,7 @@ export function reescalarBorradores(menus: Record<number, Doc>, n: Nutri, put: (
   Object.values(menus).forEach((mo) => {
     if (mo.status !== "borrador") return;
     const week = clon(mo.week || []);
-    week.forEach((day: any) => n.meals.forEach((m) => { if ((!solo || solo === m) && day[m]) day[m] = day[m].rx ? M.aRaciones(day[m], n.rac[m], n.excl, m, n.dieta) : { ...day[m], items: M.scaleTo(day[m].items, n.rac[m]) }; }));
+    week.forEach((day: any) => n.meals.forEach((m) => { if ((!solo || solo === m) && day[m]) day[m] = day[m].rx || day[m].obj ? M.aRaciones(day[m], n.rac[m], vetaDe(n), m, n.dieta) : { ...day[m], items: M.scaleTo(day[m].items, n.rac[m]) }; }));
     put({ ...mo, week, meals: n.meals });
   });
 }
@@ -122,7 +123,7 @@ export function conEvaluacion(n: Nutri, dadas: Record<string, any>): Nutri {
   return { ...n, eval: { a, secs, at: hoyISO() }, excl: M.exclFrom(a), noQty: M.flags(a).atracones };
 }
 
-export { clon, cuadraPlato };
+export { clon, cuadraPlato, vetaDe };
 
 /** Recetas guardadas desde el generador (van en la librería de recetas, marcadas con «nutri»). */
 export function guardadas(S: Datos): any[] {
