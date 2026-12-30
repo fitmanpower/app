@@ -2,22 +2,43 @@
 // Ficha › Nutrición de una clienta, como el prototipo FITMANPOWER Nutrition: comidas y raciones, evaluación
 // inicial con la calculadora, cambios de la clienta por revisar y sus menús (Menú 1 a 6) día a día.
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { uid } from "../datos";
 import type { Kit } from "../kit";
 import type { Doc } from "../modelo";
 import { Evaluacion, RellenarEvaluacion } from "./Evaluacion";
 import {
   actual, clon, desbloqueado, estadoTxt, guardadas, meses, menusDe, nutriDe, racDia, reescalarBorradores, siguiente, todoCuadra,
-  cambiarIngrediente, platoPara, vetadosDe, type Nutri,
+  cambiarIngrediente, cuadraPlato, platoPara, vetadosDe, type Nutri,
 } from "./estado";
 import M from "./motor";
 import { EditorPlato } from "./EditorPlato";
+import { useRecetas } from "./recetario/base";
+import { esSnack, hacerPlato, otraReceta, recetasPara, semanaRecetario, type Dieta, type RecetaMenu } from "./recetario/platos";
 import { Contador, Equivalencias, Hoja, Ingredientes } from "./piezas";
 
 type Modal =
   | { t: "pick"; d: number; m: string } | { t: "eq"; d: number; m: string; i: number } | { t: "tpl" } | { t: "guardarTpl" }
   | { t: "regen" } | { t: "edit"; d: number; m: string } | { t: "nueva"; d: number; m: string } | null;
+
+const racTxt = (x: number) => `${M.fmt(x)} ${x === 1 ? "ración" : "raciones"}`;
+
+/** Buscador del recetario: primero las recetas que cuadran con las raciones de esa comida. */
+function ElegirReceta({ recetas, n, m, poner }: { recetas: RecetaMenu[]; n: Nutri; m: string; poner: (r: RecetaMenu) => void }) {
+  const [q, setQ] = useState("");
+  const [max, setMax] = useState(12);
+  const { rac, excl, dieta } = n;
+  const cands = useMemo(() => recetasPara(recetas, m, rac[m], { excl, dieta }), [recetas, m, rac, excl, dieta]);
+  const qq = M.norm(q);
+  const list = qq ? cands.filter(({ receta: r }) => M.norm(r.nombre).includes(qq) || M.norm(r.categoria).includes(qq) || r.ingredientes.some((i) => M.norm(i.alimento.nombre).includes(qq))) : cands;
+  return <>
+    <p className="lbl">Del recetario · {M.miles(list.length)} que puede tomar</p>
+    <input className="search" type="search" placeholder="Buscar por nombre o ingrediente…" value={q} onChange={(e) => { setQ(e.target.value); setMax(12); }} />
+    {list.slice(0, max).map(({ receta: r, cuadra }) => (
+      <button key={r.id} className="opt" type="button" onClick={() => poner(r)}><span>{r.cuchara ? "🥣 " : ""}{r.nombre}</span><small className="muted">{cuadra ? "✓ cuadra" : "⚠ revisar"}</small></button>))}
+    {list.length > max && <button className="btn full" type="button" onClick={() => setMax(max + 30)}>Ver más</button>}
+  </>;
+}
 
 export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
   const n = nutriDe(c);
@@ -38,9 +59,11 @@ export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
   const calc: any = n.eval ? M.calc({ eval: n.eval, pasos: n.pasos, deficit: n.deficit }) : null;
   const racIni: number = calc && !calc.sinPeso ? calc.rac : 11, comIni = n.eval?.a.comidas || "4";
   const lib = guardadas(k.S);
+  const recetas = useRecetas();
+  const op = { excl: n.excl, dieta: n.dieta };
 
   const guardarN = (nn: Nutri, msg?: string) => { k.put("clients", { ...c, nutri: nn }); if (msg) k.toast(msg); };
-  const putMenu = (d: Doc) => k.put("menus", d);
+  const putMenu = (d: Doc) => k.put("menus", { ...d, week: M.semanaConAl(d.week) });
   const conInicio = (nn: Nutri) => (nn.inicio ? nn : { ...nn, inicio: ms[0].mes });
   const ctx = { meals: n.meals, rac: n.rac, excl: n.excl };
   const cerrar = () => setModal(null);
@@ -88,16 +111,20 @@ export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
     setTab("menus");
   };
 
+  const cambiarDieta = (dieta: Dieta) => guardarN({ ...n, dieta }, "Dieta guardada. Las recetas nuevas ya la respetan; revisa los platos que ya tenía.");
+
   // ===== Crear y editar el menú =====
   const crear = (how: "plantilla" | "hoja" | "auto" | "copy", tpl?: Doc) => {
     let week: any[];
     if (how === "copy" || tpl) {
       week = clon(tpl ? tpl.week : menus[sel - 1].week);
+      M.registrarDe(week);
       week.forEach((day: any) => {
-        n.meals.forEach((m) => { if (day[m]) day[m] = M.aRaciones(day[m], n.rac[m], n.excl); else day[m] = M.generar(m, n.rac[m], { excl: n.excl }); });
+        n.meals.forEach((m) => { if (day[m]) day[m] = M.aRaciones(day[m], n.rac[m], n.excl, m, n.dieta); else day[m] = M.generar(m, n.rac[m], { excl: n.excl }); });
         Object.keys(day).forEach((m) => { if (!n.meals.includes(m)) delete day[m]; });
       });
-    } else week = M.semana(ctx, how);
+    } else if (how === "hoja" && recetas?.length) week = semanaRecetario(recetas, n);
+    else week = M.semana(ctx, how);
     const cambiados = tpl || how === "copy" ? vetadosDe(week, n).length : 0;
     if (cambiados) M.semanaSinVetados(week, n.meals, n.rac, n.excl);
     if (!n.inicio) guardarN(conInicio(n));
@@ -122,7 +149,7 @@ export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
   const guardarPlantilla = () => {
     const name = nombreTpl.trim();
     if (!name) return;
-    k.put("mplantillas", { id: uid(), name, meals: n.meals, week: clon(mo.week) });
+    k.put("mplantillas", { id: uid(), name, meals: n.meals, week: M.semanaConAl(clon(mo.week)) });
     cerrar();
     setNombreTpl("");
     k.toast(`Plantilla «${name}» guardada para todo el equipo`);
@@ -167,6 +194,8 @@ export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
       <div className="racs">{n.meals.map((m) => (
         <div key={m} className="rac"><b>{M.MN[m]}</b>{(["P", "C", "G"] as const).map((key) => <Contador key={key} k={key} v={n.rac[m][key]} cambiar={(v) => cambiarRac(m, key, v)} />)}</div>))}
       </div>
+      <h3 style={{ marginTop: 14 }}>Dieta</h3>
+      <div className="row">{([["todo", "De todo"], ["vegetariana", "Vegetariana"], ["vegana", "Vegana"]] as [Dieta, string][]).map(([v, l]) => <button key={v} className="chip" type="button" aria-pressed={n.dieta === v} onClick={() => cambiarDieta(v)}>{l}</button>)}</div>
       <p className="muted small">Las raciones mandan: los platos de los menús en borrador se ajustan solos.</p>
       <h3 style={{ marginTop: 14 }}>Raciones en un clic</h3>
       <div className="row">{Object.keys(M.PRESETS).map((p) => <button key={p} className="chip" type="button" onClick={() => preset(p)}>{p} raciones</button>)}</div>
@@ -216,7 +245,7 @@ export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
           <p className="muted">Se hace con las raciones de {nombre}. Después puedes cambiar cualquier plato.</p>
           <div className="opts3">
             <button className="bigopt" type="button" onClick={() => (plantillas.length ? setModal({ t: "tpl" }) : crear("plantilla"))}><span className="ico">📋</span><b>Desde una plantilla</b><span>Plantilla FITMANPOWER, adaptada a sus raciones.</span></button>
-            <button className="bigopt" type="button" onClick={() => crear("hoja")}><span className="ico">📗</span><b>Con vuestro recetario</b><span>Las recetas de vuestra hoja, con cantidades según sus raciones.</span></button>
+            <button className="bigopt" type="button" disabled={!recetas} onClick={() => crear("hoja")}><span className="ico">📗</span><b>Con vuestro recetario</b><span>{!recetas ? "Cargando las recetas…" : recetas.length ? `Las que mejor encajan de vuestras ${M.miles(recetas.length)} recetas, ajustadas a sus raciones.` : "Las recetas de vuestra hoja, con cantidades según sus raciones."}</span></button>
             <button className="bigopt" type="button" onClick={() => crear("auto")}><span className="ico">✨</span><b>Generar automático</b><span>7 días variados con el generador de recetas.</span></button>
             {prev && <button className="bigopt" type="button" onClick={() => crear("copy")}><span className="ico">↺</span><b>Copiar Menú {sel - 1}</b><span>El mismo menú, ajustado a sus raciones actuales.</span></button>}
           </div>
@@ -239,22 +268,34 @@ export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
         <h3 className="dayh">{M.DAYS[dia]}</h3>
         <div className="dishes">{n.meals.map((m) => {
           const r = mo.week[dia]?.[m];
-          const ok = r && M.fits(r.items, n.rac[m]);
+          const ok = r && cuadraPlato(r, n.rac[m]);
+          const libres = r?.rx && esSnack(m);
           const lleva = vetados.find((x) => x.d === dia && x.m === m);
           return (
             <article key={m} className={"dish" + (r?.mod ? " ch" : "")}>
-              <div className="dh"><span>{M.MN[m]}</span><span className={"ok " + (ok ? "" : "bad")}>{r ? (ok ? "✓ " + (["P", "C", "G"] as const).filter((key) => n.rac[m][key]).map((key) => M.fmt(n.rac[m][key]) + key).join(" ") : "⚠ revisar") : ""}</span></div>
+              <div className="dh"><span>{M.MN[m]}</span><span className={"ok " + (ok ? "" : "bad")}>{r ? (ok ? "✓ " + (libres ? racTxt(n.rac[m].P + n.rac[m].C + n.rac[m].G) : (["P", "C", "G"] as const).filter((key) => n.rac[m][key]).map((key) => M.fmt(n.rac[m][key]) + key).join(" ")) : "⚠ revisar") : ""}</span></div>
               {r ? (
                 <div className="db"><div className="img">{M.dishEmoji(r)}</div><h4>{r.name}</h4>
                   {lleva ? <p className="veto">⚠ Lleva {lleva.txt.join(", ")}</p> : r.adaptado && <p className="adap">Adaptado: {r.adaptado.join("; ")}</p>}
+                  {!ok && r.revisar?.map((t: string) => <p key={t} className="revisar">⚠ {t}</p>)}
+                  {r.tipoAdaptado && <p className="adap">Tipo de ración adaptado a su dieta, con el mismo total.</p>}
                   <Ingredientes r={r} onSwap={(i) => setModal({ t: "eq", d: dia, m, i })} />
                   <details><summary>Preparación</summary><ol className="steps">{(r.steps || []).map((s: string, i: number) => <li key={i}>{s}</li>)}</ol></details>
                 </div>) : <div className="db"><p className="muted">Sin plato</p></div>}
               <div className="df">
                 <button className="btn sm" type="button" onClick={() => setModal({ t: "pick", d: dia, m })}>Cambiar plato</button>
                 {r && <button className="btn sm" type="button" onClick={() => setModal({ t: "edit", d: dia, m })}>✎ Editar</button>}
-                <button className="btn sm" type="button" onClick={() => { const x = M.generar(m, n.rac[m], { excl: n.excl }); if (x) setPlato(dia, m, x); }}>✨ Otro automático</button>
+                <button className="btn sm" type="button" onClick={() => {
+                  const x = r?.rx && recetas?.length ? otraReceta(recetas, m, n.rac[m], op, mo.week.map((day: any) => day[m]?.rx?.id).filter(Boolean)) : M.generar(m, n.rac[m], { excl: n.excl });
+                  if (x) setPlato(dia, m, x); else k.toast("No encuentro otra receta con esas raciones");
+                }}>{r?.rx ? "📗 Otra receta" : "✨ Otro automático"}</button>
                 {r && !ok && <button className="btn sm" type="button" onClick={() => {
+                  if (r.rx) {
+                    const y = M.aRaciones(r, n.rac[m], n.excl, m, n.dieta);
+                    setPlato(dia, m, y);
+                    if (!cuadraPlato(y, n.rac[m])) k.toast("Esta receta no llega a sus raciones: complétala con «Editar» o pulsa «Otra receta»");
+                    return;
+                  }
                   const x = M.ajustar(r.items, n.rac[m], n.excl);
                   const name = x.added.length ? r.name + " con " + x.added.map((f: any) => f.t).join(" y ") : r.name;
                   setPlato(dia, m, { ...r, name, items: x.items });
@@ -280,7 +321,8 @@ export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
         <button className="opt gen" type="button" onClick={() => gen()}><span>✨ Generar uno nuevo automáticamente</span><b>→</b></button>
         {["comida", "cena"].includes(m) && <button className="opt gen" type="button" onClick={() => gen(true)}><span>🥣 Generar un plato de cuchara</span><b>→</b></button>}
         <button className="opt gen" type="button" onClick={() => setModal({ t: "nueva", d, m })}><span>✎ Crear una receta a mano</span><b>→</b></button>
-        <p className="lbl">Del recetario</p>
+        {recetas && recetas.length > 0 && <ElegirReceta recetas={recetas} n={n} m={m} poner={(r) => { setPlato(d, m, hacerPlato(r, m, n.rac[m], op)); cerrar(); }} />}
+        <p className="lbl">{recetas?.length ? "Las de siempre" : "Del recetario"}</p>
         {list.map((r: any) => (
           <button key={r.key} className="opt" type="button" onClick={() => { const x0 = M.fromLib(r.key, m, n.rac[m], lib), x = platoPara(x0, m, n, mo?.week[d]); setPlato(d, m, x); if (x !== x0 && x?.adaptado) k.toast("Adaptado a lo que no come: " + x.adaptado.join("; ")); cerrar(); }}>
             <span>{M.dishEmoji(r)} {r.name}</span><small className="muted">{r.src}</small></button>))}
@@ -292,12 +334,15 @@ export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
     const { d, m } = modal;
     const r0 = mo.week[d][m];
     ventana = <EditorPlato r={r0} rac={n.rac[m]} titulo={`Editar plato · ${M.DAYS[d]} · ${M.MN[m]}`} cerrar={cerrar}
-      guardar={(p) => { setPlato(d, m, { ...r0, name: p.name, items: p.items, veg: p.veg, steps: p.steps.length ? p.steps : r0.steps, manual: true }); cerrar(); k.toast("Plato guardado"); }} />;
+      guardar={(p) => { const x = { ...r0, name: p.name, items: p.items, veg: p.veg, steps: p.steps.length ? p.steps : r0.steps, manual: true };
+        // Con las cantidades puestas a mano deja de ser la receta del recetario: ya no se vuelve a adaptar sola.
+        if (JSON.stringify(p.items) !== JSON.stringify(r0.items.map((y: any) => [y[0], y[1]]))) { delete x.rx; delete x.cuchara; delete x.revisar; }
+        setPlato(d, m, x); cerrar(); k.toast("Plato guardado"); }} />;
   } else if (modal?.t === "nueva" && mo) {
     const { d, m } = modal;
     ventana = <EditorPlato r={{ meal: M.MK[m] }} rac={n.rac[m]} nueva titulo={`Receta nueva · ${M.DAYS[d]} · ${M.MN[m]}`} cerrar={cerrar}
       guardar={(p) => {
-        k.put("recipes", { id: uid(), name: p.name, mins: parseInt(p.time) || null, steps: p.steps.join("\n"), nutri: { meal: p.meal, time: p.time, items: p.items, veg: p.veg, steps: p.steps, manual: true } }, true);
+        k.put("recipes", { id: uid(), name: p.name, mins: parseInt(p.time) || null, steps: p.steps.join("\n"), nutri: { meal: p.meal, time: p.time, al: p.al, items: p.items, veg: p.veg, steps: p.steps, manual: true } }, true);
         setPlato(d, m, { name: p.name, time: p.time, items: p.items, veg: p.veg, steps: p.steps, sabor: "", src: "manual", manual: true, mod: false });
         cerrar(); k.toast("Receta creada, puesta en su menú y guardada en el recetario");
       }} />;

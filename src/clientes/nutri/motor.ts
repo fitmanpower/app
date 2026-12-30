@@ -4,6 +4,7 @@
 /* eslint-disable */
 // @ts-nocheck
 import { DB, HOJA0, STEPS } from "./datos-equipo";
+import { REC } from "./datos-recetario";
 const HOJA: any[] = JSON.parse(JSON.stringify(HOJA0));
 let EXCL: string[] = [];
 let GENCUCH = false;
@@ -157,10 +158,15 @@ const rnd = a => a[Math.floor(Math.random()*a.length)];
 const r2 = n => Math.round(n*2)/2;
 const rq = n => Math.round(n*4)/4;
 const fmt = n => Number.isInteger(n) ? String(n) : String(parseFloat(n.toFixed(2))).replace('.',',');
+/** 2028 → «2.028» */
+const miles = n => String(n).replace(/\B(?=(\d{3})+$)/g,'.');
 const joinY = arr => { const a = arr.filter(Boolean); if(!a.length) return ''; if(a.length===1) return a[0]; return a.slice(0,-1).join(', ')+' y '+a[a.length-1]; };
 const isTub = c => c && c.s==='tuberculo';
 const gTxt = g => g.s==='aceite' ? 'aliña con '+g.d : 'añade '+g.d;
-const byId = id => F.find(f=>f.id===id);
+// Alimentos que no salen en los buscadores del motor pero sí pueden ir en un plato: los del recetario (G0207…) y los de la base completa
+// que se guardan con el propio plato. «G0331*» es una pizca de G0331: para dar sabor, sin raciones.
+const OTROS = new Map();
+const byId = id => OTROS.get(id) || F.find(f=>f.id===id);
 
 function cookP(p, s, mode){
   if(!p) return null;
@@ -455,8 +461,20 @@ F.push(
 const LIBRES = new Set([101,149,161,190,392,468,481,679,729,755,770,828,859]);
 DB.forEach((d: any,i: number) => { if(d[1]==='V' || !d[3]) return; const nm = d[0].charAt(0) + d[0].slice(1).toLowerCase(); const o = {id:'db'+i, n:nm, t:nm.toLowerCase(), d:'el '+nm.toLowerCase(), m:d[1], s:'db', casa:d[4].toLowerCase(), k:[], db:1, per:[d[5],d[6],d[7]]}; if(LIBRES.has(i)){ o.m = ''; o.libre = true; }
   if(d[2]==='UD'){ o.u = d[3]; o.one = 'ud'; o.many = 'uds'; } else o.g = d[3]; F.push(o); });
-function amt(f,n){ if(f.u){ const q = Math.round(f.u*n*2)/2; return fmt(q)+' '+(q===1?f.one:f.many); } return Math.round(f.g*n)+' g'+(f.raw?' (crudo)':''); }
-const MACN = {'':'Libre',P:'Proteína',C:'Hidrato',G:'Grasa',PG:'Proteína + grasa',PC:'Proteína + hidrato',CG:'Hidrato + grasa'};
+/** Pone un alimento en OTROS: [id, nombre, grupo, unidad, cantidad de 1 ración, medida casera, nombres de la unidad]. */
+function registrar(a, propio){ const [id, nombre, m, ud, racion, casa, uds] = a; if(OTROS.has(id)) return OTROS.get(id); const nm = nombre.charAt(0) + nombre.slice(1).toLowerCase(), k = norm(nm);
+  const libre = m==='V' || !racion, hit = SKW.find(([re]) => re.test(k)), t = cleanName(nm); const o = {id, n:nm, t, d:artOf(t)+t, m:libre ? '' : m, s:libre ? 'libre' : hit ? hit[1] : 'otro', casa:(casa||'').toLowerCase(), k:[], db:1, rec:1, fila:propio===0 ? null : a};
+  if(ud==='ud'){ o.u = libre ? 1 : racion; o.one = uds ? uds[0] : 'ud'; o.many = uds ? uds[1] : 'uds'; } else { o.g = libre ? 1 : racion; if(ud==='ml') o.ml = 1; const pu = /^1\s+[^\d]*?(\d+)\s*g/.exec(o.casa); if(pu && !libre && /\b(huevos?|claras?|yemas?)\b/.test(k)) o.pu = +pu[1]; }
+  if(libre) o.libre = true; lleva(o); OTROS.set(id, o); OTROS.set(id+'*', Object.assign({}, o, {id:id+'*', m:'', s:'libre', libre:true, pizca:true, pu:0}, o.u ? {u:1} : {g:1})); return o; }
+/** Los alimentos de la base completa que lleva guardados un plato o una semana entera. */
+function registrarDe(x){ if(!x) return; if(Array.isArray(x)) return x.forEach(registrarDe); if(x.al) x.al.forEach(a => registrar(a)); else if(!x.items) Object.values(x).forEach(r => r && r.al && r.al.forEach(a => registrar(a))); }
+/** El plato con los datos de sus alimentos de la base completa, para que se vea en cualquier sitio sin buscarlos. */
+function conAl(r){ if(!r || !r.items) return r; const ids = new Set(r.items.map(([id]) => id.replace('*','')).concat(r.rx ? r.rx.in.map(([id]) => id) : [])); const al = [...ids].map(byId).filter(f => f && f.fila).map(f => f.fila); if(!al.length && !r.al) return r; const x = Object.assign({}, r); if(al.length) x.al = al; else delete x.al; return x; }
+const semanaConAl = week => (week||[]).map(d => Object.fromEntries(Object.entries(d).map(([m, r]) => [m, conAl(r)])));
+const cocina = q => q < 5 ? Math.max(.5, Math.round(q*2)/2) : q < 50 ? Math.round(q) : Math.round(q/5)*5;
+function amt(f,n){ if(f.rec && !f.u){ const u = f.ml ? ' ml' : ' g', q = f.g*n; if(f.pu){ const x = Math.max(1, Math.round(q/f.pu)), w = /yema/i.test(f.n) ? 'yema' : /clara/i.test(f.n) ? 'clara' : 'huevo'; return x+' '+w+(x===1?'':'s')+' ('+fmt(x*f.pu)+' g)'; } return fmt(cocina(q))+u; }
+  if(f.u){ const q = Math.round(f.u*n*2)/2; return fmt(q)+' '+(q===1?f.one:f.many); } return Math.round(f.g*n)+' g'+(f.raw?' (crudo)':''); }
+const MACN = {'':'Libre',P:'Proteína',C:'Hidrato',G:'Grasa',PG:'Proteína + grasa',PC:'Proteína + hidrato',CG:'Hidrato + grasa',PCG:'Proteína + hidrato + grasa'};
 const SAVSUB = ['ave','cerdo','ternera','pescado','azul','marisco','lata','fiambre','ahumado','huevo','claras','tofu','soja','edamame','legumbre','grano','pasta','tuberculo','pan','tortitas','wrap'];
 function isSav(meal, items){ return ['comida','cena'].includes(meal) || items.some(([id]) => SAVSUB.includes(byId(id).s)); }
 function totals(items){ const t={P:0,C:0,G:0}; items.forEach(([id,r]) => [...byId(id).m].forEach(k => t[k]+=r)); return t; }
@@ -473,7 +491,7 @@ function ajustar(items, rac, excl){
     if(f){ it.push([f.id, falta]); added.push(f); } });
   return {items: it, added};
 }
-function fits(items, rac){ const t = totals(items); return ['P','C','G'].every(k => Math.abs(t[k]-rac[k]) < .26); }
+function fits(items, rac){ const t = totals(items); return ['P','C','G'].every(k => Math.abs(t[k]-rac[k]) < .3); }
 // ===== Motor automático (el mismo de Recetas FITMANPOWER) =====
 function genRecipe(meal, rac, avoid){ avoid = avoid || []; EXCL = GENEXCL.slice();
   const cs = T.filter(t => !t.mineOnly && t.meals.includes(meal) && (!GENCUCH || t.cuchara) && countFor(t, rac) > 0);
@@ -506,7 +524,7 @@ const ALLM = ['desayuno','media','comida','merienda','cena'];
 const DAYS = ['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
 function weekFrom(c, how){ GENEXCL = c.excl || []; const out = sinRepetir(weekFrom0(c, how), c); GENEXCL = []; return out; }
 /** El plato con las raciones de esa comida. Si al quedar libre una verdura le falta algo, se completa. */
-function aRaciones(r, rac, excl){ const x = Object.assign({}, r, {items: scaleTo(r.items, rac), mod: false}); if(fits(x.items, rac) || !x.items.some(([id]) => byId(id).libre)) return x;
+function aRaciones(r, rac, excl, meal, dieta){ if(r.rx && M.recetario) return M.recetario.rehacer(r, rac, meal, excl, dieta); const x = Object.assign({}, r, {items: scaleTo(r.items, rac), mod: false}); if(fits(x.items, rac) || !x.items.some(([id]) => byId(id).libre)) return x;
   const a = ajustar(x.items, rac, excl); x.items = a.items; if(a.added.length && (x.steps||[]).length) x.steps = completa(x.steps, x); return x; }
 // Ningún plato se repite en la misma comida dentro de la semana (las meriendas de plantilla u hoja tienen pocas opciones):
 // si sale repetido, se cambia por una receta del generador con las mismas raciones.
@@ -547,7 +565,7 @@ function cleanName(n){ return n.replace(/\s*\(.*$/,'').replace(/\s*\/.*$/,'').to
 function artOf(t){ const w = t.split(' ')[0]; if(/^(leche|carne)$/.test(w)) return 'la '; if(w==='legumbres') return 'las '; return /as$/.test(w) ? 'las ' : /[oe]s$/.test(w) ? 'los ' : /a$/.test(w) ? 'la ' : 'el '; }
 F.forEach(f => { if(!f.db) return; const k = norm(f.n); const hit = SKW.find(([re]) => re.test(k)); f.s = hit ? hit[1] : 'otro'; f.t = cleanName(f.n); f.d = artOf(f.t) + f.t; });
 const RANG = [[/huevo/,1,3,'U'],[/clara/,100,300],[/jamon|fiambre|lonchas|taquitos|lomo embuchado/,30,100],[/pollo|pavo|ternera|vacuno|cerdo|lomo|carne|hamburguesa/,100,250],[/merluza|bacalao|atun|salmon|dorada|lubina|sardina|caballa|pescado|gamba|langostino|calamar|pulpo|sepia|mejillon/,100,300],[/soja texturizada/,20,50],[/tofu/,100,300],[/(garbanzo|lenteja|alubia|legumbre).*(conserva|bote|cocid|elegir)|legumbres en conserva/,100,250],[/^(patata|boniato|batata)/,130,400],[/^(arroz|pasta|fideo|quinoa|cous|tallarin)/,30,120],[/avena|cereal|cornflakes|muesli|granola|crunchy/,15,45],[/almendra|nuez|nueces|anacardo|avellana|cacahuete|pistacho|frutos secos|cacao|semillas/,7.5,30],[/^(fruta|fresa|platano|manzana|kiwi|melon|pina|pera|naranja|mango)/,100,300],[/^(aceite|mantequilla|mayonesa)/,5,20],[/leche/,150,500],[/yogur|kefir|skyr/,100,300],[/aguacate|guacamole/,25,100]];
-function clampRange(items){ return items.map(it => { const f = byId(it[0]); if(!f) return it; const k = norm(f.n); const rg = RANG.find(([re]) => re.test(k)); if(!rg) return it; const per = f.u || f.g; if(!per) return it;
+function clampRange(items){ return items.map(it => { const f = byId(it[0]); if(!f || f.libre) return it; const k = norm(f.n); const rg = RANG.find(([re]) => re.test(k)); if(!rg) return it; const per = f.u || f.g; if(!per) return it;
   let n = it[1], q = per*n; if(q < rg[1]) n = rg[1]/per; if(q > rg[2]) n = rg[2]/per; if(f.u) n = Math.max(1/f.u, Math.round(n*f.u)/f.u); return [it[0], Math.round(n*100)/100].concat(it.slice(2)); }); }
 function classify(r){ const nm = norm(r.name); const fs = r.items.map(([id]) => byId(id)).filter(Boolean); const has = s => fs.some(f => f.s===s);
   if(/tostad|tortitas|francesas|megayogur|gachas|kefir|pan tumaca|porridge|bol de|desayuno/.test(nm) || (has('avena') && !has('ave'))) return 'des';
@@ -706,12 +724,14 @@ const LLEVA = [
  [/ternera|vacuno|anojo|angus|bresaola|res\b/, ['ternera','vacuno','carne']], [/pollo|pavo|cerdo|conejo|cordero|codorniz|corzo|jabali|carne(?! vegetal)/, ['carne']],
  [/fruta|fresa|platano|manzana|kiwi|melon|sandia|pina\b|pera\b|naranja|mango|mandarina|higo|melocoton|ciruela|uva|cereza|arandano|frambuesa|caqui|granada|albaricoque|durazno|datil|pasas/, ['fruta']]
 ];
-F.forEach(f => { if(!f.db) return; const nm = norm(f.n); const sinL = /sin lactos/.test(nm);
-  LLEVA.forEach(([re, ks, no]) => { if(re.test(nm) && !(no && no.test(nm))) ks.forEach(k => { if(!(sinL && k==='lactosa')) f.k.push(k); }); }); });
+function lleva(f){ const nm = norm(f.n); const sinL = /sin lactos/.test(nm);
+  LLEVA.forEach(([re, ks, no]) => { if(re.test(nm) && !(no && no.test(nm))) ks.forEach(k => { if(!(sinL && k==='lactosa')) f.k.push(k); }); }); }
+F.forEach(f => { if(f.db) lleva(f); });
+REC.forEach(a => registrar(a, 0));
 // Palabras que delatan cada veto en un nombre o en una preparación
 const ab = s => s.replace(/a/g,'[aá]').replace(/e/g,'[eé]').replace(/i/g,'[ií]').replace(/o/g,'[oó]').replace(/u/g,'[uúü]').replace(/n/g,'[nñ]');
 const LET = 'a-záéíóúüñ';
-const FAMTXT = {lactosa:'leche|queso\\w*|yogur\\w*|nata|mantequilla|mozzarella|skyr|kefir|requeson|parmesano|cottage|feta|lacteos?', gluten:'pan|tostadas?|pasta|cuscus|fideos|harina|trigo|salsa de soja|cous cous|bulgur|picatostes', huevo:'huevos?|claras?|revueltos?|mayonesa|tortilla(?! de (?:trigo|ma[ií]z))|shakshuka',
+const FAMTXT = {lactosa:'leche|queso\\w*|yogur\\w*|nata|mantequilla|mozzarella|skyr|kefir|requeson|parmesano|cottage|feta|lacteos?', gluten:'pan|tostadas?|pasta|cuscus|fideos|harina|trigo|salsa de soja|cous cous|bulgur|picatostes|(?:espaguetis?|macarrones|tallarines|noodles)(?! de (?:calabac|arroz|ma[ií]z|lentej|garbanz))', huevo:'huevos?|claras?|revueltos?|mayonesa|tortilla(?! de (?:trigo|ma[ií]z))|shakshuka',
  'frutos secos':'almendras?|nuez|nueces|anacardos?|avellanas?|pistachos?|cacahuetes?|frutos secos|romesco', marisco:'mariscos?|gambas?|langostinos?|calamar(?:es)?|sepia|mejillon(?:es)?|pulpo|almejas?', pescado:'pescados?|merluza|bacalao|atun|salmon|lubina|dorada|sardinas?|caballa', soja:'soja|tofu|edamame|miso|teriyaki', cerdo:'cerdo|jamon|lomo|bacon|chorizo'};
 FAMTXT.lacteo = FAMTXT.lacteos = FAMTXT.leche = FAMTXT.lactosa; FAMTXT.trigo = FAMTXT.gluten;
 const PALT = {};
@@ -754,6 +774,8 @@ function sustituto(f, m, meal, items, excl){ const plato = ['comida','cena'].inc
   for(const s of orden){ const o = FBASE.filter(x => x.s===s && vale(x)); const nuevo = o.filter(() => s===f.s || !yaS.includes(s)); const l = nuevo.length ? nuevo : (s===f.s ? o : []); if(l.length) return rnd(l); }
   const l = FBASE.filter(x => vale(x) && orden.includes(x.s)); return l.length ? rnd(l) : null; }
 const ESENCIA = [[/tortilla(?! (de (trigo|ma[ií]z)|rellena))|revuelto|huevos? (rotos?|cocidos?|poch|a la|en|con)|shakshuka|frances|torrija|crepe|muffin|mug|tortitas de|omelette|frittata/i, ['huevo','claras']], [/pudding|megayogur|bol de|batido/i, ['lacteo','polvo','semilla']], [/quesad|caprese/i, ['queso','mozza']], [/tostad|s[aá]ndwich|pan tumaca|torrija/i, ['pan']], [/wrap|fajita|quesadilla|burrito|taco/i, ['wrap']], [/macarr|espagueti|fideu|lasa/i, ['pasta']], [/crepe|porridge|gachas|barrita|tortitas|fitmancocho|bizcocho/i, ['avena']], [/hummus|potaje|lentejas/i, ['legumbre']]];
+/** El plato no se entiende sin ese alimento (una tortilla sin huevo) y no hay otro parecido que pueda tomar. */
+const sinEsencia = (name, of, excl) => ESENCIA.some(([re, ss]) => re.test(name) && ss.includes(of.s) && !FBASE.some(y => y.s===of.s && y.m===of.m && !excluido(y, excl)));
 const raizP = w => norm(w).replace(/[^a-z0-9ñ%]/g,'').replace(/([rlndj])es$/,'$1').replace(/([aeiou])s$/,'$1');
 // Cambia en el título las palabras seguidas que nombran el alimento viejo («Yogur griego ligero con fresas» → «Queso batido con fresas»).
 function ponNombre(name, of, nf){ const suyas = new Set(norm(of.n).split(/[\s/(),]+/).map(raizP).filter(w => w.length > 1)); const nexo = new Set(['de','del','o','la','el','al','85%','0%']); const ps = name.split(' ');
@@ -764,9 +786,10 @@ function ponNombre(name, of, nf){ const suyas = new Set(norm(of.n).split(/[\s/()
 function completa(steps, r){ const t = norm(steps.join(' ')); const f = r.items.map(([id]) => byId(id)).filter(x => x && !t.includes(norm(x.t))); if(!f.length) return steps; const k = Math.max(0, steps.findIndex(s => /^(Para toda la familia|Se congela|Truco|Si te apetece)/.test(s))) || steps.length; return steps.slice(0,k).concat('Añade ' + joinY(f.map(x => x.d)) + '.', steps.slice(k)); }
 /** Quita de un plato lo que la clienta no quiere o no puede: cambia ingrediente, nombre y preparación con las mismas raciones; si el plato no se entiende sin ese alimento, pone otro. */
 function sinVetados(r, rac, excl0, meal, usados){ const excl = alVetos(excl0); if(!r || !excl.length) return r; const usado = nm => usados && usados.has(nm); const v0 = vetos(r, excl); if(!v0.hay) return r;
-  const otra = () => { const prev = GENEXCL; GENEXCL = excl; SOLOBASE = true; try { let rep = null; for(let i=0; i<60; i++){ let g = genRecipe(meal, rac, []); if(!g) break; g = limpiar(g, excl); if(vetos(g, excl).hay || !g.steps.length) continue; g.adaptado = ['Plato nuevo en lugar de «' + r.name + '»']; if(!usado(g.name)) return g; rep = rep || g; } return rep || r; } finally { GENEXCL = prev; SOLOBASE = false; } };
+  const otra = () => { const rr = r.rx && M.recetario && M.recetario.otra(r, rac, excl, meal, usados); if(rr && !vetos(rr, excl).hay){ rr.adaptado = ['Plato nuevo en lugar de «' + r.name + '»']; return rr; } const prev = GENEXCL; GENEXCL = excl; SOLOBASE = true; try { let rep = null; for(let i=0; i<60; i++){ let g = genRecipe(meal, rac, []); if(!g) break; g = limpiar(g, excl); if(vetos(g, excl).hay || !g.steps.length) continue; g.adaptado = ['Plato nuevo en lugar de «' + r.name + '»']; if(!usado(g.name)) return g; rep = rep || g; } return rep || r; } finally { GENEXCL = prev; SOLOBASE = false; } };
+  if(r.rx && M.recetario){ const y = M.recetario.sinVetados(r, rac, excl, meal); return y && !vetos(y, excl).hay && !usado(y.name) ? y : otra(); }
   let x = JSON.parse(JSON.stringify(r)); const cambios = [];
-  for(const i of v0.items){ const of = byId(r.items[i][0]), n = r.items[i][1]; if(of.libre){ x.items = x.items.filter(([id]) => id!==of.id); cambios.push('Sin ' + of.t); if(!x.items.length) return otra(); continue; } if(ESENCIA.some(([re, ss]) => re.test(r.name) && ss.includes(of.s) && !FBASE.some(y => y.s===of.s && y.m===of.m && !excluido(y, excl)))) return otra();
+  for(const i of v0.items){ const of = byId(r.items[i][0]), n = r.items[i][1]; if(of.libre){ x.items = x.items.filter(([id]) => id!==of.id); cambios.push('Sin ' + of.t); if(!x.items.length) return otra(); continue; } if(sinEsencia(r.name, of, excl)) return otra();
     const j = x.items.findIndex(([id]) => id===of.id); let nf = sustituto(of, of.m, meal, x.items, excl), nuevos = nf ? [nf] : [];
     if(!nf && of.m.length > 1){ const acc = x.items.slice(); for(const k of of.m){ const g = sustituto(of, k, meal, acc, excl); if(!g) return otra(); acc.push([g.id, n]); nuevos.push(g); } }
     if(!nuevos.length) return otra();
@@ -792,5 +815,5 @@ function semanaSinVetados(week, meals, rac, excl){ if(!(excl||[]).length) return
 function generar(meal, rac, opts){ opts = opts || {}; GENCUCH = !!opts.cuchara; GENEXCL = opts.excl || []; try { let x = null; for(let i=0; i<30; i++){ x = genRecipe(meal, rac, opts.avoid); if(!x || !GENEXCL.length) return x; x = limpiar(x, GENEXCL); if(!vetos(x, GENEXCL).hay && x.steps.length) return x; } return x; } finally { GENCUCH = false; GENEXCL = []; } }
 function semana(c, how){ return semanaSinVetados(weekFrom(c, how), c.meals, c.rac, c.excl); }
 function excluido(f, excl){ const prev = EXCL; EXCL = excl || []; try { return isExcl(f); } finally { EXCL = prev; } }
-const M: any = { aRaciones, generar, semana, excluido, vetos, sinVetados, semanaSinVetados, limpiar, F, VEG, SAB, MN, ALLM, DAYS, MK, MKN, MACN, PRESETS, PASOS, TRANCE, MEALSBY, byId, norm, fmt, amt, totals, scaleTo, fits, ajustar, allocTo, clampRange, classify, dishType, prepFor, renameDish, afterSwap, libAll, fromLib, fromPlantilla, eqList, eqGroup, fitsTope, dishEmoji, dayRac, calc, flags, exclFrom, presetFor, repartir, applyEval, cap1 };
+const M: any = { miles, registrar, registrarDe, conAl, semanaConAl, sustituto, sinEsencia, aRaciones, generar, semana, excluido, vetos, sinVetados, semanaSinVetados, limpiar, F, VEG, SAB, MN, ALLM, DAYS, MK, MKN, MACN, PRESETS, PASOS, TRANCE, MEALSBY, byId, norm, fmt, amt, totals, scaleTo, fits, ajustar, allocTo, clampRange, classify, dishType, prepFor, renameDish, afterSwap, libAll, fromLib, fromPlantilla, eqList, eqGroup, fitsTope, dishEmoji, dayRac, calc, flags, exclFrom, presetFor, repartir, applyEval, cap1 };
 export default M;
