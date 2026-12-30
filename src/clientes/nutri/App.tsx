@@ -126,7 +126,7 @@ export function NutricionApp({ k, c }: { k: Kit; c: any }) {
       r.items.forEach(([id, q]: [string, number]) => {
         const f = M.byId(id); if (!f) return;
         const key = f.n.toLowerCase() + (f.u ? "|u" : "");
-        const a = (agg[key] ||= { name: f.n, g: f.m.includes("P") ? "P" : f.m.includes("C") ? "C" : "G", q: "", n: 0, cant: 0, u: f.u ? f : null });
+        const a = (agg[key] ||= { name: f.n, g: f.m.includes("P") ? "P" : f.m.includes("C") ? "C" : f.libre ? "V" : "G", q: "", n: 0, cant: 0, u: f.u ? f : null });
         a.n += q; a.cant += f.u ? f.u * q : f.g * q;
       });
       (r.veg || []).forEach((x: string) => veg.add(x));
