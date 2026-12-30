@@ -36,7 +36,7 @@ export const MAPAS: Record<Col, Mapa> = {
   programs: {
     tabla: "mkt_cl_programas",
     campos: [["name", "nombre"], ["desc", "descripcion"], ["level", "nivel"], ["weeks", "semanas", "int"], ["days", "dias"], ["plan", "plan"],
-      ["nextProgram", "siguiente_id", "uuid"], ["archiveEnd", "archivar_al_terminar"]],
+      ["nextProgram", "siguiente_id", "uuid"], ["archiveEnd", "archivar_al_terminar"], ["created", "creado"]],
   },
   recipes: {
     tabla: "mkt_cl_recetas",

@@ -38,6 +38,15 @@ export function moverPrograma(tareas: Doc[], grupo: string, n: number, archivarE
   return { fechas, archivarEl: fechas.length ? archivado(suyas, n, archivarEl) : null };
 }
 
+/** Desasignar: lo pendiente del programa, lo que esperaba (él mismo o el que iba detrás) y si su archivado dependía de él. Lo ya hecho se queda. */
+export function quitarPrograma(tareas: Doc[], siguientes: Doc[], programa: string, archivarEl?: string | null): { tareas: Doc[]; siguientes: Doc[]; sinArchivar: boolean } {
+  const suyas = tareas.filter((t) => t.programId === programa), quitar = suyas.filter(porHacer);
+  return {
+    tareas: quitar, siguientes: siguientes.filter((x) => x.programId === programa || x.afterId === programa),
+    sinArchivar: quitar.length > 0 && !!archivado(suyas, 1, archivarEl),
+  };
+}
+
 type Semana = { days: Doc[][] };
 /** En el editor de programas: lleva una tarea a otro día (o deja allí una copia si se da copiaId). Cambia el plan recibido; false = nada que hacer. */
 export function llevarEnPlan(plan: Semana[], id: string, semana: number, dia: number, copiaId?: string): boolean {

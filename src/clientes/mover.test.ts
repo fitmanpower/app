@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { archivadoAlDuplicar, duplicarPrograma, llevarEnPlan, moverPrograma } from "./mover.ts";
+import { archivadoAlDuplicar, duplicarPrograma, llevarEnPlan, moverPrograma, quitarPrograma } from "./mover.ts";
 
 const t = (id: string, date: string, extra = {}) => ({ id, date, programId: "p", ...extra });
 test("mover un programa desplaza lo pendiente, también al cambiar de mes, y deja lo hecho en su día", () => {
@@ -32,4 +32,12 @@ test("en el editor de programas se mueve o se copia entre días y semanas", () =
 test("al duplicar un programa el archivado espera a la copia", () => {
   const ts = [t("a", "2026-12-28"), t("b", "2027-01-02")];
   assert.deepEqual([7, -7].map((n) => archivadoAlDuplicar(ts, "p", n, "2027-01-04")), ["2027-01-11", null]);
+});
+
+test("desasignar quita lo pendiente, conserva lo hecho y anula el archivado que dependía de él", () => {
+  const ts = [t("a", "2026-12-28", { done: true }), t("b", "2026-12-29", { result: "missed" }), t("c", "2027-01-02"), t("d", "2027-01-02", { programId: "otro" })];
+  const sig = [{ id: "1", programId: "p" }, { id: "2", programId: "q", afterId: "p" }, { id: "3", programId: "q", afterId: "otro" }];
+  const r = quitarPrograma(ts, sig, "p", "2027-01-04");
+  assert.deepEqual([r.tareas.map((x) => x.id), r.siguientes.map((x) => x.id), r.sinArchivar], [["c"], ["1", "2"], true]);
+  assert.equal(quitarPrograma(ts, [], "p", "2027-03-01").sinArchivar, false);
 });
