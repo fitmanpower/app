@@ -13,13 +13,14 @@ import {
 } from "./estado";
 import M from "./motor";
 import { EditorPlato } from "./EditorPlato";
+import { ImprimirMenu } from "./Imprimir";
 import { useRecetas } from "./recetario/base";
 import { esSnack, hacerPlato, otraReceta, recetasPara, semanaRecetario, type Dieta, type RecetaMenu } from "./recetario/platos";
 import { Contador, Equivalencias, Hoja, Ingredientes } from "./piezas";
 
 type Modal =
   | { t: "pick"; d: number; m: string } | { t: "eq"; d: number; m: string; i: number } | { t: "tpl" } | { t: "guardarTpl" }
-  | { t: "regen" } | { t: "edit"; d: number; m: string } | { t: "nueva"; d: number; m: string } | null;
+  | { t: "regen" } | { t: "imprimir" } | { t: "edit"; d: number; m: string } | { t: "nueva"; d: number; m: string } | null;
 
 const racTxt = (x: number) => `${M.fmt(x)} ${x === 1 ? "ración" : "raciones"}`;
 
@@ -257,6 +258,7 @@ export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
             {todoCuadra(mo.week, n) ? <span className="quality ok">✓ Todo cuadra con sus raciones</span> : <span className="quality bad">⚠ Hay platos que revisar</span>}
             <button className="btn" type="button" onClick={() => setModal({ t: "regen" })}>✨ Regenerar semana</button>
             <button className="btn" type="button" onClick={() => setModal({ t: "guardarTpl" })}>Guardar como plantilla</button>
+            <button className="btn" type="button" onClick={() => setModal({ t: "imprimir" })}>Imprimir</button>
             {mo.status === "borrador"
               ? <button className="btn k" type="button" onClick={publicar}>{new Date().toISOString().slice(0, 10) >= mes.mes ? "Publicar" : "Programar para el 1 de " + mes.nombre.toLowerCase()}</button>
               : <><span className="pill pub">{estadoTxt(menus, ms, sel)}</span><button className="btn sm" type="button" onClick={() => { putMenu({ ...mo, status: "borrador" }); k.toast("Vuelve a borrador: su app no lo verá hasta que lo publiques"); }}>Pasar a borrador</button></>}
@@ -362,6 +364,13 @@ export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
           <button className="btn k full" type="submit" disabled={!nombreTpl.trim()}>Guardar para todo el equipo</button>
         </form>
       </Hoja>);
+  } else if (modal?.t === "imprimir" && mo) {
+    ventana = <ImprimirMenu nombre={c.name || ""} titulo={`Menú ${sel} · ${mes.nombre} ${mes.anio}`} week={mo.week} meals={mo.meals || n.meals} sinCantidades={n.noQty}
+      avisos={[
+        mo.status === "borrador" && "este menú sigue en borrador",
+        vetados.length > 0 && `lleva algo que ${nombre} no puede o no quiere comer (${[...new Set(vetados.flatMap((x) => x.txt))].join(", ")})`,
+        !todoCuadra(mo.week, n) && "hay platos que no cuadran con sus raciones",
+      ].filter((x): x is string => !!x)} cerrar={cerrar} />;
   } else if (modal?.t === "regen") {
     ventana = (
       <Hoja cerrar={cerrar}>
