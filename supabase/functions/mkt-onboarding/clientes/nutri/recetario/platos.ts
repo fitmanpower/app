@@ -16,6 +16,9 @@ export type { Comida, Dieta, PCG, Receta };
 export interface FilaReceta { id: string; n: string; co: string; ca?: string | null; cu?: number; r?: number; ti?: number | null; et?: string[]; pr?: number | null; in: [string, number][]; st: string[] }
 export interface RecetaMenu extends Receta { minutos: number | null; pasos: string[] }
 export type Opciones = { excl?: string[]; dieta?: Dieta };
+/** Todo lo que un plato no puede llevar: lo que no come y lo que deja fuera su dieta. Es lo que hay que pasar al motor como `excl`. */
+export const vetaDe = (n: Opciones): string[] => [...(n.excl || []), ...(n.dieta && n.dieta !== "todo" ? ["dieta " + n.dieta] : [])];
+const dietaEn = (excl: string[]): Dieta => (excl.includes("dieta vegana") || (excl.includes("sin carne") && excl.includes("sin lacteo")) ? "vegana" : excl.some((x) => x === "dieta vegetariana" || x === "sin carne") ? "vegetariana" : "todo");
 type Item = [string, number];
 type Rx = { id: string; co: ComidaReceta; in: Item[]; cu: number; pr: number | null; obj?: PCG };
 
@@ -88,10 +91,13 @@ function vestir(base: any, rx: Rx, rec: Receta, rac: PCG, meal: string, op: Opci
   return x;
 }
 
+/** Sin las aclaraciones para otras versiones de la receta: «(las de pescado y gambas, 5 minutos)» sobra en unas brochetas de tofu. */
+const pasosDieta = (pasos: string[], dieta?: Dieta) => { const veta = M.alVetos(vetaDe({ dieta })); return veta.length ? pasos.map((s) => s.replace(/\s*\([^()]*\)/g, (p) => (M.vetoTxt(p, veta, []).length ? "" : p))) : pasos; };
+
 /** La receta como plato de esa comida, con las cantidades de la clienta. */
 export function hacerPlato(rec: RecetaMenu, meal: string, rac: PCG, op: Opciones = {}): any {
   const rx: Rx = { id: rec.id, co: rec.comida, in: rec.ingredientes.map((i) => [i.alimento.id, i.cantidad]), cu: rec.cuchara ? rec.personas : 0, pr: rec.peso_racion };
-  return vestir({ name: rec.nombre, time: (rec.minutos || 15) + " min", veg: [], steps: rec.pasos, sabor: "", src: "recetario", mod: false }, rx, rec, rac, meal, op);
+  return vestir({ name: rec.nombre, time: (rec.minutos || 15) + " min", veg: [], steps: pasosDieta(rec.pasos, op.dieta), sabor: "", src: "recetario", mod: false }, rx, rec, rac, meal, op);
 }
 
 /** El mismo plato con las raciones de ahora: se vuelve a adaptar desde las cantidades de la receta. */
@@ -104,8 +110,8 @@ export function rehacer(r: any, rac: PCG, meal: string, excl?: string[], dieta?:
 
 /** ¿Suma lo que toca? En los snacks (raciones libres) y si se adaptó el tipo de ración, cuenta el total. */
 export function cuadraPlato(r: any, rac: PCG): boolean {
-  const obj: PCG | undefined = r?.rx?.obj;
-  return M.fits(r.items, obj && Math.abs(totalRaciones(obj) - totalRaciones(rac)) < 0.01 ? obj : rac);
+  const obj: PCG | undefined = r?.rx?.obj || r?.obj;
+  return M.fits(r.items, rac) || (M.mismoTotal(obj, rac) && M.fits(r.items, obj));
 }
 
 /** Cambia un ingrediente (posición i) por otro u otros con las mismas raciones: cantidades, nombre y preparación. */
@@ -151,7 +157,7 @@ export function sinVetados(r: any, rac: PCG, excl: string[], meal: string): any 
     x = cambiar(x, i, nuevos.map((g: any) => [g.id, n]));
     cambios.push(M.cap1(f.t) + " → " + nuevos.map((g: any) => (g.alt ? g.n.toLowerCase() : g.t)).join(" y "));
   }
-  x = M.limpiar(rehacer(x, rac, meal, excl), excl);
+  x = M.limpiar(rehacer(x, rac, meal, excl, dietaEn(excl)), excl);
   x.adaptado = cambios.length ? cambios : ["Preparación sin " + v.txt.join(", ")];
   return x;
 }
@@ -230,7 +236,7 @@ export function semanaRecetario(recetas: RecetaMenu[], c: { meals: string[]; rac
     for (let d = 0; d < 7; d++) {
       const r = rs[d];
       if (r) usadas.add(r.id);
-      const p = r ? hacerPlato(r, m, c.rac[m], op) : M.generar(m, c.rac[m], { excl: c.excl });
+      const p = r ? hacerPlato(r, m, c.rac[m], op) : M.generar(m, c.rac[m], { excl: vetaDe(c) });
       if (p) week[d][m] = p;
     }
   }
@@ -241,8 +247,9 @@ export function semanaRecetario(recetas: RecetaMenu[], c: { meals: string[]; rac
 let cargadas: RecetaMenu[] = [];
 export const usarRecetas = (rs: RecetaMenu[]) => { cargadas = rs; };
 function otra(r: any, rac: PCG, excl: string[], meal: string, usados?: Set<string>): any {
-  const mejores = recetasPara(cargadas, meal, rac, { excl }).filter((x) => x.cuadra && x.receta.nombre !== r.name && !usados?.has(x.receta.nombre)).slice(0, 15);
-  return mejores.length ? hacerPlato(mejores[Math.floor(Math.random() * mejores.length)].receta, meal, rac, { excl }) : null;
+  const op = { excl, dieta: dietaEn(excl) };
+  const mejores = recetasPara(cargadas, meal, rac, op).filter((x) => x.cuadra && x.receta.nombre !== r.name && !usados?.has(x.receta.nombre)).slice(0, 15);
+  return mejores.length ? hacerPlato(mejores[Math.floor(Math.random() * mejores.length)].receta, meal, rac, op) : null;
 }
 
 M.recetario = { rehacer, sinVetados, otra };

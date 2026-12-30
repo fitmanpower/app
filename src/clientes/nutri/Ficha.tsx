@@ -9,7 +9,7 @@ import type { Doc } from "../modelo";
 import { Evaluacion, RellenarEvaluacion } from "./Evaluacion";
 import {
   actual, clon, desbloqueado, estadoTxt, guardadas, meses, menusDe, nutriDe, racDia, reescalarBorradores, siguiente, todoCuadra,
-  cambiarIngrediente, cuadraPlato, platoPara, vetadosDe, type Nutri,
+  cambiarIngrediente, cuadraPlato, platoPara, vetadosDe, vetaDe, type Nutri,
 } from "./estado";
 import M from "./motor";
 import { EditorPlato } from "./EditorPlato";
@@ -61,12 +61,12 @@ export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
   const racIni: number = calc && !calc.sinPeso ? calc.rac : 11, comIni = n.eval?.a.comidas || "4";
   const lib = guardadas(k.S);
   const recetas = useRecetas();
-  const op = { excl: n.excl, dieta: n.dieta };
+  const op = { excl: n.excl, dieta: n.dieta }, veta = vetaDe(n);
 
   const guardarN = (nn: Nutri, msg?: string) => { k.put("clients", { ...c, nutri: nn }); if (msg) k.toast(msg); };
   const putMenu = (d: Doc) => k.put("menus", { ...d, week: M.semanaConAl(d.week) });
   const conInicio = (nn: Nutri) => (nn.inicio ? nn : { ...nn, inicio: ms[0].mes });
-  const ctx = { meals: n.meals, rac: n.rac, excl: n.excl };
+  const ctx = { meals: n.meals, rac: n.rac, excl: veta };
   const cerrar = () => setModal(null);
 
   const setPlato = (d: number, m: string, r: any) => {
@@ -87,7 +87,7 @@ export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
       Object.values(menus).forEach((x) => {
         if (x.status !== "borrador") return;
         const week = clon(x.week);
-        week.forEach((day: any) => { if (!day[m]) day[m] = M.generar(m, n.rac[m], { excl: n.excl }); });
+        week.forEach((day: any) => { if (!day[m]) day[m] = M.generar(m, n.rac[m], { excl: veta }); });
         putMenu({ ...x, week, meals });
       });
     }
@@ -121,13 +121,13 @@ export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
       week = clon(tpl ? tpl.week : menus[sel - 1].week);
       M.registrarDe(week);
       week.forEach((day: any) => {
-        n.meals.forEach((m) => { if (day[m]) day[m] = M.aRaciones(day[m], n.rac[m], n.excl, m, n.dieta); else day[m] = M.generar(m, n.rac[m], { excl: n.excl }); });
+        n.meals.forEach((m) => { if (day[m]) day[m] = M.aRaciones(day[m], n.rac[m], veta, m, n.dieta); else day[m] = M.generar(m, n.rac[m], { excl: veta }); });
         Object.keys(day).forEach((m) => { if (!n.meals.includes(m)) delete day[m]; });
       });
     } else if (how === "hoja" && recetas?.length) week = semanaRecetario(recetas, n);
     else week = M.semana(ctx, how);
     const cambiados = tpl || how === "copy" ? vetadosDe(week, n).length : 0;
-    if (cambiados) M.semanaSinVetados(week, n.meals, n.rac, n.excl);
+    if (cambiados) M.semanaSinVetados(week, n.meals, n.rac, veta);
     if (!n.inicio) guardarN(conInicio(n));
     putMenu({ id: uid(), clientId: c.id, n: sel, mes: mes.mes, status: "borrador", meals: n.meals, week, changes: [] });
     setDia(0);
@@ -137,7 +137,7 @@ export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
   const vetados = mo ? vetadosDe(mo.week, n) : [];
   const quitarVetados = () => {
     const week = clon(mo.week);
-    M.semanaSinVetados(week, n.meals, n.rac, n.excl);
+    M.semanaSinVetados(week, n.meals, n.rac, veta);
     putMenu({ ...mo, week });
     const quedan = vetadosDe(week, n).length;
     k.toast(quedan ? `Quedan ${quedan} platos por cambiar a mano` : `Hecho: ${vetados.length === 1 ? "1 plato cambiado" : vetados.length + " platos cambiados"}`);
@@ -288,17 +288,17 @@ export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
                 <button className="btn sm" type="button" onClick={() => setModal({ t: "pick", d: dia, m })}>Cambiar plato</button>
                 {r && <button className="btn sm" type="button" onClick={() => setModal({ t: "edit", d: dia, m })}>✎ Editar</button>}
                 <button className="btn sm" type="button" onClick={() => {
-                  const x = r?.rx && recetas?.length ? otraReceta(recetas, m, n.rac[m], op, mo.week.map((day: any) => day[m]?.rx?.id).filter(Boolean)) : M.generar(m, n.rac[m], { excl: n.excl });
+                  const x = r?.rx && recetas?.length ? otraReceta(recetas, m, n.rac[m], op, mo.week.map((day: any) => day[m]?.rx?.id).filter(Boolean)) : M.generar(m, n.rac[m], { excl: veta });
                   if (x) setPlato(dia, m, x); else k.toast("No encuentro otra receta con esas raciones");
                 }}>{r?.rx ? "📗 Otra receta" : "✨ Otro automático"}</button>
                 {r && !ok && <button className="btn sm" type="button" onClick={() => {
                   if (r.rx) {
-                    const y = M.aRaciones(r, n.rac[m], n.excl, m, n.dieta);
+                    const y = M.aRaciones(r, n.rac[m], veta, m, n.dieta);
                     setPlato(dia, m, y);
                     if (!cuadraPlato(y, n.rac[m])) k.toast("Esta receta no llega a sus raciones: complétala con «Editar» o pulsa «Otra receta»");
                     return;
                   }
-                  const x = M.ajustar(r.items, n.rac[m], n.excl);
+                  const x = M.ajustar(r.items, n.rac[m], veta);
                   const name = x.added.length ? r.name + " con " + x.added.map((f: any) => f.t).join(" y ") : r.name;
                   setPlato(dia, m, { ...r, name, items: x.items });
                   if (!M.fits(x.items, n.rac[m])) k.toast("No cuadra del todo: retócalo con «Editar» o pulsa «Otro automático»");
@@ -316,7 +316,7 @@ export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
   if (modal?.t === "pick") {
     const { d, m } = modal;
     const list = M.libAll(lib).filter((r: any) => r.meal === M.MK[m]);
-    const gen = (cuchara?: boolean) => { const x = M.generar(m, n.rac[m], { excl: n.excl, cuchara }); if (x) setPlato(d, m, x); else k.toast("No encuentro platos con esas raciones"); cerrar(); };
+    const gen = (cuchara?: boolean) => { const x = M.generar(m, n.rac[m], { excl: veta, cuchara }); if (x) setPlato(d, m, x); else k.toast("No encuentro platos con esas raciones"); cerrar(); };
     ventana = (
       <Hoja cerrar={cerrar}>
         <p className="eyebrow">{M.DAYS[d]} · {M.MN[m]}</p><h4>Elige el plato</h4>
@@ -331,7 +331,7 @@ export function FichaNutricion({ k, c }: { k: Kit; c: any }) {
       </Hoja>);
   } else if (modal?.t === "eq" && mo) {
     const { d, m, i } = modal;
-    ventana = <Equivalencias excl={n.excl} r={mo.week[d][m]} i={i} cerrar={cerrar} elegir={(items) => { setPlato(d, m, cambiarIngrediente(mo.week[d][m], i, items, n.excl)); cerrar(); }} />;
+    ventana = <Equivalencias excl={veta} r={mo.week[d][m]} i={i} cerrar={cerrar} elegir={(items) => { setPlato(d, m, cambiarIngrediente(mo.week[d][m], i, items, veta)); cerrar(); }} />;
   } else if (modal?.t === "edit" && mo) {
     const { d, m } = modal;
     const r0 = mo.week[d][m];

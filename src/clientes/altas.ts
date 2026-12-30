@@ -3,7 +3,7 @@
 // Lógica pura: la usan la ficha y la función mkt-onboarding, que lleva una copia (npm run copiar-onboarding).
 import { addD, mon, today, TT } from "./base";
 import type { Doc } from "./modelo";
-import { conEvaluacion, meses, nutriDe, type Nutri } from "./nutri/estado";
+import { conEvaluacion, meses, nutriDe, vetaDe, type Nutri } from "./nutri/estado";
 import M from "./nutri/motor";
 
 const clon = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
@@ -73,17 +73,18 @@ export function menuInicial(c: any, plantilla: Doc | null, publicar: boolean, in
   const x: any = { meals: [...n0.meals], rac: clon(n0.rac), eval: n0.eval };
   if (!x.meals.length) M.applyEval(x, k.rac);
   const nutri: Nutri = { ...n0, meals: x.meals, rac: x.rac, inicio: n0.inicio || inicio.slice(0, 7) + "-01" };
+  const veta = vetaDe(nutri);
   let week: any[];
   if (plantilla?.week?.length) {
     week = clon(plantilla.week);
     M.registrarDe(week);
     week.forEach((day: any) => {
-      nutri.meals.forEach((m) => { if (day[m]) day[m] = M.aRaciones(day[m], nutri.rac[m], nutri.excl, m, nutri.dieta); else day[m] = M.generar(m, nutri.rac[m], { excl: nutri.excl }); });
+      nutri.meals.forEach((m) => { if (day[m]) day[m] = M.aRaciones(day[m], nutri.rac[m], veta, m, nutri.dieta); else day[m] = M.generar(m, nutri.rac[m], { excl: veta }); });
       Object.keys(day).forEach((m) => { if (!nutri.meals.includes(m)) delete day[m]; });
     });
     // En los platos de la plantilla con algo que no come se cambia ese ingrediente, el nombre y la preparación.
-    M.semanaSinVetados(week, nutri.meals, nutri.rac, nutri.excl);
-  } else week = M.semana({ ...nutri, eval: nutri.eval }, "auto");
+    M.semanaSinVetados(week, nutri.meals, nutri.rac, veta);
+  } else week = M.semana({ ...nutri, excl: veta }, "auto");
   return { nutri, menu: { id: crypto.randomUUID(), clientId: c.id, n: 1, mes: meses(nutri)[0].mes, status: publicar ? "publicado" : "borrador", meals: nutri.meals, week: M.semanaConAl(week), changes: [] } };
 }
 export { conEvaluacion, nutriDe };

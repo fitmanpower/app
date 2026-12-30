@@ -8,7 +8,7 @@ import { coaches } from "../coaches";
 import { uid } from "../datos";
 import { R, useKit } from "../kit";
 import { Pagina } from "../Marco";
-import { cambiarIngrediente, clon, estadoTxt, guardadas, meses, menusDe, nutriDe, platoPara, racDia, siguiente } from "./estado";
+import { cambiarIngrediente, clon, estadoTxt, guardadas, meses, menusDe, nutriDe, vetaDe, platoPara, racDia, siguiente } from "./estado";
 import M from "./motor";
 import { EditorPlato, type PlatoEditado } from "./EditorPlato";
 import { AlimentoPropio, Contador, Equivalencias, Hoja, Plato } from "./piezas";
@@ -127,7 +127,7 @@ export function Generador() {
   const cli = k.S.clients[who];
   const generar = () => {
     if (rac.P + rac.C + rac.G === 0) { k.toast("Pon al menos una ración"); return; }
-    const x = M.generar(meal, { ...rac }, { cuchara: cuch && ["comida", "cena"].includes(meal), excl: cli ? nutriDe(cli).excl : [] });
+    const x = M.generar(meal, { ...rac }, { cuchara: cuch && ["comida", "cena"].includes(meal), excl: cli ? vetaDe(nutriDe(cli)) : [] });
     if (!x) { k.toast("No encuentro recetas con esas raciones"); return; }
     setR(x);
   };
@@ -179,7 +179,7 @@ export function Generador() {
               </div>) : <div className="panel empty"><p className="muted">Elige la comida y las raciones y pulsa «Generar receta».</p></div>}
           </div>
         </div>
-        {eq !== null && r && <Equivalencias excl={cli ? nutriDe(cli).excl : []} r={r} i={eq} cerrar={() => setEq(null)} elegir={(items) => { setR(cambiarIngrediente(r, eq, items, cli ? nutriDe(cli).excl : [])); setEq(null); }} />}
+        {eq !== null && r && <Equivalencias excl={cli ? vetaDe(nutriDe(cli)) : []} r={r} i={eq} cerrar={() => setEq(null)} elegir={(items) => { setR(cambiarIngrediente(r, eq, items, cli ? vetaDe(nutriDe(cli)) : [])); setEq(null); }} />}
         {dias && cli && (() => {
           const n = nutriDe(cli), nm = siguiente(meses(n)), mo = menusDe(k.S, cli.id)[nm.n];
           return (
