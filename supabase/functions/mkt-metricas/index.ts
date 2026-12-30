@@ -6,10 +6,12 @@
 //   · Finanzas (oficial) › Ingresos   → registro de pagos (espejo en mkt_fin_pagos, apartado Finanzas). Es la única pestaña en la que se escribe:
 //     una fila nueva por cada pago cobrado en la app que aún no esté (POST ?accion=apuntar cada 5 min si hay alguno, y tras cada lectura)
 //   · Marketing y ventas › Setter KPI y Setter KPI IA → setting por setter y sistema de captación
+//   · App anterior (clients y tracking) y grupos de Soporte, solo lectura → OKR del servicio por coach (okr.ts)
 //   · Marketing y ventas › 📞 Llamadas → closing por closer, setter y sistema (no se importa nada al CRM)
 // Acceso: credencial «sheets» (Google, permiso spreadsheets; con spreadsheets.readonly solo lee) que se conecta en Configuración › Conexiones.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { leerCeo, leerFinanzas, leerIngresos, peticionIngresos, leerLlamadas, leerSetter, type Fila } from "./hojas.ts";
+import { DESDE_ENTRENOS, dia, enlazar, iso, noEntrenan, nombreCoach, okrPeso, okrSemana, okrTresMeses, ultimaSemana, ultimoMesCerrado, videosSoporte, type Clienta, type Ficha, type Grupo, type Mensaje, type Semana } from "./okr.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type, apikey, x-client-info, x-sync-key" };
@@ -61,6 +63,71 @@ async function guardar(eid: string, fuente: string, filas: Fila[], anios: number
     const { error } = await db.from("mkt_metricas_mes").upsert(filas.slice(i, i + 1000).map((f) => ({ ...f, empresa_id: eid, actualizado: ahora })));
     if (error) throw new Error(error.message);
   }
+}
+
+/** Todas las filas de una consulta, de 1.000 en 1.000. */
+async function todas<T>(pag: (a: number, b: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>) {
+  const out: T[] = [];
+  for (let i = 0; ; i += 1000) {
+    const { data, error } = await pag(i, i + 999);
+    if (error) throw new Error(error.message);
+    const xs = (data ?? []) as T[];
+    out.push(...xs);
+    if (xs.length < 1000) return out;
+  }
+}
+const SEIS_HORAS = 6 * 3600e3;
+/** OKR del servicio, por coach. Cada lunes queda rellena la semana anterior y, a principio de mes, los kilos del mes anterior.
+ *  Hasta el lunes siguiente (o el día 7) se repasan por si un coach apunta algo tarde; después ya no cambian. */
+async function okrServicio(eid: string) {
+  // Las tablas de la app anterior son de la organización que tiene enlazada la empresa.
+  const { data: emp } = await db.from("mkt_empresas").select("org_clientes").eq("id", eid).maybeSingle();
+  const org = emp?.org_clientes;
+  if (!org) return 0;
+  const hoy = new Date().toISOString().slice(0, 10), sem = ultimaSemana(hoy), mes = ultimoMesCerrado(hoy);
+  const hechas = await todas<{ dim: string; anio: number; mes: number; actualizado: string }>((a, b) => db.from("mkt_metricas_mes").select("dim,anio,mes,actualizado")
+    .eq("empresa_id", eid).eq("fuente", "okr").order("metrica").order("anio").order("mes").order("dim").range(a, b));
+  const cuando = new Map<string, number>();
+  for (const h of hechas) cuando.set(h.dim.startsWith("sem:") ? h.dim.slice(4, 14) : `${h.anio}-${String(h.mes).padStart(2, "0")}`, Date.parse(h.actualizado));
+  const toca = (k: string, viva: boolean) => !cuando.has(k) || (viva && Date.now() - cuando.get(k)! > SEIS_HORAS);
+  const semanas: string[] = [], meses: string[] = [];
+  for (let n = Math.max(dia(DESDE_ENTRENOS), dia(sem) - 7 * 12); n <= dia(sem); n += 7) if (toca(iso(n), iso(n) === sem)) semanas.push(iso(n));
+  for (let i = 0, m = mes; i < 6; i++, m = iso(dia(m + "-01") - 1).slice(0, 7)) if (toca(m, m === mes && Number(hoy.slice(8)) <= 7)) meses.push(m);
+  if (!semanas.length && !meses.length) return 0;
+
+  const [clientas, tr, pr, fichas, r0, r1] = await Promise.all([
+    todas<Clienta>((a, b) => db.from("clients").select("id,coach_id,name,surname,phone,no_gym,status,start_date").eq("organization_id", org).order("id").range(a, b)),
+    todas<Semana>((a, b) => db.from("tracking").select("client_id,week_start,train_apuntado,weight,mon_train,tue_train,wed_train,thu_train,fri_train,sat_train,sun_train,mon_video,tue_video,wed_video,thu_video,fri_video,sat_video,sun_video")
+      .eq("organization_id", org).gte("week_start", iso(dia(hoy) - 270)).order("id").range(a, b)),
+    todas<{ id: string; name: string }>((a, b) => db.from("profiles").select("id,name").order("id").range(a, b)),
+    todas<Ficha>((a, b) => db.from("mkt_cl_clientes").select("id,nombre,telefono,extra").eq("empresa_id", eid).order("id").range(a, b)),
+    todas<{ cliente_id: string; semana0: string | null }>((a, b) => db.from("mkt_cl_renovaciones").select("cliente_id,semana0").eq("empresa_id", eid).order("cliente_id").range(a, b)),
+    todas<{ anterior_id: number; semana0: string | null }>((a, b) => db.from("mkt_cl_renovaciones_anterior").select("anterior_id,semana0").eq("empresa_id", eid).order("anterior_id").range(a, b)),
+  ]);
+  const base = { clientas, fuera: noEntrenan(clientas, fichas), coaches: new Map(pr.filter((p) => p.name && !p.name.includes("@")).map((p) => [p.id, nombreCoach(p.name)])) };
+  const poner = async (filas: Fila[], donde: { dim: string; anio: number; mes: number }) => {
+    if (!filas.length) return 0;
+    const { error: e1 } = await db.from("mkt_metricas_mes").delete().eq("empresa_id", eid).eq("fuente", "okr").eq("anio", donde.anio).eq("mes", donde.mes).like("dim", donde.dim + "%");
+    if (e1) throw new Error(e1.message);
+    const { error } = await db.from("mkt_metricas_mes").upsert(filas.map((f) => ({ ...f, empresa_id: eid, actualizado: new Date().toISOString() })));
+    if (error) throw new Error(error.message);
+    return filas.length;
+  };
+  let n = 0;
+  const grupos = semanas.length ? await todas<Grupo>((a, b) => db.from("mkt_wa_grupos").select("jid,nombre").eq("empresa_id", eid).order("jid").range(a, b)) : [];
+  for (const s of semanas) {
+    // Con un día de margen a cada lado (la hora de España); el día exacto lo mira videosSoporte.
+    const ms = await todas<Mensaje>((a, b) => db.from("mkt_mensajes").select("contacto,autor_tel,at,adjunto").eq("empresa_id", eid).eq("nos", false).like("contacto", "%@g.us")
+      .gte("at", iso(dia(s) - 1)).lt("at", iso(dia(s) + 8)).order("at").order("mid").range(a, b));
+    // Los grupos se guardan desde la tarde del 14 de diciembre: si no hay mensajes de antes del lunes, la semana no está entera y no se mide con Soporte.
+    const completa = ms.length > 0 && dia(ms[0].at) < dia(s);
+    n += await poner(okrSemana(base, tr, s, completa ? videosSoporte(clientas, fichas, grupos, ms, s) : null), { dim: "sem:" + s, anio: Number(s.slice(0, 4)), mes: Number(s.slice(5, 7)) });
+  }
+  const deFicha = enlazar(clientas, fichas), s0f = new Map(r0.filter((x) => x.semana0).map((x) => [x.cliente_id, x.semana0!])), semana0 = new Map(r1.filter((x) => x.semana0).map((x) => [x.anterior_id, x.semana0!]));
+  for (const [id, f] of deFicha) if (s0f.has(f.id)) semana0.set(id, s0f.get(f.id)!);
+  // Quién sigue activa solo se sabe hoy: las que llevan 3 meses se cuentan para el último mes, no para los pasados.
+  for (const m of meses) n += await poner([...okrPeso(base, tr, m), ...(m === mes ? okrTresMeses(base, semana0, m) : [])], { dim: "mes", anio: Number(m.slice(0, 4)), mes: Number(m.slice(5)) });
+  return n;
 }
 
 const HOJA_INGRESOS = 78986419;
@@ -133,6 +200,7 @@ async function sync(eid: string) {
     await guardar(eid, "hoja_llamadas", f, null);
     return f.length;
   });
+  await paso("okr", () => okrServicio(eid));
   const errores = Object.entries(res).filter(([, v]) => typeof v === "string");
   const detalle = errores.length
     ? `Con fallos: ${errores.map(([k, v]) => `${k} (${String(v).slice(7)})`).join(" · ")}`

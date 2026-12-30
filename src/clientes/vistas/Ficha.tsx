@@ -256,6 +256,8 @@ function Informacion({ k, c }: { k: Kit; c: any }) {
           ["Sexo", c.sex === "m" ? "Mujer" : c.sex === "h" ? "Hombre" : ""], ["Alta", c.start && fdy(c.start)], ["Profesional", S.team[c.coachId]?.name || programas[0]?.coach || "Sin asignar"],
           ["Estado", ({ pausado: "Pausado", archivado: "Archivado" } as Record<string, string>)[c.status] || "Activo"]] as [string, any][]).map(([x, v]) => (
           <tr key={x}><td className="muted" style={{ width: "40%" }}>{x}</td><td>{v || "—"}</td></tr>))}
+        <tr><td className="muted">Entrena con nosotros</td><td><label className="row" style={{ gap: 8, margin: 0, fontWeight: 500 }}><input type="checkbox" checked={!c.sinEntreno} disabled={!k.editor} style={{ width: 20, minHeight: 20 }}
+          onChange={(e) => { k.put("clients", { ...c, sinEntreno: !e.target.checked }); k.toast(e.target.checked ? "Entrena con nosotros: cuenta en los OKR" : "No entrena con nosotros: no cuenta en los OKR de entrenos"); }} />{c.sinEntreno ? "No" : "Sí"}</label></td></tr>
       </tbody></table></div>
       <div className="card"><h2>Salud y observaciones</h2>
         <p><b>Alergias e intolerancias</b><br />{c.allergies || "Ninguna indicada"}</p>
