@@ -5,6 +5,7 @@
 // Reglas de reserva y Configuración avanzada, con los Enlaces de reserva al final) y «Guardar cambios» arriba.
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { leerPuestos } from "@/configuracion/puestos";
 import { useMarketing } from "@/marketing/Contexto";
 import { borrarAgenda, guardarAgenda, guardarFormulario, guardarPersona, leerAgendas, leerEquipo, leerFormularios } from "../datos";
 import { FormularioCalendario, FormularioEnlace, SiNoCualifica } from "./FormularioCalendario";
@@ -33,13 +34,14 @@ export const SETTER_IA = "Setter IA";
 /** Atribución automática: el setter se decidirá por quién participó en la conversación (reglas en Setting, más adelante). */
 export const SETTER_AUTO = "Atribución automática";
 
-/** Nombres de quien puede settear: personas del equipo con rol setter y usuarios con puesto Setter (por su email). */
+/** Nombres de quien puede settear: personas del equipo con rol setter y usuarios con un puesto que trabaja de setter (por su email). */
 function useSetters(equipo: Persona[], eid: string): string[] {
   const [puestoSetter, setPuestoSetter] = useState<string[]>([]);
   useEffect(() => {
     let vivo = true;
-    Promise.resolve(supabase().rpc("mkt_usuarios", { p_empresa: eid })).then(({ data }) => {
-      if (vivo) setPuestoSetter(((data ?? []) as { email: string; puesto: string | null }[]).filter((u) => u.puesto === "setter").map((u) => u.email.toLowerCase()));
+    Promise.all([supabase().rpc("mkt_usuarios", { p_empresa: eid }), leerPuestos(eid)]).then(([{ data }, puestos]) => {
+      const deSetter = puestos.filter((p) => p.funcion === "setter").map((p) => p.k);
+      if (vivo) setPuestoSetter(((data ?? []) as { email: string; puesto: string | null }[]).filter((u) => !!u.puesto && deSetter.includes(u.puesto)).map((u) => u.email.toLowerCase()));
     }, () => {});
     return () => { vivo = false; };
   }, [eid]);

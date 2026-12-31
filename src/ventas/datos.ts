@@ -1,4 +1,5 @@
 // Lectura y guardado de la Agenda de Ventas (Supabase, protegido por RLS).
+import type { Funcion } from "@/configuracion/permisos";
 import { supabase } from "@/lib/supabase";
 import { fallo } from "@/marketing/datos/sesion";
 import type { Agenda, Cita, Formulario, Persona } from "./logica";
@@ -21,7 +22,7 @@ export async function guardarPersona(p: Partial<Persona> & { empresa_id: string 
   fallo(error);
 }
 /** Al dar acceso en Usuarios, su ficha del equipo (nombre y qué hace), para poder elegirla en calendarios y como coach de una clienta. */
-export async function guardarFichaUsuario(eid: string, u: { email: string; nombre: string; puesto: string }) {
+export async function guardarFichaUsuario(eid: string, u: { email: string; nombre: string; funcion: Funcion | null }) {
   const f = fichaDeUsuario(await leerEquipo(eid), u);
   if (f) await guardarPersona({ ...f, empresa_id: eid });
 }

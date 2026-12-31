@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { puedeEditar } from "@/marketing/datos/sesion";
 import { useMarketing } from "@/marketing/Contexto";
 import { euros } from "../logica";
 import { ESTADOS, pendiente } from "./contrato";
@@ -17,7 +16,7 @@ type Filtro = "todos" | "pendientes" | "firmados" | "sin" | "otros";
 const DE: Record<Exclude<Filtro, "sin">, (c: ContratoFila) => boolean> = { todos: () => true, pendientes: (c) => pendiente(c.estado), firmados: (c) => c.estado === "firmado", otros: (c) => c.estado === "caducado" || c.estado === "anulado" };
 
 /** Las páginas de plantillas y avisos solo las ve quien puede cambiarlas. */
-export const useEditaContratos = () => { const { sesion } = useMarketing(); return puedeEditar(sesion) && sesion.apartados.includes("productos"); };
+export const useEditaContratos = () => useMarketing().edita("productos");
 
 export function VistaContratos() {
   const { sesion, aviso } = useMarketing(), eid = sesion.empresaId, edita = useEditaContratos(), router = useRouter();

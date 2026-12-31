@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { fmt } from "@/marketing/embudos/logica";
 import { useMarketing } from "@/marketing/Contexto";
-import { puedeEditar } from "@/marketing/datos/sesion";
 import { guardarCfg, leerCfg, leerOkrs, miNombre, type CfgPanel, type FilaMes } from "./datos";
 import { color, MESES_CORTOS, MESES_LARGOS } from "./logica";
 import { coachesDe, domingo, explica, mesDe, OKR_BASE, semanal, semanasDe, TIPOS, tresMeses, valor, type Okr, type TipoOkr, type Valor } from "./okr";
@@ -19,8 +18,8 @@ function Celda({ v, o }: { v: Valor; o: Okr }) {
 }
 
 export function PanelOkr() {
-  const { sesion, aviso } = useMarketing();
-  const eid = sesion.empresaId, admin = sesion.rol === "admin", edita = puedeEditar(sesion);
+  const { sesion, aviso, editor: edita } = useMarketing();
+  const eid = sesion.empresaId, admin = sesion.rol === "admin";
   const [filas, setFilas] = useState<FilaMes[] | null>(null);
   const [cfg, setCfg] = useState<CfgPanel>({});
   const [yo, setYo] = useState<string | null>(null);

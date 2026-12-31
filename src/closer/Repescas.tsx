@@ -113,9 +113,9 @@ function Kpis({ m, comunidad }: { m: MetricasRep; comunidad: boolean }) {
 export function Repescas({ eid, vis, agendas, ventas, equipo, cfg, numeros }: {
   eid: string; vis: Visibles; agendas: Agenda[]; ventas: string[]; equipo: Persona[]; cfg: RepescaCfg; numeros: NumeroUso[];
 }) {
-  const { editor, aviso } = useMarketing();
-  const puedeCrear = true; // la crea el closer (borrar, solo admin o editor)
-  const puedeBorrar = editor || vis.admin;
+  const { edita, aviso } = useMarketing();
+  const puedeCrear = true; // la crea el closer (borrar, solo quien edita Calendarios)
+  const puedeBorrar = edita("calendarios") || vis.admin;
   const [reps, setReps] = useState<Repesca[] | null>(null);
   const [ls, setLs] = useState<LlamadaCloser[] | null>(null);
   const [sel, setSel] = useState<string | null>(null);

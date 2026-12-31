@@ -1,10 +1,11 @@
 // Sesión del equipo: usuario, empresa, rol y configuración de la empresa.
 import { supabase } from "@/lib/supabase";
 import type { Estado, Listas, PerfilCfg, Rol } from "../tipos";
-import { apartadosDe, leerPuestos } from "@/configuracion/permisos";
+import { apartadosDe, editablesDe, puedeVer } from "@/configuracion/permisos";
+import { leerPuestos } from "@/configuracion/puestos";
 
 export type Sesion = {
-  empresaId: string; userId: string; rol: Rol; puesto: string | null; apartados: string[];
+  empresaId: string; userId: string; rol: Rol; puesto: string | null; apartados: string[]; /** De esos, los que puede cambiar. */ editables: string[];
   estados: Estado[]; plan: unknown; listas: Listas; perfilCfg: PerfilCfg;
 };
 
@@ -28,13 +29,15 @@ export async function cargarSesion(): Promise<ResultadoSesion> {
     sesion: {
       empresaId, userId, rol: (yo?.rol as Rol) ?? "lector", puesto: yo?.puesto ?? null,
       apartados: apartadosDe(yo?.rol ?? "lector", yo?.puesto, yo?.apartados, puestos),
+      editables: editablesDe(yo?.rol ?? "lector", yo?.puesto, yo?.apartados, puestos),
       estados: Array.isArray(emp?.estados) ? emp.estados : [],
       plan: emp?.plan_semana ?? [], listas: (emp?.listas as Listas) ?? {}, perfilCfg: (emp?.perfil_cfg as PerfilCfg) ?? {},
     },
   };
 }
 
-export const puedeEditar = (s: Sesion) => s.rol === "admin" || s.rol === "editor";
+/** Si puede cambiar cosas en la pantalla de esa ruta. */
+export const puedeEditar = (s: Sesion, ruta: string) => s.rol === "admin" || (s.rol === "editor" && puedeVer(s.editables, ruta));
 
 /** Lanza un Error legible a partir de un error de Supabase. */
 export function fallo(error: { message: string; code?: string } | null) {

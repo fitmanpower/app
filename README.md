@@ -55,6 +55,16 @@ Todo lo que una función necesite conectar o configurar (claves, conexiones, dat
 `src/configuracion/pasos.ts`. La pantalla Configuración › Puesta en marcha comprueba cada paso con datos reales y el menú
 muestra cuántos faltan.
 
+## Puestos y permisos (Configuración › Usuarios › Puestos)
+Cada persona hereda todo de su puesto (`mkt_puestos`): `apartados` (los que ve), `edita` (de esos, los que cambia), `funcion` (setter, closer o coach: en qué
+listas sale y para qué es su WhatsApp) y `revisa` (le llegan las revisiones de llamadas). El nivel de `mkt_miembros.rol` se calcula solo. Los preconfigurados están
+en `src/configuracion/permisos.ts`.
+
+- En la web, `useMarketing().editor` dice si puede cambiar cosas en la pantalla en la que está; para algo de otro apartado, `edita("calendarios")`.
+- En la base de datos, usa `mkt_edita(empresa_id, '{apartado}')` en las tablas y funciones nuevas. `mkt_es_miembro(empresa_id, true)` deja pasar a quien edita cualquier cosa.
+- Un apartado nuevo se añade a `APARTADOS` con su grupo. No compares con la clave de un puesto (`"setter"`): mira su `funcion`.
+- Las funciones de Supabase (`mkt-…`) aún miran solo el nivel, no el apartado.
+
 ## Formularios propios
 Motor común (tipos, condiciones, recorrido, puntuación) en `src/formularios/motor.ts`. La función `mkt-formularios` lleva una copia:
 después de cambiarlo, `npm run copiar-motor-formularios`. Tablas `mkt_frm_*` y bucket privado `mkt-formularios`

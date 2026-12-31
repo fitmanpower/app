@@ -1,0 +1,42 @@
+/* Configuración › Usuarios › Puestos */
+.pu-cab{display:flex;align-items:center;justify-content:space-between;gap:12px 24px;flex-wrap:wrap;margin-top:8px}
+.pu-cab .meta{margin:0;flex:1 1 300px}
+.pu-lista{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.pu-fila{all:unset;box-sizing:border-box;width:100%;display:grid;grid-template-columns:150px minmax(0,1fr) auto;gap:8px 20px;align-items:baseline;padding:16px;cursor:pointer;background:var(--bg);font-size:14px}
+.pu-fila+.pu-fila{border-top:1px solid var(--line)}
+.pu-fila:hover{background:var(--soft)}.pu-fila:focus-visible{outline:2px solid var(--ink);outline-offset:-2px;border-radius:12px}
+.pu-res{display:flex;flex-direction:column;gap:4px;min-width:0;font-size:13.5px;line-height:1.45}
+.pu-res>span{display:grid;grid-template-columns:40px minmax(0,1fr);gap:8px}
+.pu-res small,.pu-n{color:var(--mut);font-size:12.5px;line-height:1.55}
+.pu-ed{border:0;border-radius:14px;padding:0;width:min(640px,calc(100vw - 32px));max-height:calc(100dvh - 32px);background:var(--bg);color:var(--ink);box-shadow:0 20px 60px rgba(0,0,0,.25)}
+.pu-ed::backdrop{background:rgba(0,0,0,.4)}
+.pu-ed form{display:flex;flex-direction:column;gap:22px;padding:20px 22px 0}
+.pu-ed h2{margin:0;font-size:18px}
+.pu-ed .meta{margin:0;font-size:13px}.pu-ed header .meta{margin-top:4px}
+.pu-ed fieldset{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:10px;min-width:0}
+.pu-ed legend{padding:0;margin-bottom:8px;font-weight:600;font-size:14px}
+.pu-campo{display:flex;flex-direction:column;gap:6px;font-weight:600;font-size:14px}
+.pu-campo input{font:inherit;font-weight:400;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:0 12px;min-height:40px}
+.pu-chips{display:flex;flex-wrap:wrap;gap:8px}
+.pu-chips button{font:inherit;font-size:13.5px;min-height:36px;padding:0 14px;border:1px solid var(--line);border-radius:999px;background:var(--bg);color:var(--ink);cursor:pointer}
+.pu-chips button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.pu-ck{display:flex;align-items:flex-start;gap:10px;font-size:14px;cursor:pointer}
+.pu-ck input{margin:2px 0 0;width:16px;height:16px;flex:none}
+.pu-grupos{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.pu-grupos details+details{border-top:1px solid var(--line)}
+.pu-grupos details[open]{padding-bottom:8px}
+.pu-grupos summary{padding:13px 14px;cursor:pointer;font-weight:600;font-size:14px}
+.pu-grupos summary small{float:right;font-weight:400;color:var(--mut);font-size:12.5px}
+.pu-ap{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 14px;font-size:14px}
+.pu-seg{display:inline-flex;flex:none;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.pu-seg label{position:relative;display:inline-flex;align-items:center;justify-content:center;min-width:52px;min-height:32px;padding:0 8px;font-size:13px;color:var(--mut);cursor:pointer;box-sizing:border-box}
+.pu-seg label+label{border-left:1px solid var(--line)}
+.pu-seg input{position:absolute;opacity:0;pointer-events:none}
+.pu-seg label.on{background:var(--ink);color:var(--bg)}
+.pu-seg label:focus-within{outline:2px solid var(--ink);outline-offset:-3px}
+.pu-seg label.on:focus-within{outline-color:var(--bg)}
+.pu-ed footer{position:sticky;bottom:0;display:flex;flex-wrap:wrap;gap:8px;padding:14px 0;background:var(--bg);border-top:1px solid var(--line)}
+.pu-ed footer span{flex:1}
+@media(max-width:700px){
+.pu-fila{grid-template-columns:minmax(0,1fr) auto}.pu-res{grid-column:1/-1;grid-row:2}
+.pu-campo input{font-size:16px}.pu-seg label{min-width:46px;min-height:38px}}
