@@ -14,8 +14,9 @@ export function Nuevo({ casos, carpeta, alCrear }: { casos: Caso[]; /** La que s
   const [nombre, setNombre] = useState(""), [encargo, setEncargo] = useState(""), [formato, setFormato] = useState<Formato>("pagina"), [quienes, setQuienes] = useState<string[]>([]), [fotos, setFotos] = useState<string[]>([]);
   const [enlace, setEnlace] = useState(""), [codigo, setCodigo] = useState(""), [archivo, setArchivo] = useState("");
   const listos = casos.filter((c) => c.autorizado);
+  const falta = modo === "crear" ? !encargo.trim() || !nombre.trim() : modo === "enlace" ? !enlace.trim() : !codigo.trim();
   const enviar = async (e: React.FormEvent) => {
-    e.preventDefault(); setYendo(true); setMsg("");
+    e.preventDefault(); if (falta) { setMsg("Elige primero el archivo."); return; } setYendo(true); setMsg("");
     try {
       const id = await crear(eid, { carpeta, ...(modo === "crear" ? { nombre, encargo: encargo.trim(), formato, casos: quienes, fotos } : modo === "enlace" ? { nombre: "", enlace } : { nombre: tituloDe(codigo), html: codigo.trim() }) });
       setNombre(""); setEncargo(""); setQuienes([]); setFotos([]); setEnlace(""); setCodigo(""); setArchivo("");
@@ -28,7 +29,6 @@ export function Nuevo({ casos, carpeta, alCrear }: { casos: Caso[]; /** La que s
     try { for (const f of l) { const u = await subirImagen(eid, f); setFotos((x) => [...x, u]); } } catch (x) { setMsg((x as Error).message); }
     setYendo(false);
   };
-  const falta = modo === "crear" ? !encargo.trim() || !nombre.trim() : modo === "enlace" ? !enlace.trim() : !codigo.trim();
   return (
     <form className="lmg-caja" onSubmit={enviar}>
       <div className="seg" role="group" aria-label="Cómo empezar">
@@ -50,10 +50,10 @@ export function Nuevo({ casos, carpeta, alCrear }: { casos: Caso[]; /** La que s
       </>}
       {modo === "enlace" && <label className="f">Enlace de tu artefacto de Claude<input type="url" placeholder="https://claude.ai/artifact/…" value={enlace} onChange={(e) => setEnlace(e.target.value)} /></label>}
       {modo === "codigo" && <>
-        <ArchivoHtml nombre={archivo} alElegir={(c, n) => { setCodigo(c); setArchivo(n); setMsg(""); }} />
+        <ArchivoHtml nombre={archivo} boton="Guardar" alElegir={(c, n) => { setCodigo(c); setArchivo(n); setMsg(""); }} />
         <details className="lmg-pegar"><summary>O pega el código</summary><textarea rows={6} spellCheck={false} aria-label="Código del artefacto" value={archivo ? "" : codigo} onChange={(e) => { setCodigo(e.target.value); setArchivo(""); }} /></details>
       </>}
-      <div className="bar"><button type="submit" className="btn primary" disabled={yendo || falta}>{yendo ? "Un momento…" : modo === "crear" ? "Encargárselo a Claude" : "Convertir en lead magnet"}</button></div>
+      <div className="bar"><button type="submit" className="btn primary" disabled={yendo || (falta && modo !== "codigo")}>{yendo ? "Un momento…" : modo === "crear" ? "Encargárselo a Claude" : modo === "codigo" ? "Guardar" : "Convertir en lead magnet"}</button></div>
       {msg && <p className="err" role="alert">{msg}</p>}
     </form>
   );

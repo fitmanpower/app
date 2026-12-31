@@ -2,6 +2,7 @@
 // Página pública /lm/<slug>: el artefacto corre aislado en un iframe y lo que manda (respuestas, contacto, enlaces) se apunta aquí.
 // ?prueba=1 con sesión del equipo enseña la página aunque no esté publicada y no guarda nada. &grabar=1 quita el aviso, para grabarla. ?v=<visita> = vuelve desde el enlace de su email.
 import { useEffect, useMemo, useRef, useState } from "react";
+import { appInterna } from "@/comunidades/deeplink";
 import { apuntarLead, apuntarVisita, leerMio, utmDe, type Lead, type PaginaPublica, type Respuestas } from "./api";
 import { montar, type MensajeLM } from "./puente";
 
@@ -47,6 +48,8 @@ function Artefacto({ p, prueba }: { p: PaginaPublica; prueba: boolean }) {
     const respuestas: Respuestas = {}; let contacto: Lead = {}, n = 0, t: ReturnType<typeof setTimeout> | null = null, hay = false, vivo = true;
     const mandar = () => { if (t) clearTimeout(t); t = null; if (hay && !prueba) void apuntarVisita(id, p.slug, respuestas, utm); hay = false; };
     const pronto = () => { hay = true; t ??= setTimeout(mandar, 700); };
+    // En el navegador de Instagram, Facebook o TikTok no se pueden guardar archivos: al elegir «Abrir en el navegador» llega con su resultado, sin empezar de cero.
+    const volverAqui = () => { if (!vuelve && vivo && appInterna(navigator.userAgent)) { const u = new URL(window.location.href); u.searchParams.set("v", id); window.history.replaceState(null, "", u); } };
     const oir = (ev: MessageEvent) => {
       const m = ev.data as MensajeLM;
       if (!marco.current || ev.source !== marco.current.contentWindow || m?.lm !== 1 || ++n > TOPE) return;
@@ -60,7 +63,7 @@ function Artefacto({ p, prueba }: { p: PaginaPublica; prueba: boolean }) {
         const d = m.d as Record<string, unknown>;
         contacto = { ...contacto, ...(texto(d.nombre, 80) && { nombre: texto(d.nombre, 80) }), ...(texto(d.email, 200) && { email: texto(d.email, 200) }), ...(texto(d.telefono, 30) && { telefono: texto(d.telefono, 30) }), ...(typeof d.acepta === "boolean" && { acepta: d.acepta }), ...(texto(d.consentimiento, 600) && { consentimiento: texto(d.consentimiento, 600) }) };
         if (prueba) { setNota(`Prueba: aquí se guardaría el lead ${[contacto.nombre, contacto.email, contacto.telefono].filter(Boolean).join(" · ")}`); return; }
-        const c = contacto, intento = async (veces: number) => { if (!(await apuntarLead(id, p.slug, c, respuestas, utm)) && veces) setTimeout(() => void intento(veces - 1), 3000); };
+        const c = contacto, intento = async (veces: number) => { if (await apuntarLead(id, p.slug, c, respuestas, utm)) volverAqui(); else if (veces) setTimeout(() => void intento(veces - 1), 3000); };
         void intento(2);
       } else if (m.t === "abrir") {
         const u = texto(m.d, 2000);
