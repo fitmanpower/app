@@ -23,11 +23,12 @@ export const telWa = (t: string) => {
 };
 const hora = (s: string) => new Date(s).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
-export default function ChatWhatsApp({ empresa, telefono, nombre, conv, onCerrar, uso = "setting", filtroNum, verSetter, reunion, onNoContestar }: { empresa: string; telefono: string; nombre?: string | null;
+export default function ChatWhatsApp({ empresa, telefono, nombre, conv, onCerrar, uso = "setting", filtroNum, verSetter, reunion, onNoContestar, textoInicial }: { empresa: string; telefono: string; nombre?: string | null;
   /** Desde qué apartado se escribe: elige el número (Closer = el número del closer). */ uso?: UsoEnvio; filtroNum?: FiltroNumeros; /** Ver también lo que habló antes el setter (otro fondo). */ verSetter?: boolean;
   /** Ficha del CRM de ese teléfono, si ya se conoce (la lista de respuestas la tiene). */ conv?: ConvTel | null;
   /** Su llamada agendada: arriba del chat sale cuándo es y el botón para entrar. */ reunion?: Reunion | null; onCerrar: () => void;
-  /** Quita el aviso de «por contestar» (sale arriba si lo último lo escribió el lead). */ onNoContestar?: (pid: string) => void }) {
+  /** Quita el aviso de «por contestar» (sale arriba si lo último lo escribió el lead). */ onNoContestar?: (pid: string) => void;
+  /** Mensaje ya escrito al abrir (sin enviar). */ textoInicial?: string }) {
   const tel = telWa(telefono);
   const [persona, setPersona] = useState<ConvTel | null | undefined>(conv ?? undefined);
   const [sinAviso, setSinAviso] = useState(false);
@@ -74,20 +75,20 @@ export default function ChatWhatsApp({ empresa, telefono, nombre, conv, onCerrar
             <button type="button" className="btn mini" onClick={onCerrar} aria-label="Cerrar">✕</button>
           </div>
           <FranjaReunion cita={reunion} />
-          <Conversacion key={persona.id} personaId={persona.id} titulo={titulo} foto={persona.foto} tieneIg={!!verSetter && !!persona.ig_id} tieneWa docs={[]} alto uso={uso} filtroNum={filtroNum} verSetter={verSetter} />
+          <Conversacion key={persona.id} personaId={persona.id} titulo={titulo} foto={persona.foto} tieneIg={!!verSetter && !!persona.ig_id} tieneWa docs={[]} alto uso={uso} filtroNum={filtroNum} verSetter={verSetter} textoInicial={textoInicial} />
         </aside>
       </div>
     );
   }
-  return <PrimerMensaje reunion={reunion} empresa={empresa} tel={tel} uso={uso} nombre={nombre} cargando={persona === undefined} onCerrar={onCerrar} cerrarConEsc={cerrarConEsc}
+  return <PrimerMensaje textoInicial={textoInicial} reunion={reunion} empresa={empresa} tel={tel} uso={uso} nombre={nombre} cargando={persona === undefined} onCerrar={onCerrar} cerrarConEsc={cerrarConEsc}
     alCrear={(id) => setPersona({ id, nombre: nombre ?? null, foto: null, foto_at: null, sin_leer: 0, msg_at: new Date().toISOString(), msg_nos: true, ig_id: null })} />;
 }
 
 /** Aún no hay ficha con ese teléfono: lo que haya guardado y el primer mensaje. En cuanto sale, se abre el chat completo. */
-function PrimerMensaje({ reunion, empresa, tel, uso, nombre, cargando, onCerrar, cerrarConEsc, alCrear }: { reunion?: Reunion | null; empresa: string; tel: string; uso: UsoEnvio; nombre?: string | null; cargando: boolean;
+function PrimerMensaje({ textoInicial, reunion, empresa, tel, uso, nombre, cargando, onCerrar, cerrarConEsc, alCrear }: { textoInicial?: string; reunion?: Reunion | null; empresa: string; tel: string; uso: UsoEnvio; nombre?: string | null; cargando: boolean;
   onCerrar: () => void; cerrarConEsc: (e: React.KeyboardEvent) => void; alCrear: (persona: string) => void }) {
   const [msgs, setMsgs] = useState<Msg[] | null>(null);
-  const [texto, setTexto] = useState("");
+  const [texto, setTexto] = useState(textoInicial ?? "");
   const [enviando, setEnviando] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const fin = useRef<HTMLDivElement>(null);

@@ -1,7 +1,7 @@
 "use client";
 // Ventana de una llamada: la misma en Calendarios (semana, lista, pipeline) y en Llamadas de venta.
-// Arriba lo que se rellena (estado, follow-up, cierre y alta, notas, revisión) y las acciones (WhatsApp, cambiar hora o closer);
-// debajo todo lo del lead: la grabación, los datos de la llamada, el formulario, el origen y su ficha del CRM con conversaciones e historial.
+// Arriba, quién es, cuándo es y lo que se hace (WhatsApp, entrar, reagendar). En «Resumen», a la izquierda lo que se rellena (estado, follow-up, notas,
+// cierre) y a la derecha lo que hay que saber del lead (contacto y formulario). El resto, en pestañas: grabación, origen, compras e historial.
 // Cada cambio de estado pide confirmación; los que piden datos (cerrada, reserva, follow-up, no cerrada) abren el paso guiado.
 import { filtroCloser } from "@/configuracion/numeros-wa";
 import "@/crm/crm.css";
@@ -10,49 +10,42 @@ import "@/closer/closer.css";
 import Link from "next/link";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
-import { Ficha } from "@/crm/vistas/Ficha";
+import { Ficha, type ParteFicha } from "@/crm/vistas/Ficha";
 import { TEMPERATURA } from "@/crm/grabaciones";
 import { leerNumerosUso, type NumeroUso } from "@/crm/datos";
 import ChatWhatsApp from "@/formularios/vistas/ChatWhatsApp";
 import { leerConversacionesTel, tel9De, type ConvTel } from "@/formularios/datos";
-import { guardarLlamada, leerFivo, leerOfertas, leerRepescaCfg, leerVisibles, type FivoCita, type LlamadaCloser, type Oferta, type RepescaCfg, type Resultado, type Visibles } from "@/closer/datos";
+import { guardarLlamada, leerFivo, leerOfertas, leerRepescaCfg, leerVisibles, type FivoCita, type Oferta, type RepescaCfg, type Resultado, type Visibles } from "@/closer/datos";
 import { aDia, checksAlta, CHECKS_ALTA, CON_DIA, CON_MOTIVO, CON_PASO, deDia, esCierre, euros, faltas, fechaCorta, sinConfirmar, sinResultado, type CheckAlta } from "@/closer/logica";
 import { ModalResultado } from "@/closer/ModalResultado";
 import { BloqueRevision, llamadaHecha } from "@/closer/Revision";
-import { cambiarCita, huecosParaMover, moverCita } from "../datos";
+import { cambiarCita } from "../datos";
+import { leerLlamada, type Llamada } from "../llamada";
 import { supabase } from "@/lib/supabase";
 import { ESTADOS_SIMPLES, estadoSimple, tipoCita, tipoInfo } from "../tipos";
 import { VerGrabacion } from "./VerGrabacion";
-import { ESTADOS_ELEGIBLES, estadoDe as estadoVenta, origenDe, type Agenda, type Cita, type Persona } from "../logica";
+import { EnlaceReunion } from "./EnlaceReunion";
+import { Reagendar } from "./Reagendar";
+import { ESTADOS_ELEGIBLES, estadoDe as estadoVenta, HECHAS, origenDe, POR_REAGENDAR, REAGENDABLES, type Agenda, type Cita, type Persona } from "../logica";
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const diaTxt = (d: string | Date) => cap(new Date(d).toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long" }));
-const diaCorto = (d: string | Date) => cap(new Date(d).toLocaleDateString("es-ES", { weekday: "short", day: "numeric", month: "short" }).replace(".", ""));
 const horaTxt = (d: string | Date) => new Date(d).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
 const fechaHora = (d: string | Date) => `${diaTxt(d)}, ${horaTxt(d)}`;
-const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 /** Color con transparencia (fondo claro del estado marcado). */
 export const tinte = (hex: string, a = 0.16) => { const n = parseInt(hex.replace("#", ""), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
-const TIPO_HIST: Record<string, string> = { reagendada: "Cambio de hora", cancelada: "Cancelada", cambio_closer: "Cambio de closer", contactada: "Contactada por el closer" };
+const TIPO_HIST: Record<string, string> = { reagendada: "Reagendada", cancelada: "Cancelada", cambio_closer: "Cambio de closer", contactada: "Contactada por el closer" };
 
 /** Lo importante que falta de una llamada de venta (en rojo). Las demás (contratación, equipo, clientes…) no llevan resultado: no les falta nada. */
 export const faltasLlamada = (c: Pick<Cita, "estado" | "inicio" | "fin" | "agenda_id">, agendas: Agenda[], grab?: Parameters<typeof tipoCita>[2]) =>
   tipoCita(c, agendas, grab) === "leads" ? faltas(c as Parameters<typeof faltas>[0]) : [];
 
-/** La llamada con todo: lo de Calendarios y lo del closer (las dos cosas son la misma fila de mkt_citas). */
-export type Llamada = Cita & LlamadaCloser;
-/** Estados que se rellenan en el paso guiado (resultado, motivo, cierre y alta). */
-const RESULTADOS_PASO = CON_PASO;
-type Pendiente = { tipo: "estado"; estado: string } | { tipo: "mover"; inicio: string; equipo_id: string; fuera: boolean; motivo: string };
+/** Estados que solo se ponen cuando la llamada ya ha pasado (o tenía que haber pasado). */
+const despues = (k: string) => k === "no_asiste" || HECHAS.includes(k);
+type Pestana = "resumen" | "grabacion" | ParteFicha;
 
-async function leerLlamada(id: string): Promise<Llamada> {
-  const { data, error } = await supabase().from("mkt_citas").select("*").eq("id", id).single();
-  if (error) throw new Error(error.message);
-  const x = data as Llamada;
-  return { ...x, notas_closer: Array.isArray(x.notas_closer) ? x.notas_closer : [], respuestas: Array.isArray(x.respuestas) ? x.respuestas : [], motivos: x.motivos ?? [] };
-}
-
-export function FichaCita({ cita, agendas, equipo, onCerrar, onCambio }: {
+export function FichaCita({ cita, agendas, equipo, pestana = "resumen", onCerrar, onCambio }: {
+  /** Pestaña en la que se abre. */ pestana?: Pestana;
   cita: Pick<Cita, "id" | "inicio" | "fin" | "estado" | "nombre">; agendas: Agenda[]; equipo: Persona[];
   onCerrar: () => void; onCambio: (c: Llamada) => void;
 }) {
@@ -66,23 +59,19 @@ export function FichaCita({ cita, agendas, equipo, onCerrar, onCambio }: {
   const [cfg, setCfg] = useState<RepescaCfg>({ motivos: [], tipos: [], lanzamientos: {} });
   const [fivo, setFivo] = useState<FivoCita | null>(null);
   const [grabExtra, setGrabExtra] = useState<{ activacion: { ok?: boolean; motivo?: string } | null } | null>(null);
-  const [pend, setPend] = useState<Pendiente | null>(null);
+  /** Estado elegido, a falta de confirmar. */ const [pend, setPend] = useState<string | null>(null);
   const [paso, setPaso] = useState<{ inicial: Resultado | null; fup?: string } | null>(null);
   const [guardando, setGuardando] = useState(false);
   const [nota, setNota] = useState("");
   const [chat, setChat] = useState(false);
   const [conv, setConv] = useState<ConvTel | null>(null);
   const [numeros, setNumeros] = useState<NumeroUso[]>([]);
-  // Mover: closer elegido, horas libres de ese closer, día elegido y hora (o una hora fuera de su horario).
-  const [mover, setMover] = useState(false);
-  const [closer, setCloser] = useState(inicial.equipo_id ?? "");
-  const [huecos, setHuecos] = useState<string[] | null>(null);
-  const [dia, setDia] = useState("");
-  const [hora, setHora] = useState("");
-  const [fuera, setFuera] = useState(false);
-  const [fueraFecha, setFueraFecha] = useState(iso(new Date(inicial.inicio)));
-  const [fueraHora, setFueraHora] = useState(horaTxt(inicial.inicio));
-  const [motivo, setMotivo] = useState("");
+  const [chatTexto, setChatTexto] = useState("");
+  const [reag, setReag] = useState<"hora" | "luego" | null>(null);
+  const [tab, setTab] = useState<Pestana>(pestana);
+  // La ficha del CRM se carga al entrar en una de sus pestañas y ya se queda.
+  const [parte, setParte] = useState<ParteFicha | null>(null);
+  const irA = (t: Pestana) => { setTab(t); if (t !== "resumen" && t !== "grabacion") setParte(t); };
 
   // Datos completos de la llamada, quién puede cambiarla, ofertas y grabación.
   useEffect(() => {
@@ -94,18 +83,10 @@ export function FichaCita({ cita, agendas, equipo, onCerrar, onCambio }: {
     supabase().from("mkt_grabaciones").select("activacion").eq("cita_id", inicial.id).maybeSingle().then(({ data }) => setGrabExtra(data as typeof grabExtra), () => {});
   }, [inicial.id, eid, aviso]);
   useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.key === "Escape" && !chat && !paso && !pend) onCerrar(); };
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape" && !chat && !paso && !pend && !reag) onCerrar(); };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
-  }, [onCerrar, chat, paso, pend]);
-  useEffect(() => {
-    if (!mover || !closer) return;
-    let vivo = true;
-    huecosParaMover(eid, c.id, closer).then((h) => { if (vivo) { setHuecos(h); setDia(h[0] ? iso(new Date(h[0])) : ""); setHora(""); } },
-      (e) => { if (vivo) { setHuecos([]); aviso("No se pudieron leer las horas libres: " + e.message); } });
-    return () => { vivo = false; setHuecos(null); };
-  }, [mover, closer, c.id, eid, aviso]);
-
+  }, [onCerrar, chat, paso, pend, reag]);
   const agenda = agendas.find((a) => a.id === c.agenda_id);
   const persona = (id: string | null | undefined) => equipo.find((p) => p.id === id);
   // Solo las de venta llevan resultado, cierre y revisión; el resto está pendiente o realizada.
@@ -113,15 +94,8 @@ export function FichaCita({ cita, agendas, equipo, onCerrar, onCambio }: {
   const estadoDe = (k: string): { k: string; t: string; color: string; ayuda: string } => (venta ? estadoVenta(k) : estadoSimple(k));
   const est = estadoDe(c.estado);
   const enlace = (agenda?.enlaces ?? []).find((e) => e.slug === c.enlace);
-  const closers = equipo.filter((p) => p.activo && (p.roles.includes("closer") || p.id === c.equipo_id));
   const coaches = useMemo(() => [...new Set([...equipo.filter((p) => p.roles?.includes("coach")).map((p) => p.nombre), ...(c.coach ? [c.coach] : [])])].sort(), [equipo, c.coach]);
-  const porDia = useMemo(() => {
-    const m = new Map<string, string[]>();
-    for (const h of huecos ?? []) { const k = iso(new Date(h)); m.set(k, [...(m.get(k) ?? []), h]); }
-    return m;
-  }, [huecos]);
-  const gestionar = c.token && typeof window !== "undefined" ? `${window.location.origin}/c/${c.token}` : null;
-  // Puede rellenarla quien edita en la empresa o el closer de la llamada (y su responsable). Mover hora o closer: quien edita.
+  // Puede rellenarla quien edita en la empresa o el closer de la llamada (y su responsable). Reagendarla, los mismos.
   const puede = editor || !!vis?.admin || (!!c.equipo_id && !!vis?.ids.includes(c.equipo_id));
   const admin = !!vis?.admin;
   const nombre = c.nombre || c.email || "Sin nombre";
@@ -137,29 +111,18 @@ export function FichaCita({ cita, agendas, equipo, onCerrar, onCambio }: {
   }, [c]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const elegirEstado = (k: string) => {
+    if (venta && k === POR_REAGENDAR) return setReag("luego");
     if (venta && CON_PASO.includes(k)) return setPaso({ inicial: k as Resultado });
-    setPend({ tipo: "estado", estado: k });
-  };
-  const pedirMover = () => {
-    const inicio = fuera ? new Date(`${fueraFecha}T${fueraHora}`).toISOString() : hora;
-    if (!inicio || isNaN(Date.parse(inicio))) return aviso("Elige la nueva hora");
-    if (inicio === new Date(c.inicio).toISOString() && closer === c.equipo_id) return aviso("Es la misma hora y el mismo closer");
-    setPend({ tipo: "mover", inicio, equipo_id: closer, fuera, motivo });
+    setPend(k);
   };
   const confirmar = async () => {
     if (!pend) return;
     setGuardando(true);
     try {
-      if (pend.tipo === "estado") {
-        // Quien edita sin ser closer de la llamada también puede: la rpc lo permite a los editores; si no, se guarda directo.
-        try { await guardar({ estado: pend.estado, ...(!CON_DIA.includes(pend.estado) ? { fup_at: "" } : {}) }); }
-        catch { await cambiarCita(c.id, { estado: pend.estado }); aplicar({ ...c, estado: pend.estado }); }
-        aviso(`Estado: ${estadoDe(pend.estado).t}`);
-      } else {
-        await moverCita(eid, c.id, { inicio: pend.inicio, equipo_id: pend.equipo_id, fuera: pend.fuera, motivo: pend.motivo || undefined });
-        aplicar(await leerLlamada(c.id)); setMover(false); setMotivo("");
-        aviso("Llamada cambiada");
-      }
+      // Quien edita sin ser closer de la llamada también puede: la rpc lo permite a los editores; si no, se guarda directo.
+      try { await guardar({ estado: pend, ...(!CON_DIA.includes(pend) ? { fup_at: "" } : {}) }); }
+      catch { await cambiarCita(c.id, { estado: pend }); aplicar({ ...c, estado: pend }); }
+      aviso(`Estado: ${estadoDe(pend).t}`);
       setPend(null);
     } catch (e) { aviso("No se pudo cambiar: " + (e as Error).message); }
     setGuardando(false);
@@ -173,29 +136,14 @@ export function FichaCita({ cita, agendas, equipo, onCerrar, onCambio }: {
     if (k === "pago") guardar({ pago_ok: !c.pago_ok }).catch(() => {});
     if (k === "grupo") guardar({ grupo_wa: !c.grupo_wa }).catch(() => {});
   };
-  const abrirChat = () => {
-    setChat(true);
+  const abrirChat = (texto = "") => {
+    setChatTexto(texto); setChat(true);
     leerConversacionesTel(eid, [c.telefono]).then((m) => setConv(m.get(tel9De(c.telefono) ?? "") ?? null), () => {});
     if (!numeros.length) leerNumerosUso(eid).then(setNumeros, () => {});
   };
   const filtroNum = useMemo(() => filtroCloser(numeros, c.equipo_id), [numeros, c.equipo_id]);
 
-  // Texto de la confirmación.
-  const resumen = !pend ? null : pend.tipo === "estado" ? (
-    <>¿Cambiar el estado de <b>{est.t}</b> a <b style={{ color: estadoDe(pend.estado).color }}>{estadoDe(pend.estado).t}</b>?
-      {pend.estado === "cancelada" && <span className="fc-nota">Se avisará según los avisos del calendario y la llamada saldrá tachada en Google Calendar.</span>}
-      {venta && pend.estado === "pendiente_reagenda" && <span className="fc-nota">Deja de ocupar la agenda y no recibe recordatorios. Cuando le pongas hora nueva (aquí o el lead con su enlace) vuelve a «Sin contactar». Mientras tanto, en las métricas cuenta como cancelada.</span>}
-      {pend.estado === "no_asiste" && <span className="fc-nota">Se mandará el aviso de «No se presenta» si está activo en el calendario.</span>}</>
-  ) : (
-    <>¿Mover la llamada?
-      <span className="fc-cambio"><s>{fechaHora(c.inicio)} · {persona(c.equipo_id)?.nombre ?? "sin closer"}</s></span>
-      <span className="fc-cambio"><b>{fechaHora(pend.inicio)} · {persona(pend.equipo_id)?.nombre ?? "—"}</b></span>
-      {pend.fuera && <span className="fc-nota">⚠️ Fuera del horario libre del closer: revisa que pueda.</span>}
-      {pend.inicio !== new Date(c.inicio).toISOString() && <span className="fc-nota">Se avisará al lead de la nueva hora (según los avisos del calendario) y se moverá el evento de Google.</span>}
-      {pend.equipo_id !== c.equipo_id && <span className="fc-nota">El evento pasa al Google Calendar del nuevo closer.</span>}</>
-  );
-
-  // La grabación: en las de venta va con lo del lead; en las demás es lo primero que se busca y va arriba.
+  // La grabación: en las de venta tiene su pestaña; en las demás es lo primero que se busca y va en el resumen.
   const grabacion = (
           <section className="vl-sec">
             <h3>🎥 Grabación de la llamada<span className="sp" />{fivo && <Link href={`/llamadas/grabacion/${fivo.id}`} target="_blank" className="btn mini">Ver vídeo y transcripción ↗</Link>}</h3>
@@ -218,6 +166,16 @@ export function FichaCita({ cita, agendas, equipo, onCerrar, onCambio }: {
           </section>
   );
 
+  // Lo que se hace con el estado: una llamada pasada sin resultado pide ponerlo; una con resultado se puede editar.
+  const conResultado = !sinResultado(c.estado) && CON_PASO.includes(c.estado) && c.estado !== POR_REAGENDAR;
+  const pasada = new Date(c.fin || c.inicio) < new Date();
+  const hayGrab = venta && (!!fivo || HECHAS.includes(c.estado));
+  const PESTANAS: [Pestana, string][] = [["resumen", "Resumen"], ...(hayGrab ? [["grabacion", "Grabación"]] as [Pestana, string][] : []),
+    ["origen", "Origen"], ...(c.persona_id ? [["compras", "Compras"]] as [Pestana, string][] : []), ["historial", "Historial"]];
+  const ig = c.instagram?.replace(/^@/, "");
+  const origen = origenDe(c.atribucion ?? {});
+  const respuestas = c.respuestas.filter((x) => x.valor && x.valor.length);
+
   return (
     <div className="vl-fondo" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) onCerrar(); }}>
       <div className="vl" role="dialog" aria-modal="true" aria-label={"Llamada con " + nombre}>
@@ -226,28 +184,33 @@ export function FichaCita({ cita, agendas, equipo, onCerrar, onCambio }: {
             <i style={{ background: agenda?.color ?? "#f9b900" }} />
             <div>
               <h2 style={{ textDecoration: c.estado === "cancelada" ? "line-through" : undefined }}>{nombre}</h2>
-              <p>{diaTxt(c.inicio)} · {horaTxt(c.inicio)} – {horaTxt(c.fin)}{agenda ? ` · ${agenda.nombre}` : ""}</p>
+              <p>{diaTxt(c.inicio)} · {horaTxt(c.inicio)} – {horaTxt(c.fin)}{persona(c.equipo_id) ? ` · ${persona(c.equipo_id)!.nombre}` : ""}</p>
             </div>
             <button type="button" className="vl-x" aria-label="Cerrar" onClick={onCerrar}>×</button>
           </div>
-          <div className="vl-acc">
-            <span className="vl-estado" style={{ background: tinte(est.color), color: est.color, borderColor: est.color }}><i style={{ background: est.color }} />{est.t}</span>
-            <span className="pill gc-tipo-pill" style={{ "--tc": infoTipo.color } as React.CSSProperties}>{infoTipo.i} {infoTipo.t}</span>
+          {(!venta || sinConfirmar(c) || falta.length > 0) && <div className="vl-avisos">
+            {!venta && <span className="pill gc-tipo-pill" style={{ "--tc": infoTipo.color } as React.CSSProperties}>{infoTipo.i} {infoTipo.t}</span>}
             {venta && sinConfirmar(c) && <span className="cl-sin-conf">Sin confirmar por el setter</span>}
             {falta.map((f) => <span key={f.k} className="cl-falta">{f.t}</span>)}
-            <span className="sp" />
-            <VerGrabacion g={fivo} className="btn mini primary" />
-            {c.telefono && <button type="button" className="btn mini frm-wa" onClick={abrirChat}>💬 WhatsApp</button>}
-            {c.meet_url && <a className="btn mini" href={c.meet_url} target="_blank" rel="noreferrer">{/zoom\.us/.test(c.meet_url) ? "Zoom ↗" : "Meet ↗"}</a>}
-            {editor && !mover && <button type="button" className="btn mini" disabled={!!pend} onClick={() => { setMover(true); setCloser(c.equipo_id ?? closers[0]?.id ?? ""); }}>📅 Cambiar hora / closer</button>}
-            {c.persona_id && <Link href={`/crm/persona/${c.persona_id}`} className="btn mini ghost" target="_blank">Abrir en el CRM ↗</Link>}
+          </div>}
+          <div className="vl-acc">
+            {c.telefono ? <button type="button" className="btn frm-wa" onClick={() => abrirChat()}>💬 WhatsApp</button>
+              : c.persona_id && <Link href={`/conversaciones?p=${c.persona_id}`} className="btn" target="_blank">💬 Conversación ↗</Link>}
+            <EnlaceReunion cita={c} />
+            {puede && listo && REAGENDABLES.includes(c.estado) && <button type="button" className="btn" onClick={() => setReag("hora")}>📅 Reagendar</button>}
+            <VerGrabacion g={fivo} className="btn" />
+          </div>
+          <div className="vl-tabs" role="tablist" aria-label="Qué ver">
+            {PESTANAS.map(([k, t]) => <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => irA(k)}>{t}</button>)}
           </div>
         </header>
 
         <div className="vl-cuerpo">
           {pend && (
             <div className="fc-conf" role="alertdialog">
-              <p>{resumen}</p>
+              <p>¿Cambiar el estado a <b style={{ color: estadoDe(pend).color }}>{estadoDe(pend).t}</b>?
+                {pend === "cancelada" && <span className="fc-nota">Se avisará según los avisos del calendario y la llamada saldrá tachada en Google Calendar.</span>}
+                {pend === "no_asiste" && <span className="fc-nota">Se mandará el aviso de «No se presenta» si está activo en el calendario.</span>}</p>
               <div className="bar">
                 <button type="button" className="btn primary" disabled={guardando} onClick={confirmar}>{guardando ? "Guardando…" : "Sí, cambiar"}</button>
                 <button type="button" className="btn" disabled={guardando} onClick={() => setPend(null)}>No</button>
@@ -255,202 +218,146 @@ export function FichaCita({ cita, agendas, equipo, onCerrar, onCambio }: {
             </div>
           )}
 
-          {mover && (
-            <section className="vl-sec">
-              <h3>Cambiar fecha u hora / closer</h3>
-              <div className="fc-mover">
-                <label>Closer
-                  <select value={closer} onChange={(e) => setCloser(e.target.value)}>
-                    {closers.map((p) => <option key={p.id} value={p.id}>{p.nombre}{p.id === c.equipo_id ? " (el actual)" : ""}</option>)}
-                  </select>
-                </label>
-                {!fuera && (huecos === null ? <p className="meta">Buscando horas libres…</p> : !huecos.length ? <p className="meta">No tiene horas libres en las próximas 2 semanas.</p> : (
-                  <>
-                    <div className="fc-dias">
-                      {[...porDia.keys()].map((k) => <button key={k} type="button" className={"fc-dia" + (k === dia ? " on" : "")} onClick={() => { setDia(k); setHora(""); }}>{diaCorto(k + "T12:00:00")}<small>{porDia.get(k)!.length}</small></button>)}
-                    </div>
-                    <div className="fc-horas">
-                      {(porDia.get(dia) ?? []).map((h) => <button key={h} type="button" className={"fc-hora" + (h === hora ? " on" : "")} onClick={() => setHora(h)}>{horaTxt(h)}</button>)}
-                    </div>
-                  </>
-                ))}
-                <label className="fc-chk"><input type="checkbox" checked={fuera} onChange={(e) => setFuera(e.target.checked)} /> Otra fecha u hora (fuera de su horario libre)</label>
-                {fuera && (
-                  <div className="fc-fuera">
-                    <input type="date" value={fueraFecha} onChange={(e) => setFueraFecha(e.target.value)} aria-label="Fecha" />
-                    <input type="time" value={fueraHora} step={300} onChange={(e) => setFueraHora(e.target.value)} aria-label="Hora" />
-                  </div>
+          {tab === "resumen" && <div className="vl-res">
+            {/* ── Lo que se rellena ── */}
+            <div className="vl-col">
+              <section className="vl-sec">
+                <h3>La llamada</h3>
+                {venta ? <div className="vl-campos">
+                  <label>Estado
+                    <select className="cl-input vl-est" value={c.estado} disabled={!puede || !listo || !!pend} style={{ background: tinte(est.color), borderColor: est.color, color: est.color }} onChange={(e) => elegirEstado(e.target.value)}>
+                      {!ESTADOS_ELEGIBLES.some((x) => x.k === c.estado) && <option value={c.estado}>{est.t}</option>}
+                      <optgroup label="Antes de la llamada">{ESTADOS_ELEGIBLES.filter((e) => !despues(e.k)).map((e) => <option key={e.k} value={e.k}>{e.t}</option>)}</optgroup>
+                      <optgroup label="Después de la llamada">{ESTADOS_ELEGIBLES.filter((e) => despues(e.k)).map((e) => <option key={e.k} value={e.k}>{e.t}</option>)}</optgroup>
+                    </select></label>
+                  {/* Poner día de follow-up a una llamada que no está en follow-up abre el paso (pide qué queda). */}
+                  <label>Día del follow-up
+                    <input type="date" className="cl-input" value={aDia(c.fup_at)} disabled={!puede || !listo} onChange={(e) => {
+                      const v = e.target.value;
+                      if (v && !esCierre(c) && !CON_DIA.includes(c.estado)) return setPaso({ inicial: "en_fup", fup: v });
+                      guardar({ fup_at: deDia(v) }).catch(() => {});
+                    }} /></label>
+                  {(HECHAS.includes(c.estado) || c.tipo_lead) && !esCierre(c) && (cfg.tipos.length > 0 || c.tipo_lead) && <label className="vl-ancho">Tipo de lead
+                    <select className="cl-input" value={c.tipo_lead ?? ""} disabled={!puede} onChange={(e) => guardar({ tipo_lead: e.target.value }).catch(() => {})}>
+                      <option value="">— Sin tipo —</option>
+                      {[...cfg.tipos, ...(c.tipo_lead && !cfg.tipos.includes(c.tipo_lead) ? [c.tipo_lead] : [])].map((t) => <option key={t}>{t}</option>)}
+                    </select>{c.tipo_lead && cfg.lanzamientos[c.tipo_lead] && <span className="meta">Se le repescará en <b>{cfg.lanzamientos[c.tipo_lead]}</b></span>}</label>}
+                  {(CON_MOTIVO.includes(c.estado) || c.estado === "no_cerrada") && c.resultado_motivo && <p className="vl-ancho">Motivo: <b>{c.resultado_motivo}</b></p>}
+                  {puede && !esCierre(c) && (pasada || conResultado) && <button type="button" className={"btn vl-ancho" + (conResultado ? "" : " primary")} disabled={!listo || !!pend}
+                    onClick={() => setPaso({ inicial: conResultado ? c.estado as Resultado : null })}>{conResultado ? "Editar resultado" : "¿Cómo ha ido? Poner resultado"}</button>}
+                </div> : puede ? <div className="fc-estados">
+                  {ESTADOS_SIMPLES.map((e) => {
+                    const on = e.k === estadoSimple(c.estado).k;
+                    return (
+                      <button key={e.k} type="button" className={"fc-est" + (on ? " on" : "")} disabled={on || !!pend || !listo} title={e.ayuda}
+                        style={on ? { background: tinte(e.color, 0.22), borderColor: e.color, color: e.color } : undefined} onClick={() => elegirEstado(e.guarda)}>
+                        <i style={{ background: e.color }} /><span style={{ textDecoration: e.k === "s_cancelada" ? "line-through" : undefined }}>{e.t}</span>{on && " ✓"}
+                      </button>
+                    );
+                  })}
+                </div> : <p className="meta">{est.t}{est.ayuda ? ` · ${est.ayuda}` : ""}</p>}
+              </section>
+
+              {!venta && grabacion}
+
+              {venta && esCierre(c) && <section className="vl-sec">
+                <h3>Cierre y alta<span className="sp" />{puede && <button type="button" className="btn mini" onClick={() => setPaso({ inicial: c.estado as Resultado })}>Editar</button>}</h3>
+                <dl className="fc-dl">
+                  <div><dt>Oferta</dt><dd>{oferta?.nombre ?? "—"}</dd></div>
+                  <div><dt>Pago</dt><dd>{c.pago_metodo ?? "—"}</dd></div>
+                  <div><dt>Contratado</dt><dd>{euros(c.contratado)}</dd></div>
+                  <div><dt>Recolectado</dt><dd>{euros(c.recolectado)}</dd></div>
+                  <div><dt>Comisión estimada</dt><dd>{euros(c.comision)}</dd></div>
+                  {c.tiempo_extra && <div><dt>Tiempo extra</dt><dd>{c.tiempo_extra}</dd></div>}
+                  <div><dt>Inicio</dt><dd>{c.inicio_programa ? fechaCorta(c.inicio_programa) : "—"}</dd></div>
+                  <div><dt>Coach</dt><dd>{c.coach || "—"}</dd></div>
+                </dl>
+                <div className="cl-semaforo grande">{CHECKS_ALTA.map((k) => admin && (k.k === "pago" || k.k === "grupo")
+                  ? <button key={k.k} type="button" className={ch[k.k] ? "ok" : "no"} onClick={() => tocarCheck(k.k)} title={k.auto + ". Como admin puedes marcarlo a mano."}>{ch[k.k] ? "✓" : "○"} {k.t}</button>
+                  : <span key={k.k} className={ch[k.k] ? "ok" : "no"} title={k.auto}>{ch[k.k] ? "✓" : "○"} {k.t}</span>)}</div>
+                {c.notas_coach && <p className="cl-nota-coach"><b>Notas para el coach:</b> {c.notas_coach}</p>}
+              </section>}
+
+              <section className="vl-sec">
+                <h3>Notas</h3>
+                {puede && <div className="cl-nueva-nota">
+                  <textarea rows={2} value={nota} onChange={(e) => setNota(e.target.value)} placeholder="Escribe una nota…" />
+                  <button type="button" className="btn mini primary" onClick={anadirNota} disabled={guardando || !nota.trim()}>Añadir</button>
+                </div>}
+                {c.freno && <p className="meta">Freno (apuntado antes): {c.freno}</p>}
+                {!c.notas_closer.length ? !puede && <p className="meta">Aún no hay notas.</p> : (
+                  <ul className="cl-notas">{[...c.notas_closer].reverse().map((n, i) => (
+                    <li key={i}><small>{fechaHora(n.t)}{n.quien ? " · " + n.quien : ""}</small><p>{n.texto}</p></li>
+                  ))}</ul>
                 )}
-                <label>Motivo (opcional, sale en el aviso)
-                  <input type="text" value={motivo} maxLength={300} placeholder="P. ej. el lead pidió otra hora" onChange={(e) => setMotivo(e.target.value)} />
-                </label>
-                <div className="bar">
-                  <button type="button" className="btn primary" disabled={!!pend || (!fuera && !hora && closer === c.equipo_id)} onClick={() => {
-                    if (fuera || hora) return pedirMover();
-                    // Solo cambia el closer: misma hora (avisa si el nuevo no está libre a esa hora).
-                    const misma = new Date(c.inicio).toISOString();
-                    setPend({ tipo: "mover", inicio: misma, equipo_id: closer, fuera: !(huecos ?? []).includes(misma), motivo });
-                  }}>
-                    {!fuera && !hora && closer !== c.equipo_id ? "Cambiar solo el closer" : "Revisar cambio"}
-                  </button>
-                  <button type="button" className="btn ghost" onClick={() => { setMover(false); setPend(null); }}>Cancelar</button>
-                </div>
-              </div>
-            </section>
-          )}
+              </section>
+            </div>
 
-          {/* ── Lo que se rellena ── */}
-          <section className="vl-sec">
-            <h3>Estado de la llamada</h3>
-            {!venta && puede ? (
-              <div className="fc-estados">
-                {ESTADOS_SIMPLES.map((e) => {
-                  const on = e.k === estadoSimple(c.estado).k;
-                  return (
-                    <button key={e.k} type="button" className={"fc-est" + (on ? " on" : "")} disabled={on || !!pend || !listo} title={e.ayuda}
-                      style={on ? { background: tinte(e.color, 0.22), borderColor: e.color, color: e.color } : undefined} onClick={() => elegirEstado(e.guarda)}>
-                      <i style={{ background: e.color }} /><span style={{ textDecoration: e.k === "s_cancelada" ? "line-through" : undefined }}>{e.t}</span>{on && " ✓"}
-                    </button>
-                  );
-                })}
-              </div>
-            ) : puede ? (
-              <div className="fc-estados">
-                {(ESTADOS_ELEGIBLES.some((x) => x.k === c.estado) ? ESTADOS_ELEGIBLES : [...ESTADOS_ELEGIBLES, est]).map((e) => {
-                  const on = e.k === c.estado;
-                  return (
-                    <button key={e.k} type="button" className={"fc-est" + (on ? " on" : "")} disabled={(on && !CON_PASO.includes(e.k)) || !!pend || !listo} title={e.ayuda}
-                      style={on ? { background: tinte(e.color, 0.22), borderColor: e.color, color: e.color } : undefined}
-                      onClick={() => elegirEstado(e.k)}>
-                      <i style={{ background: e.color }} /><span style={{ textDecoration: e.k === "cancelada" ? "line-through" : undefined }}>{e.t}</span>{on && " ✓"}
-                    </button>
-                  );
-                })}
-              </div>
-            ) : <p className="meta">{est.t}{est.ayuda ? ` · ${est.ayuda}` : ""}</p>}
-            {/* Igual que en Llamadas de venta: poner día de follow-up a una llamada que no está en follow-up abre el paso (pide qué queda). */}
-            {venta && <div className="vl-rellenar">
-              {puede && <button type="button" className={"btn mini" + (sinResultado(c.estado) && new Date(c.inicio) < new Date() ? " primary" : "")} disabled={!listo || !!pend}
-                onClick={() => setPaso({ inicial: sinResultado(c.estado) || !RESULTADOS_PASO.includes(c.estado) ? null : c.estado as Resultado })}>
-                {sinResultado(c.estado) || !RESULTADOS_PASO.includes(c.estado) ? "📝 Rellenar resultado y datos" : "📝 Editar resultado y datos"}</button>}
-              <label className="vl-fila">Día del follow-up
-                <input type="date" className="cl-input" value={aDia(c.fup_at)} disabled={!puede || !listo} onChange={(e) => {
-                  const v = e.target.value;
-                  if (v && !esCierre(c) && !CON_DIA.includes(c.estado)) return setPaso({ inicial: "en_fup", fup: v });
-                  guardar({ fup_at: deDia(v) }).catch(() => {});
-                }} /></label>
-            </div>}
-            {venta && (CON_MOTIVO.includes(c.estado) || c.estado === "no_cerrada") && c.resultado_motivo && <p className="cl-linea">Motivo: <b>{c.resultado_motivo}</b></p>}
-            {venta && (cfg.tipos.length > 0 || c.tipo_lead) && <label className="vl-fila">Tipo de lead
-              <select className="cl-input vl-tipo" value={c.tipo_lead ?? ""} disabled={!puede} onChange={(e) => guardar({ tipo_lead: e.target.value }).catch(() => {})}>
-                <option value="">— Sin tipo —</option>
-                {[...cfg.tipos, ...(c.tipo_lead && !cfg.tipos.includes(c.tipo_lead) ? [c.tipo_lead] : [])].map((t) => <option key={t}>{t}</option>)}
-              </select>{c.tipo_lead && cfg.lanzamientos[c.tipo_lead] && <span className="meta">→ se le repescará en <b>{cfg.lanzamientos[c.tipo_lead]}</b></span>}</label>}
-          </section>
+            {/* ── Lo que hay que saber del lead ── */}
+            <div className="vl-col">
+              <section className="vl-sec">
+                <h3>{venta ? "El lead" : "Contacto"}</h3>
+                <dl className="vl-datos">
+                  {c.telefono && <div><dt>Teléfono</dt><dd><a href={`tel:${c.telefono.replace(/[^\d+]/g, "")}`}>{c.telefono}</a></dd></div>}
+                  {c.email && <div><dt>Email</dt><dd><a href={`mailto:${c.email}`}>{c.email}</a></dd></div>}
+                  {ig && <div><dt>Instagram</dt><dd><a href={`https://instagram.com/${ig}`} target="_blank" rel="noreferrer">@{ig}</a></dd></div>}
+                  {agenda && <div><dt>Calendario</dt><dd>{agenda.nombre}{enlace ? ` · ${enlace.nombre}` : ""}</dd></div>}
+                  {venta && c.setter && <div><dt>Setter</dt><dd>{c.setter}</dd></div>}
+                  {editor && <div><dt>{venta ? "Closer" : "Quién la lleva"}</dt><dd>{persona(c.equipo_id)?.nombre ?? "—"} <button type="button" className="fc-link" disabled={!listo} onClick={() => setReag("hora")}>Cambiar</button></dd></div>}
+                  {c.zona && c.zona !== "Europe/Madrid" && <div><dt>Zona horaria</dt><dd>{c.zona.replace(/_/g, " ")}</dd></div>}
+                  {(c.nota_lead != null || c.nota_frase) && <div><dt>Nota de lead</dt><dd>{c.nota_lead != null && <b>{String(c.nota_lead).replace(".", ",")}/10 </b>}<span className="meta">{c.nota_frase}</span></dd></div>}
+                  {venta && c.cualifica === false && <div><dt>Cualifica</dt><dd><span className="err">No: {c.motivos.join(" · ")}</span></dd></div>}
+                </dl>
+                {c.persona_id && <Link href={`/crm/persona/${c.persona_id}`} className="vl-crm-link" target="_blank">Abrir su ficha del CRM ↗</Link>}
+              </section>
+              {respuestas.length > 0 && <section className="vl-sec">
+                <h3>Lo que contestó en el formulario</h3>
+                <dl className="vl-form">{respuestas.map((x) => <div key={x.id}><dt>{x.titulo}</dt><dd>{Array.isArray(x.valor) ? x.valor.join(", ") : x.valor}</dd></div>)}</dl>
+              </section>}
+            </div>
+          </div>}
 
-          {!venta && grabacion}
+          {tab === "grabacion" && <>
+            {grabacion}
+            <BloqueRevision citaId={c.id} hecha={llamadaHecha(c.estado)} grabacionId={fivo?.id ?? null} nombre={nombre} onCambio={() => onCambio(c)} />
+          </>}
 
-          {venta && esCierre(c) && <section className="vl-sec">
-            <h3>Cierre y alta<span className="sp" />{puede && <button type="button" className="btn mini" onClick={() => setPaso({ inicial: c.estado as Resultado })}>Editar datos del cierre</button>}</h3>
-            <dl className="fc-dl vl-dl3">
-              <div><dt>Oferta</dt><dd>{oferta?.nombre ?? "—"}</dd></div>
-              <div><dt>Pago</dt><dd>{c.pago_metodo ?? "—"}</dd></div>
-              <div><dt>Contratado</dt><dd>{euros(c.contratado)}</dd></div>
-              <div><dt>Recolectado</dt><dd>{euros(c.recolectado)}</dd></div>
-              <div><dt>Comisión estimada</dt><dd>{euros(c.comision)}</dd></div>
-              {c.tiempo_extra && <div><dt>Tiempo extra</dt><dd>{c.tiempo_extra}</dd></div>}
-              <div><dt>Inicio</dt><dd>{c.inicio_programa ? fechaCorta(c.inicio_programa) : "—"}</dd></div>
-              <div><dt>Coach</dt><dd>{c.coach || "—"}</dd></div>
-            </dl>
-            <div className="cl-semaforo grande">{CHECKS_ALTA.map((k) => admin && (k.k === "pago" || k.k === "grupo")
-              ? <button key={k.k} type="button" className={ch[k.k] ? "ok" : "no"} onClick={() => tocarCheck(k.k)} title={k.auto + ". Como admin puedes marcarlo a mano."}>{ch[k.k] ? "✓" : "○"} {k.t}</button>
-              : <span key={k.k} className={ch[k.k] ? "ok" : "no"} title={k.auto}>{ch[k.k] ? "✓" : "○"} {k.t}</span>)}</div>
-            {c.notas_coach && <p className="cl-nota-coach"><b>Notas para el coach:</b> {c.notas_coach}</p>}
+          {tab === "origen" && (origen.length > 0 || c.momento || c.atribucion_setter || !c.persona_id) && <section className="vl-sec">
+            <h3>Cómo reservó</h3>
+            {origen.length > 0 || c.momento ? <dl className="fc-dl vl-dl3">{origen.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+              {c.momento && <div><dt>Momento del embudo</dt><dd>{c.momento}</dd></div>}</dl> : <p className="meta">Sin datos de origen en el enlace.</p>}
+            {c.atribucion_setter && (() => {
+              const at = c.atribucion_setter!, quien = at.a ?? at.pagos?.map((p) => p.setter) ?? [];
+              return <><h4>Atribución · {at.tipo === "ia" ? "🤖 IA" : at.tipo === "repartida" ? "👥 Repartida" : "🙋 Setter"}</h4>
+                <p>{quien.length ? quien.join(" · ") : "Sin atribuir (revisa el porqué)."}</p>
+                <ul className="meta">{at.porque.map((t, i) => <li key={i}>{t}</li>)}</ul></>;
+            })()}
           </section>}
 
-          <div>
-            <section className="vl-sec">
-              <h3>Notas de la llamada</h3>
-              {puede && <div className="cl-nueva-nota">
-                <textarea rows={2} value={nota} onChange={(e) => setNota(e.target.value)} placeholder="Escribe una nota…" />
-                <button type="button" className="btn mini primary" onClick={anadirNota} disabled={guardando || !nota.trim()}>Añadir</button>
-              </div>}
-              {c.freno && <p className="meta">Freno (apuntado antes): {c.freno}</p>}
-              {!c.notas_closer.length ? <p className="meta">Aún no hay notas.</p> : (
-                <ul className="cl-notas">{[...c.notas_closer].reverse().map((n, i) => (
-                  <li key={i}><small>{fechaHora(n.t)}{n.quien ? " · " + n.quien : ""}</small><p>{n.texto}</p></li>
-                ))}</ul>
-              )}
-            </section>
-          </div>
+          {tab === "historial" && <section className="vl-sec">
+            <h3>Cambios de esta llamada</h3>
+            <ul className="fc-hist">
+              {c.created_at && <li><b>Reservada</b> · {fechaHora(c.created_at)}</li>}
+              {(c.historial ?? []).map((h, i) => (
+                <li key={i}><b>{TIPO_HIST[h.tipo] ?? h.tipo}</b> · {fechaHora(h.t)} · {h.por === "lead" ? "por el lead" : `por el equipo${h.quien ? ` (${h.quien})` : ""}`}
+                  {h.antes && h.tipo !== "cancelada" && <> · antes {fechaHora(h.antes)}</>}
+                  {h.closer_antes && <> · antes con {persona(h.closer_antes)?.nombre ?? "otro closer"}</>}
+                  {h.motivo && <div className="meta">Motivo: {h.motivo}</div>}
+                </li>
+              ))}
+            </ul>
+          </section>}
 
-          {venta && <BloqueRevision citaId={c.id} hecha={llamadaHecha(c.estado)} grabacionId={fivo?.id ?? null} nombre={nombre} onCambio={() => onCambio(c)} />}
-
-          {/* ── Todo lo del lead ── */}
-          <h2 className="vl-sep">Todo sobre {c.nombre || (venta ? "el lead" : "la llamada")}</h2>
-
-          {venta && grabacion}
-
-          <section className="vl-sec">
-            <h3>Llamada y contacto</h3>
-            <dl className="fc-dl vl-dl3">
-              <div><dt>{venta ? "Closer" : "Quién la lleva"}</dt><dd>{persona(c.equipo_id)?.nombre ?? "—"}</dd></div>
-              {venta && <div><dt>Setter</dt><dd>{c.setter || "—"}</dd></div>}
-              <div><dt>Calendario</dt><dd>{agenda?.nombre ?? "—"}{enlace ? ` · ${enlace.nombre}` : ""}</dd></div>
-              <div><dt>Teléfono</dt><dd>{c.telefono ? <a href={`https://wa.me/${c.telefono.replace(/\D/g, "")}`} target="_blank" rel="noreferrer">{c.telefono}</a> : "—"}</dd></div>
-              <div><dt>Email</dt><dd>{c.email ? <a href={`mailto:${c.email}`}>{c.email}</a> : "—"}</dd></div>
-              {c.instagram && <div><dt>Instagram</dt><dd><a href={`https://instagram.com/${c.instagram.replace(/^@/, "")}`} target="_blank" rel="noreferrer">@{c.instagram.replace(/^@/, "")}</a></dd></div>}
-              {c.momento && <div><dt>Momento del embudo</dt><dd>📍 {c.momento}</dd></div>}
-              {(c.nota_lead != null || c.nota_frase) && <div><dt>Nota de lead</dt><dd>{c.nota_lead != null && <b>{String(c.nota_lead).replace(".", ",")}/10 </b>}<span className="meta">{c.nota_frase}</span></dd></div>}
-              {venta && <div><dt>Cualifica</dt><dd>{c.cualifica === false ? <span className="err">No: {c.motivos.join(" · ")}</span> : c.cualifica ? "Sí" : "—"}</dd></div>}
-              {c.zona && <div><dt>Zona del lead</dt><dd>{c.zona.replace(/_/g, " ")}</dd></div>}
-              {gestionar && <div><dt>Enlace del lead</dt><dd><button type="button" className="fc-link" onClick={() => { navigator.clipboard?.writeText(gestionar); aviso("Enlace copiado"); }}>Copiar enlace para cambiar o cancelar</button></dd></div>}
-            </dl>
-          </section>
-
-          {c.respuestas.some((x) => x.valor && x.valor.length) && (
-            <section className="vl-sec">
-              <h3>📝 Formulario</h3>
-              <dl className="fc-dl vl-form">{c.respuestas.filter((x) => x.valor && x.valor.length).map((x) => <div key={x.id}><dt>{x.titulo}</dt><dd>{Array.isArray(x.valor) ? x.valor.join(", ") : x.valor}</dd></div>)}</dl>
-            </section>
-          )}
-
-          <div className="vl-dos">
-            <section className="vl-sec">
-              <h3>Origen</h3>
-              {origenDe(c.atribucion ?? {}).length ? <dl className="fc-dl">{origenDe(c.atribucion ?? {}).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl> : <p className="meta">Sin datos de origen en el enlace.</p>}
-              {c.atribucion_setter && (() => {
-                const at = c.atribucion_setter!, quien = at.a ?? at.pagos?.map((p) => p.setter) ?? [];
-                return <><h4>Atribución · {at.tipo === "ia" ? "🤖 IA" : at.tipo === "repartida" ? "👥 Repartida" : "🙋 Setter"}</h4>
-                  <p>{quien.length ? quien.join(" · ") : "Sin atribuir (revisa el porqué)."}</p>
-                  <ul className="meta">{at.porque.map((t, i) => <li key={i}>{t}</li>)}</ul></>;
-              })()}
-            </section>
-            <section className="vl-sec">
-              <h3>Historial de la llamada</h3>
-              <ul className="fc-hist">
-                {c.created_at && <li><b>Reservada</b> · {fechaHora(c.created_at)}</li>}
-                {(c.historial ?? []).map((h, i) => (
-                  <li key={i}><b>{TIPO_HIST[h.tipo] ?? h.tipo}</b> · {fechaHora(h.t)} · {h.por === "lead" ? "por el lead" : `por el equipo${h.quien ? ` (${h.quien})` : ""}`}
-                    {h.antes && h.tipo !== "cancelada" && <> · antes {fechaHora(h.antes)}</>}
-                    {h.closer_antes && <> · antes con {persona(h.closer_antes)?.nombre ?? "otro closer"}</>}
-                    {h.motivo && <div className="meta">Motivo: {h.motivo}</div>}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          </div>
-
-          {c.persona_id
-            ? <div className="vl-crm"><Suspense fallback={<p className="meta">Cargando su ficha…</p>}><Ficha id={c.persona_id} incrustada /></Suspense></div>
-            : listo && <p className="meta">Esta llamada no está unida a una persona del CRM: no hay más historial.</p>}
+          {parte && c.persona_id && <div className="vl-crm" hidden={tab !== parte}><Suspense fallback={<p className="meta">Cargando su ficha…</p>}><Ficha id={c.persona_id} parte={parte} /></Suspense></div>}
+          {(tab === "origen" || tab === "historial") && !c.persona_id && listo && <p className="meta">Esta llamada no está unida a una persona del CRM: no hay más datos.</p>}
         </div>
       </div>
 
       {paso && <ModalResultado llamada={c} coaches={coaches} cfg={cfg} inicial={paso.inicial} fupInicial={paso.fup} otros={sinResultado(c.estado) || !paso.inicial}
         titulo={paso.inicial ? undefined : "¿Cómo fue la llamada?"} onCerrar={() => setPaso(null)}
         onGuardar={async (cambios) => { await guardar(cambios); }} />}
-      {chat && c.telefono && <ChatWhatsApp empresa={eid} telefono={c.telefono} nombre={c.nombre} conv={conv} uso="closer" filtroNum={numeros.length ? filtroNum : undefined} verSetter reunion={c} onCerrar={() => setChat(false)} />}
+      {reag && <Reagendar cita={c} equipo={equipo} vis={vis} venta={venta} inicial={reag} onCerrar={() => setReag(null)} onListo={aplicar} onChat={abrirChat} />}
+      {chat && c.telefono && <ChatWhatsApp empresa={eid} telefono={c.telefono} nombre={c.nombre} conv={conv} uso="closer" filtroNum={numeros.length ? filtroNum : undefined} verSetter textoInicial={chatTexto} reunion={c} onCerrar={() => setChat(false)} />}
     </div>
   );
 }

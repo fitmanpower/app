@@ -453,7 +453,7 @@ export const ESTADOS_CITA: { k: string; t: string; color: string; google: string
 export const estadoDe = (k: string) => ESTADOS_CITA.find((e) => e.k === k) ?? { k, t: k, color: "#667085", google: "8", ayuda: "", oculto: true };
 /** Estado con el que cuenta una llamada en las métricas (pendiente de reagenda sin reagendar = cancelada). */
 export const estadoMetrica = (k: string) => estadoDe(k).metrica ?? k;
-/** Llamada que hay que volver a agendar: no ocupa la agenda ni recibe recordatorios; al ponerle hora nueva vuelve a «Sin contactar». */
+/** Llamada que hay que volver a agendar: no ocupa la agenda ni recibe recordatorios; al ponerle hora nueva vuelve a estar en pie (estadoAlReagendar). */
 export const POR_REAGENDAR = "pendiente_reagenda";
 /** Estados que se pueden elegir a mano. */
 export const ESTADOS_ELEGIBLES = ESTADOS_CITA.filter((e) => !e.oculto && !e.auto);
@@ -467,6 +467,18 @@ export const VENTAS = ["cerrada", "reserva"];
 export const CON_RESULTADO = ["en_fup", "reserva", "cerrada", "no_cerrada", "devolucion"];
 /** Llamadas que siguen en pie (ocupan la agenda y reciben recordatorios). */
 export const ACTIVAS = ["agendada", "pendiente_setteo", "confirmada", "contactada"];
+/** Llamadas a las que se les puede poner otra hora: las que siguen en pie, las pendientes de reagenda, a las que no vino y las canceladas. Las ya hechas, no. */
+export const REAGENDABLES = [...ACTIVAS, POR_REAGENDAR, "no_asiste", "cancelada"];
+/** Estado de una llamada al ponerle hora nueva. Si seguía en pie (o ya se hizo), no cambia. Si no, vuelve a estar en pie:
+ *  las de venta quedan como confirmadas por quien la reagenda (closer: «Contactada por closer»; setter desde su chat: «Confirmada por setter»);
+ *  si elige el lead con el enlace que le mandó el closer (tiene día para volver a escribirle), «Confirmada por setter», para que le salga al closer
+ *  en Nuevas; el resto, «Sin contactar». */
+export function estadoAlReagendar(estado: string, venta: boolean, por: "closer" | "setter" | "lead", conSeguimiento = false): string {
+  if (ACTIVAS.includes(estado) || !REAGENDABLES.includes(estado)) return estado;
+  if (!venta) return "agendada";
+  if (por === "closer") return "contactada";
+  return por === "setter" || conSeguimiento ? "confirmada" : "agendada";
+}
 
 /** Respuestas que hacen que no cualifique, con el motivo («Salud: Embarazo»). */
 export function motivosNoCualifica(preguntas: Pregunta[], respuestas: Record<string, string | string[]>): string[] {
