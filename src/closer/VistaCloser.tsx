@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { leerAgendas, leerEquipo } from "@/ventas/datos";
-import { ESTADOS_CITA, ESTADOS_ELEGIBLES, ESTADOS_VISIBLES, estadoDe } from "@/ventas/logica";
+import { ESTADOS_CITA, ESTADOS_ELEGIBLES, POR_REAGENDAR, REAGENDABLES, ESTADOS_VISIBLES, estadoDe } from "@/ventas/logica";
 import { filtroCloser } from "@/configuracion/numeros-wa";
 import { leerNumerosUso, type FiltroNumeros, type NumeroUso } from "@/crm/datos";
 import ChatWhatsApp from "@/formularios/vistas/ChatWhatsApp";
@@ -25,6 +25,7 @@ import "@/productos/productos.css";
 import { FichaCita } from "@/ventas/vistas/FichaCita";
 import { EnlaceReunion } from "@/ventas/vistas/EnlaceReunion";
 import { VerGrabacion } from "@/ventas/vistas/VerGrabacion";
+import { Reagendar } from "@/ventas/vistas/Reagendar";
 import { Repescas } from "./Repescas";
 import { MisVentas } from "./MisVentas";
 import { useUltimoEscrito } from "./escrito";
@@ -63,7 +64,10 @@ export function VistaCloser() {
   const [orden, setOrden] = useState<{ k: Col; asc: boolean } | null>(null);
   const [modal, setModal] = useState<Modal | null>(null);
   const [ficha, setFicha] = useState<string | null>(null);
+  const [enRevision, setEnRevision] = useState(false);
   const [chat, setChat] = useState<LlamadaCloser | null>(null);
+  const [chatTexto, setChatTexto] = useState("");
+  const [reag, setReag] = useState<{ id: string; modo: "hora" | "luego" } | null>(null);
   const [revs, setRevs] = useState<Map<string, Revision>>(new Map());
   const [pedirRev, setPedirRev] = useState<LlamadaCloser | null>(null);
   const [soloRev, setSoloRev] = useState(false);
@@ -226,6 +230,7 @@ export function VistaCloser() {
   };
   // Un solo campo (mismos estados que Calendarios). Los que piden datos (cerrada, reserva, follow-up, no cerrada) abren el paso guiado.
   const cambiarEstado = (l: LlamadaCloser, k: string) => {
+    if (k === POR_REAGENDAR) return setReag({ id: l.id, modo: "luego" });
     if (CON_PASO.includes(k)) return setModal({ id: l.id, inicial: k as Resultado });
     // «No asiste» y el resto se guardan sin preguntar nada.
     guardar(l, { estado: k, ...(!CON_DIA.includes(k) ? { fup_at: "" } : {}) }).catch(() => {});
@@ -253,6 +258,7 @@ export function VistaCloser() {
   if (error) return <div className="empty">No se pudo cargar el panel: {error}</div>;
   if (!vis || !ls) return <div className="empty">Cargando llamadas…</div>;
   const enModal = modal ? ls.find((x) => x.id === modal.id) ?? null : null;
+  const enReag = reag ? ls.find((x) => x.id === reag.id) ?? null : null;
   const enFicha = ficha ? ls.find((x) => x.id === ficha) ?? null : null;
   const hayFiltros = !!(fOrigen || fEstado || fCloser !== defCloser || q);
 
@@ -353,7 +359,7 @@ export function VistaCloser() {
                 const fl = faltas(l);
                 const ok = puede(l);
                 return (
-                  <tr key={l.id} className={(ficha === l.id ? "sel" : "") + (["cancelada", "pendiente_reagenda", "reagendada"].includes(l.estado) ? " elim" : "") + (fl.length ? " cl-con-falta" : "") + (urgente ? " wa-urgente" : "")}
+                  <tr key={l.id} className={(ficha === l.id ? "sel" : "") + (["cancelada", "reagendada"].includes(l.estado) ? " elim" : "") + (fl.length ? " cl-con-falta" : "") + (urgente ? " wa-urgente" : "")}
                     onClick={(e) => { if ((e.target as HTMLElement).closest("a,button,select,input,label")) return; setFicha(l.id); }}>
                     <td><button type="button" className="cl-lead" onClick={() => setFicha(l.id)}>
                       <b className="cl-lead-nombre" title="Abrir la llamada con toda la información del lead">{l.nombre || l.email || "Sin nombre"}</b>
@@ -361,10 +367,11 @@ export function VistaCloser() {
                       <span className="cl-chips-lead"><span className="cl-origen" title={l.enlace ? "Enlace: " + l.enlace : undefined}>{origenDe(l)}</span>{l.setter && <span className="cl-setter">Setter: {l.setter}</span>}{verCloser && (!fCloser || (fCloser === "mias" && vis.ids.length > 1)) && <span className="cl-setter">Closer: {nombreCloser(l.equipo_id)}</span>}</span>
                     </button></td>
                     <td>{l.telefono ? <BotonWa w={w} ultimo={w ? ultimos.get(w.id) : undefined} nombre={l.nombre} telefono={l.telefono}
-                      extraTitulo={toca ?? undefined} onAbrir={() => setChat(l)} onNoContestar={noContestar} />
+                      extraTitulo={toca ?? undefined} onAbrir={() => { setChatTexto(""); setChat(l); }} onNoContestar={noContestar} />
                       : <span className="mut">—</span>}{urgente && <small className="wa-urgente-txt">Llamada hoy</small>}</td>
                     <td className="cl-fecha"><b className={esHoy(l.inicio) ? "cl-hoy-txt" : ""}>{fechaHora(l.inicio)}</b>
                       <EnlaceReunion cita={l} />
+                      {ok && REAGENDABLES.includes(l.estado) && <button type="button" className="btn mini cl-reag" onClick={() => setReag({ id: l.id, modo: "hora" })} title="Ponerle otra hora o mandarle el enlace para que elija">📅 Reagendar</button>}
                       {/* Grabación: acceso directo cuando la llamada ya se hizo (o se distingue si no hay). */}
                       {fv?.estado === "lista" ? <VerGrabacion g={fv} className="btn mini cl-grab" />
                         : fv ? <small className="cl-sin-grab" title="La grabación se está procesando">🎥 Grabación procesándose…</small>
@@ -392,7 +399,7 @@ export function VistaCloser() {
                       {ok && <NotaRapida key={l.notas_closer.length} onGuardar={(t) => notaRapida(l, t)} />}
                       {(rv || llamadaHecha(l.estado)) && <div className="cl-rev-celda">
                         {rv
-                          ? <button type="button" className="frm-link" onClick={() => setFicha(l.id)}><EtiquetaRevision r={rv} yoPido={rv.pedido_por === sesion.userId} /></button>
+                          ? <button type="button" className="frm-link" onClick={() => { setEnRevision(true); setFicha(l.id); }}><EtiquetaRevision r={rv} yoPido={rv.pedido_por === sesion.userId} /></button>
                           : <button type="button" className="cl-rev" onClick={() => setPedirRev(l)} title="Pide a tu head closer que escuche esta llamada">🔎 Solicitar revisión</button>}
                       </div>}</td>
                   </tr>
@@ -408,7 +415,7 @@ export function VistaCloser() {
       {enModal && modal && <ModalResultado llamada={enModal} coaches={coaches} cfg={cfg} inicial={modal.inicial} titulo={modal.titulo} otros={modal.otros} fupInicial={modal.fup} exigir={modal.exigir}
         onCerrar={() => setModal(null)}
         onGuardar={(c) => guardar(enModal, c)} />}
-      {!modal && pendientes.length > 0 && <div className="cl-modal" role="presentation">
+      {!modal && !reag && !chat && pendientes.length > 0 && <div className="cl-modal" role="presentation">
         <div className="cl-modal-c cl-oblig" role="alertdialog" aria-label="Llamadas sin resultado">
           <div className="cl-modal-cab"><div><h2>Tienes {pendientes.length === 1 ? "1 llamada" : `${pendientes.length} llamadas`} por completar</h2>
             <small>Son de días anteriores y tienen que estar en las métricas. Rellena cada una para seguir.</small></div></div>
@@ -423,10 +430,12 @@ export function VistaCloser() {
           })}</ul>
         </div>
       </div>}
-      {enFicha && <FichaCita key={enFicha.id} cita={enFicha} agendas={agendas} equipo={equipo} onCerrar={() => { setFicha(null); leerRevs(); leerWa(); }}
+      {enFicha && <FichaCita key={enFicha.id} cita={enFicha} agendas={agendas} equipo={equipo} pestana={enRevision ? "grabacion" : undefined} onCerrar={() => { setFicha(null); setEnRevision(false); leerRevs(); leerWa(); }}
         onCambio={(n) => actualizar(n)} />}
+      {enReag && reag && <Reagendar key={enReag.id} cita={enReag} equipo={equipo} vis={vis} inicial={reag.modo} onCerrar={() => setReag(null)} onListo={actualizar}
+        onChat={(t) => { setChatTexto(t); setChat(enReag); }} />}
       {chat?.telefono && <ChatWhatsApp empresa={eid} telefono={chat.telefono} nombre={chat.nombre} conv={convs.get(tel9De(chat.telefono) ?? "") ?? null}
-        uso="closer" filtroNum={filtroNumDe(chat)} verSetter reunion={ls.find((l) => l.id === chat.id) ?? chat} onCerrar={() => { setChat(null); leerWa(); leer(); }} onNoContestar={noContestar} />}
+        uso="closer" filtroNum={filtroNumDe(chat)} verSetter textoInicial={chatTexto} reunion={ls.find((l) => l.id === chat.id) ?? chat} onCerrar={() => { setChat(null); leerWa(); leer(); }} onNoContestar={noContestar} />}
       {pedirRev && <ModalPedirRevision citaId={pedirRev.id} nombre={pedirRev.nombre || pedirRev.email || "Sin nombre"} onCerrar={() => setPedirRev(null)}
         onListo={() => { setPedirRev(null); leerRevs(); aviso("Revisión pedida: le llegará a tu head closer"); }} />}
     </>

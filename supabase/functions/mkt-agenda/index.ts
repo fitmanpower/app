@@ -7,7 +7,7 @@
 //   POST ?accion=invitar {empresa, email} (JWT de admin) · ?accion=acceso {email} (pública)  email para poner la contraseña
 //   POST ?accion=recordatorios (cron, x-sync-key)    recordatorios + avisos por cambios (cola mkt_avisos_cola)
 //   POST ?accion=revisar {empresa, agenda, enlace?, dias?, desde?}  (JWT de admin/editor) «Revisar calendario»: cada hora libre o por qué no
-//   POST ?accion=panel_huecos|panel_mover {empresa, cita, equipo_id, fecha?, inicio, fuera?, motivo?}  (JWT de admin/editor) cambiar hora o closer desde la app
+//   POST ?accion=panel_huecos|panel_mover {empresa, cita, equipo_id, fecha?, inicio, fuera?, motivo?}  (JWT de quien edita Calendarios, o del closer de la llamada y su responsable) cambiar hora o closer desde la app
 //   POST ?accion=panel_crear {empresa, equipo_id | slug (setter: closer por reparto), inicio, duracion_min, agenda?, enlace?, tipo?, nombre?, email?, telefono?, instagram?, persona_id?, nota?, avisar?}
 //        (JWT; admin/editor para cualquiera, «solo ver» solo para sí) añadir una llamada a mano: evento en su Google con Meet/Zoom y grabación automática.
 // Despliegue con verify_jwt = false (es pública). Escribe con service role.
@@ -17,7 +17,7 @@ import { enviarPorGestores, GESTORES_EMAIL } from "./envio-email.ts";
 import { enviarPixeles } from "./pixeles.ts";
 import { motorFlujos } from "./flujos.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { MENSAJE_GRACIAS, TITULO_GRACIAS, paginaFin, type ResultadoReserva, CON_RESULTADO, porcentajesCierre, modoDe, PASOS_DEFECTO, pasosDe, type Prellamada, ACTIVAS, POR_REAGENDAR, aplica, enSilencio, envioRecordatorio, estadoDe, calcularHuecos, revisarHuecos, coachEnEquipo, conEnlace, conTelefono, elegirCloser, formPublico, motivosNoCualifica, notificacionesDe, origenDe, rellenar, textoDefecto, tituloAviso, tituloEvento, type AdjuntoFlujo, type Agenda, type Formulario, type Momento, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
+import { MENSAJE_GRACIAS, TITULO_GRACIAS, paginaFin, type ResultadoReserva, CON_RESULTADO, porcentajesCierre, modoDe, PASOS_DEFECTO, pasosDe, type Prellamada, ACTIVAS, POR_REAGENDAR, estadoAlReagendar, aplica, enSilencio, envioRecordatorio, estadoDe, calcularHuecos, revisarHuecos, coachEnEquipo, conEnlace, conTelefono, elegirCloser, formPublico, motivosNoCualifica, notificacionesDe, origenDe, rellenar, textoDefecto, tituloAviso, tituloEvento, type AdjuntoFlujo, type Agenda, type Formulario, type Momento, type Ocupado, type Persona, type Pregunta } from "./logica.ts";
 import { activarMeet, apuntarGrabacion, codigoMeet, crearZoom, proveedorDe } from "./video.ts";
 import { atribuir, reglasCompletas, type MensajeAtrib } from "./atribucion.ts";
 import { avisoOficial, enPrueba } from "./wa-oficial.ts";
@@ -243,6 +243,13 @@ async function ocupadoDe(a: Agenda, excluir?: { id: string } | null, dias?: numb
   const g = google.filter((o) => !todas.some((c) => c.equipo_id === o.equipo_id && c.inicio === o.inicio && c.fin === o.fin)).map((o) => ({ ...o, t: "Ocupado en Google Calendar" }));
   const deApp = todas.filter((_, i) => validas[i].id !== excluir?.id);
   return { equipo, ocupado: [...deApp, ...g] };
+}
+/** ¿Es suya esta llamada (o de alguien a su cargo)? Lo decide la base de datos con la sesión de quien llama. */
+async function closerVe(jwt: string, eid: string, equipo: string | null): Promise<boolean> {
+  if (!equipo) return false;
+  const r = await fetch(`${Deno.env.get("SUPABASE_URL")}/rest/v1/rpc/mkt_closer_ve`, { method: "POST", signal: AbortSignal.timeout(10_000),
+    headers: { apikey: Deno.env.get("SUPABASE_ANON_KEY")!, authorization: `Bearer ${jwt}`, "content-type": "application/json" }, body: JSON.stringify({ eid, equipo }) });
+  return r.ok && (await r.json()) === true;
 }
 async function huecosDe(a: Agenda, excluir?: { id: string; inicio: string; fin: string }) {
   const { equipo, ocupado } = await ocupadoDe(a, excluir);
@@ -1040,8 +1047,11 @@ Deno.serve(async (req) => {
       const closerId = mismo ? cita.equipo_id! : elegirCloser(a, h.libres, {})!;
       const nuevo = equipo.find((p) => p.id === closerId)!;
       const cambios: Record<string, unknown> = { inicio: inicio.toISOString(), fin: fin.toISOString(), updated_at: new Date().toISOString(),
-        historial: [...historial, { t: new Date().toISOString(), tipo: "reagendada", por: quienEq ? "equipo" : "lead", ...(quienEq ? { quien: uEq!.user!.email ?? null } : {}), motivo, antes: cita.inicio }], ...(reagenda ? { estado: "agendada" } : {}) };
-      if (reagenda) cita.estado = "agendada";
+        historial: [...historial, { t: new Date().toISOString(), tipo: "reagendada", por: quienEq ? "equipo" : "lead", ...(quienEq ? { quien: uEq!.user!.email ?? null } : {}), motivo, antes: cita.inicio }] };
+      if (reagenda) {
+        cita.estado = estadoAlReagendar(cita.estado, ((ag as { tipo?: string | null }).tipo ?? "leads") === "leads", quienEq ? "setter" : "lead", !!(cita as { fup_at?: string | null }).fup_at);
+        Object.assign(cambios, { estado: cita.estado, fup_at: null });
+      }
       if (mismo && cita.google_event_id) {
         await tocarEvento(cita.empresa_id, cl as Persona | null, cita.google_event_id, { inicio, fin });
       } else {
@@ -1162,25 +1172,32 @@ Deno.serve(async (req) => {
       return json({ ok: true, id: cita.id, meet_url: ev?.meet ?? null, sin_google: !per.google?.conectado, closer: per.nombre });
     }
 
-    // ── Desde la app (admin o editor): cambiar la hora y/o el closer de una llamada ──
+    // ── Desde la app (quien edita Calendarios o el closer de la llamada): cambiar la hora y/o el closer de una llamada ──
     if (accion === "panel_huecos" || accion === "panel_mover") {
       const eid = String(body.empresa ?? "");
       const jwt = req.headers.get("authorization")?.replace(/^Bearer /, "");
       const { data: u } = jwt ? await db.auth.getUser(jwt) : { data: { user: null } };
       if (!u?.user) return json({ error: "Sin sesión" }, 401);
-      if (!(await edita(req, eid, ["calendarios"]))) return json({ error: "Sin permiso para cambiar llamadas" }, 403);
+      const editaCal = await edita(req, eid, ["calendarios"]);
       const { data: c0 } = await db.from("mkt_citas").select("*").eq("empresa_id", eid).eq("id", String(body.cita ?? "")).maybeSingle();
       if (!c0) return json({ error: "Llamada no encontrada" }, 404);
       const cita = c0 as CitaFila & { historial: unknown[] };
-      const { data: ag } = cita.agenda_id ? await db.from("mkt_agendas").select("*").eq("id", cita.agenda_id).maybeSingle() : { data: null };
-      if (!ag) return json({ error: "La llamada no tiene calendario" }, 400);
       const destino = String(body.equipo_id || cita.equipo_id || "");
+      // El closer (y su responsable) reagenda sus llamadas y solo entre él y su gente; quien edita, cualquiera.
+      if (!editaCal && !((await closerVe(jwt!, eid, cita.equipo_id)) && (destino === cita.equipo_id || (await closerVe(jwt!, eid, destino)))))
+        return json({ error: "Solo puedes reagendar tus llamadas" }, 403);
+      const { data: ag0 } = cita.agenda_id ? await db.from("mkt_agendas").select("*").eq("id", cita.agenda_id).maybeSingle() : { data: null };
+      // Llamada suelta (sin calendario): no hay horas libres que proponer; se mueve al día y hora que se elija, con la misma duración.
+      if (!ag0 && accion === "panel_huecos") return json({ huecos: [], sin_calendario: true });
+      if (!ag0 && !body.fuera) return json({ error: "Esta llamada no tiene calendario: elige día y hora a mano." }, 400);
+      const ag = ag0 ?? { id: "", empresa_id: eid, nombre: "Llamada", titulo_evento: null, tipo_llamada: null, enlaces: [], horario: null, tipo: "leads",
+        duracion_min: Math.max(5, Math.round((Date.parse(cita.fin) - Date.parse(cita.inicio)) / 60e3)) };
       const { data: per } = await db.from("mkt_equipo").select("*").eq("empresa_id", eid).eq("id", destino).maybeSingle();
       if (!per) return json({ error: "Closer no encontrado" }, 404);
       // El calendario tal cual, pero solo con ese closer, sin antelación mínima y con dos semanas por delante.
       const base = conEnlace(ag as Agenda, cita.enlace ?? "");
       const a: Agenda = { ...base, miembros: [{ equipo_id: destino, prioridad: 1 }], antelacion_h: 0, ventana_dias: 14, solo_dias_disponibles: false, dia_extra: null };
-      const { huecos } = await huecosDe(a, cita);
+      const { huecos } = ag0 ? await huecosDe(a, cita) : { huecos: [] as { inicio: string; libres: string[] }[] };
       if (accion === "panel_huecos") return json({ huecos: huecos.map((h) => h.inicio), duracion_min: a.duracion_min });
 
       const inicio = new Date(String(body.inicio));
@@ -1190,13 +1207,14 @@ Deno.serve(async (req) => {
       const motivo = String(body.motivo ?? "").trim().slice(0, 500);
       const historial = Array.isArray(cita.historial) ? cita.historial : [];
       const mismoCloser = destino === cita.equipo_id;
-      // Pendiente de reagenda: con la hora nueva vuelve a «Sin contactar».
-      const reagenda = cita.estado === POR_REAGENDAR;
-      if (reagenda) cita.estado = "agendada";
+      // Pendiente de reagenda, no asistió o cancelada: con otra hora vuelve a estar en pie y se quita el día para escribirle.
+      const nuevoEstado = inicio.toISOString() === new Date(cita.inicio).toISOString() ? cita.estado : estadoAlReagendar(cita.estado, ((ag as { tipo?: string | null }).tipo ?? "leads") === "leads", "closer");
+      const reagenda = nuevoEstado !== cita.estado;
+      cita.estado = nuevoEstado;
       const { data: viejo } = cita.equipo_id && !mismoCloser ? await db.from("mkt_equipo").select("*").eq("id", cita.equipo_id).maybeSingle() : { data: per };
       const cambios: Record<string, unknown> = { inicio: inicio.toISOString(), fin: fin.toISOString(), updated_at: new Date().toISOString(),
         historial: [...historial, { t: new Date().toISOString(), tipo: mismoCloser ? "reagendada" : "cambio_closer", por: "equipo", quien: u.user.email ?? null, motivo: motivo || null,
-          antes: cita.inicio, ...(mismoCloser ? {} : { closer_antes: cita.equipo_id, closer: destino }) }], ...(reagenda ? { estado: "agendada" } : {}) };
+          antes: cita.inicio, ...(mismoCloser ? {} : { closer_antes: cita.equipo_id, closer: destino }) }], ...(reagenda ? { estado: nuevoEstado, fup_at: null } : {}) };
       if (mismoCloser && cita.google_event_id) {
         await tocarEvento(eid, per as Persona, cita.google_event_id, { inicio, fin });
       } else {

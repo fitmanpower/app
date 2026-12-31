@@ -153,8 +153,13 @@ function historial(p: PersonaCrm, todo: TodoPersona): Evento[] {
   return ev.filter((e) => e.at).sort((a, b) => b.at.localeCompare(a.at));
 }
 
-/** incrustada: dentro de la ventana de una llamada (Llamadas de venta y Calendarios): sin cabecera ni «volver»; el formulario ya sale arriba. */
-export function Ficha({ id, incrustada }: { id: string; incrustada?: boolean }) {
+/** Pestañas de la ventana de una llamada en las que sale una parte de esta ficha. */
+export type ParteFicha = "origen" | "compras" | "historial";
+
+/** parte: dentro de la ventana de una llamada (Llamadas de venta y Calendarios) sale solo ese trozo, sin cabecera, sin «volver» y sin el chat
+ *  (se abre con el botón de WhatsApp); el formulario ya sale en el resumen de la llamada. */
+export function Ficha({ id, parte }: { id: string; parte?: ParteFicha }) {
+  const incrustada = !!parte, en = (k: ParteFicha) => !parte || parte === k;
   const { sesion, editor, aviso } = useMarketing();
   const vistas = useApartadosCrm();
   const todoVe = vistas.includes("crm_todos");
@@ -218,9 +223,9 @@ export function Ficha({ id, incrustada }: { id: string; incrustada?: boolean }) 
         </div>
       </div>}
       {chatArriba && <div style={{ marginBottom: 14 }} className="crm-solo-movil" />}
-      <div className="crm-ficha">
+      <div className={incrustada ? undefined : "crm-ficha"}>
         <div>
-          <section className="crm-sec">
+          {en("origen") && <section className="crm-sec">
             <h2>📍 De dónde viene</h2>
             <Dl filas={[
               ["Canal", p.canal], ["Entró por", p.captacion || p.fuente ? origenPersona(p) : null],
@@ -241,9 +246,9 @@ export function Ficha({ id, incrustada }: { id: string; incrustada?: boolean }) 
                 {[...toques].reverse().map((t) => <ReelFila key={t.conv_id + t.ig_media_id + t.at} r={todo?.reels[t.ig_media_id]} ult={t.ig_media_id === p.reel_id} cta={t.cta} at={t.at} onVer={setReelVer} />)}
               </>
             )}
-          </section>
+          </section>}
 
-          {!!todo?.vias.length && (
+          {en("origen") && !!todo?.vias.length && (
             <section className="crm-sec">
               <h2>🧭 Vías de contacto <span className="m" style={{ fontWeight: 500 }}>({todo.vias.length})</span></h2>
               {p.ciclo_at && <p className="crm-pronto" style={{ marginTop: 0 }}>Canceló o no vino y volvió a entrar el {fDia(p.ciclo_at)}: la fase empieza de nuevo desde ahí.</p>}
@@ -251,7 +256,7 @@ export function Ficha({ id, incrustada }: { id: string; incrustada?: boolean }) 
             </section>
           )}
 
-          {!!todo?.leadMagnets.length && (
+          {en("origen") && !!todo?.leadMagnets.length && (
             <section className="crm-sec">
               <h2>🧲 Lead magnets</h2>
               {todo.leadMagnets.map((l) => (
@@ -263,7 +268,7 @@ export function Ficha({ id, incrustada }: { id: string; incrustada?: boolean }) 
             </section>
           )}
 
-          {ve.setting && !!todo?.convs.length && (
+          {en("historial") && ve.setting && !!todo?.convs.length && (
             <section className="crm-sec">
               <h2>💬 Setting</h2>
               {todo.convs.map((c) => (
@@ -278,7 +283,7 @@ export function Ficha({ id, incrustada }: { id: string; incrustada?: boolean }) 
             </section>
           )}
 
-          {ve.llamadas && (!!llamadas.length || !!todo?.citas.length) && (
+          {en("historial") && ve.llamadas && (!!llamadas.length || !!todo?.citas.length) && (
             <section className="crm-sec">
               <h2>📞 Llamadas</h2>
               {todo?.citas.map((c) => (
@@ -291,10 +296,10 @@ export function Ficha({ id, incrustada }: { id: string; incrustada?: boolean }) 
             </section>
           )}
 
-          {(ve.llamadas || ve.cliente || sesion.apartados.includes("conv_closer")) && <><ProgramasPersona personaId={p.id} eid={sesion.empresaId} />
+          {en("compras") && (ve.llamadas || ve.cliente || sesion.apartados.includes("conv_closer")) && <><ProgramasPersona personaId={p.id} eid={sesion.empresaId} />
             <section className="crm-sec"><h2>📄 Contratos</h2><ContratosPersona eid={sesion.empresaId} persona={p.id} nombre={p.nombre ?? ""} email={p.email} telefono={p.telefono} /></section></>}
 
-          {ve.grabaciones && !!grabs.length && (
+          {en("historial") && ve.grabaciones && !!grabs.length && (
             <section className="crm-sec">
               <h2>🎥 Llamadas grabadas <span className="m" style={{ fontWeight: 500 }}>({grabs.length})</span></h2>
               {grabs.map((g) => (
@@ -316,14 +321,14 @@ export function Ficha({ id, incrustada }: { id: string; incrustada?: boolean }) 
             </section>
           )}
 
-          {(ve.llamadas || ve.cliente) && (Object.keys(cuali).length > 0 || respuestasApp.length > 0 || ult?.avatar) && (
+          {en("origen") && (ve.llamadas || ve.cliente) && (Object.keys(cuali).length > 0 || respuestasApp.length > 0 || ult?.avatar) && (
             <section className="crm-sec">
               <h2>📝 Cualificación</h2>
               <Dl filas={[...Object.entries(cuali) as [string, string][], ...respuestasApp.map((r) => [r.titulo, Array.isArray(r.valor) ? r.valor.join(", ") : r.valor] as [string, string]), ["Avatar", ult?.avatar ?? null]]} />
             </section>
           )}
 
-          {ve.cliente && (p.etapa === "cliente" || venta) && (
+          {en("compras") && ve.cliente && (p.etapa === "cliente" || venta) && (
             <section className="crm-sec">
               <h2>🏋️ Cliente<span className="sp" />{cliente && <Link className="btn" href={`/clientes/ficha/${cliente.id}/planificacion`}>Abrir ficha de cliente</Link>}</h2>
               <Dl filas={[["Coach", p.coach ?? venta?.coach], ["Compra", venta?.pago_at ? fDia(venta.pago_at) : fDia(p.venta_at)], ["Oferta", venta?.oferta],
@@ -333,22 +338,22 @@ export function Ficha({ id, incrustada }: { id: string; incrustada?: boolean }) 
             </section>
           )}
 
-          <section className="crm-sec">
+          {en("historial") && <section className="crm-sec">
             <h2>🕑 Historial</h2>
             {!todo ? <p className="crm-pronto">Cargando…</p> : !ev.length ? <p className="crm-pronto">Sin movimientos.</p> : (
               <ul className="crm-hist">
                 {ev.map((e, i) => <li key={i} style={{ "--c": e.c } as React.CSSProperties}><b>{e.t}</b>{e.d && <span className="cu"> · {e.d}</span>}<div className="cu">{fHora(e.at)}</div></li>)}
               </ul>
             )}
-          </section>
+          </section>}
 
-          <section className="crm-sec">
+          {en("historial") && <section className="crm-sec">
             <h2>🗒️ Notas</h2>
             <textarea className="crm-notas" value={notas} onChange={(e) => setNotas(e.target.value)} disabled={!editor} placeholder="Notas internas sobre esta persona" />
             {editor && notas !== (p.notas ?? "") && <button className="btn primary" onClick={guardarNotas} style={{ marginTop: 8 }}>Guardar notas</button>}
-          </section>
+          </section>}
         </div>
-        {chat}
+        {!incrustada && chat}
       </div>
     </>
   );
