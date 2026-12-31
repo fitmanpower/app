@@ -95,6 +95,20 @@ export function buscarEnviado(registros: any[], b: Buscado): Hallazgo {
   return { r: dudoso ? "dudoso" : "no" };
 }
 
+/** Lo mismo para un privado: el chat puede estar guardado con el teléfono o con el id oculto (@lid) de la persona. */
+export function buscarPrivado(registros: any[], b: { tel: string; texto: string; desde: number }): Hallazgo {
+  let dudoso = false;
+  for (const r of registros) {
+    const k = r?.key ?? {}, id = String(k.id ?? ""), jid = String(k.remoteJid ?? "");
+    if (!id || k.fromMe !== true || jid.endsWith("@g.us") || horaDe(r) < b.desde) continue;
+    if (limpio(r.message?.conversation ?? r.message?.extendedTextMessage?.text) !== limpio(b.texto)) continue;
+    const jids = [jid, k.remoteJidAlt, k.senderPn].map((x) => String(x ?? "").split("@")[0].split(":")[0]);
+    if (jids.includes(b.tel.replace(/^lid:/, ""))) return { r: "si", id, at: horaDe(r) };
+    if (jid.endsWith("@lid") && !k.remoteJidAlt) dudoso = true; // el mismo texto, a alguien sin teléfono visible
+  }
+  return { r: dudoso ? "dudoso" : "no" };
+}
+
 // ─────────────────────────────── una fila de la cola
 export type Fila = {
   id: number; envio_id: string; jid: string; texto: string | null; intentos: number; mid: string | null;
@@ -125,7 +139,7 @@ const PAGINA = 50;
 export const parteDe = (q: Fila, v: Envio): Parte => (!v.media_ruta || v.tipo === "texto" ? "texto" : v.tipo === "audio" && q.mid && q.texto ? "texto" : v.tipo);
 
 /** Mensajes de Evolution desde una hora; null = no se han podido leer todos. */
-async function mensajes(p: Puerto, where: Record<string, unknown>, desde: number, paginas: number): Promise<any[] | null> {
+export async function mensajes(p: Pick<Puerto, "evo" | "instancia" | "ahora">, where: Record<string, unknown>, desde: number, paginas: number): Promise<any[] | null> {
   const out: any[] = [];
   for (let n = 1; n <= paginas; n++) {
     const j = await p.evo(`/chat/findMessages/${p.instancia}`, { where: { ...where, messageTimestamp: { gte: iso(desde), lte: iso(p.ahora() + 10 * MIN) } }, page: n, offset: PAGINA }, 30000);

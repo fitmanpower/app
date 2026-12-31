@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  buscarEnviado, ErrorEnvio, errorClaro, leerOgg, margen, MAX_INTENTOS, PACIENCIA, procesarFila, tiempoMax,
+  buscarEnviado, buscarPrivado, ErrorEnvio, errorClaro, leerOgg, margen, MAX_INTENTOS, PACIENCIA, procesarFila, tiempoMax,
   type Cambio, type Envio, type Fila, type Medio, type Puerto,
 } from "../../supabase/functions/mkt-comunidades/envio.ts";
 import { esOggOpus } from "./audio.ts";
@@ -193,4 +193,16 @@ test("OGG/Opus: se reconoce por el contenido y se lee la duración", async () =>
   assert.equal(leerOgg(new TextEncoder().encode("ID3 mp3"), fin).opus, false);
   assert.equal(await esOggOpus(new Blob([ini])), true);
   assert.equal(await esOggOpus(new Blob(["RIFF"], { type: "audio/ogg" })), false);
+});
+
+test("privado de bienvenida: se reconoce por teléfono o id oculto, y no se confunde con el de otra persona", () => {
+  const r = (key: Suelto, t = "¡Hola, Ana! Bienvenida", at = T0) => ({ key: { id: "P", fromMe: true, ...key }, message: { extendedTextMessage: { text: t } }, messageTimestamp: at / 1000 });
+  const b = { tel: "34600111222", texto: "¡Hola, Ana! Bienvenida", desde: T0 - 30000 };
+  assert.equal(buscarPrivado([r({ remoteJid: "34600111222@s.whatsapp.net" })], b).r, "si");
+  assert.equal(buscarPrivado([r({ remoteJid: "999@lid", remoteJidAlt: "34600111222@s.whatsapp.net" })], b).r, "si");
+  assert.equal(buscarPrivado([r({ remoteJid: "999@lid" })], { ...b, tel: "lid:999" }).r, "si");
+  assert.equal(buscarPrivado([r({ remoteJid: "999@lid" })], b).r, "dudoso");
+  assert.equal(buscarPrivado([r({ remoteJid: "34600999999@s.whatsapp.net" })], b).r, "no");
+  assert.equal(buscarPrivado([r({ remoteJid: "34600111222@s.whatsapp.net" }, "Otro texto")], b).r, "no");
+  assert.equal(buscarPrivado([r({ remoteJid: "34600111222@s.whatsapp.net" }, undefined, T0 - 5 * MIN)], b).r, "no");
 });

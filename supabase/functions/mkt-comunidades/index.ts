@@ -22,7 +22,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { avisoOficial } from "./wa-oficial.ts";
 import { cfgMeta, eventoMeta, mandarMeta } from "./meta.ts";
-import { type Cambio, ErrorEnvio, errorClaro, type Fila, leerOgg, localizar, margen, type Medio, parteDe, procesarFila, type Puerto } from "./envio.ts";
+import { buscarPrivado, type Cambio, ErrorEnvio, errorClaro, type Fila, leerOgg, localizar, margen, type Medio, mensajes, parteDe, procesarFila, type Puerto } from "./envio.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type, apikey, x-client-info, x-sync-key" };
@@ -643,9 +643,39 @@ async function enviarPrivado(eid: string, n: { herramienta: string; secreto: str
   await evo(s, `/message/sendText/${encodeURIComponent(String(d.instancia))}`, { number: tel, text: texto, delay: 1200 + Math.floor(Math.random() * 2500) });
 }
 
+/** Mientras dura este rato, un privado «enviando» es de quien lo tomó; después se mira si llegó. */
+const TURNO_PRIVADO = 10 * 60000;
+const textoPrivado = async (p: any, c: any, r: Regla) => {
+  let nombre = "";
+  if (p.persona_id) { const { data: per } = await db.from("mkt_personas").select("nombre").eq("id", p.persona_id).maybeSingle(); nombre = String(per?.nombre ?? "").split(" ")[0]; }
+  return rellenar(String(r.valor ?? ""), varsDe(c)).replace(/\{\s*nombre\s*\}/gi, nombre).replace(/\{\s*campa(ñ|n)a\s*\}/gi, c.nombre).replace(/ {2,}/g, " ").replace(/ ([,.!?])/g, "$1").trim();
+};
+/** Privados que se quedaron sin respuesta clara: si están en WhatsApp quedan como enviados; si no, no se repiten solos y se avisa. */
+async function comprobarPrivados() {
+  const { data: ps } = await db.from("mkt_com_privados").select("*").eq("estado", "enviando").lte("proximo_at", new Date().toISOString()).order("proximo_at").limit(20);
+  for (const p of (ps ?? []) as any[]) {
+    const { data: c } = await db.from("mkt_com_campanas").select("id,nombre,auto,hitos,variables").eq("id", p.campana_id).maybeSingle();
+    const r = ((c?.auto?.reglas ?? []) as Regla[]).find((x) => x.id === p.regla_id);
+    const n = p.via === "cola" ? (await numeros(p.empresa_id)).find((x) => x.herramienta === p.numero) : null;
+    let en: { r: string; at?: number } = { r: "error" };
+    if (c && r && n) {
+      try {
+        const s = await servidor(p.empresa_id), desde = Date.parse(p.proximo_at) - TURNO_PRIVADO - 30000;
+        const rs = await mensajes({ instancia: inst(n), ahora: () => Date.now(), evo: (ruta, cuerpo, ms) => evo(s, ruta, cuerpo, undefined, ms) }, { key: { fromMe: true } }, desde, 5);
+        if (rs) en = buscarPrivado(rs, { tel: p.tel, texto: await textoPrivado(p, c, r), desde });
+      } catch (e) { console.error("com privado comprobar", p.id, e); }
+    }
+    const llego = en.r === "si";
+    const { data: ok } = await db.from("mkt_com_privados").update(llego ? { estado: "enviado", enviado_at: new Date(en.at!).toISOString(), error: null }
+      : { estado: "fallido", error: "No se sabe si llegó: no se repite solo, para no duplicarlo" }).eq("id", p.id).eq("estado", "enviando").select("id");
+    if (ok?.length && !llego) await log(p.empresa_id, "aviso", "privado", `«${c?.nombre ?? ""}»: no se sabe si llegó un privado de bienvenida (termina en ${String(p.tel).slice(-4)}). No se repite solo: míralo en WhatsApp.`, { campana: p.campana_id, privado: p.id });
+  }
+}
+
 /** Manda los privados pendientes. Por la cola de seguridad: como mucho 1 por número y minuto, con tope por hora y por día,
  *  solo de 9 a 21 h (Madrid) y caducan a las 24 h sin mandarse. Por la API oficial: hasta 20 por minuto. */
 async function procesarPrivados(t0: number) {
+  await comprobarPrivados();
   const { data: pend } = await db.from("mkt_com_privados").select("*").eq("estado", "pendiente").lte("proximo_at", new Date().toISOString()).order("proximo_at").limit(100);
   if (!pend?.length) return 0;
   const usados = new Map<string, number>(); // envíos de este minuto por número
@@ -683,17 +713,17 @@ async function procesarPrivados(t0: number) {
     } else if ((usados.get(n.herramienta) ?? 0) >= 20) continue;
     usados.set(n.herramienta, (usados.get(n.herramienta) ?? 0) + 1);
     // Se toma (si otro proceso ya lo tomó, no se repite).
-    const { data: tomado } = await db.from("mkt_com_privados").update({ estado: "enviando", numero: n.herramienta, intentos: p.intentos + 1 }).eq("id", p.id).eq("estado", "pendiente").select("id");
+    const { data: tomado } = await db.from("mkt_com_privados").update({ estado: "enviando", numero: n.herramienta, intentos: p.intentos + 1, proximo_at: new Date(Date.now() + TURNO_PRIVADO).toISOString() }).eq("id", p.id).eq("estado", "pendiente").select("id");
     if (!tomado?.length) continue;
-    let nombre = "";
-    if (p.persona_id) { const { data: per } = await db.from("mkt_personas").select("nombre").eq("id", p.persona_id).maybeSingle(); nombre = String(per?.nombre ?? "").split(" ")[0]; }
-    const texto = rellenar(String(r.valor ?? ""), varsDe(c)).replace(/\{\s*nombre\s*\}/gi, nombre).replace(/\{\s*campa(ñ|n)a\s*\}/gi, c.nombre).replace(/ {2,}/g, " ").replace(/ ([,.!?])/g, "$1").trim();
+    const texto = await textoPrivado(p, c, r);
     try {
       await enviarPrivado(p.empresa_id, n, p.tel, texto, r.plantilla, `com:${p.id}`);
       await db.from("mkt_com_privados").update({ estado: "enviado", enviado_at: new Date().toISOString(), error: null }).eq("id", p.id);
       hechos++;
     } catch (e) {
       const err = String((e as Error).message ?? e).slice(0, 300);
+      // Sin respuesta clara: se queda «enviando» y, pasado el turno, comprobarPrivados mira si llegó. Nunca se repite a ciegas.
+      if (!api && e instanceof ErrorEnvio && !e.claro) { await db.from("mkt_com_privados").update({ error: `${err} · comprobando si llegó` }).eq("id", p.id); continue; }
       // La API oficial ha dicho que no, o no se sabe si salió: no se reintenta solo.
       if (p.intentos + 1 >= 3 || (e as { definitivo?: boolean }).definitivo) {
         await db.from("mkt_com_privados").update({ estado: "fallido", error: err }).eq("id", p.id);
