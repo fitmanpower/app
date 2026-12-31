@@ -144,17 +144,20 @@ export async function recepcion(db: SupabaseClient, eid: string, numero: string,
 }
 
 // ───── Plantillas ─────
-export type Plantilla = { nombre: string; idioma: string; categoria: string; cuerpo: string; cabecera: string; pie: string; variables: string[]; con_nombre: boolean; no_vale: string | null };
+export type Plantilla = { nombre: string; idioma: string; categoria: string; cuerpo: string; cabecera: string; pie: string; variables: string[]; con_nombre: boolean; no_vale: string | null;
+  /** Archivo que lleva arriba: hay que mandarlo cada vez (sin él, no_vale). */ media: "video" | "image" | "document" | null };
 /** Plantilla de Meta → lo que necesita la app. no_vale: por qué no se puede enviar desde aquí. */
 export function leerPlantilla(t: Any): Plantilla {
   const c = (tipo: string) => (t.components ?? []).find((x: Any) => String(x.type).toUpperCase() === tipo);
   const cuerpo = String(c("BODY")?.text ?? ""), cab = c("HEADER"), vars = (x: string) => [...new Set([...x.matchAll(/\{\{\s*([\w]+)\s*\}\}/g)].map((m) => m[1]))];
   const botones = (c("BUTTONS")?.buttons ?? []) as Any[];
-  const no_vale = cab && String(cab.format ?? "TEXT").toUpperCase() !== "TEXT" ? "lleva una imagen, vídeo o documento de cabecera"
+  const formato = String(cab?.format ?? "TEXT").toUpperCase(), lleva = ({ VIDEO: "video", IMAGE: "image", DOCUMENT: "document" } as const)[formato] ?? null;
+  const otro = formato !== "TEXT" && !lleva ? "lleva una cabecera que la app no sabe enviar"
     : vars(String(cab?.text ?? "")).length ? "lleva variables en la cabecera"
     : botones.some((b) => /\{\{/.test(String(b.url ?? "")) || !["URL", "QUICK_REPLY", "PHONE_NUMBER"].includes(String(b.type).toUpperCase())) ? "lleva un botón con datos variables" : null;
+  const no_vale = otro ?? (lleva ? "lleva una imagen, vídeo o documento de cabecera" : null);
   return { nombre: t.name, idioma: t.language, categoria: String(t.category ?? ""), cuerpo, cabecera: String(cab?.text ?? ""), pie: String(c("FOOTER")?.text ?? ""),
-    variables: vars(cuerpo), con_nombre: String(t.parameter_format ?? "").toUpperCase() === "NAMED", no_vale };
+    variables: vars(cuerpo), con_nombre: String(t.parameter_format ?? "").toUpperCase() === "NAMED", no_vale, media: otro ? null : lleva };
 }
 /** Plantillas aprobadas de la cuenta que paga (las de otras cuentas del mismo número no sirven). */
 export async function plantillasOficiales(db: SupabaseClient, n: NumeroOficial, nombre?: string): Promise<Plantilla[]> {
@@ -175,15 +178,18 @@ async function plantillaPara(db: SupabaseClient, n: NumeroOficial, nombre: strin
   return { p: (await plantillasOficiales(db, n, nombre)).find((x) => x.idioma === idioma) ?? null, reciente: false };
 }
 const unaLinea = (t: string) => t.replace(/\s*\n+\s*/g, " · ").replace(/\t/g, " ").replace(/ {4,}/g, "   ").slice(0, 1000);
-export function montarPlantilla(p: Plantilla, valores: string[]): { envio: Any; texto: string } {
-  if (p.no_vale) throw new Error(`Esa plantilla no se puede enviar desde la app: ${p.no_vale}`);
+export function montarPlantilla(p: Plantilla, valores: string[], media?: { url: string; mime: string; nombre: string } | null): { envio: Any; texto: string } {
+  if (p.media && media) {
+    if (tipoMedia(media.mime) !== p.media) throw new Error(`Esa plantilla lleva arriba ${{ video: "un vídeo MP4", image: "una foto JPG o PNG", document: "un documento" }[p.media]}, y el archivo es de otro tipo`);
+  } else if (p.no_vale) throw new Error(`Esa plantilla no se puede enviar desde la app: ${p.no_vale}`);
   const v = p.variables.map((_, i) => unaLinea(String(valores[i] ?? "").trim()));
   if (v.length !== valores.length || v.some((x) => !x)) throw new Error(`Rellena los ${p.variables.length} huecos de la plantilla`);
   const texto = [p.cabecera, p.cuerpo.replace(/\{\{\s*([\w]+)\s*\}\}/g, (_, k) => v[p.variables.indexOf(k)] ?? ""), p.pie].filter(Boolean).join("\n\n");
   // Posicionales: Meta los espera por su número ({{1}}, {{2}}…), aunque en el texto salgan en otro orden.
   const orden = p.variables.map((k, i) => ({ k, t: v[i] })).sort((a, b) => (p.con_nombre ? 0 : Number(a.k) - Number(b.k)));
+  const cabecera = p.media && media ? [{ type: "header", parameters: [{ type: p.media, [p.media]: { link: media.url, ...(p.media === "document" ? { filename: media.nombre || "documento.pdf" } : {}) } }] }] : [];
   return { texto, envio: { name: p.nombre, language: { code: p.idioma },
-    ...(v.length ? { components: [{ type: "body", parameters: orden.map((x) => ({ type: "text", ...(p.con_nombre ? { parameter_name: x.k } : {}), text: x.t })) }] } : {}) } };
+    ...(v.length || cabecera.length ? { components: [...cabecera, ...(!v.length ? [] : [{ type: "body", parameters: orden.map((x) => ({ type: "text", ...(p.con_nombre ? { parameter_name: x.k } : {}), text: x.t })) }])] } : {}) } };
 }
 
 // ───── Envío ─────
@@ -223,8 +229,8 @@ export async function enviarOficial(db: SupabaseClient, o: EnvioOficial): Promis
       const { p, reciente } = await plantillaPara(db, n, c.nombre, c.idioma);
       if (reciente) deMemoria = claveDe(n, c.nombre, c.idioma);
       if (!p) return { ok: false, codigo: "plantilla", error: `La plantilla «${c.nombre}» (${c.idioma}) no está aprobada en la cuenta que paga` };
-      const m = montarPlantilla(p, c.valores);
-      cuerpo = { type: "template", template: m.envio }; texto = m.texto;
+      const m = montarPlantilla(p, c.valores, c.media);
+      cuerpo = { type: "template", template: m.envio }; texto = m.texto; adjunto = c.media?.adjunto ?? null;
     } catch (e) { return { ok: false, codigo: "plantilla", error: (e as Error).message }; }
   }
 
