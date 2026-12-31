@@ -17,6 +17,7 @@
 //   GET  /zoom                               vuelta de Zoom tras iniciar sesión
 //   POST ?accion=ext_yo|ext_inicio|ext_parte|ext_fin {token, …}  extensión de Chrome: graba el audio de cualquier Meet y lo sube por trozos (ext.ts)
 // Despliegue con verify_jwt = false (el vídeo se pide sin cabeceras): la función valida el JWT o la firma.
+import { edita } from "./permisos.ts";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { ia, json as jsonIA, LimiteIA } from "./ia.ts";
 import { automatizar } from "./auto.ts";
@@ -47,13 +48,15 @@ type Grab = {
 type Tipo = { id: string; clave: string; nombre: string; descripcion: string | null; analisis: string | null; criterios: { id: string; nombre: string; max: number; que?: string }[];
   comprobar: { id: string; texto: string }[]; metricas: { id: string; nombre: string; tipo: string; opciones?: string[]; que?: string }[]; activo: boolean };
 
+/** Los que cambian grabaciones (los mismos que en la tabla mkt_grabaciones). */
+const DE_GRABACIONES = ["crm_grabaciones", "calendarios", "formularios", "crm_llamadas", "crm_clientes"];
 async function usuario(req: Request, eid: string, editar: boolean) {
   const jwt = req.headers.get("authorization")?.replace(/^Bearer /, "");
   if (!jwt) throw new Fallo("Sin sesión");
   const { data, error } = await db.auth.getUser(jwt);
   if (error || !data.user) throw new Fallo("Sesión no válida");
   const { data: m } = await db.from("mkt_miembros").select("rol").eq("empresa_id", eid).eq("user_id", data.user.id).maybeSingle();
-  if (!m || (editar && m.rol === "lector")) throw new Fallo("Sin permiso");
+  if (!m || (editar && !(await edita(req, eid, DE_GRABACIONES)))) throw new Fallo("Sin permiso");
   return data.user.id;
 }
 async function cred(eid: string, h: string) {

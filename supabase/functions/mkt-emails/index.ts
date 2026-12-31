@@ -8,6 +8,7 @@
 //   POST ?accion=prueba      (JWT editor, {empresa, campana, email}) manda una prueba a una dirección
 //   POST ?accion=sns&e=<empresa>&t=<clave>  avisos de Amazon (entregado, rebote, queja)
 // Despliegue con verify_jwt = false: la función valida el JWT, la clave del cron o la clave de los avisos.
+import { edita } from "./permisos.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { AwsClient } from "npm:aws4fetch@1.0.20";
 import { conEvento, conUtm, enlacesDe, renderizar, type Contenido, type Evento } from "./email.ts";
@@ -29,7 +30,7 @@ async function miembro(req: Request, eid: string, rol: "ver" | "editar" | "admin
   const { data, error } = await db.auth.getUser(jwt);
   if (error || !data.user) throw new Error("Sesión no válida");
   const { data: m } = await db.from("mkt_miembros").select("rol").eq("empresa_id", eid).eq("user_id", data.user.id).maybeSingle();
-  if (!m || (rol === "editar" && m.rol === "lector") || (rol === "admin" && m.rol !== "admin")) throw new Error("Sin permiso");
+  if (!m || (rol === "editar" && !(await edita(req, eid, ["emails"]))) || (rol === "admin" && m.rol !== "admin")) throw new Error("Sin permiso");
 }
 async function claveCron(): Promise<string> {
   const { data } = await db.from("mkt_config").select("valor").eq("clave", "sync_key").maybeSingle();
