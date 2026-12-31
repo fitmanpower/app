@@ -300,7 +300,8 @@ export async function leerOficiales(eid: string): Promise<NumeroOficial[]> {
   fallo(error);
   return (data ?? []) as NumeroOficial[];
 }
-export type PlantillaWa = { nombre: string; idioma: string; categoria: string; cuerpo: string; cabecera: string; pie: string; variables: string[]; no_vale: string | null };
+export type PlantillaWa = { nombre: string; idioma: string; categoria: string; cuerpo: string; cabecera: string; pie: string; variables: string[]; no_vale: string | null;
+  /** Lleva arriba una foto, un vídeo o un PDF, y el que tiene guardado en la app (si falta, no_vale). */ media?: "image" | "video" | "document" | null; archivo?: { nombre: string; mime: string } | null };
 /** Plantillas aprobadas de la cuenta que paga los mensajes de ese número. */
 export async function leerPlantillas(eid: string, numero: string): Promise<PlantillaWa[]> {
   const { data, error } = await supabase().functions.invoke("mkt-wa-oficial?accion=plantillas", { body: { empresa: eid, numero } });
