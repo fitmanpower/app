@@ -9,11 +9,12 @@ import type { Embudo } from "../embudos/logica";
 import { siInstagram } from "simple-icons";
 import { leerDatosPM } from "@/configuracion/VistaPuestaEnMarcha";
 import { resumen } from "@/configuracion/pasos";
-import { apartadoDeRuta, CRM_APARTADOS, inicioDe } from "@/configuracion/permisos";
+import { inicioDe, puedeVer } from "@/configuracion/permisos";
 import { IconoComunidad } from "@/comunidades/Icono";
 import { IconoWhatsapp } from "@/crm/IconoWhatsapp";
 import { sinVer } from "@/pantallas/datos";
 import { avisoRevisiones } from "@/closer/datos";
+import { Buscador, LupaSuelta } from "@/buscador/Buscador";
 
 /** Avisa al menú de que la lista de embudos ha cambiado (crear, renombrar, archivar, borrar). */
 export const avisarEmbudos = () => window.dispatchEvent(new Event("fmp-embudos"));
@@ -94,17 +95,7 @@ export function Lateral() {
   }, [sesion.empresaId]);
 
   // Cada uno solo ve los apartados de su puesto; si entra por enlace a otro, se le lleva al suyo.
-  const ve = (href: string) => {
-    const a = apartadoDeRuta(href);
-    if (!a) return true;
-    if (a === "crm") return CRM_APARTADOS.some((k) => sesion.apartados.includes(k));
-    if (a === "conversaciones") return sesion.apartados.includes(a) || sesion.apartados.includes("crm_setting"); // setters con apartados propios de antes
-    if (a === "conv_closer") return sesion.apartados.includes(a) || sesion.apartados.includes("crm_llamadas"); // closers con apartados propios de antes
-    if (a === "soporte") return sesion.apartados.includes(a) || sesion.apartados.includes("crm_clientes"); // coaches con apartados propios de antes
-    if (a === "contratos") return sesion.apartados.includes(a) || sesion.apartados.includes("productos"); // quien define los productos lleva también sus contratos
-    if (a === "renovaciones") return sesion.apartados.includes(a) || sesion.apartados.includes("renovaciones_todas");
-    return sesion.apartados.includes(a);
-  };
+  const ve = (href: string) => puedeVer(sesion.apartados, href);
   useEffect(() => { if (!ve(ruta) || (ruta.startsWith("/configuracion/") && ruta !== "/configuracion/conexiones" && !admin)) window.location.replace(inicioDe(sesion.apartados)); });
   const item = (href: string, t: string, activo: boolean, extra?: React.ReactNode, fin?: React.ReactNode) => !ve(href) ? null : (
     <Link key={href} href={href} className="lat-i" aria-current={activo ? "page" : undefined}>{extra}{t}{fin}</Link>
@@ -114,12 +105,14 @@ export function Lateral() {
     <>
       <button type="button" className="lat-movil btn" aria-expanded={abierto} onClick={() => setAbierto(!abierto)}>☰ Menú</button>
       <button type="button" className="lat-mostrar" onClick={cambiarOculto} title="Mostrar el menú" aria-label="Mostrar el menú">☰</button>
+      <LupaSuelta />
       {abierto && <div className="lat-velo" onClick={() => setAbierto(false)} aria-hidden />}
       <aside className={"lateral" + (abierto ? " abierto" : "")} aria-label="Menú principal">
         <div className="lat-top">
           <Link href="/marketing/hoy" className="lat-marca" aria-label="FitManPower"><img src={LOGO} alt="FitManPower" /></Link>
           <button type="button" className="lat-ocultar" onClick={cambiarOculto} title="Ocultar el menú" aria-label="Ocultar el menú">«</button>
         </div>
+        <Buscador alAbrir={() => setAbierto(false)} />
         <nav>
           {/* Un solo apartado en el menú: los paneles (CEO, Finanzas…) son pestañas arriba. Abre el primero que puede ver. */}
           {(() => { const m = METRICAS.find((x) => ve(x)); return m ? <>

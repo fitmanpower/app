@@ -81,6 +81,18 @@ export function apartadoDeRuta(ruta: string): string | null {
   for (const a of APARTADOS) for (const r of a.rutas) if ((ruta === r || ruta.startsWith(r + "/")) && (!mejor || r.length > mejor.n)) mejor = { k: a.k, n: r.length };
   return mejor?.k ?? null;
 }
+/** Si quien tiene estos apartados ve la ruta. Algunos apartados dan paso a otros por los usuarios con apartados propios de antes. */
+export function puedeVer(apartados: string[], ruta: string): boolean {
+  const a = apartadoDeRuta(ruta), con = (...ks: string[]) => ks.some((k) => apartados.includes(k));
+  if (!a) return true;
+  if (a === "crm") return con(...CRM_APARTADOS);
+  if (a === "conversaciones") return con(a, "crm_setting");
+  if (a === "conv_closer") return con(a, "crm_llamadas");
+  if (a === "soporte") return con(a, "crm_clientes");
+  if (a === "contratos") return con(a, "productos"); // quien define los productos lleva también sus contratos
+  if (a === "renovaciones") return con(a, "renovaciones_todas");
+  return con(a);
+}
 /** Primera página que puede ver. */
 export const inicioDe = (aps: string[]) => APARTADOS.find((a) => aps.includes(a.k))?.rutas[0] ?? "/ventas/mi-agenda";
 
