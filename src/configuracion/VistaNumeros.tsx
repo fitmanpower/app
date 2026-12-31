@@ -10,7 +10,8 @@ import { useMarketing } from "@/marketing/Contexto";
 import { leerEquipo } from "@/ventas/datos";
 import type { Persona } from "@/ventas/logica";
 import { FUNCIONES, funcionesDe, funcionesPuesto, plural, quienAccede, type Funcion } from "./numeros-wa";
-import { leerPuestos, type Puesto } from "./permisos";
+import { type Puesto } from "./permisos";
+import { leerPuestos } from "./puestos";
 import "./numeros.css";
 
 type NumeroPanel = {

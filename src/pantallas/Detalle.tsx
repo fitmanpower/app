@@ -444,7 +444,7 @@ function Comentarios({ p, ctl, ir, cs, cargar }: { p: Pantalla; ctl: React.RefOb
 
 /** Crear el SOP (o ir a él). En las grabaciones de tipo SOP sale destacado. */
 function Sop({ p, ctl, onHecho }: { p: Pantalla; ctl: React.RefObject<ControlVideo | null>; onHecho: (id: string) => void }) {
-  const { sesion, aviso, editor } = useMarketing();
+  const { sesion, aviso, edita } = useMarketing(), editor = edita("sistemas");
   const router = useRouter();
   const [abierto, setAbierto] = useState(false);
   const [carpetas, setCarpetas] = useState<Carpeta[]>([]);

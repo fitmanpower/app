@@ -4,7 +4,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
-import { puedeEditar } from "@/marketing/datos/sesion";
 import { Fuente } from "@/metricas/Comunes";
 import { leerFinanzas, type DatosFin } from "./datos";
 import { fichas, PROGRAMAS, type Compra, type Ficha } from "./logica";
@@ -23,7 +22,7 @@ export const hoyLocal = () => { const d = new Date(); return `${d.getFullYear()}
 const TABS = [{ h: "/finanzas", t: "Pagos" }, { h: "/finanzas/clientes", t: "Clientes" }, { h: "/finanzas/ltv", t: "LTV y métricas" }];
 
 export function FinanzasProvider({ children }: { children: React.ReactNode }) {
-  const { sesion, aviso } = useMarketing();
+  const { sesion, editor, aviso } = useMarketing();
   const ruta = usePathname();
   const eid = sesion.empresaId;
   const [datos, setDatos] = useState<DatosFin | null>(null);
@@ -38,7 +37,7 @@ export function FinanzasProvider({ children }: { children: React.ReactNode }) {
     const compraDe = new Map<string, Compra>();
     for (const f of fs) for (const c of f.compras) for (const p of c.pagos) compraDe.set(p.id, c);
     const programas = [...new Set([...datos.ofertas, ...PROGRAMAS, ...datos.pagos.flatMap((p) => p.programa_manual ?? [])])];
-    return { ...datos, fichas: fs, compraDe, programas, hoy, edita: puedeEditar(sesion), recargar,
+    return { ...datos, fichas: fs, compraDe, programas, hoy, edita: editor, recargar,
       hacer: async (fn, ok) => { try { await fn(); await recargar(); aviso(ok); } catch (e) { aviso("No se pudo guardar: " + (e as Error).message); } } };
   }, [datos, hoy, sesion, recargar, aviso]);
 

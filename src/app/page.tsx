@@ -2,7 +2,8 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
-import { apartadosDe, inicioDe, leerPuestos } from "@/configuracion/permisos";
+import { apartadosDe, inicioDe } from "@/configuracion/permisos";
+import { leerPuestos } from "@/configuracion/puestos";
 
 export default function Home() {
   const router = useRouter();
