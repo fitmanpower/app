@@ -8,7 +8,7 @@
 //   POST ?accion=plantillas_cuenta (JWT admin, body {empresa, numero}) todas, con su estado y el motivo si la rechazan
 //   POST ?accion=plantilla_crear   (JWT admin, body {empresa, numero, plantilla}) la envía a revisión de Meta
 //   POST ?accion=plantilla_subida  (JWT admin, body {empresa, nombre}) dónde subir la foto, el vídeo o el PDF
-//   POST ?accion=plantilla_archivo (JWT admin, body {empresa, numero, nombre, idioma, archivo}) archivo con el que se envía una que ya existe
+//   POST ?accion=plantilla_archivo (JWT admin, body {empresa, numero, nombre, idioma, archivo}) archivo con el que se envía una que ya existe ({ruta, nombre} o {de_meta, nombre})
 //   POST ?accion=recepcion         (JWT admin, body {empresa, numero, activar}) alta o baja de NUESTRA app en los avisos de esa cuenta
 // Nunca registra, da de baja ni migra números, ni cambia su PIN.
 // Despliegue con verify_jwt = false: Meta no manda JWT; cada acción comprueba lo suyo.

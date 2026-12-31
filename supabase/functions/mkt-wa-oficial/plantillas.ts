@@ -112,13 +112,30 @@ export async function crearPlantilla(db: SupabaseClient, n: NumeroOficial, x: An
   return { estado };
 }
 
+/** El archivo de muestra con el que se creó la plantilla en Meta (p. ej. las copiadas de Funnelchat) → al almacén de la app. */
+async function traerDeMeta(db: SupabaseClient, eid: string, media: MediaPlantilla, muestra: unknown, nombre: string): Promise<{ ruta: string; nombre: string }> {
+  let u: URL;
+  try { u = new URL(String(muestra ?? "")); } catch { throw new Error("Meta no tiene el archivo de esta plantilla: súbelo desde tu ordenador"); }
+  if (u.protocol !== "https:" || !/(^|\.)(fbsbx\.com|facebook\.com|fbcdn\.net|whatsapp\.net)$/.test(u.hostname)) throw new Error("Dirección de archivo no esperada");
+  const r = await fetch(u, { signal: AbortSignal.timeout(40000) }).catch(() => null); // sin token: la dirección ya va firmada
+  if (!r?.ok) throw new Error("Meta no ha dado el archivo: súbelo desde tu ordenador");
+  const bytes = new Uint8Array(await r.arrayBuffer()), dice = (r.headers.get("content-type") ?? "").split(";")[0];
+  const mime = String.fromCharCode(...bytes.slice(0, 5)) === "%PDF-" ? "application/pdf" : dice, mal = errorArchivo(media, mime, bytes.length);
+  if (mal) throw new Error(mal);
+  const ext = { image: mime === "image/png" ? ".png" : ".jpg", video: ".mp4", document: ".pdf" }[media], limpio = nombre.trim() || "archivo", final = limpio.toLowerCase().endsWith(ext) ? limpio : limpio + ext;
+  const ruta = `${eid}/plantillas/${crypto.randomUUID()}${ext}`;
+  const { error } = await db.storage.from(BUCKET).upload(ruta, bytes, { contentType: mime });
+  if (error) throw new Error("Almacén: " + error.message);
+  return { ruta, nombre: final };
+}
 /** Pone (o cambia) el archivo con el que se envía una plantilla que ya existe. No cambia nada en Meta. */
 export async function archivoPlantilla(db: SupabaseClient, n: NumeroOficial, nombre: string, idioma: string, a: Any): Promise<void> {
   const waba = cuentaDe(n), tk = await tokenOficial(db, n.empresa_id, n.numero);
   const j = await graph(tk, `${waba}/message_templates?${new URLSearchParams({ fields: "name,language,status,category,parameter_format,components", name: nombre, limit: "100" })}`);
   const t = ((j.data ?? []) as Any[]).find((x) => x.name === nombre && x.language === idioma), media = t ? leerPlantilla(t).media : null;
   if (!media) throw new Error("Esa plantilla no existe o no lleva ningún archivo arriba");
-  const { archivo } = await bajar(db, n.empresa_id, media, a);
+  const muestra = (t.components ?? []).find((x: Any) => String(x.type).toUpperCase() === "HEADER")?.example?.header_handle?.[0];
+  const { archivo } = await bajar(db, n.empresa_id, media, a?.de_meta ? await traerDeMeta(db, n.empresa_id, media, muestra, String(a.nombre ?? "")) : a);
   const { error } = await db.from(TABLA).upsert(fila(n, nombre, idioma, archivo), { onConflict: "empresa_id,waba_id,nombre,idioma" });
   if (error) throw new Error(error.message);
 }

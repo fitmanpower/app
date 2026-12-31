@@ -90,7 +90,7 @@ export function VistaPlantillasWa() {
       {!lista ? !error && <div className="empty">Leyendo las plantillas de Meta…</div> : <>
         <div className="pwa-filtros" role="group" aria-label="Estado">{GRUPOS.map((g) => <button key={g.k} type="button" aria-pressed={g.k === grupo} onClick={() => setGrupo(g.k)}>{g.t} <span>{lista.filter((p) => g.de(p.estado)).length}</span></button>)}</div>
         {ver.map((p) => <Fila key={`${p.nombre}|${p.idioma}`} p={p} duplicar={() => duplicar(p)} poner={async (f) => {
-          const a = await subir(eid, f);
+          const a = f instanceof File ? await subir(eid, f) : f;
           await pedir("plantilla_archivo", { empresa: eid, numero, nombre: p.nombre, idioma: p.idioma, archivo: a });
           aviso("Archivo guardado");
           await leer(numero);
@@ -101,16 +101,20 @@ export function VistaPlantillasWa() {
   );
 }
 
-function Fila({ p, duplicar, poner }: { p: PlantillaCuenta; duplicar: () => void; poner: (f: File) => Promise<void> }) {
+function Fila({ p, duplicar, poner }: { p: PlantillaCuenta; duplicar: () => void; poner: (f: File | { de_meta: true; nombre: string }) => Promise<void> }) {
   const [abierta, setAbierta] = useState(false);
   const [msg, setMsg] = useState("");
   const [subiendo, setSubiendo] = useState(false);
+  const [nombre, setNombre] = useState("");
   const entrada = useRef<HTMLInputElement>(null);
   const e = ESTADOS[p.estado] ?? { t: p.estado, c: "" as const, d: "" }, falta = !!p.media && !p.archivo, a = p.media ? ARCHIVOS[p.media] : null;
   const elegir = async (f?: File) => {
     if (!f || !p.media) return;
     const mal = errorArchivo(p.media, f.type, f.size);
     if (mal) { setMsg(mal); return; }
+    await guardar(f);
+  };
+  const guardar = async (f: Parameters<typeof poner>[0]) => {
     setMsg(""); setSubiendo(true);
     try { await poner(f); } catch (x) { setMsg((x as Error).message); }
     setSubiendo(false);
@@ -133,6 +137,9 @@ function Fila({ p, duplicar, poner }: { p: PlantillaCuenta; duplicar: () => void
             {p.media && <><dt>{a!.t}</dt><dd>{p.archivo ? p.archivo.nombre : "Sin subir. Hasta que lo subas no se puede enviar desde la app."}</dd></>}</dl>
           {p.no_vale && !falta && <p className="pwa-nota">No se puede enviar desde la app: {p.no_vale}.</p>}
           {msg && <p className="con-mal" role="alert">{msg}</p>}
+          {falta && <div className="pwa-meta"><span>Si Meta ya tiene el archivo (como en las copiadas de Funnelchat), no hace falta que lo subas.</span>
+            {p.media === "document" && <input aria-label="Nombre del PDF" value={nombre} maxLength={100} placeholder="Nombre que verá quien lo reciba" onChange={(x) => setNombre(x.target.value)} />}
+            <button type="button" className="btn" disabled={subiendo || (p.media === "document" && !nombre.trim())} onClick={() => void guardar({ de_meta: true, nombre: nombre.trim() || p.nombre })}>Traer el de Meta</button></div>}
           <div className="pwa-acc">
             {a && <><button type="button" className={"btn" + (falta ? " primary" : "")} disabled={subiendo} onClick={() => entrada.current?.click()}>{subiendo ? "Subiendo…" : p.archivo ? "Cambiar el archivo" : `Subir ${a.t === "Foto" ? "la foto" : a.t === "PDF" ? "el PDF" : "el vídeo"}`}</button>
               <input ref={entrada} type="file" hidden accept={a.mimes.join(",")} aria-label={`Archivo de ${p.nombre}`} onChange={(x) => { void elegir(x.target.files?.[0]); x.target.value = ""; }} /></>}
