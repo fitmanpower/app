@@ -12,6 +12,7 @@
 //   POST ?accion=ia_pendientes (cron, x-sync-key) transcribe las notas de voz que se quedaron sin texto (IA ocupada, corte…)
 // La dirección la da de alta mkt-conexiones en cada instancia al comprobar el número. No toca la integración con Chatwoot.
 // Despliegue con verify_jwt = false: Evolution no manda JWT; la función comprueba el token.
+import { CHATS, edita } from "./permisos.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { ia, juntar, LimiteIA, transcribir, verVideo } from "./ia.ts";
 import { enPrueba, enviarOficial, pedirOficial } from "./wa-oficial.ts";
@@ -49,7 +50,7 @@ async function miembro(req: Request, eid: string, rol: "ver" | "editar" | "admin
   const { data, error } = await db.auth.getUser(jwt);
   if (error || !data.user) throw new Error("Sesión no válida");
   const { data: m } = await db.from("mkt_miembros").select("rol").eq("empresa_id", eid).eq("user_id", data.user.id).maybeSingle();
-  if (!m || (rol === "editar" && m.rol === "lector") || (rol === "admin" && m.rol !== "admin")) throw new Error("Sin acceso");
+  if (!m || (rol === "editar" && !(await edita(req, eid, CHATS))) || (rol === "admin" && m.rol !== "admin")) throw new Error("Sin acceso");
   return data.user.id;
 }
 const AJENO = "Este chat no es de un número de WhatsApp al que tengas acceso";

@@ -17,6 +17,7 @@
 // Cron (x-sync-key):
 //   POST ?accion=recordatorios  manda los recordatorios a quien lo dejó a medias (email/WhatsApp con enlace para seguir)
 //        y repesca las evaluaciones automáticas que se quedaron sin nota. ?accion=evaluar también admite esta clave.
+import { edita } from "./permisos.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { accionesDeEstado, mismaPersona, evaluaSola, accionesQueTocan, limpiarSenales, textoParaIA, contacto, descartadaYa, perfilGanador, urlLanding, recordatoriosQueTocan, recordatorioListo, type Recordatorio, errorDe, kArch, kCom, normalizar, puntuar, recorrido, conIA, preguntasIA, textoValor, type Linea, rellenar, versionPublica, type Contenido, type Respuestas } from "./motor.ts";
 import { email, whatsapp } from "./avisos.ts";
@@ -51,10 +52,8 @@ async function usuario(req: Request) {
   const { data } = await db.auth.getUser(jwt);
   return data?.user ?? null;
 }
-async function esEditor(uid: string, empresa: string) {
-  const { data } = await db.from("mkt_miembros").select("rol").eq("empresa_id", empresa).eq("user_id", uid).maybeSingle();
-  return !!data && ["admin", "editor"].includes(data.rol);
-}
+// Los formularios se crean también desde Calendarios; las respuestas son solo de Formularios (como en sus tablas).
+const DE_FORMULARIOS = ["formularios", "calendarios"], DE_RESPUESTAS = ["formularios"];
 
 /** Formulario por slug. Público: activo y publicado. En prueba (editor con sesión): el borrador. */
 async function formulario(req: Request, slug: unknown, prueba: boolean): Promise<{ f: Form; c: Contenido; prueba: boolean }> {
@@ -63,7 +62,7 @@ async function formulario(req: Request, slug: unknown, prueba: boolean): Promise
   if (!f) throw new Fallo("Formulario no encontrado", 404);
   if (prueba) {
     const u = await usuario(req);
-    if (u && await esEditor(u.id, f.empresa_id)) return { f, c: normalizar(f.borrador), prueba: true };
+    if (u && await edita(req, f.empresa_id, DE_FORMULARIOS)) return { f, c: normalizar(f.borrador), prueba: true };
   }
   if (!f.activo || !f.publicado) throw new Fallo("Este formulario no está disponible ahora mismo.", 410);
   return { f, c: normalizar(f.publicado), prueba: false };
@@ -439,7 +438,7 @@ async function alEstado(req: Request, b: Any) {
   const u = await usuario(req);
   if (!u) throw new Fallo("Sesión no válida", 401);
   const { data: r } = await db.from("mkt_frm_respuestas").select("id,empresa_id,formulario_id,respuestas,params,estado,avisos,fase").eq("id", b.respuesta).maybeSingle();
-  if (!r || !(await esEditor(u.id, r.empresa_id))) throw new Fallo("Sin permiso", 403);
+  if (!r || !(await edita(req, r.empresa_id, DE_RESPUESTAS))) throw new Fallo("Sin permiso", 403);
   const estado = String(b.estado ?? "");
   if (r.estado !== estado) throw new Fallo("La respuesta no está en ese estado.");
   const { data: f } = await db.from("mkt_frm_formularios").select("id,empresa_id,nombre,slug,activo,borrador,publicado,publicado_at,estados").eq("id", r.formulario_id).maybeSingle();
@@ -462,7 +461,7 @@ async function evaluar(req: Request, b: Any) {
   const u = interna ? null : await usuario(req);
   if (!interna && !u) throw new Fallo("Sesión no válida", 401);
   const { data: r } = await db.from("mkt_frm_respuestas").select("id,empresa_id,formulario_id,respuestas,params,fase").eq("id", b.respuesta).maybeSingle();
-  if (!r || (u && !(await esEditor(u.id, r.empresa_id)))) throw new Fallo("Sin permiso", 403);
+  if (!r || (u && !(await edita(req, r.empresa_id, DE_RESPUESTAS)))) throw new Fallo("Sin permiso", 403);
   const { data: f } = await db.from("mkt_frm_formularios").select("id,empresa_id,nombre,borrador,publicado").eq("id", r.formulario_id).maybeSingle();
   if (!f) throw new Fallo("Formulario no encontrado", 404);
   return { ia: await evaluarRespuesta(db, r.id, f, contenidoEvaluacion(f), r.respuestas ?? {}) };
@@ -603,7 +602,7 @@ async function recordatorios(req: Request) {
 async function asistente(req: Request, b: Any) {
   const u = await usuario(req);
   if (!u) throw new Fallo("Sesión no válida", 401);
-  if (typeof b.empresa !== "string" || !(await esEditor(u.id, b.empresa))) throw new Fallo("Sin permiso", 403);
+  if (typeof b.empresa !== "string" || !(await edita(req, b.empresa, DE_FORMULARIOS))) throw new Fallo("Sin permiso", 403);
   const mensajes: Turno[] = (Array.isArray(b.mensajes) ? b.mensajes : []).slice(-20)
     .filter((m: Any) => typeof m?.t === "string" && (m.rol === "yo" || m.rol === "ia"))
     .map((m: Any) => ({ rol: m.rol === "ia" ? "assistant" : "user", t: m.t.slice(0, 6000) }));
@@ -627,7 +626,7 @@ async function recalcular(req: Request, b: Any) {
   const u = await usuario(req);
   if (!u) throw new Fallo("Sesión no válida", 401);
   const { data: f } = await db.from("mkt_frm_formularios").select("id,empresa_id,publicado,borrador,estados").eq("id", b.formulario).maybeSingle();
-  if (!f || !(await esEditor(u.id, f.empresa_id))) throw new Fallo("Sin permiso", 403);
+  if (!f || !(await edita(req, f.empresa_id, DE_FORMULARIOS))) throw new Fallo("Sin permiso", 403);
   const { data: rs } = await db.from("mkt_frm_respuestas").select("id,respuestas,params,estado,eliminado_auto,final_id,desglose").eq("formulario_id", f.id).eq("fase", "completa");
   const cl = clasificacion(f.estados);
   let n = 0;

@@ -5,6 +5,7 @@
 //   POST ?accion=wa_nuevo {nombre?, uso?, equipo_id?} añade un número por QR en un paso (instancia + credencial + QR)
 //   GET  /callback                        vuelta de Meta/Google: guarda el token y redirige a la app
 // Las credenciales viven en mkt_credenciales (solo service role). Despliegue con verify_jwt = false: la función valida el JWT.
+import { edita } from "./permisos.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { pedirOficial } from "./wa-oficial.ts";
 
@@ -717,8 +718,7 @@ Deno.serve(async (req) => {
       const { data: p } = await db.from("mkt_equipo").select("*").eq("empresa_id", eid).eq("id", String(body.persona ?? "")).maybeSingle();
       if (!p) return json({ error: "Persona no encontrada" }, 404);
       if (p.user_id !== uid) {
-        const { data: m } = await db.from("mkt_miembros").select("rol").eq("empresa_id", eid).eq("user_id", uid).maybeSingle();
-        if (!m || !["admin", "editor"].includes(m.rol)) return json({ error: "Sin permiso" }, 403);
+        if (!(await edita(req, eid, ["calendarios"]))) return json({ error: "Sin permiso" }, 403);
       }
       return json(await sincronizarDisponible(p as PersonaEq));
     }
@@ -863,6 +863,8 @@ Deno.serve(async (req) => {
     }
     if (accion === "probar") {
       await usuario(req, eid, false);
+      // El estado de un WhatsApp lo comprueba quien escribe por él; las demás herramientas, quien lleva Conexiones.
+      if (!/^wa_[a-z0-9]{4,20}$/.test(h) && !(await edita(req, eid, ["conexiones"]))) return json({ error: "Sin permiso" }, 403);
       // Claves que ya estaban como secretos del servidor antes de existir esta pantalla.
       const env = ({ meta: "META_IG_TOKEN", gemini: "GEMINI_API_KEY", anthropic: "ANTHROPIC_API_KEY", groq: "GROQ_API_KEY" } as Record<string, string>)[h];
       const delServidor = env ? Deno.env.get(env) : undefined;

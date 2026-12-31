@@ -21,6 +21,7 @@
 //   POST ?accion=probar_alerta (JWT admin, {empresa}) manda una alerta de prueba al webhook externo
 //   POST ?accion=probar_meta  (JWT editor, {empresa, campana}) manda un evento de prueba al píxel de la campaña (con su código de prueba)
 // Despliegue con verify_jwt = false: la función valida el JWT o la clave del cron.
+import { edita } from "./permisos.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { avisoOficial, type Contenido, enviarOficial } from "./wa-oficial.ts";
 import { claveFlujo, type Fila as FilaFlujo, type Flujo, mensajeDe, nombrePila, textoFlujo, trasEnviar, trasFallo } from "./flujo.ts";
@@ -44,7 +45,7 @@ async function miembro(req: Request, eid: string, rol: "ver" | "editar" | "admin
   const { data, error } = await db.auth.getUser(jwt);
   if (error || !data.user) throw new Error("Sesión no válida");
   const { data: m } = await db.from("mkt_miembros").select("rol").eq("empresa_id", eid).eq("user_id", data.user.id).maybeSingle();
-  if (!m || (rol === "editar" && m.rol === "lector") || (rol === "admin" && m.rol !== "admin")) throw new Error("Sin acceso");
+  if (!m || (rol === "editar" && !(await edita(req, eid, ["comunidades"]))) || (rol === "admin" && m.rol !== "admin")) throw new Error("Sin acceso");
   return data.user.id;
 }
 async function servidor(eid: string): Promise<Servidor> {

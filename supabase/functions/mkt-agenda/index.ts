@@ -11,6 +11,7 @@
 //   POST ?accion=panel_crear {empresa, equipo_id | slug (setter: closer por reparto), inicio, duracion_min, agenda?, enlace?, tipo?, nombre?, email?, telefono?, instagram?, persona_id?, nota?, avisar?}
 //        (JWT; admin/editor para cualquiera, «solo ver» solo para sí) añadir una llamada a mano: evento en su Google con Meet/Zoom y grabación automática.
 // Despliegue con verify_jwt = false (es pública). Escribe con service role.
+import { edita } from "./permisos.ts";
 import { notaLead, personaDe } from "./actividad.ts";
 import { enviarPorGestores, GESTORES_EMAIL } from "./envio-email.ts";
 import { enviarPixeles } from "./pixeles.ts";
@@ -1062,8 +1063,7 @@ Deno.serve(async (req) => {
       const jwt = req.headers.get("authorization")?.replace(/^Bearer /, "");
       const { data: u } = jwt ? await db.auth.getUser(jwt) : { data: { user: null } };
       if (!u?.user) return json({ error: "Sin sesión" }, 401);
-      const { data: m } = await db.from("mkt_miembros").select("rol").eq("empresa_id", eid).eq("user_id", u.user.id).maybeSingle();
-      if (!m || !["admin", "editor"].includes(m.rol)) return json({ error: "Sin permiso" }, 403);
+      if (!(await edita(req, eid, ["calendarios"]))) return json({ error: "Sin permiso" }, 403);
       const { data: ag } = await db.from("mkt_agendas").select("*").eq("empresa_id", eid).eq("id", String(body.agenda ?? "")).maybeSingle();
       if (!ag) return json({ error: "Calendario no encontrado" }, 404);
       const a = conEnlace(ag as Agenda, String(body.enlace ?? ""));
@@ -1113,8 +1113,8 @@ Deno.serve(async (req) => {
       }
       const { data: per } = await db.from("mkt_equipo").select("*").eq("empresa_id", eid).eq("id", equipoId).maybeSingle();
       if (!per) return json({ error: "Elige quién hace la llamada" }, 400);
-      // Quien solo ve puede añadirse llamadas a sí mismo (Mi agenda); como setter, agendar con el closer que toque.
-      if (m.rol === "lector" && per.user_id !== u.user.id && !porSetter) return json({ error: "Solo puedes añadir llamadas tuyas" }, 403);
+      // Quien no edita Calendarios puede añadirse llamadas a sí mismo (Mi agenda); como setter, agendar con el closer que toque.
+      if (per.user_id !== u.user.id && !porSetter && !(await edita(req, eid, ["calendarios"]))) return json({ error: "Solo puedes añadir llamadas tuyas" }, 403);
       const inicio = new Date(String(body.inicio ?? ""));
       if (isNaN(+inicio)) return json({ error: "Fecha no válida" }, 400);
       const dur = Math.min(480, Math.max(5, Math.round(Number(body.duracion_min) || 60)));
@@ -1168,8 +1168,7 @@ Deno.serve(async (req) => {
       const jwt = req.headers.get("authorization")?.replace(/^Bearer /, "");
       const { data: u } = jwt ? await db.auth.getUser(jwt) : { data: { user: null } };
       if (!u?.user) return json({ error: "Sin sesión" }, 401);
-      const { data: m } = await db.from("mkt_miembros").select("rol").eq("empresa_id", eid).eq("user_id", u.user.id).maybeSingle();
-      if (!m || !["admin", "editor"].includes(m.rol)) return json({ error: "Sin permiso para cambiar llamadas" }, 403);
+      if (!(await edita(req, eid, ["calendarios"]))) return json({ error: "Sin permiso para cambiar llamadas" }, 403);
       const { data: c0 } = await db.from("mkt_citas").select("*").eq("empresa_id", eid).eq("id", String(body.cita ?? "")).maybeSingle();
       if (!c0) return json({ error: "Llamada no encontrada" }, 404);
       const cita = c0 as CitaFila & { historial: unknown[] };
