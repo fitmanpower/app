@@ -120,7 +120,6 @@
 .fpm .nu .quality{font-size:12.5px;font-weight:800}
 .fpm .nu .quality.ok{color:light-dark(#3b6d11,#b3ec83)}
 .fpm .nu .quality.bad{color:#A32D2D}
-.fpm .nu .dayh{font-size:13px;text-transform:uppercase;letter-spacing:.05em;font-weight:800;margin:6px 0 10px;background:var(--y);display:inline-block;padding:4px 12px;border-radius:6px}
 .fpm .nu .dishes{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
 .fpm .nu .dish{background:var(--bg);border:1.5px solid var(--gr);border-radius:14px;overflow:hidden;display:flex;flex-direction:column}
 .fpm .nu .dish.ch{border-color:var(--ly);box-shadow:none}
@@ -173,7 +172,6 @@
 .fpm .nu .bigopt{background:var(--soft);border:1px solid var(--line);border-radius:18px}
 .fpm .nu .pagehead h2{font-size:28px;letter-spacing:-.02em}
 .fpm .nu .ing li{border-bottom:1px solid var(--line)}
-.fpm .nu .dayh{background:var(--k);color:var(--y);border-radius:999px;padding:5px 14px}
 .fpm .nu .adh{margin:6px 0 0;font-size:13px;color:light-dark(#3b6d11,#b3ec83)}
 .fpm .nu .ftabs{display:inline-flex;background:var(--soft);border-radius:999px;padding:4px;margin:0 0 14px}
 .fpm .nu .ftabs button{border:0;background:transparent;border-radius:999px;padding:8px 16px;font-weight:800;font-size:13px}
@@ -258,11 +256,6 @@
 .fpm .nu.napp .plate.sm{width:40px;height:40px;font-size:21px}
 .fpm .nu.napp .mm-wait{background:var(--bg);border-radius:16px;padding:18px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;box-shadow:0 1px 3px #0000000f}
 .fpm .nu.napp .mm-wait p{margin:0;color:var(--mut);font-size:13px}
-.fpm .nu.napp .mm-hero{display:flex;gap:12px;align-items:center;text-align:left;background:var(--k);color:#fff;border:0;border-radius:16px;padding:14px;cursor:pointer;width:100%}
-.fpm .nu.napp .mm-hero .plate{background:var(--y)}
-.fpm .nu.napp .mm-hero-body{display:flex;flex-direction:column;gap:2px;min-width:0}
-.fpm .nu.napp .mm-hero-body b{font-size:15px}
-.fpm .nu.napp .mm-hero .meta{color:#ddd;font-size:12px}
 .fpm .nu.napp .tagp{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:var(--y)}
 .fpm .nu.napp .mm-dish .tagp{color:light-dark(#8a5a00,#ffcd70)}
 .fpm .nu.napp .mm-list{display:flex;flex-direction:column;gap:6px}
@@ -290,11 +283,6 @@
 .fpm .nu.napp .mm-menu.locked .num{background:var(--soft)}
 .fpm .nu.napp .mm-back{align-self:flex-start;background:none;border:0;padding:0;font:inherit;font-weight:700;color:var(--mut);cursor:pointer}
 .fpm .nu.napp .mm-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
-.fpm .nu.napp .mm-days{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
-.fpm .nu.napp .mm-days button{display:flex;flex-direction:column;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:5px 0;font:inherit;cursor:pointer}
-.fpm .nu.napp .mm-days button small{font-size:10px;color:var(--mut);text-transform:uppercase}
-.fpm .nu.napp .mm-days button[aria-pressed=true]{background:var(--k);color:#fff;border-color:var(--k)}
-.fpm .nu.napp .mm-days button[aria-pressed=true] small{color:var(--y)}
 .fpm .nu.napp .mm-dish{background:var(--bg);border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:4px}
 .fpm .nu.napp .mm-dish h3{margin:2px 0 4px;font-size:17px}
 .fpm .nu.napp .mm-btn{background:var(--y);color:var(--ink);border:0;border-radius:12px;padding:11px 14px;font:inherit;font-weight:800;cursor:pointer;margin-top:6px}
@@ -372,3 +360,21 @@
 .fpm .nu .ing .olla{font-size:13px}
 .fpm .nu .revisar{margin:2px 0 6px;font-size:12px;color:light-dark(#8a5a00,#ffc766)}
 .fpm .nu .edp .tres{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+
+/* ===== El menú por comidas: cada grupo con sus 7 opciones ===== */
+.fpm .nu .grupo{margin:0 0 26px;scroll-margin-top:80px}
+.fpm .nu .grupo>header{padding:0;min-height:0;display:flex;align-items:baseline;gap:10px;margin:0 0 10px}
+.fpm .nu .grupo>header h3{margin:0;font-size:18px;font-weight:800}
+.fpm .nu .grupo>header .muted{font-size:12.5px;font-weight:600}
+.fpm .nu .db.ver{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;width:100%;text-align:left;border:0;background:none;padding:10px 12px}
+.fpm .nu .db.ver .veto{display:block}
+.fpm .nu .toolbar .chip:not([aria-pressed]){background:var(--bg);border:1px solid var(--line)}
+.fpm .nu small.mac{margin:0}
+.fpm .nu .resumen{display:grid;gap:2px;font-size:12px;color:var(--mu)}
+.fpm .nu .resumen>span{display:flex;justify-content:space-between;gap:10px}
+.fpm .nu .resumen b{font-weight:700;color:var(--ink);white-space:nowrap}
+.fpm .nu.napp .mm-tabs{display:flex;flex-wrap:wrap;gap:6px}
+.fpm .nu.napp .mm-chk{display:grid;place-items:center;justify-content:center}
+.fpm .nu.napp .mm-tabs button{flex:none;background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:8px 14px;font-weight:700;font-size:13px;white-space:nowrap}
+.fpm .nu.napp .mm-tabs button[aria-pressed=true]{background:var(--k);color:var(--y);border-color:var(--k)}
+.fpm .nu.napp .mm-list .txt b{white-space:normal;line-height:1.25}

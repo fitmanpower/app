@@ -9,6 +9,7 @@ import { uid } from "../datos";
 import { R, useKit } from "../kit";
 import { Pagina } from "../Marco";
 import { cambiarIngrediente, clon, estadoTxt, guardadas, meses, menusDe, nutriDe, vetaDe, platoPara, racDia, siguiente } from "./estado";
+import { GRUPO, opcionesDe } from "./opciones";
 import M from "./motor";
 import { EditorPlato, type PlatoEditado } from "./EditorPlato";
 import { AlimentoPropio, Contador, Equivalencias, Hoja, Plato } from "./piezas";
@@ -123,7 +124,7 @@ export function Generador() {
   const [cuch, setCuch] = useState(false);
   const [r, setR] = useState<any>(null);
   const [eq, setEq] = useState<number | null>(null);
-  const [dias, setDias] = useState(false);
+  const [elegir, setElegir] = useState(false);
   const cli = k.S.clients[who];
   const generar = () => {
     if (rac.P + rac.C + rac.G === 0) { k.toast("Pon al menos una ración"); return; }
@@ -140,15 +141,15 @@ export function Generador() {
     if (!n.meals.includes(meal)) { k.toast(`${cli.name.split(" ")[0]} no tiene ${M.MN[meal].toLowerCase()} en su plan`); return; }
     const ms = meses(n), nm = siguiente(ms), mo = menusDe(k.S, cli.id)[nm.n];
     if (!mo) { k.toast(`Primero crea su Menú ${nm.n} (${nm.nombre.toLowerCase()})`); return; }
-    setDias(true);
+    setElegir(true);
   };
-  const ponerDia = (i: number) => {
+  const ponerOpcion = (i: number) => {
     const n = nutriDe(cli), nm = siguiente(meses(n)), mo = menusDe(k.S, cli.id)[nm.n];
     const week = clon(mo.week);
     week[i][meal] = platoPara(clon({ ...r, items: M.scaleTo(r.items, n.rac[meal]) }), meal, n, week[i]);
     k.put("menus", { ...mo, week: M.semanaConAl(week) });
-    setDias(false);
-    k.toast(`Añadido al ${M.DAYS[i].toLowerCase()} de ${cli.name.split(" ")[0]}`);
+    setElegir(false);
+    k.toast(`Añadido al menú de ${cli.name.split(" ")[0]}: ${M.MN[meal].toLowerCase()}, opción ${i + 1}`);
   };
   return (
     <Pagina sec="nutricion" sub="generador">
@@ -180,12 +181,12 @@ export function Generador() {
           </div>
         </div>
         {eq !== null && r && <Equivalencias excl={cli ? vetaDe(nutriDe(cli)) : []} r={r} i={eq} cerrar={() => setEq(null)} elegir={(items) => { setR(cambiarIngrediente(r, eq, items, cli ? vetaDe(nutriDe(cli)) : [])); setEq(null); }} />}
-        {dias && cli && (() => {
+        {elegir && cli && (() => {
           const n = nutriDe(cli), nm = siguiente(meses(n)), mo = menusDe(k.S, cli.id)[nm.n];
           return (
-            <Hoja cerrar={() => setDias(false)}>
-              <p className="eyebrow">Añadir a {cli.name} · Menú {nm.n} ({nm.nombre})</p><h4>¿Qué día?</h4>
-              {M.DAYS.map((dn: string, i: number) => <button key={dn} className="opt" type="button" onClick={() => ponerDia(i)}><span>{dn}</span><small className="muted">{mo.week[i]?.[meal]?.name || "vacío"}</small></button>)}
+            <Hoja cerrar={() => setElegir(false)}>
+              <p className="eyebrow">Añadir a {cli.name} · Menú {nm.n} ({nm.nombre})</p><h4>¿Qué opción de {GRUPO[meal].toLowerCase()} cambias?</h4>
+              {mo.week.map((day: any, i: number) => <button key={i} className="opt" type="button" onClick={() => ponerOpcion(i)}><span><small className="mac">Opción {i + 1}</small>{day?.[meal]?.name || "Sin plato"}</span></button>)}
             </Hoja>);
         })()}
       </div>
@@ -230,7 +231,7 @@ export function Plantillas() {
   const k = useKit();
   const tpls = k.d.arr("mplantillas");
   const [ver, setVer] = useState<any>(null);
-  const [dia, setDia] = useState(0);
+  const [meal, setMeal] = useState("");
   return (
     <Pagina sec="nutricion" sub="plantillas">
       <div className="nu">
@@ -239,7 +240,7 @@ export function Plantillas() {
           <div className="tplrow" style={{ borderTop: 0 }}><span><b>📋 Plantilla FITMANPOWER</b><br /><small className="muted">Base del equipo · 7 desayunos, comidas, cenas y snacks</small></span></div>
           {tpls.map((tp: any) => (
             <div key={tp.id} className="tplrow"><span><b>📋 {tp.name}</b><br /><small className="muted">{(tp.meals || []).map((m: string) => M.MN[m]).join(" · ")}</small></span>
-              <span className="row"><button className="btn sm" type="button" onClick={() => { setVer(tp); setDia(0); }}>Ver</button>
+              <span className="row"><button className="btn sm" type="button" onClick={() => { setVer(tp); setMeal((tp.meals || [])[0] || ""); }}>Ver</button>
                 <button className="btn sm" type="button" onClick={() => k.del("mplantillas", tp.id, "Plantilla")}>Eliminar</button></span>
             </div>))}
           {!tpls.length && <p className="muted small">Aún no habéis guardado ninguna. Abre el menú de una clienta y pulsa «Guardar como plantilla».</p>}
@@ -247,8 +248,8 @@ export function Plantillas() {
         {ver && (
           <Hoja cerrar={() => setVer(null)}>
             <p className="eyebrow">Plantilla</p><h4>{ver.name}</h4>
-            <div className="row" style={{ margin: "8px 0" }}>{M.DAYS.map((d: string, i: number) => <button key={d} className="chip" type="button" aria-pressed={dia === i} onClick={() => setDia(i)}>{d.slice(0, 3)}</button>)}</div>
-            {(ver.meals || []).map((m: string) => { const r = ver.week[dia]?.[m]; return r ? <div key={m} className="opt"><span>{M.dishEmoji(r)} {r.name}</span><small className="muted">{M.MN[m]}</small></div> : null; })}
+            <div className="row" style={{ margin: "8px 0" }}>{(ver.meals || []).map((m: string) => <button key={m} className="chip" type="button" aria-pressed={meal === m} onClick={() => setMeal(m)}>{GRUPO[m]}</button>)}</div>
+            {opcionesDe(ver.week, meal).map((d) => { const r = ver.week[d][meal]; return <div key={d} className="opt"><span>{M.dishEmoji(r)} {r.name}</span><small className="muted">Opción {d + 1}</small></div>; })}
           </Hoja>)}
       </div>
     </Pagina>
