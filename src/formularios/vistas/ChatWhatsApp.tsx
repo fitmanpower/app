@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
-import { nuevaConversacion, pedirFotos, type FiltroNumeros, type Uso } from "@/crm/datos";
+import { nuevaConversacion, pedirFotos, type FiltroNumeros, type UsoEnvio } from "@/crm/datos";
 import { Conversacion } from "@/crm/vistas/Conversacion";
 import type { Reunion } from "@/ventas/reunion";
 import { FranjaReunion } from "@/ventas/vistas/EnlaceReunion";
@@ -24,7 +24,7 @@ export const telWa = (t: string) => {
 const hora = (s: string) => new Date(s).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 export default function ChatWhatsApp({ empresa, telefono, nombre, conv, onCerrar, uso = "setting", filtroNum, verSetter, reunion, onNoContestar }: { empresa: string; telefono: string; nombre?: string | null;
-  /** Desde qué apartado se escribe: elige el número (Closer = el número del closer). */ uso?: Uso; filtroNum?: FiltroNumeros; /** Ver también lo que habló antes el setter (otro fondo). */ verSetter?: boolean;
+  /** Desde qué apartado se escribe: elige el número (Closer = el número del closer). */ uso?: UsoEnvio; filtroNum?: FiltroNumeros; /** Ver también lo que habló antes el setter (otro fondo). */ verSetter?: boolean;
   /** Ficha del CRM de ese teléfono, si ya se conoce (la lista de respuestas la tiene). */ conv?: ConvTel | null;
   /** Su llamada agendada: arriba del chat sale cuándo es y el botón para entrar. */ reunion?: Reunion | null; onCerrar: () => void;
   /** Quita el aviso de «por contestar» (sale arriba si lo último lo escribió el lead). */ onNoContestar?: (pid: string) => void }) {
@@ -84,7 +84,7 @@ export default function ChatWhatsApp({ empresa, telefono, nombre, conv, onCerrar
 }
 
 /** Aún no hay ficha con ese teléfono: lo que haya guardado y el primer mensaje. En cuanto sale, se abre el chat completo. */
-function PrimerMensaje({ reunion, empresa, tel, uso, nombre, cargando, onCerrar, cerrarConEsc, alCrear }: { reunion?: Reunion | null; empresa: string; tel: string; uso: Uso; nombre?: string | null; cargando: boolean;
+function PrimerMensaje({ reunion, empresa, tel, uso, nombre, cargando, onCerrar, cerrarConEsc, alCrear }: { reunion?: Reunion | null; empresa: string; tel: string; uso: UsoEnvio; nombre?: string | null; cargando: boolean;
   onCerrar: () => void; cerrarConEsc: (e: React.KeyboardEvent) => void; alCrear: (persona: string) => void }) {
   const [msgs, setMsgs] = useState<Msg[] | null>(null);
   const [texto, setTexto] = useState("");

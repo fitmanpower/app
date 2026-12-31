@@ -1,4 +1,5 @@
 // Lectura y guardado del CRM (Supabase, protegido por RLS).
+import type { Funcion } from "@/configuracion/numeros-wa";
 import { supabase } from "@/lib/supabase";
 import { fallo } from "@/marketing/datos/sesion";
 import type { Cita } from "@/ventas/logica";
@@ -198,7 +199,7 @@ export async function leerBandeja(eid: string, f: FiltroBandeja): Promise<Person
   fallo(error);
   return (data ?? []) as PersonaCrm[];
 }
-/** Bandeja de Setting de quien no es administrador: Instagram y los chats de su propio número, nunca los de los números de empresa. */
+/** Bandeja de Setting de quien no es administrador: Instagram y los chats de los números de setting a los que tiene acceso. */
 export async function leerBandejaMia(eid: string, f: FiltroBandeja): Promise<PersonaCrm[]> {
   const { data, error } = await supabase().rpc("mkt_bandeja_mia", { eid, q: limpio(f.q ?? ""), filtro: f.filtro ?? "todas", etiqueta: f.etiqueta ?? "", pagina: f.pagina ?? 0 });
   fallo(error);
@@ -221,7 +222,7 @@ export function nombresEquipo(eid: string): Promise<Map<string, string>> {
   })());
   return nombresCache.get(eid)!;
 }
-/** Qué números de WhatsApp entran en cada apartado: «solo» (Closer: sus números y las notas) o «sin» (Setting: todo menos closer y soporte). */
+/** Qué números de WhatsApp entran en cada apartado, según sus funciones: «solo» (Closer: sus números y las notas) o «sin» (Setting: todo menos los que no son de setting). */
 export type FiltroNumeros = { solo?: string[]; sin?: string[] };
 export const veMensaje = (m: { canal?: string; numero?: string | null }, f?: FiltroNumeros) => {
   if (!f) return true;
@@ -252,49 +253,52 @@ export function escucharMensajes(eid: string, pid: string | null, alNuevo: (m: M
   return () => { sb.removeChannel(canal); };
 }
 export type Uso = "setting" | "closer" | "soporte";
+/** Apartado desde el que se escribe: con él, el servidor elige un número que tenga esa función. */
+export type UsoEnvio = Uso | "contratacion";
 export type OpcionesEnvio = {
   /** Número que enseña la pantalla: si el servidor ya no enviaría por él, no envía. */ numero?: string;
   /** Identifica el envío: al reintentar con la misma, no sale dos veces. */ clave?: string;
   /** Solo por la API oficial. */ plantilla?: { nombre: string; idioma: string; valores: string[] };
 };
-export async function enviarMensaje(eid: string, pid: string, texto: string, canal: "IG" | "WA" = "IG", grupo?: string, cita?: string, uso?: Uso, opc: OpcionesEnvio = {}): Promise<MensajeGuardado> {
+export async function enviarMensaje(eid: string, pid: string, texto: string, canal: "IG" | "WA" = "IG", grupo?: string, cita?: string, uso?: UsoEnvio, opc: OpcionesEnvio = {}): Promise<MensajeGuardado> {
   const { data, error } = await supabase().functions.invoke("mkt-crm?accion=enviar", { body: { empresa: eid, persona: pid, texto, canal, grupo, cita, uso, ...opc } });
   if (error) throw new Error((await error.context?.json?.().catch(() => null))?.error ?? error.message);
   if (data?.error) throw new Error(data.error);
   return data.mensaje;
 }
 /** Primer mensaje por WhatsApp a un teléfono (conversación nueva). Devuelve el mensaje, con la persona creada o encontrada. */
-export async function nuevaConversacion(eid: string, telefono: string, texto: string, uso: Uso, opc: OpcionesEnvio = {}): Promise<MensajeGuardado> {
+export async function nuevaConversacion(eid: string, telefono: string, texto: string, uso: UsoEnvio, opc: OpcionesEnvio = {}): Promise<MensajeGuardado> {
   const { data, error } = await supabase().functions.invoke("mkt-crm?accion=enviar", { body: { empresa: eid, telefono, texto, canal: "WA", uso, nueva: true, ...opc } });
   if (error) throw new Error((await error.context?.json?.().catch(() => null))?.error ?? error.message);
   if (data?.error) throw new Error(data.error);
   return data.mensaje;
 }
-/** Grupo nuevo de WhatsApp (soporte): el número principal, el coach y la clienta. Devuelve el id del grupo. */
+/** Grupo nuevo de WhatsApp (soporte): el número de la empresa con esa función, el coach y la clienta. Devuelve el id del grupo. */
 export async function crearGrupo(eid: string, nombre: string, telefonos: string[]): Promise<string> {
   const { data, error } = await supabase().functions.invoke("mkt-crm?accion=crear_grupo", { body: { empresa: eid, nombre, telefonos } });
   if (error) throw new Error((await error.context?.json?.().catch(() => null))?.error ?? error.message);
   if (data?.error) throw new Error(data.error);
   return String(data.jid);
 }
-export type NumeroUso = { numero: string; uso: Uso; equipo_id: string | null; principal: boolean };
+export type NumeroUso = { numero: string; uso: Uso; equipo_id: string | null; principal: boolean; funciones: Funcion[]; /** Puede escribir desde él. */ puede: boolean; nombre: string | null; telefono: string | null };
 export async function leerNumerosUso(eid: string): Promise<NumeroUso[]> {
   const { data, error } = await supabase().rpc("mkt_wa_numeros_uso", { eid });
   fallo(error);
-  return (data ?? []) as NumeroUso[];
+  // Mientras se publica la migración puede contestar la versión anterior, sin funciones: valen las de su uso.
+  return ((data ?? []) as NumeroUso[]).map((n) => ({ ...n, funciones: n.funciones ?? (n.uso === "setting" ? ["setting", "contratacion", "comunidades"] : [n.uso]) }));
 }
 /** Por qué número de WhatsApp se contesta a una persona: el número por QR al que escribió. Con error, no se puede enviar (y no se usa otro).
  *  Los de la API oficial van aparte, en «oficiales»: solo sale por ellos lo que se envía eligiéndolos. */
 export type SalidaWa = { numero?: string; nombre?: string; telefono?: string | null; modo?: "api" | "evo"; error?: string;
   /** Solo números por la API oficial. */ prueba?: boolean; activo?: boolean; con_cuenta?: boolean; autorizado?: boolean; ultimo_suyo?: string | null;
   /** Lo último que escribió la persona fue a este número oficial. */ ultimo?: boolean; oficiales?: SalidaWa[] };
-export async function leerSalida(eid: string, pid: string, uso?: Uso): Promise<SalidaWa> {
+export async function leerSalida(eid: string, pid: string, uso?: UsoEnvio): Promise<SalidaWa> {
   const { data, error } = await supabase().rpc("mkt_wa_salida", { eid, pid, p_uso: uso ?? "setting" });
   fallo(error);
   return data as SalidaWa;
 }
 /** Números conectados por la API oficial de Meta. */
-export type NumeroOficial = { numero: string; nombre: string | null; telefono: string | null; uso: Uso; prueba: boolean; activo: boolean };
+export type NumeroOficial = { numero: string; nombre: string | null; telefono: string | null; uso: Uso; prueba: boolean; activo: boolean; funciones?: Funcion[] };
 export async function leerOficiales(eid: string): Promise<NumeroOficial[]> {
   const { data, error } = await supabase().rpc("mkt_wa_oficiales", { eid });
   fallo(error);
@@ -325,14 +329,23 @@ export async function marcarNoLeido(pid: string) {
 
 // ───── Grupos de WhatsApp (servidor propio) ─────
 export type GrupoWa = { jid: string; numero: string | null; nombre: string | null; msg_at: string | null; msg_texto: string | null; msg_nos: boolean | null; sin_leer: number; notas?: string | null; etiquetas?: string[]; foto?: string | null; foto_at?: string | null; seguimiento_at?: string | null; seguimiento_nota?: string | null };
-export async function leerGrupos(eid: string, q = "", etiqueta = ""): Promise<GrupoWa[]> {
-  let c = supabase().from("mkt_wa_grupos").select("jid,numero,nombre,msg_at,msg_texto,msg_nos,sin_leer,notas,etiquetas,foto,foto_at,seguimiento_at,seguimiento_nota").eq("empresa_id", eid).eq("oculto", false);
+export async function leerGrupos(eid: string, q = "", etiqueta = "", funcion?: Funcion): Promise<GrupoWa[]> {
+  // Con función (Soporte), solo los grupos en los que está un número que la tiene. Si aún no está la migración, todos.
+  if (funcion) {
+    const { data, error } = await consultaGrupos(supabase().rpc("mkt_wa_grupos_de", { eid, p_funcion: funcion }), eid, q, etiqueta);
+    if (!error) return (data ?? []) as GrupoWa[];
+  }
+  const { data, error } = await consultaGrupos(supabase().from("mkt_wa_grupos"), eid, q, etiqueta);
+  fallo(error);
+  return (data ?? []) as GrupoWa[];
+}
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function consultaGrupos(de: any, eid: string, q: string, etiqueta: string) {
+  let c = de.select("jid,numero,nombre,msg_at,msg_texto,msg_nos,sin_leer,notas,etiquetas,foto,foto_at,seguimiento_at,seguimiento_nota").eq("empresa_id", eid).eq("oculto", false);
   const t = limpio(q);
   if (t) c = c.ilike("nombre", `%${t}%`);
   if (etiqueta) c = c.contains("etiquetas", [etiqueta]);
-  const { data, error } = await c.order("msg_at", { ascending: false, nullsFirst: false }).limit(200);
-  fallo(error);
-  return (data ?? []) as GrupoWa[];
+  return c.order("msg_at", { ascending: false, nullsFirst: false }).limit(200);
 }
 export async function leerMensajesGrupo(eid: string, jid: string): Promise<MensajeGuardado[]> {
   const { data, error } = await supabase().from("mkt_mensajes").select(CAMPOS_MSG).eq("empresa_id", eid).in("canal", ["WA", "NOTA"]).eq("contacto", jid).order("at", { ascending: false }).limit(400);
@@ -375,7 +388,7 @@ export async function transcribirAudio(eid: string, mid: string): Promise<string
   finally { enCurso--; cola.shift()?.(); }
 }
 /** Sube el archivo a Storage y lo envía por WhatsApp a la persona o al grupo. */
-export async function enviarArchivo(eid: string, destino: { persona?: string; grupo?: string; uso?: Uso }, archivo: File | Blob, opc: { nombre: string; texto?: string; audio?: boolean; numero?: string; clave?: string }): Promise<MensajeGuardado> {
+export async function enviarArchivo(eid: string, destino: { persona?: string; grupo?: string; uso?: UsoEnvio }, archivo: File | Blob, opc: { nombre: string; texto?: string; audio?: boolean; numero?: string; clave?: string }): Promise<MensajeGuardado> {
   const mime = archivo.type || "application/octet-stream";
   const { ruta, token } = await wa<{ ruta: string; token: string }>("subida", { empresa: eid, nombre: opc.nombre });
   const { error } = await supabase().storage.from("mkt-wa").uploadToSignedUrl(ruta, token, archivo, { contentType: mime });

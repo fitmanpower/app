@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { leerAgendas, leerEquipo } from "@/ventas/datos";
 import { ESTADOS_CITA, ESTADOS_ELEGIBLES, ESTADOS_VISIBLES, estadoDe } from "@/ventas/logica";
+import { filtroCloser } from "@/configuracion/numeros-wa";
 import { leerNumerosUso, type FiltroNumeros, type NumeroUso } from "@/crm/datos";
 import ChatWhatsApp from "@/formularios/vistas/ChatWhatsApp";
 import { leerConversacionesTel, tel9De, type ConvTel } from "@/formularios/datos";
@@ -240,11 +241,7 @@ export function VistaCloser() {
     if (k === "pago") guardar(l, { pago_ok: !l.pago_ok }).catch(() => {});
     if (k === "grupo") guardar(l, { grupo_wa: !l.grupo_wa }).catch(() => {});
   };
-  const filtroNumDe = (l: LlamadaCloser): FiltroNumeros => {
-    const cl = numeros.filter((n) => n.uso === "closer");
-    const suyos = cl.filter((n) => n.equipo_id === l.equipo_id);
-    return { solo: (suyos.length ? suyos : cl).map((n) => n.numero) };
-  };
+  const filtroNumDe = (l: LlamadaCloser): FiltroNumeros => filtroCloser(numeros, l.equipo_id);
 
   const ordenarPor = (k: Col) => setOrden((o) => (o?.k === k ? { k, asc: !o.asc } : { k, asc: k !== "wa" }));
   const th = (k: Col, children: React.ReactNode) => (

@@ -370,7 +370,7 @@ export function VistaRespuestas({ id }: { id: string }) {
           </aside>
         </div>
       )}
-      {chat && f && <ChatWhatsApp empresa={f.empresa_id} telefono={chat.telefono} nombre={chat.nombre} conv={convs.get(tel9De(chat.telefono) ?? "") ?? null}
+      {chat && f && <ChatWhatsApp uso={contratacion ? "contratacion" : "setting"} empresa={f.empresa_id} telefono={chat.telefono} nombre={chat.nombre} conv={convs.get(tel9De(chat.telefono) ?? "") ?? null}
         reunion={reuniones.get(chat.rid)} onCerrar={() => { setChat(null); leerWa(); leerCitas(f.empresa_id).then(setCitas, () => {}); }} onNoContestar={noContestar} />}
     </>
   );

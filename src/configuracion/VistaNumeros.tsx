@@ -1,38 +1,34 @@
 "use client";
-// Números de WhatsApp: para qué se usa cada uno.
-// · De empresa: solo los administradores ven sus chats y escriben desde ellos. El uso se elige aquí.
-// · Personales: los conecta cada persona del equipo desde Mi agenda; el uso sale de su puesto y solo escribe desde el suyo.
-// Conectar, vincular por QR o quitar números sigue en Conexiones › WhatsApp. Las reglas las aplica el servidor (20270113_mkt_wa_numeros_personales.sql).
+// Números de WhatsApp: qué hace cada uno (una o varias funciones) y quién tiene acceso (puestos o personas).
+// · De empresa: los administradores siempre, y los puestos y personas que se elijan aquí.
+// · Personales: los conecta cada persona desde Mi agenda y son solo suyos; sus funciones salen de su puesto, salvo que se cambien aquí.
+// Conectar, vincular por QR o quitar números sigue en Conexiones › WhatsApp. Las reglas las aplica el servidor (20270213_mkt_wa_numeros_accesos.sql).
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import type { Uso } from "@/crm/datos";
 import { useMarketing } from "@/marketing/Contexto";
 import { leerEquipo } from "@/ventas/datos";
 import type { Persona } from "@/ventas/logica";
+import { FUNCIONES, funcionesDe, funcionesPuesto, plural, quienAccede, type Funcion } from "./numeros-wa";
 import { leerPuestos, type Puesto } from "./permisos";
 import "./numeros.css";
 
 type NumeroPanel = {
-  numero: string; nombre: string | null; telefono: string | null; modo: "api" | "evo" | "qr"; uso: Uso; principal: boolean; equipo_id: string | null;
+  numero: string; nombre: string | null; telefono: string | null; modo: "api" | "evo" | "qr"; uso: string; principal: boolean; equipo_id: string | null;
+  funciones: Funcion[]; /** Se han elegido a mano (si no, las de siempre o las de su puesto). */ configurado: boolean; puestos: string[]; personas: string[];
   prueba: boolean | null; conectado: boolean; nota: string | null; calendarios: string[]; formularios: string[]; comunidades: string[];
 };
-type Cambio = Partial<Pick<NumeroPanel, "uso" | "equipo_id" | "nota">>;
+type Cambio = { equipo_id: string | null; funciones: Funcion[] | null; puestos: string[]; personas: string[]; nota: string };
 type Miembro = { user_id: string; puesto: string | null; rol: string };
-const USOS: { k: Uso; t: string; d: string }[] = [
-  { k: "setting", t: "Setting", d: "Chats con leads, en Setting › Conversaciones" },
-  { k: "closer", t: "Closer", d: "Chats con quien ha agendado una llamada" },
-  { k: "soporte", t: "Soporte", d: "Solo grupos con clientas, en Servicio › Soporte" },
-];
 const lista = (l: string[]) => l.map((x) => `«${x}»`).join(", ");
+const titulo = (n: NumeroPanel) => n.nombre || n.telefono || "Número sin nombre";
 /** Lo que sale por ese número sin que nadie lo escriba a mano. */
 function automatico(n: NumeroPanel): string[] {
   const r: string[] = [];
   if (n.principal) r.push("Avisos de calendarios y formularios que no tienen otro número elegido");
-  if (n.principal) r.push("Crear los grupos de soporte");
-  if (n.calendarios.length) r.push(`Elegido en los calendarios ${lista(n.calendarios)}`);
-  if (n.formularios.length) r.push(`Elegido en los formularios ${lista(n.formularios)}`);
-  if (n.comunidades.length) r.push(`Elegido en las comunidades ${lista(n.comunidades)}`);
+  if (n.calendarios.length) r.push(`Calendarios ${lista(n.calendarios)}`);
+  if (n.formularios.length) r.push(`Formularios ${lista(n.formularios)}`);
+  if (n.comunidades.length) r.push(`Comunidades ${lista(n.comunidades)}`);
   return r;
 }
 
@@ -44,12 +40,12 @@ export function VistaNumeros() {
   const [miembros, setMiembros] = useState<Miembro[]>([]);
   const [puestos, setPuestos] = useState<Puesto[]>([]);
   const [error, setError] = useState("");
-  const [guardando, setGuardando] = useState<string | null>(null);
+  const [abierto, setAbierto] = useState<string | null>(null);
 
   const leer = useCallback(async () => {
     const { data, error } = await supabase().rpc("mkt_wa_numeros_panel", { eid });
     if (error) { setError(error.message); return; }
-    setError(""); setNumeros((data ?? []) as NumeroPanel[]);
+    setError(""); setNumeros(((data ?? []) as NumeroPanel[]).map((n) => ({ ...n, funciones: n.funciones ?? [], puestos: n.puestos ?? [], personas: n.personas ?? [] })));
   }, [eid]);
   useEffect(() => {
     if (!admin) return;
@@ -64,13 +60,11 @@ export function VistaNumeros() {
   if (!numeros) return <div className="empty">Cargando…</div>;
 
   const guardar = async (n: NumeroPanel, c: Cambio) => {
-    const x = { ...n, ...c };
-    setGuardando(n.numero);
-    const { error } = await supabase().rpc("mkt_wa_numero_uso", { eid, p_numero: n.numero, p_uso: x.uso, p_equipo: x.equipo_id, p_nota: x.nota ?? "" });
-    if (error) aviso("No se pudo guardar: " + error.message);
-    else aviso("Guardado");
+    const { error } = await supabase().rpc("mkt_wa_numero_guardar", { eid, p_numero: n.numero, p_equipo: c.equipo_id, p_funciones: c.funciones, p_puestos: c.puestos, p_personas: c.personas, p_nota: c.nota });
+    if (error) throw new Error(error.message);
+    aviso("Guardado");
     await leer();
-    setGuardando(null);
+    setAbierto(null);
   };
   const miembroDe = (p?: Persona) => miembros.find((m) => m.user_id === p?.user_id);
   const puestoDe = (p?: Persona) => {
@@ -78,75 +72,127 @@ export function VistaNumeros() {
     return m ? puestos.find((x) => x.k === m.puesto)?.t ?? (m.rol === "admin" ? "Administrador" : "Sin puesto") : "Sin cuenta en la app";
   };
   const empresa = numeros.filter((n) => !n.equipo_id), personales = numeros.filter((n) => n.equipo_id);
-  // Quien ya entra en la app y aún no ha conectado su número (los administradores pueden usar los de empresa).
-  const faltan = equipo.filter((p) => { const m = miembroDe(p); return m && m.rol !== "admin" && !personales.some((n) => n.equipo_id === p.id); });
-  const tarjeta = (n: NumeroPanel) => (
-    <Tarjeta key={`${n.numero}-${n.nota ?? ""}`} n={n} equipo={equipo} ocupado={guardando === n.numero} guardar={guardar}
-      puesto={n.equipo_id ? puestoDe(equipo.find((p) => p.id === n.equipo_id)) : null} />
+  // Quien ya entra en la app y no puede escribir desde ningún número.
+  const faltan = equipo.filter((p) => {
+    const m = miembroDe(p);
+    return m && m.rol !== "admin" && !personales.some((n) => n.equipo_id === p.id) && !empresa.some((n) => n.personas.includes(p.id) || (m.puesto && n.puestos.includes(m.puesto)));
+  });
+  const acceso = (n: NumeroPanel) => {
+    if (!n.equipo_id) return quienAccede(n, puestos, equipo);
+    const p = equipo.find((x) => x.id === n.equipo_id);
+    return p ? `Solo ${p.nombre} (${puestoDe(p)})` : "Solo su dueño";
+  };
+  const fila = (n: NumeroPanel) => (
+    <button key={n.numero} type="button" className="nums-n" onClick={() => setAbierto(n.numero)}>
+      <span className={"wa-punto " + (n.conectado ? "ok" : "mal")} />
+      <span className="nums-quien"><b>{titulo(n)}{n.principal && <em className="wa-est ok">Principal</em>}{n.prueba && <em className="wa-est prueba">Modo prueba</em>}</b>
+        <small>{[n.telefono, n.modo === "api" ? "API oficial" : "QR", n.conectado ? null : "sin conectar", n.nota].filter(Boolean).join(" · ")}</small></span>
+      <span className="nums-fs">{FUNCIONES.filter((f) => n.funciones.includes(f.k)).map((f) => <i key={f.k}>{f.t}</i>)}</span>
+      <span className="nums-acc"><small>Acceso</small>{acceso(n)}</span>
+      <span className="nums-editar" aria-hidden="true">Editar</span>
+    </button>
   );
+  const enEdicion = numeros.find((n) => n.numero === abierto);
   return (
     <div className="nums">
       <div className="nums-cab"><h1>Números de WhatsApp</h1><Link href="/configuracion/conexiones?h=whatsapp" className="btn">Conectar o quitar números</Link></div>
       <section>
         <h2>De la empresa</h2>
-        <p className="meta">Solo los administradores ven sus chats y escriben desde ellos.</p>
-        {empresa.map(tarjeta)}
-        {!empresa.length && <p className="empty">Ningún número de empresa conectado.</p>}
+        {empresa.length ? <div className="nums-lista">{empresa.map(fila)}</div> : <p className="empty">Ningún número de empresa conectado.</p>}
       </section>
       <section>
         <h2>Personales del equipo</h2>
-        <p className="meta">Cada persona conecta el suyo en Mi agenda y se usa para su puesto. Solo ve y contesta los chats de su número, y su responsable también puede leerlos.</p>
-        {personales.map(tarjeta)}
-        {!personales.length && <p className="empty">Nadie del equipo ha conectado su número todavía.</p>}
-        {!!faltan.length && <p className="nums-faltan">Sin conectar: {faltan.map((p) => `${p.nombre} (${puestoDe(p)})`).join(", ")}.</p>}
+        <p className="meta">Cada persona conecta el suyo en Mi agenda y es solo para ella. Su responsable y los administradores pueden leer sus chats, pero no escribir desde él.</p>
+        {personales.length ? <div className="nums-lista">{personales.map(fila)}</div> : <p className="empty">Nadie del equipo ha conectado su número todavía.</p>}
+        {!!faltan.length && <p className="nums-faltan">Sin ningún número para escribir: {faltan.map((p) => `${p.nombre} (${puestoDe(p)})`).join(", ")}.</p>}
       </section>
       <section>
-        <h2>Desde qué número sale cada mensaje</h2>
+        <h2>Qué números hacen cada cosa</h2>
         <dl className="nums-reglas">
-          <div><dt>Contestar a alguien</dt><dd>Desde el número por QR al que escribió la última vez. Si está desconectado, da error y no usa otro.</dd></div>
-          <div><dt>Escribir primero, un administrador</dt><dd>Desde el último número que se usó con esa persona. Si no hay ninguno, desde el principal.</dd></div>
-          <div><dt>Escribir primero, alguien del equipo</dt><dd>Siempre desde su número.</dd></div>
-          <div><dt>Número por la API oficial</dt><dd>Va aparte. Si la persona ha escrito a ese número, en su chat eliges entre él y el de siempre. Su modo prueba no afecta a los demás.</dd></div>
-          <div><dt>Avisos automáticos</dt><dd>Desde el número elegido en cada calendario, formulario o comunidad. Si no hay ninguno elegido, desde el principal.</dd></div>
+          {FUNCIONES.map((f) => { const l = numeros.filter((n) => n.funciones.includes(f.k)); return <div key={f.k}><dt>{f.t}</dt><dd>{l.length ? l.map(titulo).join(", ") : "Ninguno"}</dd></div>; })}
         </dl>
       </section>
+      <details className="nums-ayuda">
+        <summary>Desde qué número sale cada mensaje</summary>
+        <dl className="nums-reglas">
+          <div><dt>Contestar a alguien</dt><dd>Desde el último número por QR al que escribió, de los que puedes usar en ese apartado. Si está desconectado, da error y no usa otro.</dd></div>
+          <div><dt>Escribir primero, un administrador</dt><dd>Desde el último número que se usó con esa persona. Si no hay ninguno, desde el principal.</dd></div>
+          <div><dt>Escribir primero, alguien del equipo</dt><dd>Desde su número. Si no tiene, desde el de la empresa al que tiene acceso.</dd></div>
+          <div><dt>Número por la API oficial</dt><dd>Va aparte: en el chat se elige entre él y el de siempre.</dd></div>
+          <div><dt>Avisos automáticos</dt><dd>Desde el número elegido en cada calendario, formulario o comunidad. Si no hay ninguno elegido, desde el principal.</dd></div>
+        </dl>
+      </details>
+      {enEdicion && <Editar key={enEdicion.numero} n={enEdicion} equipo={equipo} puestos={puestos} puestoDe={puestoDe} esAdmin={(p) => miembroDe(p)?.rol === "admin"} guardar={guardar} cerrar={() => setAbierto(null)} />}
     </div>
   );
 }
 
-function Tarjeta({ n, equipo, puesto, ocupado, guardar }: { n: NumeroPanel; equipo: Persona[]; puesto: string | null; ocupado: boolean; guardar: (n: NumeroPanel, c: Cambio) => Promise<void> }) {
+function Editar({ n, equipo, puestos, puestoDe, esAdmin, guardar, cerrar }: {
+  n: NumeroPanel; equipo: Persona[]; puestos: Puesto[]; puestoDe: (p?: Persona) => string; esAdmin: (p: Persona) => boolean; guardar: (n: NumeroPanel, c: Cambio) => Promise<void>; cerrar: () => void;
+}) {
+  const [dueno, setDueno] = useState(n.equipo_id ?? "");
+  const [fs, setFs] = useState<Funcion[]>(n.funciones);
+  const [tocado, setTocado] = useState(n.configurado); // personal sin tocar: siguen a su puesto
+  const [ps, setPs] = useState(n.puestos);
+  const [quien, setQuien] = useState(n.personas);
   const [nota, setNota] = useState(n.nota ?? "");
-  const auto = automatico(n), uso = USOS.find((u) => u.k === n.uso);
-  const nombre = n.nombre || n.telefono || "Número sin nombre";
+  const [ocupado, setOcupado] = useState(false);
+  const [error, setError] = useState("");
+  const caja = useRef<HTMLDialogElement>(null);
+  useEffect(() => { const d = caja.current; if (d && !d.open) d.showModal(); }, []);
   const fijo = n.principal || n.modo === "api"; // siempre de la empresa
+  const auto = automatico(n);
+  const alternar = <T,>(l: T[], x: T) => (l.includes(x) ? l.filter((y) => y !== x) : [...l, x]);
+  const enviar = async () => {
+    setOcupado(true); setError("");
+    try { await guardar(n, { equipo_id: dueno || null, funciones: dueno && !tocado ? null : fs, puestos: ps, personas: quien, nota: nota.trim() }); }
+    catch (e) { setError((e as Error).message); setOcupado(false); }
+  };
   return (
-    <article className="nums-n" aria-label={nombre}>
-      <header>
-        <span className={"wa-punto " + (n.conectado ? "ok" : "mal")} />
-        <div><b>{nombre}</b><small>{[n.telefono, n.modo === "api" ? "API oficial" : "QR", n.conectado ? null : "sin conectar"].filter(Boolean).join(" · ")}</small></div>
-        {n.principal && <em className="wa-est ok">Principal</em>}
-        {n.prueba && <em className="wa-est prueba">Modo prueba</em>}
-      </header>
-      <div className="nums-campos">
-        <label>De quién es
-          <select value={n.equipo_id ?? ""} disabled={ocupado || fijo} onChange={(e) => void guardar(n, { equipo_id: e.target.value || null })}>
+    <dialog ref={caja} className="nums-ed" aria-label={titulo(n)} onClose={cerrar} onClick={(e) => { if (e.target === e.currentTarget) e.currentTarget.close(); }}>
+      <form onSubmit={(e) => { e.preventDefault(); if (!ocupado) void enviar(); }}>
+        <header><h2>{titulo(n)}</h2><small>{[n.telefono, n.modo === "api" ? "API oficial" : "QR"].filter(Boolean).join(" · ")}</small></header>
+        {!fijo && <label className="nums-campo">De quién es
+          <select value={dueno} onChange={(e) => {
+            setDueno(e.target.value);
+            // Al pasar a otra persona, las funciones vuelven a salir de su puesto.
+            if (e.target.value && e.target.value !== n.equipo_id) setTocado(false);
+            if (e.target.value === n.equipo_id) { setTocado(n.configurado); setFs(n.funciones); }
+          }}>
             <option value="">De la empresa</option>
-            {equipo.map((p) => <option key={p.id} value={p.id}>{p.nombre} (personal)</option>)}
-          </select></label>
-        <label>Para qué se usa
-          {n.equipo_id
-            ? <span className="nums-uso">{uso?.t} <small>por su puesto: {puesto}</small></span>
-            : <select value={n.uso} disabled={ocupado} onChange={(e) => void guardar(n, { uso: e.target.value as Uso })}>
-              {USOS.filter((u) => u.k !== "soporte" || n.modo !== "api").map((u) => <option key={u.k} value={u.k}>{u.t}</option>)}
-            </select>}</label>
-        <label>Nota
-          <input type="text" value={nota} maxLength={200} disabled={ocupado} placeholder="Ej.: webinars" onChange={(e) => setNota(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} onBlur={() => { if (nota.trim() !== (n.nota ?? "")) void guardar(n, { nota: nota.trim() }); }} /></label>
-      </div>
-      <ul>
-        <li>{uso?.d}</li>
-        {auto.map((a) => <li key={a}>{a}</li>)}
-      </ul>
-    </article>
+            {equipo.map((p) => <option key={p.id} value={p.id}>Personal de {p.nombre}</option>)}
+          </select></label>}
+        <fieldset>
+          <legend>Funciones</legend>
+          {dueno && !tocado && dueno !== n.equipo_id
+            ? <p className="meta">Las de su puesto ({puestoDe(equipo.find((p) => p.id === dueno))}). Cuando lo guardes podrás cambiarlas.</p>
+            : funcionesDe(n.modo).map((f) => (
+              <label key={f.k} className="nums-op"><input type="checkbox" checked={fs.includes(f.k)} onChange={() => { setFs(alternar(fs, f.k)); setTocado(true); }} />
+                <span><b>{f.t}</b><small>{f.d}</small></span></label>))}
+          {dueno && dueno === n.equipo_id && tocado && <button type="button" className="btn ghost mini" onClick={() => { setTocado(false); setFs(funcionesPuesto(n.uso)); }}>Volver a las de su puesto</button>}
+        </fieldset>
+        <fieldset>
+          <legend>Quién tiene acceso</legend>
+          {dueno ? <p className="meta">Solo {equipo.find((p) => p.id === dueno)?.nombre ?? "su dueño"}. Su responsable y los administradores pueden leer sus chats.</p> : <>
+            <p className="meta">Ven los chats de este número y escriben desde él, en los apartados que ya tenga su puesto.</p>
+            <div className="nums-chips">
+              <label className="on fijo"><input type="checkbox" checked disabled />Administradores</label>
+              {puestos.filter((p) => p.k !== "admin" && p.nivel !== "admin").map((p) => <label key={p.k} className={ps.includes(p.k) ? "on" : ""}><input type="checkbox" checked={ps.includes(p.k)} onChange={() => setPs(alternar(ps, p.k))} />{plural(p.t)}</label>)}
+            </div>
+            <p className="nums-sub">Personas concretas</p>
+            <div className="nums-chips">
+              {equipo.filter((p) => !esAdmin(p) || quien.includes(p.id)).map((p) => <label key={p.id} className={quien.includes(p.id) ? "on" : ""} title={puestoDe(p)}><input type="checkbox" checked={quien.includes(p.id)} onChange={() => setQuien(alternar(quien, p.id))} />{p.nombre}</label>)}
+            </div>
+          </>}
+        </fieldset>
+        <label className="nums-campo">Nota<input type="text" value={nota} maxLength={200} placeholder="Ej.: webinars" onChange={(e) => setNota(e.target.value)} /></label>
+        {!!auto.length && <details><summary>Envíos automáticos que salen por él</summary><ul>{auto.map((a) => <li key={a}>{a}</li>)}</ul></details>}
+        {error && <p className="con-mal" role="alert">{error}</p>}
+        <footer>
+          <button type="button" className="btn ghost" onClick={() => caja.current?.close()}>Cancelar</button>
+          <button type="submit" className="btn primary" disabled={ocupado || (!fs.length && (!dueno || tocado))}>{ocupado ? "Guardando…" : "Guardar"}</button>
+        </footer>
+      </form>
+    </dialog>
   );
 }

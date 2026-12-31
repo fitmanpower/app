@@ -11,7 +11,7 @@ import { Avatar } from "./PanelChat";
 import { BotonEmojis } from "./Emojis";
 import { AdjuntoWa, esAdjuntoWa, esEtiquetaArchivo, Grabadora, ResumenChat, TextoNota, Transcripcion } from "./WaExtras";
 import { EnviaDesde, EnviarPlantilla, useOficiales, useSalida, ventanaWa } from "./WaOficial";
-import { veMensaje, type FiltroNumeros, type Uso, anclarMensaje, borrarMensaje, enviarArchivo, reaccionarMensaje, enviarMensaje, escucharGrupos, nuevaNota, escucharMensajes, grupoLeido, leerConversaciones, nombresEquipo, leerMensajes, leerMensajesGrupo, marcarLeido, type MensajeGuardado } from "../datos";
+import { veMensaje, type FiltroNumeros, type UsoEnvio, anclarMensaje, borrarMensaje, enviarArchivo, reaccionarMensaje, enviarMensaje, escucharGrupos, nuevaNota, escucharMensajes, grupoLeido, leerConversaciones, nombresEquipo, leerMensajes, leerMensajesGrupo, marcarLeido, type MensajeGuardado } from "../datos";
 import { alCambiarPendientes, descartar, encolar, escucharEnvios, pendientesDe, reintentar, yaLlego } from "../envios";
 
 type Fuente = { k: string; t: string; tipo: "ig" } | { k: string; t: string; tipo: "doc"; url: string };
@@ -90,7 +90,7 @@ function VideoEnlace({ v }: { v: NonNullable<ReturnType<typeof videoDe>> }) {
 }
 
 export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo, docs, alto, alNoLeido, uso, filtroNum, verSetter }: { personaId: string; titulo?: string; foto?: string | null; tieneIg: boolean; tieneWa?: boolean; grupo?: { jid: string; nombre: string }; docs: { url: string; t: string }[]; alto?: boolean; alNoLeido?: () => void;
-  /** Apartado desde el que se escribe (elige el número: el del closer, o los de setting). */ uso?: Uso; /** Qué números de WhatsApp se ven en este apartado. */ filtroNum?: FiltroNumeros;
+  /** Apartado desde el que se escribe (elige el número: el del closer, o los de setting). */ uso?: UsoEnvio; /** Qué números de WhatsApp se ven en este apartado. */ filtroNum?: FiltroNumeros;
   /** Closer: se ve también todo lo que habló antes el setter (Instagram y números de setting), con otro fondo; se sigue contestando por WhatsApp. */ verSetter?: boolean }) {
   const { sesion, editor, aviso } = useMarketing();
   const hayChat = tieneIg || !!tieneWa || !!grupo;

@@ -3,6 +3,7 @@
 // Cada repesca dice a quién (estados, motivos de no cierre, tipos de lead y antigüedad de la llamada) y para qué.
 // Cada closer ve sus leads y cuántos le faltan. «Escrito» sale solo cuando hay mensaje desde la app después de crear la repesca;
 // el resto (interesada, no interesada, descartada) se marca a mano.
+import { filtroCloser } from "@/configuracion/numeros-wa";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { estadoDe, VENTAS } from "@/ventas/logica";
@@ -207,11 +208,7 @@ export function Repescas({ eid, vis, agendas, ventas, equipo, cfg, numeros }: {
     try { await marcarRepesca(rep.id, x.l.id, e === "pendiente" || e === "te_escribio" || e === "ya_dentro" ? "" : e); leerMs(); leerMsgs(); }
     catch (err) { aviso("No se pudo marcar: " + (err as Error).message); }
   };
-  const filtroNum = (l: LlamadaCloser) => {
-    const cl = numeros.filter((n) => n.uso === "closer");
-    const suyos = cl.filter((n) => n.equipo_id === l.equipo_id);
-    return { solo: (suyos.length ? suyos : cl).map((n) => n.numero) };
-  };
+  const filtroNum = (l: LlamadaCloser) => filtroCloser(numeros, l.equipo_id);
   const copiar = (t: string) => { navigator.clipboard?.writeText(t); aviso("Mensaje copiado"); };
 
   if (!reps || !ls) return <div className="empty">Cargando repescas…</div>;

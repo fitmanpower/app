@@ -4,6 +4,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useMarketing } from "@/marketing/Contexto";
+import { filtroCloser, filtroSetting } from "@/configuracion/numeros-wa";
 import { MiWhatsapp } from "./MiWhatsapp";
 import { EnviarPlantilla, useOficiales } from "./WaOficial";
 import { crearGrupo, leerCloser, leerNumerosUso, nuevaConversacion, type FiltroNumeros, type NumeroUso, type Uso, escucharGrupos, escucharMensajes, grupoNoLeido, leerBandeja, leerBandejaMia, marcarNoLeido, leerEtiquetas, leerGrupos, pedirFotos, type FiltroBandeja, type GrupoWa, type MensajeGuardado } from "../datos";
@@ -49,7 +50,7 @@ const cuando = (d: string | null | undefined) => {
 
 export function VistaBandeja({ modo = "setting" }: { modo?: Uso }) {
   const { sesion, aviso, editor, admin } = useMarketing();
-  // Los números de empresa son de los administradores: el resto ve Instagram y los chats de su número.
+  // Quien no es administrador ve Instagram y los chats de los números a los que tiene acceso.
   const mia = !admin && modo === "setting";
   const [novedad, setNovedad] = useState(0);
   const base = BASE[modo];
@@ -61,13 +62,13 @@ export function VistaBandeja({ modo = "setting" }: { modo?: Uso }) {
   const [filtro, setFiltro] = useState<Filtro>(modo === "soporte" ? "grupos" : "todas");
   const [sinLeerG, setSinLeerG] = useState(false);
   const [nueva, setNueva] = useState(false);
-  // Números de WhatsApp de cada apartado: Setting no ve los de closer ni soporte; Closer solo ve los suyos.
+  // Números de WhatsApp de cada apartado, según sus funciones.
   const [numeros, setNumeros] = useState<NumeroUso[] | null>(null);
   useEffect(() => { leerNumerosUso(sesion.empresaId).then(setNumeros, () => setNumeros([])); }, [sesion.empresaId]);
   const filtroNum = useMemo<FiltroNumeros | undefined>(() => {
     if (!numeros) return undefined;
-    if (modo === "closer") return { solo: numeros.filter((n) => n.uso === "closer").map((n) => n.numero) };
-    if (modo === "setting") return { sin: numeros.filter((n) => n.uso !== "setting").map((n) => n.numero) };
+    if (modo === "closer") return filtroCloser(numeros);
+    if (modo === "setting") return filtroSetting(numeros);
     return undefined;
   }, [numeros, modo]);
   const [grupos, setGrupos] = useState<GrupoWa[] | null>(null);
@@ -87,14 +88,17 @@ export function VistaBandeja({ modo = "setting" }: { modo?: Uso }) {
   // Grupos de WhatsApp: su propia lista, también en directo.
   useEffect(() => {
     if (filtro !== "grupos") return;
-    let vivo = true;
-    leerGrupos(sesion.empresaId, qd, etq).then((g) => vivo && setGrupos(g), (e) => aviso("No se pudieron leer los grupos: " + e.message));
+    let vivo = true, enLista = new Set<string>(), otra: ReturnType<typeof setTimeout> | undefined;
+    const leer = () => leerGrupos(sesion.empresaId, qd, etq, modo === "soporte" ? "soporte" : undefined).then((g) => { if (vivo) { enLista = new Set(g.map((y) => y.jid)); setGrupos(g); } }, (e) => aviso("No se pudieron leer los grupos: " + e.message));
+    void leer();
     const parar = escucharGrupos(sesion.empresaId, () => {}, (g) => {
       if (!g?.jid) return;
+      // En Soporte, un grupo que no estaba en la lista puede no ser de aquí: se vuelve a leer.
+      if (modo === "soporte" && !enLista.has(g.jid)) { clearTimeout(otra); otra = setTimeout(leer, 1500); return; }
       setGrupos((x) => x && [{ ...x.find((y) => y.jid === g.jid), ...g }, ...x.filter((y) => y.jid !== g.jid)].sort((a, b) => (b.msg_at ?? "").localeCompare(a.msg_at ?? "")));
     });
-    return () => { vivo = false; parar(); };
-  }, [sesion.empresaId, filtro, qd, etq, aviso]);
+    return () => { vivo = false; clearTimeout(otra); parar(); };
+  }, [sesion.empresaId, filtro, qd, etq, aviso, modo]);
 
   useEffect(() => {
     if (filtro === "grupos") return;
@@ -269,7 +273,7 @@ function NuevaConversacion({ modo, alCerrar, alCrear }: { modo: Uso; alCerrar: (
   const grupo = modo === "soporte";
   // Por un número oficial (API de Meta) solo se puede empezar con una plantilla aprobada, y hay que elegirlo a mano.
   const [desde, setDesde] = useState("");
-  const oficiales = useOficiales(sesion.empresaId).filter((o) => o.activo && o.uso === modo);
+  const oficiales = useOficiales(sesion.empresaId).filter((o) => o.activo && (o.funciones ? modo !== "soporte" && o.funciones.includes(modo) : o.uso === modo));
   const listo = grupo ? !!nombre.trim() && tel.replace(/\D/g, "").length >= 9 : tel.replace(/\D/g, "").length >= 9 && !!texto.trim();
   // La ventana se cierra al momento y el mensaje sale por detrás.
   const mandar = (t: string, vista: string, plantilla?: { nombre: string; idioma: string; valores: string[] }) => {
@@ -296,7 +300,7 @@ function NuevaConversacion({ modo, alCerrar, alCrear }: { modo: Uso; alCerrar: (
       <form className="crm-modal-caja cv-nueva" onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); if (listo && !ocupado && (grupo || !desde)) void crear(); }}>
         <h2>{grupo ? "Nuevo grupo de soporte" : "Nueva conversación de WhatsApp"}</h2>
         {grupo ? <>
-          <p className="meta">Se crea desde el número principal de la empresa, con la clienta y su coach.</p>
+          <p className="meta">Se crea desde el número de la empresa para Soporte, con la clienta y su coach.</p>
           <label>Nombre del grupo<input value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Ej.: Laura · FitManPower" autoFocus /></label>
           <label>Teléfono de la clienta<input type="tel" value={tel} onChange={(e) => setTel(e.target.value)} placeholder="+34 600 000 000" /></label>
           <label>Teléfono del coach<input type="tel" value={tel2} onChange={(e) => setTel2(e.target.value)} placeholder="+34 600 000 000" /></label>

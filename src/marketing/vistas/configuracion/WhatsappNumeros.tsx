@@ -55,7 +55,7 @@ export function WhatsappNumeros({ empresa, admin, onCambio, extra }: { empresa: 
   }, [leer, leerServidor, empresa]);
 
   if (!lista) return <p className="meta">Cargando números…</p>;
-  if (editando) return <EditarNumero n={editando} empresa={empresa} equipo={equipo} servidor={servidor} onVolver={() => { setEditando(null); cargar(); leerServidor(); }} />;
+  if (editando) return <EditarNumero n={editando} empresa={empresa} servidor={servidor} onVolver={() => { setEditando(null); cargar(); leerServidor(); }} />;
   const usadas = new Set(lista.filter((n) => n.cfg.modo === "evo").map((n) => n.cfg.instancia));
   const libres = (servidor?.instancias ?? []).filter((i) => !usadas.has(i.nombre));
   const quien = (n: Numero) => (n.cfg.equipo_id ? equipo.find((p) => p.id === n.cfg.equipo_id)?.nombre ?? "Persona del equipo" : "Empresa");
@@ -100,7 +100,7 @@ export function WhatsappNumeros({ empresa, admin, onCambio, extra }: { empresa: 
         </div>
       )}
       {admin && <button type="button" className="btn ghost" onClick={() => setEditando({ id: nuevoId(), estado: "nuevo", detalle: "", cfg: { modo: "api", principal: false, idioma: "es" } })}>+ Añadir número por API oficial de Meta (solo chats, no grupos)</button>}
-      {admin && <p className="meta" style={{ margin: 0 }}>Para qué se usa cada uno y quién puede usarlo, en <Link href="/configuracion/numeros">Números de WhatsApp</Link>. Cada persona del equipo conecta el suyo desde Mi agenda.</p>}
+      {admin && <p className="meta" style={{ margin: 0 }}>Las funciones de cada uno y quién tiene acceso, en <Link href="/configuracion/numeros">Números de WhatsApp</Link>. Cada persona del equipo conecta el suyo desde Mi agenda.</p>}
       {admin && <ServidorEvolution empresa={empresa} servidor={servidor} onCambio={leerServidor} />}
     </div>
   );
@@ -227,7 +227,7 @@ function ServidorEvolution({ empresa, servidor, onCambio }: { empresa: string; s
   );
 }
 
-function EditarNumero({ n, empresa, equipo, servidor, onVolver }: { n: Numero; empresa: string; equipo: Persona[]; servidor: Servidor; onVolver: () => void }) {
+function EditarNumero({ n, empresa, servidor, onVolver }: { n: Numero; empresa: string; servidor: Servidor; onVolver: () => void }) {
   const [c, setC] = useState(n.cfg);
   const [token, setToken] = useState("");
   const [ocupado, setOcupado] = useState(false);
@@ -312,15 +312,8 @@ function EditarNumero({ n, empresa, equipo, servidor, onVolver }: { n: Numero; e
       <div className="wa-2">
         <label>Nombre<input type="text" value={c.nombre ?? ""} placeholder="Ej.: WhatsApp de Carlos" onChange={(e) => setC({ ...c, nombre: e.target.value })} /></label>
         <label>Número (con prefijo)<input type="tel" value={c.numero ?? ""} placeholder="+34 600 000 000" onChange={(e) => setC({ ...c, numero: e.target.value })} /></label>
-        <label>De quién es<select value={c.equipo_id ?? ""} onChange={(e) => setC({ ...c, equipo_id: e.target.value || null })}>
-          <option value="">De la empresa</option>{equipo.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}</select></label>
-        {c.equipo_id
-          ? <p className="meta">Para qué se usa: lo marca el puesto y los permisos de esta persona (Usuarios). Ahora: {c.uso === "closer" ? "Closer" : c.uso === "soporte" ? "Soporte" : "Setting"}.</p>
-          : <label>Para qué se usa<select value={c.uso ?? "setting"} onChange={(e) => setC({ ...c, uso: e.target.value as "setting" | "closer" | "soporte" })}>
-          <option value="setting">Setting: chats con leads (Conversaciones)</option>
-          <option value="closer">Closer: prellamadas y follow-ups, solo con quien ha agendado</option>
-          <option value="soporte">Coach: grupos de soporte con clientas</option></select></label>}
         <label className="wa-ck"><input type="checkbox" checked={!!c.principal && !(api && prueba)} disabled={api && prueba} onChange={(e) => setC({ ...c, principal: e.target.checked })} />Número principal de la empresa{api && prueba ? " (no disponible en modo prueba)" : ""}</label>
+        <p className="meta">{nuevo ? "Al guardarlo será de la empresa y solo lo verán los administradores. Sus funciones y quién más tiene acceso se eligen" : "Sus funciones y quién tiene acceso se eligen"} en <Link href="/configuracion/numeros">Números de WhatsApp</Link>.</p>
       </div>
       {api ? (
         <>

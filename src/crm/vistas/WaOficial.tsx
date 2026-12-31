@@ -3,11 +3,11 @@
 // que es lo único que se puede enviar cuando han pasado 24 h desde el último mensaje de la persona. Las reglas las aplica el servidor.
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { leerOficiales, leerPlantillas, leerSalida, type NumeroOficial, type PlantillaWa, type SalidaWa, type Uso } from "../datos";
+import { leerOficiales, leerPlantillas, leerSalida, type NumeroOficial, type PlantillaWa, type SalidaWa, type UsoEnvio } from "../datos";
 
 /** Por qué número saldrá la respuesta a esta persona. Se vuelve a mirar cuando cambia la conversación.
  *  El número de la API va aparte: se propone si la persona escribió ahí lo último y se le puede contestar; si no, el de siempre. Se puede cambiar a mano. */
-export function useSalida(empresa: string, persona: string | null, uso: Uso | undefined, cambio: number) {
+export function useSalida(empresa: string, persona: string | null, uso: UsoEnvio | undefined, cambio: number) {
   const [salida, setSalida] = useState<SalidaWa | null>(null);
   const [vez, setVez] = useState(0);
   const [elegida, setElegida] = useState<string | null>(null);
