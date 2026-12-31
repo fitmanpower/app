@@ -18,6 +18,9 @@ import { leerConversacionesTel, tel9De, type ConvTel } from "@/formularios/datos
 import { guardarLlamada, leerFivo, leerOfertas, leerRepescaCfg, leerVisibles, type FivoCita, type Oferta, type RepescaCfg, type Resultado, type Visibles } from "@/closer/datos";
 import { aDia, checksAlta, CHECKS_ALTA, CON_DIA, CON_MOTIVO, CON_PASO, deDia, esCierre, euros, faltas, fechaCorta, sinConfirmar, sinResultado, type CheckAlta } from "@/closer/logica";
 import { ModalResultado } from "@/closer/ModalResultado";
+import { ApuntarPago } from "@/closer/ApuntarPago";
+import { EnMarcha } from "@/productos/onboarding/EnMarcha";
+import "@/productos/productos.css";
 import { BloqueRevision, llamadaHecha } from "@/closer/Revision";
 import { cambiarCita } from "../datos";
 import { leerLlamada, type Llamada } from "../llamada";
@@ -62,6 +65,7 @@ export function FichaCita({ cita, agendas, equipo, pestana = "resumen", reagenda
   const [grabExtra, setGrabExtra] = useState<{ activacion: { ok?: boolean; motivo?: string } | null } | null>(null);
   /** Estado elegido, a falta de confirmar. */ const [pend, setPend] = useState<string | null>(null);
   const [paso, setPaso] = useState<{ inicial: Resultado | null; fup?: string } | null>(null);
+  const [pagando, setPagando] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [nota, setNota] = useState("");
   const [chat, setChat] = useState(false);
@@ -84,10 +88,10 @@ export function FichaCita({ cita, agendas, equipo, pestana = "resumen", reagenda
     supabase().from("mkt_grabaciones").select("activacion").eq("cita_id", inicial.id).maybeSingle().then(({ data }) => setGrabExtra(data as typeof grabExtra), () => {});
   }, [inicial.id, eid, aviso]);
   useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.key === "Escape" && !chat && !paso && !pend && !reag) onCerrar(); };
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape" && !chat && !paso && !pend && !reag && !pagando) onCerrar(); };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
-  }, [onCerrar, chat, paso, pend, reag]);
+  }, [onCerrar, chat, paso, pend, reag, pagando]);
   const agenda = agendas.find((a) => a.id === c.agenda_id);
   const persona = (id: string | null | undefined) => equipo.find((p) => p.id === id);
   // Solo las de venta llevan resultado, cierre y revisión; el resto está pendiente o realizada.
@@ -111,6 +115,8 @@ export function FichaCita({ cita, agendas, equipo, pestana = "resumen", reagenda
     catch (e) { aviso("No se pudo guardar: " + (e as Error).message); throw e; }
   }, [c]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Los pagos y el grupo los apunta la base de datos en la llamada: se vuelve a leer.
+  const releer = () => { leerLlamada(c.id).then((x) => { setC(x); onCambio(x); }, () => {}); };
   const elegirEstado = (k: string) => {
     if (venta && k === POR_REAGENDAR) return setReag("luego");
     if (venta && CON_PASO.includes(k)) return setPaso({ inicial: k as Resultado });
@@ -261,8 +267,15 @@ export function FichaCita({ cita, agendas, equipo, pestana = "resumen", reagenda
 
               {!venta && grabacion}
 
+              {venta && esCierre(c) && listo && !paso && c.persona_id && <section className="vl-sec">
+                <h3>{c.estado === "reserva" ? "Reserva" : "Alta del cliente"}</h3>
+                {puede && c.estado === "reserva" && <button type="button" className="btn primary" onClick={() => setPaso({ inicial: "cerrada" })}>💶 Ha pagado: cerrar la venta</button>}
+                {puede && c.estado === "cerrada" && !ch.pago && <button type="button" className="btn" onClick={() => setPagando(true)}>💶 Apuntar un pago</button>}
+                {puede && <EnMarcha key={c.estado} eid={eid} cita={c.id} reserva={c.estado === "reserva"} enlace onCambio={() => { if (!c.grupo_wa) releer(); }} />}
+              </section>}
+
               {venta && esCierre(c) && <section className="vl-sec">
-                <h3>Cierre y alta<span className="sp" />{puede && <button type="button" className="btn mini" onClick={() => setPaso({ inicial: c.estado as Resultado })}>Editar</button>}</h3>
+                <h3>Cierre<span className="sp" />{puede && <button type="button" className="btn mini" onClick={() => setPaso({ inicial: c.estado as Resultado })}>Editar</button>}</h3>
                 <dl className="fc-dl">
                   <div><dt>Oferta</dt><dd>{oferta?.nombre ?? "—"}</dd></div>
                   <div><dt>Pago</dt><dd>{c.pago_metodo ?? "—"}</dd></div>
@@ -357,6 +370,7 @@ export function FichaCita({ cita, agendas, equipo, pestana = "resumen", reagenda
       {paso && <ModalResultado llamada={c} coaches={coaches} cfg={cfg} inicial={paso.inicial} fupInicial={paso.fup} otros={sinResultado(c.estado) || !paso.inicial}
         titulo={paso.inicial ? undefined : "¿Cómo fue la llamada?"} onCerrar={() => setPaso(null)}
         onGuardar={async (cambios) => { await guardar(cambios); }} />}
+      {pagando && <ApuntarPago llamada={c} onCerrar={() => setPagando(false)} onGuardado={releer} />}
       {reag && listo && <Reagendar cita={c} equipo={equipo} vis={vis} venta={venta} inicial={reag} onCerrar={() => setReag(null)} onListo={aplicar} onChat={abrirChat} />}
       {chat && c.telefono && <ChatWhatsApp empresa={eid} telefono={c.telefono} nombre={c.nombre} conv={conv} uso="closer" filtroNum={numeros.length ? filtroNum : undefined} verSetter textoInicial={chatTexto} reunion={c} onCerrar={() => setChat(false)} />}
     </div>

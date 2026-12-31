@@ -19,6 +19,9 @@ import {
   metricas, pct, PERIODOS, porCompletar, rangoPeriodo, sinConfirmar, tocaEscribir, type Chip, type CheckAlta, type Periodo,
 } from "./logica";
 import { ModalResultado } from "./ModalResultado";
+import { ApuntarPago } from "./ApuntarPago";
+import { onboardingsDeCitas, type Onboarding } from "@/productos/onboarding/datos";
+import { resumenMarcha } from "@/productos/onboarding/enMarcha";
 import { ProductosProvider } from "@/productos/Contexto";
 import { VistaPrecios } from "@/productos/VistaPrecios";
 import "@/productos/productos.css";
@@ -70,6 +73,8 @@ export function VistaCloser() {
   const [reag, setReag] = useState<{ id: string; modo: "hora" | "luego" } | null>(null);
   const [revs, setRevs] = useState<Map<string, Revision>>(new Map());
   const [pedirRev, setPedirRev] = useState<LlamadaCloser | null>(null);
+  const [pago, setPago] = useState<LlamadaCloser | null>(null);
+  const [onbs, setOnbs] = useState<Map<string, Onboarding>>(new Map());
   const [soloRev, setSoloRev] = useState(false);
   const [soloWa, setSoloWa] = useState(false);
   const esRevisor = useEsRevisor();
@@ -166,6 +171,10 @@ export function VistaCloser() {
     }, () => {});
   }, [idsClave]);
   useEffect(() => { leerRevs(); }, [leerRevs]);
+
+  // Cómo va el onboarding de cada venta: se relee con las llamadas.
+  const ventasClave = useMemo(() => base.filter(esCierre).map((l) => l.id).sort().join(","), [base]);
+  useEffect(() => { if (ventasClave) onboardingsDeCitas(eid, ventasClave.split(",")).then(setOnbs, () => {}); }, [eid, ventasClave, ls]);
 
   const agendaDe = useMemo(() => new Map(agendas.map((a) => [a.id, a])), [agendas]);
   const origenDe = (l: LlamadaCloser) => (l.agenda_id ? agendaDe.get(l.agenda_id)?.nombre ?? "—" : "Llamada suelta");
@@ -391,7 +400,14 @@ export function VistaCloser() {
                       return vis.admin && (c.k === "pago" || c.k === "grupo")
                         ? <button key={c.k} type="button" className={ch[c.k] ? "ok" : "no"} onClick={() => tocarCheck(l, c.k)} title={t}>{ch[c.k] ? "✓" : "○"} {c.t}</button>
                         : <span key={c.k} className={ch[c.k] ? "ok" : "no"} title={t}>{ch[c.k] ? "✓" : "○"} {c.t}</span>;
-                    })}</div> : <span className="mut">—</span>}</td>
+                    })}</div> : <span className="mut">—</span>}
+                      {/* Un solo botón: lo siguiente que toca en esa venta. */}
+                      {esCierre(l) && ok && (() => {
+                        const o = onbs.get(l.id), m = o ? resumenMarcha(o) : null;
+                        if (m?.mal) return <button type="button" className="btn mini danger cl-paga" onClick={() => setFicha(l.id)} title="Algo de su alta no ha salido solo: ábrelo para arreglarlo">⚠ Revisar alta</button>;
+                        if (l.estado === "reserva") return <button type="button" className="btn mini primary cl-paga" onClick={() => setModal({ id: l.id, inicial: "cerrada", titulo: "Ha pagado: cierra la venta" })} title="Ha pagado el programa: apunta el pago y empieza su onboarding">💶 Ha pagado</button>;
+                        return <>{!ch.pago && <button type="button" className="btn mini cl-paga" onClick={() => setPago(l)} title="Ha pagado otra parte">💶 Apuntar pago</button>}{m && <small className="cl-importe">Onboarding: {m.t}</small>}</>;
+                      })()}</td>
                     <td className="cl-notas-celda">{(ult || fv) && <button type="button" className="frm-link cl-previa" onClick={() => setFicha(l.id)} title="Ver todas las notas y la grabación">
                       {ult ? <span>{ult.texto}</span> : fv?.resumen?.resumen ? <span>{fv.resumen.resumen}</span> : null}
                       {fv && <span className={"cl-fivo" + (fv.resumen?.resumen ? " ok" : "")} title={fv.resumen?.resumen ? "Tiene resumen de Fivo" : "Grabación sin resumen todavía"}>Fivo</span>}
@@ -413,9 +429,10 @@ export function VistaCloser() {
       </>}
 
       {enModal && modal && <ModalResultado llamada={enModal} coaches={coaches} cfg={cfg} inicial={modal.inicial} titulo={modal.titulo} otros={modal.otros} fupInicial={modal.fup} exigir={modal.exigir}
-        onCerrar={() => setModal(null)}
+        onCerrar={() => { setModal(null); leer(); }}
         onGuardar={(c) => guardar(enModal, c)} />}
-      {!modal && !reag && !chat && pendientes.length > 0 && <div className="cl-modal" role="presentation">
+      {pago && <ApuntarPago llamada={pago} onCerrar={() => setPago(null)} onGuardado={leer} />}
+      {!modal && !reag && !chat && !pago && pendientes.length > 0 && <div className="cl-modal" role="presentation">
         <div className="cl-modal-c cl-oblig" role="alertdialog" aria-label="Llamadas sin resultado">
           <div className="cl-modal-cab"><div><h2>Tienes {pendientes.length === 1 ? "1 llamada" : `${pendientes.length} llamadas`} por completar</h2>
             <small>Son de días anteriores y tienen que estar en las métricas. Rellena cada una para seguir.</small></div></div>

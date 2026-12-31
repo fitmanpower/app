@@ -312,3 +312,25 @@ tr.cl-con-falta>td:first-child{box-shadow:inset 3px 0 0 light-dark(#d92d20,#f970
 .cl-mas>button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;min-height:40px;border:0;background:none;padding:4px 0;font:inherit;font-size:13.5px;color:var(--ink);text-align:left;cursor:pointer}
 .cl-mas>button small{color:var(--mut);font-size:12.5px}.cl-mas>.cl-campos{margin-top:8px}
 .cl-elegido{margin:0;font-size:14px;display:flex;gap:8px;align-items:baseline}
+/* Apuntar una venta paso a paso */
+.cl-campos[hidden]{display:none}
+.cl-pasos{list-style:none;margin:0;padding:0;display:flex;gap:6px}.cl-pasos li{flex:1}
+.cl-pasos button{width:100%;border:0;border-top:3px solid var(--line);background:none;padding:8px 0 0;font:inherit;font-size:12.5px;font-weight:600;color:var(--mut);cursor:pointer;display:flex;gap:6px;align-items:center}
+.cl-pasos i{font-style:normal;font-weight:800}.cl-pasos .si button{border-top-color:var(--g)}.cl-pasos .si i{color:var(--g)}
+.cl-pasos button[aria-current=step]{border-top-color:var(--y,#f9b900);color:var(--ink);font-weight:800}
+.cl-pregunta{margin:4px 0 0;font-size:17px;font-weight:800}.cl-pregunta small{display:block;font-size:13px;font-weight:600;color:var(--mut)}
+.cl-productos,.cl-productos details>div{display:flex;flex-direction:column;gap:8px}
+.cl-productos button{border:2px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--bg);color:var(--ink);font:inherit;cursor:pointer;display:flex;justify-content:space-between;gap:12px;text-align:left}
+.cl-productos button:hover{border-color:var(--mut)}.cl-productos button[aria-checked=true]{border-color:var(--ink);background:var(--soft)}
+.cl-productos button span{font-weight:700;white-space:nowrap}
+.cl-productos summary{cursor:pointer;font-size:13px;font-weight:700;color:var(--mut);padding:4px 0}.cl-productos details[open] summary{margin-bottom:6px}
+.cl-pagado{margin-top:10px}
+.cl-campos label small{font-weight:400}
+.cl-paga{display:block;margin-top:6px}
+.cl-pendientes{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.cl-pendientes label{display:flex;gap:10px;align-items:center;border:2px solid var(--line);border-radius:12px;padding:11px 14px;cursor:pointer}
+.cl-pendientes label:has(input:checked){border-color:var(--ink);background:var(--soft)}
+.cl-pendientes span{flex:1;display:flex;flex-direction:column}.cl-pendientes small{color:var(--mut)}.cl-pendientes small.rojo{color:light-dark(#a1261b,#ea8d85);font-weight:700}
+@media (max-width:700px){.cl-pasos button{font-size:11.5px}.cl-pasos i{display:none}}
+.cl-campos .cl-izq { justify-self: start; text-align: left; }
+.cl-modal-pie .pr-izq { white-space: nowrap; }

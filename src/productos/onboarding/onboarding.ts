@@ -129,6 +129,7 @@ export type Resultado = { ok: boolean | null; detalle: string; at: string };
 export type Contenido = {
   bienvenida: { titulo: string; texto: string }; /** Hay que hacerlos en orden. */ orden: boolean; pasos: Paso[]; flujo: Regla[];
   fin: { titulo: string; texto: string }; /** La app, cuando exista. Sin enlaces no se enseña. */ app: { ios: string; android: string; texto: string };
+  /** Ha pagado una reserva y solo se le ha creado el grupo: nada más se mueve hasta que se cierre la venta. */ soloGrupo?: boolean;
 };
 export const VARIABLES: { k: string; t: string; ej: string }[] = [
   { k: "nombre", t: "Nombre", ej: "Lucía" }, { k: "nombre_completo", t: "Nombre y apellidos", ej: "Lucía Pérez" }, { k: "programa", t: "Programa", ej: "Programa 6 meses" },
@@ -195,7 +196,7 @@ function flujoDeAntes(c: Viejo): Regla[] {
 /** Completa lo guardado con lo que falte (contenidos de una versión anterior). */
 export function conBase(c: (Partial<Contenido> & Viejo) | null | undefined): Contenido {
   const b = contenidoNuevo();
-  return { bienvenida: { ...b.bienvenida, ...c?.bienvenida }, orden: c?.orden ?? true, pasos: c?.pasos ?? [], fin: { ...b.fin, ...c?.fin }, app: { ...b.app, ...c?.app },
+  return { bienvenida: { ...b.bienvenida, ...c?.bienvenida }, orden: c?.orden ?? true, pasos: c?.pasos ?? [], fin: { ...b.fin, ...c?.fin }, app: { ...b.app, ...c?.app }, ...(c?.soloGrupo ? { soloGrupo: true } : {}),
     flujo: c?.flujo ? c.flujo.map((r) => ({ ...r, haz: r.haz.map((a) => (a.tipo === "grupo" ? { ...GRUPO_BASE, ...a } : a)) })) : c ? flujoDeAntes(c) : [] };
 }
 /** ¿Lo escribe la IA? Al equipo nunca. */
@@ -292,7 +293,7 @@ export function webFuera(u: string | null | undefined): u is string {
 export type Hechos = Record<string, { at: string; por?: string } | undefined>;
 /** Las pantallas intermedias no son un paso más: ni se numeran ni hacen falta para acabar. */
 export const cuenta = (p: { tipo: TipoPaso }) => p.tipo !== "intermedio";
-export const completo = (c: Contenido, h: Hechos) => c.pasos.every((p) => p.opcional || !cuenta(p) || h[p.id]);
+export const completo = (c: Contenido, h: Hechos) => !c.soloGrupo && c.pasos.every((p) => p.opcional || !cuenta(p) || h[p.id]);
 /** Con orden, un paso se abre cuando están hechos los obligatorios de antes. */
 export const abierto = (c: Contenido, h: Hechos, id: string) => !c.orden || c.pasos.slice(0, c.pasos.findIndex((p) => p.id === id)).every((p) => p.opcional || h[p.id]);
 export const avance = (c: Contenido, h: Hechos) => ({ hechos: c.pasos.filter((p) => cuenta(p) && h[p.id]).length, total: c.pasos.filter(cuenta).length });
@@ -312,6 +313,7 @@ export const espera = (a: { n: number; u: Unidad }, desde: number) => new Date(d
 export const deDia = (ahora: number) => { const h = Number(new Date(ahora).toLocaleString("en-GB", { hour: "2-digit", hour12: false, timeZone: "Europe/Madrid" })); return h >= 9 && h < 21; };
 /** Reglas que tienen algo que hacer ahora. «nueva» = salta en este momento. */
 export function tocan(c: Contenido, m: Momento, ahora: number): { r: Regla; nueva: boolean }[] {
+  if (c.soloGrupo) return [];
   const ult = Math.max(Date.parse(m.creado), ...Object.values(m.hechos).map((h) => (h ? Date.parse(h.at) : 0)));
   return c.flujo.flatMap((r): { r: Regla; nueva: boolean }[] => {
     const s = m.marcha[r.id], q = r.cuando;

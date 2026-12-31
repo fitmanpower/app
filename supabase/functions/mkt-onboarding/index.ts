@@ -1,9 +1,11 @@
 // Onboarding: empezar el de un cliente, sus pasos y su automatización («cuando pase esto, haz esto»): grupo de WhatsApp, mensajes, emails, esperas, menú… La lógica común está en onboarding.ts y clientes/ (copias: npm run copiar-onboarding).
 //   POST ?accion=preparar  (JWT) {empresa, compra, plantilla}   quién entraría en el grupo y si ya hay uno de la prellamada
 //   POST ?accion=crear     (JWT) {empresa, compra, plantilla, grupo?: "previo" | "nuevo" | "no"}
+//   POST ?accion=reservar  (JWT) {empresa, compra, plantilla}   ha pagado una reserva: solo su grupo. Al cerrar la venta, «crear» sigue con él
 //   POST ?accion=enlace    (JWT) {empresa, plantilla, nombre, telefono?, email?, programa?, coach?, auto}   para alguien sin venta
 //   POST ?accion=respuestas (JWT) {id}                  lo que ha contestado
 //   POST ?accion=grupo     (JWT) {id, modo: "nuevo" | "previo" | "enlace" | "faltan" | "dentro", url?}
+//   POST ?accion=amano     (JWT) {id, que}   lo que falló ya lo ha hecho alguien a mano
 //   POST ?accion=marcar    (JWT) {id, paso, hecho}      POST ?accion=repetir (JWT) {id, que}      POST ?accion=reenviar | anular (JWT) {id}
 //   POST ?accion=leer      {t}                          lo que ve el cliente con su enlace
 //   POST ?accion=hecho     {t, paso}                    POST ?accion=evaluacion {t, paso, a}
@@ -560,7 +562,8 @@ async function ejemplo(req: Request, p: P): Promise<Escrito> {
 }
 async function preparar(req: Request, p: P) {
   const { o } = await borrador(req, p);
-  if (!grupoDe(o.contenido)) return { grupo: null };
+  // Con el grupo ya creado en la reserva no hay nada que elegir.
+  if (!grupoDe(o.contenido) || (await enEspera(o))?.grupo.jid) return { grupo: null };
   const [pl, previo] = await Promise.all([planGrupo(o), grupoPrevio(o)]);
   return { grupo: { crea: pl.creador ? nombreNum(pl.creador) : null, entran: pl.entran.map((e) => ({ quien: e.quien, clave: e.clave, admin: pl.admins.some((t) => tel9(t) === tel9(e.tel)) })), sin_tel: pl.sinTel, previo: previo ? previo.nombre : null } };
 }
@@ -570,13 +573,44 @@ async function emailEnlace(o: Onb): Promise<boolean> {
   return await enviarEmail(db, o.empresa_id, { para: o.cliente_email, asunto: rellenar(suyo?.asunto || "Tus primeros pasos", varsDe(o)), texto: suyo ? rellenar(suyo.texto, varsDe(o)) : `¡Hola, ${varsDe(o).nombre}!\n\nEstos son tus primeros pasos para empezar${o.programa ? ` *${o.programa}*` : ""}. Los puedes hacer desde el móvil y volver cuando quieras con este mismo enlace.`, boton: { url: enlaceDe(o), t: "Empezar" }, adjunto: null })
     .catch((e) => { console.error("email", err(e)); return false; });
 }
-async function crear(req: Request, p: P) {
-  const { fila, o: b } = await borrador(req, p), g: Grupo = p.grupo === "no" ? { no: true } : p.grupo === "previo" || p.grupo === "nuevo" ? { modo: p.grupo } : {};
-  const { data, error } = await db.from("mkt_onboardings").insert({ ...fila, grupo: g }).select("*").single();
-  if (error?.code === "23505") throw new Aviso("Esta venta ya tiene un onboarding en marcha");
+/** El que se quedó solo con su grupo al pagar la reserva: el de esta venta o, si la reserva se deshizo y se volvió a vender, el que quedó suelto de esa persona. */
+async function enEspera(o: Pick<Onb, "empresa_id" | "compra_id" | "persona_id">): Promise<Onb | null> {
+  if (!o.persona_id) return null;
+  const { data, error } = await db.from("mkt_onboardings").select("*").eq("empresa_id", o.empresa_id).eq("persona_id", o.persona_id).eq("estado", "en_curso").eq("contenido->>soloGrupo", "true").order("created_at", { ascending: false }).limit(10); mal(error);
+  const xs = (data ?? []) as Fila[], x = xs.find((y) => y.compra_id === o.compra_id) ?? xs.find((y) => !y.compra_id);
+  return x ? alDia(x) : null;
+}
+const creandose = (g: Grupo) => g.estado === "creando" && Date.now() - Date.parse(g.at ?? "") < 5 * MIN;
+/** Ha pagado una reserva: se crea su grupo y nada más. */
+async function reservar(req: Request, p: P) {
+  const { fila, o: b } = await borrador(req, p), ya = await enEspera(b), contenido = { ...fila.contenido, soloGrupo: true };
+  if (ya && creandose(ya.grupo)) return { id: ya.id };
+  const { data, error } = ya ? await db.from("mkt_onboardings").update({ ...fila, contenido }).eq("id", ya.id).eq("contenido->>soloGrupo", "true").select("id").maybeSingle() : await db.from("mkt_onboardings").insert({ ...fila, contenido, grupo: {} }).select("id").single();
+  if (error?.code === "23505" || (!error && !data)) throw new Aviso("Esta venta ya tiene un onboarding en marcha");
   mal(error);
-  aparte(correr(data!.id));
-  const hace = b.contenido.flujo.filter((r) => r.cuando.t === "empieza").flatMap((r) => r.haz).filter((a) => a.tipo !== "esperar" && !(a.tipo === "grupo" && g.no)).map((a) => resumenAccion(a));
+  const id = data!.id as string, a = grupoDe(contenido) ?? { id: "grupo", tipo: "grupo" as const, ...GRUPO_BASE };
+  // Lo ha pedido el closer: no cuenta la condición «Solo si», que depende de lo que el cliente aún no ha contestado.
+  if (!ya?.grupo.jid) aparte((async () => {
+    const o = await releer(id); await poner(o, "acciones", a.id, { ok: null, detalle: "En marcha…", at: iso() });
+    const r = await hacer(o, a, {}, true).catch((e) => ({ ok: false, detalle: err(e) })); await poner(o, "acciones", a.id, { ...r, at: iso() });
+  })());
+  return { id };
+}
+async function crear(req: Request, p: P) {
+  const { fila, o: b } = await borrador(req, p), g: Grupo = p.grupo === "no" ? { no: true } : p.grupo === "previo" || p.grupo === "nuevo" ? { modo: p.grupo } : {}, ya = await enEspera(b);
+  if (ya) {
+    const { data: c, error: e0 } = await db.from("mkt_compras").select("estado").eq("id", fila.compra_id).single(); mal(e0);
+    if (c!.estado !== "activa") throw new Aviso("Todavía es una reserva: su onboarding empieza al marcar la venta como cerrada");
+    if (creandose(ya.grupo)) throw new Aviso("Se está creando su grupo de WhatsApp. Prueba otra vez en un momento.");
+  }
+  // Con reserva se sigue con el mismo: conserva su grupo y cuenta desde hoy.
+  const { data, error } = ya ? await db.from("mkt_onboardings").update({ ...fila, created_at: iso(), ...(ya.grupo.jid ? {} : { grupo: g }) }).eq("id", ya.id).eq("contenido->>soloGrupo", "true").select("*").maybeSingle()
+    : await db.from("mkt_onboardings").insert({ ...fila, grupo: g }).select("*").single();
+  if (error?.code === "23505" || (!error && !data)) throw new Aviso("Esta venta ya tiene un onboarding en marcha");
+  mal(error);
+  // En la reserva muchas veces no se sabía el coach: entra ahora, antes de que se le escriba.
+  aparte((async () => { if (ya?.grupo.jid) await montarGrupo(data!.id, "faltan").catch((e) => console.error("faltan", err(e))); await correr(data!.id); })());
+  const hace = b.contenido.flujo.filter((r) => r.cuando.t === "empieza").flatMap((r) => r.haz).filter((a) => a.tipo !== "esperar" && !(a.tipo === "grupo" && (g.no || ya?.grupo.jid))).map((a) => resumenAccion(a));
   return { id: data!.id, enlace: enlaceDe(data!), hace, email: null, para: null };
 }
 /** Sin venta ni ficha: su enlace, con el contrato que se acaba de preparar para él y, si se pide, lo automático. */
@@ -640,6 +674,13 @@ async function repetir(req: Request, p: P) {
   const t = await turno(o.id); if (!t) throw new Aviso("Se está moviendo ahora mismo: prueba en un minuto");
   try { const n = await releer(o.id), v = await repasar(n); await una(n, a, v.respuestas, true); } finally { await t.suelta(); }
   return { accion: (await releer(o.id)).acciones[a.id] };
+}
+/** «Ya lo he hecho yo»: deja de salir como fallido y no se repite. */
+async function amano(req: Request, p: P) {
+  const o = await suyo(req, p.id), a = accionesDe(o.contenido).find((x) => x.id === p.que);
+  if (!a || a.tipo === "grupo" || o.acciones[a.id]?.ok !== false) throw new Aviso("Eso ya no está pendiente");
+  await poner(o, "acciones", a.id, { ok: true, detalle: "Hecho a mano", at: iso() });
+  return { ok: true };
 }
 async function anular(req: Request, p: P) {
   const o = await suyo(req, p.id);
@@ -866,6 +907,8 @@ Deno.serve(async (req) => {
     if (accion === "ejemplo") return json(await ejemplo(req, p));
     if (accion === "preparar") return json(await preparar(req, p));
     if (accion === "crear") return json(await crear(req, p));
+    if (accion === "reservar") return json(await reservar(req, p));
+    if (accion === "amano") return json(await amano(req, p));
     if (accion === "enlace") return json(await enlaceSuelto(req, p));
     if (accion === "respuestas") return json(await respuestas(req, p));
     if (accion === "grupo") return json(await grupo(req, p));
