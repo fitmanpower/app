@@ -5,8 +5,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { supabase } from "@/lib/supabase";
 import {
-  estadoNumeros, fechaHora, leerAjustes, leerAlertas, leerCampanas, leerGrupos, leerPlantillas, marcarVistas, sincronizarGrupos,
-  type Ajustes, type Alerta, type Campana, type Grupo, type NumeroWA, type Plantilla,
+  estadoNumeros, fechaHora, leerAjustes, leerAlertas, leerCampanas, leerCarpetas, leerGrupos, leerPlantillas, marcarVistas, sincronizarGrupos,
+  type Ajustes, type Alerta, type Campana, type Carpeta, type Grupo, type NumeroWA, type Plantilla,
 } from "./datos";
 import { Campanas } from "./Campanas";
 import { Ajustes as AjustesGlobales } from "./Automatizaciones";
@@ -14,7 +14,7 @@ import { IconoComunidad } from "./Icono";
 import { WhatsappNumeros } from "@/marketing/vistas/configuracion/WhatsappNumeros";
 
 export type Datos = {
-  campanas: Campana[]; grupos: Grupo[]; plantillas: Plantilla[]; ajustes: Ajustes | null;
+  campanas: Campana[]; carpetas: Carpeta[]; grupos: Grupo[]; plantillas: Plantilla[]; ajustes: Ajustes | null;
   recargar: () => Promise<void>; editor: boolean;
 };
 
@@ -35,12 +35,13 @@ export function VistaComunidades() {
   const eid = sesion.empresaId;
 
   const [campanas, setCampanas] = useState<Campana[]>([]);
+  const [carpetas, setCarpetas] = useState<Carpeta[]>([]);
   const [grupos, setGrupos] = useState<Grupo[]>([]);
   const [plantillas, setPlantillas] = useState<Plantilla[]>([]);
   const [ajustes, setAjustes] = useState<Ajustes | null>(null);
   const [cargado, setCargado] = useState(false);
-  const recargar = useCallback(() => Promise.all([leerCampanas(eid), leerGrupos(eid), leerPlantillas(eid), leerAjustes(eid)])
-    .then(([c, g, p, a]) => { setCampanas(c); setGrupos(g); setPlantillas(p); setAjustes(a); }, (e) => aviso((e as Error).message))
+  const recargar = useCallback(() => Promise.all([leerCampanas(eid), leerGrupos(eid), leerPlantillas(eid), leerAjustes(eid), leerCarpetas(eid).catch(() => [])])
+    .then(([c, g, p, a, k]) => { setCarpetas(k); setCampanas(c); setGrupos(g); setPlantillas(p); setAjustes(a); }, (e) => aviso((e as Error).message))
     .finally(() => setCargado(true)), [eid, aviso]);
   useEffect(() => { void recargar(); }, [recargar]);
 
@@ -77,7 +78,7 @@ export function VistaComunidades() {
   const total = numeros?.length ?? 0;
   const semaforo = numeros === null ? "gr" : total === 0 ? "r" : conectados === total ? "g" : conectados === 0 ? "r" : "a";
   const ultima = numeros?.map((n) => n.comprobado_at).filter(Boolean).sort().pop() ?? null;
-  const d: Datos = { campanas, grupos, plantillas, ajustes, recargar, editor };
+  const d: Datos = { campanas, carpetas, grupos, plantillas, ajustes, recargar, editor };
 
   const sincronizar = async (numero?: string) => {
     setSinc(true);

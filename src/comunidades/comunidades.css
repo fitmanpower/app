@@ -24,6 +24,19 @@
 .com-card{display:flex;flex-direction:column;gap:8px;align-items:flex-start;border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--bg);cursor:pointer}
 .com-card:hover{border-color:var(--ink)}
 .com-card .t{display:flex;gap:8px;align-items:center;justify-content:space-between;width:100%}
+.com-card .pie{display:flex;flex-wrap:wrap;align-items:center;gap:8px;width:100%;cursor:default}
+.com .com-card .pie select{margin-left:auto;max-width:150px;padding:5px 8px;font-size:12.5px}
+.com-card.arrastrada{opacity:.45}
+.com-card.encima,.com-carpetas button.encima{outline:2px solid var(--y);outline-offset:1px}
+/* Carpetas: igual que en Lead magnets */
+.com-carpetas{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 14px}
+.com-carpetas button{border:1px solid var(--line);border-radius:999px;background:transparent;color:var(--ink);font:inherit;font-size:14px;font-weight:600;padding:8px 14px;min-height:40px;max-width:100%;overflow-wrap:anywhere;cursor:pointer}
+.com-carpetas button:hover{background:var(--soft)}
+.com-carpetas button[aria-pressed=true]{background:light-dark(#fff4d1,#352c0d);border-color:transparent;font-weight:700}
+.com-carpetas small{color:var(--mut);font-size:12px;margin-left:2px}
+.com-carpetas .nueva{border-style:dashed;color:var(--mut)}
+.com-carpeta{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-bottom:12px}
+.com-carpeta h2{flex:1 1 110px;min-width:0;margin:0;font-size:17px;overflow-wrap:anywhere}
 .com-kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;width:100%}
 .com-kpis.grande{grid-template-columns:repeat(auto-fill,minmax(120px,1fr));margin:0 0 14px}
 .com-kpis>div{display:flex;flex-direction:column;background:var(--soft);border-radius:8px;padding:7px 9px}
