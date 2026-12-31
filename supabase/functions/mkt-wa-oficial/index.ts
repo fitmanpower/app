@@ -5,11 +5,16 @@
 //   POST ?accion=comprobar         (otras funciones, x-sync-key, body {eid, numero}) comprueba token, cuenta y número, y lo activa o no
 //   POST ?accion=media             (otras funciones, x-sync-key, body {eid, mid}) copia a la app un archivo recibido
 //   POST ?accion=plantillas        (JWT miembro, body {empresa, numero}) plantillas aprobadas de la cuenta que paga
+//   POST ?accion=plantillas_cuenta (JWT admin, body {empresa, numero}) todas, con su estado y el motivo si la rechazan
+//   POST ?accion=plantilla_crear   (JWT admin, body {empresa, numero, plantilla}) la envía a revisión de Meta
+//   POST ?accion=plantilla_subida  (JWT admin, body {empresa, nombre}) dónde subir la foto, el vídeo o el PDF
+//   POST ?accion=plantilla_archivo (JWT admin, body {empresa, numero, nombre, idioma, archivo}) archivo con el que se envía una que ya existe
 //   POST ?accion=recepcion         (JWT admin, body {empresa, numero, activar}) alta o baja de NUESTRA app en los avisos de esa cuenta
 // Nunca registra, da de baja ni migra números, ni cambia su PIN.
 // Despliegue con verify_jwt = false: Meta no manda JWT; cada acción comprueba lo suyo.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { comprobarNumero, copiarMediaOficial, enviarOficial, motivo, numeroOficial, plantillasOficiales, recepcion } from "./meta.ts";
+import { archivoPlantilla, archivosDe, crearPlantilla, plantillasCuenta, subidaPlantilla } from "./plantillas.ts";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -28,6 +33,7 @@ async function miembro(req: Request, eid: string, admin = false) {
   if (error || !data.user) throw new Error("Sesión no válida");
   const { data: m } = await db.from("mkt_miembros").select("rol").eq("empresa_id", eid).eq("user_id", data.user.id).maybeSingle();
   if (!m || (admin && m.rol !== "admin")) throw new Error(admin ? "Solo un administrador puede hacer esto" : "Sin acceso");
+  return data.user.id;
 }
 const enSegundoPlano = (p: Promise<unknown>) => {
   // deno-lint-ignore no-explicit-any
@@ -181,7 +187,19 @@ Deno.serve(async (req) => {
       if (!((suyo ?? []) as string[]).includes(numero)) await miembro(req, eid, true); // los de empresa, solo administradores
       const n = await numeroOficial(db, eid, numero);
       if (!n) return json({ error: "Ese número no está conectado por la API oficial" }, 400);
-      return json({ plantillas: await plantillasOficiales(db, n) });
+      // Con su archivo guardado, las de foto, vídeo o PDF se envían como las demás. «archivo» = ya lo tiene.
+      const [l, archivos] = await Promise.all([plantillasOficiales(db, n), archivosDe(db, n)]);
+      return json({ plantillas: l.map((p) => { const a = p.media ? archivos.get(`${p.nombre}|${p.idioma}`) : null; return { ...p, archivo: a ? { nombre: a.nombre, mime: a.mime } : null, no_vale: a ? null : p.no_vale }; }) });
+    }
+    if (["plantillas_cuenta", "plantilla_crear", "plantilla_subida", "plantilla_archivo"].includes(accion)) {
+      await miembro(req, eid, true);
+      if (accion === "plantilla_subida") return json(await subidaPlantilla(db, eid, String(body.nombre ?? "archivo")));
+      const n = await numeroOficial(db, eid, numero);
+      if (!n) return json({ error: "Ese número no está conectado por la API oficial" }, 400);
+      if (accion === "plantillas_cuenta") return json({ plantillas: await plantillasCuenta(db, n) });
+      if (accion === "plantilla_crear") return json(await crearPlantilla(db, n, body.plantilla));
+      await archivoPlantilla(db, n, String(body.nombre ?? ""), String(body.idioma ?? ""), body.archivo);
+      return json({ ok: true });
     }
     if (accion === "recepcion") {
       await miembro(req, eid, true);

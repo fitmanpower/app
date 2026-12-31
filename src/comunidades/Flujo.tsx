@@ -41,7 +41,7 @@ const MEDIA = {
 const deMime = (m: string) => (m.startsWith("audio/") ? null : (Object.keys(MEDIA) as (keyof typeof MEDIA)[]).find((k) => MEDIA[k].vale(m)));
 
 /** Archivo ya guardado con la plantilla (Plantillas de WhatsApp): mkt-wa-oficial lo pone solo si aquí no se sube otro. */
-const guardadoDe = (p?: PlantillaWa) => (p as { archivo?: { nombre: string } | null } | undefined)?.archivo ?? null;
+const guardadoDe = (p?: PlantillaWa) => p?.archivo ?? null;
 
 /** Elegir y subir el archivo de un mensaje. tipo = el que pide la plantilla; sin él vale vídeo, foto, PDF o audio. */
 function Archivo({ m, tipo, onCambio }: { m: MensajeFlujo; tipo?: keyof typeof MEDIA; onCambio: (x: Partial<MensajeFlujo>) => void }) {

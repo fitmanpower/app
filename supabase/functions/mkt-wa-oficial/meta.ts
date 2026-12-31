@@ -10,7 +10,7 @@ type Any = any;
 export const GRAPH = "https://graph.facebook.com/v26.0";
 /** Cuenta de Funnelchat, que usa el mismo número en producción: la app no puede llegar a ella ni tocar sus suscripciones. */
 export const CUENTA_AJENA = "1661434902687603";
-const BUCKET = "mkt-wa";
+export const BUCKET = "mkt-wa";
 
 export type NumeroOficial = { empresa_id: string; numero: string; phone_number_id: string | null; waba_id: string | null; token_at: string | null; activo: boolean; prueba: boolean };
 export async function numeroOficial(db: SupabaseClient, eid: string, numero: string): Promise<NumeroOficial | null> {
@@ -46,7 +46,7 @@ export class ErrorMeta extends Error {
 export async function graph(token: string, ruta: string, init: RequestInit = {}): Promise<Any> {
   let r: Response, j: Any;
   try {
-    r = await fetch(`${GRAPH}/${ruta}`, { ...init, headers: { authorization: `Bearer ${token}`, ...(init.headers ?? {}) }, signal: AbortSignal.timeout(15000) });
+    r = await fetch(`${GRAPH}/${ruta}`, { ...init, headers: { authorization: `Bearer ${token}`, ...(init.headers ?? {}) }, signal: init.signal ?? AbortSignal.timeout(15000) });
     j = await r.json().catch(() => null);
   } catch { throw new ErrorMeta("Meta no ha contestado. Prueba en un momento", false); }
   if (!r.ok || j?.error) {
@@ -155,7 +155,7 @@ export function leerPlantilla(t: Any): Plantilla {
   const otro = formato !== "TEXT" && !lleva ? "lleva una cabecera que la app no sabe enviar"
     : vars(String(cab?.text ?? "")).length ? "lleva variables en la cabecera"
     : botones.some((b) => /\{\{/.test(String(b.url ?? "")) || !["URL", "QUICK_REPLY", "PHONE_NUMBER"].includes(String(b.type).toUpperCase())) ? "lleva un botón con datos variables" : null;
-  const no_vale = otro ?? (lleva ? "lleva una imagen, vídeo o documento de cabecera" : null);
+  const no_vale = otro ?? (lleva ? "le falta el archivo que lleva arriba (Configuración › Plantillas de WhatsApp)" : null);
   return { nombre: t.name, idioma: t.language, categoria: String(t.category ?? ""), cuerpo, cabecera: String(cab?.text ?? ""), pie: String(c("FOOTER")?.text ?? ""),
     variables: vars(cuerpo), con_nombre: String(t.parameter_format ?? "").toUpperCase() === "NAMED", no_vale, media: otro ? null : lleva };
 }
@@ -176,6 +176,15 @@ async function plantillaPara(db: SupabaseClient, n: NumeroOficial, nombre: strin
   const r = recientes.get(claveDe(n, nombre, idioma));
   if (r && Date.now() - r.at < 5 * 60e3) return { p: r.p, reciente: true };
   return { p: (await plantillasOficiales(db, n, nombre)).find((x) => x.idioma === idioma) ?? null, reciente: false };
+}
+/** Archivo con el que se envía una plantilla que lo lleva arriba: el guardado en Configuración › Plantillas de WhatsApp. */
+async function archivoGuardado(db: SupabaseClient, n: NumeroOficial, nombre: string, idioma: string): Promise<{ url: string; mime: string; nombre: string; adjunto: string }> {
+  const { data: a, error } = await db.from("mkt_wa_plantilla_archivos").select("ruta,mime,archivo").eq("empresa_id", n.empresa_id).eq("waba_id", n.waba_id ?? "").eq("nombre", nombre).eq("idioma", idioma).maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!a) throw new Error("A esa plantilla le falta el archivo que lleva arriba: súbelo en Configuración › Plantillas de WhatsApp");
+  const { data: f, error: e2 } = await db.storage.from(BUCKET).createSignedUrl(a.ruta, 3600);
+  if (e2 || !f) throw new Error("No se ha podido leer el archivo de la plantilla");
+  return { url: f.signedUrl, mime: a.mime, nombre: a.archivo, adjunto: `st:${a.ruta}|${a.mime}|${a.archivo}` };
 }
 const unaLinea = (t: string) => t.replace(/\s*\n+\s*/g, " · ").replace(/\t/g, " ").replace(/ {4,}/g, "   ").slice(0, 1000);
 export function montarPlantilla(p: Plantilla, valores: string[], media?: { url: string; mime: string; nombre: string } | null): { envio: Any; texto: string } {
@@ -229,8 +238,9 @@ export async function enviarOficial(db: SupabaseClient, o: EnvioOficial): Promis
       const { p, reciente } = await plantillaPara(db, n, c.nombre, c.idioma);
       if (reciente) deMemoria = claveDe(n, c.nombre, c.idioma);
       if (!p) return { ok: false, codigo: "plantilla", error: `La plantilla «${c.nombre}» (${c.idioma}) no está aprobada en la cuenta que paga` };
-      const m = montarPlantilla(p, c.valores, c.media);
-      cuerpo = { type: "template", template: m.envio }; texto = m.texto; adjunto = c.media?.adjunto ?? null;
+      const media = p.media && !c.media ? await archivoGuardado(db, n, c.nombre, c.idioma) : c.media;
+      const m = montarPlantilla(p, c.valores, media);
+      cuerpo = { type: "template", template: m.envio }; texto = m.texto; adjunto = media?.adjunto ?? null;
     } catch (e) { return { ok: false, codigo: "plantilla", error: (e as Error).message }; }
   }
 

@@ -2,6 +2,7 @@
 // Números de WhatsApp por la API oficial de Meta en Conversaciones: desde qué número se contesta y las plantillas aprobadas,
 // que es lo único que se puede enviar cuando han pasado 24 h desde el último mensaje de la persona. Las reglas las aplica el servidor.
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { leerOficiales, leerPlantillas, leerSalida, type NumeroOficial, type PlantillaWa, type SalidaWa, type Uso } from "../datos";
 
 /** Por qué número saldrá la respuesta a esta persona. Se vuelve a mirar cuando cambia la conversación.
@@ -75,16 +76,16 @@ export function EnviarPlantilla({ empresa, numero, alEnviar, boton = "Enviar pla
   };
   if (error) return <p className="crm-adj-error">No se pudieron leer las plantillas: {error}</p>;
   if (!lista) return <p className="meta">Leyendo las plantillas aprobadas…</p>;
-  if (!lista.length) return <p className="meta">No hay ninguna plantilla aprobada en la cuenta que paga. Créala en WhatsApp Manager.</p>;
+  if (!lista.length) return <p className="meta">No hay ninguna plantilla aprobada. Créala en <Link href="/configuracion/plantillas-whatsapp">Plantillas de WhatsApp</Link>.</p>;
   return (
     <div className="wa-plantilla">
       <label>Plantilla aprobada
         <select value={sel} onChange={(e) => { setSel(e.target.value); setValores([]); }}>
           <option value="">Elige una…</option>
-          {lista.map((x) => <option key={clave(x)} value={clave(x)} disabled={!!x.no_vale}>{x.nombre} ({x.idioma}){x.no_vale ? `: ${x.no_vale}` : ""}</option>)}
+          {lista.map((x) => <option key={clave(x)} value={clave(x)} disabled={!!x.no_vale}>{x.media ? { image: "📷 ", video: "🎥 ", document: "📄 " }[x.media] : ""}{x.nombre} ({x.idioma}){x.no_vale ? `: ${x.no_vale}` : ""}</option>)}
         </select></label>
       {p?.variables.map((v, i) => <label key={v}>Hueco {`{{${v}}}`}<input value={valores[i] ?? ""} onChange={(e) => setValores((x) => p.variables.map((_, j) => (j === i ? e.target.value : x[j] ?? "")))} /></label>)}
-      {p && <div className="wa-plantilla-vista">{entera}</div>}
+      {p && <div className="wa-plantilla-vista">{p.archivo && <b>{{ image: "📷 Foto", video: "🎥 Vídeo", document: "📄 PDF" }[p.media ?? "document"]}: {p.archivo.nombre}{"\n\n"}</b>}{entera}</div>}
       <button type="button" className="btn primary" disabled={!listo || disabled} onClick={enviar}>{boton}</button>
     </div>
   );
