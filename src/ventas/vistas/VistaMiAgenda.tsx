@@ -7,12 +7,14 @@ import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { useMarketing } from "@/marketing/Contexto";
 import { leerAgendas, leerCitas, leerEquipo } from "../datos";
-import { ACTIVAS, ESTADOS_CITA, franjasDia, type Agenda, type Cita, type Franja, type Horario, type Persona } from "../logica";
+import { ACTIVAS, ESTADOS_CITA, POR_REAGENDAR, franjasDia, type Agenda, type Cita, type Franja, type Horario, type Persona } from "../logica";
 import { ESTADOS_SIMPLES, estadoSimple, tipoCita, tipoInfo } from "../tipos";
 import { MisConexiones } from "@/ventas/MisConexiones";
 import { MiWhatsapp } from "@/crm/vistas/MiWhatsapp";
 import { ContratosPersona } from "@/productos/contratos/ContratosPersona";
 import { NuevaLlamada } from "./NuevaLlamada";
+import { BotonReagendar } from "./BotonReagendar";
+import { FichaCita } from "./FichaCita";
 
 const DIAS = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
 const ORDEN_SEMANA = ["1", "2", "3", "4", "5", "6", "0"] as const;
@@ -30,6 +32,8 @@ export function VistaMiAgenda() {
   const [agendas, setAgendas] = useState<Agenda[]>([]);
   const [semana, setSemana] = useState(false);
   const [nueva, setNueva] = useState(false);
+  const [equipo, setEquipo] = useState<Persona[]>([]);
+  const [ficha, setFicha] = useState<{ cita: Cita; reag: "hora" | "luego" | null } | null>(null);
 
   const cargar = useCallback(() => {
     const e = sesion.empresaId;
@@ -38,7 +42,7 @@ export function VistaMiAgenda() {
       .then(() => Promise.all([leerEquipo(e), leerAgendas(e), leerCitas(e, new Date(Date.now() - 864e5).toISOString(), hoyMas(30).toISOString())]))
       .then(([eq, ag, cs]) => {
         const p = eq.find((x) => x.user_id === sesion.userId) ?? null;
-        setYo(p); setAgendas(ag);
+        setYo(p); setAgendas(ag); setEquipo(eq);
         setCitas(p ? cs.filter((c) => c.equipo_id === p.id && ACTIVAS.includes(c.estado)) : []);
       }, (x) => aviso("No se pudo cargar tu agenda: " + x.message));
   }, [sesion.empresaId, sesion.userId, aviso]);
@@ -149,7 +153,7 @@ export function VistaMiAgenda() {
                 <div key={c.id} className="mia-cita">
                   <div className="mia-cita-h"><b>{d.toLocaleDateString("es-ES", { weekday: "short", day: "numeric", month: "short" })}</b><span>{d.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })}</span></div>
                   <div className="mia-cita-d">
-                    <b>{c.nombre ?? "Sin nombre"}</b>
+                    <button type="button" className="mia-cita-n" title="Abrir su ficha" onClick={() => setFicha({ cita: c, reag: null })}>{c.nombre ?? "Sin nombre"}</button>
                     <small>{nombreAgenda(c.agenda_id)}{c.setter ? ` · setter ${c.setter}` : ""}</small>
                     {c.estado === "pendiente_setteo" && <small className="mia-aviso">⚠️ No cualifica: {c.motivos.join(" · ")}</small>}
                     <span className="pill gc-tipo-pill" style={{ "--tc": tipo.color } as React.CSSProperties}>{tipo.i} {tipo.t}</span> <span className="mia-est" style={{ color: est?.color }}>{est?.t}</span>
@@ -157,7 +161,8 @@ export function VistaMiAgenda() {
                   <div className="mia-cita-b">
                     {c.telefono && <a className="btn ghost" href={wa(c.telefono)} target="_blank" rel="noopener noreferrer">WhatsApp</a>}
                     {c.meet_url && <a className="btn ghost" href={c.meet_url} target="_blank" rel="noopener noreferrer">Meet</a>}
-                    <select value="" onChange={(e) => e.target.value && estadoCita(c, e.target.value)} aria-label="Cambiar estado">
+                    <BotonReagendar className="btn ghost" onClick={() => setFicha({ cita: c, reag: "hora" })} />
+                    <select value="" onChange={(e) => { if (e.target.value === POR_REAGENDAR) setFicha({ cita: c, reag: "luego" }); else if (e.target.value) estadoCita(c, e.target.value); }} aria-label="Cambiar estado">
                       <option value="">Cambiar…</option>
                       {!venta ? ESTADOS_SIMPLES.filter((e) => e.k !== estadoSimple(c.estado).k).map((e) => <option key={e.k} value={e.guarda}>{e.t}</option>) : ESTADOS_CITA.filter((e) => e.k !== c.estado && !e.oculto).map((e) => <option key={e.k} value={e.k}>{e.t}</option>)}
                     </select>
@@ -216,6 +221,7 @@ export function VistaMiAgenda() {
       </section>
 
       <ContratosPersona eid={sesion.empresaId} equipo={yo.id} nombre={yo.nombre} email={yo.email} titulo="Mis contratos" />
+      {ficha && <FichaCita key={ficha.cita.id} cita={ficha.cita} agendas={agendas} equipo={equipo} reagendar={ficha.reag} onCerrar={() => { setFicha(null); cargar(); }} onCambio={() => {}} />}
     </div>
   );
 }

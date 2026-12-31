@@ -3,7 +3,7 @@
 //        1) Repasa las próximas reuniones de cada persona (Meet en su Google Calendar, Zoom en su cuenta) y les deja la grabación automática.
 //        2) Recoge la grabación y la transcripción de las que ya acabaron, las etiqueta (closer/coach, lead o clienta y su semana,
 //           reunión de equipo) y la IA las analiza según su tipo (resumen, puntuación, puntos a comprobar y métricas).
-//           En las llamadas de venta sin resultado, la IA dice también cómo acabaron y se apunta en la llamada (venta.ts).
+//           En las llamadas de venta, la IA dice también cómo acabaron y completa en la llamada lo que esté vacío (venta.ts).
 //        3) Marca las que no se grabaron (o a las que no entró nadie).
 //        También apunta las reuniones SIN calendario que se grabaron (Meet abierto «sin más» con la grabación automática de Workspace,
 //        reuniones instantáneas de Zoom con la grabación en la nube por defecto de la cuenta) de las últimas 48 h.
@@ -520,7 +520,7 @@ async function procesar(g: Grab, eq: Persona[], tipos: Tipo[]) {
   const base = { persona_id: ctx.persona_id, cliente_id: ctx.cliente_id, semana: ctx.semana, es_equipo: ctx.es_equipo, equipo_ids: ctx.equipo_ids, grupo_id: ctx.grupo_id };
   await db.from("mkt_grabaciones").update(base).eq("id", g.id);
   try {
-    // Llamada de venta aún sin resultado: la IA dice también cómo acabó y se apunta en la llamada.
+    // Llamada de venta: la IA dice también cómo acabó y completa lo que esté vacío en la llamada.
     const cv = await citaVenta(db, g.cita_id, tipos.find((t) => t.id === g.tipo_id)?.clave ?? null).catch(() => null);
     const a = await analizar({ ...g, ...base }, tipos, eq, ctx, cv);
     if (a) await db.from("mkt_grabaciones").update({ tipo_id: a.tipo_id, resumen: a.resumen, analisis: a.analisis, resumen_modelo: a.modelo }).eq("id", g.id);

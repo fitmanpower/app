@@ -44,8 +44,9 @@ export const faltasLlamada = (c: Pick<Cita, "estado" | "inicio" | "fin" | "agend
 const despues = (k: string) => k === "no_asiste" || HECHAS.includes(k);
 type Pestana = "resumen" | "grabacion" | ParteFicha;
 
-export function FichaCita({ cita, agendas, equipo, pestana = "resumen", onCerrar, onCambio }: {
+export function FichaCita({ cita, agendas, equipo, pestana = "resumen", reagendar = null, onCerrar, onCambio }: {
   /** Pestaña en la que se abre. */ pestana?: Pestana;
+  /** Se abre con la ventana de reagendar ya delante. */ reagendar?: "hora" | "luego" | null;
   cita: Pick<Cita, "id" | "inicio" | "fin" | "estado" | "nombre">; agendas: Agenda[]; equipo: Persona[];
   onCerrar: () => void; onCambio: (c: Llamada) => void;
 }) {
@@ -67,7 +68,7 @@ export function FichaCita({ cita, agendas, equipo, pestana = "resumen", onCerrar
   const [conv, setConv] = useState<ConvTel | null>(null);
   const [numeros, setNumeros] = useState<NumeroUso[]>([]);
   const [chatTexto, setChatTexto] = useState("");
-  const [reag, setReag] = useState<"hora" | "luego" | null>(null);
+  const [reag, setReag] = useState<"hora" | "luego" | null>(reagendar);
   const [tab, setTab] = useState<Pestana>(pestana);
   // La ficha del CRM se carga al entrar en una de sus pestañas y ya se queda.
   const [parte, setParte] = useState<ParteFicha | null>(null);
@@ -356,7 +357,7 @@ export function FichaCita({ cita, agendas, equipo, pestana = "resumen", onCerrar
       {paso && <ModalResultado llamada={c} coaches={coaches} cfg={cfg} inicial={paso.inicial} fupInicial={paso.fup} otros={sinResultado(c.estado) || !paso.inicial}
         titulo={paso.inicial ? undefined : "¿Cómo fue la llamada?"} onCerrar={() => setPaso(null)}
         onGuardar={async (cambios) => { await guardar(cambios); }} />}
-      {reag && <Reagendar cita={c} equipo={equipo} vis={vis} venta={venta} inicial={reag} onCerrar={() => setReag(null)} onListo={aplicar} onChat={abrirChat} />}
+      {reag && listo && <Reagendar cita={c} equipo={equipo} vis={vis} venta={venta} inicial={reag} onCerrar={() => setReag(null)} onListo={aplicar} onChat={abrirChat} />}
       {chat && c.telefono && <ChatWhatsApp empresa={eid} telefono={c.telefono} nombre={c.nombre} conv={conv} uso="closer" filtroNum={numeros.length ? filtroNum : undefined} verSetter textoInicial={chatTexto} reunion={c} onCerrar={() => setChat(false)} />}
     </div>
   );
