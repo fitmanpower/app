@@ -68,6 +68,23 @@ export async function guardar(id: string, cambios: Partial<Omit<Pagina, "id">> &
   fallo(legible(error));
   if (!data?.length) throw new Error("No se ha guardado: recarga la página y prueba otra vez.");
 }
+/** Cambia el código a mano. «antes» = lo que había al abrirlo: si mientras tanto lo ha cambiado otra persona o Claude, no se pisa. */
+export async function guardarCodigo(id: string, html: string, antes: string) {
+  if ((await leerHtml(id)) !== antes) throw new Error("Esta página ha cambiado mientras la editabas. Copia lo tuyo, ciérrala y vuelve a abrirla.");
+  await guardar(id, { html, estado: "lista", detalle: "" });
+}
+/** Al cambiar el código, la base de datos guarda el de antes (html_anterior). */
+export async function hayAnterior(id: string): Promise<boolean> {
+  const { data, error } = await supabase().from("mkt_lm_paginas").select("id").eq("id", id).neq("html_anterior", "");
+  fallo(error);
+  return !!data?.length;
+}
+export async function deshacerCodigo(id: string) {
+  const { data, error } = await supabase().from("mkt_lm_paginas").select("html_anterior").eq("id", id).maybeSingle();
+  fallo(error);
+  if (!data?.html_anterior) throw new Error("No hay una versión anterior.");
+  await guardar(id, { html: data.html_anterior, estado: "lista", detalle: "" });
+}
 /** Con un encargo para Claude, con el enlace o con el código. Si ya está ese artefacto, se avisa en vez de repetirlo. */
 export async function crear(eid: string, d: { nombre: string; enlace?: string; html?: string; encargo?: string; formato?: Formato; casos?: string[]; fotos?: string[]; carpeta?: string }): Promise<string> {
   const enlace = d.enlace ? enlaceArtefacto(d.enlace) : "";
