@@ -10,22 +10,25 @@
 //   POST ?accion=masivo       (JWT editor, {empresa, grupos[], nombre?, descripcion?, foto?, cerrar?, bloquear?}) cerrar = solo admins escriben; bloquear = solo admins editan la info cambia todos a la vez («{n}» = número del grupo)
 //   POST ?accion=invitacion   (JWT editor, {empresa, grupo, nueva?}) vuelve a leer (o renueva) el enlace de invitación
 //   POST ?accion=mover        (JWT editor, {empresa, grupos[], destino, congelar, transicion{nombre?, descripcion?, mensaje?}})
-//   POST ?accion=subida       (JWT editor, {empresa, nombre}) dirección firmada para subir audio/imagen/vídeo de un envío
+//   POST ?accion=subida       (JWT editor, {empresa, nombre, tipo?}) dirección firmada para subir audio/imagen/vídeo de un envío. Los audios
+//                             llegan ya en OGG/Opus: los convierte el navegador (src/comunidades/audio.ts), aquí no hay CPU para hacerlo
 //   POST ?accion=ver_media    (JWT miembro, {empresa, ruta}) enlace temporal para escuchar/ver un archivo de un envío
-//   POST ?accion=reintentar   (JWT editor, {empresa, cola}) vuelve a poner en cola un envío fallido o «revisar» (decisión de una persona)
+//   POST ?accion=reintentar   (JWT editor, {empresa, cola, forzar?}) mira si ya está en el grupo y, si no, lo vuelve a poner en cola (fallido o «revisar»);
+//                             si no se puede saber devuelve {duda} y solo reenvía con forzar (decisión de una persona)
+//   POST ?accion=marcar_enviado (JWT editor, {empresa, cola}) da por enviado un destino fallido o «revisar» (lo ha visto una persona en el grupo)
 //   POST ?accion=probar_alerta (JWT admin, {empresa}) manda una alerta de prueba al webhook externo
 //   POST ?accion=probar_meta  (JWT editor, {empresa, campana}) manda un evento de prueba al píxel de la campaña (con su código de prueba)
 // Despliegue con verify_jwt = false: la función valida el JWT o la clave del cron.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { avisoOficial } from "./wa-oficial.ts";
 import { cfgMeta, eventoMeta, mandarMeta } from "./meta.ts";
+import { type Cambio, ErrorEnvio, errorClaro, type Fila, leerOgg, localizar, margen, type Medio, parteDe, procesarFila, type Puerto } from "./envio.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type, apikey, x-client-info, x-sync-key" };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...CORS, "content-type": "application/json" } });
 const BUCKET = "mkt-wa";
 const dormir = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const MAX_INTENTOS = 5;
 
 type Servidor = { url: string; key: string };
 type Numero = { herramienta: string; datos: Record<string, any> };
@@ -46,14 +49,19 @@ async function servidor(eid: string): Promise<Servidor> {
   if (!sv?.secreto || !sv.datos?.url) throw new Error("Servidor de WhatsApp sin conectar (Configuración › Conexiones › WhatsApp)");
   return { url: String(sv.datos.url).replace(/\/+$/, ""), key: sv.secreto as string };
 }
-async function evo(s: Servidor, ruta: string, cuerpo?: unknown, metodo?: string) {
-  const r = await fetch(s.url + ruta, {
-    method: metodo ?? (cuerpo === undefined ? "GET" : "POST"), headers: { apikey: s.key, "content-type": "application/json" },
-    body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo), signal: AbortSignal.timeout(60000),
-  });
-  const t = await r.text();
+async function evo(s: Servidor, ruta: string, cuerpo?: unknown, metodo?: string, ms = 60000) {
+  let r: Response, t: string;
+  try {
+    r = await fetch(s.url + ruta, {
+      method: metodo ?? (cuerpo === undefined ? "GET" : "POST"), headers: { apikey: s.key, "content-type": "application/json" },
+      body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo), signal: AbortSignal.timeout(ms),
+    });
+    t = await r.text();
+  } catch (e) { // sin respuesta: no se sabe si Evolution lo ha hecho
+    throw new ErrorEnvio((e as Error).name === "TimeoutError" ? `WhatsApp no ha contestado en ${Math.round(ms / 1000)} s` : `Corte de red con WhatsApp: ${(e as Error).message ?? e}`, false);
+  }
   let j: any = null; try { j = JSON.parse(t); } catch { /* texto */ }
-  if (!r.ok) throw new Error(`WhatsApp ${r.status}: ${String(j?.response?.message ?? j?.message ?? t).slice(0, 200)}`);
+  if (!r.ok) throw new ErrorEnvio(`WhatsApp ${r.status}: ${String(j?.response?.message ?? j?.message ?? t).slice(0, 200)}`, errorClaro(r.status, t));
   return j;
 }
 /** Números de la app en el servidor propio (Conexiones › WhatsApp, modo «evo»). */
@@ -405,54 +413,82 @@ async function expandir() {
   }
 }
 
-/** Manda un mensaje de la cola por su número. Las notas de voz van como audio de voz real (PTT), no como archivo. */
-async function mandar(q: any, v: any): Promise<string | null> {
-  const s = await servidor(q.empresa_id);
-  const n = await numeroDe(q.empresa_id, q.numero);
-  if (!n) throw new Error("Sin número de WhatsApp");
-  let j: any;
-  if (v.tipo === "audio" && v.media_ruta) {
-    j = await evo(s, `/message/sendWhatsAppAudio/${inst(n)}`, { number: q.jid, audio: await urlFirmada(v.media_ruta), encoding: true });
-    if (q.texto) await evo(s, `/message/sendText/${inst(n)}`, { number: q.jid, text: q.texto, linkPreview: true });
-  } else if ((v.tipo === "imagen" || v.tipo === "video") && v.media_ruta) {
-    j = await evo(s, `/message/sendMedia/${inst(n)}`, {
-      number: q.jid, mediatype: v.tipo === "imagen" ? "image" : "video", mimetype: v.mime || undefined, media: await urlFirmada(v.media_ruta),
-      caption: q.texto || undefined, fileName: String(v.media_ruta).split("/").pop(),
-    });
-  } else {
-    if (!q.texto) throw new Error("Mensaje vacío");
-    j = await evo(s, `/message/sendText/${inst(n)}`, { number: q.jid, text: q.texto, linkPreview: true });
-  }
-  return j?.key?.id ? `wa:${j.key.id}` : null;
+/** Tamaño de un archivo y, si es OGG/Opus, su duración (lee solo el principio y el final). */
+async function leerMedio(ruta: string): Promise<Medio> {
+  const url = await urlFirmada(ruta);
+  const trozo = async (rango: string) => {
+    const r = await fetch(url, { headers: { range: `bytes=${rango}` }, signal: AbortSignal.timeout(20000) });
+    if (!r.ok) { await r.body?.cancel(); throw new Error(`No se puede leer el archivo (${r.status})`); }
+    return { b: new Uint8Array(await r.arrayBuffer()), total: Number(r.headers.get("content-range")?.split("/")[1]) };
+  };
+  const ini = await trozo("0-4095");
+  const bytes = ini.total || ini.b.length;
+  if (!leerOgg(ini.b, new Uint8Array()).opus) return { bytes, opus: false, segundos: null };
+  return { bytes, ...leerOgg(ini.b, bytes > 4096 ? (await trozo(`${Math.max(0, bytes - 131072)}-${bytes - 1}`)).b : ini.b) };
 }
 
-/** Manda la cola con pausas aleatorias entre grupos, hasta ~100 s por llamada. Reintentos con espera exponencial. */
+/** Lo que necesita envio.ts para mandar y comprobar una fila de la cola. */
+async function puerto(q: any, medios: Map<string, Medio>): Promise<Puerto> {
+  let s: Servidor | null = null, n: Numero | null = null, fallo = "";
+  try { s = await servidor(q.empresa_id); n = await numeroDe(q.empresa_id, q.numero); if (!n) fallo = "Sin número de WhatsApp"; } catch (e) { fallo = String((e as Error).message ?? e); }
+  return {
+    instancia: n ? inst(n) : "",
+    evo: (ruta, cuerpo, ms) => { if (!s || !n) throw new ErrorEnvio(fallo, true); return evo(s, ruta, cuerpo, undefined, ms); },
+    url: (ruta) => urlFirmada(ruta),
+    medio: async (ruta) => { if (!medios.has(ruta)) medios.set(ruta, await leerMedio(ruta)); return medios.get(ruta)!; },
+    conectado: async () => { const j = await evo(s!, `/instance/connectionState/${inst(n!)}`); return String(j?.instance?.state ?? j?.state ?? "") === "open"; },
+    usados: async (jid, fila) => {
+      const { data, error } = await db.from("mkt_com_cola").select("mid,mid_texto").eq("jid", jid).neq("id", fila).not("mid", "is", null).order("id", { ascending: false }).limit(500);
+      if (error) throw new Error(error.message);
+      return new Set((data ?? []).flatMap((x: any) => [x.mid, x.mid_texto]).filter(Boolean).map((x: string) => x.replace(/^wa:/, "")));
+    },
+    guardar: (c) => guardarCola(q, c),
+    avisar: async (texto) => {
+      const { data: g } = q.grupo_id ? await db.from("mkt_com_grupos").select("nombre").eq("id", q.grupo_id).maybeSingle() : { data: null };
+      await log(q.empresa_id, "error", "fallo", `«${g?.nombre ?? q.jid}»: ${texto}`, { envio: q.envio_id, cola: q.id, grupo: q.grupo_id });
+    },
+    ahora: () => Date.now(),
+  };
+}
+/** Guarda el resultado de un intento solo si la fila sigue siendo de ese intento. Un «enviado» que llega tarde vale siempre. */
+async function guardarCola(q: any, c: Cambio) {
+  const { data, error } = await db.from("mkt_com_cola").update(c).eq("id", q.id).eq("estado", "enviando").eq("tomado_at", q.tomado_at).select("id");
+  if (error) throw new Error(error.message);
+  if (!data?.length && c.estado === "enviado") {
+    await db.from("mkt_com_cola").update(c).eq("id", q.id).in("estado", ["pendiente", "enviando", "revisar", "fallido"]);
+    await recontar(q.envio_id);
+  }
+}
+/** Vuelve a contar enviados y fallidos de un envío que ya se había cerrado. */
+async function recontar(envio: string) {
+  await db.from("mkt_com_envios").update({ estado: "enviando", terminado_at: null }).eq("id", envio).in("estado", ["con_fallos", "enviado"]);
+  await db.rpc("mkt_com_cerrar_envios");
+}
+
+/** Manda la cola con pausas aleatorias entre grupos, hasta ~100 s por llamada. Un audio o vídeo grande puede tardar más de lo que
+ *  puede durar la petición del cron (150 s): sigue en segundo plano (la función vive hasta 400 s) y `sigue` avisa de que no se haga nada más. */
 async function procesarCola(t0: number) {
-  const envios = new Map<string, any>();
   const ajs = new Map<string, Ajustes>();
+  const medios = new Map<string, Medio>();
   let mandados = 0, fallos = 0;
   while (Date.now() - t0 < 95000) {
-    const { data: q } = await db.rpc("mkt_com_tomar");
+    const { data: q, error } = await db.rpc("mkt_com_tomar_envio");
+    if (error) { console.error("com tomar", error.message); break; }
     if (!q?.id) break;
-    if (!envios.has(q.envio_id)) envios.set(q.envio_id, (await db.from("mkt_com_envios").select("*").eq("id", q.envio_id).single()).data);
     if (!ajs.has(q.empresa_id)) ajs.set(q.empresa_id, await ajustes(q.empresa_id));
-    const v = envios.get(q.envio_id), a = ajs.get(q.empresa_id)!;
-    if (!v || v.estado === "cancelado") { await db.from("mkt_com_cola").update({ estado: "cancelado" }).eq("id", q.id); continue; }
-    try {
-      const mid = await mandar(q, v);
-      await db.from("mkt_com_cola").update({ estado: "enviado", enviado_at: new Date().toISOString(), mid, error: null }).eq("id", q.id);
-      mandados++;
-    } catch (e) {
-      const err = String((e as Error).message ?? e).slice(0, 300);
-      fallos++;
-      if (q.intentos >= MAX_INTENTOS) {
-        await db.from("mkt_com_cola").update({ estado: "fallido", error: err }).eq("id", q.id);
-        await log(q.empresa_id, "error", "fallo", `No se pudo enviar a un grupo tras ${q.intentos} intentos: ${err}`, { envio: q.envio_id, cola: q.id, grupo: q.grupo_id });
-      } else {
-        const espera = 30 * 2 ** (q.intentos - 1); // 30 s, 1 min, 2 min, 4 min…
-        await db.from("mkt_com_cola").update({ estado: "pendiente", error: err, proximo_at: new Date(Date.now() + espera * 1000).toISOString() }).eq("id", q.id);
-      }
-    }
+    const { data: v } = await db.from("mkt_com_envios").select("*").eq("id", q.envio_id).maybeSingle();
+    const a = ajs.get(q.empresa_id)!;
+    // Cancelado: no se manda más, pero si un intento anterior pudo salir se comprueba antes, para enseñar lo que pasó de verdad.
+    if (!v || (v.estado === "cancelado" && !q.comprobar)) { await db.from("mkt_com_cola").update({ estado: "cancelado" }).eq("id", q.id); continue; }
+    const p = await puerto(q, medios);
+    const trabajo = procesarFila(p, q as Fila, v, () => t0 + 380000 - Date.now())
+      .catch((e) => { console.error("com fila", q.id, e); return "comprobar" as const; }) // la fila se queda bloqueada y, al caducar, se comprueba
+      .then(async (r) => { await db.rpc("mkt_com_cerrar_envios"); return r; });
+    (globalThis as any).EdgeRuntime?.waitUntil?.(trabajo);
+    const r = await Promise.race([trabajo, dormir(Math.max(1000, t0 + 130000 - Date.now())).then(() => "sigue" as const)]);
+    if (r === "sigue") return { mandados, fallos, sigue: true };
+    if (r === "enviado") mandados++; else fallos++;
+    if (q.comprobar) continue; // solo se ha mirado: no hace falta pausa
     // Pausa aleatoria antes del siguiente grupo (anti-bloqueo).
     const min = Math.max(1, Number(a.pausa_min) || 5), max = Math.max(min, Number(a.pausa_max) || 15);
     const pausa = (min + Math.random() * (max - min)) * 1000;
@@ -460,7 +496,7 @@ async function procesarCola(t0: number) {
     await dormir(pausa);
   }
   await db.rpc("mkt_com_cerrar_envios");
-  return { mandados, fallos };
+  return { mandados, fallos, sigue: false };
 }
 
 // ─────────────────────────────── salud de los números, repaso de miembros y alertas
@@ -780,6 +816,7 @@ async function tick() {
   await ejecutarPasos(t0).catch((e) => console.error("com pasos", e));
   await expandir();
   const r = await procesarCola(t0);
+  if (r.sigue) return r;
   const { data: emps } = await db.from("mkt_com_ajustes").select("*");
   await automatizaciones().catch((e) => console.error("com auto", e));
   const privados = await procesarPrivados(t0).catch((e) => { console.error("com privados", e); return 0; });
@@ -919,7 +956,8 @@ Deno.serve(async (req) => {
     }
     if (accion === "subida") {
       await miembro(req, eid, "editar");
-      const nombre = String(body.nombre ?? "archivo").normalize("NFD").replace(/[^\w.-]+/g, "_").slice(-80);
+      let nombre = String(body.nombre ?? "archivo").normalize("NFD").replace(/[^\w.-]+/g, "_").slice(-80);
+      if (body.tipo === "audio") nombre = nombre.replace(/\.\w{1,5}$/, "") + ".ogg";
       const ruta = `${eid}/comunidades/${Date.now()}-${nombre}`;
       const { data, error } = await db.storage.from(BUCKET).createSignedUploadUrl(ruta);
       if (error) throw new Error(error.message);
@@ -931,13 +969,39 @@ Deno.serve(async (req) => {
       if (!ruta.startsWith(`${eid}/comunidades/`)) throw new Error("Archivo no válido");
       return json({ url: await urlFirmada(ruta, 600) });
     }
-    if (accion === "reintentar") {
-      await miembro(req, eid, "editar");
-      const { data, error } = await db.from("mkt_com_cola").update({ estado: "pendiente", intentos: 0, proximo_at: new Date().toISOString(), error: null })
-        .eq("id", Number(body.cola)).eq("empresa_id", eid).in("estado", ["fallido", "revisar"]).select("envio_id");
-      if (error) throw new Error(error.message);
-      if (data?.[0]) await db.from("mkt_com_envios").update({ estado: "enviando", terminado_at: null }).eq("id", data[0].envio_id);
-      return json({ ok: !!data?.length });
+    if (accion === "reintentar" || accion === "marcar_enviado") {
+      const uid = await miembro(req, eid, "editar");
+      const { data: q } = await db.from("mkt_com_cola").select("*").eq("id", Number(body.cola)).eq("empresa_id", eid).in("estado", ["fallido", "revisar"]).maybeSingle();
+      if (!q) throw new Error("Este envío ya no está pendiente de revisar: actualiza la pantalla");
+      const { data: v } = await db.from("mkt_com_envios").select("*").eq("id", q.envio_id).single();
+      const cambiar = async (c: Record<string, unknown>) => {
+        const { data, error } = await db.from("mkt_com_cola").update(c).eq("id", q.id).in("estado", ["fallido", "revisar"]).select("id");
+        if (error) throw new Error(error.message);
+        if (!data?.length) throw new Error("Este envío acaba de cambiar: actualiza la pantalla");
+        await recontar(q.envio_id);
+      };
+      const fila: Fila = { ...q, primer_intento_at: q.primer_intento_at ?? q.tomado_at };
+      const parte = parteDe(fila, v);
+      const h = await localizar(await puerto(q, new Map()), fila, v, { borrados: false }); // si lo borraron del grupo, se puede reenviar
+      const idDe = (id: string) => (parte === "texto" && v.tipo === "audio" && q.mid ? { mid_texto: `wa:${id}` } : { mid: `wa:${id}` });
+      const hecho = { estado: "enviado", comprobar: false, error: null };
+      const faltaTexto = parte === "audio" && !!q.texto; // la voz está, el texto de después no se ha mandado
+      if (accion === "marcar_enviado") {
+        await cambiar({ ...hecho, ...(h.r === "si" ? { ...idDe(h.id), enviado_at: new Date(h.at).toISOString() } : { enviado_at: q.tomado_at ?? new Date().toISOString() }), manual_por: uid, manual_at: new Date().toISOString() });
+        await log(eid, "info", "envio", "Un envío se ha marcado como enviado a mano.", { envio: q.envio_id, cola: q.id, por: uid });
+        return json({ ok: true });
+      }
+      if (h.r === "si" && !faltaTexto) {
+        await cambiar({ ...hecho, ...idDe(h.id), enviado_at: new Date(h.at).toISOString() });
+        return json({ ok: true, ya: true });
+      }
+      const reciente = Date.now() - Date.parse(q.fallo_at ?? q.tomado_at ?? "") < margen(parte) && q.estado === "revisar";
+      if (h.r !== "si" && (h.r !== "no" || reciente) && body.forzar !== true) {
+        return json({ ok: false, duda: h.r === "dudoso" ? "Hay un mensaje parecido en el grupo y podría ser este."
+          : h.r === "error" ? "No se ha podido mirar en WhatsApp si ya había llegado." : "El último intento es muy reciente y aún podría llegar." });
+      }
+      await cambiar({ estado: "pendiente", intentos: 0, comprobar: false, comprobaciones: 0, primer_intento_at: null, fallo_at: null, proximo_at: new Date().toISOString(), error: null, ...(h.r === "si" ? idDe(h.id) : {}) });
+      return json({ ok: true });
     }
     if (accion === "probar_alerta") {
       await miembro(req, eid, "admin");

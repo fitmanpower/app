@@ -5,8 +5,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { VarsCampana } from "./VarsCampana";
 import { useMarketing } from "@/marketing/Contexto";
 import {
-  cancelarEnvio, fechaHora, guardarEnvio, leerCola, leerEmbudo, leerEnvios, reintentar, subirArchivo, verMedia,
-  type Campana, type Embudo, type Envio, type TipoEnvio,
+  cancelarEnvio, fechaHora, guardarEnvio, leerCola, leerEmbudo, leerEnvios, marcarEnviado, reintentar, subirArchivo, subirNotaDeVoz, verMedia,
+  type Campana, type Embudo, type Envio, type FilaCola, type TipoEnvio,
 } from "./datos";
 import { Modal, type Datos } from "./VistaComunidades";
 
@@ -41,6 +41,8 @@ export function Grabadora({ onListo }: { onListo: (b: Blob | null) => void }) {
   );
 }
 
+const hoy = () => new Date();
+
 export function Compositor({ d, c, onHecho, editar }: { d: Datos; c: Campana; onHecho: () => void; editar?: Envio }) {
   const { sesion, aviso } = useMarketing();
   const [tipo, setTipo] = useState<TipoEnvio>(editar?.tipo ?? "texto");
@@ -50,34 +52,49 @@ export function Compositor({ d, c, onHecho, editar }: { d: Datos; c: Campana; on
   const [cuando, setCuando] = useState<"ahora" | "programar">(editar ? "programar" : "ahora");
   const [fecha, setFecha] = useState(editar?.programado_at ? (() => { const x = new Date(editar.programado_at); return new Date(x.getTime() - x.getTimezoneOffset() * 60000).toISOString().slice(0, 16); })() : "");
   const [ocupado, setOcupado] = useState(false);
-  const grupos = d.grupos.filter((g) => g.campana_id === c.id && !g.fuera).length;
+  const [conv, setConv] = useState<number | null>(null);
+  const todos = d.grupos.filter((g) => g.campana_id === c.id && !g.fuera).sort((x, y) => x.orden - y.orden);
+  // null = todos (también los que se añadan a la campaña antes de la hora); si no, solo los marcados.
+  const [sel, setSel] = useState<string[] | null>(editar?.grupos?.length ? editar.grupos : null);
+  const marcados = todos.filter((g) => !sel || sel.includes(g.id));
+  const grupos = marcados.length;
+  const marcar = (ids: string[]) => setSel(todos.every((g) => ids.includes(g.id)) ? null : ids);
   const a = d.ajustes;
   const minutos = Math.ceil((grupos * (((a?.pausa_min ?? 5) + (a?.pausa_max ?? 15)) / 2)) / 60);
 
   const enviar = async () => {
-    if (!grupos) return aviso("La campaña aún no tiene grupos");
+    if (!todos.length) return aviso("La campaña aún no tiene grupos");
+    if (!grupos) return aviso("Marca al menos un grupo");
     if (tipo === "texto" && !texto.trim()) return aviso("Escribe el mensaje");
     if (tipo !== "texto" && !archivo && !(editar?.media_ruta && editar.tipo === tipo)) return aviso(tipo === "audio" ? "Graba o sube la nota de voz" : "Sube el archivo");
     if (cuando === "programar" && !fecha) return aviso("Pon la fecha y hora");
-    const at = cuando === "ahora" ? new Date() : new Date(fecha);
-    if (cuando === "programar" && at.getTime() < Date.now()) return aviso("La fecha ya ha pasado");
+    const at = cuando === "ahora" ? hoy() : new Date(fecha);
+    if (cuando === "programar" && at < hoy()) return aviso("La fecha ya ha pasado");
     if (cuando === "ahora" && !confirm(`Se enviará a ${grupos} grupo${grupos === 1 ? "" : "s"} (unos ${minutos} min con las pausas anti-bloqueo). ¿Enviar?`)) return;
     setOcupado(true);
     try {
-      const ruta = !archivo && editar?.media_ruta && editar.tipo === tipo ? editar.media_ruta : archivo ? await subirArchivo(sesion.empresaId, archivo, nombreArch || (tipo === "audio" ? `nota.${(archivo.type.split("/")[1] ?? "ogg").split(";")[0]}` : "archivo")) : null;
+      const ruta = !archivo && editar?.media_ruta && editar.tipo === tipo ? editar.media_ruta
+        : !archivo ? null : tipo === "audio" ? await subirNotaDeVoz(sesion.empresaId, archivo, nombreArch || "nota.ogg", setConv) : await subirArchivo(sesion.empresaId, archivo, nombreArch || "archivo");
       await guardarEnvio({
-        id: editar?.id, empresa_id: sesion.empresaId, campanas: [c.id], tipo, texto: texto.trim() || null, media_ruta: ruta, mime: archivo?.type || (ruta === editar?.media_ruta ? editar?.mime : null) || null,
+        id: editar?.id, empresa_id: sesion.empresaId, campanas: [c.id], grupos: sel ? marcados.map((g) => g.id) : null, tipo, texto: texto.trim() || null, media_ruta: ruta, mime: (archivo && tipo === "audio" ? "audio/ogg" : archivo?.type) || (ruta === editar?.media_ruta ? editar?.mime : null) || null,
         programado_at: at.toISOString(), motivo: "manual", estado: "programado",
       });
       aviso(cuando === "ahora" ? "Enviando: empieza en menos de un minuto" : `Programado para el ${fechaHora(at.toISOString())}`);
       onHecho();
     } catch (e) { aviso((e as Error).message); }
-    setOcupado(false);
+    setOcupado(false); setConv(null);
   };
 
   return (
     <VarsCampana d={d} c={c}><div className="sis-ed com-comp">
-      <small className="sis-mut">Se envía a los {grupos} grupos de «{c.nombre}» · unos {minutos} min con pausas de {a?.pausa_min ?? 5}–{a?.pausa_max ?? 15} s entre grupos.</small>
+      <details className="com-destino">
+        <summary>Para: <b>{!sel ? `todos los grupos (${todos.length})` : `${grupos} de ${todos.length} grupos`}</b> <span className="sis-mut">· unos {minutos} min · elegir grupos</span></summary>
+        <label className="com-check com-todos"><input type="checkbox" checked={!sel} onChange={(e) => setSel(e.target.checked ? null : [])} /> Todos los grupos de la campaña</label>
+        <div className="com-lista-sel">{todos.map((g) => {
+          const on = !sel || sel.includes(g.id);
+          return <label key={g.id} className="com-check"><input type="checkbox" checked={on} onChange={() => marcar(on ? marcados.filter((x) => x.id !== g.id).map((x) => x.id) : [...marcados.map((x) => x.id), g.id])} /> {g.nombre ?? g.jid} <small className="sis-mut">{g.miembros} miembros</small></label>;
+        })}</div>
+      </details>
       <div className="com-chips">
         {TIPOS_ENVIO.map((t) => <button key={t.k} type="button" className={"com-chip" + (tipo === t.k ? " on" : "")} onClick={() => { setTipo(t.k); setArchivo(null); }}>{t.t}</button>)}
       </div>
@@ -100,7 +117,7 @@ export function Compositor({ d, c, onHecho, editar }: { d: Datos; c: Campana; on
         <label className="com-check"><input type="radio" checked={cuando === "programar"} onChange={() => setCuando("programar")} /> Programar</label>
         {cuando === "programar" && <input type="datetime-local" value={fecha} onChange={(e) => setFecha(e.target.value)} />}
         <span className="sp" />
-        <button type="button" className="btn primary" disabled={ocupado} onClick={enviar}>{ocupado ? "Guardando…" : cuando === "ahora" ? "Enviar" : "Programar"}</button>
+        <button type="button" className="btn primary" disabled={ocupado} onClick={enviar}>{conv !== null && ocupado ? `Preparando el audio… ${Math.round(conv * 100)} %` : ocupado ? "Guardando…" : cuando === "ahora" ? "Enviar" : "Programar"}</button>
       </div>
     </div></VarsCampana>
   );
@@ -127,7 +144,7 @@ export function MensajesCampana({ d, c }: { d: Datos; c: Campana }) {
   return (
     <section>
       <div className="com-fila">
-        <p className="sis-mut" style={{ flex: 1, margin: 0 }}>Los mensajes van a todos los grupos de la campaña, uno detrás de otro con pausas para no bloquear el número. Los enlaces se cambian solos por enlaces cortos que cuentan los clics.</p>
+        <p className="sis-mut" style={{ flex: 1, margin: 0 }}>Los mensajes van a los grupos de la campaña (todos, o los que elijas), uno detrás de otro con pausas para no bloquear el número. Los enlaces se cambian solos por enlaces cortos que cuentan los clics.</p>
         {d.editor && <button type="button" className="btn primary" onClick={() => setNuevo(true)}>+ Nuevo mensaje</button>}
       </div>
       {envios === null ? <p className="sis-mut">Cargando…</p> : !lista.length ? <div className="sis-vacio">Aún no hay mensajes. Programa la secuencia de la campaña (bienvenida, recordatorios, enlaces de cada clase…).</div> : (
@@ -137,11 +154,11 @@ export function MensajesCampana({ d, c }: { d: Datos; c: Campana }) {
             return (
               <li key={e.id} className={e.estado}>
                 <span className="cuando">{e.programado_at ? fechaHora(e.programado_at) : "Sin fecha"}</span>
-                <div className="que"><b>{ICO[e.tipo]} {estadoEnvio(e.estado)}</b>{e.motivo === "transicion" ? " · transición" : ""}
+                <div className="que"><b>{ICO[e.tipo]} {estadoEnvio(e.estado)}</b>{e.motivo === "transicion" ? " · transición" : ""}{e.grupos?.length ? ` · ${e.grupos.length === 1 ? "1 grupo elegido" : `${e.grupos.length} grupos elegidos`}` : ""}
                   <p>{e.texto || (e.tipo === "audio" ? "Nota de voz" : e.tipo === "imagen" ? "Imagen" : e.tipo === "video" ? "Vídeo" : "")}</p></div>
                 <div className="nums">
                   {e.total > 0 && <span title="Grupos entregados">✓ {e.enviados}/{e.total}</span>}
-                  {e.fallidos > 0 && <span className="r" title="Grupos con fallo">✕ {e.fallidos}</span>}
+                  {e.fallidos > 0 && <span className="r" title="Grupos con fallo o por revisar: abre el detalle">✕ {e.fallidos} por revisar</span>}
                   {st && !pend(e) && <span title="Clics en sus enlaces">👆 {st.clics}</span>}
                   {st && !pend(e) && <span className={st.bajas ? "r" : ""} title="Bajas en las horas siguientes">🚪 {st.bajas}</span>}
                   {e.total > 0 && <button type="button" className="btn mini" onClick={() => setVer(e)}>Detalle</button>}
@@ -169,30 +186,46 @@ export const estadoEnvio = (e: string) => ({ borrador: "Borrador", programado: "
 
 function DetalleEnvio({ d, e, onCerrar }: { d: Datos; e: Envio; onCerrar: () => void }) {
   const { sesion, aviso } = useMarketing();
-  const [cola, setCola] = useState<Awaited<ReturnType<typeof leerCola>>>([]);
+  const [cola, setCola] = useState<FilaCola[]>([]);
+  const [ocupada, setOcupada] = useState<number | null>(null);
   const [media, setMedia] = useState<string | null>(null);
   const cargar = useCallback(() => leerCola(e.id).then(setCola, () => {}), [e.id]);
-  useEffect(() => { void cargar(); }, [cargar]);
+  useEffect(() => { void cargar(); const t = setInterval(cargar, 10000); return () => clearInterval(t); }, [cargar]);
   useEffect(() => { if (e.media_ruta) verMedia(sesion.empresaId, e.media_ruta).then(setMedia, () => {}); }, [e.media_ruta, sesion.empresaId]);
   const g = (id: string | null) => d.grupos.find((x) => x.id === id)?.nombre ?? "—";
-  const est: Record<string, string> = { pendiente: "En cola", enviando: "Enviando", enviado: "Enviado ✓", fallido: "Fallido", revisar: "Revisar", cancelado: "Cancelado" };
+  const hacer = async (q: FilaCola, f: () => Promise<unknown>) => { setOcupada(q.id); try { await f(); await cargar(); } catch (x) { aviso((x as Error).message); } setOcupada(null); };
+  const volver = (q: FilaCola) => hacer(q, async () => {
+    const r = await reintentar(sesion.empresaId, q.id);
+    if (r.ya) return aviso("Ya estaba en el grupo: queda como enviado");
+    if (r.duda) {
+      if (!confirm(`${r.duda} Míralo antes en el grupo: si ya está, se duplicará. ¿Reenviar de todas formas?`)) return;
+      await reintentar(sesion.empresaId, q.id, true);
+    }
+    aviso("En cola: sale en menos de un minuto");
+  });
+  const marcar = (q: FilaCola) => { if (confirm(`¿Has visto el mensaje en «${g(q.grupo_id)}»? Quedará como enviado y no se volverá a mandar.`)) void hacer(q, () => marcarEnviado(sesion.empresaId, q.id)); };
   return (
     <Modal titulo="Detalle del envío" ancho onCerrar={onCerrar}>
       {e.texto && <p className="com-burbuja">{e.texto}</p>}
       {media && (e.tipo === "audio" ? <audio src={media} controls /> : e.tipo === "imagen" ? <img src={media} alt="" className="com-media" /> : <video src={media} controls className="com-media" />)}
-      <table className="com-tabla">
-        <thead><tr><th>Grupo</th><th>Estado</th><th>Intentos</th><th>Enviado</th><th /></tr></thead>
-        <tbody>
-          {cola.map((q) => (
-            <tr key={q.id}><td>{g(q.grupo_id)}</td><td><span className={"sis-chip" + (q.estado === "fallido" || q.estado === "revisar" ? " r" : "")}>{est[q.estado] ?? q.estado}</span>{q.error ? <small>{q.error}</small> : null}</td>
-              <td>{q.intentos}</td><td>{fechaHora(q.enviado_at)}</td>
-              <td>{d.editor && (q.estado === "fallido" || q.estado === "revisar") && <button type="button" className="btn mini" onClick={async () => {
-                if (q.estado === "revisar" && !confirm("Se cortó a mitad: mira antes en el grupo si llegó. ¿Reenviar?")) return;
-                try { await reintentar(sesion.empresaId, q.id); await cargar(); } catch (x) { aviso((x as Error).message); }
-              }}>Reintentar</button>}</td></tr>
-          ))}
-        </tbody>
-      </table>
+      <ul className="com-dest">
+        {cola.map((q) => {
+          const mal = q.estado === "fallido" || q.estado === "revisar";
+          return (
+            <li key={q.id}>
+              <div className="t"><b>{g(q.grupo_id)}</b>
+                {q.estado === "enviado" ? <small>{fechaHora(q.enviado_at)}{q.mid ? <> · id <code>{q.mid.replace(/^wa:/, "")}</code></> : null}{q.manual_at ? " · marcado a mano" : ""}</small>
+                  : q.error ? <small className={mal ? "r" : ""}>{q.error}</small> : null}</div>
+              <span className={"sis-chip" + (mal ? " r" : q.estado === "enviado" ? " g" : "")}>{q.comprobar && (q.estado === "pendiente" || q.estado === "enviando") ? "Comprobando si llegó" : ESTADO_GRUPO[q.estado]}</span>
+              {d.editor && mal && <div className="bts">
+                <button type="button" className="btn mini" disabled={ocupada !== null} onClick={() => marcar(q)}>Marcar como enviado</button>
+                <button type="button" className="btn mini ghost" disabled={ocupada !== null} onClick={() => volver(q)}>{ocupada === q.id ? "Mirando en WhatsApp…" : "Reintentar"}</button>
+              </div>}
+            </li>
+          );
+        })}
+      </ul>
     </Modal>
   );
 }
+const ESTADO_GRUPO: Record<FilaCola["estado"], string> = { pendiente: "En cola", enviando: "Enviando", enviado: "Enviado", fallido: "Fallido", revisar: "Revisar", cancelado: "Cancelado" };
