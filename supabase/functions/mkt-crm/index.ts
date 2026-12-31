@@ -7,7 +7,7 @@
 //                              Meta solo deja escribir en las 24 h siguientes a su último mensaje (hasta 7 días con la etiqueta HUMAN_AGENT).
 //                              Con telefono (sin persona) empieza una conversación nueva. uso = setting | closer elige el número de ese apartado;
 //                              desde Closer solo se escribe a quien ha agendado una llamada con ese closer.
-//   POST ?accion=crear_grupo   (JWT editor, body {empresa, nombre, telefonos[]}) grupo de soporte desde el número principal
+//   POST ?accion=crear_grupo   (JWT editor, body {empresa, nombre, telefonos[]}) grupo de soporte desde el número de la empresa con esa función
 //   POST ?accion=borrar        (JWT de un miembro que puede editar, body {empresa, mid}) borra una nota interna o un mensaje de WhatsApp para todos
 //   POST ?accion=reaccionar    (JWT de un miembro que puede editar, body {empresa, mid, emoji}) reacciona a un mensaje de WhatsApp
 //                              (emoji vacío = quitar la reacción) y la guarda en mkt_mensajes.reacciones.
@@ -124,7 +124,13 @@ async function fotos(eid: string, pids: string[], jids: string[]) {
 
 // ───── Número de WhatsApp según el apartado (Setting, Closer o Soporte) ─────
 type NumWa = { herramienta: string; datos: Record<string, any> };
-const usoDe = (n: NumWa) => String(n.datos?.uso || "setting");
+/** Números con una función (setting, contratacion, closer, soporte o comunidades): Configuración › Números de WhatsApp. */
+async function conFuncion(eid: string, funcion: string): Promise<string[]> {
+  const { data, error } = await db.rpc("mkt_wa_con_funcion", { eid, p_funcion: funcion });
+  if (error) throw new Error(error.message);
+  return (data ?? []) as string[];
+}
+const usoDe = (x: unknown) => (["closer", "soporte", "contratacion"].includes(String(x)) ? String(x) : "setting");
 async function numerosEvo(eid: string): Promise<NumWa[]> {
   const { data } = await db.from("mkt_credenciales").select("herramienta,datos").eq("empresa_id", eid).like("herramienta", "wa\\_%");
   return ((data ?? []) as NumWa[]).filter((n) => n.datos?.modo === "evo" && n.datos?.instancia);
@@ -137,26 +143,28 @@ async function miEquipo(eid: string, uid: string): Promise<string[]> {
   const { data } = await db.from("mkt_equipo").select("id").eq("empresa_id", eid).eq("user_id", uid);
   return (data ?? []).map((e: any) => String(e.id));
 }
-const SIN_NUMERO = "Para escribir por WhatsApp conecta tu número en «Mi agenda». Los números de la empresa solo los usan los administradores";
-const AJENO = "Este chat no es de tu número de WhatsApp";
-/** Quien no es administrador solo ve los chats de su número (misma regla que la política de mkt_mensajes). */
+const SIN_NUMERO = "No tienes acceso a ese número de WhatsApp. Conecta el tuyo en «Mi agenda» o pide acceso a un administrador";
+const AJENO = "Este chat no es de un número de WhatsApp al que tengas acceso";
+/** Quien no es administrador solo ve los chats de los números a los que tiene acceso (misma regla que la política de mkt_mensajes). */
 async function veMensaje(eid: string, uid: string, mid: string) {
   const { data } = await db.rpc("mkt_wa_ve_mensaje", { eid, p_uid: uid, p_mid: mid });
   return data === true;
 }
-/** Números desde los que puede escribir quien no es administrador: solo los suyos. null = administrador, puede con todos. */
-async function numerosPropios(eid: string, uid: string): Promise<string[] | null> {
-  if (await esAdmin(eid, uid)) return null;
+/** Números desde los que puede escribir: el suyo y los de empresa a los que tiene acceso (un administrador, todos los de empresa). */
+async function numerosPropios(eid: string, uid: string): Promise<string[]> {
   const { data, error } = await db.rpc("mkt_wa_numeros_propios", { eid, p_uid: uid });
   if (error) throw new Error(error.message);
   return (data ?? []) as string[];
 }
-/** Un grupo, por el número que ya está en él; si no se sabe, por el principal. Quien no es administrador, solo por el suyo. */
+/** Un grupo, por el número que ya está en él entre los que puede usar; si no se sabe cuál está, un administrador por el principal. */
 async function numeroGrupo(eid: string, grupo: string, uid: string) {
   const evos = await numerosEvo(eid);
   const { data } = await db.rpc("mkt_wa_grupo_desde", { eid, p_uid: uid, p_jid: grupo });
   const dentro = evos.find((x) => x.herramienta === data);
   if (dentro || !(await esAdmin(eid, uid))) return dentro ?? null;
+  // En el grupo solo hay números personales de otros: desde ellos solo escribe su dueño.
+  const { count } = await db.from("mkt_wa_grupo_numeros").select("numero", { count: "exact", head: true }).eq("empresa_id", eid).eq("jid", grupo).in("numero", evos.map((x) => x.herramienta));
+  if (count) return null;
   return evos.find((x) => x.datos?.principal) ?? evos[0] ?? null;
 }
 /** El closer solo escribe a quien ha agendado con él (los administradores, a quien haya agendado con cualquiera). */
@@ -213,10 +221,9 @@ Deno.serve(async (req) => {
       const evos = (nums ?? []).filter((n: any) => n.datos?.modo === "evo" && n.datos?.instancia);
       if ((nums ?? []).some((n: any) => n.herramienta === m.numero && n.datos?.modo === "api")) return json({ error: "En los números por API oficial aún no se puede reaccionar desde la app" }, 400);
       const propios = await numerosPropios(eid, uid);
-      // Administradores: por el número que recibió el mensaje. Los demás, solo con el suyo (en un grupo puede haberlo recibido antes otro número).
-      const n = propios ? (String(m.contacto).endsWith("@g.us") ? await numeroGrupo(eid, m.contacto, uid) : evos.find((x: any) => x.herramienta === m.numero && propios.includes(x.herramienta)))
-        : evos.find((x: any) => x.herramienta === m.numero) ?? evos.find((x: any) => x.datos?.instancia === m.conv_id) ?? evos.find((x: any) => x.datos?.principal) ?? evos[0];
-      if (!n) return json({ error: propios ? "Solo puedes reaccionar desde tu número" : "No hay ningún número de WhatsApp en el servidor propio" }, 400);
+      // Por el número que recibió el mensaje, si puede usarlo. En un grupo puede haberlo recibido antes otro número: vale cualquiera de los suyos que esté en él.
+      const n = evos.find((x: any) => x.herramienta === m.numero && propios.includes(x.herramienta)) ?? (String(m.contacto).endsWith("@g.us") ? await numeroGrupo(eid, m.contacto, uid) : null);
+      if (!n) return json({ error: "Solo puedes reaccionar desde un número al que tengas acceso" }, 400);
       const { data: sv } = await db.from("mkt_credenciales").select("secreto,datos").eq("empresa_id", eid).eq("herramienta", "evolution").maybeSingle();
       if (!sv?.datos?.url) return json({ error: "Servidor de WhatsApp sin conectar" }, 400);
       const c = String(m.contacto);
@@ -237,7 +244,7 @@ Deno.serve(async (req) => {
       const { data: m } = await db.from("mkt_mensajes").select("mid,canal,contacto,nos,autor_tel,conv_id,numero").eq("empresa_id", eid).eq("mid", mid).maybeSingle();
       if (!m) return json({ error: "Mensaje no encontrado" }, 404);
       const propios = m.canal === "WA" ? await numerosPropios(eid, uid) : null;
-      if (propios && !propios.includes(m.numero)) return json({ error: "Solo puedes borrar mensajes de tu número" }, 403);
+      if (propios && !propios.includes(m.numero)) return json({ error: "Solo puedes borrar mensajes de números a los que tengas acceso" }, 403);
       if (m.canal === "NOTA") {
         const { error } = await db.from("mkt_mensajes").delete().eq("empresa_id", eid).eq("mid", mid);
         if (error) return json({ error: error.message }, 400);
@@ -266,7 +273,7 @@ Deno.serve(async (req) => {
     if (accion === "enviar" && body.canal === "WA") {
       // WhatsApp, a una persona (por su teléfono) o a un grupo: por nuestro servidor (Evolution) o, si es un número oficial, por mkt-wa-oficial.
       const eid = String(body.empresa ?? ""), pid = String(body.persona ?? ""), grupo = String(body.grupo ?? ""), texto = String(body.texto ?? "").trim();
-      const uso = ["closer", "soporte"].includes(String(body.uso)) ? String(body.uso) : "setting";
+      const uso = usoDe(body.uso);
       // Lo que no depende de quién escribe se va leyendo a la vez que se comprueba la sesión (sin sesión válida no se usa ni se devuelve nada).
       const conPersona = !grupo && (pid || !body.telefono);
       const leerPersona = conPersona ? db.from("mkt_personas").select("id,telefono").eq("id", pid).eq("empresa_id", eid).maybeSingle() : null;
@@ -306,7 +313,7 @@ Deno.serve(async (req) => {
       let n: NumWa | null = null;
       if (grupo) {
         n = await numeroGrupo(eid, contacto, uid);
-        if (!n && !(await esAdmin(eid, uid))) return json({ error: "Tu número de WhatsApp no está en este grupo: pide que lo añadan para poder escribir" }, 403);
+        if (!n) return json({ error: "Ninguno de tus números de WhatsApp está en este grupo: pide que lo añadan para poder escribir" }, 403);
       }
       else {
         const pedido = String(body.numero ?? "");
@@ -320,13 +327,12 @@ Deno.serve(async (req) => {
         const oficial = !!pedido && ((rOficiales?.data ?? []) as string[]).includes(pedido);
         if (error) return json({ error: `No se ha enviado: ${error.message}` }, 400);
         const elegido = pedido && (body.nueva || oficial) ? pedido : null;
-        const propios = elegido ? mios : null;
-        if (propios && !propios.includes(elegido!)) return json({ error: SIN_NUMERO }, 403);
+        if (elegido && !mios?.includes(elegido)) return json({ error: SIN_NUMERO }, 403);
+        if (elegido && !(await conFuncion(eid, uso === "soporte" ? "setting" : uso)).includes(elegido)) return json({ error: "Ese número no es de este apartado" }, 400);
         if (!elegido && d.error) return json({ error: d.error }, 400);
         if (!elegido && pedido && pedido !== d.numero) return json({ error: `No se ha enviado: esta conversación va ahora por «${d.nombre}»${d.telefono ? ` (${d.telefono})` : ""}. Revisa el número y vuelve a pulsar Enviar`, codigo: "numero" }, 409);
         const numero = elegido ?? d.numero;
         n = (rPedido && numero === pedido ? rPedido : await credencial(numero)).data as NumWa | null;
-        if (n && usoDe(n) !== (uso === "closer" ? "closer" : "setting")) return json({ error: "Ese número no es de este apartado" }, 400);
         if (n && !(n.datos?.modo === "api" || (n.datos?.modo === "evo" && n.datos?.instancia))) n = null;
       }
       if (!n) return json({ error: "Ese número de WhatsApp no está conectado (Conexiones › WhatsApp)" }, 400);
@@ -360,8 +366,8 @@ Deno.serve(async (req) => {
       return json({ ok: true, mensaje: fila });
     }
     if (accion === "crear_grupo") {
-      // Grupo de soporte: lo crea el número principal con la clienta y su coach. Si lo pide alguien que no es administrador,
-      // entra también su número: es con el que verá y contestará el grupo.
+      // Grupo de soporte: lo crea un número de la empresa con la función Soporte (el principal, si la tiene) con la clienta y su coach.
+      // Si quien lo pide no es administrador ni tiene acceso a ese número, entra también el suyo: es con el que verá y contestará el grupo.
       const eid = String(body.empresa ?? ""), nombre = String(body.nombre ?? "").trim().slice(0, 100);
       const uid = await miembro(req, eid, true);
       const propios = await numerosPropios(eid, uid);
@@ -370,11 +376,15 @@ Deno.serve(async (req) => {
         .filter((x: string) => x.length >= 10 && x.length <= 15);
       if (!tels.length) return json({ error: "Pon al menos el teléfono de la clienta, con prefijo" }, 400);
       const evos = await numerosEvo(eid);
-      const mio = propios ? evos.find((x) => propios.includes(x.herramienta)) : null, miTel = String(mio?.datos?.numero ?? "").replace(/\D/g, "");
-      if (propios && !miTel) return json({ error: SIN_NUMERO }, 403);
-      if (miTel && !tels.includes(miTel)) tels.push(miTel);
-      const n = evos.find((x) => x.datos?.principal) ?? evos.find((x) => usoDe(x) === "setting" && !x.datos?.equipo_id) ?? evos[0];
-      if (!n) return json({ error: "No hay ningún número de WhatsApp en el servidor propio" }, 400);
+      const deSoporte = await conFuncion(eid, "soporte"), empresa = evos.filter((x) => !x.datos?.equipo_id && deSoporte.includes(x.herramienta));
+      const n = empresa.find((x) => x.datos?.principal) ?? empresa[0];
+      if (!n) return json({ error: "Ningún número de la empresa por QR tiene la función Soporte (Configuración › Números de WhatsApp)" }, 400);
+      if (!propios.includes(n.herramienta)) {
+        const suyos = evos.filter((x) => propios.includes(x.herramienta)), mio = suyos.find((x) => x.datos?.equipo_id) ?? suyos[0];
+        const miTel = String(mio?.datos?.numero ?? "").replace(/\D/g, "");
+        if (!miTel) return json({ error: "Para ver y contestar el grupo conecta tu número en «Mi agenda» o pide a un administrador acceso al de Soporte" }, 403);
+        if (!tels.includes(miTel)) tels.push(miTel);
+      }
       const { data: sv } = await db.from("mkt_credenciales").select("secreto,datos").eq("empresa_id", eid).eq("herramienta", "evolution").maybeSingle();
       if (!sv?.datos?.url) return json({ error: "Servidor de WhatsApp sin conectar" }, 400);
       const r = await fetch(`${String(sv.datos.url).replace(/\/+$/, "")}/group/create/${encodeURIComponent(n.datos.instancia)}`, {

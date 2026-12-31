@@ -7,7 +7,7 @@ import { VarsCampana } from "./VarsCampana";
 import { MetaCampana } from "./MetaCampana";
 import { useMarketing } from "@/marketing/Contexto";
 import {
-  cambioMasivo, cfgGrupo, claveDe, crearGrupos, heredada, guardarCampana, leerTodosNumeros, reponerGrupos, subirArchivo, topeDe, varsCampana,
+  cambioMasivo, cfgGrupo, claveDe, crearGrupos, heredada, guardarCampana, leerTodosNumeros, ofrecidos, reponerGrupos, subirArchivo, topeDe, varsCampana,
   type Campana, type CfgGrupo, type NumeroTodo,
 } from "./datos";
 import { Modal, type Datos } from "./VistaComunidades";
@@ -17,9 +17,10 @@ export function AjustesCampana({ d, c }: { d: Datos; c: Campana }) {
   const eid = sesion.empresaId;
   const inicial = cfgGrupo(c);
   const [cfg, setCfg] = useState<CfgGrupo>({ nombre: `{{campana}} {n}`, cerrar: true, bloquear: true, auto_crear: true, reserva: 2, cantidad: 1, emisores: [], ...inicial });
-  const [nums, setNums] = useState<NumeroTodo[]>([]);
+  const [todosNums, setNums] = useState<NumeroTodo[]>([]);
   useEffect(() => { leerTodosNumeros(eid).then((n) => setNums(n.filter((x) => x.modo === "evo")), () => {}); }, [eid]);
   const creador = cfg.creador || c.numero || "";
+  const nums = ofrecidos(todosNums, creador, ...(cfg.emisores ?? []));
   const [tope, setTope] = useState(topeDe(c, d.ajustes));
   const [foto, setFoto] = useState<File | null>(null);
   const [ocupado, setOcupado] = useState<string | null>(null);
@@ -155,7 +156,7 @@ export function AjustesCampana({ d, c }: { d: Datos; c: Campana }) {
 
       <div className="sis-sec">
         <h3>📱 Números</h3>
-        {!nums.length ? <p className="sis-mut">Conecta números por QR en Configuración › Conexiones › WhatsApp.</p> : (
+        {!nums.length ? <p className="sis-mut">Da la función Comunidades a un número por QR en Configuración › Números de WhatsApp.</p> : (
           <div className="sis-ed">
             <label>Número que crea los grupos
               <select value={creador} disabled={!editor} onChange={(e) => set({ creador: e.target.value || null, emisores: (cfg.emisores ?? []).filter((x) => x !== e.target.value) })}>

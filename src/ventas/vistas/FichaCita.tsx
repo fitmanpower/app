@@ -3,6 +3,7 @@
 // Arriba lo que se rellena (estado, follow-up, cierre y alta, notas, revisión) y las acciones (WhatsApp, cambiar hora o closer);
 // debajo todo lo del lead: la grabación, los datos de la llamada, el formulario, el origen y su ficha del CRM con conversaciones e historial.
 // Cada cambio de estado pide confirmación; los que piden datos (cerrada, reserva, follow-up, no cerrada) abren el paso guiado.
+import { filtroCloser } from "@/configuracion/numeros-wa";
 import "@/crm/crm.css";
 import "@/formularios/vistas/panel.css";
 import "@/closer/closer.css";
@@ -177,11 +178,7 @@ export function FichaCita({ cita, agendas, equipo, onCerrar, onCambio }: {
     leerConversacionesTel(eid, [c.telefono]).then((m) => setConv(m.get(tel9De(c.telefono) ?? "") ?? null), () => {});
     if (!numeros.length) leerNumerosUso(eid).then(setNumeros, () => {});
   };
-  const filtroNum = useMemo(() => {
-    const cl = numeros.filter((n) => n.uso === "closer");
-    const suyos = cl.filter((n) => n.equipo_id === c.equipo_id);
-    return { solo: (suyos.length ? suyos : cl).map((n) => n.numero) };
-  }, [numeros, c.equipo_id]);
+  const filtroNum = useMemo(() => filtroCloser(numeros, c.equipo_id), [numeros, c.equipo_id]);
 
   // Texto de la confirmación.
   const resumen = !pend ? null : pend.tipo === "estado" ? (

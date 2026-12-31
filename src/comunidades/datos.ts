@@ -1,4 +1,5 @@
 // Comunidades de WhatsApp: datos (tablas mkt_com_*) y acciones de WhatsApp (función mkt-comunidades).
+import { leerNumerosUso } from "@/crm/datos";
 import { supabase } from "@/lib/supabase";
 import { fallo } from "@/marketing/datos/sesion";
 import { aNotaDeVoz } from "./audio";
@@ -108,8 +109,13 @@ export async function leerFlujos(cid: string): Promise<Record<string, ResumenFlu
   return (data ?? {}) as Record<string, ResumenFlujo>;
 }
 export const probarFlujo = (eid: string, campana: string, regla: string, tel: string) => accion<{ ok: boolean }>("probar_flujo", { empresa: eid, campana, regla, tel });
-export type NumeroTodo = { numero: string; nombre: string; modo: string; plantilla: string };
-export const leerTodosNumeros = (eid: string) => accion<{ numeros: NumeroTodo[] }>("numeros", { empresa: eid }).then((r) => r.numeros);
+export type NumeroTodo = { numero: string; nombre: string; modo: string; plantilla: string; /** Tiene la función Comunidades (Configuración › Números de WhatsApp). */ apto: boolean };
+export async function leerTodosNumeros(eid: string): Promise<NumeroTodo[]> {
+  const [r, uso] = await Promise.all([accion<{ numeros: Omit<NumeroTodo, "apto">[] }>("numeros", { empresa: eid }), leerNumerosUso(eid).catch(() => [])]);
+  return r.numeros.map((n) => ({ ...n, apto: uso.find((u) => u.numero === n.numero)?.funciones.includes("comunidades") ?? true }));
+}
+/** Los que se ofrecen: los que tienen la función y los que ya estaban elegidos. */
+export const ofrecidos = (l: NumeroTodo[], ...elegidos: (string | null | undefined)[]) => l.filter((n) => n.apto || elegidos.includes(n.numero));
 /** Privados de una campaña por regla y estado. */
 export async function leerPrivados(cid: string): Promise<Record<string, Record<string, number>>> {
   const { data, error } = await supabase().from("mkt_com_privados").select("regla_id,estado").eq("campana_id", cid).limit(5000);

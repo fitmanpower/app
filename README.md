@@ -134,11 +134,15 @@ Es una regla de la campaña (`auto.reglas`, `accion: "flujo"`): bienvenida, resp
 - Cada mensaje lleva una clave fija (`com-flujo:<persona>:<fase>:<mensaje>`): aunque se pida dos veces, sale una.
 - Se para sola si contesta, si el equipo le escribe a mano, si sale del grupo sin contestar o si pide la baja.
 
-## Números de WhatsApp: de empresa y personales
-Un número con `equipo_id` es de esa persona; sin él, de la empresa. Quien no es administrador solo escribe desde el suyo y solo lee los chats de su número,
-los de la gente a su cargo y los de personas con llamada de venta con él (políticas de `mkt_mensajes` y `mkt_wa_grupos`, migración `20270113_mkt_wa_numeros_personales.sql`).
+## Números de WhatsApp: funciones y acceso
+Se gestionan en Configuración › Números de WhatsApp (migración `20270213_mkt_wa_numeros_accesos.sql`, tabla `mkt_wa_numero_cfg`).
+- **Funciones** (una o varias): `setting`, `contratacion`, `closer` (llamadas de venta), `soporte` (grupos con clientas) y `comunidades`. Un número sin configurar hace lo de siempre (`mkt_wa_funciones_auto`). Para preguntar: `mkt_wa_con_funcion` y `mkt_wa_funciones`; en la web, `src/configuracion/numeros-wa.ts`. `datos.uso` es solo un resumen: no decidir nada con él.
+- **De empresa** (sin `equipo_id`): los administradores siempre, y los puestos y personas que se elijan. Leen sus chats y escriben desde él. Qué pantallas ve cada uno lo sigue marcando su puesto.
+- **Personal** (con `equipo_id`): solo escribe su dueño, ni siquiera un administrador. Leen sus chats también su responsable y los administradores. Sus funciones salen de su puesto, salvo que un administrador las cambie.
+- Además, el closer lee lo hablado con quien tiene llamada de venta con él (políticas de `mkt_mensajes` y `mkt_wa_grupos`, `20270113_mkt_wa_numeros_personales.sql`).
+- En Comunidades solo se ofrecen los números con esa función. Quitarla no para las campañas que ya lo usan.
+
 Una función que lea o envíe mensajes con la clave de servicio en nombre de un usuario tiene que comprobarlo con `mkt_wa_ve_mensaje`, `mkt_wa_ve_grupo`, `mkt_wa_numeros_propios` o `mkt_wa_desde`.
-El uso de cada número se ve y se cambia en Configuración › Números de WhatsApp.
 
 ## Tokens de las conexiones
 Se guardan cifrados en Supabase Vault. `mkt_credenciales` es una vista solo para el servidor que los descifra al leer y los cifra al escribir;

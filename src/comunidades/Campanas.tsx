@@ -7,7 +7,7 @@ import { VarsCampana } from "./VarsCampana";
 import { useMarketing } from "@/marketing/Contexto";
 import {
   borrarEnlace, cambioMasivo, crearEnlace, crearGrupos, duplicarCampana, enlaceCampana, fechaHora, guardarCampana, guardarGrupo,
-  cfgGrupo, leerEmbudo, leerTodosNumeros, leerEnlaces, leerGrupos, leerMetricas, moverGrupos, num, pct, reglasDe, renovarInvitacion, slugDe, subirArchivo, topeDe, vincularGrupos,
+  cfgGrupo, leerEmbudo, leerTodosNumeros, ofrecidos, leerEnlaces, leerGrupos, leerMetricas, moverGrupos, num, pct, reglasDe, renovarInvitacion, slugDe, subirArchivo, topeDe, vincularGrupos,
   type Campana, type Embudo, type Enlace, type Grupo, type Metricas as TMetricas, type NumeroTodo,
 } from "./datos";
 import { Modal, type Datos } from "./VistaComunidades";
@@ -219,7 +219,7 @@ function FichaCampana({ d, c, sincronizar, sincronizando }: { d: Datos; c: Campa
                       <select value={g.numero ?? ""} disabled={!d.editor} aria-label="Número que manda los mensajes en este grupo" title="Número que manda los mensajes en este grupo (tiene que estar dentro y ser administrador)"
                         onChange={async (e) => { await guardarGrupo(g.id, { numero: e.target.value || null }).catch((er) => aviso((er as Error).message)); await d.recargar(); }}>
                         {!g.numero && <option value="">—</option>}
-                        {nums.map((n) => <option key={n.numero} value={n.numero}>{n.nombre}</option>)}
+                        {ofrecidos(nums, g.numero).map((n) => <option key={n.numero} value={n.numero}>{n.nombre}</option>)}
                       </select>
                     </td>}
                     <td>{g.invitacion ? <button type="button" className="btn mini" onClick={() => copiar(g.invitacion!, aviso)}>Copiar</button> : "—"}

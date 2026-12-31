@@ -215,7 +215,7 @@ export function FichaRespuesta({ id, rid, lateral, onCerrar, onCambio }: Props) 
           <h1>{r.nombre || r.email || "Sin nombre"}</h1>
           <p className="sub">{[r.email, r.telefono].filter(Boolean).join(" · ")}</p>
           {r.telefono && <button type="button" className="btn mini frm-wa" onClick={() => setChat(true)}>💬 Hablar por WhatsApp</button>}
-          {chat && r.telefono && f && <ChatWhatsApp empresa={f.empresa_id} telefono={r.telefono} nombre={r.nombre} reunion={reunionDe(citas, r)} onCerrar={() => setChat(false)} />}
+          {chat && r.telefono && f && <ChatWhatsApp uso={f.tipo === "contratacion" ? "contratacion" : "setting"} empresa={f.empresa_id} telefono={r.telefono} nombre={r.nombre} reunion={reunionDe(citas, r)} onCerrar={() => setChat(false)} />}
           <p className="frm-mut">{r.fase === "completa" ? `Enviado el ${fecha(r.completada_at ?? r.created_at)}` : `A medias · empezó el ${fecha(r.created_at)}`}{r.params?.prueba ? " · PRUEBA" : ""}</p>
         </div>
         {porPreguntas ? (() => {

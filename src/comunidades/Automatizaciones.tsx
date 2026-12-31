@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { VarsCampana } from "./VarsCampana";
 import { useMarketing } from "@/marketing/Contexto";
 import {
-  fechaHora, guardarAjustes, guardarCampana, leerAlertas, leerPrivados, leerTodosNumeros, probarAlerta, reglasDe, subirArchivo,
+  fechaHora, guardarAjustes, guardarCampana, leerAlertas, leerPrivados, leerTodosNumeros, ofrecidos, probarAlerta, reglasDe, subirArchivo,
   type Ajustes as TAjustes, type Alerta, type Campana, type NumeroTodo, type Regla,
 } from "./datos";
 import { EditorFlujo, flujoNuevo, resumenFlujo, ResultadosFlujo } from "./Flujo";
@@ -172,7 +172,7 @@ function EditorRegla({ d, c, r: inicial, onCerrar, onGuardar, onFlujo }: { d: Da
   const set = (x: Partial<Regla>) => setR((v) => ({ ...v, ...x }));
   const [nums, setNums] = useState<NumeroTodo[]>([]);
   useEffect(() => { leerTodosNumeros(sesion.empresaId).then(setNums, () => {}); }, [sesion.empresaId]);
-  const deVia = nums.filter((n) => (r.via === "api" ? n.modo === "api" : n.modo === "evo"));
+  const deVia = ofrecidos(nums, r.numero).filter((n) => (r.via === "api" ? n.modo === "api" : n.modo === "evo"));
   const cambiarCuando = (k: Regla["cuando"]) => set({
     cuando: k, accion: k === "entra" ? "etiqueta" : ACCIONES[k][0].k, hecho_at: null,
     valor: k === "lleno" ? `${c.nombre} {n}` : "", margen: k === "lleno" ? 50 : undefined, cerrar: k === "lleno" ? true : undefined, bloquear: k === "lleno" ? true : undefined,

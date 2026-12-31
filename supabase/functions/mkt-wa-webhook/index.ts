@@ -52,8 +52,8 @@ async function miembro(req: Request, eid: string, rol: "ver" | "editar" | "admin
   if (!m || (rol === "editar" && m.rol === "lector") || (rol === "admin" && m.rol !== "admin")) throw new Error("Sin acceso");
   return data.user.id;
 }
-const AJENO = "Este chat no es de tu número de WhatsApp";
-/** Quien no es administrador solo ve los chats de su número (misma regla que la política de mkt_mensajes). */
+const AJENO = "Este chat no es de un número de WhatsApp al que tengas acceso";
+/** Quien no es administrador solo ve los chats de los números a los que tiene acceso (misma regla que la política de mkt_mensajes). */
 async function veMensaje(eid: string, uid: string, mid: string) {
   return (await db.rpc("mkt_wa_ve_mensaje", { eid, p_uid: uid, p_mid: mid })).data === true;
 }
@@ -100,20 +100,28 @@ function fila(eid: string, inst: string, numero: string, d: any, origen: string)
     cita: citaDe(m, d),
   };
 }
-/** Lo que guarda cada número según su uso (datos.uso): el de un closer, solo chats con personas que han agendado una llamada
- *  (nadie más ve sus otras conversaciones); el de un coach (soporte), solo grupos; el de setting, todo. */
-async function filtrarPorUso<T extends { contacto: string }>(eid: string, uso: string, filas: T[]): Promise<T[]> {
-  if (uso === "soporte") return filas.filter((f) => f.contacto.endsWith("@g.us"));
-  if (uso !== "closer") return filas;
+/** Funciones de cada número (Configuración › Números de WhatsApp). Si no se pueden leer, vale su resumen (datos.uso): así no se pierde ningún mensaje. */
+async function funciones(eid: string): Promise<(n: { herramienta: string; datos: Record<string, any> }) => string[]> {
+  const { data, error } = await db.rpc("mkt_wa_funciones", { eid });
+  if (error) console.error("wa funciones", error.message);
+  const m = new Map<string, string[]>((data ?? []).map((x: any) => [x.numero, x.funciones]));
+  return (n) => m.get(n.herramienta) ?? [String(n.datos?.uso || "setting")];
+}
+/** Lo que guarda cada número según sus funciones: con setting, contratación o comunidades, todo; solo con soporte, los grupos; con closer
+ *  (llamadas de venta), los chats con personas que han agendado una llamada (nadie ve las otras conversaciones de ese número). */
+async function filtrarPorUso<T extends { contacto: string }>(eid: string, fs: string[], filas: T[]): Promise<T[]> {
+  if (fs.some((x) => x !== "closer" && x !== "soporte")) return filas;
+  const grupos = fs.includes("soporte") ? filas.filter((f) => f.contacto.endsWith("@g.us")) : [];
+  if (!fs.includes("closer")) return grupos;
   const ind = filas.filter((f) => !f.contacto.endsWith("@g.us"));
   const t9 = [...new Set(ind.map((f) => f.contacto.slice(-9)))];
-  if (!t9.length) return [];
+  if (!t9.length) return grupos;
   const { data: ps } = await db.from("mkt_personas").select("id,tel9").eq("empresa_id", eid).in("tel9", t9);
   const ids = (ps ?? []).map((p: any) => p.id);
   const { data: cs } = ids.length ? await db.from("mkt_citas").select("persona_id").eq("empresa_id", eid).in("persona_id", ids) : { data: [] as any[] };
   const conCita = new Set((cs ?? []).map((c: any) => c.persona_id));
   const ok = new Set((ps ?? []).filter((p: any) => conCita.has(p.id)).map((p: any) => p.tel9));
-  return ind.filter((f) => ok.has(f.contacto.slice(-9)));
+  return [...grupos, ...ind.filter((f) => ok.has(f.contacto.slice(-9)))];
 }
 /** Mensaje al que responde (cita), como lo muestra WhatsApp encima del texto. */
 function citaDe(m: Record<string, any>, d: any) {
@@ -503,12 +511,11 @@ Deno.serve(async (req) => {
   const cred = (nums ?? []).find((n: any) => n.datos?.modo === "evo" && n.datos?.instancia === inst);
   const numero = cred?.herramienta ?? null;
   if (!numero) return ok(); // instancia que la app no usa
-  const uso = String(cred?.datos?.uso || "setting");
 
   const lista = Array.isArray(b.data) ? b.data : b.data?.messages ?? [b.data];
   await guardarBorrados(eid, lista, ev === "messages.delete");
   if (ev === "messages.delete") return ok();
-  const filas = await filtrarPorUso(eid, uso, lista.map((d: any) => fila(eid, inst, numero, d, "webhook")).filter(Boolean) as NonNullable<ReturnType<typeof fila>>[]);
+  const filas = await filtrarPorUso(eid, (await funciones(eid))(cred as any), lista.map((d: any) => fila(eid, inst, numero, d, "webhook")).filter(Boolean) as NonNullable<ReturnType<typeof fila>>[]);
   const grupos = new Set<string>(filas.filter((f) => f.contacto.endsWith("@g.us")).map((f) => f.contacto));
   await nombrarCitas(eid, filas).catch((e) => console.error("wa citas", e));
   if (filas.length) {
@@ -568,7 +575,7 @@ async function acciones(req: Request, accion: string, eid: string, body: any): P
   if (accion === "historial") {
     await miembro(req, eid, "admin");
     const s = await servidor(eid);
-    const nums = await numeros(eid);
+    const nums = await numeros(eid), fun = await funciones(eid);
     const pagina = Math.max(1, Number(body.pagina) || 1);
     let paginas = 0, guardados = 0, total = 0;
     for (const n of nums) {
@@ -577,7 +584,7 @@ async function acciones(req: Request, accion: string, eid: string, body: any): P
       const recs = (m?.records ?? (Array.isArray(m) ? m : [])) as any[];
       paginas = Math.max(paginas, Number(m?.pages ?? (recs.length ? pagina : 0)));
       total += Number(m?.total ?? recs.length);
-      const filas = await filtrarPorUso(eid, String(n.datos?.uso || "setting"), recs.map((d) => fila(eid, n.datos.instancia, n.herramienta, d, "sync")).filter(Boolean) as any[]);
+      const filas = await filtrarPorUso(eid, fun(n), recs.map((d) => fila(eid, n.datos.instancia, n.herramienta, d, "sync")).filter(Boolean) as any[]);
       await nombrarCitas(eid, filas).catch(() => {});
       for (let i = 0; i < filas.length; i += 250) {
         const { error } = await db.from("mkt_mensajes").upsert(filas.slice(i, i + 250), { onConflict: "mid", ignoreDuplicates: true });
@@ -653,12 +660,13 @@ async function acciones(req: Request, accion: string, eid: string, body: any): P
       const { data: dentro } = await db.rpc("mkt_wa_grupo_desde", { eid, p_uid: uid, p_jid: contacto });
       n = evos.find((x) => x.herramienta === dentro);
       if (!n) {
-        // Quien no es administrador, solo por su número.
-        if (await esAdmin(eid, uid)) n = evos.find((x) => x.datos?.principal) ?? evos[0];
-        else return json({ error: "Tu número de WhatsApp no está en este grupo: pide que lo añadan para poder escribir" }, 403);
+        // Un administrador, por el principal si no se sabe qué número está en él. Si solo hay personales de otros, nadie más escribe desde ellos.
+        const { count } = await db.from("mkt_wa_grupo_numeros").select("numero", { count: "exact", head: true }).eq("empresa_id", eid).eq("jid", contacto).in("numero", evos.map((x) => x.herramienta));
+        if (!count && await esAdmin(eid, uid)) n = evos.find((x) => x.datos?.principal) ?? evos[0];
+        else return json({ error: "Ninguno de tus números de WhatsApp está en este grupo: pide que lo añadan para poder escribir" }, 403);
       }
     } else {
-      const uso = body.uso === "closer" ? "closer" : "setting", pedido = String(body.numero ?? "");
+      const uso = body.uso === "closer" || body.uso === "contratacion" ? body.uso : "setting", pedido = String(body.numero ?? "");
       // Uno por la API oficial va aparte: solo sale por él lo que se envía eligiéndolo.
       const oficial = !!pedido && (((await db.rpc("mkt_wa_oficiales_de", { eid, p_uid: uid, p_uso: uso })).data ?? []) as string[]).includes(pedido);
       const { data: d, error } = oficial ? { data: { numero: pedido } as Record<string, any>, error: null } : await db.rpc("mkt_wa_desde", { eid, p_contacto: contacto, p_uso: uso, p_uid: uid });
