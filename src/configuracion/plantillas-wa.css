@@ -24,6 +24,8 @@
 .pwa-info dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0}
 .pwa-info dt{color:var(--mut)}.pwa-info dd{margin:0;overflow-wrap:anywhere}
 .pwa-acc{display:flex;flex-wrap:wrap;gap:8px}
+.pwa-meta{display:flex;flex-wrap:wrap;gap:8px;font-size:13px;color:var(--mut)}.pwa-meta span{flex:1 1 100%}
+.pwa-meta input{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 11px;min-height:40px;flex:1 1 200px;min-width:0;box-sizing:border-box}
 .pwa-nota{margin:0;padding:10px 14px;border-radius:10px;background:var(--soft);font-size:13.5px}
 .pwa-nota.mal{background:var(--rb);color:var(--r)}
 ul.pwa-nota{padding-left:30px}
