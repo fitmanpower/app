@@ -3,15 +3,15 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useMarketing } from "../../Contexto";
-import { borrar, borrarLead, escribir, guardar, leerHtml, leerLeads, type LeadFila, type Metricas, type Pagina } from "../datos";
+import { borrar, borrarLead, escribir, guardar, leerHtml, leerLeads, type Carpeta, type LeadFila, type Metricas, type Pagina } from "../datos";
 import { avisos, WEB } from "../logica";
 
-type Props = { p: Pagina; m?: Metricas; abierta: boolean; onAbrir: () => void; alCambiar: () => Promise<void>; onPedir: (cambio?: string) => Promise<void> };
+type Props = { p: Pagina; m?: Metricas; carpetas: Carpeta[]; abierta: boolean; onAbrir: () => void; alCambiar: () => Promise<void>; onPedir: (cambio?: string) => Promise<void> };
 type Hacer = (f: () => Promise<unknown>, hecho?: string) => Promise<void>;
 const cuando = (d: string) => new Date(d).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const legible = (k: string) => { const t = k.replace(/_/g, " "); return t.charAt(0).toUpperCase() + t.slice(1); };
 
-export function Ficha({ p, m, abierta, onAbrir, alCambiar, onPedir }: Props) {
+export function Ficha({ p, m, carpetas, abierta, onAbrir, alCambiar, onPedir }: Props) {
   const { aviso, editor } = useMarketing(), [ver, setVer] = useState<"leads" | "email" | "cambio" | "ajustes">("leads"), [yendo, setYendo] = useState(false);
   const url = `${WEB}/lm/${p.slug}`, visitas = m?.visitas ?? 0, leads = m?.leads ?? 0;
   const hacer: Hacer = async (f, hecho = "") => { setYendo(true); try { await f(); await alCambiar(); if (hecho) aviso(hecho); } catch (e) { aviso((e as Error).message); } setYendo(false); };
@@ -42,6 +42,9 @@ export function Ficha({ p, m, abierta, onAbrir, alCambiar, onPedir }: Props) {
         {p.publicada && <button type="button" className="btn primary" onClick={() => navigator.clipboard?.writeText(url).then(() => aviso("Enlace copiado"), () => aviso(url))}>Copiar enlace</button>}
         {editor && (p.enlace || p.encargo) && p.estado !== "lista" && (tarda || p.estado === "error" || p.detalle) && <button type="button" className="btn" disabled={yendo} onClick={() => hacer(() => onPedir())}>Pedirlo otra vez</button>}
         <button type="button" className="btn ghost" aria-expanded={abierta} onClick={onAbrir}>{abierta ? "Cerrar" : "Contactos y email"}</button>
+        {editor && carpetas.length > 0 && <select className="lmg-mover" aria-label="Carpeta" value={p.carpeta_id ?? ""} disabled={yendo} onChange={(e) => { const c = carpetas.find((x) => x.id === e.target.value); void hacer(() => guardar(p.id, { carpeta_id: c?.id ?? null }), c ? `Movido a «${c.nombre}»` : "Sacado de la carpeta"); }}>
+          <option value="">Sin carpeta</option>{carpetas.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+        </select>}
       </div>
       {abierta && <div className="lmg-dentro">
         {faltas.map((f) => <p key={f} className="lmg-falta">{f}</p>)}
