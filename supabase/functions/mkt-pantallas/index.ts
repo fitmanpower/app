@@ -5,12 +5,14 @@
 //   POST ?accion=sop {empresa, id}        (JWT, quien puede verla) la IA escribe el SOP paso a paso con el segundo de cada paso (el navegador saca las capturas)
 //   POST ?accion=publica {token}          (sin sesión) datos, comentarios y enlaces firmados de una grabación con el enlace público activado
 //   POST ?accion=comentar {token, nombre, texto, s, emoji?} (sin sesión) comentario o reacción de quien la ve por el enlace; los comentarios avisan por email a quien la grabó
+//   POST ?accion=fb_borrador|fb_clip|fb_avisar {empresa, id}  (JWT, quien lo escribe) feedback de llamadas punto a punto (feedback.ts)
 //   POST ?accion=repasar                  (cron cada 5 min, x-sync-key) termina las que se quedaron a medias
 // Despliegue con verify_jwt = false (la página pública no tiene sesión): la función valida el JWT o la clave del cron.
 // deno-lint-ignore-file no-explicit-any
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { ia, json as jsonIA, LimiteIA, transcribir } from "./ia.ts";
 import { enviarPorGestores } from "./envio-email.ts";
+import { avisarFb, borrador, clip, FalloFb } from "./feedback.ts";
 
 const URL_SB = Deno.env.get("SUPABASE_URL")!;
 const CLAVE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -266,7 +268,11 @@ Deno.serve(async (req) => {
 
     const eid = String(body.empresa ?? "");
     const u = await usuario(req, eid);
-    const p = await leer(eid, String(body.id ?? ""));
+    const fid = String(body.id ?? "");
+    if (accion === "fb_borrador") return json(await borrador(db, eid, fid, u.id));
+    if (accion === "fb_clip") return json(await clip(db, eid, fid, u.id, String(body.ruta ?? ""), { s: body.s, e: body.e }));
+    if (accion === "fb_avisar") return json(await avisarFb(db, eid, fid, u.id, APP, u.email || null));
+    const p = await leer(eid, fid);
     if (!puedeVer(p, u)) throw new Fallo("Sin permiso");
     const mia = p.user_id === u.id || u.admin;
 
@@ -286,6 +292,6 @@ Deno.serve(async (req) => {
   } catch (e) {
     const msg = String((e as Error).message ?? e);
     console.error(accion, msg);
-    return json({ error: msg }, e instanceof Fallo ? 403 : e instanceof LimiteIA ? 429 : 500);
+    return json({ error: msg }, e instanceof Fallo || e instanceof FalloFb ? 403 : e instanceof LimiteIA ? 429 : 500);
   }
 });

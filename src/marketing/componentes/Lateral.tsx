@@ -13,6 +13,7 @@ import { inicioDe, puedeVer } from "@/configuracion/permisos";
 import { IconoComunidad } from "@/comunidades/Icono";
 import { IconoWhatsapp } from "@/crm/IconoWhatsapp";
 import { sinVer } from "@/pantallas/datos";
+import { feedbacksSinVer } from "@/llamadas/feedback/datos";
 import { avisoRevisiones } from "@/closer/datos";
 import { Buscador, LupaSuelta } from "@/buscador/Buscador";
 
@@ -74,6 +75,18 @@ export function Lateral() {
     const i = setInterval(leer, 120000);
     return () => clearInterval(i);
   }, [vePantallas, sesion.empresaId, ruta]);
+
+  // Feedback punto a punto de mis llamadas sin abrir.
+  const [fbs, setFbs] = useState(0);
+  const veLlamadas = sesion.apartados.includes("crm_grabaciones");
+  useEffect(() => {
+    if (!veLlamadas) return;
+    const leer = () => feedbacksSinVer(sesion.empresaId).then(setFbs, () => {});
+    void leer();
+    const i = setInterval(leer, 120000);
+    window.addEventListener("fmp-feedbacks", leer);
+    return () => { clearInterval(i); window.removeEventListener("fmp-feedbacks", leer); };
+  }, [veLlamadas, sesion.empresaId, ruta]);
 
   // Revisiones de llamadas: las que me toca revisar y las respuestas a las mías sin ver.
   const [revs, setRevs] = useState(0);
@@ -152,7 +165,8 @@ export function Lateral() {
           {item("/crm", "Personas", ruta.startsWith("/crm"), <span className="lat-ico" aria-hidden>🗂️</span>)}
 
           {(ve("/llamadas") || ve("/grabaciones-pantalla")) && <div className="lat-sec">Grabaciones</div>}
-          {item("/llamadas", "Llamadas grabadas", ruta.startsWith("/llamadas"), <span className="lat-ico" aria-hidden>🎥</span>)}
+          {item(fbs ? "/llamadas/feedbacks" : "/llamadas", "Llamadas grabadas", ruta.startsWith("/llamadas"), <span className="lat-ico" aria-hidden>🎥</span>,
+            fbs ? <span className="lat-cont" title="Feedback de tus llamadas sin ver">{fbs}</span> : undefined)}
           {item("/grabaciones-pantalla", "Grabaciones de pantalla", ruta.startsWith("/grabaciones-pantalla"), <span className="lat-ico" aria-hidden>🎬</span>,
             nuevos ? <span className="lat-cont" title="Feedback sin ver">{nuevos}</span> : undefined)}
 

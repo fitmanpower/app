@@ -40,6 +40,7 @@ export const PANTALLAS: Pantalla[] = [
   ["/crm/llamadas", "Llamadas", "CRM", "🗂️", "histórico closer"],
   ["/crm/clientes", "Clientes del CRM", "CRM", "🗂️", "coach"],
   ["/llamadas", "Llamadas grabadas", "Grabaciones", "🎥", "grabación meet zoom reunión"],
+  ["/llamadas/feedbacks", "Feedbacks de llamadas", "Grabaciones", "🎯", "correcciones revisión closer mejorar"],
   ["/llamadas/automatizaciones", "Automatizaciones de llamadas", "Grabaciones", "🎥", ""],
   ["/llamadas/tipos", "Tipos de llamada", "Grabaciones", "🎥", ""],
   ["/grabaciones-pantalla", "Grabaciones de pantalla", "Grabaciones", "🎬", "loom vídeo feedback"],

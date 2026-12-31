@@ -127,7 +127,7 @@ export type Revision = {
   id: string; empresa_id: string; cita_id: string; grabacion_id: string | null; equipo_id: string | null;
   pedido_por: string | null; pedido_nombre: string | null; motivo: string;
   para_user_id: string | null; para_email: string | null; para_nombre: string | null;
-  estado: "pendiente" | "respondida"; respuesta: string | null; respuesta_pantalla_id: string | null;
+  estado: "pendiente" | "respondida"; respuesta: string | null; respuesta_pantalla_id: string | null; respuesta_feedback_id?: string | null;
   respondido_por: string | null; respondido_at: string | null; visto_at: string | null; created_at: string;
 };
 /** Revisiones de estas llamadas (la más reciente primero). */

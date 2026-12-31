@@ -153,6 +153,13 @@ export function Grabacion({ id }: { id: string }) {
           {g.video?.ver && <a className="gr-ext" href={g.video.ver} target="_blank" rel="noreferrer">Abrir el original en {g.proveedor === "zoom" ? "Zoom" : "Drive"} ↗</a>}
           {g.video?.tipo === "audio" && <p className="m">Solo audio: grabado con la extensión de Chrome.</p>}
 
+          {(() => {
+            const e = eq.find((p) => p.id === g.equipo_id);
+            return <FeedbackLlamada grabacionId={g.id} equipo={e ? { id: e.id, nombre: e.nombre, email: e.email } : null}
+              con={g.mkt_personas?.nombre ?? g.invitados?.[0]?.nombre ?? null} hay={g.estado === "lista"}
+              sobre={g.mkt_personas?.nombre ? `llamada con ${g.mkt_personas.nombre}` : g.titulo ?? "llamada"} />;
+          })()}
+
           {!!r?.momentos?.length && (
             <section className="crm-sec">
               <h2>📍 Momentos</h2>
@@ -178,12 +185,6 @@ export function Grabacion({ id }: { id: string }) {
 
           {g.cita_id && <BloqueRevision citaId={g.cita_id} hecha={false} grabacionId={g.id} compacto
             nombre={g.mkt_personas?.nombre ?? g.titulo ?? "llamada"} onCambio={() => window.dispatchEvent(new Event("fmp-revisiones"))} />}
-
-          {(() => {
-            const e = eq.find((p) => p.id === g.equipo_id);
-            return <FeedbackLlamada grabacionId={g.id} equipo={e ? { id: e.id, nombre: e.nombre, email: e.email } : null}
-              sobre={g.mkt_personas?.nombre ? `llamada con ${g.mkt_personas.nombre}` : g.titulo ?? "llamada"} />;
-          })()}
 
           {(!!g.automatizaciones?.length || (editor && g.estado === "lista")) && (
             <section className="crm-sec">
