@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useMarketing } from "../../Contexto";
 import { borrar, borrarLead, escribir, guardar, leerHtml, leerLeads, type Carpeta, type LeadFila, type Metricas, type Pagina } from "../datos";
 import { avisos, WEB } from "../logica";
+import { Editar } from "./Editar";
 
 type Props = { p: Pagina; m?: Metricas; carpetas: Carpeta[]; abierta: boolean; onAbrir: () => void; alCambiar: () => Promise<void>; onPedir: (cambio?: string) => Promise<void> };
 type Hacer = (f: () => Promise<unknown>, hecho?: string) => Promise<void>;
@@ -12,7 +13,7 @@ const cuando = (d: string) => new Date(d).toLocaleString("es-ES", { day: "numeri
 const legible = (k: string) => { const t = k.replace(/_/g, " "); return t.charAt(0).toUpperCase() + t.slice(1); };
 
 export function Ficha({ p, m, carpetas, abierta, onAbrir, alCambiar, onPedir }: Props) {
-  const { aviso, editor } = useMarketing(), [ver, setVer] = useState<"leads" | "email" | "cambio" | "ajustes">("leads"), [yendo, setYendo] = useState(false);
+  const { aviso, editor } = useMarketing(), [ver, setVer] = useState<"leads" | "email" | "editar" | "ajustes">("leads"), [yendo, setYendo] = useState(false);
   const url = `${WEB}/lm/${p.slug}`, visitas = m?.visitas ?? 0, leads = m?.leads ?? 0;
   const hacer: Hacer = async (f, hecho = "") => { setYendo(true); try { await f(); await alCambiar(); if (hecho) aviso(hecho); } catch (e) { aviso((e as Error).message); } setYendo(false); };
   // La página se lee solo para avisar de lo que le falta (pesa).
@@ -26,7 +27,9 @@ export function Ficha({ p, m, carpetas, abierta, onAbrir, alCambiar, onPedir }: 
     <article className="lmg-ficha">
       <header>
         <div><h2>{p.nombre || (p.estado === "lista" ? "Sin nombre" : "Nuevo")}</h2><a href={p.publicada ? url : `/lm/${p.slug}?prueba=1`} target="_blank" rel="noopener">/lm/{p.slug}</a></div>
-        <span className={`pill ${p.publicada ? "good" : p.estado === "error" ? "bad" : ""}`}>{p.publicada ? "Publicado" : p.estado === "lista" ? "Sin publicar" : p.estado === "error" ? "No ha salido" : p.detalle ? "Pendiente" : "Claude está en ello"}</span>
+        {p.publicada || p.estado === "lista"
+          ? <button type="button" className="lmg-int" role="switch" aria-checked={p.publicada} aria-label="Publicado" disabled={!editor || yendo} onClick={() => hacer(() => guardar(p.id, { publicada: !p.publicada }), p.publicada ? "Apagado: quien abra el enlace verá que no está disponible" : "Publicado: el enlace ya funciona")}><span>{p.publicada ? "Publicado" : "Sin publicar"}</span><i /></button>
+          : <span className={`pill ${p.estado === "error" ? "bad" : ""}`}>{p.estado === "error" ? "No ha salido" : p.detalle ? "Pendiente" : "Claude está en ello"}</span>}
       </header>
       {p.estado === "error" && <p className="err">{p.detalle}</p>}
       {p.estado === "esperando" && <p className="sub">{tarda ? "Está tardando más de lo normal. Puedes pedirlo otra vez." : p.detalle || (p.enlace ? "Claude está trayendo la página. Suele tardar un par de minutos." : "Claude lo está haciendo. Puede tardar un buen rato: no hace falta que esperes aquí.")}</p>}
@@ -38,10 +41,10 @@ export function Ficha({ p, m, carpetas, abierta, onAbrir, alCambiar, onPedir }: 
       <div className="bar">
         {p.estado === "lista" && !p.publicada && <a className="btn" href={`/lm/${p.slug}?prueba=1`} target="_blank" rel="noopener">Probar</a>}
         {p.estado === "lista" && p.formato === "presentacion" && <a className="btn" href={`/lm/${p.slug}?prueba=1&grabar=1`} target="_blank" rel="noopener">Abrir para grabar</a>}
-        {editor && p.estado === "lista" && !p.publicada && <button type="button" className="btn primary" disabled={yendo} onClick={() => hacer(() => guardar(p.id, { publicada: true }), "Publicado")}>Publicar</button>}
         {p.publicada && <button type="button" className="btn primary" onClick={() => navigator.clipboard?.writeText(url).then(() => aviso("Enlace copiado"), () => aviso(url))}>Copiar enlace</button>}
         {editor && (p.enlace || p.encargo) && p.estado !== "lista" && (tarda || p.estado === "error" || p.detalle) && <button type="button" className="btn" disabled={yendo} onClick={() => hacer(() => onPedir())}>Pedirlo otra vez</button>}
-        <button type="button" className="btn ghost" aria-expanded={abierta} onClick={onAbrir}>{abierta ? "Cerrar" : "Contactos y email"}</button>
+        {editor && !(abierta && ver === "editar") && <button type="button" className="btn" onClick={() => { setVer("editar"); if (!abierta) onAbrir(); }}>Editar</button>}
+        <button type="button" className="btn ghost" aria-expanded={abierta} onClick={() => { if (!abierta) setVer("leads"); onAbrir(); }}>{abierta ? "Cerrar" : "Contactos y email"}</button>
         {editor && carpetas.length > 0 && <select className="lmg-mover" aria-label="Carpeta" value={p.carpeta_id ?? ""} disabled={yendo} onChange={(e) => { const c = carpetas.find((x) => x.id === e.target.value); void hacer(() => guardar(p.id, { carpeta_id: c?.id ?? null }), c ? `Movido a «${c.nombre}»` : "Sacado de la carpeta"); }}>
           <option value="">Sin carpeta</option>{carpetas.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
         </select>}
@@ -49,11 +52,11 @@ export function Ficha({ p, m, carpetas, abierta, onAbrir, alCambiar, onPedir }: 
       {abierta && <div className="lmg-dentro">
         {faltas.map((f) => <p key={f} className="lmg-falta">{f}</p>)}
         <div className="seg" role="group" aria-label="Ver">
-          {([["leads", "Contactos"], ["email", "Email automático"], ["cambio", "Pedir un cambio"], ["ajustes", "Ajustes"]] as const).map(([k, t]) => <button key={k} type="button" aria-pressed={ver === k} onClick={() => setVer(k)}>{t}</button>)}
+          {([["leads", "Contactos"], ["email", "Email automático"], ["editar", "Editar"], ["ajustes", "Ajustes"]] as const).map(([k, t]) => <button key={k} type="button" aria-pressed={ver === k} onClick={() => setVer(k)}>{t}</button>)}
         </div>
         {ver === "leads" && <Leads p={p} total={leads} alCambiar={alCambiar} />}
         {ver === "email" && <EmailAuto p={p} alCambiar={alCambiar} />}
-        {ver === "cambio" && <Cambio p={p} yendo={yendo} hacer={hacer} onPedir={onPedir} />}
+        {ver === "editar" && <Editar p={p} alCambiar={alCambiar} onPedir={onPedir} />}
         {ver === "ajustes" && <Ajustes p={p} yendo={yendo} hacer={hacer} onPedir={onPedir} />}
       </div>}
     </article>
@@ -150,19 +153,6 @@ function EmailAuto({ p, alCambiar }: { p: Pagina; alCambiar: () => Promise<void>
   );
 }
 
-function Cambio({ p, yendo, hacer, onPedir }: { p: Pagina; yendo: boolean; hacer: Hacer; onPedir: Props["onPedir"] }) {
-  const { editor } = useMarketing(), [texto, setTexto] = useState("");
-  if (!editor) return <p className="sub">Tu usuario no puede cambiar la página.</p>;
-  if (p.estado === "esperando") return <p className="sub">Claude está con ello. Cuando acabe podrás pedir otro cambio.</p>;
-  return (
-    <form onSubmit={(e) => { e.preventDefault(); void hacer(async () => { await onPedir(texto.trim()); setTexto(""); }); }}>
-      <label className="f">Qué cambiarías<textarea rows={5} maxLength={6000} value={texto} onChange={(e) => setTexto(e.target.value)} /></label>
-      <div className="bar"><button type="submit" className="btn primary" disabled={yendo || !texto.trim()}>Pedírselo a Claude</button></div>
-      <p className="sub">Mientras lo hace se sigue viendo la versión de antes.{p.enlace && " El cambio se hace aquí, no en tu artefacto."}</p>
-    </form>
-  );
-}
-
 function Ajustes({ p, yendo, hacer, onPedir }: { p: Pagina; yendo: boolean; hacer: Hacer; onPedir: Props["onPedir"] }) {
   const { editor } = useMarketing(), [nombre, setNombre] = useState(p.nombre), [slug, setSlug] = useState(p.slug), [palabra, setPalabra] = useState(p.palabra);
   if (!editor) return <p className="sub">Tu usuario no puede cambiar los ajustes.</p>;
@@ -175,7 +165,6 @@ function Ajustes({ p, yendo, hacer, onPedir }: { p: Pagina; yendo: boolean; hace
       <div className="bar">
         <button type="submit" className="btn primary" disabled={yendo}>Guardar</button>
         {p.enlace && <button type="button" className="btn" disabled={yendo} onClick={() => hacer(() => onPedir())}>Volver a traer el artefacto</button>}
-        {p.publicada && <button type="button" className="btn" disabled={yendo} onClick={() => hacer(() => guardar(p.id, { publicada: false }), "Ya no está publicado")}>Dejar de publicar</button>}
         <button type="button" className="btn ghost" disabled={yendo} onClick={() => { if (window.confirm("¿Borrar este lead magnet con sus visitas y leads? Las fichas del CRM se quedan.")) void hacer(() => borrar(p.id), "Borrado"); }}>Borrar</button>
       </div>
       {p.enlace && <p className="sub">Si cambias el artefacto en Claude, vuelve a traerlo. Mientras llega se sigue viendo la versión de antes. <a href={p.enlace} target="_blank" rel="noopener">Abrir en Claude</a></p>}
