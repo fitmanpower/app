@@ -74,6 +74,14 @@ test("timeout que en realidad llegó: queda enviado con su id y no se reenvía",
   assert.equal(m.enGrupo.length, 1); assert.equal(m.pedidos.length, 1);
 });
 
+test("un texto que llegó aunque WhatsApp lo marque con ERROR: no se reenvía", async () => {
+  const { m, cron, p } = escena(texto, [timeout(true)]);
+  const evo = p.evo;
+  p.evo = async (...a) => { const j = await evo(...a); for (const r of m.enGrupo) r.MessageUpdate = [{ status: "ERROR" }]; return j; };
+  const f = await cron();
+  assert.equal(f.estado, "enviado"); assert.equal(m.enGrupo.length, 1); assert.equal(m.pedidos.length, 1);
+});
+
 test("502 de Caddy con el mensaje ya en el grupo: enviado, sin reenviar", async () => {
   const { m, cron } = escena(texto, [http(502, "Bad Gateway", true)]);
   assert.equal((await cron()).estado, "enviado"); assert.equal(m.enGrupo.length, 1);

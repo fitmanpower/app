@@ -77,7 +77,7 @@ export function buscarEnviado(registros: any[], b: Buscado): Hallazgo {
     const k = r?.key ?? {}, m = r?.message ?? {}, id = String(k.id ?? "");
     if (!id || k.fromMe !== true || k.remoteJid !== b.jid || horaDe(r) < b.desde || b.usados.has(id)) continue;
     if (b.borrados === false && (k.deleted || (r.MessageUpdate ?? []).some((u: any) => u?.status === "DELETED"))) continue;
-    if ((r.MessageUpdate ?? []).some((u: any) => u?.status === "ERROR")) continue;
+    // La marca ERROR no cuenta: en los grupos WhatsApp también se la pone a mensajes que sí han llegado (comprobado el 31-dic).
     const si: Hallazgo = { r: "si", id, at: horaDe(r) };
     if (b.parte === "texto") {
       if (limpio(m.conversation ?? m.extendedTextMessage?.text) === limpio(b.texto)) return si;
