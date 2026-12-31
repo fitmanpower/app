@@ -208,8 +208,8 @@ export type MensajeGuardado = Mensaje & { mid: string; origen?: string; enviado_
   /** Solo los nuestros: enviado (un check), entregado (dos grises) o leido (dos azules). Por la API oficial, además: enviando, fallido o revisar (no se sabe si salió). */
   estado?: "enviado" | "entregado" | "leido" | "enviando" | "fallido" | "revisar" | null; /** Motivo si falló o hay que revisarlo. */ error?: string | null;
   reacciones?: Record<string, { e: string; n?: string | null }> | null; cita?: { mid: string; texto: string; autor?: string | null; n?: string | null; nos?: boolean } | null;
-  /** Solo en pantalla: mensaje que se está enviando o que falló. */
-  fallo?: string; envio?: { t: string; nota: boolean; cita: MensajeGuardado | null } };
+  /** Solo en pantalla, mientras se envía (envios.ts): motivo si falló, imagen que se está subiendo y si ya ha llegado el guardado. */
+  fallo?: string; previa?: string; llego?: boolean };
 const CAMPOS_MSG = "mid,at,nos,texto,adjunto,story,origen,enviado_por,persona_id,canal,contacto,numero,autor,autor_tel,transcripcion,anclado_at,reacciones,cita,borrado_at,estado,error";
 /** Nombre de cada usuario de la app (para poner quién escribió cada mensaje). Una vez por empresa. */
 const nombresCache = new Map<string, Promise<Map<string, string>>>();

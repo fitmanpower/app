@@ -162,7 +162,17 @@ export async function plantillasOficiales(db: SupabaseClient, n: NumeroOficial, 
   const tk = await tokenOficial(db, n.empresa_id, n.numero);
   const q = new URLSearchParams({ fields: "name,language,status,category,parameter_format,components", status: "APPROVED", limit: "200", ...(nombre ? { name: nombre } : {}) });
   const j = await graph(tk, `${n.waba_id}/message_templates?${q}`);
-  return ((j.data ?? []) as Any[]).filter((t) => t.status === "APPROVED" && (!nombre || t.name === nombre)).map(leerPlantilla);
+  const l = ((j.data ?? []) as Any[]).filter((t) => t.status === "APPROVED" && (!nombre || t.name === nombre)).map(leerPlantilla);
+  for (const p of l) recientes.set(claveDe(n, p.nombre, p.idioma), { p, at: Date.now() });
+  return l;
+}
+/** Plantillas leídas hace menos de 5 minutos: al enviar no se le vuelven a pedir a Meta. Si ya no vale, Meta rechaza el envío y se olvida. */
+const recientes = new Map<string, { p: Plantilla; at: number }>();
+const claveDe = (n: NumeroOficial, nombre: string, idioma: string) => [n.empresa_id, n.numero, n.waba_id, nombre, idioma].join("|");
+async function plantillaPara(db: SupabaseClient, n: NumeroOficial, nombre: string, idioma: string): Promise<{ p: Plantilla | null; reciente: boolean }> {
+  const r = recientes.get(claveDe(n, nombre, idioma));
+  if (r && Date.now() - r.at < 5 * 60e3) return { p: r.p, reciente: true };
+  return { p: (await plantillasOficiales(db, n, nombre)).find((x) => x.idioma === idioma) ?? null, reciente: false };
 }
 const unaLinea = (t: string) => t.replace(/\s*\n+\s*/g, " · ").replace(/\t/g, " ").replace(/ {4,}/g, "   ").slice(0, 1000);
 export function montarPlantilla(p: Plantilla, valores: string[]): { envio: Any; texto: string } {
@@ -198,7 +208,7 @@ async function plantillaAviso(db: SupabaseClient, o: EnvioOficial): Promise<Envi
 /** El único sitio de la app que envía por la API oficial. */
 export async function enviarOficial(db: SupabaseClient, o: EnvioOficial): Promise<ResultadoOficial> {
   const c = o.contenido;
-  let cuerpo: Any, texto = "", adjunto: string | null = null;
+  let cuerpo: Any, texto = "", adjunto: string | null = null, deMemoria = "";
   if (c.tipo === "texto") { cuerpo = { type: "text", text: { body: c.texto, preview_url: true } }; texto = c.texto; }
   else if (c.tipo === "media") {
     const t = tipoMedia(c.mime), mime = c.mime.split(";")[0];
@@ -210,7 +220,8 @@ export async function enviarOficial(db: SupabaseClient, o: EnvioOficial): Promis
     const n = await numeroOficial(db, o.eid, o.numero);
     if (!n) return { ok: false, codigo: "numero", error: "Ese número no está conectado por la API oficial" };
     try {
-      const p = (await plantillasOficiales(db, n, c.nombre)).find((x) => x.idioma === c.idioma);
+      const { p, reciente } = await plantillaPara(db, n, c.nombre, c.idioma);
+      if (reciente) deMemoria = claveDe(n, c.nombre, c.idioma);
       if (!p) return { ok: false, codigo: "plantilla", error: `La plantilla «${c.nombre}» (${c.idioma}) no está aprobada en la cuenta que paga` };
       const m = montarPlantilla(p, c.valores);
       cuerpo = { type: "template", template: m.envio }; texto = m.texto;
@@ -220,7 +231,11 @@ export async function enviarOficial(db: SupabaseClient, o: EnvioOficial): Promis
   const { data: a, error } = await db.rpc("mkt_wa_oficial_autorizar", { eid: o.eid, p_numero: o.numero, p_tel: o.tel, p_tipo: c.tipo, p_origen: o.origen,
     p_uid: o.uid ?? null, p_clave: o.clave, p_ia: !!o.ia, p_msg: { texto, adjunto, persona: o.persona ?? null, cita: o.cita ?? null } });
   if (error) return { ok: false, codigo: "servidor", error: `No se ha enviado: ${error.message}` };
-  const leer = async (envio: string) => {
+  const leer = async (envio: string, mid?: string | null) => {
+    if (mid) { // recién enviado: ya se sabe cuál es
+      const { data: m } = await db.from("mkt_mensajes").select("*").eq("empresa_id", o.eid).eq("mid", mid).maybeSingle();
+      if (m) return m as Record<string, Any>;
+    }
     const { data: e } = await db.from("mkt_wa_envios").select("mid").eq("id", envio).maybeSingle();
     const { data: m } = await db.from("mkt_mensajes").select("*").eq("mid", e?.mid ?? `wa:envio:${envio}`).maybeSingle();
     return m as Record<string, Any>;
@@ -246,12 +261,12 @@ export async function enviarOficial(db: SupabaseClient, o: EnvioOficial): Promis
     const j = await r.json().catch(() => null);
     const id = j?.messages?.[0]?.id;
     if (r.ok && id) { estado = "enviado"; mid = id; err = null; }
-    else if (r.status >= 400 && r.status < 500 && j?.error && !j.error.is_transient) { estado = "fallido"; err = motivo(j.error, a.token); }
+    else if (r.status >= 400 && r.status < 500 && j?.error && !j.error.is_transient) { estado = "fallido"; err = motivo(j.error, a.token); if (deMemoria) recientes.delete(deMemoria); }
     else if (j?.error) err = `No se sabe si salió. ${motivo(j.error, a.token)}`;
   } catch { /* sin respuesta: queda para revisar */ }
   const { error: e2 } = await db.rpc("mkt_wa_oficial_resultado", { p_envio: a.envio, p_mid: mid, p_estado: estado, p_error: err });
   if (e2) console.error("wa oficial resultado", a.envio, e2.message);
-  const mensaje = await leer(a.envio);
+  const mensaje = await leer(a.envio, mid ? `wa:${mid}` : null);
   // Rechazado por Meta: el mensaje se queda en el chat como fallido, con su motivo.
   return { ok: estado === "enviado", ...(err ? { error: err, codigo: estado } : {}), mensaje };
 }

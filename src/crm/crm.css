@@ -336,8 +336,9 @@ main.cv-main{padding:0;max-width:none;margin:0}
 .wa-video-enlace small{position:absolute;left:8px;bottom:6px;color:#fff;font-size:11px;background:rgba(0,0,0,.55);padding:1px 6px;border-radius:4px}
 
 /* Envío al instante */
-.crm-msg:has(.wa-enviando){opacity:.75}
-.wa-enviando{font-size:11px;color:var(--wa-mut);margin-right:6px}
+/* Conversación nueva que se está enviando, encima de la lista. */
+.cv-saliendo{margin:0;padding:8px 14px;border-bottom:1px solid var(--line,#e5e5e5);font-size:12.5px;overflow-wrap:anywhere}
+.cv-saliendo svg{vertical-align:-2px;margin-right:4px}
 .wa-fallo{all:unset;cursor:pointer;font-size:11px;font-weight:600;color:#c62828;margin-right:6px;text-decoration:underline}
 .wa-fondo .crm-msg .wa-borrar{right:70px}
 .wa-fondo .crm-msg.nota .wa-borrar{right:26px}

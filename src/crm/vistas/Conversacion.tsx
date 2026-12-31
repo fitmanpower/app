@@ -4,16 +4,18 @@
 // Con «grupo» enseña un grupo de WhatsApp. Si la llamada viene de la hoja, también el documento con la conversación.
 import { BotonEnlaceReserva, personalizarEnlaces } from "./EnlaceReserva";
 import { AvisoSeguimiento, BotonSeguimiento, useSeguimientoGrupo } from "./BotonSeguimiento";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { useMarketing } from "@/marketing/Contexto";
-import { IcoCarita, IcoCheck, IcoNota, IcoPapelera, IcoChincheta, IcoChispa, IcoClip, IcoEnviar, IcoResponder } from "./Iconos";
+import { IcoCarita, IcoCheck, IcoNota, IcoPapelera, IcoChincheta, IcoChispa, IcoClip, IcoEnviar, IcoReloj, IcoResponder } from "./Iconos";
 import { Avatar } from "./PanelChat";
 import { BotonEmojis } from "./Emojis";
 import { AdjuntoWa, esAdjuntoWa, esEtiquetaArchivo, Grabadora, ResumenChat, TextoNota, Transcripcion } from "./WaExtras";
 import { EnviaDesde, EnviarPlantilla, useOficiales, useSalida, ventanaWa } from "./WaOficial";
 import { veMensaje, type FiltroNumeros, type Uso, anclarMensaje, borrarMensaje, enviarArchivo, reaccionarMensaje, enviarMensaje, escucharGrupos, nuevaNota, escucharMensajes, grupoLeido, leerConversaciones, nombresEquipo, leerMensajes, leerMensajesGrupo, marcarLeido, type MensajeGuardado } from "../datos";
+import { alCambiarPendientes, descartar, encolar, escucharEnvios, pendientesDe, reintentar, yaLlego } from "../envios";
 
 type Fuente = { k: string; t: string; tipo: "ig" } | { k: string; t: string; tipo: "doc"; url: string };
+const SIN_ENVIOS: MensajeGuardado[] = [];
 const diaTxt = (d: string) => new Date(d).toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 const hora = (d: string) => new Date(d).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
 /** Documento de Google en modo vista (se ve dentro de la app si el navegador tiene sesión con acceso). */
@@ -30,7 +32,7 @@ const REACCIONES = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 const clave = (m: MensajeGuardado) => m.mid || `${m.at}|${m.nos}|${m.texto}`;
 /** Reacciones que antes se guardaban como mensaje suelto: ahora van debajo del mensaje reaccionado. */
 const esReaccionSuelta = (m: MensajeGuardado) => m.canal === "WA" && !m.adjunto && /^Reacción /.test(m.texto ?? "");
-/** Por la API oficial el mensaje se apunta antes de enviarlo y su id cambia al salir: mientras tanto no se enseña (ya está la copia «Enviando…»).
+/** Por la API oficial el mensaje se apunta antes de enviarlo y su id cambia al salir: mientras tanto no se enseña (ya está la copia de envios.ts).
  *  Si lleva más de 2 minutos así, no se sabe si salió. */
 const enCamino = (m: MensajeGuardado) => m.estado === "enviando" && Date.now() - Date.parse(m.at) < 120e3;
 /** Une mensajes sin repetir, en orden. */
@@ -38,8 +40,6 @@ const unir = (a: MensajeGuardado[], b: MensajeGuardado[]) => {
   const mapa = new Map(a.map((m) => [clave(m), m]));
   for (const m of b) {
     if (esReaccionSuelta(m) || enCamino(m)) continue;
-    // Cuando llega el mensaje real, se quita su copia «enviando…» de la pantalla.
-    if (m.nos && !m.mid?.startsWith("local:")) for (const [k, x] of mapa) if (x.mid?.startsWith("local:") && !x.fallo && x.texto === m.texto) mapa.delete(k);
     mapa.set(clave(m), { ...mapa.get(clave(m)), ...m });
   }
   return [...mapa.values()].sort((x, y) => x.at.localeCompare(y.at));
@@ -99,10 +99,13 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
     ...docs.map((d, i) => ({ k: "doc" + i, t: d.t, tipo: "doc" as const, url: d.url })),
   ];
   const [sel, setSel] = useState(fuentes[0]?.k ?? "");
-  const [msgs, setMsgs] = useState<MensajeGuardado[] | null>(null);
+  const [guardados, setMsgs] = useState<MensajeGuardado[] | null>(null);
+  // Lo que se está enviando va al final, detrás de lo ya guardado, hasta que llega su copia guardada.
+  const chat = grupo?.jid ?? personaId;
+  const saliendo = useSyncExternalStore(useCallback((f: () => void) => alCambiarPendientes(chat, f), [chat]), () => pendientesDe(chat), () => SIN_ENVIOS);
+  const msgs = useMemo(() => { const p = saliendo.filter((m) => !m.llego); return p.length ? [...(guardados ?? []), ...p] : guardados; }, [guardados, saliendo]);
   const [error, setError] = useState("");
   const [texto, setTexto] = useState("");
-  const [enviando, setEnviando] = useState(false);
   const [via, setVia] = useState<"IG" | "WA" | null>(verSetter ? "WA" : null);
   const [nota, setNota] = useState(false);
   const [extras, setExtras] = useState(false); // barra estrecha (móvil): nota, adjuntar, 📅 y emojis tras el «+»
@@ -148,7 +151,7 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
     let vivo = true;
     leerMensajesGrupo(sesion.empresaId, grupo.jid).then((m) => vivo && setMsgs((x) => unir(x ?? [], m)), (e) => vivo && setError(e.message));
     grupoLeido(sesion.empresaId, grupo.jid).catch(() => {});
-    const parar = escucharGrupos(sesion.empresaId, (m) => { if (m.contacto !== grupo.jid) return; setMsgs((x) => unir(x ?? [], [m])); if (!m.nos) grupoLeido(sesion.empresaId, grupo.jid).catch(() => {}); });
+    const parar = escucharGrupos(sesion.empresaId, (m) => { if (m.contacto !== grupo.jid) return; yaLlego(grupo.jid, m); setMsgs((x) => unir(x ?? [], [m])); if (!m.nos) grupoLeido(sesion.empresaId, grupo.jid).catch(() => {}); });
     return () => { vivo = false; parar(); };
   }, [sesion.empresaId, grupo]);
   useEffect(() => {
@@ -161,9 +164,12 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
       (r) => vivo && setMsgs((x) => unir(x ?? [], r.conversaciones.flatMap((c) => c.mensajes as MensajeGuardado[]))),
       (e) => vivo && setError(e.message));
     marcarLeido(personaId).catch(() => {});
-    const parar = escucharMensajes(sesion.empresaId, personaId, (m) => { if (!verSetter && !veMensaje(m, f)) return; setMsgs((x) => unir(x ?? [], [m])); if (!m.nos) marcarLeido(personaId).catch(() => {}); });
+    const parar = escucharMensajes(sesion.empresaId, personaId, (m) => { if (!verSetter && !veMensaje(m, f)) return; yaLlego(personaId, m); setMsgs((x) => unir(x ?? [], [m])); if (!m.nos) marcarLeido(personaId).catch(() => {}); });
     return () => { vivo = false; parar(); };
   }, [sesion.empresaId, personaId, tieneIg, tieneWa, grupo, claveFiltro, verSetter]);
+  // Al terminar cada envío: entra el mensaje guardado o, si falló, se vuelve a mirar por qué número se escribe (quizá ha cambiado o se cerraron las 24 h).
+  const alTerminar = useRef<() => void>(() => {});
+  useEffect(() => escucharEnvios(chat, (m) => { if (m) setMsgs((x) => unir(x ?? [], [m])); else alTerminar.current(); }), [chat]);
   // Con verSetter: mensajes que no son del número del closer (Instagram o WhatsApp de setting) = conversación del setter.
   const filtroSetter: FiltroNumeros | undefined = verSetter && claveFiltro ? JSON.parse(claveFiltro) : undefined;
   const esDeSetter = (m: MensajeGuardado) => !!verSetter && m.canal !== "NOTA" && ((m.canal ?? "IG") === "IG" || (!!filtroSetter && !veMensaje(m, filtroSetter)));
@@ -184,6 +190,7 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
   const ultLead = [...(msgs ?? [])].reverse().find((m) => !m.nos && (m.canal ?? "IG") === "IG")?.at ?? null;
   // WhatsApp: se contesta desde el número al que escribió la persona; el servidor lo comprueba otra vez al enviar.
   const { salida, opciones, elegir, repetir } = useSalida(sesion.empresaId, canal === "WA" && !grupo ? personaId : null, uso, nMsgs);
+  useEffect(() => { alTerminar.current = repetir; }, [repetir]);
   const oficiales = useOficiales(sesion.empresaId);
   const esOficial = (m: MensajeGuardado) => oficiales.some((o) => o.numero === m.numero);
   const sinIA = (m: MensajeGuardado) => oficiales.some((o) => o.numero === m.numero && o.prueba);
@@ -192,16 +199,6 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
   // Soporte: la clienta del grupo y su llamada de seguimiento (botón 📅 y aviso la semana antes; solo lo ve el equipo).
   const seg = useSeguimientoGrupo(sesion.empresaId, uso === "soporte" ? grupo : undefined);
   const ponerTexto = (x: string) => { setTexto((t) => (t.trim() ? t.replace(/\s*$/, "\n") : "") + x); cajaTexto.current?.focus(); };
-  const subir = async (f: File | Blob, nombre: string, audio = false) => {
-    if (enviando) return;
-    setEnviando(true);
-    try {
-      const m = await enviarArchivo(sesion.empresaId, destino, f, { nombre, texto: audio ? "" : texto.trim(), audio, numero: grupo ? undefined : salida?.numero, clave: crypto.randomUUID() });
-      setMsgs((x) => unir(x ?? [], [m]));
-      if (!audio) setTexto("");
-    } catch (e) { aviso((e as Error).message); repetir(); }
-    setEnviando(false);
-  };
   // Anclados: los ve todo el equipo arriba del chat (el más reciente primero).
   const anclados = (msgs ?? []).filter((m) => m.anclado_at).sort((a, b) => (b.anclado_at ?? "").localeCompare(a.anclado_at ?? ""));
   const [verAnclado, setVerAnclado] = useState(0);
@@ -221,34 +218,37 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
     } catch (e) { aviso((e as Error).message); }
   };
   const irA = (mid: string) => document.getElementById("m-" + mid)?.scrollIntoView({ block: "center", behavior: "smooth" });
-  // El mensaje sale en pantalla al momento («enviando…») y se puede seguir escribiendo; si falla, queda marcado para reintentar.
-  const mandar = async (t: string, esNota: boolean, cita?: MensajeGuardado | null, previo?: string) => {
-    const local: MensajeGuardado = { mid: previo ?? `local:${crypto.randomUUID()}`, at: new Date().toISOString(), nos: true, texto: t, canal: esNota ? "NOTA" : canal, origen: "app", enviado_por: sesion.userId,
-      cita: cita ? { mid: cita.mid, texto: cita.transcripcion || cita.texto || "Mensaje", autor: cita.autor_tel ?? null, n: cita.autor ?? null, nos: cita.nos } : null, envio: { t, nota: esNota, cita: cita ?? null } };
-    setMsgs((x) => unir((x ?? []).filter((y) => y.mid !== local.mid), [local]));
-    try {
-      const m = esNota ? await nuevaNota(sesion.empresaId, destino, t) : await enviarMensaje(sesion.empresaId, personaId, t, canal, grupo?.jid, cita?.mid, uso, canal === "WA" && !grupo ? { numero: salida?.numero, clave: local.mid } : {});
-      setMsgs((x) => unir((x ?? []).filter((y) => y.mid !== local.mid), [m]));
-    } catch (e) {
-      setMsgs((x) => (x ?? []).map((y) => (y.mid === local.mid ? { ...y, fallo: (e as Error).message } : y)));
-      repetir(); // quizá ha cambiado el número o se ha cerrado la ventana de 24 h
-    }
+  // Todo sale en pantalla al momento y se envía por detrás (envios.ts): se puede seguir escribiendo o irse a otro chat.
+  // El número es el que se ve al pulsar Enviar, y la clave hace que reintentar no lo mande dos veces.
+  const mandar = (m: Partial<MensajeGuardado>, hacer: (clave: string) => Promise<MensajeGuardado>, archivo = false) => {
+    const clave = `local:${crypto.randomUUID()}`, quien = grupo?.nombre ?? titulo ?? "esta persona";
+    void encolar(chat, { mid: clave, at: new Date().toISOString(), nos: true, texto: "", canal, origen: "app", enviado_por: sesion.userId, ...m }, () => hacer(clave),
+      { archivo, alFallar: (e) => aviso(`No se envió a ${quien}: ${e}. Abre su chat para reintentarlo`) });
   };
-  const mandarPlantilla = async (plantilla: { nombre: string; idioma: string; valores: string[] }) => {
-    try {
-      const m = await enviarMensaje(sesion.empresaId, personaId, "", "WA", undefined, undefined, uso, { numero: salida?.numero, clave: crypto.randomUUID(), plantilla });
-      setMsgs((x) => unir(x ?? [], [m]));
-    } catch (e) { aviso((e as Error).message); repetir(); }
+  const subir = (f: File | Blob, nombre: string, audio = false) => {
+    const numero = grupo ? undefined : salida?.numero, pie = audio ? "" : texto.trim();
+    const tipo = audio ? "🎤 Audio" : f.type.startsWith("image/") ? "📷 Foto" : f.type.startsWith("video/") ? "🎥 Vídeo" : `📄 ${nombre}`;
+    if (!audio) setTexto("");
+    mandar({ texto: pie || tipo, previa: f.type.startsWith("image/") ? URL.createObjectURL(f) : undefined },
+      (clave) => enviarArchivo(sesion.empresaId, destino, f, { nombre, texto: pie, audio, numero, clave }), true);
   };
-  const enviar = async () => {
+  const mandarPlantilla = (plantilla: { nombre: string; idioma: string; valores: string[] }, vista: string) => {
+    const numero = salida?.numero;
+    mandar({ texto: vista }, (clave) => enviarMensaje(sesion.empresaId, personaId, "", "WA", undefined, undefined, uso, { numero, clave, plantilla }));
+  };
+  const enviar = () => {
     const t0 = texto.trim();
     if (!t0) return;
-    const resp = !nota && canal === "WA" ? respondiendo : null;
+    const cita = !nota && canal === "WA" ? respondiendo : null, numero = canal === "WA" && !grupo ? salida?.numero : undefined;
     setTexto("");
     setRespondiendo(null);
-    // Un enlace de reserva pegado a mano se cambia solo por el enlace personal de este lead (para saber cuándo lo abre).
-    const t = !nota && !grupo ? await personalizarEnlaces(t0, { empresa: sesion.empresaId, personaId, canal }).catch(() => t0) : t0;
-    void mandar(t, nota, resp);
+    if (nota) { mandar({ texto: t0, canal: "NOTA" }, () => nuevaNota(sesion.empresaId, destino, t0)); return; }
+    let listo: Promise<string> | null = null; // al reintentar no se crea otro enlace
+    mandar({ texto: t0, cita: cita ? { mid: cita.mid, texto: cita.transcripcion || cita.texto || "Mensaje", autor: cita.autor_tel ?? null, n: cita.autor ?? null, nos: cita.nos } : null }, async (clave) => {
+      // Un enlace de reserva pegado a mano se cambia solo por el enlace personal de este lead (para saber cuándo lo abre).
+      const t = grupo ? t0 : await (listo ??= personalizarEnlaces(t0, { empresa: sesion.empresaId, personaId, canal }).catch(() => t0));
+      return enviarMensaje(sesion.empresaId, personaId, t, canal, grupo?.jid, cita?.mid, uso, canal === "WA" && !grupo ? { numero, clave } : {});
+    });
   };
 
   if (!fuentes.length) return <aside className={"crm-chat" + (alto ? " alto" : "")}><div className="crm-chat-cab"><b>Conversación</b></div><p className="crm-vacio">No hay conversación de esta persona.</p></aside>;
@@ -335,16 +335,16 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
                         </button>
                       );
                     })()}
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    {m.previa && <img src={m.previa} alt="Foto que se está enviando" />}
                     {m.borrado_at ? <i className="wa-borrado"><IcoPapelera t={14} /> Se eliminó este mensaje</i> : <>
                     {media && m.adjunto ? <AdjuntoWa empresa={sesion.empresaId} mid={m.mid} adjunto={m.adjunto} nos={m.nos} transcripcion={m.transcripcion} sinIA={sinIA(m)} /> : m.adjunto && (/\.(jpe?g|png|webp|gif)|fbcdn|cdninstagram|lookaside/.test(m.adjunto) ? <img src={m.adjunto} alt="Adjunto" loading="lazy" /> : <a href={m.adjunto} target="_blank" rel="noreferrer">Adjunto ↗</a>)}
                     {texto ? (m.canal === "NOTA" ? <span className="t"><TextoNota t={texto} /></span> : <>{(() => { const v = videoDe(texto); return v ? <VideoEnlace v={v} /> : null; })()}<span className="t">{conEnlaces(texto)}</span>{videoDe(texto) && !m.mid.startsWith("local:") && !sinIA(m) && <Transcripcion empresa={sesion.empresaId} mid={m.mid} inicial={m.transcripcion} video />}</>) : !m.adjunto && <i>(sin texto)</i>}
                     </>}
-                    {m.mid?.startsWith("local:") && (m.fallo
-                      ? <button type="button" className="wa-fallo" onClick={() => m.envio && void mandar(m.envio.t, m.envio.nota, m.envio.cita, m.mid)} title={m.fallo}>No se envió · Reintentar</button>
-                      : <span className="wa-enviando">Enviando…</span>)}
+                    {m.fallo && <span className="wa-mal">No se envió. {m.fallo} <button type="button" className="wa-fallo" onClick={() => reintentar(chat, m.mid)}>Reintentar</button><button type="button" className="wa-fallo" onClick={() => descartar(chat, m.mid)}>Descartar</button></span>}
                     {m.estado === "fallido" && <span className="wa-mal">No se ha entregado. {m.error}</span>}
                     {(m.estado === "revisar" || m.estado === "enviando") && <span className="wa-mal revisar">Para revisar. {m.error || "No se sabe si salió: compruébalo antes de volver a escribirle"}</span>}
-                    <span className="h">{mezcla && m.canal !== "NOTA" ? ((m.canal ?? "IG") === "WA" ? "WhatsApp · " : "Instagram · ") : ""}{m.nos && m.canal !== "NOTA" ? <span className="quien">{autorNos(m)} · </span> : null}{hora(m.at)}
+                    <span className="h">{mezcla && m.canal !== "NOTA" ? ((m.canal ?? "IG") === "WA" ? "WhatsApp · " : "Instagram · ") : ""}{m.nos && m.canal !== "NOTA" ? <span className="quien">{autorNos(m)} · </span> : null}{hora(m.at)}{m.mid?.startsWith("local:") && !m.fallo && <span className="wa-check" role="img" title="Enviando" aria-label="Enviando"><IcoReloj t={12} /></span>}
                       {m.nos && m.canal !== "NOTA" && m.estado && !["fallido", "revisar", "enviando"].includes(m.estado) && !m.mid.startsWith("local:") && !m.borrado_at && (
                         <span className={"wa-check" + (m.estado === "leido" ? " leido" : "")} title={m.estado === "leido" ? "Leído" : m.estado === "entregado" ? "Entregado" : "Enviado"} aria-label={m.estado === "leido" ? "Leído" : m.estado === "entregado" ? "Entregado" : "Enviado"}>
                           <IcoCheck doble={m.estado !== "enviado"} />
@@ -386,8 +386,8 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
                 <div className={"wa-extras" + (extras ? " abierto" : "")}>
                 <button type="button" className={"wa-icono" + (nota ? " on" : "")} onClick={() => setNota(!nota)} title={nota ? "Volver a escribir un mensaje" : "Escribir una nota interna (no se envía)"} aria-label="Nota interna"><IcoNota /></button>
                 {canal === "WA" && !nota && <>
-                  <button type="button" className="wa-icono" disabled={enviando || !v.puede} onClick={() => archivoRef.current?.click()} title="Enviar foto, vídeo o documento" aria-label="Adjuntar"><IcoClip /></button>
-                  <input ref={archivoRef} type="file" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void subir(f, f.name); }} />
+                  <button type="button" className="wa-icono" disabled={!v.puede} onClick={() => archivoRef.current?.click()} title="Enviar foto, vídeo o documento" aria-label="Adjuntar"><IcoClip /></button>
+                  <input ref={archivoRef} type="file" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) subir(f, f.name); }} />
                 </>}
                 {!nota && !grupo && <BotonEnlaceReserva empresa={sesion.empresaId} personaId={personaId} canal={canal} disabled={!v.puede}
                   alCrear={ponerTexto} />}
@@ -400,7 +400,7 @@ export function Conversacion({ personaId, titulo, foto, tieneIg, tieneWa, grupo,
                   onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviar(); } }} />
                 {texto.trim() || nota || canal !== "WA"
                   ? <button type="button" className="wa-redondo" onClick={enviar} disabled={(!v.puede && !nota) || !texto.trim()} title={nota ? "Guardar nota" : "Enviar"} aria-label={nota ? "Guardar nota" : "Enviar"}>{nota ? <IcoNota /> : <IcoEnviar />}</button>
-                  : <Grabadora disabled={enviando || !v.puede} oficial={salida?.modo === "api"} alTerminar={(b) => void subir(b, `audio.${b.type.includes("ogg") ? "ogg" : b.type.includes("mp4") ? "m4a" : "webm"}`, true)} />}
+                  : <Grabadora disabled={!v.puede} oficial={salida?.modo === "api"} alTerminar={(b) => subir(b, `audio.${b.type.includes("ogg") ? "ogg" : b.type.includes("mp4") ? "m4a" : "webm"}`, true)} />}
               </div>
             </div>
           )}

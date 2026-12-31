@@ -267,7 +267,11 @@ Deno.serve(async (req) => {
       // WhatsApp, a una persona (por su teléfono) o a un grupo: por nuestro servidor (Evolution) o, si es un número oficial, por mkt-wa-oficial.
       const eid = String(body.empresa ?? ""), pid = String(body.persona ?? ""), grupo = String(body.grupo ?? ""), texto = String(body.texto ?? "").trim();
       const uso = ["closer", "soporte"].includes(String(body.uso)) ? String(body.uso) : "setting";
-      const uid = await miembro(req, eid, true);
+      // Lo que no depende de quién escribe se va leyendo a la vez que se comprueba la sesión (sin sesión válida no se usa ni se devuelve nada).
+      const conPersona = !grupo && (pid || !body.telefono);
+      const leerPersona = conPersona ? db.from("mkt_personas").select("id,telefono").eq("id", pid).eq("empresa_id", eid).maybeSingle() : null;
+      const leerUltimo = conPersona ? db.from("mkt_mensajes").select("contacto").eq("persona_id", pid).eq("canal", "WA").order("at", { ascending: false }).limit(1) : null;
+      const [uid, rPersona, rUltimo] = await Promise.all([miembro(req, eid, true), leerPersona, leerUltimo]);
       if (!texto && !body.plantilla) return json({ error: "Escribe un mensaje" }, 400);
       if (texto.length > 4000) return json({ error: "Mensaje demasiado largo" }, 400);
       let contacto = "", persona: string | null = null;
@@ -283,11 +287,10 @@ Deno.serve(async (req) => {
         const { data: per } = await db.from("mkt_personas").select("id").eq("empresa_id", eid).eq("tel9", tel.slice(-9)).limit(1);
         persona = per?.[0]?.id ?? null;
       } else {
-        const { data: per } = await db.from("mkt_personas").select("id,telefono").eq("id", pid).eq("empresa_id", eid).maybeSingle();
+        const per = rPersona?.data;
         if (!per) return json({ error: "Persona no encontrada" }, 400);
         persona = per.id;
-        const { data: u } = await db.from("mkt_mensajes").select("contacto").eq("persona_id", pid).eq("canal", "WA").order("at", { ascending: false }).limit(1);
-        contacto = u?.[0]?.contacto ?? String(per.telefono ?? "").replace(/\D/g, "");
+        contacto = rUltimo?.data?.[0]?.contacto ?? String(per.telefono ?? "").replace(/\D/g, "");
         if (contacto.length < 8) return json({ error: "Esta persona no tiene teléfono" }, 400);
       }
       if (uso === "closer" && !grupo && !(await puedeCloser(eid, uid, persona))) return json({ error: "Desde Closer solo se puede escribir a personas que han agendado una llamada contigo" }, 403);
@@ -307,16 +310,22 @@ Deno.serve(async (req) => {
       }
       else {
         const pedido = String(body.numero ?? "");
-        const oficial = !!pedido && (((await db.rpc("mkt_wa_oficiales_de", { eid, p_uid: uid, p_uso: uso })).data ?? []) as string[]).includes(pedido);
-        const { data: d, error } = await db.rpc("mkt_wa_desde", { eid, p_contacto: contacto, p_uso: uso, p_uid: uid });
+        const credencial = (numero: string) => db.from("mkt_credenciales").select("herramienta,datos").eq("empresa_id", eid).eq("herramienta", numero).maybeSingle();
+        const [rOficiales, { data: d, error }, mios, rPedido] = await Promise.all([
+          pedido ? db.rpc("mkt_wa_oficiales_de", { eid, p_uid: uid, p_uso: uso }) : null,
+          db.rpc("mkt_wa_desde", { eid, p_contacto: contacto, p_uso: uso, p_uid: uid }),
+          pedido ? numerosPropios(eid, uid) : null,
+          pedido ? credencial(pedido) : null,
+        ]);
+        const oficial = !!pedido && ((rOficiales?.data ?? []) as string[]).includes(pedido);
         if (error) return json({ error: `No se ha enviado: ${error.message}` }, 400);
         const elegido = pedido && (body.nueva || oficial) ? pedido : null;
-        const propios = elegido ? await numerosPropios(eid, uid) : null;
+        const propios = elegido ? mios : null;
         if (propios && !propios.includes(elegido!)) return json({ error: SIN_NUMERO }, 403);
         if (!elegido && d.error) return json({ error: d.error }, 400);
         if (!elegido && pedido && pedido !== d.numero) return json({ error: `No se ha enviado: esta conversación va ahora por «${d.nombre}»${d.telefono ? ` (${d.telefono})` : ""}. Revisa el número y vuelve a pulsar Enviar`, codigo: "numero" }, 409);
-        const { data: c } = await db.from("mkt_credenciales").select("herramienta,datos").eq("empresa_id", eid).eq("herramienta", elegido ?? d.numero).maybeSingle();
-        n = c as NumWa | null;
+        const numero = elegido ?? d.numero;
+        n = (rPedido && numero === pedido ? rPedido : await credencial(numero)).data as NumWa | null;
         if (n && usoDe(n) !== (uso === "closer" ? "closer" : "setting")) return json({ error: "Ese número no es de este apartado" }, 400);
         if (n && !(n.datos?.modo === "api" || (n.datos?.modo === "evo" && n.datos?.instancia))) n = null;
       }
