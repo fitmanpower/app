@@ -1,7 +1,7 @@
 "use client";
 // Nutrición en la app de la clienta (como la app del kit FITMANPOWER Nutrition): su evaluación inicial, sus menús
-// del mes (Menú 1 a 6, se desbloquea uno cada mes cuando el entrenador lo publica), el plato de cada comida con
-// cambio de ingrediente (el entrenador lo ve para aprobarlo o deshacerlo), comidas hechas, ideas de recetas con
+// del mes (Menú 1 a 6, se desbloquea uno cada mes cuando el entrenador lo publica), cada comida con sus
+// 7 opciones para elegir, cambio de ingrediente (el entrenador lo ve para aprobarlo o deshacerlo), comidas hechas, ideas de recetas con
 // sus raciones y la lista de la compra de la semana.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useState } from "react";
@@ -13,13 +13,13 @@ import { GRUPOS, listaCompra } from "./compra";
 import { clon, desbloqueado, hoyISO, ingTxt, meses, menusDe, nutriDe, vetaDe, cambiarIngrediente, type Mes, type Nutri } from "./estado";
 import { useRecetas } from "./recetario/base";
 import { otraReceta } from "./recetario/platos";
-import { Equivalencias, Ingredientes } from "./piezas";
+import { Equivalencias, Hoja, Ingredientes } from "./piezas";
+import { elegida, GRUPO, marcarOpcion, opcionesDe } from "./opciones";
 
 type Vista =
   | { t: "inicio" } | { t: "menu"; mn: number } | { t: "plato"; mn: number; d: number; meal: string }
   | { t: "swap"; mn: number; d: number; meal: string; i: number } | { t: "compra" } | { t: "ideas" };
 
-const hoyDia = () => (new Date().getDay() + 6) % 7;
 const mins = (r: any) => parseInt(r?.time) || 15;
 const racs = (r: any) => M.fmt(Math.round(r.items.reduce((a: number, [id, x]: [string, number]) => a + (M.byId(id)?.libre ? 0 : x), 0) * 4) / 4);
 
@@ -35,7 +35,7 @@ export function NutricionApp({ k, c }: { k: Kit; c: any }) {
   const menus = menusDe(k.S, c.id);
   const hoy = hoyISO();
   const [v, setV] = useState<Vista>({ t: "inicio" });
-  const [dia, setDia] = useState(hoyDia);
+  const [grupo, setGrupo] = useState("");
   const nombre = String(c.name || "").split(" ")[0];
   const abiertos = ms.filter((m) => desbloqueado(menus[m.n], m, hoy));
   const act = abiertos[abiertos.length - 1];
@@ -44,23 +44,29 @@ export function NutricionApp({ k, c }: { k: Kit; c: any }) {
   const atras = (to: Vista = { t: "inicio" }) => <button type="button" className="mm-back" onClick={() => setV(to)} aria-label="Volver">← Volver</button>;
 
   const guardarNutri = (x: Nutri) => k.put("clients", { ...c, nutri: x }, true);
-  const hecho = (mn: number, d: number, meal: string) => !!n.done?.[`${mn}|${d}|${meal}`];
-  const marcar = (mn: number, d: number, meal: string) => {
-    const done = { ...(n.done || {}) };
-    const key = `${mn}|${d}|${meal}`;
-    if (done[key]) delete done[key]; else done[key] = 1;
-    guardarNutri({ ...n, done });
-  };
+  const hecho = (mn: number, d: number, meal: string) => elegida(n.done, mn, hoy, meal) === d;
+  const marcar = (mn: number, d: number, meal: string) => guardarNutri({ ...n, done: marcarOpcion(n.done, mn, hoy, meal, d) });
+  const alMenu = (mn: number): Vista => (mn === act?.n ? { t: "inicio" } : { t: "menu", mn });
 
-  const fila = (mn: number, d: number, meal: string, r: any) => (
-    <div key={meal} className="mm-row">
-      <button type="button" className="mm-rowb" onClick={() => setV({ t: "plato", mn, d, meal })}>
-        <span className="plate sm">{M.dishEmoji(r)}</span>
-        <span className="txt"><small>{M.MN[meal]}</small><b>{r.name}</b><span className="meta">⏱ {mins(r)} min · {racs(r)} raciones{r.mod ? " · cambiado" : ""}</span></span>
-      </button>
-      <button type="button" className={"mm-chk" + (hecho(mn, d, meal) ? " on" : "")} aria-pressed={hecho(mn, d, meal)} aria-label={"Marcar " + M.MN[meal] + " como hecha"} onClick={() => marcar(mn, d, meal)}>✓</button>
-    </div>
-  );
+  /** Una pestaña por comida y, dentro, sus 7 opciones. Solo en el menú activo se marca lo que come hoy. */
+  const porComidas = (mn: number) => {
+    const mo = menus[mn], meals = ((mo.meals || n.meals) as string[]).filter((m) => opcionesDe(mo.week, m).length);
+    if (!meals.length) return <p className="muted">Este menú aún no tiene platos.</p>;
+    const meal = meals.includes(grupo) ? grupo : meals[0], activo = mn === act?.n;
+    return <>
+      <div className="mm-tabs">{meals.map((m) => (
+        <button key={m} type="button" aria-pressed={meal === m} onClick={() => setGrupo(m)}>{GRUPO[m]}{activo && elegida(n.done, mn, hoy, m) !== null ? " ✓" : ""}</button>))}</div>
+      <p className="muted small">Elige una opción cada día. Puedes repetir la que más te guste.{activo ? " Marca ✓ la que comas hoy." : ""}</p>
+      <div className="mm-list">{opcionesDe(mo.week, meal).map((d) => { const r = mo.week[d][meal]; return (
+        <div key={d} className="mm-row">
+          <button type="button" className="mm-rowb" onClick={() => setV({ t: "plato", mn, d, meal })}>
+            <span className="plate sm">{M.dishEmoji(r)}</span>
+            <span className="txt"><small>Opción {d + 1}</small><b>{r.name}</b><span className="meta">⏱ {mins(r)} min · {racs(r)} raciones{r.mod ? " · cambiado" : ""}</span></span>
+          </button>
+          {activo && <button type="button" className={"mm-chk" + (hecho(mn, d, meal) ? " on" : "")} aria-pressed={hecho(mn, d, meal)} aria-label={`Hoy como la opción ${d + 1}`} onClick={() => marcar(mn, d, meal)}>✓</button>}
+        </div>); })}</div>
+    </>;
+  };
 
   // ===== Plato de una comida =====
   if (v.t === "plato" || v.t === "swap") {
@@ -85,10 +91,10 @@ export function NutricionApp({ k, c }: { k: Kit; c: any }) {
     const ok = hecho(v.mn, v.d, v.meal);
     return (
       <div className="nu napp">
-        {atras({ t: "menu", mn: v.mn })}
+        {atras(alMenu(v.mn))}
         <div className="mm-dish">
           <div className="img">{M.dishEmoji(r)}</div>
-          <span className="tagp">{M.MN[v.meal]} · {M.DAYS[v.d].toLowerCase()}</span>
+          <span className="tagp">{M.MN[v.meal]} · opción {v.d + 1}</span>
           <h3>{r.name}</h3>
           <div className="pills"><span className="pill">⏱ {mins(r)} min</span><span className="pill">{racs(r)} raciones</span>{r.mod && <span className="pill ch">Cambiado</span>}</div>
           <p className="lbl">Ingredientes</p>
@@ -97,13 +103,13 @@ export function NutricionApp({ k, c }: { k: Kit; c: any }) {
           {r.sabor && <p className="sabor">Sabor: <b>{r.sabor}</b></p>}
           <p className="lbl">Preparación</p>
           <ol className="steps">{(r.steps || []).map((s: string, i: number) => <li key={i}>{s}</li>)}</ol>
-          <button type="button" className={"mm-btn" + (ok ? " on" : "")} onClick={() => marcar(v.mn, v.d, v.meal)}>{ok ? "✓ Hecha" : "Marcar como hecha"}</button>
+          {v.mn === act?.n && <button type="button" className={"mm-btn" + (ok ? " on" : "")} onClick={() => marcar(v.mn, v.d, v.meal)}>{ok ? "✓ Es la de hoy" : "Hoy como esta"}</button>}
         </div>
       </div>
     );
   }
 
-  // ===== Menú de un mes, día a día =====
+  // ===== Menú de un mes =====
   if (v.t === "menu") {
     const mo = menus[v.mn];
     const m = ms[v.mn - 1];
@@ -111,10 +117,7 @@ export function NutricionApp({ k, c }: { k: Kit; c: any }) {
     return (
       <div className="nu napp">
         <div className="mm-top">{atras()}<b>Menú {v.mn} · {m.nombre}</b></div>
-        <div className="mm-days">{M.DAYS.map((d: string, i: number) => (
-          <button key={d} type="button" aria-pressed={dia === i} onClick={() => setDia(i)}><small>{d.slice(0, 3)}</small><b>{i + 1}</b></button>))}</div>
-        <p className="mm-h2">{M.DAYS[dia]}</p>
-        <div className="mm-list">{(mo.meals || n.meals).map((meal: string) => { const r = mo.week?.[dia]?.[meal]; return r ? fila(v.mn, dia, meal, r) : <div key={meal} className="mm-row empty">{M.MN[meal]}: sin plato</div>; })}</div>
+        {porComidas(v.mn)}
       </div>
     );
   }
@@ -136,7 +139,7 @@ export function NutricionApp({ k, c }: { k: Kit; c: any }) {
         {atras()}
         <p className="mm-h2">Lista de la compra</p>
         {!mo ? <p className="muted">Tu lista aparecerá cuando tengas tu menú del mes.</p> : <>
-          <p className="muted small">Todo lo de tu Menú {act!.n} para la semana. Ve tachando lo que ya tengas.</p>
+          <p className="muted small">Lo necesario para preparar todas las opciones de tu Menú {act!.n} una vez. Ve tachando lo que ya tengas.</p>
           {GRUPOS.map(([g, l]) => {
             const its = lista.filter((a) => a.g === g);
             if (!its.length) return null;
@@ -163,21 +166,11 @@ export function NutricionApp({ k, c }: { k: Kit; c: any }) {
       </div>
     </div>
   );
-  const mo = menus[act.n];
-  const d0 = hoyDia();
-  const meals: string[] = mo.meals || n.meals;
-  const hero = meals.find((m) => ["comida", "merienda", "cena"].includes(m)) || meals[0];
-  const rh = mo.week?.[d0]?.[hero];
   return (
     <div className="nu napp">
       <p className="mm-hello">Hola, <b>{nombre}</b> 👋</p>
-      <p className="mm-sub">¿Qué toca hoy?</p>
-      {rh && <button type="button" className="mm-hero" onClick={() => setV({ t: "plato", mn: act.n, d: d0, meal: hero })}>
-        <span className="plate">{M.dishEmoji(rh)}</span>
-        <span className="mm-hero-body"><span className="tagp">{M.MN[hero]} · hoy</span><b>{rh.name}</b><span className="meta">⏱ {mins(rh)} min · {racs(rh)} raciones</span></span>
-      </button>}
-      <p className="mm-h2">Hoy en tu menú</p>
-      <div className="mm-list">{meals.map((m) => { const r = mo.week?.[d0]?.[m]; return r ? fila(act.n, d0, m, r) : null; })}</div>
+      <p className="mm-sub">¿Qué te apetece hoy?</p>
+      {porComidas(act.n)}
       <div className="mm-acc">
         <button type="button" onClick={() => setV({ t: "compra" })}>🛒 Lista de la compra</button>
         <button type="button" onClick={() => setV({ t: "ideas" })}>🍳 Ideas de recetas</button>
@@ -185,18 +178,19 @@ export function NutricionApp({ k, c }: { k: Kit; c: any }) {
       <div className="mm-h2 row2"><span>Tus menús</span><span className="mm-count">{abiertos.length} de {visibles.length}</span></div>
       <div className="mm-track"><div style={{ width: Math.round((abiertos.length / visibles.length) * 100) + "%" }} /></div>
       <div className="mm-menus">{visibles.map((m) => desbloqueado(menus[m.n], m, hoy)
-        ? <button key={m.n} type="button" className="mm-menu" onClick={() => { setDia(m.n === act.n ? d0 : 0); setV({ t: "menu", mn: m.n }); }}><span className="num">{m.n}</span><b>{m.nombre}</b><span>{m.n === act.n ? "Activo" : "Anterior"}</span></button>
+        ? <button key={m.n} type="button" className="mm-menu" onClick={() => setV({ t: "menu", mn: m.n })}><span className="num">{m.n}</span><b>{m.nombre}</b><span>{m.n === act.n ? "Activo" : "Anterior"}</span></button>
         : <div key={m.n} className="mm-menu locked"><span className="num">🔒</span><b>{m.nombre}</b><span>{lockTxt(menus[m.n], m, hoy)}</span></div>)}</div>
     </div>
   );
 }
 
-/** Ideas de recetas con sus raciones; puede guardarla para hoy en lugar del plato de su menú. */
+/** Ideas de recetas con sus raciones; puede ponerla en su menú en lugar de una de sus opciones. */
 function Ideas({ k, n, act, volver }: { k: Kit; n: Nutri; act: { mo: Doc; n: number } | null; volver: () => void }) {
   const meals = n.meals.length ? n.meals : ["comida"];
   const [meal, setMeal] = useState(meals.includes("comida") ? "comida" : meals[0]);
   const [r, setR] = useState<any>(null);
   const [eq, setEq] = useState<number | null>(null);
+  const [poner, setPoner] = useState(false);
   const [vistas, setVistas] = useState<string[]>([]);
   const recetas = useRecetas();
   const generar = (m = meal) => {
@@ -205,19 +199,17 @@ function Ideas({ k, n, act, volver }: { k: Kit; n: Nutri; act: { mo: Doc; n: num
     const semana = (act?.mo.week || []).map((day: any) => day?.[m]?.rx?.id).filter(Boolean);
     const x = (recetas?.length && otraReceta(recetas, m, rac, { excl: n.excl, dieta: n.dieta }, [...semana, ...vistas])) || M.generar(m, { ...rac }, { cuchara: false, excl: vetaDe(n) });
     if (!x) { k.toast("No encuentro ideas con tus raciones"); return; }
-    setR(x); setEq(null);
+    setR(x); setEq(null); setPoner(false);
     if (x.rx) setVistas([...vistas, x.rx.id].slice(-30));
   };
-  const usarHoy = () => {
+  const ponerEn = (d: number) => {
     if (!act) return;
-    const d = hoyDia();
     const x = clon(act.mo);
     const prevDish = x.week?.[d]?.[meal] || null;
-    if (!x.week?.[d]) { k.toast("Tu menú no tiene este día"); return; }
     x.week[d][meal] = M.conAl({ ...clon(r), mod: true });
     x.changes = [...(x.changes || []), { id: uid(), d, meal, status: "pendiente", from: prevDish?.name || "Sin plato", to: r.name, prevDish, at: hoyISO() }];
     k.put("menus", x, true);
-    k.toast("Puesto para hoy. Tu entrenador lo verá.");
+    k.toast(`Ya es tu opción ${d + 1}. Tu entrenador lo verá.`);
     volver();
   };
   return (
@@ -225,10 +217,14 @@ function Ideas({ k, n, act, volver }: { k: Kit; n: Nutri; act: { mo: Doc; n: num
       <button type="button" className="mm-back" onClick={volver}>← Volver</button>
       <p className="mm-h2">Ideas de recetas</p>
       <p className="muted small">Recetas sencillas que cuadran con tus raciones.</p>
-      <div className="row">{meals.map((m) => <button key={m} type="button" className="chip" aria-pressed={meal === m} onClick={() => { setMeal(m); setR(null); }}>{M.MN[m]}</button>)}</div>
+      <div className="row">{meals.map((m) => <button key={m} type="button" className="chip" aria-pressed={meal === m} onClick={() => { setMeal(m); setR(null); setPoner(false); }}>{M.MN[m]}</button>)}</div>
       <button type="button" className="mm-btn" disabled={!recetas} onClick={() => generar()}>{!recetas ? "Cargando recetas…" : r ? "Otra idea" : "Dame una idea"}</button>
       {r && eq !== null && <Equivalencias excl={vetaDe(n)} r={r} i={eq} sinCantidades={n.noQty} cerrar={() => setEq(null)} elegir={(items) => { setR(cambiarIngrediente(r, eq, items, vetaDe(n))); setEq(null); }} />}
-      {r && eq === null && <div className="mm-dish">
+      {r && poner && act && <Hoja cerrar={() => setPoner(false)}>
+        <p className="eyebrow">{GRUPO[meal]}</p><h4>¿Qué opción cambias por esta receta?</h4>
+        {(act.mo.week || []).map((day: any, d: number) => <button key={d} type="button" className="opt" onClick={() => ponerEn(d)}><span><small className="mac">Opción {d + 1}</small>{day?.[meal]?.name || "Sin plato"}</span><b>›</b></button>)}
+      </Hoja>}
+      {r && eq === null && !poner && <div className="mm-dish">
         <div className="img">{M.dishEmoji(r)}</div>
         <h3>{r.name}</h3>
         <div className="pills"><span className="pill">⏱ {mins(r)} min</span><span className="pill">{racs(r)} raciones</span></div>
@@ -237,7 +233,7 @@ function Ideas({ k, n, act, volver }: { k: Kit; n: Nutri; act: { mo: Doc; n: num
         {r.sabor && <p className="sabor">Sabor: <b>{r.sabor}</b></p>}
         <p className="lbl">Preparación</p>
         <ol className="steps">{(r.steps || []).map((s: string, i: number) => <li key={i}>{s}</li>)}</ol>
-        {act && n.meals.includes(meal) && <button type="button" className="mm-btn" onClick={usarHoy}>Usar hoy en mi {M.MN[meal].toLowerCase()}</button>}
+        {act && n.meals.includes(meal) && <button type="button" className="mm-btn" onClick={() => setPoner(true)}>Ponerla en mi menú</button>}
       </div>}
     </div>
   );
