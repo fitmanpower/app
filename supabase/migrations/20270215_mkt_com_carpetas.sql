@@ -9,9 +9,9 @@ create table if not exists public.mkt_com_carpetas (
 );
 alter table public.mkt_com_carpetas enable row level security;
 create policy leer on public.mkt_com_carpetas for select to authenticated using (public.mkt_es_miembro(empresa_id));
-create policy crear on public.mkt_com_carpetas for insert to authenticated with check (public.mkt_es_miembro(empresa_id, true));
-create policy editar on public.mkt_com_carpetas for update to authenticated using (public.mkt_es_miembro(empresa_id, true)) with check (public.mkt_es_miembro(empresa_id, true));
-create policy borrar on public.mkt_com_carpetas for delete to authenticated using (public.mkt_es_miembro(empresa_id, true));
+create policy crear on public.mkt_com_carpetas for insert to authenticated with check (public.mkt_edita(empresa_id, '{comunidades}'));
+create policy editar on public.mkt_com_carpetas for update to authenticated using (public.mkt_edita(empresa_id, '{comunidades}')) with check (public.mkt_edita(empresa_id, '{comunidades}'));
+create policy borrar on public.mkt_com_carpetas for delete to authenticated using (public.mkt_edita(empresa_id, '{comunidades}'));
 revoke all on public.mkt_com_carpetas from anon;
 
 -- La carpeta tiene que ser de la misma empresa que la campaña.
@@ -34,7 +34,7 @@ create trigger mkt_com_carpeta_heredar before insert on public.mkt_com_campanas 
 -- Guarda de una vez el orden de las campañas. Con los permisos de quien llama.
 create or replace function public.mkt_com_ordenar(eid uuid, ids uuid[]) returns void language plpgsql set search_path = public as $$
 begin
-  if not mkt_es_miembro(eid, true) then raise exception 'Sin acceso'; end if;
+  if not mkt_edita(eid, '{comunidades}') then raise exception 'Sin acceso'; end if;
   update mkt_com_campanas c set orden = t.n from unnest(ids) with ordinality t(id, n) where c.id = t.id and c.empresa_id = eid and c.orden is distinct from t.n;
 end $$;
 revoke all on function public.mkt_com_ordenar(uuid, uuid[]) from public, anon;
