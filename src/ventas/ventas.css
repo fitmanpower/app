@@ -253,6 +253,8 @@ input.mal{border-color:var(--r)!important;outline-color:var(--r)}
 .mia-cita-h { display: flex; flex-direction: column; font-size:12px; text-transform: capitalize; }
 .mia-cita-h span { font-size:15px; font-weight: 700; }
 .mia-cita-d { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mia-cita-n { border: 0; background: none; padding: 0; font: inherit; font-weight: 700; color: inherit; text-align: left; cursor: pointer; }
+.mia-cita-n:hover { text-decoration: underline; }
 .mia-cita-d small { color: light-dark(#667085,color-mix(in srgb,#667085 55%,#fff)); }
 .mia-aviso { color: light-dark(#b45309,color-mix(in srgb,#b45309 55%,#fff)) !important; }
 .mia-est { font-size:12px; font-weight: 700; }
@@ -928,9 +930,16 @@ a.gc-rec:hover{background:#d92d20}
 .gc-ev-fila{display:flex;align-items:center;gap:3px;min-width:0}
 .gc-ev-fila .gc-ev{flex:1;min-width:0}
 .ven-cita:has(>.ven-rec){display:flex;align-items:center}
+@media (max-width:700px){
+  .ven-cita:has(>.ven-rec){flex-wrap:wrap}
+  .ven-cita>.ven-rec{margin:0 0 10px 12px}
+  .ven-cita-fila{flex-wrap:wrap;gap:6px 10px}
+  .ven-cita-fila .ven-quien{flex:1 1 calc(100% - 70px)}
+}
 .ven-cita>.ven-rec{flex:none;margin-right:12px;white-space:nowrap}
 .pl-card-caja{display:flex;flex-direction:column;gap:4px}
 .pl-card-caja .pl-card{width:100%}
+.pl-card-caja>.btn{align-self:flex-start}
 
 /* Calendario amplio: mandos en dos filas finas, filtros y colores plegados, y horas con alto fijo que se desplazan por dentro */
 main:has(>.gc){max-width:none;padding-top:10px;padding-bottom:10px}

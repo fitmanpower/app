@@ -5,11 +5,12 @@
 import { useEffect, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { cambiarCita, leerAgendas, leerCitas, leerEquipo } from "../datos";
-import { estadoDe, type Agenda, type Cita, type Persona } from "../logica";
+import { estadoDe, POR_REAGENDAR, type Agenda, type Cita, type Persona } from "../logica";
 import { ESTADOS_SIMPLES, tipoCita } from "../tipos";
 import { ChipsTipo, Filtros, estadoVisto, pasaFiltros, useFiltros, useGrabs } from "./Filtros";
 import { VerGrabacion } from "./VerGrabacion";
 import { FichaCita, faltasLlamada, tinte } from "./FichaCita";
+import { BotonReagendar, usePuedeReagendar } from "./BotonReagendar";
 
 /** Orden de las columnas: primero lo que está en marcha, luego los resultados. */
 const COLUMNAS = ["agendada", "pendiente_setteo", "confirmada", "contactada", "pendiente_reagenda", "realizada", "en_fup", "reserva", "cerrada", "no_cerrada", "devolucion", "realizada_no_cualifica", "no_cualifica_pre", "no_asiste", "cancelada"];
@@ -28,6 +29,8 @@ export function VistaPipeline() {
   const venta = f.tipo[0] === "leads";
   const [todas, setTodas] = useState(false);
   const [sel, setSel] = useState<Cita | null>(null);
+  const [reag, setReag] = useState<"hora" | "luego" | null>(null);
+  const puedeReagendar = usePuedeReagendar();
   const [arrastro, setArrastro] = useState<string | null>(null);
   const [sobre, setSobre] = useState<string | null>(null);
   const [pend, setPend] = useState<{ cita: Cita; estado: string } | null>(null);
@@ -57,6 +60,8 @@ export function VistaPipeline() {
   const soltar = (estado: string) => {
     const c = (citas ?? []).find((x) => x.id === arrastro);
     setArrastro(null); setSobre(null);
+    // Pendiente de reagenda pide el día para volver a escribirle, igual que en Llamadas de venta.
+    if (c && estado === POR_REAGENDAR && vistoDe(c).k !== estado) { setReag("luego"); setSel(c); return; }
     if (c && vistoDe(c).k !== estado) setPend({ cita: c, estado: ESTADOS_SIMPLES.find((e) => e.k === estado)?.guarda ?? estado });
   };
   const confirmar = async () => {
@@ -101,6 +106,7 @@ export function VistaPipeline() {
                       {venta && c.cualifica === false && <em className="pill warn">No cualifica</em>}
                       {faltasLlamada(c, agendas, grabs.get(c.id)).map((f) => <em key={f.k} className="cl-falta">{f.t}</em>)}
                     </button>
+                    {puedeReagendar(c) && <BotonReagendar onClick={() => { setReag("hora"); setSel(c); }} />}
                     <VerGrabacion g={grabs.get(c.id)} />
                     </div>
                   ))}
@@ -125,7 +131,7 @@ export function VistaPipeline() {
           </div>
         </div>
       )}
-      {sel && <FichaCita key={sel.id} cita={sel} agendas={agendas} equipo={equipo} onCerrar={() => setSel(null)} onCambio={(n) => { cambio(n); setSel(n); }} />}
+      {sel && <FichaCita key={sel.id} cita={sel} agendas={agendas} equipo={equipo} reagendar={reag} onCerrar={() => { setSel(null); setReag(null); }} onCambio={(n) => { cambio(n); setSel(n); }} />}
     </div>
   );
 }

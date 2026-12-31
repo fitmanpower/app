@@ -5,6 +5,7 @@ import { useMarketing } from "@/marketing/Contexto";
 import { leerAgendas, leerCitas, leerEquipo } from "../datos";
 import { type Agenda, type Cita, type Persona } from "../logica";
 import { FichaCita, faltasLlamada, tinte } from "./FichaCita";
+import { BotonReagendar, usePuedeReagendar } from "./BotonReagendar";
 import { tipoCita, tipoInfo } from "../tipos";
 import { ChipsTipo, Filtros, estadoVisto, hayFiltros, pasaFiltros, useFiltros, useGrabs } from "./Filtros";
 import { Leyenda } from "./Leyenda";
@@ -20,6 +21,8 @@ export function VistaCitas() {
   const [equipo, setEquipo] = useState<Persona[]>([]);
   const [vista, setVista] = useState<"proximas" | "pasadas">("proximas");
   const [abierta, setAbierta] = useState<string | null>(null);
+  const [reag, setReag] = useState(false);
+  const puedeReagendar = usePuedeReagendar();
   const [f, setF] = useFiltros();
   const grabs = useGrabs(citas);
 
@@ -73,6 +76,7 @@ export function VistaCitas() {
                     {fl.map((f) => <span key={f.k} className="cl-falta">{f.t}</span>)}
                     <span className="pill" style={{ color: e.color, background: tinte(e.color), borderColor: e.color, textDecoration: e.t === "Cancelada" ? "line-through" : undefined }}>{e.t}</span>
                   </button>
+                  {puedeReagendar(c) && <BotonReagendar className="btn mini ven-rec" onClick={() => { setReag(true); setAbierta(c.id); }} />}
                   <VerGrabacion g={g} className="btn mini ven-rec" />
                 </div>
               );
@@ -80,7 +84,7 @@ export function VistaCitas() {
           </section>
         ))
       )}
-      {sel && <FichaCita key={sel.id} cita={sel} agendas={agendas} equipo={equipo} onCerrar={() => setAbierta(null)} onCambio={cambio} />}
+      {sel && <FichaCita key={sel.id} cita={sel} agendas={agendas} equipo={equipo} reagendar={reag ? "hora" : null} onCerrar={() => { setAbierta(null); setReag(false); }} onCambio={cambio} />}
     </>
   );
 }
