@@ -2,6 +2,7 @@
 // La app manda la lista actual de métricas, las fuentes automáticas disponibles y lo que pide el usuario;
 // La IA devuelve SOLO las métricas nuevas o cambiadas (+ las claves a quitar) y un resumen; la app lo junta con la lista actual. La app lo enseña y solo se guarda si el usuario acepta.
 // Solo admin o editor de la empresa del embudo. Cuerpo: { embudo, mensaje, historial: [{rol:"yo"|"ia", t}], metricas, fuentes }.
+import { edita } from "./permisos.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { ia, json, LimiteIA, type Turno } from "./ia.ts";
 
@@ -84,8 +85,7 @@ Deno.serve(async (req) => {
   const { data: e } = await db.from("mkt_embudos").select("empresa_id,nombre,edicion_nombre").eq("id", embudo).maybeSingle();
   if (!e) return resp({ error: "Embudo no encontrado" }, 404);
   if (!interno) {
-    const { data: mi } = await db.from("mkt_miembros").select("rol").eq("empresa_id", e.empresa_id).eq("user_id", u!.user!.id).maybeSingle();
-    if (!mi || !["admin", "editor"].includes(mi.rol)) return resp({ error: "Sin permiso" }, 403);
+    if (!(await edita(req, e.empresa_id, ["embudos"]))) return resp({ error: "Sin permiso" }, 403);
   }
 
   const contexto = `EMBUDO: «${e.nombre}» (cada vuelta se llama «${e.edicion_nombre}»).

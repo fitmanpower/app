@@ -16,6 +16,7 @@
 // La importación de la hoja «📞 Llamadas» a mkt_crm_llamadas se hará una sola vez, al pasar la app al equipo
 // (código en la PR 28, commit 3aa3a63: accion=sheet con una credencial «sheets» de Google).
 // Despliegue con verify_jwt = false: la función valida el JWT o la clave del cron.
+import { CHATS, edita } from "./permisos.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { enviarOficial } from "./wa-oficial.ts";
 
@@ -25,13 +26,13 @@ const TOKEN = Deno.env.get("META_IG_TOKEN") ?? "";
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type, apikey, x-client-info, x-sync-key" };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...CORS, "content-type": "application/json" } });
 
-async function miembro(req: Request, eid: string, editar = false) {
+async function miembro(req: Request, eid: string, editar: string[] | null = null) {
   const jwt = req.headers.get("authorization")?.replace(/^Bearer /, "");
   if (!jwt) throw new Error("Sin sesión");
   const { data, error } = await db.auth.getUser(jwt);
   if (error || !data.user) throw new Error("Sesión no válida");
   const { data: m } = await db.from("mkt_miembros").select("rol").eq("empresa_id", eid).eq("user_id", data.user.id).maybeSingle();
-  if (!m || (editar && m.rol === "lector")) throw new Error("Sin acceso");
+  if (!m || (editar && !(await edita(req, eid, editar)))) throw new Error("Sin acceso");
   return data.user.id;
 }
 // ───── Conversación de Instagram en directo ─────
@@ -213,7 +214,7 @@ Deno.serve(async (req) => {
     }
     if (accion === "reaccionar") {
       const eid = String(body.empresa ?? ""), mid = String(body.mid ?? ""), emoji = String(body.emoji ?? "").slice(0, 16);
-      const uid = await miembro(req, eid, true);
+      const uid = await miembro(req, eid, CHATS);
       if (!(await veMensaje(eid, uid, mid))) return json({ error: AJENO }, 403);
       const { data: m } = await db.from("mkt_mensajes").select("mid,contacto,nos,autor_tel,conv_id,numero").eq("empresa_id", eid).eq("mid", mid).eq("canal", "WA").maybeSingle();
       if (!m) return json({ error: "Mensaje no encontrado" }, 404);
@@ -239,7 +240,7 @@ Deno.serve(async (req) => {
     if (accion === "borrar") {
       // Nota interna: se borra de la app. WhatsApp: se elimina «para todos» (los nuestros, o los de otros en un grupo si somos admin).
       const eid = String(body.empresa ?? ""), mid = String(body.mid ?? "");
-      const uid = await miembro(req, eid, true);
+      const uid = await miembro(req, eid, CHATS);
       if (!(await veMensaje(eid, uid, mid))) return json({ error: AJENO }, 403);
       const { data: m } = await db.from("mkt_mensajes").select("mid,canal,contacto,nos,autor_tel,conv_id,numero").eq("empresa_id", eid).eq("mid", mid).maybeSingle();
       if (!m) return json({ error: "Mensaje no encontrado" }, 404);
@@ -278,7 +279,7 @@ Deno.serve(async (req) => {
       const conPersona = !grupo && (pid || !body.telefono);
       const leerPersona = conPersona ? db.from("mkt_personas").select("id,telefono").eq("id", pid).eq("empresa_id", eid).maybeSingle() : null;
       const leerUltimo = conPersona ? db.from("mkt_mensajes").select("contacto").eq("persona_id", pid).eq("canal", "WA").order("at", { ascending: false }).limit(1) : null;
-      const [uid, rPersona, rUltimo] = await Promise.all([miembro(req, eid, true), leerPersona, leerUltimo]);
+      const [uid, rPersona, rUltimo] = await Promise.all([miembro(req, eid, CHATS), leerPersona, leerUltimo]);
       if (!texto && !body.plantilla) return json({ error: "Escribe un mensaje" }, 400);
       if (texto.length > 4000) return json({ error: "Mensaje demasiado largo" }, 400);
       let contacto = "", persona: string | null = null;
@@ -369,7 +370,7 @@ Deno.serve(async (req) => {
       // Grupo de soporte: lo crea un número de la empresa con la función Soporte (el principal, si la tiene) con la clienta y su coach.
       // Si quien lo pide no es administrador ni tiene acceso a ese número, entra también el suyo: es con el que verá y contestará el grupo.
       const eid = String(body.empresa ?? ""), nombre = String(body.nombre ?? "").trim().slice(0, 100);
-      const uid = await miembro(req, eid, true);
+      const uid = await miembro(req, eid, ["soporte", "crm_clientes"]);
       const propios = await numerosPropios(eid, uid);
       if (!nombre) return json({ error: "Pon un nombre al grupo" }, 400);
       const tels = (Array.isArray(body.telefonos) ? body.telefonos : []).map((t: unknown) => { let x = String(t).replace(/\D/g, "").replace(/^00/, ""); if (x.length === 9) x = "34" + x; return x; })
@@ -379,8 +380,10 @@ Deno.serve(async (req) => {
       const deSoporte = await conFuncion(eid, "soporte"), empresa = evos.filter((x) => !x.datos?.equipo_id && deSoporte.includes(x.herramienta));
       const n = empresa.find((x) => x.datos?.principal) ?? empresa[0];
       if (!n) return json({ error: "Ningún número de la empresa por QR tiene la función Soporte (Configuración › Números de WhatsApp)" }, 400);
+      let mio: NumWa | undefined;
       if (!propios.includes(n.herramienta)) {
-        const suyos = evos.filter((x) => propios.includes(x.herramienta)), mio = suyos.find((x) => x.datos?.equipo_id) ?? suyos[0];
+        const suyos = evos.filter((x) => propios.includes(x.herramienta));
+        mio = suyos.find((x) => x.datos?.equipo_id) ?? suyos[0];
         const miTel = String(mio?.datos?.numero ?? "").replace(/\D/g, "");
         if (!miTel) return json({ error: "Para ver y contestar el grupo conecta tu número en «Mi agenda» o pide a un administrador acceso al de Soporte" }, 403);
         if (!tels.includes(miTel)) tels.push(miTel);
@@ -399,7 +402,7 @@ Deno.serve(async (req) => {
     }
     if (accion === "enviar") {
       const eid = String(body.empresa ?? ""), pid = String(body.persona ?? ""), texto = String(body.texto ?? "").trim();
-      const uid = await miembro(req, eid, true);
+      const uid = await miembro(req, eid, CHATS);
       if (!texto) return json({ error: "Escribe un mensaje" }, 400);
       if (texto.length > 1000) return json({ error: "Instagram admite hasta 1.000 caracteres por mensaje" }, 400);
       const { data: per } = await db.from("mkt_personas").select("ig_id,msg_lead_at").eq("id", pid).eq("empresa_id", eid).maybeSingle();

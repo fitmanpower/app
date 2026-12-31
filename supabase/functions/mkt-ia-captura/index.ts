@@ -2,6 +2,7 @@
 // ni su alcance a no seguidores) y guarda los números en mkt_ig_media (seg_reel, alcance_no_seg, seg_fuente='captura').
 // La llama la app con la sesión del usuario: solo un admin o editor de la empresa del reel.
 // Cuerpo: { media: "<ig_media_id>", imagenes: [{ mime: "image/jpeg", data: "<base64>" }] } (máx. 4).
+import { edita } from "./permisos.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { ia, json, LimiteIA } from "./ia.ts";
 
@@ -32,8 +33,7 @@ Deno.serve(async (req) => {
   if (typeof media !== "string" || !Array.isArray(imagenes) || !imagenes.length || imagenes.length > 4) return resp({ error: "Datos no válidos" }, 400);
   const { data: m } = await db.from("mkt_ig_media").select("empresa_id,alcance").eq("ig_media_id", media).maybeSingle();
   if (!m) return resp({ error: "Reel no encontrado" }, 404);
-  const { data: mi } = await db.from("mkt_miembros").select("rol").eq("empresa_id", m.empresa_id).eq("user_id", u.user.id).maybeSingle();
-  if (!mi || !["admin", "editor"].includes(mi.rol)) return resp({ error: "Sin permiso" }, 403);
+  if (!(await edita(req, m.empresa_id, ["instagram"]))) return resp({ error: "Sin permiso" }, 403);
 
   for (const im of imagenes) {
     if (typeof im?.data !== "string" || im.data.length > 8_000_000 || !/^image\/(jpeg|png|webp|heic)$/.test(im?.mime)) return resp({ error: "Imagen no válida" }, 400);

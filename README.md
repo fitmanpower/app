@@ -63,7 +63,7 @@ en `src/configuracion/permisos.ts`.
 - En la web, `useMarketing().editor` dice si puede cambiar cosas en la pantalla en la que está; para algo de otro apartado, `edita("calendarios")`.
 - En la base de datos, usa `mkt_edita(empresa_id, '{apartado}')` en las tablas y funciones nuevas. `mkt_es_miembro(empresa_id, true)` deja pasar a quien edita cualquier cosa.
 - Un apartado nuevo se añade a `APARTADOS` con su grupo. No compares con la clave de un puesto (`"setter"`): mira su `funcion`.
-- Las funciones de Supabase (`mkt-…`) aún miran solo el nivel, no el apartado.
+- En las funciones de Supabase (`mkt-…`), `edita(req, empresa, ["apartado"])` de `_compartido/permisos.ts` pregunta lo mismo a `mkt_edita` con la sesión de quien llama (después de cambiarlo, `npm run copiar-permisos`). No mires `mkt_miembros.rol` más que para saber si es administrador.
 
 ## Formularios propios
 Motor común (tipos, condiciones, recorrido, puntuación) en `src/formularios/motor.ts`. La función `mkt-formularios` lleva una copia:

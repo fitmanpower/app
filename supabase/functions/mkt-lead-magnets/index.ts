@@ -7,6 +7,7 @@
 // La app no puede leer un artefacto por su enlace (Claude solo se lo enseña a personas), así que lo trae una tarea programada de Claude de Carlos:
 // mkt_credenciales «claude_tarea»: secreto = su token, datos.url = su dirección /fire. La clave de «subir» sale de sync_key, vale 1 día y solo para esa página.
 // Despliegue con verify_jwt = false: la función valida el JWT o la clave.
+import { edita } from "./permisos.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { b64, enviar } from "./correo.ts";
 import { type CasoEncargo, encargoClaude, enlaceArtefacto, type Formato, malHtml, MAX_HTML, rellenar, tituloDe, WEB } from "./logica.ts";
@@ -34,9 +35,8 @@ async function sesion(req: Request) {
   if (!jwt || error || !data.user) throw new Aviso("Tu sesión ha caducado: vuelve a entrar", 401);
   return createClient(URL_SB, Deno.env.get("SUPABASE_ANON_KEY")!, { auth: { persistSession: false }, global: { headers: { authorization: `Bearer ${jwt}` } } });
 }
-async function editor(suya: ReturnType<typeof createClient>, eid: string) {
-  const { data } = await suya.rpc("mkt_es_miembro", { eid, puede_editar: true });
-  if (data !== true) throw new Aviso("Tu usuario no puede cambiar esto", 403);
+async function editor(req: Request, eid: string) {
+  if (!(await edita(req, eid, ["instagram"]))) throw new Aviso("Tu usuario no puede cambiar esto", 403);
 }
 
 async function traer(req: Request) {
@@ -44,7 +44,7 @@ async function traer(req: Request) {
   if (!UUID.test(pagina)) throw new Aviso("Falta la página");
   const { data: p, error } = await suya.from("mkt_lm_paginas").select("id,empresa_id,enlace,formato,encargo,fotos,casos").eq("id", pagina).maybeSingle(); mal(error);
   if (!p) throw new Aviso("Esa página ya no existe", 404);
-  await editor(suya, p.empresa_id);
+  await editor(req, p.empresa_id);
   const pide = typeof cambio === "string" ? cambio.trim().slice(0, 6000) : "", hacer = !!pide || !p.enlace, enlace = enlaceArtefacto(p.enlace);
   if (hacer && !pide && !p.encargo.trim()) throw new Aviso("Escribe qué quieres que haga");
   if (!hacer && !enlace) throw new Aviso("Ese enlace no es de un artefacto de Claude (https://claude.ai/artifact/…)");
@@ -122,7 +122,7 @@ async function email(req: Request) {
   if (!UUID.test(d.visita) || !asunto || !cuerpo) throw new Aviso("Escribe el asunto y el mensaje");
   const { data: v, error } = await suya.from("mkt_lm_visitas").select("id,empresa_id,email,nombre,respuestas,mkt_lm_paginas(slug)").eq("id", d.visita).maybeSingle(); mal(error);
   if (!v?.email) throw new Aviso("Ese lead no tiene email");
-  await editor(suya, v.empresa_id);
+  await editor(req, v.empresa_id);
   const x = { nombre: v.nombre, enlace: `${WEB}/lm/${(v.mkt_lm_paginas as unknown as { slug: string }).slug}?v=${v.id}`, respuestas: v.respuestas };
   if (!await enviar(db, v.empresa_id, { para: v.email, asunto: rellenar(asunto, x), texto: rellenar(cuerpo, x) })) throw new Aviso("No se ha podido enviar. Revisa el email en Conexiones.", 502);
   mal((await db.from("mkt_lm_visitas").update({ email_estado: "enviado", email_at: new Date().toISOString() }).eq("id", v.id)).error);

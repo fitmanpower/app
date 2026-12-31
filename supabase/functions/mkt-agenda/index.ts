@@ -7,10 +7,11 @@
 //   POST ?accion=invitar {empresa, email} (JWT de admin) · ?accion=acceso {email} (pública)  email para poner la contraseña
 //   POST ?accion=recordatorios (cron, x-sync-key)    recordatorios + avisos por cambios (cola mkt_avisos_cola)
 //   POST ?accion=revisar {empresa, agenda, enlace?, dias?, desde?}  (JWT de admin/editor) «Revisar calendario»: cada hora libre o por qué no
-//   POST ?accion=panel_huecos|panel_mover {empresa, cita, equipo_id, fecha?, inicio, fuera?, motivo?}  (JWT de admin/editor, o del closer de la llamada y su responsable) cambiar hora o closer desde la app
+//   POST ?accion=panel_huecos|panel_mover {empresa, cita, equipo_id, fecha?, inicio, fuera?, motivo?}  (JWT de quien edita Calendarios, o del closer de la llamada y su responsable) cambiar hora o closer desde la app
 //   POST ?accion=panel_crear {empresa, equipo_id | slug (setter: closer por reparto), inicio, duracion_min, agenda?, enlace?, tipo?, nombre?, email?, telefono?, instagram?, persona_id?, nota?, avisar?}
 //        (JWT; admin/editor para cualquiera, «solo ver» solo para sí) añadir una llamada a mano: evento en su Google con Meet/Zoom y grabación automática.
 // Despliegue con verify_jwt = false (es pública). Escribe con service role.
+import { edita } from "./permisos.ts";
 import { notaLead, personaDe } from "./actividad.ts";
 import { enviarPorGestores, GESTORES_EMAIL } from "./envio-email.ts";
 import { enviarPixeles } from "./pixeles.ts";
@@ -1072,8 +1073,7 @@ Deno.serve(async (req) => {
       const jwt = req.headers.get("authorization")?.replace(/^Bearer /, "");
       const { data: u } = jwt ? await db.auth.getUser(jwt) : { data: { user: null } };
       if (!u?.user) return json({ error: "Sin sesión" }, 401);
-      const { data: m } = await db.from("mkt_miembros").select("rol").eq("empresa_id", eid).eq("user_id", u.user.id).maybeSingle();
-      if (!m || !["admin", "editor"].includes(m.rol)) return json({ error: "Sin permiso" }, 403);
+      if (!(await edita(req, eid, ["calendarios"]))) return json({ error: "Sin permiso" }, 403);
       const { data: ag } = await db.from("mkt_agendas").select("*").eq("empresa_id", eid).eq("id", String(body.agenda ?? "")).maybeSingle();
       if (!ag) return json({ error: "Calendario no encontrado" }, 404);
       const a = conEnlace(ag as Agenda, String(body.enlace ?? ""));
@@ -1123,8 +1123,8 @@ Deno.serve(async (req) => {
       }
       const { data: per } = await db.from("mkt_equipo").select("*").eq("empresa_id", eid).eq("id", equipoId).maybeSingle();
       if (!per) return json({ error: "Elige quién hace la llamada" }, 400);
-      // Quien solo ve puede añadirse llamadas a sí mismo (Mi agenda); como setter, agendar con el closer que toque.
-      if (m.rol === "lector" && per.user_id !== u.user.id && !porSetter) return json({ error: "Solo puedes añadir llamadas tuyas" }, 403);
+      // Quien no edita Calendarios puede añadirse llamadas a sí mismo (Mi agenda); como setter, agendar con el closer que toque.
+      if (per.user_id !== u.user.id && !porSetter && !(await edita(req, eid, ["calendarios"]))) return json({ error: "Solo puedes añadir llamadas tuyas" }, 403);
       const inicio = new Date(String(body.inicio ?? ""));
       if (isNaN(+inicio)) return json({ error: "Fecha no válida" }, 400);
       const dur = Math.min(480, Math.max(5, Math.round(Number(body.duracion_min) || 60)));
@@ -1172,20 +1172,19 @@ Deno.serve(async (req) => {
       return json({ ok: true, id: cita.id, meet_url: ev?.meet ?? null, sin_google: !per.google?.conectado, closer: per.nombre });
     }
 
-    // ── Desde la app (admin, editor o el closer de la llamada): cambiar la hora y/o el closer de una llamada ──
+    // ── Desde la app (quien edita Calendarios o el closer de la llamada): cambiar la hora y/o el closer de una llamada ──
     if (accion === "panel_huecos" || accion === "panel_mover") {
       const eid = String(body.empresa ?? "");
       const jwt = req.headers.get("authorization")?.replace(/^Bearer /, "");
       const { data: u } = jwt ? await db.auth.getUser(jwt) : { data: { user: null } };
       if (!u?.user) return json({ error: "Sin sesión" }, 401);
-      const { data: m } = await db.from("mkt_miembros").select("rol").eq("empresa_id", eid).eq("user_id", u.user.id).maybeSingle();
-      if (!m) return json({ error: "Sin permiso para cambiar llamadas" }, 403);
+      const editaCal = await edita(req, eid, ["calendarios"]);
       const { data: c0 } = await db.from("mkt_citas").select("*").eq("empresa_id", eid).eq("id", String(body.cita ?? "")).maybeSingle();
       if (!c0) return json({ error: "Llamada no encontrada" }, 404);
       const cita = c0 as CitaFila & { historial: unknown[] };
       const destino = String(body.equipo_id || cita.equipo_id || "");
       // El closer (y su responsable) reagenda sus llamadas y solo entre él y su gente; quien edita, cualquiera.
-      if (!["admin", "editor"].includes(m.rol) && !((await closerVe(jwt!, eid, cita.equipo_id)) && (destino === cita.equipo_id || (await closerVe(jwt!, eid, destino)))))
+      if (!editaCal && !((await closerVe(jwt!, eid, cita.equipo_id)) && (destino === cita.equipo_id || (await closerVe(jwt!, eid, destino)))))
         return json({ error: "Solo puedes reagendar tus llamadas" }, 403);
       const { data: ag0 } = cita.agenda_id ? await db.from("mkt_agendas").select("*").eq("id", cita.agenda_id).maybeSingle() : { data: null };
       // Llamada suelta (sin calendario): no hay horas libres que proponer; se mueve al día y hora que se elija, con la misma duración.
