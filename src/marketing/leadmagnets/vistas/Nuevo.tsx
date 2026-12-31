@@ -5,19 +5,20 @@ import { subirImagen } from "@/landings/datos";
 import { useMarketing } from "../../Contexto";
 import { crear, type Caso } from "../datos";
 import { tituloDe, type Formato } from "../logica";
+import { ArchivoHtml } from "./ArchivoHtml";
 
 type Modo = "crear" | "enlace" | "codigo";
 export function Nuevo({ casos, carpeta, alCrear }: { casos: Caso[]; /** La que se está viendo: ahí se guarda. */ carpeta?: string; alCrear: (id: string, pedir: boolean) => Promise<void> }) {
   const { sesion } = useMarketing(), eid = sesion.empresaId;
   const [modo, setModo] = useState<Modo>("crear"), [msg, setMsg] = useState(""), [yendo, setYendo] = useState(false);
   const [nombre, setNombre] = useState(""), [encargo, setEncargo] = useState(""), [formato, setFormato] = useState<Formato>("pagina"), [quienes, setQuienes] = useState<string[]>([]), [fotos, setFotos] = useState<string[]>([]);
-  const [enlace, setEnlace] = useState(""), [codigo, setCodigo] = useState("");
+  const [enlace, setEnlace] = useState(""), [codigo, setCodigo] = useState(""), [archivo, setArchivo] = useState("");
   const listos = casos.filter((c) => c.autorizado);
   const enviar = async (e: React.FormEvent) => {
     e.preventDefault(); setYendo(true); setMsg("");
     try {
       const id = await crear(eid, { carpeta, ...(modo === "crear" ? { nombre, encargo: encargo.trim(), formato, casos: quienes, fotos } : modo === "enlace" ? { nombre: "", enlace } : { nombre: tituloDe(codigo), html: codigo.trim() }) });
-      setNombre(""); setEncargo(""); setQuienes([]); setFotos([]); setEnlace(""); setCodigo("");
+      setNombre(""); setEncargo(""); setQuienes([]); setFotos([]); setEnlace(""); setCodigo(""); setArchivo("");
       await alCrear(id, modo !== "codigo");
     } catch (x) { setMsg((x as Error).message); }
     setYendo(false);
@@ -31,7 +32,7 @@ export function Nuevo({ casos, carpeta, alCrear }: { casos: Caso[]; /** La que s
   return (
     <form className="lmg-caja" onSubmit={enviar}>
       <div className="seg" role="group" aria-label="Cómo empezar">
-        {([["crear", "Que lo haga Claude"], ["enlace", "Tengo el enlace"], ["codigo", "Tengo el código"]] as const).map(([k, t]) => <button key={k} type="button" aria-pressed={modo === k} onClick={() => { setModo(k); setMsg(""); }}>{t}</button>)}
+        {([["crear", "Que lo haga Claude"], ["enlace", "Tengo el enlace"], ["codigo", "Tengo el archivo"]] as const).map(([k, t]) => <button key={k} type="button" aria-pressed={modo === k} onClick={() => { setModo(k); setMsg(""); }}>{t}</button>)}
       </div>
       {modo === "crear" && <>
         <label className="f">Nombre<input type="text" value={nombre} maxLength={200} placeholder="Come dulce y sigue perdiendo peso" onChange={(e) => setNombre(e.target.value)} /></label>
@@ -49,8 +50,8 @@ export function Nuevo({ casos, carpeta, alCrear }: { casos: Caso[]; /** La que s
       </>}
       {modo === "enlace" && <label className="f">Enlace de tu artefacto de Claude<input type="url" placeholder="https://claude.ai/artifact/…" value={enlace} onChange={(e) => setEnlace(e.target.value)} /></label>}
       {modo === "codigo" && <>
-        <label className="f">Código del artefacto<textarea rows={5} spellCheck={false} value={codigo} onChange={(e) => setCodigo(e.target.value)} /></label>
-        <label className="f">O el archivo HTML<input type="file" accept=".html,.htm,text/html" onChange={async (e) => { const a = e.target.files?.[0]; e.target.value = ""; if (a) setCodigo(await a.text()); }} /></label>
+        <ArchivoHtml nombre={archivo} alElegir={(c, n) => { setCodigo(c); setArchivo(n); setMsg(""); }} />
+        <details className="lmg-pegar"><summary>O pega el código</summary><textarea rows={6} spellCheck={false} aria-label="Código del artefacto" value={archivo ? "" : codigo} onChange={(e) => { setCodigo(e.target.value); setArchivo(""); }} /></details>
       </>}
       <div className="bar"><button type="submit" className="btn primary" disabled={yendo || falta}>{yendo ? "Un momento…" : modo === "crear" ? "Encargárselo a Claude" : "Convertir en lead magnet"}</button></div>
       {msg && <p className="err" role="alert">{msg}</p>}

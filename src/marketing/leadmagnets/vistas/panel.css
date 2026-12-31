@@ -73,3 +73,12 @@
 /* Editar el código */
 .lmg textarea.lmg-codigo{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;line-height:1.5;font-weight:400;tab-size:2;overflow-wrap:anywhere}
 .lmg-vista{display:block;width:100%;height:min(75vh,760px);border:1px solid var(--line);border-radius:12px;background:#fff}
+/* Archivo HTML */
+.lmg-archivo{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:120px;padding:18px;border:2px dashed var(--line);border-radius:12px;text-align:center;cursor:pointer;overflow-wrap:anywhere}
+.lmg-archivo:hover,.lmg-archivo.encima{background:var(--soft);border-color:var(--mut)}
+.lmg-archivo:focus-within{outline:2px solid var(--mut);outline-offset:2px}
+.lmg-archivo b{font-size:16px}
+.lmg-archivo span{color:var(--mut);font-size:13.5px}
+.lmg-archivo input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
+.lmg-pegar summary{cursor:pointer;font-size:14px;font-weight:600;color:var(--mut)}
+.lmg-pegar textarea{width:100%;margin:8px 0}
