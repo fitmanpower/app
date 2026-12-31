@@ -99,13 +99,14 @@ export function BloqueRevision({ citaId, hecha, grabacionId, nombre, compacto, o
               <div className="cl-rev-resp">
                 <small>{r.respondido_at ? fechaHora(r.respondido_at) : ""}{r.respondido_por ? " · " + r.respondido_por : ""}</small>
                 {r.respuesta && <p>{r.respuesta}</p>}
+                {r.respuesta_feedback_id && <Link href={`/llamadas/feedbacks/${r.respuesta_feedback_id}`} target="_blank">🎯 Ver feedback punto a punto ↗</Link>}
                 {r.respuesta_pantalla_id && <Link href={`/grabaciones-pantalla/${r.respuesta_pantalla_id}`} target="_blank">🎬 Ver feedback en vídeo ↗</Link>}
               </div>
             ) : esRevisor(r) ? (
               <div className="cl-nueva-nota">
                 <textarea rows={3} value={resp[r.id] ?? ""} onChange={(e) => setResp((x) => ({ ...x, [r.id]: e.target.value }))} placeholder="Qué ha hecho bien y qué cambiar…" />
                 <button type="button" className="btn mini primary" disabled={ocupado || !(resp[r.id] ?? "").trim()} onClick={() => contestar(r)}>Responder</button>
-                {grabacionId && !compacto && <small className="mut">O ábrela en <Link href={`/crm/grabacion/${grabacionId}`} target="_blank">la grabación ↗</Link> y graba un feedback en vídeo: cuenta como respuesta.</small>}
+                {grabacionId && !compacto && <small className="mut">O ábrela en <Link href={`/crm/grabacion/${grabacionId}`} target="_blank">la grabación ↗</Link> y dale feedback punto a punto: cuenta como respuesta.</small>}
               </div>
             ) : <p className="mut">Esperando a {r.para_nombre ?? "quien revisa"}.</p>}
           </li>

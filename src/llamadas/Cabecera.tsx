@@ -1,11 +1,12 @@
 "use client";
-// Cabecera del apartado Grabaciones (menú lateral): Grabaciones, y para administradores Tipos de llamada y Automatizaciones.
+// Cabecera del apartado Grabaciones (menú lateral): Grabaciones, Feedbacks y, para administradores Tipos de llamada y Automatizaciones.
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useMarketing } from "@/marketing/Contexto";
 
 const PESTANAS = [
   { href: "/llamadas", t: "Llamadas grabadas", admin: false },
+  { href: "/llamadas/feedbacks", t: "Feedbacks", admin: false },
   { href: "/llamadas/tipos", t: "Tipos de llamada", admin: true },
   { href: "/llamadas/automatizaciones", t: "Automatizaciones", admin: true },
 ];
