@@ -7,7 +7,7 @@ import { crear, type Caso } from "../datos";
 import { tituloDe, type Formato } from "../logica";
 
 type Modo = "crear" | "enlace" | "codigo";
-export function Nuevo({ casos, alCrear }: { casos: Caso[]; alCrear: (id: string, pedir: boolean) => Promise<void> }) {
+export function Nuevo({ casos, carpeta, alCrear }: { casos: Caso[]; /** La que se está viendo: ahí se guarda. */ carpeta?: string; alCrear: (id: string, pedir: boolean) => Promise<void> }) {
   const { sesion } = useMarketing(), eid = sesion.empresaId;
   const [modo, setModo] = useState<Modo>("crear"), [msg, setMsg] = useState(""), [yendo, setYendo] = useState(false);
   const [nombre, setNombre] = useState(""), [encargo, setEncargo] = useState(""), [formato, setFormato] = useState<Formato>("pagina"), [quienes, setQuienes] = useState<string[]>([]), [fotos, setFotos] = useState<string[]>([]);
@@ -16,7 +16,7 @@ export function Nuevo({ casos, alCrear }: { casos: Caso[]; alCrear: (id: string,
   const enviar = async (e: React.FormEvent) => {
     e.preventDefault(); setYendo(true); setMsg("");
     try {
-      const id = await crear(eid, modo === "crear" ? { nombre, encargo: encargo.trim(), formato, casos: quienes, fotos } : modo === "enlace" ? { nombre: "", enlace } : { nombre: tituloDe(codigo), html: codigo.trim() });
+      const id = await crear(eid, { carpeta, ...(modo === "crear" ? { nombre, encargo: encargo.trim(), formato, casos: quienes, fotos } : modo === "enlace" ? { nombre: "", enlace } : { nombre: tituloDe(codigo), html: codigo.trim() }) });
       setNombre(""); setEncargo(""); setQuienes([]); setFotos([]); setEnlace(""); setCodigo("");
       await alCrear(id, modo !== "codigo");
     } catch (x) { setMsg((x as Error).message); }

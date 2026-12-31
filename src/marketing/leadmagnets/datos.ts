@@ -6,14 +6,15 @@ import type { PaginaPublica } from "./publico/api";
 
 export type Pagina = {
   id: string; nombre: string; slug: string; enlace: string; formato: Formato; encargo: string; palabra: string; casos: string[]; estado: "esperando" | "lista" | "error"; detalle: string; pedido_at: string | null; publicada: boolean;
-  email_activo: boolean; email_asunto: string; email_texto: string; created_at: string;
+  email_activo: boolean; email_asunto: string; email_texto: string; created_at: string; carpeta_id: string | null;
 };
+export type Carpeta = { id: string; nombre: string };
 export type Metricas = { pagina_id: string; visitas: number; leads: number; semana: number };
 export type LeadFila = {
   id: string; nombre: string | null; email: string | null; telefono: string | null; acepta: boolean | null; lead_at: string; persona_id: string | null;
   email_estado: "enviando" | "enviado" | "error" | null; email_at: string | null; respuestas: Record<string, string>; utm: Record<string, string>;
 };
-const CAMPOS = "id,nombre,slug,enlace,formato,encargo,palabra,casos,estado,detalle,pedido_at,publicada,email_activo,email_asunto,email_texto,created_at";
+const CAMPOS = "id,nombre,slug,enlace,formato,encargo,palabra,casos,estado,detalle,pedido_at,publicada,email_activo,email_asunto,email_texto,created_at,carpeta_id";
 const FN = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/mkt-lead-magnets`;
 
 async function llamar<T>(accion: string, cuerpo: unknown): Promise<T> {
@@ -68,7 +69,7 @@ export async function guardar(id: string, cambios: Partial<Omit<Pagina, "id">> &
   if (!data?.length) throw new Error("No se ha guardado: recarga la página y prueba otra vez.");
 }
 /** Con un encargo para Claude, con el enlace o con el código. Si ya está ese artefacto, se avisa en vez de repetirlo. */
-export async function crear(eid: string, d: { nombre: string; enlace?: string; html?: string; encargo?: string; formato?: Formato; casos?: string[]; fotos?: string[] }): Promise<string> {
+export async function crear(eid: string, d: { nombre: string; enlace?: string; html?: string; encargo?: string; formato?: Formato; casos?: string[]; fotos?: string[]; carpeta?: string }): Promise<string> {
   const enlace = d.enlace ? enlaceArtefacto(d.enlace) : "";
   if (enlace === null) throw new Error("Pega el enlace de un artefacto de Claude: empieza por https://claude.ai/artifact/");
   if (d.html != null) { const m = malHtml(d.html); if (m) throw new Error(m); }
@@ -80,7 +81,7 @@ export async function crear(eid: string, d: { nombre: string; enlace?: string; h
   const base = slugDe(nombre).slice(0, 34).replace(/-+$/, "");
   for (let i = 0; i < 6; i++) {
     const slug = base.length > 1 && !i ? base : `${base || "guia"}-${Math.random().toString(36).slice(2, 6).padEnd(4, "0")}`;
-    const { data, error } = await sb.from("mkt_lm_paginas").insert({ empresa_id: eid, nombre, slug, enlace, ...(d.encargo ? { encargo: d.encargo, formato: d.formato, casos: d.casos, fotos: d.fotos } : {}), ...(d.html ? { html: d.html, estado: "lista" } : { pedido_at: new Date().toISOString() }) }).select("id").single();
+    const { data, error } = await sb.from("mkt_lm_paginas").insert({ empresa_id: eid, nombre, slug, enlace, carpeta_id: d.carpeta || null, ...(d.encargo ? { encargo: d.encargo, formato: d.formato, casos: d.casos, fotos: d.fotos } : {}), ...(d.html ? { html: d.html, estado: "lista" } : { pedido_at: new Date().toISOString() }) }).select("id").single();
     if (error?.code === "23505") continue;
     fallo(legible(error));
     return data!.id as string;
@@ -104,6 +105,23 @@ export async function conectarClaude(eid: string, url: string, token: string) {
   if (!/^sk-ant-\S{20,}$/.test(token.trim())) throw new Error("Ese token no parece bueno: empieza por sk-ant-");
   fallo((await supabase().rpc("mkt_guardar_credencial", { eid, herr: "claude_tarea", secreto: token.trim(), datos: { url: u } })).error);
 }
+
+// ── Carpetas ──
+export async function leerCarpetas(eid: string): Promise<Carpeta[]> {
+  const { data, error } = await supabase().from("mkt_lm_carpetas").select("id,nombre").eq("empresa_id", eid).order("nombre");
+  fallo(error);
+  return (data ?? []) as Carpeta[];
+}
+/** Sin id, la crea. Devuelve su id. */
+export async function guardarCarpeta(eid: string, nombre: string, id?: string): Promise<string> {
+  const t = supabase().from("mkt_lm_carpetas"), d = { nombre: nombre.trim().slice(0, 60) };
+  const { data, error } = await (id ? t.update(d).eq("id", id) : t.insert({ ...d, empresa_id: eid })).select("id");
+  fallo(error);
+  if (!data?.length) throw new Error("No se ha guardado: recarga la página y prueba otra vez.");
+  return data[0].id as string;
+}
+/** Sus lead magnets quedan sin carpeta. */
+export async function borrarCarpeta(id: string) { fallo((await supabase().from("mkt_lm_carpetas").delete().eq("id", id)).error); }
 
 // ── Casos de éxito ──
 export type Caso = { id: string; nombre: string; resultado: string; historia: string; frase: string; temas: string; fotos: string[]; enlace: string; permiso: string; autorizado: boolean };

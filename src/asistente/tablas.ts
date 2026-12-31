@@ -59,6 +59,7 @@ export const DESCRIPCION: Record<string, string> = {
   mkt_conv_msgs: "Mensajes de DM de Instagram (solo quién, cuándo y qué paso marcan; nunca el texto). MUY grande: filtra siempre",
   mkt_peticiones_t: "Peticiones de CTA (palabra clave) y su avance hasta agenda", mkt_lead_magnets: "Lead magnets por CTA/palabra clave",
   mkt_lm_paginas: "Lead magnets hechos con Claude: página pública /lm/<slug> y el email que se manda a cada lead. No pidas la columna html: pesa mucho",
+  mkt_lm_carpetas: "Carpetas para ordenar los lead magnets (mkt_lm_paginas.carpeta_id)",
   mkt_lm_casos: "Casos de éxito para los lead magnets. Solo se usan los que tienen autorizado = true",
   mkt_lm_visitas: "Visitas a esas páginas (pagina_id) con lo que contestan. lead_at con fecha = dejó email o teléfono. Solo lectura",
   mkt_embudos: "Embudos definidos (webinar, VSL…) y sus métricas", mkt_embudo_ediciones: "Ediciones (lanzamientos) de cada embudo con sus valores",
