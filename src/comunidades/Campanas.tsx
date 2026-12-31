@@ -6,10 +6,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { VarsCampana } from "./VarsCampana";
 import { useMarketing } from "@/marketing/Contexto";
 import {
-  borrarEnlace, cambioMasivo, crearEnlace, crearGrupos, duplicarCampana, enlaceCampana, fechaHora, guardarCampana, guardarGrupo,
+  borrarCarpeta, borrarEnlace, cambioMasivo, crearEnlace, crearGrupos, duplicarCampana, enlaceCampana, fechaHora, guardarCampana, guardarCarpeta, guardarGrupo, guardarOrden,
   cfgGrupo, leerEmbudo, leerTodosNumeros, ofrecidos, leerEnlaces, leerGrupos, leerMetricas, moverGrupos, num, pct, reglasDe, renovarInvitacion, slugDe, subirArchivo, topeDe, vincularGrupos,
-  type Campana, type Embudo, type Enlace, type Grupo, type Metricas as TMetricas, type NumeroTodo,
+  type Campana, type Carpeta, type Embudo, type Enlace, type Grupo, type Metricas as TMetricas, type NumeroTodo,
 } from "./datos";
+import { ORDENES, ordenar, recolocar, type Orden } from "./orden";
 import { Modal, type Datos } from "./VistaComunidades";
 import { MensajesCampana } from "./Envios";
 import { ReglasCampana } from "./Automatizaciones";
@@ -28,16 +29,78 @@ export function Campanas({ d, sincronizar, sincronizando }: { d: Datos; sincroni
 }
 
 // ─────────────────────────────── lista
+/** Lo elegido en la lista se recuerda en este navegador, para que siga al volver de una campaña. */
+function useRecordado(clave: string, def: string) {
+  const [v, setV] = useState(() => { try { return localStorage.getItem(clave) ?? def; } catch { return def; } });
+  return [v, useCallback((x: string) => { setV(x); try { localStorage.setItem(clave, x); } catch { /* sin almacenamiento */ } }, [clave])] as const;
+}
+
 function ListaCampanas({ d }: { d: Datos }) {
   const { sesion, aviso } = useMarketing();
+  const eid = sesion.empresaId;
   const router = useRouter();
   const ruta = usePathname();
   const [met, setMet] = useState<Record<string, TMetricas>>({});
   const [nueva, setNueva] = useState(false);
   const [archivadas, setArchivadas] = useState(false);
-  const ids = useMemo(() => d.campanas.map((c) => c.id), [d.campanas]);
-  useEffect(() => { leerMetricas(sesion.empresaId, ids).then(setMet, (e) => aviso((e as Error).message)); }, [sesion.empresaId, ids, aviso]);
-  const visibles = d.campanas.filter((c) => archivadas || c.estado !== "archivada");
+  // Clave estable: cambiar el orden no vuelve a pedir las métricas.
+  const clave = useMemo(() => d.campanas.map((c) => c.id).sort().join(), [d.campanas]);
+  useEffect(() => { leerMetricas(eid, clave ? clave.split(",") : []).then(setMet, (e) => aviso((e as Error).message)); }, [eid, clave, aviso]);
+
+  /** Carpeta que se ve: "" = todas, «sin» = las que no tienen, o su id. */
+  const [elegida, setElegida] = useRecordado("com-carpeta", "");
+  const [recordado, setOrden] = useRecordado("com-orden", "mio");
+  const orden: Orden = ORDENES.find(([k]) => k === recordado)?.[0] ?? "mio";
+  const [colocando, setColocando] = useState(false);
+  /** Orden recién cambiado, mientras se guarda. */
+  const [provisional, setProvisional] = useState<string[] | null>(null);
+  const [ocupado, setOcupado] = useState(false);
+  const [arrastrada, setArrastrada] = useState<string | null>(null);
+  const [encima, setEncima] = useState<string | null>(null);
+
+  const lista = ordenar(provisional ? d.campanas.map((c) => ({ ...c, orden: provisional.indexOf(c.id) })) : d.campanas, orden, (id) => met[id]?.activos ?? 0);
+  const todas = lista.filter((c) => archivadas || c.estado !== "archivada");
+  const actual = d.carpetas.find((k) => k.id === elegida), sueltas = todas.filter((c) => !c.carpeta_id).length;
+  // Si la carpeta que se veía ya no está, se ven todas.
+  const vista = actual ? actual.id : elegida === "sin" && sueltas && d.carpetas.length ? "sin" : "";
+  const visibles = vista ? todas.filter((c) => (vista === "sin" ? !c.carpeta_id : c.carpeta_id === vista)) : todas;
+  const ids = visibles.map((c) => c.id);
+
+  const hacer = async (f: () => Promise<unknown>, hecho = "") => {
+    setOcupado(true);
+    try { await f(); await d.recargar(); if (hecho) aviso(hecho); } catch (e) { aviso((e as Error).message); }
+    setOcupado(false);
+  };
+  const colocar = async (id: string, destino?: string) => {
+    if (!destino || destino === id || ocupado) return;
+    const nuevo = recolocar(lista.map((c) => c.id), ids, id, destino);
+    setProvisional(nuevo);
+    await hacer(() => guardarOrden(eid, nuevo));
+    setProvisional(null);
+  };
+  const mover = (c: Campana, carpeta: string | null) => {
+    if (ocupado || (c.carpeta_id ?? null) === carpeta) return;
+    const k = d.carpetas.find((x) => x.id === carpeta);
+    void hacer(() => guardarCampana({ id: c.id, empresa_id: eid, carpeta_id: carpeta }), k ? `Movida a «${k.nombre}»` : "Sacada de la carpeta");
+  };
+  const nombrar = (k?: Carpeta) => {
+    const n = window.prompt("Nombre de la carpeta", k?.nombre ?? "")?.trim();
+    if (n && n !== k?.nombre) void hacer(async () => { setElegida(await guardarCarpeta(eid, n, k?.id)); });
+  };
+  const quitar = (k: Carpeta) => {
+    if (window.confirm(`¿Borrar la carpeta «${k.nombre}»? Sus campañas no se borran ni se paran: quedan sin carpeta.`)) void hacer(async () => { await borrarCarpeta(k.id); setElegida(""); }, "Carpeta borrada");
+  };
+
+  /** Soltar una tarjeta: sobre una carpeta la guarda ahí; sobre otra tarjeta ocupa su sitio. */
+  const soltar = (clave: string, alSoltar: (c: Campana) => void) => ({
+    onDragOver: (e: React.DragEvent) => { if (arrastrada) { e.preventDefault(); if (encima !== clave) setEncima(clave); } },
+    onDragLeave: (e: React.DragEvent) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setEncima(null); },
+    onDrop: (e: React.DragEvent) => { e.preventDefault(); const c = d.campanas.find((x) => x.id === arrastrada); setArrastrada(null); setEncima(null); if (c) alSoltar(c); },
+  });
+  const pestana = (k: string, nombre: string, n: number, destino?: string | null) => (
+    <button key={k} type="button" aria-pressed={vista === k} className={encima === "k" + k ? "encima" : ""} onClick={() => setElegida(k)}
+      {...(destino === undefined ? {} : soltar("k" + k, (c) => mover(c, destino)))}>{nombre} <small>{n}</small></button>
+  );
 
   return (
     <section>
@@ -45,15 +108,32 @@ function ListaCampanas({ d }: { d: Datos }) {
         {d.editor && <button type="button" className="btn primary" onClick={() => setNueva(true)}>+ Nueva campaña</button>}
         <span className="sp" />
         <label className="com-check"><input type="checkbox" checked={archivadas} onChange={(e) => setArchivadas(e.target.checked)} /> Ver archivadas</label>
+        <select aria-label="Ordenar las campañas" value={orden} onChange={(e) => { setOrden(e.target.value); setColocando(false); }}>
+          {ORDENES.map(([k, t]) => <option key={k} value={k}>{t}</option>)}
+        </select>
+        {d.editor && orden === "mio" && ids.length > 1 && <button type="button" className="btn ghost" aria-pressed={colocando} onClick={() => setColocando(!colocando)}>{colocando ? "Listo" : "Cambiar orden"}</button>}
       </div>
-      {!visibles.length && <div className="sis-vacio">Aún no hay campañas. Crea la primera: solo hace falta el nombre. Dentro importas tus grupos (o creas nuevos), programas los mensajes y las automatizaciones.</div>}
+      {(d.carpetas.length > 0 || d.editor) && <nav className="com-carpetas" aria-label="Carpetas">
+        {d.carpetas.length > 0 && pestana("", "Todas", todas.length)}
+        {d.carpetas.map((k) => pestana(k.id, `📁 ${k.nombre}`, todas.filter((c) => c.carpeta_id === k.id).length, k.id))}
+        {d.carpetas.length > 0 && sueltas > 0 && pestana("sin", "Sin carpeta", sueltas, null)}
+        {d.editor && <button type="button" className="nueva" onClick={() => nombrar()}>+ Nueva carpeta</button>}
+      </nav>}
+      {actual && d.editor && <div className="com-carpeta"><h2>{actual.nombre}</h2><button type="button" className="btn ghost" onClick={() => nombrar(actual)}>Renombrar</button><button type="button" className="btn ghost" onClick={() => quitar(actual)} aria-label="Borrar carpeta">Borrar</button></div>}
+      {colocando && <p className="sis-mut" style={{ margin: "0 0 10px" }}>Arrastra las tarjetas o usa las flechas. Se guarda solo.</p>}
+      {!visibles.length && <div className="sis-vacio">{!actual ? "Aún no hay campañas. Crea la primera: solo hace falta el nombre. Dentro importas tus grupos (o creas nuevos), programas los mensajes y las automatizaciones."
+        : d.campanas.some((c) => c.carpeta_id === actual.id) ? "Aquí solo hay campañas archivadas. Marca «Ver archivadas» para verlas."
+        : "Esta carpeta está vacía. Lo que crees ahora se guarda aquí; para mover una que ya tienes, elige la carpeta en su tarjeta."}</div>}
       <div className="com-cards">
-        {visibles.map((c) => {
+        {visibles.map((c, i) => {
           const m = met[c.id];
           const gs = d.grupos.filter((g) => g.campana_id === c.id && !g.fuera);
           const abrir = () => router.push(`${ruta}?c=${c.id}`);
           return (
-            <div key={c.id} className="com-card" role="link" tabIndex={0} onClick={abrir} onKeyDown={(e) => { if (e.key === "Enter") abrir(); }}>
+            <div key={c.id} className={"com-card" + (arrastrada === c.id ? " arrastrada" : "") + (encima === c.id && arrastrada !== c.id ? " encima" : "")} role="link" tabIndex={0} onClick={abrir}
+              onKeyDown={(e) => { if (e.key === "Enter" && e.target === e.currentTarget) abrir(); }}
+              draggable={d.editor && !ocupado} onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", c.nombre); setArrastrada(c.id); }} onDragEnd={() => { setArrastrada(null); setEncima(null); }}
+              {...(orden === "mio" ? soltar(c.id, (x) => void colocar(x.id, c.id)) : {})}>
               <div className="t"><b>{c.nombre}</b><Estado c={c} /></div>
               <div className="com-kpis">
                 <div><b>{num(m?.activos)}</b><small>miembros</small></div>
@@ -61,12 +141,22 @@ function ListaCampanas({ d }: { d: Datos }) {
                 <div><b>{num(m?.clics)}</b><small>clics</small></div>
               </div>
               <small className="sis-mut">{num(m?.huecos)} huecos libres · {reglasDe(c).filter((r) => r.activa !== false).length} automatizaciones</small>
-              <button type="button" className="btn mini" onClick={(e) => { e.stopPropagation(); void copiar(enlaceCampana(c.slug), aviso); }}>🔗 Copiar enlace</button>
+              <div className="pie" onClick={(e) => e.stopPropagation()}>
+                {colocando ? <>
+                  <button type="button" className="btn" disabled={ocupado || !i} onClick={() => colocar(c.id, ids[i - 1])} aria-label={`Poner antes «${c.nombre}»`}>↑ Antes</button>
+                  <button type="button" className="btn" disabled={ocupado || i === ids.length - 1} onClick={() => colocar(c.id, ids[i + 1])} aria-label={`Poner después «${c.nombre}»`}>↓ Después</button>
+                </> : <>
+                  <button type="button" className="btn mini" onClick={() => void copiar(enlaceCampana(c.slug), aviso)}>🔗 Copiar enlace</button>
+                  {d.editor && d.carpetas.length > 0 && <select aria-label={`Carpeta de «${c.nombre}»`} value={c.carpeta_id ?? ""} disabled={ocupado} onChange={(e) => mover(c, e.target.value || null)}>
+                    <option value="">Sin carpeta</option>{d.carpetas.map((k) => <option key={k.id} value={k.id}>{k.nombre}</option>)}
+                  </select>}
+                </>}
+              </div>
             </div>
           );
         })}
       </div>
-      {nueva && <NuevaCampana d={d} onCerrar={() => setNueva(false)} onCreada={(c) => { setNueva(false); router.push(`${ruta}?c=${c.id}`); }} />}
+      {nueva && <NuevaCampana d={d} carpeta={actual?.id} onCerrar={() => setNueva(false)} onCreada={(c) => { setNueva(false); router.push(`${ruta}?c=${c.id}`); }} />}
     </section>
   );
 }
@@ -76,7 +166,7 @@ function Estado({ c }: { c: Campana }) {
   return <span className={"sis-chip" + (c.estado === "activa" ? " y" : "")}>{c.congelada_at ? "❄ " : ""}{t}</span>;
 }
 
-function NuevaCampana({ d, onCerrar, onCreada }: { d: Datos; onCerrar: () => void; onCreada: (c: Campana) => void }) {
+function NuevaCampana({ d, carpeta, onCerrar, onCreada }: { d: Datos; /** La que se está viendo: ahí se guarda. */ carpeta?: string; onCerrar: () => void; onCreada: (c: Campana) => void }) {
   const { sesion, aviso } = useMarketing();
   const [nombre, setNombre] = useState("");
   const [guardando, setGuardando] = useState(false);
@@ -88,7 +178,7 @@ function NuevaCampana({ d, onCerrar, onCreada }: { d: Datos; onCerrar: () => voi
       let slug = slugDe(nombre), i = 2;
       while (usados.has(slug)) slug = `${slugDe(nombre)}-${i++}`;
       slug = `${slug}-${Math.random().toString(36).slice(2, 6)}`; // único también entre empresas
-      const c = await guardarCampana({ empresa_id: sesion.empresaId, nombre: nombre.trim(), slug });
+      const c = await guardarCampana({ empresa_id: sesion.empresaId, nombre: nombre.trim(), slug, ...(carpeta ? { carpeta_id: carpeta } : {}) });
       await d.recargar();
       onCreada(c);
     } catch (e) { aviso((e as Error).message); }

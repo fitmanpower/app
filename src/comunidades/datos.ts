@@ -3,6 +3,7 @@ import { leerNumerosUso } from "@/crm/datos";
 import { supabase } from "@/lib/supabase";
 import { fallo } from "@/marketing/datos/sesion";
 import { aNotaDeVoz } from "./audio";
+import { ordenar } from "./orden";
 
 export type TipoCampana = "webinar" | "meteorico" | "evergreen";
 export const TIPOS: { k: TipoCampana; t: string; ico: string }[] = [
@@ -18,6 +19,7 @@ export type Campana = {
   auto: Record<string, unknown>; congelada_at: string | null; created_at: string;
   secuencia: Paso[]; serie_id: string | null; capta_desde: string | null; capta_hasta: string | null; origen_id: string | null;
   deep_linking_enabled?: boolean;
+  carpeta_id?: string | null; /** Puesto a mano; vacío = sin colocar. */ orden?: number | null;
   /** Lanzamiento del embudo al que va unida y las variables que le llegan de él. */
   edicion_id?: string | null; vars_embudo?: Record<string, string>;
 };
@@ -181,7 +183,13 @@ async function accion<T>(a: string, body: Record<string, unknown>): Promise<T> {
 export async function leerCampanas(eid: string): Promise<Campana[]> {
   const { data, error } = await supabase().from("mkt_com_campanas").select("*").eq("empresa_id", eid).order("created_at", { ascending: false });
   fallo(error);
-  return (data ?? []).map((c) => ({ ...c, hitos: Array.isArray(c.hitos) ? c.hitos : [], variables: c.variables ?? {}, secuencia: Array.isArray(c.secuencia) ? c.secuencia : [] })) as Campana[];
+  return ordenar((data ?? []).map((c) => ({ ...c, hitos: Array.isArray(c.hitos) ? c.hitos : [], variables: c.variables ?? {}, secuencia: Array.isArray(c.secuencia) ? c.secuencia : [] })) as Campana[]);
+}
+export type Carpeta = { id: string; nombre: string };
+export async function leerCarpetas(eid: string): Promise<Carpeta[]> {
+  const { data, error } = await supabase().from("mkt_com_carpetas").select("id,nombre").eq("empresa_id", eid).order("nombre");
+  fallo(error);
+  return (data ?? []) as Carpeta[];
 }
 export async function leerGrupos(eid: string): Promise<Grupo[]> {
   const { data, error } = await supabase().from("mkt_com_grupos").select("*").eq("empresa_id", eid).order("orden").order("nombre").limit(2000);
@@ -256,6 +264,18 @@ export async function guardarCampana(c: Partial<Campana> & { empresa_id: string 
   fallo(error);
   return data as Campana;
 }
+/** Orden a mano: todas las campañas, de la primera a la última. */
+export async function guardarOrden(eid: string, ids: string[]) { fallo((await supabase().rpc("mkt_com_ordenar", { eid, ids })).error); }
+/** Sin id, la crea. Devuelve su id. */
+export async function guardarCarpeta(eid: string, nombre: string, id?: string): Promise<string> {
+  const t = supabase().from("mkt_com_carpetas"), d = { nombre: nombre.trim().slice(0, 60) };
+  const { data, error } = await (id ? t.update(d).eq("id", id) : t.insert({ ...d, empresa_id: eid })).select("id");
+  fallo(error);
+  if (!data?.length) throw new Error("No se ha guardado: recarga la página y prueba otra vez.");
+  return data[0].id as string;
+}
+/** Sus campañas quedan sin carpeta. */
+export async function borrarCarpeta(id: string) { fallo((await supabase().from("mkt_com_carpetas").delete().eq("id", id)).error); }
 export async function borrarCampana(id: string) {
   const { error } = await supabase().from("mkt_com_campanas").delete().eq("id", id);
   fallo(error);

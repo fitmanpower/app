@@ -127,6 +127,10 @@ También es el webhook de Meta: recibe mensajes y estados. No llames a Graph `/m
   y `mkt-wa-oficial` lo pone solo si el envío no trae otro en `contenido.media`. Sin archivo, no se envía.
   «Traer el de Meta» guarda la muestra con la que se creó la plantilla, sin tener que subirla.
 
+## Comunidades: carpetas y orden de las campañas
+- `mkt_com_carpetas` (`20270215`), una por campaña y sin anidar, como en Lead magnets. Borrar una deja las suyas sin carpeta. Las copias heredan la de la original (disparador `mkt_com_carpeta_heredar`).
+- Orden a mano: `mkt_com_campanas.orden`, lo guarda entero `mkt_com_ordenar`. Vacío = sin colocar, sale primera. La lógica está en `src/comunidades/orden.ts`.
+
 ## Comunidades: mensajes al entrar en un grupo
 Es una regla de la campaña (`auto.reglas`, `accion: "flujo"`): bienvenida, respuesta a quien contesta y repesca a quien no. Solo por la API oficial.
 - Al apuntarse una entrada en `mkt_com_eventos`, un disparador crea su fila en `mkt_com_flujo_personas` (una por persona, campaña y regla).
