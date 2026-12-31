@@ -5,16 +5,17 @@ import { leerEmbudos } from "@/marketing/embudos/datos";
 import { calcular, vistasDe, type Edicion, type Embudo } from "@/marketing/embudos/logica";
 import type { Def, PanelId } from "./catalogo";
 import type { Datos, Objetivos } from "./logica";
+import type { Apuntes, Okr } from "./okr";
 
 export type FilaMes = { panel: string; metrica: string; anio: number; mes: number; dim: string; valor: number | null; actualizado: string };
-export type CfgPanel = { tarjetas?: string[]; ocultas?: string[]; obj?: Record<string, number> };
+export type CfgPanel = { tarjetas?: string[]; ocultas?: string[]; obj?: Record<string, number>; okrs?: Okr[]; apuntes?: Apuntes };
 
 /** Todas las filas de unos paneles y años (en páginas de 1.000, que es lo máximo que da Supabase de una vez). */
 export async function leerFilas(eid: string, paneles: string[], anios: number[], soloTotales = false): Promise<FilaMes[]> {
   const out: FilaMes[] = [];
   for (let i = 0; ; i += 1000) {
     let q = supabase().from("mkt_metricas_mes").select("panel,metrica,anio,mes,dim,valor,actualizado")
-      .eq("empresa_id", eid).in("panel", paneles).in("anio", anios);
+      .eq("empresa_id", eid).neq("fuente", "okr").in("panel", paneles).in("anio", anios);
     if (soloTotales) q = q.in("dim", ["", "obj_mes", "obj_anual"]);
     const { data, error } = await q.order("metrica").order("anio").order("mes").order("dim").range(i, i + 999);
     fallo(error);
@@ -22,6 +23,18 @@ export async function leerFilas(eid: string, paneles: string[], anios: number[],
     if (!data || data.length < 1000) break;
   }
   return out;
+}
+
+/** Lo contado para los OKR del servicio: las 13 últimas semanas y los kilos de cada mes. */
+export async function leerOkrs(eid: string): Promise<FilaMes[]> {
+  const out: FilaMes[] = [], desde = new Date(Date.now() - 98 * 86400000).toISOString().slice(0, 10), anio = new Date().getFullYear();
+  for (let i = 0; ; i += 1000) {
+    const { data, error } = await supabase().from("mkt_metricas_mes").select("panel,metrica,anio,mes,dim,valor,actualizado").eq("empresa_id", eid).eq("fuente", "okr").in("anio", [anio - 1, anio])
+      .or(`dim.gte."sem:${desde}",dim.like."mes*"`).order("metrica").order("anio").order("mes").order("dim").range(i, i + 999);
+    fallo(error);
+    out.push(...((data ?? []) as FilaMes[]));
+    if (!data || data.length < 1000) return out;
+  }
 }
 
 /** Objetivos del Sheet CEO (fila con dim obj_mes / obj_anual). */

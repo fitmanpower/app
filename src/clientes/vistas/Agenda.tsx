@@ -2,6 +2,7 @@
 // Agenda: calendario (mes, semana, día y lista), sesiones agendadas, horario de citas y tipos de sesión.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useState } from "react";
+import { coaches } from "../coaches";
 import { addD, DIA, DL, ds, eur, fd, fdy, MESL, mon, num, pad, pd, SCOL, today } from "../base";
 import { uid } from "../datos";
 import { parts, vOk } from "../dominio";
@@ -192,7 +193,7 @@ function horarioForm(k: Kit, h0?: any) {
       <Fld n="title" l="Título" v={h.title} req x={{ placeholder: "Ej.: Valoración inicial" }} />
       <div className="f2">
         <Sel n="mode" l="Modo" v={h.mode} opts={["Presencial", "Online"]} />
-        <Sel n="org" l="Organizador" v={h.org || ""} opts={[["", "Yo"], ...k.d.arr("team").map((t) => [t.id, t.name] as [string, string])]} />
+        <Sel n="org" l="Organizador" v={h.org || ""} opts={[["", "Yo"], ...coaches(k.d.arr("team"), h.org)]} />
         <Sel n="stypeId" l="Tipo de sesión" v={h.stypeId} opts={[["", "Sin tipo"], ...k.d.arr("stypes").map((t) => [t.id, t.name] as [string, string])]} />
         <Fld n="dur" l="Duración de cada cita (min)" v={h.dur} t="number" x={{ min: 10, step: 5 }} />
       </div>

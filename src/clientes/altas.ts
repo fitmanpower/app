@@ -1,9 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Lo que se crea para una clienta sin nadie delante: tareas de su programa, sus datos iniciales y su primer menú.
 // Lógica pura: la usan la ficha y la función mkt-onboarding, que lleva una copia (npm run copiar-onboarding).
-import { addD, today, TT } from "./base";
+import { addD, mon, today, TT } from "./base";
 import type { Doc } from "./modelo";
-import { conEvaluacion, meses, nutriDe, type Nutri } from "./nutri/estado";
+import { conEvaluacion, meses, nutriDe, vetaDe, type Nutri } from "./nutri/estado";
 import M from "./nutri/motor";
 
 const clon = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
@@ -17,26 +17,33 @@ export function progWeeks(p: any): any[] {
   return wk;
 }
 type Libreria = { programs: Record<string, any>; plans: Record<string, any> };
-/** Todas las tareas de un programa (y de los que le siguen) desde ese día, y lo que cambia en su ficha. */
-export function tareasDePrograma(S: Libreria, p: any, cid: string, start: string, depth = 0): { tareas: Doc[]; ficha: { nutritionId?: string; archiveOn?: string } } {
-  const W = progWeeks(p), tareas: Doc[] = [], ficha: { nutritionId?: string; archiveOn?: string } = {};
-  W.forEach((w, wi) => w.days.forEach((d: any[], di: number) => d.forEach((t: any) => {
-    // Se copian todos los datos de la tarea del programa (vídeo, documento, formulario, texto…).
-    const title = t.type === "nutri" ? S.plans[t.planId]?.name || "Plan nutricional" : t.title || TT[t.type]?.[0];
-    const o: any = { ...clon(t), id: crypto.randomUUID(), clientId: cid, type: t.type, date: addD(start, wi * 7 + di), title, programId: p.id, programName: p.name + " · semana " + (wi + 1) };
-    if (t.type === "workout") { o.items = clon(t.items || []); o.wtype = t.wtype || "standard"; o.text = t.text || ""; o.wid = t.wid || ""; }
-    if (t.type === "nutri") ficha.nutritionId = ficha.nutritionId || t.planId;
-    if (t.type === "cardio") o.text = t.text || "";
-    if (t.type === "recordatorio") { o.text = t.text || ""; o.time = t.time || ""; }
-    tareas.push(o);
-  })));
-  const end = addD(start, W.length * 7), nx = p.nextProgram && S.programs[p.nextProgram], sigue = nx && depth < 4;
-  if (p.archiveEnd && !sigue) ficha.archiveOn = end;
-  if (sigue) {
-    const r = tareasDePrograma(S, p.archiveEnd ? { ...nx, archiveEnd: true } : nx, cid, end, depth + 1);
-    tareas.push(...r.tareas); Object.assign(ficha, r.ficha);
+/** El programa enlazado que viene después: sus tareas no se crean hasta el lunes de la semana anterior a su inicio. */
+export type Siguiente = { programId: string; afterId: string; date: string; archiveEnd?: boolean };
+export const apareceEl = (empieza: string) => addD(mon(empieza), -7);
+
+/** Tareas de un programa desde ese día, lo que cambia en la ficha y el programa que queda apuntado para después. */
+export function tareasDePrograma(S: Libreria, p: any, cid: string, start: string, hoy = today()): { tareas: Doc[]; ficha: { nutritionId?: string; archiveOn?: string }; siguiente: Siguiente | null } {
+  const tareas: Doc[] = [], ficha: { nutritionId?: string; archiveOn?: string } = {};
+  let archivar = !!p.archiveEnd;
+  // Si el siguiente ya tendría que verse (programa muy corto o con inicio en el pasado), se pone también.
+  for (let vuelta = 0; ; vuelta++) {
+    const W = progWeeks(p);
+    W.forEach((w, wi) => w.days.forEach((d: any[], di: number) => d.forEach((t: any) => {
+      // Se copian todos los datos de la tarea del programa (vídeo, documento, formulario, texto…).
+      const title = t.type === "nutri" ? S.plans[t.planId]?.name || "Plan nutricional" : t.title || TT[t.type]?.[0];
+      const o: any = { ...clon(t), id: crypto.randomUUID(), clientId: cid, type: t.type, date: addD(start, wi * 7 + di), title, programId: p.id, programName: p.name + " · semana " + (wi + 1) };
+      if (t.type === "workout") { o.items = clon(t.items || []); o.wtype = t.wtype || "standard"; o.text = t.text || ""; o.wid = t.wid || ""; }
+      if (t.type === "nutri") ficha.nutritionId = ficha.nutritionId || t.planId;
+      if (t.type === "cardio") o.text = t.text || "";
+      if (t.type === "recordatorio") { o.text = t.text || ""; o.time = t.time || ""; }
+      tareas.push(o);
+    })));
+    const end = addD(start, W.length * 7), nx = p.nextProgram && S.programs[p.nextProgram];
+    if (!nx) { if (archivar) ficha.archiveOn = end; return { tareas, ficha, siguiente: null }; }
+    archivar ||= !!nx.archiveEnd;
+    if (apareceEl(end) > hoy || vuelta >= 20) return { tareas, ficha, siguiente: { programId: nx.id, afterId: p.id, date: end, ...(archivar ? { archiveEnd: true } : {}) } };
+    p = nx; start = end;
   }
-  return { tareas, ficha };
 }
 
 // ===== Evaluación inicial =====
@@ -66,16 +73,18 @@ export function menuInicial(c: any, plantilla: Doc | null, publicar: boolean, in
   const x: any = { meals: [...n0.meals], rac: clon(n0.rac), eval: n0.eval };
   if (!x.meals.length) M.applyEval(x, k.rac);
   const nutri: Nutri = { ...n0, meals: x.meals, rac: x.rac, inicio: n0.inicio || inicio.slice(0, 7) + "-01" };
+  const veta = vetaDe(nutri);
   let week: any[];
   if (plantilla?.week?.length) {
     week = clon(plantilla.week);
-    // Un plato de la plantilla con algo que no come se cambia por otro.
-    const vale = (r: any) => !!r && !(r.items || []).some(([id]: [string, number]) => { const f = M.byId(id); return f && M.excluido(f, nutri.excl); });
+    M.registrarDe(week);
     week.forEach((day: any) => {
-      nutri.meals.forEach((m) => { if (vale(day[m])) { day[m].items = M.scaleTo(day[m].items, nutri.rac[m]); day[m].mod = false; } else day[m] = M.generar(m, nutri.rac[m], { excl: nutri.excl }); });
+      nutri.meals.forEach((m) => { if (day[m]) day[m] = M.aRaciones(day[m], nutri.rac[m], veta, m, nutri.dieta); else day[m] = M.generar(m, nutri.rac[m], { excl: veta }); });
       Object.keys(day).forEach((m) => { if (!nutri.meals.includes(m)) delete day[m]; });
     });
-  } else week = M.semana({ ...nutri, eval: nutri.eval }, "auto");
-  return { nutri, menu: { id: crypto.randomUUID(), clientId: c.id, n: 1, mes: meses(nutri)[0].mes, status: publicar ? "publicado" : "borrador", meals: nutri.meals, week, changes: [] } };
+    // En los platos de la plantilla con algo que no come se cambia ese ingrediente, el nombre y la preparación.
+    M.semanaSinVetados(week, nutri.meals, nutri.rac, veta);
+  } else week = M.semana({ ...nutri, excl: veta }, "auto");
+  return { nutri, menu: { id: crypto.randomUUID(), clientId: c.id, n: 1, mes: meses(nutri)[0].mes, status: publicar ? "publicado" : "borrador", meals: nutri.meals, week: M.semanaConAl(week), changes: [] } };
 }
 export { conEvaluacion, nutriDe };

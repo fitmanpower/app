@@ -20,7 +20,6 @@ export const SEC: Record<string, Seccion> = {
       ["ajustes-app", "App del cliente", "Bienvenida, reservas, cancelaciones y formulario inicial", "phone"],
     ],
   },
-  equipo: { l: "Equipo", i: "team", ruta: "/clientes/equipo", items: [["colaboradores", "Colaboradores", "Profesionales de tu equipo y los clientes que llevan", "team"]] },
   libreria: {
     l: "Librería", i: "book", ruta: "/clientes/libreria",
     items: [

@@ -3,7 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "predev": "node scripts/copiar-ffmpeg.mjs",
     "dev": "next dev",
+    "prebuild": "node scripts/copiar-ffmpeg.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
@@ -29,6 +31,7 @@
     "simple-icons": "^16.40.0"
   },
   "devDependencies": {
+    "@ffmpeg/core": "0.13.0",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",

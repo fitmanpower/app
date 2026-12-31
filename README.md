@@ -105,6 +105,14 @@ También es el webhook de Meta: recibe mensajes y estados. No llames a Graph `/m
 - Un envío sin respuesta clara de Meta queda en «revisar» y no se repite solo.
 - El número 623 también está en la cuenta de Funnelchat: no lo registres, no lo des de baja, no cambies su PIN y no toques las suscripciones de esa cuenta.
 
+## Comunidades: envíos a grupos sin duplicar
+- La lógica está en `supabase/functions/mkt-comunidades/envio.ts` y se prueba en `src/comunidades/envio.test.ts`. No reenvíes desde otro sitio.
+- Sin respuesta clara de Evolution (timeout, 5xx, corte de red) la fila de `mkt_com_cola` queda con `comprobar = true`: se busca el mensaje en el grupo con
+  `findMessages` y solo se reenvía si no está, ha pasado el margen y el número ha seguido recibiendo mensajes. Si no se puede saber: `revisar`.
+- `mkt_com_tomar_envio()` da un destino cada vez y lo bloquea (`bloqueado_hasta`).
+- `findMessages` ignora `fromMe: false` (hay que filtrarlo después) y guarda los mensajes borrados con `deleted`.
+- Las notas de voz se convierten a OGG/Opus en el navegador al subirlas (`src/comunidades/audio.ts`, ffmpeg en `public/audio`, copiado al compilar).
+
 ## Números de WhatsApp: de empresa y personales
 Un número con `equipo_id` es de esa persona; sin él, de la empresa. Quien no es administrador solo escribe desde el suyo y solo lee los chats de su número,
 los de la gente a su cargo y los de personas con llamada de venta con él (políticas de `mkt_mensajes` y `mkt_wa_grupos`, migración `20270113_mkt_wa_numeros_personales.sql`).
@@ -125,7 +133,9 @@ Lo programado lleva siempre su etiqueta y el vídeo grabado, su aviso: la sala n
 ## Renovaciones (/servicio/renovaciones)
 - Cuánto le queda a cada clienta. Cuenta desde la **semana 0** (el lunes de su primera planificación), no desde la firma, y dura lo que dice el contrato o la venta. En semanas, con la 0 incluida: mes de prueba 5, 3 meses 13, 6 meses 25 y anual 52; las renovaciones no llevan otra semana 0. Las cuentas están en `src/servicio/renovaciones.ts`; los datos y el permiso, en `mkt_renovaciones` (`20270203_mkt_renovaciones.sql`).
 - El coach (`renovaciones`) ve las suyas: por `mkt_cl_clientes.coach_id` o, mientras no lo tenga, por su email en la app anterior. Con `renovaciones_todas`, las de todo el equipo.
-- Mientras se use la app anterior (`clients`, solo lectura), de ahí salen la semana 0, las renovaciones y las pausas hechas allí, y vale lo que acabe más tarde. Al dejarla, quitar esa parte.
+- Mientras se use la app anterior (`clients`, solo lectura), de ahí salen la semana 0, las renovaciones y las pausas hechas allí, y vale lo que acabe más tarde. Su `start_date` es la semana 1 y su `duration` no cuenta la 0. Al dejarla, quitar esa parte.
+- Lo puesto aparte manda: `mkt_cl_renovaciones` (con ficha) y `mkt_cl_renovaciones_anterior` (solo en la app anterior).
+- **Renovar** (`Renovar.tsx`, `20270205_mkt_renovar.sql`): «Renueva» apunta la reserva y el programa; al pulsar la reserva se completa el pago con su forma de pago, y sale el contrato vinculado al producto. Es una venta más (`mkt_compras` con `renovacion`, sin llamada): sus cobros llegan a Finanzas como los demás. Finanzas sabe que es una renovación porque el nombre del programa lo dice. A quien solo está en la app anterior se le crea la ficha. Al pagar, lo que duraba queda fijo en `mkt_cl_renovaciones` y lo nuevo se suma detrás.
 - La duración de los contratos de GoHighLevel se lee de su PDF: `mkt-ghl-clientes?accion=duraciones` la guarda en `valores.duracion`.
 
 ## Onboarding (/productos/onboarding)
@@ -145,6 +155,7 @@ Lo programado lleva siempre su etiqueta y el vídeo grabado, su aviso: la sala n
 - **App**: el paso «Descargar la app» se puede poner antes de tenerla. Sin enlaces dice que está casi lista y no frena; al ponerlos en el onboarding les salen también a los que ya tienen su enlace (`appDe`).
 - **Textos y vídeos** (`Campos.tsx`): todo texto que ve el cliente lleva las variables para pulsar y la función las rellena al leerlo (`rellenar`, `rellenarPantallas`). Un vídeo puede ser un enlace (YouTube, Loom, Vimeo, Drive), un archivo o una grabación de pantalla de la app; al elegir una de estas se activa su enlace público.
 - **Evaluación inicial**: preguntas en `src/clientes/nutri/evaluacion-preguntas.json` y lógica en `cuestionario.ts` (cuáles tocan, validación, lectura; tras cambiarlos, `npm run copiar-onboarding`). La usan el enlace del cliente (una pregunta por pantalla), la ficha y `/formularios/evaluacion-inicial`. Las abiertas se pueden contestar en audio: `mkt-onboarding?accion=dictar` lo pasa a texto con la IA conectada y no guarda el audio.
+- **Recetario y base de alimentos**: las 2.028 recetas y los 38.684 alimentos viven en `mkt_nutri_recetas` y `mkt_nutri_alimentos` (este repositorio es público: no subir aquí esos datos). Se leen en `src/clientes/nutri/recetario/base.ts`; `platos.ts` elige y ajusta las recetas a las raciones y `clasificar.ts` tiene el criterio oficial para los alimentos nuevos.
 - **WhatsApps con IA** (`redactar.ts`): un mensaje al cliente o a su grupo puede llevar `ia`. Justo antes de salir, la función lee lo último hablado con él (`mkt_mensajes`: privado y grupo, sin notas internas) y la IA adapta el texto. Los enlaces no se le dan: los deja marcados y se ponen después; si se inventa uno o falla, sale el texto del equipo. Con `parar`, si hace falta una persona no se manda y se avisa a su coach (o al closer). «Ver un ejemplo» es `?accion=ejemplo` y no manda nada.
 - **Permisos**: los onboardings, quien tenga «Productos» y pueda editar; el seguimiento, «Contratos y onboarding» (cada closer sus ventas, el coach las suyas). Las fotos y la evaluación no las ve el closer.
 - **Publicar**: fusionar, esperar a «Aplicar migraciones» y desplegar `mkt-onboarding` con `verify_jwt = false`.

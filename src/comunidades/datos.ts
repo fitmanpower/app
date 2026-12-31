@@ -1,6 +1,7 @@
 // Comunidades de WhatsApp: datos (tablas mkt_com_*) y acciones de WhatsApp (función mkt-comunidades).
 import { supabase } from "@/lib/supabase";
 import { fallo } from "@/marketing/datos/sesion";
+import { aNotaDeVoz } from "./audio";
 
 export type TipoCampana = "webinar" | "meteorico" | "evergreen";
 export const TIPOS: { k: TipoCampana; t: string; ico: string }[] = [
@@ -215,10 +216,14 @@ export async function leerEmbudo(eid: string, cid: string): Promise<Embudo | nul
   fallo(error);
   return data as Embudo | null;
 }
-export async function leerCola(envio: string) {
-  const { data, error } = await supabase().from("mkt_com_cola").select("id,grupo_id,campana_id,estado,intentos,error,enviado_at").eq("envio_id", envio).order("id");
+export type FilaCola = {
+  id: number; grupo_id: string | null; estado: "pendiente" | "enviando" | "enviado" | "fallido" | "revisar" | "cancelado"; intentos: number; error: string | null;
+  enviado_at: string | null; proximo_at: string | null; mid: string | null; mid_texto?: string | null; comprobar?: boolean; manual_at?: string | null;
+};
+export async function leerCola(envio: string): Promise<FilaCola[]> {
+  const { data, error } = await supabase().from("mkt_com_cola").select("*").eq("envio_id", envio).order("id");
   fallo(error);
-  return data ?? [];
+  return (data ?? []) as FilaCola[];
 }
 
 // ─────────────────────────────── escritura
@@ -347,15 +352,21 @@ export function varsCampana(c: Campana): { k: string; v: string; auto: boolean; 
 export const renovarInvitacion = (eid: string, grupo: string, nueva = false) => accion<{ invitacion: string | null }>("invitacion", { empresa: eid, grupo, nueva });
 export const moverGrupos = (eid: string, grupos: string[], destino: string, congelar: boolean, transicion: { nombre?: string; descripcion?: string; mensaje?: string }) =>
   accion<{ movidos: number }>("mover", { empresa: eid, grupos, destino, congelar, transicion });
-export const reintentar = (eid: string, cola: number) => accion<{ ok: boolean }>("reintentar", { empresa: eid, cola });
+/** Vuelve a enviar a un grupo. Antes mira si ya llegó (ya) y, si no se puede saber, devuelve la duda en vez de reenviar. */
+export const reintentar = (eid: string, cola: number, forzar = false) => accion<{ ok: boolean; ya?: boolean; duda?: string }>("reintentar", { empresa: eid, cola, forzar });
+export const marcarEnviado = (eid: string, cola: number) => accion<{ ok: boolean }>("marcar_enviado", { empresa: eid, cola });
 export const probarAlerta = (eid: string) => accion<{ ok: boolean }>("probar_alerta", { empresa: eid });
 export const verMedia = (eid: string, ruta: string) => accion<{ url: string }>("ver_media", { empresa: eid, ruta }).then((r) => r.url);
 /** Sube un archivo (audio, imagen, vídeo) para un envío y devuelve su ruta en el almacén privado. */
-export async function subirArchivo(eid: string, archivo: Blob, nombre: string): Promise<string> {
-  const { ruta, token } = await accion<{ ruta: string; token: string }>("subida", { empresa: eid, nombre });
+export async function subirArchivo(eid: string, archivo: Blob, nombre: string, tipo?: "audio"): Promise<string> {
+  const { ruta, token } = await accion<{ ruta: string; token: string }>("subida", { empresa: eid, nombre, tipo });
   const { error } = await supabase().storage.from("mkt-wa").uploadToSignedUrl(ruta, token, archivo, { contentType: archivo.type || undefined });
   fallo(error);
   return ruta;
+}
+/** Sube una nota de voz: la deja en OGG/Opus (si no lo estaba ya) y guarda esa versión, que es la que se manda. */
+export async function subirNotaDeVoz(eid: string, archivo: Blob, nombre: string, progreso?: (p: number) => void): Promise<string> {
+  return subirArchivo(eid, await aNotaDeVoz(archivo, progreso), nombre, "audio");
 }
 
 // ─────────────────────────────── utilidades de vista

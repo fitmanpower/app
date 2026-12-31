@@ -2,7 +2,8 @@
 // Página de inicio del módulo Clientes: accesos rápidos, cumplimiento medio, tareas sin completar desde hace 2 días
 // y clientas a las que les falta programar la semana que viene (entreno, pasos, fotos de comida).
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { nuevoPrograma, nuevoWorkout } from "./libreria/Entreno";
+import { nuevoWorkout } from "./libreria/Entreno";
+import { nuevoPrograma } from "./libreria/Programas";
 import { nuevoPlan } from "./libreria/Nutricion";
 import { sessionForm } from "./Agenda";
 import Link from "next/link";
@@ -10,6 +11,7 @@ import { addD, DIA, fd, ini, MESL, mon, today, TT, daysBetween } from "../base";
 import { clientForm } from "../acciones";
 import { faltaProgramar, sinCompletar } from "../avisos";
 import { parts } from "../dominio";
+import { useMarketing } from "@/marketing/Contexto";
 import { R, useKit, type Kit } from "../kit";
 import { Pagina } from "../Marco";
 import { Icono } from "../ui";
@@ -37,14 +39,14 @@ export function SesionFila({ k, s }: { k: Kit; s: any }) {
 }
 
 export default function Inicio() {
-  const k = useKit();
+  const k = useKit(), { sesion } = useMarketing();
   const { d } = k;
   const cl = d.arr("clients"), act = cl.filter((c) => c.status !== "archivado" && c.status !== "pausado");
   const t = today();
   const quick: [string, string, () => void][] = [
     ["users", "Añade un cliente", () => clientForm(k)],
     ["bolt", "Crea un workout", () => nuevoWorkout(k)],
-    ["grid", "Crea un programa", () => nuevoPrograma(k)],
+    ["grid", "Crea un programa", () => nuevoPrograma(k, sesion.userId)],
     ["bowl", "Crea un plan nutricional", () => nuevoPlan(k, "diario")],
     ["cal", "Agenda una sesión", () => sessionForm(k)],
   ];

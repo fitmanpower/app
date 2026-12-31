@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { num, today } from "./base";
 import { isEx, RST } from "./dominio";
 import { R, type Kit } from "./kit";
+import { editarEntreno } from "./vistas/libreria/EditorWorkout";
 import { Figura } from "./vistas/libreria/Ejercicios";
 import { Miniatura } from "./Miniatura";
 import { Icono } from "./ui";
@@ -208,6 +209,7 @@ export function VentanaEntreno({ k, t0, acciones }: { k: Kit; t0: any; acciones:
   }, [menu]);
   const simple = t.wtype === "simple", no = !t.done && t.result === "missed";
   const ir = (h: string) => { k.cerrarForm(); k.go(h); };
+  const editar = () => { k.cerrarForm(); editarEntreno(k, k.S.tasks[t.id] || t); };
   const cambiarFecha = (f: string) => {
     // Al teclear el año, el campo pasa por fechas a medias (0002, 0020…): solo se guarda cuando está completa.
     if (f < "2000" || f === t.date) return;
@@ -237,7 +239,7 @@ export function VentanaEntreno({ k, t0, acciones }: { k: Kit; t0: any; acciones:
             <button type="button" className="ic" aria-label="Más opciones" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}><Icono k="more" style={{ transform: "rotate(90deg)" }} /></button>
             {menu && <div className="ev-ops" role="menu">
               {opcion("edit", "Cambiar título o tipo", acciones.editarTarea)}
-              {t.done && opcion("dumb", "Editar ejercicios", () => ir(R.ficha(t.clientId, "workout") + "/" + t.id))}
+              {t.done && opcion("dumb", "Editar ejercicios", editar)}
               {(t.done || no) && opcion("repeat", "Marcar como pendiente", acciones.pendiente)}
               {opcion("trash", "Eliminar", acciones.borrar)}
             </div>}
@@ -246,7 +248,7 @@ export function VentanaEntreno({ k, t0, acciones }: { k: Kit; t0: any; acciones:
           {k.editor && !edit && (t.done
             ? <button type="button" className="p" onClick={() => setEdit(true)}><Icono k="edit" />Editar resultados</button>
             : <>
-              <button type="button" onClick={() => ir(R.ficha(t.clientId, "workout") + "/" + t.id)}><Icono k="edit" />Editar</button>
+              <button type="button" onClick={editar}><Icono k="edit" />Editar</button>
               <button type="button" className="p" onClick={() => setEdit(true)}><Icono k="check" />Completar</button>
             </>)}
         </div>

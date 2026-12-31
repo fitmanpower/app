@@ -64,6 +64,7 @@
 .pr-tarj:hover{border-color:var(--ink)}.pr-tarj:focus-visible{outline:2px solid var(--y);outline-offset:2px}
 .pr-tarj small{color:var(--mut)}
 .pr-tarj-cab{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.pr-tarj .pr-precio,.pr-caja>header .pr-precio{font-size:22px;font-variant-numeric:normal}
 .pr-chips{display:flex;flex-wrap:wrap;gap:6px}
 .pr-caja{border:1px solid var(--line);border-radius:12px;padding:14px}
 .pr-caja>header{display:flex;justify-content:space-between;align-items:baseline;gap:10px}.pr-caja h2{margin:0;font-size:16px}

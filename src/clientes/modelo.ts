@@ -7,12 +7,12 @@ export type Doc = { id: string; [k: string]: any };
 export type Col =
   | "clients" | "programs" | "sessions" | "payments" | "plans" | "exercises" | "tasks" | "stypes" | "products"
   | "vouchers" | "leads" | "workouts" | "forms" | "team" | "recipes" | "foods" | "achievements" | "docs" | "videos"
-  | "groups" | "coupons" | "schedules" | "plangroups" | "tags" | "settings" | "menus" | "mplantillas";
+  | "groups" | "coupons" | "schedules" | "plangroups" | "tags" | "settings" | "menus" | "mplantillas" | "nexts";
 
 export const COLS: Col[] = [
   "clients", "programs", "sessions", "payments", "plans", "exercises", "tasks", "stypes", "products", "vouchers",
   "leads", "workouts", "forms", "team", "recipes", "foods", "achievements", "docs", "videos", "groups", "coupons",
-  "schedules", "plangroups", "tags", "settings", "menus", "mplantillas",
+  "schedules", "plangroups", "tags", "settings", "menus", "mplantillas", "nexts",
 ];
 
 type Campo = [clave: string, columna: string, tipo?: "fecha" | "num" | "int" | "uuid" | "uuids"];
@@ -36,7 +36,7 @@ export const MAPAS: Record<Col, Mapa> = {
   programs: {
     tabla: "mkt_cl_programas",
     campos: [["name", "nombre"], ["desc", "descripcion"], ["level", "nivel"], ["weeks", "semanas", "int"], ["days", "dias"], ["plan", "plan"],
-      ["nextProgram", "siguiente_id", "uuid"], ["archiveEnd", "archivar_al_terminar"]],
+      ["nextProgram", "siguiente_id", "uuid"], ["archiveEnd", "archivar_al_terminar"], ["created", "creado"]],
   },
   recipes: {
     tabla: "mkt_cl_recetas",
@@ -84,6 +84,8 @@ export const MAPAS: Record<Col, Mapa> = {
       ["programId", "programa_id", "uuid"], ["programName", "programa_nombre"], ["done", "hecha"], ["doneAt", "hecha_el"],
       ["result", "resultado"], ["rpe", "rpe", "int"], ["loads", "cargas"], ["res", "res"], ["note", "nota"]],
   },
+  // Programa enlazado que espera a que acabe el anterior. Al entrar en el calendario se marca puesto_el y deja de cargarse.
+  nexts: { tabla: "mkt_cl_siguientes", campos: [["clientId", "cliente_id", "uuid"], ["programId", "programa_id", "uuid"], ["afterId", "tras_id", "uuid"], ["date", "empieza", "fecha"]] },
   groups: {
     tabla: "mkt_cl_grupos",
     campos: [["name", "nombre"], ["desc", "descripcion"], ["members", "miembros", "uuids"], ["canComment", "pueden_comentar"], ["programs", "programas"]],

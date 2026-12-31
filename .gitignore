@@ -40,3 +40,6 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 !.env.example
+
+# conversor de audio (lo copia scripts/copiar-ffmpeg.mjs)
+/public/audio/ffmpeg-core.*

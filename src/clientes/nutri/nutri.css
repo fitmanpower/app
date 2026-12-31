@@ -73,6 +73,7 @@
 .fpm .nu .dPG{background:linear-gradient(90deg,#1A1A1A 50%,#BDBDBD 50%)}
 .fpm .nu .dPC{background:linear-gradient(90deg,#1A1A1A 50%,#FFC000 50%)}
 .fpm .nu .dCG{background:linear-gradient(90deg,#FFC000 50%,#BDBDBD 50%)}
+.fpm .nu .dPCG{background:linear-gradient(90deg,#1A1A1A 33%,#FFC000 33% 66%,#BDBDBD 66%)}
 .fpm .nu .dV{background:var(--bg);border:1.5px dashed #1A1A1A}
 .fpm .nu .swap{border:1.5px solid var(--gr);background:var(--bg);border-radius:999px;padding:2px 9px;font-size:11px;font-weight:700;white-space:nowrap}
 .fpm .nu .sabor{background:var(--cr);border-left:6px solid var(--y);padding:7px 10px;font-size:13px;margin:10px 0 0}
@@ -229,6 +230,7 @@
 .fpm .nu .db{padding:10px}.fpm .nu .df{padding:8px 10px}
 .fpm .nu .swap{padding:1px 7px;font-size:12px}
 .fpm .nu .opt{font-size:13px;padding:8px 11px}
+.fpm .nu .opt small{white-space:nowrap}
 .fpm .nu .kpis b{font-size:17px}
 .fpm .nu .ftabs button{padding:6px 14px;font-size:12.5px}
 .fpm .nu button{min-height:0;white-space:normal;justify-content:flex-start}
@@ -237,6 +239,7 @@
 .fpm .nu .st{display:flex;flex-direction:row;align-items:center}
 .fpm .nu .st button{width:24px;height:24px;min-height:24px;padding:0;justify-content:center;border-radius:50%;flex:none}
 .fpm .nu .mtab{display:grid;justify-content:stretch}
+.fpm .nu .mesini{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 12px;font-size:12.5px;font-weight:600}.fpm .nu .mesini select{width:auto;padding:5px 8px;font-size:12.5px}.fpm .nu .mesini .muted{font-weight:400}
 .fpm .nu .coachsel{display:flex}.fpm .nu .coachsel select{width:auto;padding:3px 6px;font-size:12px}
 .fpm .nu .x{display:grid;place-items:center;padding:0;justify-content:center}
 .fpm .nu .opt span{text-align:left}
@@ -362,3 +365,10 @@
 .fpm .nu .ev-form .ev-otra{margin-top:8px}.fpm .nu .ev-form .ev-uno{display:flex;align-items:center;gap:8px}.fpm .nu .ev-form .ev-uno+.ops{margin-top:8px}
 .fpm .nu .ev-form .ev-horas{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-top:8px;font-size:13px}.fpm .nu .ev-form .ev-horas small{flex-basis:100%;color:var(--mu)}.fpm .nu .ev-form .ev-horas label{display:flex;gap:6px;align-items:center}.fpm .nu .ev-form .ev-horas input{width:auto}
 .fpm .nu .ev-form .ev-grupo{margin-bottom:8px}.fpm .nu .ev-form .ev-grupo small{display:block;color:var(--mu);margin-bottom:4px}.fpm .nu .ev-form .ev-quita{display:flex;flex-wrap:wrap;gap:6px}.fpm .nu .ev-form .ev-quita button{border:0;background:var(--soft);color:inherit;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:600;cursor:pointer}.fpm .nu .ev-form .ev-quita [aria-pressed=true]{background:#fbe4e1;color:#8f1d14;text-decoration:line-through}
+.fpm .nu .vetos{display:flex;gap:10px 16px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:12px 0;padding:10px 14px;border-radius:10px;font-size:13px;background:light-dark(#FDECEA,#35110d)}
+.fpm .nu .veto{margin:2px 0 6px;font-size:12px;font-weight:700;color:light-dark(#B3261E,#FF9B8F)}
+.fpm .nu .adap{margin:2px 0 6px;font-size:12px;color:var(--mut)}
+.fpm .nu .reparto{margin:8px 0;padding:10px 12px;border-radius:10px;font-size:13px;background:var(--soft)}
+.fpm .nu .ing .olla{font-size:13px}
+.fpm .nu .revisar{margin:2px 0 6px;font-size:12px;color:light-dark(#8a5a00,#ffc766)}
+.fpm .nu .edp .tres{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}

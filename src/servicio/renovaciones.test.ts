@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { calcular, leerDur, programas, textoQuedan, type Fila } from "./renovaciones.ts";
+import { calcular, empieza, enMarcha, leerDur, programas, textoQuedan, type Fila } from "./renovaciones.ts";
 
 const F = (x: Partial<Fila>): Fila => ({ cliente_id: "c", nombre: "Ana", coach: null, suya: null, traspaso: false, ant_inicio: null, ant_semanas: null, ant_pausa: null, plan: null, semana0: null, semanas: null, nota: null, ajustado: null, compras: [], contratos: [], ...x });
 const C = (fecha: string, duracion: string | null) => ({ id: fecha, programa: "P", fecha, duracion });
@@ -41,7 +41,7 @@ test("renovación después de haber acabado: desde su fecha", () => {
 });
 test("app anterior: vale lo que acabe más tarde, con sus pausas", () => {
   const a = calcular(F({ ant_inicio: "2026-01-05", ant_semanas: 76, contratos: [C("2026-01-02", "24 semanas")] }), hoy);
-  assert.deepEqual([a.total, a.fuente], [77, "anterior"]);
+  assert.deepEqual([a.l0, a.total, a.fuente], ["2025-12-29", 77, "anterior"]); // guarda la semana 1: la 0 es la de antes
   const b = calcular(F({ ant_inicio: "2026-08-03", ant_semanas: 24, ant_pausa: 14, contratos: [C("2026-07-30", "24 semanas")] }), hoy);
   assert.deepEqual([b.total, b.fuente], [27, "contrato"]);
 });
@@ -52,5 +52,20 @@ test("lo puesto a mano manda, y una venta posterior se suma", () => {
   const f = { semana0: "2026-07-06", semanas: 26, ajustado: "2026-12-01", ant_inicio: "2026-01-05", ant_semanas: 100, contratos: [C("2026-07-01", "24 semanas")] };
   assert.equal(calcular(F(f), hoy).fin, "2027-01-03");
   assert.equal(calcular(F({ ...f, compras: [{ programa: "R", fecha: "2026-12-20", meses: 1, extra: null }] }), hoy).fin, "2027-01-31");
+});
+test("lo renovado aquí se suma siempre detrás, sin otra semana 0", () => {
+  const R = { programa: "R", fecha: "2027-01-04", meses: 6, extra: null, renovacion: true };
+  assert.equal(calcular(F({ semana0: "2026-07-06", semanas: 26, ajustado: "2027-02-01", compras: [R] }), hoy).total, 26 + 24); // aunque se corrija después
+  const a = calcular(F({ ant_inicio: "2026-07-13", ant_semanas: 25, compras: [R] }), hoy);
+  assert.deepEqual([a.total, a.fuente], [26 + 24, "venta"]);
+  assert.equal(calcular(F({ semana0: "2026-01-05", semanas: 25, compras: [{ ...R, fecha: "2026-12-28" }] }), hoy).fin, "2027-06-13"); // ya había acabado: desde que renueva
+});
+test("renovación en marcha y cuándo empieza", () => {
+  const x = { id: "v", persona_id: "p", estado: "activa" as const, programa: "R", oferta_id: null, fecha: "2026-12-01", inicio: "2026-12-14", contratado: 1, cobrado: 1, contrato: { id: "k", estado: "firmado" as const, caduca: "2027-01-01" } };
+  assert.equal(enMarcha({ renueva: x }, hoy), null);
+  assert.ok(enMarcha({ renueva: { ...x, contrato: null } }, hoy));
+  assert.ok(enMarcha({ renueva: { ...x, inicio: "2027-01-04" } }, hoy));
+  assert.ok(enMarcha({ renueva: { ...x, estado: "reserva" } }, "2027-12-01"));
+  assert.deepEqual([empieza("2027-01-03", hoy), empieza("2026-12-01", hoy), empieza(null, hoy)], ["2027-01-04", hoy, hoy]);
 });
 test("textos", () => { assert.deepEqual([textoQuedan(0), textoQuedan(1), textoQuedan(20), textoQuedan(-30)], ["Acaba hoy", "1 día", "2 semanas", "Acabó hace 4 semanas"]); });

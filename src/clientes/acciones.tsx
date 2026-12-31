@@ -1,6 +1,7 @@
 "use client";
 // Acciones del módulo Clientes que crean o cambian datos: clientas, tareas, programas, medidas y check-ins.
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { coaches } from "./coaches";
 import { progWeeks, tareasDePrograma } from "./altas";
 import { CADA_OPC, recordatoriosSeguimiento } from "./seguimiento";
 import { useState } from "react";
@@ -13,15 +14,23 @@ import { guardarNuevaTarea, NuevaTarea } from "./NuevaTarea";
 import { Miniatura } from "./Miniatura";
 import { PlanVista } from "./nutricion";
 import { Check, Fld, Icono, Sel, Ta } from "./ui";
+import { CampoFormulario, tituloFormulario } from "./CampoFormulario";
 
 // ===== Programas =====
 export { progWeeks };
 export const ptLabel = (k: Kit, t: any) => (t.type === "nutri" ? k.S.plans[t.planId]?.name || "Plan nutricional" : t.title || TT[t.type]?.[0]);
 export const progTasks = (p: any) => progWeeks(p).reduce((a, w) => a + w.days.reduce((b: number, d: any[]) => b + d.length, 0), 0);
 
+/** Programas enlazados que esperan a que esa clienta acabe el anterior. */
+export const siguientesDe = (k: Kit, cid: string): any[] => k.d.arr("nexts").filter((x) => x.clientId === cid && k.S.programs[x.programId]);
+
 export function placeProgram(k: Kit, p: any, cid: string, start: string): number {
-  const { tareas, ficha } = tareasDePrograma(k.S as any, p, cid, start), c = k.S.clients[cid];
+  const { tareas, ficha, siguiente } = tareasDePrograma(k.S as any, p, cid, start), c = k.S.clients[cid];
   tareas.forEach((t) => k.put("tasks", t, true));
+  // Lo que se pone ahora deja de estar pendiente, y un mismo programa solo espera una vez.
+  const puestos = new Set(tareas.map((t) => t.programId)), esperan = siguientesDe(k, cid), igual = siguiente && esperan.find((x) => x.programId === siguiente.programId);
+  esperan.filter((x) => x !== igual && puestos.has(x.programId)).forEach((x) => k.del("nexts", x.id));
+  if (siguiente) k.put("nexts", { id: igual ? igual.id : uid(), clientId: cid, ...siguiente }, true);
   if (c && (ficha.nutritionId || (ficha.archiveOn && ficha.archiveOn !== c.archiveOn))) k.put("clients", { ...c, ...ficha }, true);
   return tareas.length;
 }
@@ -34,7 +43,7 @@ function InfoPrograma({ k, p0 }: { k: Kit; p0: string }) {
     <>
       <Sel n="pid" l="Programa" v={pid} onChange={setPid} opts={k.d.arr("programs").map((x) => [x.id, x.name + " · " + progWeeks(x).length + " semanas"])} />
       <Fld n="start" l="Fecha de inicio (día 1)" v={addD(today(), 1)} t="date" req />
-      {p && <p className="hint">{progTasks(p)} tareas en {progWeeks(p).length} semanas.{nx ? ` Al terminar empieza «${nx.name}».` : ""}{p.archiveEnd ? " El cliente se archiva al terminar." : ""}</p>}
+      {p && <p className="hint">{progTasks(p)} tareas en {progWeeks(p).length} semanas.{nx ? ` Al terminar empieza «${nx.name}», que entra en su calendario el lunes de la semana anterior.` : ""}{p.archiveEnd ? " El cliente se archiva al terminar." : ""}</p>}
     </>
   );
 }
@@ -95,7 +104,7 @@ export function clientForm(k: Kit, c0?: any) {
           <Fld n="height" l="Altura (cm)" v={c.height} t="number" />
           <Fld n="start" l="Fecha de alta" v={c.start} t="date" />
           <Sel n="status" l="Estado" v={c.status || "activo"} opts={[["activo", "Activo"], ["pausado", "Pausado"], ["archivado", "Archivado"]]} />
-          <Sel n="coachId" l="Profesional" v={c.coachId || ""} opts={[["", "Yo"], ...k.d.arr("team").map((t) => [t.id, t.name] as [string, string])]} />
+          <Sel n="coachId" l="Profesional" v={c.coachId || ""} opts={[["", "Sin asignar"], ...coaches(k.d.arr("team"), c.coachId)]} />
           <Fld n="fee" l="Cuota mensual (€)" v={c.fee} t="number" x={{ min: 0, step: 0.01 }} />
           <Sel n="seguimientoCada" l="Llamada de seguimiento" v={String(c.seguimientoCada || "")} opts={CADA_OPC} />
         </div>
@@ -124,13 +133,14 @@ function CamposTarea({ k, t, isNew }: { k: Kit; t: any; isNew: boolean }) {
   const [ty, setTy] = useState<string>(t.type);
   const wks = k.d.arr("workouts");
   const plans = k.d.arr("plans");
+  const propio = t.type === "workout" && !t.wid && (t.items?.length || t.text);
   return (
     <>
       <div className="f2">
         <Sel n="type" l="Tipo de tarea" v={t.type} onChange={setTy} opts={Object.entries(TT).map(([kk, [l]]) => [kk, l] as [string, string])} />
         <Fld n="date" l="Fecha" v={t.date} t="date" req />
       </div>
-      {ty === "workout" && (wks.length ? <Sel n="wid" l="Workout" v={t.wid || ""} opts={[["", "Elige un workout…"], ...wks.map((w) => [w.id, w.name] as [string, string])]} />
+      {ty === "workout" && (wks.length ? <Sel n="wid" l="Workout" v={t.wid || ""} opts={[["", propio ? "Hecho solo para este cliente" : "Elige un workout…"], ...wks.map((w) => [w.id, w.name] as [string, string])]} />
         : <p className="note">No tienes workouts. Puedes escribir un título y añadir ejercicios después en Librería.</p>)}
       {ty === "habito" && <Sel n="habId" l="Hábito o cardio" v={t.habId || ""} opts={k.d.allHab().map((h) => [h.id, h.name] as [string, string])} />}
       {ty === "mensaje" && <Ta n="msg" l="Mensaje para el cliente" v={t.msg} />}
@@ -139,9 +149,7 @@ function CamposTarea({ k, t, isNew }: { k: Kit; t: any; isNew: boolean }) {
         <div className="f2"><Fld n="cdist" l="Distancia objetivo (km)" v={t.dist ?? ""} t="number" x={{ step: 0.1, min: 0 }} /><Fld n="cmin" l="Duración objetivo (min)" v={t.mins ?? ""} t="number" x={{ min: 0 }} /></div>
         <Ta n="ctext" l="Indicaciones" v={t.type === "cardio" ? t.text : ""} x={{ placeholder: "Ej: rodaje suave en zona 2" }} />
       </>}
-      {ty === "formulario" && (k.d.arr("forms").length ? <><Sel n="formId" l="Formulario" v={t.formId || k.d.arr("forms")[0].id} opts={k.d.arr("forms").map((x) => [x.id, x.name] as [string, string])} />
-        <p className="note">Le aparece en su app ese día como tarea. Para que sea semanal, elige «Cada semana» en Repetir.</p></>
-        : <p className="note">Crea primero un formulario en Librería › Formularios.</p>)}
+      {ty === "formulario" && <CampoFormulario k={k} id={t.formId} />}
       {ty === "recordatorio" && <><Fld n="rtime" l="Hora" v={t.time || "09:00"} t="time" /><Ta n="rtext" l="Descripción" v={t.type === "recordatorio" ? t.text : ""} /></>}
       <Fld n="title" l={<>Título <small>opcional, si lo dejas vacío se usa el nombre</small></>} v={isNew ? "" : t.title} />
       {isNew && <div className="f2">
@@ -156,10 +164,11 @@ export function taskForm(k: Kit, clientId: string, date?: string, t0?: any) {
   const isNew = !t0;
   const t = t0 || { id: uid(), clientId, date: date || today(), type: "workout" };
   if (isNew) {
+    const guardar = (f: Record<string, any>) => guardarNuevaTarea(k, clientId, f, placeProgram);
     k.form({
       titulo: "Añadir nueva tarea", ancho: true,
-      cuerpo: <NuevaTarea k={k} cid={clientId} fecha={t.date} />,
-      guardar: (f) => guardarNuevaTarea(k, clientId, f, placeProgram),
+      cuerpo: <NuevaTarea k={k} cid={clientId} fecha={t.date} guardar={guardar} />,
+      guardar,
     });
     return;
   }
@@ -170,7 +179,8 @@ export function taskForm(k: Kit, clientId: string, date?: string, t0?: any) {
       const n = isNew ? Math.max(1, Math.min(60, +f.times || 1)) : 1;
       const w = k.S.workouts[f.wid];
       const h = k.d.allHab().find((x) => x.id === f.habId);
-      const title = (f.title || "").trim() || (f.type === "workout" ? w?.name || "Entreno" : f.type === "habito" ? h?.name || "Hábito" : f.type === "nutri" ? k.S.plans[f.planId]?.name || "Plan nutricional" : f.type === "formulario" ? k.S.forms[f.formId]?.name || "Formulario" : TT[f.type][0]);
+      if (f.type === "formulario" && !k.S.forms[f.formId]) { k.toast("Elige un formulario"); return false; }
+      const title = f.type === "formulario" ? tituloFormulario(k, f.title || "", t.formId, f.formId) : (f.title || "").trim() || (f.type === "workout" ? w?.name || "Entreno" : f.type === "habito" ? h?.name || "Hábito" : f.type === "nutri" ? k.S.plans[f.planId]?.name || "Plan nutricional" : TT[f.type][0]);
       for (let i = 0; i < n; i++) {
         const d = f.rep === "d" ? addD(f.date, i) : f.rep === "w" ? addD(f.date, i * 7) : f.date;
         const o: any = { ...t, id: i ? uid() : t.id, type: f.type, date: d, title, wid: f.type === "workout" ? f.wid : "", habId: f.type === "habito" ? f.habId : "", msg: f.type === "mensaje" ? f.msg : "", planId: f.type === "nutri" ? f.planId : "", formId: f.type === "formulario" ? f.formId : "" };

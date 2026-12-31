@@ -46,3 +46,28 @@
 .mt-obj{width:130px;min-height:30px;border:1px solid var(--line);border-radius:6px;padding:2px 6px;background:var(--bg);color:var(--ink)}
 .mt-pers .acciones{display:flex;gap:8px;flex-wrap:wrap}
 @media (max-width:700px){.mt-kpis{grid-template-columns:1fr 1fr}.mt-kpi b{font-size:20px}.mt-tabla .mt-nom{min-width:140px}}
+/* Servicio: OKR y KPI. */
+.mt-partes{display:flex;gap:4px;padding:3px;border-radius:10px;background:var(--soft)}
+.mt-partes button{all:unset;cursor:pointer;padding:7px 18px;border-radius:8px;font-weight:700;font-size:13px;color:var(--mut)}
+.mt-partes button[aria-pressed=true]{background:var(--bg);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.mt-partes button:focus-visible{outline:2px solid var(--y)}
+.mt-cab .mt-h2{flex:1;min-width:200px}
+.mt-okr th{vertical-align:top;padding:12px 14px;text-transform:none;font-size:13px;color:var(--ink);white-space:normal;min-width:130px}
+.mt-okr th small{display:block;margin-top:2px;font-weight:500;font-size:12px;color:var(--mut)}
+.mt-okr th button{text-decoration:underline;font-size:12px;font-weight:600;margin-top:4px}
+.mt-okr td{padding:11px 14px;font-size:14px}
+.mt-okr td .meta{margin-left:8px;font-size:12px;color:var(--mut)}
+.mt-okr .equipo td{background:var(--soft);font-weight:700}
+.mt-coach td{padding:10px 8px}
+.mt-semanas summary{cursor:pointer;font-weight:700;font-size:14px;padding:6px 0}
+.mt-semanas ul{margin:4px 0 0;padding-left:18px;font-size:13px;line-height:1.7}
+.mt-okr-ed{border:0;border-top:1px solid var(--line);margin:0;padding:14px 0 4px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.mt-okr-ed .fila{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}
+.mt-okr-ed label,.mt-okr-nota{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:var(--mut)}
+.mt-okr-ed .crece{flex:1 1 220px}
+.mt-okr-ed input,.mt-okr-ed select,.mt-okr-nota input{min-height:36px;border:1px solid var(--line);border-radius:8px;padding:4px 10px;background:var(--bg);color:var(--ink);font:inherit;font-size:14px;font-weight:500}
+.mt-okr-ed p{font-size:13px;line-height:2.4}
+.mt-okr-ed .num{width:76px}
+.mt-okr-ed .orden{display:flex}
+.mt-okr-ed .orden .btn{min-height:36px;padding:2px 9px}
+.mt-apuntar .mt-obj{width:80px}

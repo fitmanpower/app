@@ -43,6 +43,7 @@ export function Evaluacion({ n, guardar, aplicar, editar }: { n: Nutri; guardar:
             <tr><td>Hidratos</td><td>{k.hcG} g</td><td><b>{M.fmt(k.rC)}</b></td></tr>
             <tr className="tot"><td>Total</td><td>{Math.round(k.obj)} kcal</td><td><b>{k.rac} raciones</b></td></tr>
           </tbody></table>
+          {k.rP + k.rG + k.rC !== k.rac && <p className="muted small">Cada fila se redondea a medias raciones. Manda el total, que sale de los gramos exactos.</p>}
         </>}
         <p className={"sendmode " + (fl.atracones ? "warn" : "")}>Forma de enviarlo: <b>{fl.atracones ? "SIN CANTIDADES" : "CON CANTIDADES"}</b>{fl.atracones ? " · ha marcado que tiene atracones" : ""}</p>
         <label className="chk"><input type="checkbox" checked={!!n.noQty} onChange={(e) => guardar({ ...n, noQty: e.target.checked })} /> Ocultar los gramos en su app (verá solo raciones)</label>
@@ -59,7 +60,7 @@ export function Evaluacion({ n, guardar, aplicar, editar }: { n: Nutri; guardar:
         <dl className="facts"><dt>Nº de comidas</dt><dd>{v(a.comidas)} (horarios: {v(a.horasComida)})</dd><dt>Quitar estos alimentos</dt><dd>{v(a.noQuiere)}</dd>{a.leche && <><dt>Leche</dt><dd>{v(a.leche)}</dd></>}
           <dt>{a.platosFav ? "Incluir en el desayuno" : "Su desayuno y sus platos"}</dt><dd>{v(a.desayunoFav)}</dd>{a.platosFav && <><dt>Incluir en el menú</dt><dd>{v(a.platosFav)}</dd></>}{a.indispensable && <><dt>Añadir este alimento</dt><dd>{v(a.indispensable)}</dd></>}
           <dt>Intolerancias y medicación</dt><dd>{v(a.alergia)} · {v(a.medicacion)}</dd><dt>«Pop y no stop»</dt><dd>{v(a.popStop)}</dd></dl>
-        {(n.excl || []).length > 0 && <p className="excl">🚫 El generador ya evita: <b>{n.excl!.join(", ")}</b></p>}
+        {(n.excl || []).length > 0 && <p className="excl">🚫 Sus menús ya evitan: <b>{n.excl!.join(", ")}</b></p>}
         <h3 style={{ marginTop: 16 }}>Paso 3 · Ejercicio</h3>
         <dl className="facts"><dt>¿Cambiar programa a gym?</dt><dd>{fl.gym ? "Sí, poner rutina para gym" : fl.rack ? "Tiene rack en casa: mira su test inicial" : "No"}</dd>
           <dt>¿Ajustar por dolores o contraindicaciones?</dt><dd>{fl.ajuste ? "Sí: " + [a.dolorDesc, a.contraDesc].filter(hay).join(" y ") : "No"}</dd></dl>

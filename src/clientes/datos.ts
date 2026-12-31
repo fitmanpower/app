@@ -15,7 +15,10 @@ async function todas(tabla: string, empresaId: string, filtro?: [string, string]
   for (let desde = 0; ; desde += 1000) {
     let q = sb.from(tabla).select("*").eq("empresa_id", empresaId);
     if (filtro) q = q.eq(filtro[0], filtro[1]);
+    if (tabla === MAPAS.nexts.tabla) q = q.is("puesto_el", null);
     const { data, error } = await q.order(tabla === "mkt_cl_ajustes" ? "empresa_id" : "id").range(desde, desde + 999);
+    // La web se publica un par de minutos antes que esta tabla.
+    if (error?.code === "PGRST205" && tabla === MAPAS.nexts.tabla) return [];
     if (error) throw error;
     out.push(...(data ?? []));
     if (!data || data.length < 1000) break;
@@ -123,9 +126,9 @@ export async function borrar(empresaId: string, col: Col, d: Doc) {
 /** Id nuevo para cualquier documento (las tablas usan uuid). */
 export const uid = () => crypto.randomUUID();
 
-// Orden de carga para respetar las referencias entre tablas.
+// Orden de carga para respetar las referencias entre tablas. «team» no se carga: es el equipo general de la app (mkt_equipo).
 const ORDEN: Col[] = [
-  "team", "settings", "exercises", "workouts", "plans", "programs", "recipes", "foods", "plangroups", "forms", "docs", "videos",
+  "settings", "exercises", "workouts", "plans", "programs", "recipes", "foods", "plangroups", "forms", "docs", "videos",
   "achievements", "tags", "stypes", "schedules", "products", "coupons", "clients", "tasks", "groups", "sessions", "payments",
   "vouchers", "leads",
 ];
