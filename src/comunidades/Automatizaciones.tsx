@@ -8,10 +8,11 @@ import {
   fechaHora, guardarAjustes, guardarCampana, leerAlertas, leerPrivados, leerTodosNumeros, probarAlerta, reglasDe, subirArchivo,
   type Ajustes as TAjustes, type Alerta, type Campana, type NumeroTodo, type Regla,
 } from "./datos";
+import { EditorFlujo, flujoNuevo, resumenFlujo, ResultadosFlujo } from "./Flujo";
 import type { Datos } from "./VistaComunidades";
 
 const TIPOS_LOG: Record<string, string> = {
-  envio: "Envío", auto: "Automatización", secuencia: "Secuencia", privado: "Privado", fallo: "Fallo", alta: "Alta", baja: "Baja", snapshot: "Foto de hito", movimiento: "Movimiento", sesion: "Número", rotador: "Rotador", grupos: "Grupos", prueba: "Prueba",
+  envio: "Envío", auto: "Automatización", secuencia: "Secuencia", privado: "Privado", flujo: "Mensajes al entrar", fallo: "Fallo", alta: "Alta", baja: "Baja", snapshot: "Foto de hito", movimiento: "Movimiento", sesion: "Número", rotador: "Rotador", grupos: "Grupos", prueba: "Prueba",
 };
 
 export function Ajustes({ d }: { d: Datos }) {
@@ -89,7 +90,7 @@ const CUANDO: { k: Regla["cuando"]; t: string; ico: string }[] = [
   { k: "fecha", t: "Llega una fecha y hora", ico: "⏰" },
 ];
 const ACCIONES: Record<Regla["cuando"], { k: Regla["accion"]; t: string }[]> = {
-  entra: [{ k: "privado", t: "Mandarle un mensaje privado" }, { k: "etiqueta", t: "Poner una etiqueta en el CRM" }, { k: "webhook", t: "Avisar a otra herramienta (webhook)" }],
+  entra: [{ k: "flujo", t: "Mandarle una secuencia de mensajes" }, { k: "privado", t: "Mandarle un mensaje privado" }, { k: "etiqueta", t: "Poner una etiqueta en el CRM" }, { k: "webhook", t: "Avisar a otra herramienta (webhook)" }],
   sale: [{ k: "etiqueta", t: "Poner una etiqueta en el CRM" }, { k: "webhook", t: "Avisar a otra herramienta (webhook)" }],
   lleno: [{ k: "crear_grupo", t: "Crear un grupo nuevo automáticamente" }],
   fecha: [
@@ -102,6 +103,7 @@ const local = (s?: string | null) => { if (!s) return ""; const x = new Date(s);
 function resumen(r: Regla) {
   const acc = ACCIONES[r.cuando]?.find((a) => a.k === r.accion)?.t ?? r.accion;
   const cuando = r.cuando === "fecha" ? `El ${fechaHora(r.at)}` : r.cuando === "lleno" ? `Cuando queden menos de ${r.margen ?? 50} huecos libres` : CUANDO.find((c) => c.k === r.cuando)?.t;
+  if (r.accion === "flujo") return { cuando, que: resumenFlujo(r) };
   if (r.accion === "privado") return { cuando, que: `Privado ${r.via === "api" ? "por la API oficial" : "por la cola de seguridad"}: «${(r.valor ?? "").slice(0, 60)}${(r.valor ?? "").length > 60 ? "…" : ""}»` };
   const extra = r.accion === "etiqueta" ? ` «${r.valor}»` : r.accion === "nombre" || r.accion === "crear_grupo" ? ` «${r.valor || "…"}»` : r.accion === "webhook" ? ` (${(r.valor ?? "").replace(/^https:\/\//, "").slice(0, 40)})` : "";
   return { cuando, que: acc + extra };
@@ -124,13 +126,15 @@ export function ReglasCampana({ d, c }: { d: Datos; c: Campana }) {
     try { await guardarCampana({ id: c.id, empresa_id: sesion.empresaId, auto: { ...(c.auto ?? {}), reglas: rs } }); await d.recargar(); return true; }
     catch (e) { aviso((e as Error).message); return false; }
   };
+  const poner = (r: Regla) => guardar(reglas.some((y) => y.id === r.id) ? reglas.map((y) => y.id === r.id ? r : y) : [...reglas, r]);
   return (
     <section className="com-auto">
       <div className="com-fila">
         <p className="sis-mut" style={{ flex: 1, margin: 0 }}>Siempre, sin configurar nada: quien entra se identifica en el CRM por su teléfono (o se crea) y se marca «En WhatsApp»; quien sale queda registrado con el último mensaje enviado antes.</p>
-        {d.editor && <button type="button" className="btn primary" onClick={() => setEd({ id: crypto.randomUUID(), cuando: "entra", accion: "etiqueta", valor: "", activa: true })}>+ Nueva automatización</button>}
+        {d.editor && <button type="button" className="btn primary" onClick={() => setEd(flujoNuevo())}>+ Mensajes al entrar</button>}
+        {d.editor && <button type="button" className="btn" onClick={() => setEd({ id: crypto.randomUUID(), cuando: "entra", accion: "etiqueta", valor: "", activa: true })}>+ Otra automatización</button>}
       </div>
-      {!reglas.length && !ed && <div className="sis-vacio">Sin automatizaciones. Ejemplos: crear un grupo nuevo cuando se llenen, poner la etiqueta «rescate» a quien sale o cerrar los grupos al terminar.</div>}
+      {!reglas.length && !ed && <div className="sis-vacio">Sin automatizaciones. Ejemplos: mandar un vídeo a quien entra y repescar a quien no conteste, crear un grupo nuevo cuando se llenen, poner la etiqueta «rescate» a quien sale o cerrar los grupos al terminar.</div>}
       <ul className="com-reglas">
         {reglas.map((r) => {
           const x = resumen(r);
@@ -138,9 +142,12 @@ export function ReglasCampana({ d, c }: { d: Datos; c: Campana }) {
             <li key={r.id} className={r.activa === false ? "off" : ""}>
               <span className="ico" aria-hidden>{CUANDO.find((k) => k.k === r.cuando)?.ico}</span>
               <div className="t"><small>{x.cuando}</small><b>→ {x.que}</b>{r.hecho_at ? <small>✓ Hecho el {fechaHora(r.hecho_at)}</small> : null}
-                {r.accion === "privado" && priv[r.id] && <small>✓ {priv[r.id].enviado ?? 0} enviados · {(priv[r.id].pendiente ?? 0) + (priv[r.id].enviando ?? 0)} en cola{priv[r.id].fallido ? ` · ${priv[r.id].fallido} fallidos` : ""}{priv[r.id].omitido ? ` · ${priv[r.id].omitido} caducados` : ""}</small>}</div>
+                {r.accion === "privado" && priv[r.id] && <small>✓ {priv[r.id].enviado ?? 0} enviados · {(priv[r.id].pendiente ?? 0) + (priv[r.id].enviando ?? 0)} en cola{priv[r.id].fallido ? ` · ${priv[r.id].fallido} fallidos` : ""}{priv[r.id].omitido ? ` · ${priv[r.id].omitido} caducados` : ""}</small>}
+                {r.accion === "flujo" && <ResultadosFlujo cid={c.id} regla={r.id} />}</div>
               {d.editor && <>
-                <label className="com-check" title="Activa"><input type="checkbox" checked={r.activa !== false} onChange={(e) => void guardar(reglas.map((y) => y.id === r.id ? { ...y, activa: e.target.checked } : y))} /> Activa</label>
+                <label className="com-check" title="Activa"><input type="checkbox" checked={r.activa !== false} onChange={(e) => {
+                  if (r.accion === "flujo" && e.target.checked) { setEd(r); return aviso("Repásala y pulsa «Guardar y encender»"); } // el editor comprueba que no falte nada
+                  void guardar(reglas.map((y) => y.id === r.id ? { ...y, activa: e.target.checked } : y)); }} /> Activa</label>
                 <button type="button" className="btn mini" onClick={() => setEd(r)}>Editar</button>
                 <button type="button" className="btn mini ghost" aria-label="Quitar" onClick={() => { if (confirm("¿Quitar esta automatización?")) void guardar(reglas.filter((y) => y.id !== r.id)); }}>✕</button>
               </>}
@@ -148,16 +155,16 @@ export function ReglasCampana({ d, c }: { d: Datos; c: Campana }) {
           );
         })}
       </ul>
-      {ed && <EditorRegla d={d} c={c} r={ed} onCerrar={() => setEd(null)} onGuardar={async (r) => {
-        const ok = await guardar(reglas.some((y) => y.id === r.id) ? reglas.map((y) => y.id === r.id ? r : y) : [...reglas, r]);
-        if (ok) { setEd(null); aviso("Automatización guardada"); }
-      }} />}
+      {ed && ed.accion !== "flujo" && <EditorRegla d={d} c={c} r={ed} onCerrar={() => setEd(null)} onGuardar={async (r) => { if (await poner(r)) { setEd(null); aviso("Automatización guardada"); } }}
+        onFlujo={() => setEd(flujoNuevo())} />}
+      {ed && ed.accion === "flujo" && <EditorFlujo key={ed.id} d={d} c={c} r={ed} otroPrivado={reglas.some((r) => r.cuando === "entra" && r.id !== ed.id && ["privado", "flujo"].includes(r.accion) && r.activa !== false)}
+        onCerrar={() => setEd(null)} onGuardar={poner} />}
       <p className="com-nota">🛡️ Los privados al entrar son lo que más bloqueos provoca. Por la cola de seguridad salen de uno en uno (como mucho 1 por minuto), con tope por hora y por día, solo de 9 a 21 h, y a cada persona solo una vez. Con la API oficial de Meta no hay riesgo de bloqueo, pero necesita una plantilla aprobada.</p>
     </section>
   );
 }
 
-function EditorRegla({ d, c, r: inicial, onCerrar, onGuardar }: { d: Datos; c: Campana; r: Regla; onCerrar: () => void; onGuardar: (r: Regla) => Promise<void> }) {
+function EditorRegla({ d, c, r: inicial, onCerrar, onGuardar, onFlujo }: { d: Datos; c: Campana; r: Regla; onCerrar: () => void; onGuardar: (r: Regla) => Promise<void>; onFlujo: () => void }) {
   const { sesion, aviso } = useMarketing();
   const [r, setR] = useState<Regla>(inicial);
   const [foto, setFoto] = useState<File | null>(null);
@@ -167,7 +174,7 @@ function EditorRegla({ d, c, r: inicial, onCerrar, onGuardar }: { d: Datos; c: C
   useEffect(() => { leerTodosNumeros(sesion.empresaId).then(setNums, () => {}); }, [sesion.empresaId]);
   const deVia = nums.filter((n) => (r.via === "api" ? n.modo === "api" : n.modo === "evo"));
   const cambiarCuando = (k: Regla["cuando"]) => set({
-    cuando: k, accion: ACCIONES[k][0].k, hecho_at: null,
+    cuando: k, accion: k === "entra" ? "etiqueta" : ACCIONES[k][0].k, hecho_at: null,
     valor: k === "lleno" ? `${c.nombre} {n}` : "", margen: k === "lleno" ? 50 : undefined, cerrar: k === "lleno" ? true : undefined, bloquear: k === "lleno" ? true : undefined,
   });
   const listo = async () => {
@@ -198,7 +205,7 @@ function EditorRegla({ d, c, r: inicial, onCerrar, onGuardar }: { d: Datos; c: C
         {r.cuando === "fecha" && <label>Fecha y hora<input type="datetime-local" value={local(r.at)} onChange={(e) => set({ at: e.target.value ? new Date(e.target.value).toISOString() : null })} /></label>}
         {r.cuando === "lleno" && <label>Cuando queden menos de estos huecos libres en todos los grupos<input type="number" min={1} max={1000} value={r.margen ?? 50} onChange={(e) => set({ margen: Number(e.target.value) || 50 })} /></label>}
         <label>Entonces
-          <select value={r.accion} onChange={(e) => { const a = e.target.value as Regla["accion"]; set(a === "privado" ? { accion: a, via: "cola", espera_min: 2, por_hora: 20, por_dia: 100, horario: true } : { accion: a }); }}>
+          <select value={r.accion} onChange={(e) => { const a = e.target.value as Regla["accion"]; if (a === "flujo") return onFlujo(); set(a === "privado" ? { accion: a, via: "cola", espera_min: 2, por_hora: 20, por_dia: 100, horario: true } : { accion: a }); }}>
             {ACCIONES[r.cuando].map((a) => <option key={a.k} value={a.k}>{a.t}</option>)}
           </select>
         </label>

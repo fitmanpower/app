@@ -2,6 +2,8 @@
 // anti-bloqueo, comprobación de los números y repaso de miembros. Los datos y las cuentas están en SQL (mkt_com_*).
 //   POST ?accion=tick         (cron, x-sync-key) envíos que tocan → cola; manda la cola con pausas aleatorias; comprueba números (5 min),
 //                             repasa miembros (10 min), manda las alertas al webhook externo y los eventos a Meta.
+//   POST ?accion=flujos       (cron, x-sync-key) mensajes al entrar en un grupo: bienvenida, respuesta y repesca que tocan ahora (flujo.ts)
+//   POST ?accion=probar_flujo (JWT editor, {empresa, campana, regla, tel}) lanza esos mensajes a un teléfono, con esperas de 2 min
 //   POST ?accion=estado       (JWT miembro, {empresa}) números y su semáforo (comprueba al momento)
 //   POST ?accion=sincronizar  (JWT editor, {empresa, numero?}) lista los grupos que ya existen en cada número
 //   POST ?accion=vincular     (JWT editor, {empresa, campana, grupos[]}) vincula grupos a una campaña: enlace de invitación y miembros actuales
@@ -20,7 +22,8 @@
 //   POST ?accion=probar_meta  (JWT editor, {empresa, campana}) manda un evento de prueba al píxel de la campaña (con su código de prueba)
 // Despliegue con verify_jwt = false: la función valida el JWT o la clave del cron.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { avisoOficial } from "./wa-oficial.ts";
+import { avisoOficial, type Contenido, enviarOficial } from "./wa-oficial.ts";
+import { claveFlujo, type Fila as FilaFlujo, type Flujo, mensajeDe, nombrePila, textoFlujo, trasEnviar, trasFallo } from "./flujo.ts";
 import { cfgMeta, eventoMeta, mandarMeta } from "./meta.ts";
 import { buscarPrivado, type Cambio, ErrorEnvio, errorClaro, type Fila, leerOgg, localizar, margen, type Medio, mensajes, parteDe, procesarFila, type Puerto } from "./envio.ts";
 
@@ -734,6 +737,52 @@ async function procesarPrivados(t0: number) {
   return hechos;
 }
 
+// ─────────────────────────────── mensajes al entrar en un grupo: bienvenida → si contesta, respuesta; si no, repesca (API oficial)
+
+/** Manda lo que toca, de uno en uno. SQL da cada persona una sola vez y la clave fija impide que un mensaje salga dos veces. */
+async function procesarFlujos(t0: number) {
+  let hechos = 0;
+  while (Date.now() - t0 < 100000) {
+    const { data: x, error } = await db.rpc("mkt_com_flujo_tomar");
+    if (error) { console.error("com flujo tomar", error.message); break; }
+    if (!x?.p) break;
+    const p = x.p as FilaFlujo & { empresa_id: string; campana_id: string; tel: string; numero: string; persona_id: string | null }, f = x.regla as Flujo;
+    const guardar = async (c: Record<string, unknown>) => {
+      const { error } = await db.from("mkt_com_flujo_personas").update(c).eq("id", p.id).eq("estado", "enviando");
+      if (error) throw new Error(error.message);
+    };
+    const avisar = async (texto: string) => {
+      const { data: ya } = await db.from("mkt_com_log").select("id").eq("empresa_id", p.empresa_id).eq("tipo", "flujo").eq("datos->>regla", f.id).gte("at", new Date(Date.now() - 3600000).toISOString()).limit(1);
+      if (!ya?.length) await log(p.empresa_id, "aviso", "flujo", `«${x.campana?.nombre ?? ""}» · mensajes al entrar: ${texto}`, { campana: p.campana_id, regla: f.id, persona: p.id });
+    };
+    try {
+      const m = mensajeDe(f, p);
+      if (!m) { await guardar(p.fase === "repesca" ? { estado: "activo", proximo_at: null } : { estado: "terminado" }); continue; } // lo han quitado mientras esperaba
+      const vars = varsDe(x.campana), nombre = nombrePila(x.nombre), clave = claveFlujo(p, m);
+      let contenido: Contenido;
+      try {
+        const archivo = m.ruta ? { url: await urlFirmada(m.ruta), mime: m.mime || "application/octet-stream", nombre: m.archivo || "archivo",
+          adjunto: `st:${m.ruta}|${(m.mime || "").split(";")[0]}|${String(m.archivo || "").replace(/\|/g, " ")}` } : null;
+        contenido = m.tipo === "plantilla"
+          ? { tipo: "plantilla", nombre: m.plantilla ?? "", idioma: m.idioma || "es", valores: (m.valores ?? []).map((v) => textoFlujo(v, vars, nombre, f.sin_nombre?.trim() || "😊")), media: archivo }
+          : archivo ? { tipo: "media", ...archivo, texto: textoFlujo(m.texto ?? "", vars, nombre), voz: archivo.mime.startsWith("audio/ogg") }
+          : { tipo: "texto", texto: textoFlujo(m.texto ?? "", vars, nombre) };
+      } catch (e) { await guardar(trasFallo(p, "servidor", String((e as Error).message ?? e), Date.now())); continue; }
+      const r = await enviarOficial(db, { eid: p.empresa_id, numero: p.numero, tel: p.tel, origen: "comunidades", persona: p.persona_id, contenido, clave });
+      if (r.ok || r.codigo === "revisar") { // «revisar»: no se sabe si salió. No se repite; se sigue esperando su respuesta.
+        await guardar(trasEnviar(f, p, clave, Date.now()));
+        if (!r.ok) await avisar(`no se sabe si salió un mensaje (termina en ${p.tel.slice(-4)}). No se repite solo: míralo en Conversaciones.`);
+        hechos++;
+      } else {
+        const c = trasFallo(p, r.codigo ?? "", r.error ?? "No se ha enviado", Date.now());
+        await guardar(c);
+        if (c.estado === "fallido") await avisar(`no ha salido un mensaje. ${r.error ?? ""}`);
+      }
+    } catch (e) { console.error("com flujo", p.id, e); } // se queda «enviando»: a los 10 min se vuelve a mirar con la misma clave
+  }
+  return hechos;
+}
+
 /** Cuántos grupos faltan para tener el que se está llenando + los de reserva (grupos con enlace, dentro y sin llenar). */
 async function faltanReserva(cid: string) {
   const { data: c } = await db.from("mkt_com_campanas").select("id,empresa_id,tope,auto").eq("id", cid).single();
@@ -880,10 +929,18 @@ Deno.serve(async (req) => {
   const body = await req.json().catch(() => ({}));
   const eid = String(body.empresa ?? "");
   try {
-    if (accion === "tick") {
+    if (accion === "tick" || accion === "flujos") {
       const { data: k } = await db.from("mkt_config").select("valor").eq("clave", "sync_key").maybeSingle();
       if (!k?.valor || req.headers.get("x-sync-key") !== k.valor) return json({ error: "No autorizado" }, 401);
-      return json(await tick());
+      return json(accion === "flujos" ? { flujos: await procesarFlujos(Date.now()) } : await tick());
+    }
+    if (accion === "probar_flujo") {
+      await miembro(req, eid, "editar");
+      const { error } = await db.rpc("mkt_com_flujo_probar", { eid, cid: String(body.campana ?? ""), rid: String(body.regla ?? ""), p_tel: String(body.tel ?? "").replace(/\D/g, "") });
+      if (error) throw new Error(error.message);
+      const t = procesarFlujos(Date.now()).catch((e) => console.error("com probar flujo", e));
+      (globalThis as any).EdgeRuntime?.waitUntil?.(t); // el primer mensaje sale ya; los demás, con el repaso de cada minuto
+      return json({ ok: true });
     }
     if (accion === "probar_meta") {
       await miembro(req, eid, "editar");
