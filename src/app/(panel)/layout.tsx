@@ -1,4 +1,5 @@
 // Estructura común del panel: menú lateral (Marketing, Configuración…), estado compartido, diálogos, el asistente de IA y el grabador de pantalla.
+import { Suspense } from "react";
 import { MarketingProvider } from "@/marketing/Contexto";
 import { Lateral } from "@/marketing/componentes/Lateral";
 import { Dialogos } from "@/marketing/componentes/Dialogos";
@@ -10,7 +11,8 @@ import "@/ventas/ventas.css";
 
 export default function LayoutPanel({ children }: { children: React.ReactNode }) {
   return (
-    <MarketingProvider>
+    // El estado compartido mira la ruta (qué se puede editar en cada pantalla), que no se sabe al compilar.
+    <Suspense fallback={<div className="center">Cargando…</div>}><MarketingProvider>
       <AsistenteProvider>
         <GrabadorProvider>
           <div className="shell">
@@ -21,6 +23,6 @@ export default function LayoutPanel({ children }: { children: React.ReactNode })
           <PanelAsistente />
         </GrabadorProvider>
       </AsistenteProvider>
-    </MarketingProvider>
+    </MarketingProvider></Suspense>
   );
 }
