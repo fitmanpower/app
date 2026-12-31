@@ -67,7 +67,7 @@ export const tresMeses = (filas: FilaMes[], mes: string, coach: string) =>
 /** Cómo se cuenta, en una frase. */
 export function explica(o: Okr): string {
   const d = (x = 3) => `${x} ${x === 1 ? "día" : "días"} o más`;
-  if (o.tipo === "entrenos") return `Entrenan ${d(o.dias)} a la semana ÷ clientas que entrenan con nosotros y tienen la semana apuntada`;
+  if (o.tipo === "entrenos") return `Entrenan ${d(o.dias)} a la semana ÷ clientas que entrenan con nosotros. Cuenta los entrenos que completan en la app; de las que aún no la usan, los que marca el coach en la app anterior`;
   if (o.tipo === "videos") return `Mandan vídeo ${d(o.diasVideo)} ${o.fuente === "coach" ? "(según lo que marca el coach)" : "a su grupo de Soporte"} ÷ las que entrenan ${d(o.dias)}`;
   if (o.tipo === "peso") return `Pierden ${(o.kg ?? 0.5).toLocaleString("es-ES")} kg o más por semana, de media en las últimas 4 semanas del mes ÷ clientas con peso al principio y al final`;
   return (o.nota ? o.nota + ". " : "") + "Se apunta a mano a principio de cada mes, por coach" + (o.id === "fuerza" ? " ÷ clientas que llevan 3 meses o más en el programa" : "");
