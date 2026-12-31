@@ -40,6 +40,9 @@ const MEDIA = {
 } as const;
 const deMime = (m: string) => (m.startsWith("audio/") ? null : (Object.keys(MEDIA) as (keyof typeof MEDIA)[]).find((k) => MEDIA[k].vale(m)));
 
+/** Archivo ya guardado con la plantilla (Plantillas de WhatsApp): mkt-wa-oficial lo pone solo si aquí no se sube otro. */
+const guardadoDe = (p?: PlantillaWa) => (p as { archivo?: { nombre: string } | null } | undefined)?.archivo ?? null;
+
 /** Elegir y subir el archivo de un mensaje. tipo = el que pide la plantilla; sin él vale vídeo, foto, PDF o audio. */
 function Archivo({ m, tipo, onCambio }: { m: MensajeFlujo; tipo?: keyof typeof MEDIA; onCambio: (x: Partial<MensajeFlujo>) => void }) {
   const { sesion, aviso } = useMarketing();
@@ -71,7 +74,7 @@ function EdPlantilla({ m, lista, onCambio }: { m: MensajeFlujo; lista: Plantilla
     <label>Plantilla aprobada
       <select value={sel} disabled={!lista} onChange={(e) => {
         const x = lista?.find((y) => clave(y) === e.target.value);
-        onCambio({ plantilla: x?.nombre ?? "", idioma: x?.idioma ?? "es", valores: (x?.variables ?? []).map((_, i) => (i === 0 ? "{nombre}" : "")), ruta: null, mime: null, archivo: null });
+        onCambio({ plantilla: x?.nombre ?? "", idioma: x?.idioma ?? "es", valores: (x?.variables ?? []).map((v, i) => (v === "nombre" || (i === 0 && /^\d+$/.test(v)) ? "{nombre}" : "")), ruta: null, mime: null, archivo: null });
       }}>
         <option value="">{lista ? "Elige una…" : "Elige antes el número"}</option>
         {sel && lista && !p && <option value={sel}>{m.plantilla} (ya no está aprobada)</option>}
@@ -79,6 +82,7 @@ function EdPlantilla({ m, lista, onCambio }: { m: MensajeFlujo; lista: Plantilla
         {lista?.map((x) => <option key={clave(x)} value={clave(x)} disabled={!!x.no_vale && !x.media}>{x.nombre}{x.media ? ` · con ${MEDIA[x.media].t.toLowerCase()}` : ""}{x.no_vale && !x.media ? `: ${x.no_vale}` : ""}</option>)}
       </select></label>
     {p?.variables.map((v, i) => <label key={v}>Hueco {`{{${v}}}`}<input type="text" value={m.valores?.[i] ?? ""} placeholder="{nombre}" onChange={(e) => onCambio({ valores: p.variables.map((_, j) => (j === i ? e.target.value : m.valores?.[j] ?? "")) })} /></label>)}
+    {p?.media && guardadoDe(p) && !m.ruta && <small className="sis-mut">📎 Se manda el archivo guardado con la plantilla: {guardadoDe(p)!.nombre}. Si subes otro aquí, va ese.</small>}
     {p?.media && <Archivo m={m} tipo={p.media} onCambio={onCambio} />}
     {p && <div className="com-burbuja">{[p.cabecera, vista, p.pie].filter(Boolean).join("\n\n")}</div>}
   </>;
@@ -112,7 +116,7 @@ export function EditorFlujo({ d, c, r: inicial, otroPrivado, onCerrar, onGuardar
       const p = lista?.find((x) => x.nombre === m.plantilla && x.idioma === m.idioma);
       if (lista && !p) return `La plantilla de ${donde} ya no está aprobada: elige otra`;
       if (p?.variables.some((_, i) => !m.valores?.[i]?.trim())) return `Rellena los huecos de la plantilla de ${donde}`;
-      if (p?.media && !m.ruta) return `Sube ${MEDIA[p.media].pide} para la plantilla de ${donde}`;
+      if (p?.media && !m.ruta && !guardadoDe(p)) return `Sube ${MEDIA[p.media].pide} para la plantilla de ${donde}`;
       return null;
     };
     const e = deP(r.bienvenida, "la bienvenida");
