@@ -10,7 +10,7 @@ type Any = any;
 export const GRAPH = "https://graph.facebook.com/v26.0";
 /** Cuenta de Funnelchat, que usa el mismo número en producción: la app no puede llegar a ella ni tocar sus suscripciones. */
 export const CUENTA_AJENA = "1661434902687603";
-const BUCKET = "mkt-wa";
+export const BUCKET = "mkt-wa";
 
 export type NumeroOficial = { empresa_id: string; numero: string; phone_number_id: string | null; waba_id: string | null; token_at: string | null; activo: boolean; prueba: boolean };
 export async function numeroOficial(db: SupabaseClient, eid: string, numero: string): Promise<NumeroOficial | null> {
@@ -46,7 +46,7 @@ export class ErrorMeta extends Error {
 export async function graph(token: string, ruta: string, init: RequestInit = {}): Promise<Any> {
   let r: Response, j: Any;
   try {
-    r = await fetch(`${GRAPH}/${ruta}`, { ...init, headers: { authorization: `Bearer ${token}`, ...(init.headers ?? {}) }, signal: AbortSignal.timeout(15000) });
+    r = await fetch(`${GRAPH}/${ruta}`, { ...init, headers: { authorization: `Bearer ${token}`, ...(init.headers ?? {}) }, signal: init.signal ?? AbortSignal.timeout(15000) });
     j = await r.json().catch(() => null);
   } catch { throw new ErrorMeta("Meta no ha contestado. Prueba en un momento", false); }
   if (!r.ok || j?.error) {
@@ -144,17 +144,20 @@ export async function recepcion(db: SupabaseClient, eid: string, numero: string,
 }
 
 // ───── Plantillas ─────
-export type Plantilla = { nombre: string; idioma: string; categoria: string; cuerpo: string; cabecera: string; pie: string; variables: string[]; con_nombre: boolean; no_vale: string | null };
+export type Plantilla = { nombre: string; idioma: string; categoria: string; cuerpo: string; cabecera: string; pie: string; variables: string[]; con_nombre: boolean; no_vale: string | null;
+  /** Archivo que lleva arriba: hay que mandarlo cada vez (sin él, no_vale). */ media: "video" | "image" | "document" | null };
 /** Plantilla de Meta → lo que necesita la app. no_vale: por qué no se puede enviar desde aquí. */
 export function leerPlantilla(t: Any): Plantilla {
   const c = (tipo: string) => (t.components ?? []).find((x: Any) => String(x.type).toUpperCase() === tipo);
   const cuerpo = String(c("BODY")?.text ?? ""), cab = c("HEADER"), vars = (x: string) => [...new Set([...x.matchAll(/\{\{\s*([\w]+)\s*\}\}/g)].map((m) => m[1]))];
   const botones = (c("BUTTONS")?.buttons ?? []) as Any[];
-  const no_vale = cab && String(cab.format ?? "TEXT").toUpperCase() !== "TEXT" ? "lleva una imagen, vídeo o documento de cabecera"
+  const formato = String(cab?.format ?? "TEXT").toUpperCase(), lleva = ({ VIDEO: "video", IMAGE: "image", DOCUMENT: "document" } as const)[formato] ?? null;
+  const otro = formato !== "TEXT" && !lleva ? "lleva una cabecera que la app no sabe enviar"
     : vars(String(cab?.text ?? "")).length ? "lleva variables en la cabecera"
     : botones.some((b) => /\{\{/.test(String(b.url ?? "")) || !["URL", "QUICK_REPLY", "PHONE_NUMBER"].includes(String(b.type).toUpperCase())) ? "lleva un botón con datos variables" : null;
+  const no_vale = otro ?? (lleva ? "le falta el archivo que lleva arriba (Configuración › Plantillas de WhatsApp)" : null);
   return { nombre: t.name, idioma: t.language, categoria: String(t.category ?? ""), cuerpo, cabecera: String(cab?.text ?? ""), pie: String(c("FOOTER")?.text ?? ""),
-    variables: vars(cuerpo), con_nombre: String(t.parameter_format ?? "").toUpperCase() === "NAMED", no_vale };
+    variables: vars(cuerpo), con_nombre: String(t.parameter_format ?? "").toUpperCase() === "NAMED", no_vale, media: otro ? null : lleva };
 }
 /** Plantillas aprobadas de la cuenta que paga (las de otras cuentas del mismo número no sirven). */
 export async function plantillasOficiales(db: SupabaseClient, n: NumeroOficial, nombre?: string): Promise<Plantilla[]> {
@@ -174,16 +177,28 @@ async function plantillaPara(db: SupabaseClient, n: NumeroOficial, nombre: strin
   if (r && Date.now() - r.at < 5 * 60e3) return { p: r.p, reciente: true };
   return { p: (await plantillasOficiales(db, n, nombre)).find((x) => x.idioma === idioma) ?? null, reciente: false };
 }
+/** Archivo con el que se envía una plantilla que lo lleva arriba: el guardado en Configuración › Plantillas de WhatsApp. */
+async function archivoGuardado(db: SupabaseClient, n: NumeroOficial, nombre: string, idioma: string): Promise<{ url: string; mime: string; nombre: string; adjunto: string }> {
+  const { data: a, error } = await db.from("mkt_wa_plantilla_archivos").select("ruta,mime,archivo").eq("empresa_id", n.empresa_id).eq("waba_id", n.waba_id ?? "").eq("nombre", nombre).eq("idioma", idioma).maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!a) throw new Error("A esa plantilla le falta el archivo que lleva arriba: súbelo en Configuración › Plantillas de WhatsApp");
+  const { data: f, error: e2 } = await db.storage.from(BUCKET).createSignedUrl(a.ruta, 3600);
+  if (e2 || !f) throw new Error("No se ha podido leer el archivo de la plantilla");
+  return { url: f.signedUrl, mime: a.mime, nombre: a.archivo, adjunto: `st:${a.ruta}|${a.mime}|${a.archivo}` };
+}
 const unaLinea = (t: string) => t.replace(/\s*\n+\s*/g, " · ").replace(/\t/g, " ").replace(/ {4,}/g, "   ").slice(0, 1000);
-export function montarPlantilla(p: Plantilla, valores: string[]): { envio: Any; texto: string } {
-  if (p.no_vale) throw new Error(`Esa plantilla no se puede enviar desde la app: ${p.no_vale}`);
+export function montarPlantilla(p: Plantilla, valores: string[], media?: { url: string; mime: string; nombre: string } | null): { envio: Any; texto: string } {
+  if (p.media && media) {
+    if (tipoMedia(media.mime) !== p.media) throw new Error(`Esa plantilla lleva arriba ${{ video: "un vídeo MP4", image: "una foto JPG o PNG", document: "un documento" }[p.media]}, y el archivo es de otro tipo`);
+  } else if (p.no_vale) throw new Error(`Esa plantilla no se puede enviar desde la app: ${p.no_vale}`);
   const v = p.variables.map((_, i) => unaLinea(String(valores[i] ?? "").trim()));
   if (v.length !== valores.length || v.some((x) => !x)) throw new Error(`Rellena los ${p.variables.length} huecos de la plantilla`);
   const texto = [p.cabecera, p.cuerpo.replace(/\{\{\s*([\w]+)\s*\}\}/g, (_, k) => v[p.variables.indexOf(k)] ?? ""), p.pie].filter(Boolean).join("\n\n");
   // Posicionales: Meta los espera por su número ({{1}}, {{2}}…), aunque en el texto salgan en otro orden.
   const orden = p.variables.map((k, i) => ({ k, t: v[i] })).sort((a, b) => (p.con_nombre ? 0 : Number(a.k) - Number(b.k)));
+  const cabecera = p.media && media ? [{ type: "header", parameters: [{ type: p.media, [p.media]: { link: media.url, ...(p.media === "document" ? { filename: media.nombre || "documento.pdf" } : {}) } }] }] : [];
   return { texto, envio: { name: p.nombre, language: { code: p.idioma },
-    ...(v.length ? { components: [{ type: "body", parameters: orden.map((x) => ({ type: "text", ...(p.con_nombre ? { parameter_name: x.k } : {}), text: x.t })) }] } : {}) } };
+    ...(v.length || cabecera.length ? { components: [...cabecera, ...(!v.length ? [] : [{ type: "body", parameters: orden.map((x) => ({ type: "text", ...(p.con_nombre ? { parameter_name: x.k } : {}), text: x.t })) }])] } : {}) } };
 }
 
 // ───── Envío ─────
@@ -223,8 +238,9 @@ export async function enviarOficial(db: SupabaseClient, o: EnvioOficial): Promis
       const { p, reciente } = await plantillaPara(db, n, c.nombre, c.idioma);
       if (reciente) deMemoria = claveDe(n, c.nombre, c.idioma);
       if (!p) return { ok: false, codigo: "plantilla", error: `La plantilla «${c.nombre}» (${c.idioma}) no está aprobada en la cuenta que paga` };
-      const m = montarPlantilla(p, c.valores);
-      cuerpo = { type: "template", template: m.envio }; texto = m.texto;
+      const media = p.media && !c.media ? await archivoGuardado(db, n, c.nombre, c.idioma) : c.media;
+      const m = montarPlantilla(p, c.valores, media);
+      cuerpo = { type: "template", template: m.envio }; texto = m.texto; adjunto = media?.adjunto ?? null;
     } catch (e) { return { ok: false, codigo: "plantilla", error: (e as Error).message }; }
   }
 

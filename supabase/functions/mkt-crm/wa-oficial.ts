@@ -7,7 +7,7 @@ type Any = any;
 export type Contenido =
   | { tipo: "texto"; texto: string }
   | { tipo: "media"; url: string; mime: string; nombre: string; texto: string; adjunto?: string; voz?: boolean }
-  | { tipo: "plantilla"; nombre: string; idioma: string; valores: string[] };
+  | { tipo: "plantilla"; nombre: string; idioma: string; valores: string[]; /** Vídeo, foto o PDF de las plantillas que lo llevan arriba. */ media?: { url: string; mime: string; nombre: string; adjunto?: string } | null };
 export type EnvioOficial = {
   eid: string; numero: string; tel: string; contenido: Contenido;
   /** manual = una persona desde Conversaciones (con uid). Los demás son automáticos y en modo prueba tienen límites. */

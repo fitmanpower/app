@@ -118,6 +118,13 @@ También es el webhook de Meta: recibe mensajes y estados. No llames a Graph `/m
 - `findMessages` ignora `fromMe: false` (hay que filtrarlo después) y guarda los mensajes borrados con `deleted`.
 - Las notas de voz se convierten a OGG/Opus en el navegador al subirlas (`src/comunidades/audio.ts`, ffmpeg en `public/audio`, copiado al compilar).
 
+### Plantillas de WhatsApp (Configuración › Plantillas)
+- Lista y alta de las plantillas de la cuenta que paga, solo para administradores (`src/configuracion/VistaPlantillasWa.tsx`, servidor en `mkt-wa-oficial/plantillas.ts`).
+  La lista se lee de Meta cada vez; crear una la manda a revisión. No se editan ni se borran desde la app: «Duplicar y cambiar» hace otra.
+- Lo que admite Meta está en `src/configuracion/plantillas-wa.ts`, que usan la pantalla y la función (después de cambiarlo, `npm run copiar-plantillas-wa`).
+- Las que llevan foto, vídeo o PDF arriba necesitan su archivo en cada envío. El de cada plantilla se guarda en `mkt_wa_plantilla_archivos`
+  y `mkt-wa-oficial` lo pone solo si el envío no trae otro en `contenido.media`. Sin archivo, no se envía.
+
 ## Números de WhatsApp: de empresa y personales
 Un número con `equipo_id` es de esa persona; sin él, de la empresa. Quien no es administrador solo escribe desde el suyo y solo lee los chats de su número,
 los de la gente a su cargo y los de personas con llamada de venta con él (políticas de `mkt_mensajes` y `mkt_wa_grupos`, migración `20270113_mkt_wa_numeros_personales.sql`).
