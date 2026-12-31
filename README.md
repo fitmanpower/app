@@ -118,6 +118,14 @@ También es el webhook de Meta: recibe mensajes y estados. No llames a Graph `/m
 - `findMessages` ignora `fromMe: false` (hay que filtrarlo después) y guarda los mensajes borrados con `deleted`.
 - Las notas de voz se convierten a OGG/Opus en el navegador al subirlas (`src/comunidades/audio.ts`, ffmpeg en `public/audio`, copiado al compilar).
 
+## Comunidades: mensajes al entrar en un grupo
+Es una regla de la campaña (`auto.reglas`, `accion: "flujo"`): bienvenida, respuesta a quien contesta y repesca a quien no. Solo por la API oficial.
+- Al apuntarse una entrada en `mkt_com_eventos`, un disparador crea su fila en `mkt_com_flujo_personas` (una por persona, campaña y regla).
+- SQL decide a quién le toca y si ha contestado (`mkt_com_flujos_mirar`, `mkt_com_flujo_tomar`, migración `20270211_mkt_com_flujos.sql`); `mkt-comunidades?accion=flujos`
+  envía con `mkt-wa-oficial`. Qué va después está en `supabase/functions/mkt-comunidades/flujo.ts` y se prueba en `src/comunidades/flujo.test.ts`.
+- Cada mensaje lleva una clave fija (`com-flujo:<persona>:<fase>:<mensaje>`): aunque se pida dos veces, sale una.
+- Se para sola si contesta, si el equipo le escribe a mano, si sale del grupo sin contestar o si pide la baja.
+
 ## Números de WhatsApp: de empresa y personales
 Un número con `equipo_id` es de esa persona; sin él, de la empresa. Quien no es administrador solo escribe desde el suyo y solo lee los chats de su número,
 los de la gente a su cargo y los de personas con llamada de venta con él (políticas de `mkt_mensajes` y `mkt_wa_grupos`, migración `20270113_mkt_wa_numeros_personales.sql`).

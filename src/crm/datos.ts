@@ -300,7 +300,8 @@ export async function leerOficiales(eid: string): Promise<NumeroOficial[]> {
   fallo(error);
   return (data ?? []) as NumeroOficial[];
 }
-export type PlantillaWa = { nombre: string; idioma: string; categoria: string; cuerpo: string; cabecera: string; pie: string; variables: string[]; no_vale: string | null };
+export type PlantillaWa = { nombre: string; idioma: string; categoria: string; cuerpo: string; cabecera: string; pie: string; variables: string[]; no_vale: string | null;
+  /** Archivo que hay que mandar arriba. */ media?: "video" | "image" | "document" | null };
 /** Plantillas aprobadas de la cuenta que paga los mensajes de ese número. */
 export async function leerPlantillas(eid: string, numero: string): Promise<PlantillaWa[]> {
   const { data, error } = await supabase().functions.invoke("mkt-wa-oficial?accion=plantillas", { body: { empresa: eid, numero } });

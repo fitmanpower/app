@@ -88,12 +88,26 @@ export type Grupo = {
 /** Automatización de una campaña (mkt_com_campanas.auto.reglas). */
 export type Regla = {
   id: string; cuando: "entra" | "sale" | "lleno" | "fecha";
-  accion: "etiqueta" | "webhook" | "privado" | "crear_grupo" | "cerrar" | "abrir" | "nombre" | "descripcion" | "foto";
+  accion: "etiqueta" | "webhook" | "privado" | "flujo" | "crear_grupo" | "cerrar" | "abrir" | "nombre" | "descripcion" | "foto";
   valor?: string; at?: string | null; activa?: boolean; hecho_at?: string | null;
   margen?: number; descripcion?: string; cerrar?: boolean; bloquear?: boolean; foto?: string;
   // privado al entrar
   via?: "cola" | "api"; numero?: string; espera_min?: number; por_hora?: number; por_dia?: number; horario?: boolean; plantilla?: string;
+  // flujo al entrar: bienvenida → si contesta, respuesta; si no, repesca (lo ejecuta mkt-comunidades/flujo.ts)
+  tope_dia?: number; sin_nombre?: string; bienvenida?: MensajeFlujo; respuesta?: MensajeFlujo[]; repesca?: MensajeFlujo[];
 };
+/** Mensaje de un flujo. Sin respuesta de la persona, WhatsApp solo deja mandar plantillas aprobadas. */
+export type MensajeFlujo = {
+  id: string; tipo: "plantilla" | "texto"; plantilla?: string; idioma?: string; valores?: string[]; texto?: string;
+  ruta?: string | null; mime?: string | null; archivo?: string | null; espera_min?: number; horas?: number;
+};
+export type ResumenFlujo = { entraron: number; escritos: number; respondieron: number; esperando: number; fallidos: number; fallo: string | null };
+export async function leerFlujos(cid: string): Promise<Record<string, ResumenFlujo>> {
+  const { data, error } = await supabase().rpc("mkt_com_flujos_resumen", { cid });
+  fallo(error);
+  return (data ?? {}) as Record<string, ResumenFlujo>;
+}
+export const probarFlujo = (eid: string, campana: string, regla: string, tel: string) => accion<{ ok: boolean }>("probar_flujo", { empresa: eid, campana, regla, tel });
 export type NumeroTodo = { numero: string; nombre: string; modo: string; plantilla: string };
 export const leerTodosNumeros = (eid: string) => accion<{ numeros: NumeroTodo[] }>("numeros", { empresa: eid }).then((r) => r.numeros);
 /** Privados de una campaña por regla y estado. */

@@ -164,3 +164,16 @@
 .com-dest code{font-size:11.5px;word-break:break-all;user-select:all}
 .com-dest .bts{display:flex;flex-wrap:wrap;gap:6px}
 .com-dest .sis-chip.g{background:var(--gb);color:var(--g)}
+
+/* mensajes al entrar en un grupo: bienvenida, si contesta y si no contesta */
+.com-r{color:var(--r)}
+.com-flujo{gap:18px}
+.com-paso{display:flex;flex-direction:column;gap:12px;align-items:stretch;border:1px solid var(--line);border-left:3px solid var(--y);border-radius:12px;padding:16px 18px}
+.com-paso.si{border-left-color:var(--g)}.com-paso.no{border-left-color:var(--a)}
+.com-paso>h3{margin:0}.com-paso>.btn{align-self:flex-start}
+.com-flujo-msg{display:flex;flex-direction:column;gap:10px;padding-bottom:14px;border-bottom:1px solid var(--line)}
+.com-flujo-msg .com-fila{margin:0}
+.com-corto input{width:110px}
+.com-flujo .sis-pie{position:static}
+.com-flujo textarea{min-height:0;height:84px;font-weight:400}
+.com-flujo input,.com-flujo select{font-weight:400}
