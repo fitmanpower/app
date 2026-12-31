@@ -20,7 +20,8 @@ const nextConfig: NextConfig = {
   },
   async headers() {
     // El código de las landings lleva la versión en el nombre (lp-1.js): se guarda un año en el navegador.
-    return [{ source: "/lp/:path*", headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }] }];
+    return [{ source: "/lp/:path*", headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }] },
+      { source: "/audio/ffmpeg-core.wasm", headers: [{ key: "Cache-Control", value: "public, max-age=604800" }] }];
   },
 };
 

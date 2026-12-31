@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { VarsCampana } from "./VarsCampana";
 import { useMarketing } from "@/marketing/Contexto";
 import {
-  claveDe, crearSerie, enlaceCampana, fechaHora, guardarCampana, leerPasosHechos, leerSeries, pasoAt, subirArchivo,
+  claveDe, crearSerie, enlaceCampana, fechaHora, guardarCampana, leerPasosHechos, leerSeries, pasoAt, subirArchivo, subirNotaDeVoz,
   type AccionPaso, type Campana, type Hito, type Paso, type PasoHecho, type Serie, type TipoEnvio,
 } from "./datos";
 import { Grabadora, TIPOS_ENVIO } from "./Envios";
@@ -160,6 +160,7 @@ function EditorPaso({ d, c, p: inicial, onCerrar, onGuardar }: { d: Datos; c: Ca
   const [p, setP] = useState<Paso>(inicial);
   const [archivos, setArchivos] = useState<Record<string, Blob>>({});
   const [ocupado, setOcupado] = useState(false);
+  const [conv, setConv] = useState<number | null>(null);
   const set = (x: Partial<Paso>) => setP((v) => ({ ...v, ...x }));
   const setA = (id: string, x: Partial<AccionPaso>) => setP((v) => ({ ...v, acciones: v.acciones.map((a) => a.id === id ? { ...a, ...x } : a) }));
   const at = pasoAt(c.hitos, p);
@@ -178,7 +179,8 @@ function EditorPaso({ d, c, p: inicial, onCerrar, onGuardar }: { d: Datos; c: Ca
         const b = archivos[a.id];
         if (a.tipo === "mensaje" && b) {
           const nombre = b instanceof File ? b.name : `nota.${(b.type.split("/")[1] ?? "ogg").split(";")[0]}`;
-          acciones.push({ ...a, envio: { ...a.envio!, media_ruta: await subirArchivo(sesion.empresaId, b, nombre), mime: b.type || null } });
+          const voz = a.envio?.tipo === "audio";
+          acciones.push({ ...a, envio: { ...a.envio!, media_ruta: voz ? await subirNotaDeVoz(sesion.empresaId, b, nombre, setConv) : await subirArchivo(sesion.empresaId, b, nombre), mime: voz ? "audio/ogg" : b.type || null } });
         } else if (a.tipo === "foto" && b) acciones.push({ ...a, ruta: await subirArchivo(sesion.empresaId, b, b instanceof File ? b.name : "foto.jpg") });
         else acciones.push(a);
       }
@@ -186,7 +188,7 @@ function EditorPaso({ d, c, p: inicial, onCerrar, onGuardar }: { d: Datos; c: Ca
       if (mal) throw new Error("Hay un mensaje vacío");
       await onGuardar({ ...p, acciones });
     } catch (e) { aviso((e as Error).message); }
-    setOcupado(false);
+    setOcupado(false); setConv(null);
   };
   const otras = d.campanas.filter((x) => x.id !== c.id && x.estado !== "archivada");
   return (
@@ -248,7 +250,7 @@ function EditorPaso({ d, c, p: inicial, onCerrar, onGuardar }: { d: Datos; c: Ca
         <label className="com-check"><input type="checkbox" checked={p.activo !== false} onChange={(e) => set({ activo: e.target.checked })} /> Activo</label>
         <div className="com-fila"><span className="sp" />
           <button type="button" className="btn ghost" onClick={onCerrar}>Cancelar</button>
-          <button type="button" className="btn primary" disabled={ocupado} onClick={listo}>{ocupado ? "Guardando…" : "Guardar paso"}</button>
+          <button type="button" className="btn primary" disabled={ocupado} onClick={listo}>{conv !== null && ocupado ? `Preparando el audio… ${Math.round(conv * 100)} %` : ocupado ? "Guardando…" : "Guardar paso"}</button>
         </div>
       </div>
 </VarsCampana>

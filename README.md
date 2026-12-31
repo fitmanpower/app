@@ -107,6 +107,14 @@ También es el webhook de Meta: recibe mensajes y estados. No llames a Graph `/m
 - Un envío sin respuesta clara de Meta queda en «revisar» y no se repite solo.
 - El número 623 también está en la cuenta de Funnelchat: no lo registres, no lo des de baja, no cambies su PIN y no toques las suscripciones de esa cuenta.
 
+## Comunidades: envíos a grupos sin duplicar
+- La lógica está en `supabase/functions/mkt-comunidades/envio.ts` y se prueba en `src/comunidades/envio.test.ts`. No reenvíes desde otro sitio.
+- Sin respuesta clara de Evolution (timeout, 5xx, corte de red) la fila de `mkt_com_cola` queda con `comprobar = true`: se busca el mensaje en el grupo con
+  `findMessages` y solo se reenvía si no está, ha pasado el margen y el número ha seguido recibiendo mensajes. Si no se puede saber: `revisar`.
+- `mkt_com_tomar_envio()` da un destino cada vez y lo bloquea (`bloqueado_hasta`).
+- `findMessages` ignora `fromMe: false` (hay que filtrarlo después) y guarda los mensajes borrados con `deleted`.
+- Las notas de voz se convierten a OGG/Opus en el navegador al subirlas (`src/comunidades/audio.ts`, ffmpeg en `public/audio`, copiado al compilar).
+
 ## Números de WhatsApp: de empresa y personales
 Un número con `equipo_id` es de esa persona; sin él, de la empresa. Quien no es administrador solo escribe desde el suyo y solo lee los chats de su número,
 los de la gente a su cargo y los de personas con llamada de venta con él (políticas de `mkt_mensajes` y `mkt_wa_grupos`, migración `20270113_mkt_wa_numeros_personales.sql`).
