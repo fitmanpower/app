@@ -143,6 +143,7 @@ function historial(p: PersonaCrm, todo: TodoPersona): Evento[] {
     ev.push({ at: c.created_at, t: "Reserva llamada en la app", d: [viaTxt(c.via) && `por ${viaTxt(c.via)}`, c.enlace, c.momento && `📍 ${c.momento}`].filter(Boolean).join(" · ") || undefined, c: "#f47230" });
     ev.push({ at: c.inicio, t: `Llamada: ${estadoDe(c.estado).t}`, c: estadoDe(c.estado).color ?? "#8a8a8a" });
   }
+  for (const l of todo.leadMagnets) ev.push({ at: l.lead_at, t: `Deja sus datos en «${l.mkt_lm_paginas?.nombre || "un lead magnet"}»`, d: l.acepta ? "quiere que la contactemos" : undefined, c: "#d4a017" });
   // Lo que ha hecho en la app (enlace, datos, preguntas, a medias…); la reserva ya sale arriba con la cita.
   for (const a of todo.actividad ?? []) if (!a.texto.startsWith("📅")) {
     const [t, ...d] = a.texto.split("\n");
@@ -247,6 +248,18 @@ export function Ficha({ id, incrustada }: { id: string; incrustada?: boolean }) 
               <h2>🧭 Vías de contacto <span className="m" style={{ fontWeight: 500 }}>({todo.vias.length})</span></h2>
               {p.ciclo_at && <p className="crm-pronto" style={{ marginTop: 0 }}>Canceló o no vino y volvió a entrar el {fDia(p.ciclo_at)}: la fase empieza de nuevo desde ahí.</p>}
               <Vias vias={todo.vias} reels={todo.reels} onVer={setReelVer} />
+            </section>
+          )}
+
+          {!!todo?.leadMagnets.length && (
+            <section className="crm-sec">
+              <h2>🧲 Lead magnets</h2>
+              {todo.leadMagnets.map((l) => (
+                <div key={l.id} className="crm-llam">
+                  <div className="crm-llam-cab"><b>{l.mkt_lm_paginas?.nombre || "Lead magnet"}</b><span className="m">{fHora(l.lead_at)}</span>{l.acepta && <Chip t="Quiere que la contactemos" c="#1d8a4b" />}</div>
+                  <Dl filas={[["Palabra clave", l.mkt_lm_paginas?.palabra], ...Object.entries(l.respuestas).map(([k, v]) => [k.charAt(0).toUpperCase() + k.slice(1).replace(/_/g, " "), v] as [string, string])]} />
+                </div>
+              ))}
             </section>
           )}
 

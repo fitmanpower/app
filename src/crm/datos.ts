@@ -2,14 +2,17 @@
 import { supabase } from "@/lib/supabase";
 import { fallo } from "@/marketing/datos/sesion";
 import type { Cita } from "@/ventas/logica";
-import type { ConvCrm, LlamadaCrm, Mensaje, PersonaCrm, Via } from "./tipos";
+import type { ConvCrm, LeadMagnetHecho, LlamadaCrm, Mensaje, PersonaCrm, Via } from "./tipos";
 
 export const POR_PAGINA = 50;
 const limpio = (q: string) => q.replace(/[%,()*]/g, " ").trim();
 
-export type FiltroPersonas = { q?: string; etapas?: string[]; canal?: string; captacion?: string; subsistema?: string; closer?: string; coach?: string; soloClientes?: boolean; orden?: "ultimo" | "primer" | "venta"; pagina?: number };
+export type FiltroPersonas = { q?: string; etapas?: string[]; canal?: string; captacion?: string; subsistema?: string; closer?: string; coach?: string; etiqueta?: string; /** Página de lead magnet que ha hecho. */ leadMagnet?: string; soloClientes?: boolean; orden?: "ultimo" | "primer" | "venta"; pagina?: number };
 export async function leerPersonas(eid: string, f: FiltroPersonas): Promise<{ filas: PersonaCrm[]; total: number }> {
-  let q = supabase().from("mkt_personas").select("*", { count: "estimated" }).eq("empresa_id", eid);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- la unión opcional cambia el tipo de la consulta
+  let q: any = supabase().from("mkt_personas").select(f.leadMagnet ? "*, mkt_lm_visitas!inner(id)" : "*", { count: "estimated" }).eq("empresa_id", eid);
+  if (f.leadMagnet) q = q.eq("mkt_lm_visitas.pagina_id", f.leadMagnet).not("mkt_lm_visitas.lead_at", "is", null);
+  if (f.etiqueta) q = q.contains("etiquetas", [f.etiqueta]);
   const t = limpio(f.q ?? "");
   if (t) q = q.or(`nombre.ilike.%${t}%,instagram.ilike.%${t}%,email.ilike.%${t}%,telefono.ilike.%${t}%`);
   if (f.etapas?.length) q = q.in("etapa", f.etapas);
@@ -24,6 +27,12 @@ export async function leerPersonas(eid: string, f: FiltroPersonas): Promise<{ fi
   const { data, error, count } = await q.order(col, { ascending: false, nullsFirst: false }).range(p * POR_PAGINA, p * POR_PAGINA + POR_PAGINA - 1);
   fallo(error);
   return { filas: (data ?? []) as PersonaCrm[], total: count ?? 0 };
+}
+
+/** Lead magnets de la empresa, para el filtro. Vacío si aún no existen. */
+export async function leerLeadMagnets(eid: string): Promise<{ id: string; nombre: string; slug: string }[]> {
+  const { data } = await supabase().from("mkt_lm_paginas").select("id,nombre,slug").eq("empresa_id", eid).order("nombre");
+  return data ?? [];
 }
 
 export type FiltroSetting = { q?: string; paso?: string; fuente?: string; desde?: string; pagina?: number };
@@ -96,18 +105,19 @@ export async function marcarSeguimiento(eid: string, destino: { persona?: string
 export type Reel = { ig_media_id: string; permalink: string | null; portada: string | null; thumbnail_url: string | null; caption: string | null; publicado: string | null; tipo: string | null; idea: string | null; gancho: string | null; alcance: number | null };
 export type Toque = { conv_id: string; ig_media_id: string; cta: string | null; via: string; at: string };
 export type CitaCrm = Cita & { via?: { tipo: string; detalle: string | null; ref?: string | null; at?: string } | null };
-export type TodoPersona = { convs: ConvCrm[]; llamadas: LlamadaCrm[]; citas: CitaCrm[]; toques: Toque[]; reels: Record<string, Reel>; vias: Via[];
+export type TodoPersona = { convs: ConvCrm[]; llamadas: LlamadaCrm[]; citas: CitaCrm[]; toques: Toque[]; reels: Record<string, Reel>; vias: Via[]; leadMagnets: LeadMagnetHecho[];
   /** Lo que ha hecho el lead en la app (abre el enlace, deja datos, reserva…): las notas internas automáticas. */
   actividad?: { at: string; texto: string }[] };
 
 /** Todo lo de una persona: conversaciones, llamadas (histórico y app), publicaciones por las que escribió. */
 export async function leerTodoPersona(eid: string, pid: string, reelId?: string | null): Promise<TodoPersona> {
   const sb = supabase();
-  const [c, l, ci, ac] = await Promise.all([
+  const [c, l, ci, ac, lm] = await Promise.all([
     sb.from("mkt_leads").select("*").eq("persona_id", pid).order("primer_at"),
     sb.from("mkt_crm_llamadas").select("*").eq("persona_id", pid).order("llamada_at", { ascending: false, nullsFirst: false }),
     sb.from("mkt_citas").select("*").eq("persona_id", pid).order("inicio", { ascending: false }),
     sb.from("mkt_mensajes").select("at,texto").eq("persona_id", pid).eq("canal", "NOTA").eq("origen", "lead").is("borrado_at", null).order("at", { ascending: false }).limit(100),
+    sb.from("mkt_lm_visitas").select("id,lead_at,respuestas,acepta,mkt_lm_paginas(nombre,slug,palabra)").eq("persona_id", pid).not("lead_at", "is", null).order("lead_at", { ascending: false }),
   ]);
   fallo(c.error); fallo(l.error); fallo(ci.error);
   const convs = (c.data ?? []) as ConvCrm[];
@@ -121,7 +131,7 @@ export async function leerTodoPersona(eid: string, pid: string, reelId?: string 
   const vr = await sb.rpc("mkt_crm_vias", { pid });
   const vias = (vr.error ? [] : vr.data ?? []) as Via[];
   const ids = [...new Set([...toques.map((x) => x.ig_media_id), ...vias.filter((v) => v.tipo === "reel" && v.ref).map((v) => v.ref!), ...(reelId ? [reelId] : [])])];
-  return { convs, llamadas: (l.data ?? []) as LlamadaCrm[], citas: (ci.data ?? []) as CitaCrm[], toques, reels: await leerReels(eid, ids), vias,
+  return { convs, llamadas: (l.data ?? []) as LlamadaCrm[], citas: (ci.data ?? []) as CitaCrm[], toques, reels: await leerReels(eid, ids), vias, leadMagnets: ((lm.error ? [] : lm.data) ?? []) as unknown as LeadMagnetHecho[],
     actividad: ((ac.error ? [] : ac.data) ?? []) as { at: string; texto: string }[] };
 }
 export async function leerReels(eid: string, ids: string[]): Promise<Record<string, Reel>> {
