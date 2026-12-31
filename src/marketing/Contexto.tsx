@@ -2,6 +2,7 @@
 // Estado compartido del módulo: sesión del equipo, piezas y lead magnets (en tiempo real),
 // acciones de guardado con «Deshacer» y los diálogos (ficha, vista del reel, lead magnet).
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 import { cargarSesion, puedeEditar, type Sesion } from "./datos/sesion";
 import { borrarPieza, guardarPieza, leerPiezas, suscribirPiezas } from "./datos/piezas";
 import { guardarLM, leerLMs, suscribirLMs } from "./datos/leadmagnets";
@@ -17,7 +18,9 @@ export type Dialogo =
   | null;
 
 type Ctx = {
-  sesion: Sesion; editor: boolean; admin: boolean; P: Proceso; L: ListasOk;
+  sesion: Sesion; /** Puede cambiar cosas en la pantalla en la que está. */ editor: boolean; admin: boolean;
+  /** Puede cambiar cosas de ese apartado (para lo que se enseña dentro de la pantalla de otro). */
+  edita: (apartado: string) => boolean; P: Proceso; L: ListasOk;
   piezas: Map<string, Pieza>; lista: Pieza[]; piezasListas: boolean; lms: Map<string, LeadMagnet>;
   /** Sube cada vez que se cargan los nombres de los orígenes de Instagram. */
   origenesV: number;
@@ -43,6 +46,7 @@ const msgError = (e: unknown) => (e as Error)?.message || String(e);
 
 export function MarketingProvider({ children }: { children: React.ReactNode }) {
   const [estado, setEstado] = useState<"cargando" | "sin-acceso" | "error" | Sesion>("cargando");
+  const ruta = usePathname();
   const [piezas, setPiezas] = useState<Map<string, Pieza>>(new Map());
   const [piezasListas, setPiezasListas] = useState(false);
   const [origenesV, setOrigenesV] = useState(0); // cambia al cargar los nombres de los orígenes (CRM, Contenidos…)
@@ -135,10 +139,10 @@ export function MarketingProvider({ children }: { children: React.ReactNode }) {
 
   const valor = useMemo<Ctx | null>(() => (typeof estado === "object"
     ? {
-      sesion: estado, editor: puedeEditar(estado), admin: estado.rol === "admin", P, L, piezas, lista, piezasListas, lms, origenesV,
+      sesion: estado, editor: puedeEditar(estado, ruta), admin: estado.rol === "admin", edita: (a: string) => estado.editables.includes(a), P, L, piezas, lista, piezasListas, lms, origenesV,
       aviso, actualizarSesion, guardar, borrar, cambiarEstado, mover, guardarLeadMagnet, dialogo, abrir,
     } : null),
-  [estado, P, L, piezas, lista, piezasListas, lms, origenesV, aviso, actualizarSesion, guardar, borrar, cambiarEstado, mover, guardarLeadMagnet, dialogo]);
+  [estado, ruta, P, L, piezas, lista, piezasListas, lms, origenesV, aviso, actualizarSesion, guardar, borrar, cambiarEstado, mover, guardarLeadMagnet, dialogo]);
 
   if (estado === "cargando") return <div className="center">Cargando…</div>;
   if (estado === "error") return <div className="center"><p>No se pudo conectar. Recarga la página.</p></div>;

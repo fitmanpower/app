@@ -3,7 +3,6 @@
 // desglose por persona o sistema de captación y la vista anual mes a mes. Datos de mkt_metricas_mes (leídos de los Sheets).
 import { useEffect, useMemo, useState } from "react";
 import { useMarketing } from "@/marketing/Contexto";
-import { puedeEditar } from "@/marketing/datos/sesion";
 import { panel as infoPanel, type PanelId } from "./catalogo";
 import { datosDe, guardarCfg, leerCfg, leerFilas, leerObjetivos, miNombre, type CfgPanel, type FilaMes } from "./datos";
 import { PanelOkr } from "./Okr";
@@ -15,7 +14,7 @@ const SIN_OBJ: Objetivos = { mes: new Map(), anio: new Map() };
 const norm = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
 
 export function VistaPanel({ id }: { id: Exclude<PanelId, "ceo" | "marketing"> }) {
-  const { sesion, aviso } = useMarketing();
+  const { sesion, editor, aviso } = useMarketing();
   const eid = sesion.empresaId, info = infoPanel(id);
   const hoy = new Date();
   const [anio, setAnio] = useState(hoy.getFullYear());
@@ -84,7 +83,7 @@ export function VistaPanel({ id }: { id: Exclude<PanelId, "ceo" | "marketing"> }
             })}
           </select></label>
         )}
-        {puedeEditar(sesion) && <button type="button" className="btn ghost" onClick={() => setPers(true)}>⚙ Personalizar</button>}
+        {editor && <button type="button" className="btn ghost" onClick={() => setPers(true)}>⚙ Personalizar</button>}
       </div>
       {propio && yo !== undefined && !dimPropia && filas && (
         <div className="empty">No encuentro tus números en el Sheet con tu nombre del equipo ({yo ?? "sin nombre"}). Pide a un administrador que revise que se escribe igual.</div>

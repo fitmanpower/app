@@ -56,7 +56,7 @@ export function FichaCita({ cita, agendas, equipo, onCerrar, onCambio }: {
   cita: Pick<Cita, "id" | "inicio" | "fin" | "estado" | "nombre">; agendas: Agenda[]; equipo: Persona[];
   onCerrar: () => void; onCambio: (c: Llamada) => void;
 }) {
-  const { sesion, editor, aviso } = useMarketing();
+  const { sesion, edita, aviso } = useMarketing(), editor = edita("calendarios");
   const eid = sesion.empresaId;
   const inicial = cita as Partial<Llamada> & Pick<Cita, "id" | "inicio" | "fin" | "estado" | "nombre">;
   const [c, setC] = useState<Llamada>({ notas_closer: [], respuestas: [], motivos: [], ...inicial } as Llamada);

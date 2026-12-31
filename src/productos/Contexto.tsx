@@ -16,9 +16,9 @@ export function useProductos() {
 }
 
 export function ProductosProvider({ children }: { children: React.ReactNode }) {
-  const { sesion, editor, aviso } = useMarketing();
+  const { sesion, edita: editaAp, aviso } = useMarketing();
   const eid = sesion.empresaId;
-  const edita = editor && sesion.apartados.includes("productos");
+  const edita = editaAp("productos");
   const [cat, setCat] = useState<Catalogo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [hoy] = useState(hoyLocal);
