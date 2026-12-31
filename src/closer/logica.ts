@@ -75,6 +75,15 @@ export const faltaAlta = (l: LlamadaCloser) => esCierre(l) && Object.values(chec
 export const inicioDia = (d = new Date()) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
 export const finDia = (d = new Date()) => { const x = new Date(d); x.setHours(23, 59, 59, 999); return x; };
 export const esHoy = (s: string | null | undefined) => !!s && new Date(s).toDateString() === new Date().toDateString();
+/** Pasos para apuntar una venta o una reserva. */
+export type PasoCierre = "resultado" | "producto" | "pago" | "alta";
+export const PASOS_CIERRE: { k: PasoCierre; t: string }[] = [{ k: "resultado", t: "Resultado" }, { k: "producto", t: "Producto" }, { k: "pago", t: "Pago" }, { k: "alta", t: "Alta" }];
+/** Por dónde se empieza: lo que ya se sabe no se vuelve a preguntar. */
+export function pasoInicial(l: Pick<LlamadaCloser, "estado" | "oferta_id">, inicial: string | null | undefined, exigir?: boolean): PasoCierre {
+  if (inicial !== "cerrada" && inicial !== "reserva") return "resultado";
+  if (exigir) return !l.oferta_id ? "producto" : "alta";
+  return l.estado === "reserva" && inicial === "cerrada" && l.oferta_id ? "pago" : "producto";
+}
 /** Follow-up: vencido (antes de hoy), hoy o futuro. */
 export function fupEstado(s: string | null | undefined): "vencido" | "hoy" | "futuro" | null {
   if (!s) return null;
@@ -83,7 +92,7 @@ export function fupEstado(s: string | null | undefined): "vencido" | "hoy" | "fu
   if (f <= finDia()) return "hoy";
   return "futuro";
 }
-export const fupAbierto = (l: Pick<LlamadaCloser, "estado" | "fup_at">) => CON_DIA.includes(l.estado) && !!l.fup_at;
+export const fupAbierto = (l: Pick<LlamadaCloser, "estado" | "fup_at">) => (CON_DIA.includes(l.estado) || l.estado === "reserva") && !!l.fup_at;
 
 // ───── Lo importante que falta (sale en rojo) ─────
 type ParaFaltas = Pick<LlamadaCloser, "estado" | "inicio" | "fup_at" | "resultado_motivo" | "tipo_lead" | "contratado" | "recolectado" | "pago_ok" | "inicio_programa" | "coach" | "grupo_wa"> & { fin?: string | null };
@@ -219,6 +228,7 @@ export function tocaEscribir(l: LlamadaCloser, nosAt: number | null): string | n
   const escrito = (desde: number) => nosAt != null && nosAt >= desde;
   if (fupAbierto(l)) {
     const fe = fupEstado(l.fup_at);
+    if (l.estado === "reserva") return fe !== "futuro" && !escrito(inicioDia(new Date(l.fup_at!)).getTime()) ? "Tiene que pagar el resto: escríbele" : null;
     if (fe !== "futuro" && !escrito(inicioDia(new Date(l.fup_at!)).getTime())) return fe === "hoy" ? "Follow-up de hoy: escríbele" : "Follow-up vencido: escríbele";
     return null;
   }

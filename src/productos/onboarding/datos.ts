@@ -113,10 +113,18 @@ export async function leerOnboardings(eid: string, de: { compras?: string[]; id?
 /** Sin nada, las ventas activas sin onboarding. Con una compra (o su llamada), solo esa. */
 export async function leerVentas(eid: string, de: { compra?: string; cita?: string } = {}): Promise<VentaOnb[]> {
   let compra = de.compra;
-  if (de.cita) { const { data, error } = await supabase().from("mkt_compras").select("id").eq("cita_id", de.cita).eq("estado", "activa").limit(1); fallo(error); compra = data?.[0]?.id as string | undefined; if (!compra) return []; }
+  if (de.cita) { const { data, error } = await supabase().from("mkt_compras").select("id").eq("cita_id", de.cita).in("estado", ["activa", "reserva"]).limit(1); fallo(error); compra = data?.[0]?.id as string | undefined; if (!compra) return []; }
   const { data, error } = await supabase().rpc("mkt_onb_ventas", { eid, p_compra: compra ?? null });
   if (aunNo(error)) return [];
   fallo(error); return (data ?? []) as VentaOnb[];
+}
+/** El onboarding de la venta de cada llamada. */
+export async function onboardingsDeCitas(eid: string, citas: string[]): Promise<Map<string, Onboarding>> {
+  const de = new Map<string, string>(), m = new Map<string, Onboarding>();
+  for (let i = 0; i < citas.length; i += 200) { const { data, error } = await supabase().from("mkt_compras").select("id,cita_id").eq("empresa_id", eid).in("cita_id", citas.slice(i, i + 200)); fallo(error); for (const x of data ?? []) de.set(x.id as string, x.cita_id as string); }
+  const ids = [...de.keys()];
+  for (let i = 0; i < ids.length; i += 200) for (const o of await leerOnboardings(eid, { compras: ids.slice(i, i + 200) })) if (!m.has(de.get(o.compra_id!)!)) m.set(de.get(o.compra_id!)!, o);
+  return m;
 }
 export async function leerArchivos(id: string): Promise<Archivo[]> {
   const { data, error } = await supabase().from("mkt_onb_archivos").select("id,paso,pieza,ruta,nombre,mime").eq("onboarding_id", id).eq("listo", true).order("created_at");
@@ -181,6 +189,8 @@ type Venta = { empresa: string; compra: string; plantilla: string };
 export const preparar = (v: Venta) => llamar<Preparado>("preparar", v, true);
 export type Empezado = { id: string; enlace: string; /** Lo que ya está haciendo solo. */ hace?: string[] };
 export const empezar = (v: Venta & { grupo?: ModoGrupo }) => llamar<Empezado>("crear", v, true);
+/** Ha pagado una reserva: solo se crea su grupo. */
+export const reservar = (v: Venta) => llamar<{ id: string }>("reservar", v, true);
 /** Un enlace para alguien que no tiene una venta: basta con su nombre. */
 export type SinVenta = { empresa: string; plantilla: string; nombre: string; telefono?: string; email?: string; programa?: string; coach?: string; /** El contrato ya preparado que firma dentro. */ contrato?: string | null; /** También el grupo, los mensajes y los emails. */ auto: boolean };
 export const sacarEnlace = (v: SinVenta) => llamar<Empezado>("enlace", v, true);
@@ -189,6 +199,7 @@ export const leerRespuestas = (id: string) => llamar<{ texto: string; salud: boo
 export const llevarGrupo = (id: string, modo: "nuevo" | "previo" | "enlace" | "faltan" | "dentro", url?: string) => llamar<{ grupo: Grupo }>("grupo", { id, modo, url }, true);
 export const marcarPaso = (id: string, paso: string, hecho: boolean) => llamar<{ terminado: boolean }>("marcar", { id, paso, hecho }, true);
 export const repetirAccion = (id: string, que: string) => llamar<{ accion?: Resultado }>("repetir", { id, que }, true);
+export const hechoAMano = (id: string, que: string) => llamar<{ ok: true }>("amano", { id, que }, true);
 export const reenviar = (id: string) => llamar<{ para: string }>("reenviar", { id }, true);
 export const anular = (id: string) => llamar<{ ok: true }>("anular", { id }, true);
 /** Qué escribiría la IA si el cliente hubiera dicho eso. No manda nada. */
