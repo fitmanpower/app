@@ -53,13 +53,12 @@ export function EnviaDesde({ s, opciones, elegir }: { s: SalidaWa | null; opcion
 
 /** Elegir una plantilla aprobada, rellenar sus huecos y enviarla. */
 export function EnviarPlantilla({ empresa, numero, alEnviar, boton = "Enviar plantilla", disabled }: {
-  empresa: string; numero: string; alEnviar: (p: { nombre: string; idioma: string; valores: string[] }) => Promise<void>; boton?: string; disabled?: boolean;
+  empresa: string; numero: string; /** No se espera: el mensaje sale por detrás. false = falta algo por rellenar. */ alEnviar: (p: { nombre: string; idioma: string; valores: string[] }, vista: string) => void | false; boton?: string; disabled?: boolean;
 }) {
   const [lista, setLista] = useState<PlantillaWa[] | null>(null);
   const [error, setError] = useState("");
   const [sel, setSel] = useState("");
   const [valores, setValores] = useState<string[]>([]);
-  const [ocupado, setOcupado] = useState(false);
   useEffect(() => {
     let vivo = true;
     leerPlantillas(empresa, numero).then((l) => vivo && setLista(l), (e) => vivo && setError((e as Error).message));
@@ -69,10 +68,10 @@ export function EnviarPlantilla({ empresa, numero, alEnviar, boton = "Enviar pla
   const p = lista?.find((x) => clave(x) === sel);
   const vista = p ? p.cuerpo.replace(/\{\{\s*(\w+)\s*\}\}/g, (t, k) => valores[p.variables.indexOf(k)]?.trim() || t) : "";
   const listo = !!p && !p.no_vale && p.variables.every((_, i) => valores[i]?.trim());
-  const enviar = async () => {
-    if (!p || !listo || ocupado) return;
-    setOcupado(true);
-    try { await alEnviar({ nombre: p.nombre, idioma: p.idioma, valores: p.variables.map((_, i) => valores[i].trim()) }); } finally { setOcupado(false); }
+  const entera = p ? [p.cabecera, vista, p.pie].filter(Boolean).join("\n\n") : "";
+  const enviar = () => {
+    if (!p || !listo || alEnviar({ nombre: p.nombre, idioma: p.idioma, valores: p.variables.map((_, i) => valores[i].trim()) }, entera) === false) return;
+    setSel(""); setValores([]); // así un doble clic no la manda dos veces
   };
   if (error) return <p className="crm-adj-error">No se pudieron leer las plantillas: {error}</p>;
   if (!lista) return <p className="meta">Leyendo las plantillas aprobadas…</p>;
@@ -85,8 +84,8 @@ export function EnviarPlantilla({ empresa, numero, alEnviar, boton = "Enviar pla
           {lista.map((x) => <option key={clave(x)} value={clave(x)} disabled={!!x.no_vale}>{x.nombre} ({x.idioma}){x.no_vale ? `: ${x.no_vale}` : ""}</option>)}
         </select></label>
       {p?.variables.map((v, i) => <label key={v}>Hueco {`{{${v}}}`}<input value={valores[i] ?? ""} onChange={(e) => setValores((x) => p.variables.map((_, j) => (j === i ? e.target.value : x[j] ?? "")))} /></label>)}
-      {p && <div className="wa-plantilla-vista">{[p.cabecera, vista, p.pie].filter(Boolean).join("\n\n")}</div>}
-      <button type="button" className="btn primary" disabled={!listo || ocupado || disabled} onClick={() => void enviar()}>{ocupado ? "Enviando…" : boton}</button>
+      {p && <div className="wa-plantilla-vista">{entera}</div>}
+      <button type="button" className="btn primary" disabled={!listo || disabled} onClick={enviar}>{boton}</button>
     </div>
   );
 }

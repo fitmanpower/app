@@ -2,17 +2,19 @@
 // Conversaciones (apartado propio del menú): como FunnelChat. A la izquierda las conversaciones ordenadas por el último mensaje (se mueven solas cuando
 // alguien escribe), en el centro el chat para leer y escribir, y a la derecha lo esencial de la persona con enlace a su ficha.
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useMarketing } from "@/marketing/Contexto";
 import { MiWhatsapp } from "./MiWhatsapp";
 import { EnviarPlantilla, useOficiales } from "./WaOficial";
-import { crearGrupo, leerCloser, leerNumerosUso, nuevaConversacion, type FiltroNumeros, type NumeroUso, type Uso, escucharGrupos, escucharMensajes, grupoNoLeido, leerBandeja, leerBandejaMia, marcarNoLeido, leerEtiquetas, leerGrupos, pedirFotos, type FiltroBandeja, type GrupoWa } from "../datos";
+import { crearGrupo, leerCloser, leerNumerosUso, nuevaConversacion, type FiltroNumeros, type NumeroUso, type Uso, escucharGrupos, escucharMensajes, grupoNoLeido, leerBandeja, leerBandejaMia, marcarNoLeido, leerEtiquetas, leerGrupos, pedirFotos, type FiltroBandeja, type GrupoWa, type MensajeGuardado } from "../datos";
+import { alCambiarPendientes, descartar, encolar, escucharEnvios, pendientesDe, reintentar } from "../envios";
 import { nombreDe, type PersonaCrm } from "../tipos";
 import { useRetraso } from "./Cabecera";
 import { Conversacion } from "./Conversacion";
 import { IcoMicro, IcoReloj } from "./Iconos";
 import { Avatar, Etiqueta, PanelChat, colorEtiqueta } from "./PanelChat";
 
+const SIN_ENVIOS: MensajeGuardado[] = [];
 type Filtro = NonNullable<FiltroBandeja["filtro"]> | "grupos";
 // Cada apartado tiene sus filtros: Setting (chats individuales de Instagram y WhatsApp), Closer (personas que han agendado) y Soporte (grupos).
 const FILTROS: Record<Uso, { k: Filtro; t: string }[]> = {
@@ -134,6 +136,11 @@ export function VistaBandeja({ modo = "setting" }: { modo?: Uso }) {
   const grupo = useMemo(() => (selG ? { jid: selG, nombre: gNombre } : undefined), [selG, gNombre]);
   const abierto = sel || selG;
 
+  // Al acabar de salir una conversación nueva se abre su chat, salvo que ya se esté en otro: entonces solo se avisa.
+  const alSalir = useRef<(p: string | null | undefined, tel: string, mal: string) => void>(() => {});
+  useEffect(() => { alSalir.current = (p, tel, mal) => { if (p && !abierto) abrir(p); else aviso(mal ? `El mensaje a ${tel} no ha salido bien: ${mal}` : `Enviado a ${tel}. Lo tienes arriba en la lista`); }; });
+  useEffect(() => escucharEnvios(claveNueva(modo), (m) => { if (m) alSalir.current(m.persona_id, "+" + (m.contacto ?? ""), ["fallido", "revisar"].includes(m.estado ?? "") ? m.error || "revísalo en su chat" : ""); }), [modo]);
+
   // Fotos de perfil: se piden una vez por persona o grupo si no hay o tienen más de 3 días (los enlaces de WhatsApp e Instagram caducan).
   const pedidas = useRef(new Set<string>());
   useEffect(() => {
@@ -187,6 +194,7 @@ export function VistaBandeja({ modo = "setting" }: { modo?: Uso }) {
           )}
           {etq && <div className="cv-etqs"><Etiqueta t={etq} quitar={() => { setPagina(0); setEtq(""); }} /></div>}
         </div>
+        <NuevasSaliendo modo={modo} />
         {filtro === "grupos" ? <ul>
           {grupos?.filter((g) => !sinLeerG || g.sin_leer > 0).map((g) => (
             <li key={g.jid}>
@@ -231,15 +239,27 @@ export function VistaBandeja({ modo = "setting" }: { modo?: Uso }) {
         </> : <div className="cv-nada wa-fondo"><p>Elige una conversación de la lista.</p></div>}
       </section>
 
-      {nueva && <NuevaConversacion modo={modo} alCerrar={() => setNueva(false)} alCrear={(r) => { setNueva(false); if (r.grupo) { setGrupos(null); abrirG(r.grupo); } else if (r.persona) abrir(r.persona); }} />}
+      {nueva && <NuevaConversacion modo={modo} alCerrar={() => setNueva(false)} alCrear={(r) => { setNueva(false); setGrupos(null); abrirG(r.grupo); }} />}
       <PanelChat key={sel ?? selG ?? ""} persona={sel ? persona : null} grupo={selG ? grupoSel : null} todas={todas} alCambiar={cambiado} />
     </div>
   );
 }
 
+const claveNueva = (modo: Uso) => "nueva:" + modo;
+/** Conversaciones nuevas que se están enviando o que fallaron: aún no tienen chat, así que se ven encima de la lista. */
+function NuevasSaliendo({ modo }: { modo: Uso }) {
+  const k = claveNueva(modo);
+  const l = useSyncExternalStore(useCallback((f: () => void) => alCambiarPendientes(k, f), [k]), () => pendientesDe(k), () => SIN_ENVIOS);
+  return <>{l.map((m) => (
+    <p key={m.mid} className="cv-saliendo" role="status">{m.fallo
+      ? <span className="wa-mal">No se envió a {m.contacto}. {m.fallo} <button type="button" className="wa-fallo" onClick={() => reintentar(k, m.mid)}>Reintentar</button><button type="button" className="wa-fallo" onClick={() => descartar(k, m.mid)}>Descartar</button></span>
+      : <><IcoReloj t={13} />Enviando a <b>{m.contacto}</b></>}</p>
+  ))}</>;
+}
+
 /** Empezar una conversación: un WhatsApp a un teléfono (Setting y Closer) o un grupo nuevo con la clienta y su coach (Soporte). */
-function NuevaConversacion({ modo, alCerrar, alCrear }: { modo: Uso; alCerrar: () => void; alCrear: (r: { persona?: string; grupo?: string }) => void }) {
-  const { sesion } = useMarketing();
+function NuevaConversacion({ modo, alCerrar, alCrear }: { modo: Uso; alCerrar: () => void; alCrear: (r: { grupo: string }) => void }) {
+  const { sesion, aviso } = useMarketing();
   const [tel, setTel] = useState("");
   const [tel2, setTel2] = useState("");
   const [nombre, setNombre] = useState("");
@@ -251,17 +271,23 @@ function NuevaConversacion({ modo, alCerrar, alCrear }: { modo: Uso; alCerrar: (
   const [desde, setDesde] = useState("");
   const oficiales = useOficiales(sesion.empresaId).filter((o) => o.activo && o.uso === modo);
   const listo = grupo ? !!nombre.trim() && tel.replace(/\D/g, "").length >= 9 : tel.replace(/\D/g, "").length >= 9 && !!texto.trim();
-  const conPlantilla = async (plantilla: { nombre: string; idioma: string; valores: string[] }) => {
-    setError("");
-    if (tel.replace(/\D/g, "").length < 9) { setError("Pon el teléfono con prefijo"); return; }
-    try { const m = await nuevaConversacion(sesion.empresaId, tel, "", modo, { numero: desde, clave: crypto.randomUUID(), plantilla }); alCrear({ persona: m.persona_id ?? undefined }); }
-    catch (e) { setError((e as Error).message); }
+  // La ventana se cierra al momento y el mensaje sale por detrás.
+  const mandar = (t: string, vista: string, plantilla?: { nombre: string; idioma: string; valores: string[] }) => {
+    const clave = `local:${crypto.randomUUID()}`;
+    void encolar(claveNueva(modo), { mid: clave, at: new Date().toISOString(), nos: true, texto: vista, canal: "WA", contacto: tel.trim() },
+      () => nuevaConversacion(sesion.empresaId, tel, t, modo, plantilla ? { numero: desde, clave, plantilla } : { clave }),
+      { alFallar: (e) => aviso(`No se envió a ${tel.trim()}: ${e}. Puedes reintentarlo en ${TITULO[modo]}`) });
+    alCerrar();
+  };
+  const conPlantilla = (plantilla: { nombre: string; idioma: string; valores: string[] }, vista: string) => {
+    if (tel.replace(/\D/g, "").length < 9) { setError("Pon el teléfono con prefijo"); return false; }
+    mandar("", vista, plantilla);
   };
   const crear = async () => {
+    if (!grupo) { mandar(texto.trim(), texto.trim()); return; }
     setOcupado(true); setError("");
     try {
-      if (grupo) alCrear({ grupo: await crearGrupo(sesion.empresaId, nombre.trim(), [tel, tel2].filter((x) => x.replace(/\D/g, "").length >= 9)) });
-      else { const m = await nuevaConversacion(sesion.empresaId, tel, texto.trim(), modo); alCrear({ persona: m.persona_id ?? undefined }); }
+      alCrear({ grupo: await crearGrupo(sesion.empresaId, nombre.trim(), [tel, tel2].filter((x) => x.replace(/\D/g, "").length >= 9)) });
     } catch (e) { setError((e as Error).message); }
     setOcupado(false);
   };

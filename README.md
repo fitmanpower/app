@@ -94,6 +94,11 @@ en su cabecera): el árbol de pasos se aplana al guardar y `mkt_em_tick` mueve a
 que añadirlo también en SQL (`mkt_em_mover` o `mkt_em_regla`).
 El cupo diario, las bajas y el freno por rebotes o quejas están en SQL. Direcciones públicas: `/ec` clic, `/eo` apertura, `/eb` baja.
 
+## Enviar desde Conversaciones
+Al enviar (texto, archivo, plantilla o conversación nueva) el mensaje se ve al momento con un relojito y sale por detrás: `src/crm/envios.ts` guarda lo que está saliendo
+fuera de la pantalla, así que se puede seguir escribiendo o cambiar de chat. En cada chat salen de uno en uno y en orden; los archivos van por otra fila. Si uno falla se queda
+en su chat con «Reintentar» (misma clave: por la API oficial no sale dos veces) y «Descartar». Nada se reenvía solo.
+
 ## WhatsApp por la API oficial de Meta
 La función `mkt-wa-oficial` (desplegar con `verify_jwt = false`; explicada en su cabecera) es el único sitio que envía por la API oficial.
 Calendarios, Formularios, Comunidades y Conversaciones se lo piden con `_compartido/wa-oficial.ts` (después de cambiarlo, `npm run copiar-wa-oficial`).
