@@ -14,6 +14,7 @@
 //   POST ?accion=tick      (cron o entrada en un grupo, x-sync-key) {jid?}   {siguientes: true}: pone los programas enlazados que ya tocan
 // Despliegue con verify_jwt = false: la función valida el JWT, el enlace del cliente o la clave del cron.
 // El enlace puede acabar en un grupo de WhatsApp: con él nunca se devuelve lo que el cliente respondió ni sus fotos.
+import { edita } from "./permisos.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { abierto, accionesDe, avance, completo, conBase, conIA, cuenta, cumple, diaInicio, EJEMPLO, emailValido, espera, estaDentro, grupoDe, GRUPO_BASE, hayApp, pantallaAlDia, participantes, pendiente, quienEntra, rellenar, rellenarPantallas, resumenAccion, tel9, telWa, tocan, sinOcultos, sinVenta, webFuera, type Media, type Accion, type CfgGrupo, type Contenido, type Grupo, type Hechos, type Marcha, type Momento, type Paso, type Regla, type Resultado } from "./onboarding.ts";
 import { enviar as enviarEmail } from "./correo.ts";
@@ -540,9 +541,8 @@ async function borrador(req: Request, p: P) {
 }
 /** Solo quien puede cambiar los onboardings: cada vez que se usa la IA tiene un coste. */
 async function cambia(req: Request, eid: string) {
-  const s = await sesion(req); if (!UUID.test(eid)) throw new Aviso("Falta la empresa");
-  const [{ data: m, error }, { data: v, error: e2 }] = await Promise.all([s.suya.rpc("mkt_es_miembro", { eid, puede_editar: true }), s.suya.rpc("mkt_ve_apartado", { eid, ap: "productos" })]); mal(error); mal(e2);
-  if (!m || !v) throw new Aviso("No tienes permiso para cambiar los onboardings", 403);
+  await sesion(req); if (!UUID.test(eid)) throw new Aviso("Falta la empresa");
+  if (!(await edita(req, eid, ["productos"]))) throw new Aviso("No tienes permiso para cambiar los onboardings", 403);
 }
 async function ilustrar(req: Request, p: P) {
   const eid = String(p.empresa), que = corto(p.que, 700); await cambia(req, eid);

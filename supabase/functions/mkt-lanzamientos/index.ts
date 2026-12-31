@@ -3,6 +3,7 @@
 //   POST ?accion=tick                (x-sync-key, cron mkt_lanz_tick cada 10 min)
 //   POST ?accion=buscar {empresa}    (sesión de un editor) lo mismo, al pulsar «Buscar en YouTube»
 // Despliegue con verify_jwt = false: la función valida la sesión o la clave.
+import { edita } from "./permisos.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { emparejar, type Clase, type Directo } from "./emparejar.ts";
 
@@ -80,8 +81,7 @@ Deno.serve(async (req) => {
       const body = await req.json().catch(() => ({})), eid = String(body.empresa ?? "");
       const { data: u } = await db.auth.getUser(req.headers.get("authorization")?.replace(/^Bearer /, "") ?? "");
       if (!u.user) return json({ error: "Sin sesión" }, 401);
-      const { data: m } = await db.from("mkt_miembros").select("rol").eq("empresa_id", eid).eq("user_id", u.user.id).maybeSingle();
-      if (!m || !["admin", "editor"].includes(m.rol)) return json({ error: "Sin permiso" }, 403);
+      if (!(await edita(req, eid, ["embudos"]))) return json({ error: "Sin permiso" }, 403);
       return json(await buscar(eid));
     }
     return json({ error: "Acción desconocida" }, 400);

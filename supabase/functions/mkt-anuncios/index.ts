@@ -5,6 +5,7 @@
 //   POST ?accion=presupuesto (JWT editor, {empresa, id, euros})                   presupuesto diario de un conjunto o campaña
 //   POST ?accion=duplicar    (JWT editor, {empresa, id, nivel: ad|adset|campaign}) copia en pausa
 //   POST ?accion=renombrar   (JWT editor, {empresa, id, nombre})
+import { edita } from "./permisos.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const G = "https://graph.facebook.com/v23.0";
@@ -141,8 +142,7 @@ async function editor(req: Request, eid: string) {
   if (!jwt) throw new Error("Sin sesión");
   const { data, error } = await db.auth.getUser(jwt);
   if (error || !data.user) throw new Error("Sesión no válida");
-  const { data: m } = await db.from("mkt_miembros").select("rol").eq("empresa_id", eid).eq("user_id", data.user.id).maybeSingle();
-  if (!m || m.rol === "lector") throw new Error("Sin permiso para cambiar anuncios");
+  if (!(await edita(req, eid, ["anuncios"]))) throw new Error("Sin permiso para cambiar anuncios");
 }
 /** El id pertenece a un anuncio, conjunto o campaña de esta empresa (para no tocar nada ajeno). */
 async function esDeLaEmpresa(eid: string, id: string) {

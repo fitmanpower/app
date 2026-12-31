@@ -5,6 +5,7 @@
 //     desde una usuaria IA del elenco (priorizando a quien ya habló) y la pincha.
 //  3. accion = "pulso_participantes": publica comentarios espontáneos naturales de participantes IA durante la clase.
 //  4. accion = "responder_como_clienta": responde ocasionalmente a una oyente real haciéndose pasar por otra asistente.
+import { edita } from "./permisos.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { ia, json, LimiteIA, type Turno } from "./ia.ts";
 
@@ -102,14 +103,14 @@ function similitud(objetivo: string, candidato: string): number {
   return Math.min(1, recall * 0.72 + precision * 0.23 + (esPregunta ? 0.08 : 0));
 }
 
+/** Alguien del equipo que lleva las clases. */
 async function esMiembro(req: Request, empresaId: string): Promise<boolean> {
   const auth = req.headers.get("authorization") ?? "";
   const token = auth.replace(/^Bearer\s+/i, "").trim();
   if (!token) return false;
   const { data: u } = await db.auth.getUser(token);
   if (!u?.user) return false;
-  const { data: m } = await db.from("mkt_miembros").select("rol").eq("empresa_id", empresaId).eq("usuario_id", u.user.id).maybeSingle();
-  return !!m && ["admin", "editor"].includes(m.rol);
+  return await edita(req, empresaId, ["salas"]);
 }
 
 const SCHEMA_RESPONDER = {
