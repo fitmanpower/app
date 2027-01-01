@@ -151,6 +151,7 @@ También es el webhook de Meta: recibe mensajes y estados. No llames a Graph `/m
 ## Comunidades: carpetas y orden de las campañas
 - `mkt_com_carpetas` (`20270215`), una por campaña y sin anidar, como en Lead magnets. Borrar una deja las suyas sin carpeta. Las copias heredan la de la original (disparador `mkt_com_carpeta_heredar`).
 - Orden a mano: `mkt_com_campanas.orden`, lo guarda entero `mkt_com_ordenar`. Vacío = sin colocar, sale primera. La lógica está en `src/comunidades/orden.ts`.
+- El buscador mira el nombre de la campaña y de sus grupos en todas las carpetas, también en las archivadas.
 
 ## Comunidades: mensajes al entrar en un grupo
 Es una regla de la campaña (`auto.reglas`, `accion: "flujo"`): bienvenida, respuesta a quien contesta y repesca a quien no. Solo por la API oficial.

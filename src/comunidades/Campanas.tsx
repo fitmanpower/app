@@ -10,7 +10,7 @@ import {
   cfgGrupo, leerEmbudo, leerTodosNumeros, ofrecidos, leerEnlaces, leerGrupos, leerMetricas, moverGrupos, num, pct, reglasDe, renovarInvitacion, slugDe, subirArchivo, topeDe, vincularGrupos,
   type Campana, type Carpeta, type Embudo, type Enlace, type Grupo, type Metricas as TMetricas, type NumeroTodo,
 } from "./datos";
-import { ORDENES, ordenar, recolocar, type Orden } from "./orden";
+import { coincide, ORDENES, ordenar, recolocar, type Orden } from "./orden";
 import { Modal, type Datos } from "./VistaComunidades";
 import { MensajesCampana } from "./Envios";
 import { ReglasCampana } from "./Automatizaciones";
@@ -42,6 +42,7 @@ function ListaCampanas({ d }: { d: Datos }) {
   const ruta = usePathname();
   const [met, setMet] = useState<Record<string, TMetricas>>({});
   const [nueva, setNueva] = useState(false);
+  const [busca, setBusca] = useState("");
   const [archivadas, setArchivadas] = useState(false);
   // Clave estable: cambiar el orden no vuelve a pedir las métricas.
   const clave = useMemo(() => d.campanas.map((c) => c.id).sort().join(), [d.campanas]);
@@ -63,7 +64,10 @@ function ListaCampanas({ d }: { d: Datos }) {
   const actual = d.carpetas.find((k) => k.id === elegida), sueltas = todas.filter((c) => !c.carpeta_id).length;
   // Si la carpeta que se veía ya no está, se ven todas.
   const vista = actual ? actual.id : elegida === "sin" && sueltas && d.carpetas.length ? "sin" : "";
-  const visibles = vista ? todas.filter((c) => (vista === "sin" ? !c.carpeta_id : c.carpeta_id === vista)) : todas;
+  // Al buscar se miran todas: las de cualquier carpeta y las archivadas.
+  const buscando = !!busca.trim();
+  const gruposDe = (id: string) => d.grupos.filter((g) => g.campana_id === id && !g.fuera);
+  const visibles = buscando ? lista.filter((c) => coincide(busca, c.nombre, ...gruposDe(c.id).map((g) => g.nombre))) : vista ? todas.filter((c) => (vista === "sin" ? !c.carpeta_id : c.carpeta_id === vista)) : todas;
   const ids = visibles.map((c) => c.id);
 
   const hacer = async (f: () => Promise<unknown>, hecho = "") => {
@@ -98,7 +102,7 @@ function ListaCampanas({ d }: { d: Datos }) {
     onDrop: (e: React.DragEvent) => { e.preventDefault(); const c = d.campanas.find((x) => x.id === arrastrada); setArrastrada(null); setEncima(null); if (c) alSoltar(c); },
   });
   const pestana = (k: string, nombre: string, n: number, destino?: string | null) => (
-    <button key={k} type="button" aria-pressed={vista === k} className={encima === "k" + k ? "encima" : ""} onClick={() => setElegida(k)}
+    <button key={k} type="button" aria-pressed={!buscando && vista === k} className={encima === "k" + k ? "encima" : ""} onClick={() => { setElegida(k); setBusca(""); }}
       {...(destino === undefined ? {} : soltar("k" + k, (c) => mover(c, destino)))}>{nombre} <small>{n}</small></button>
   );
 
@@ -106,12 +110,13 @@ function ListaCampanas({ d }: { d: Datos }) {
     <section>
       <div className="com-fila">
         {d.editor && <button type="button" className="btn primary" onClick={() => setNueva(true)}>+ Nueva campaña</button>}
-        <span className="sp" />
+        <input type="search" className="com-busca" value={busca} onChange={(e) => { setBusca(e.target.value); setColocando(false); }} onKeyDown={(e) => { if (e.key === "Escape") setBusca(""); }}
+          placeholder="Buscar campaña o grupo…" aria-label="Buscar campaña o grupo" />
         <label className="com-check"><input type="checkbox" checked={archivadas} onChange={(e) => setArchivadas(e.target.checked)} /> Ver archivadas</label>
         <select aria-label="Ordenar las campañas" value={orden} onChange={(e) => { setOrden(e.target.value); setColocando(false); }}>
           {ORDENES.map(([k, t]) => <option key={k} value={k}>{t}</option>)}
         </select>
-        {d.editor && orden === "mio" && ids.length > 1 && <button type="button" className="btn ghost" aria-pressed={colocando} onClick={() => setColocando(!colocando)}>{colocando ? "Listo" : "Cambiar orden"}</button>}
+        {d.editor && orden === "mio" && !buscando && ids.length > 1 && <button type="button" className="btn ghost" aria-pressed={colocando} onClick={() => setColocando(!colocando)}>{colocando ? "Listo" : "Cambiar orden"}</button>}
       </div>
       {(d.carpetas.length > 0 || d.editor) && <nav className="com-carpetas" aria-label="Carpetas">
         {d.carpetas.length > 0 && pestana("", "Todas", todas.length)}
@@ -119,22 +124,26 @@ function ListaCampanas({ d }: { d: Datos }) {
         {d.carpetas.length > 0 && sueltas > 0 && pestana("sin", "Sin carpeta", sueltas, null)}
         {d.editor && <button type="button" className="nueva" onClick={() => nombrar()}>+ Nueva carpeta</button>}
       </nav>}
-      {actual && d.editor && <div className="com-carpeta"><h2>{actual.nombre}</h2><button type="button" className="btn ghost" onClick={() => nombrar(actual)}>Renombrar</button><button type="button" className="btn ghost" onClick={() => quitar(actual)} aria-label="Borrar carpeta">Borrar</button></div>}
+      {actual && !buscando && d.editor && <div className="com-carpeta"><h2>{actual.nombre}</h2><button type="button" className="btn ghost" onClick={() => nombrar(actual)}>Renombrar</button><button type="button" className="btn ghost" onClick={() => quitar(actual)} aria-label="Borrar carpeta">Borrar</button></div>}
       {colocando && <p className="sis-mut" style={{ margin: "0 0 10px" }}>Arrastra las tarjetas o usa las flechas. Se guarda solo.</p>}
-      {!visibles.length && <div className="sis-vacio">{!actual ? "Aún no hay campañas. Crea la primera: solo hace falta el nombre. Dentro importas tus grupos (o creas nuevos), programas los mensajes y las automatizaciones."
+      {buscando && visibles.length > 0 && <p className="sis-mut" role="status" style={{ margin: "0 0 10px" }}>{visibles.length === 1 ? "1 campaña encontrada" : `${visibles.length} campañas encontradas`}, en todas las carpetas.</p>}
+      {!visibles.length && <div className="sis-vacio">{buscando ? `No hay ninguna campaña ni grupo con «${busca.trim()}».` : !actual ? "Aún no hay campañas. Crea la primera: solo hace falta el nombre. Dentro importas tus grupos (o creas nuevos), programas los mensajes y las automatizaciones."
         : d.campanas.some((c) => c.carpeta_id === actual.id) ? "Aquí solo hay campañas archivadas. Marca «Ver archivadas» para verlas."
         : "Esta carpeta está vacía. Lo que crees ahora se guarda aquí; para mover una que ya tienes, elige la carpeta en su tarjeta."}</div>}
       <div className="com-cards">
         {visibles.map((c, i) => {
           const m = met[c.id];
-          const gs = d.grupos.filter((g) => g.campana_id === c.id && !g.fuera);
+          const gs = gruposDe(c.id);
+          // Si no es por su nombre, se dice qué grupo ha hecho que salga.
+          const grupo = buscando && !coincide(busca, c.nombre) ? gs.find((g) => coincide(busca, c.nombre, g.nombre)) : undefined;
           const abrir = () => router.push(`${ruta}?c=${c.id}`);
           return (
             <div key={c.id} className={"com-card" + (arrastrada === c.id ? " arrastrada" : "") + (encima === c.id && arrastrada !== c.id ? " encima" : "")} role="link" tabIndex={0} onClick={abrir}
               onKeyDown={(e) => { if (e.key === "Enter" && e.target === e.currentTarget) abrir(); }}
               draggable={d.editor && !ocupado} onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", c.nombre); setArrastrada(c.id); }} onDragEnd={() => { setArrastrada(null); setEncima(null); }}
-              {...(orden === "mio" ? soltar(c.id, (x) => void colocar(x.id, c.id)) : {})}>
+              {...(orden === "mio" && !buscando ? soltar(c.id, (x) => void colocar(x.id, c.id)) : {})}>
               <div className="t"><b>{c.nombre}</b><Estado c={c} /></div>
+              {grupo && <small className="sis-mut">Grupo: {grupo.nombre}</small>}
               <div className="com-kpis">
                 <div><b>{num(m?.activos)}</b><small>miembros</small></div>
                 <div><b>{gs.length}</b><small>grupos</small></div>

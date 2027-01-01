@@ -25,3 +25,10 @@ export function recolocar(todas: string[], vistas: string[], id: string, destino
   let i = 0;
   return todas.map((x) => (son.has(x) ? nuevas[i++] : x));
 }
+
+const plano = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+/** Busca sin mirar acentos ni mayúsculas; todas las palabras tienen que estar, en el orden que sea. */
+export function coincide(busca: string, ...textos: (string | null | undefined)[]): boolean {
+  const t = plano(textos.filter(Boolean).join(" · "));
+  return plano(busca).split(/\s+/).filter(Boolean).every((p) => t.includes(p));
+}

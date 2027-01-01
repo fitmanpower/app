@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ordenar, recolocar } from "./orden.ts";
+import { coincide, ordenar, recolocar } from "./orden.ts";
 
 const c = (id: string, orden: number | null, dia: number) => ({ id, nombre: id, orden, created_at: `2026-12-${dia}T10:00:00Z` });
 const ids = (l: { id: string }[]) => l.map((x) => x.id).join(" ");
@@ -22,4 +22,11 @@ test("mover hacia abajo y hacia arriba", () => {
 test("dentro de una carpeta, las de fuera no se mueven", () => {
   assert.deepEqual(recolocar(["x", "a", "y", "b"], ["a", "b"], "b", "a"), ["x", "b", "y", "a"]);
   assert.deepEqual(recolocar(["x", "a"], ["a"], "a", "x"), ["x", "a"]);
+});
+test("buscar no mira acentos, mayúsculas ni el orden de las palabras", () => {
+  assert.ok(coincide("07/01 webinar", "WEBINAR ENERO 07/01"));
+  assert.ok(coincide("dias", "Reto 5 días") && coincide("DÍAS", "reto 5 dias"));
+  assert.ok(coincide("reto vip", "Reto 5 días", null, "Grupo VIP 1"));
+  assert.ok(!coincide("webinar febrero", "WEBINAR ENERO 07/01"));
+  assert.ok(coincide("  ", "lo que sea"));
 });
