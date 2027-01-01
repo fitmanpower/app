@@ -8,6 +8,7 @@ import {
   fechaHora, guardarAjustes, guardarCampana, leerAlertas, leerPrivados, leerTodosNumeros, ofrecidos, probarAlerta, reglasDe, subirArchivo,
   type Ajustes as TAjustes, type Alerta, type Campana, type NumeroTodo, type Regla,
 } from "./datos";
+import { CampoFecha } from "./CampoFecha";
 import { EditorFlujo, flujoNuevo, resumenFlujo, ResultadosFlujo } from "./Flujo";
 import type { Datos } from "./VistaComunidades";
 
@@ -98,7 +99,6 @@ const ACCIONES: Record<Regla["cuando"], { k: Regla["accion"]; t: string }[]> = {
     { k: "nombre", t: "Cambiar el nombre de los grupos" }, { k: "descripcion", t: "Cambiar la descripción" }, { k: "foto", t: "Cambiar la foto" },
   ],
 };
-const local = (s?: string | null) => { if (!s) return ""; const x = new Date(s); return new Date(x.getTime() - x.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
 
 function resumen(r: Regla) {
   const acc = ACCIONES[r.cuando]?.find((a) => a.k === r.accion)?.t ?? r.accion;
@@ -202,7 +202,7 @@ function EditorRegla({ d, c, r: inicial, onCerrar, onGuardar, onFlujo }: { d: Da
             {CUANDO.map((k) => <option key={k.k} value={k.k}>{k.ico} {k.t}</option>)}
           </select>
         </label>
-        {r.cuando === "fecha" && <label>Fecha y hora<input type="datetime-local" value={local(r.at)} onChange={(e) => set({ at: e.target.value ? new Date(e.target.value).toISOString() : null })} /></label>}
+        {r.cuando === "fecha" && <label>Fecha y hora (hora de España)<CampoFecha at={r.at} onAt={(at) => set({ at })} /></label>}
         {r.cuando === "lleno" && <label>Cuando queden menos de estos huecos libres en todos los grupos<input type="number" min={1} max={1000} value={r.margen ?? 50} onChange={(e) => set({ margen: Number(e.target.value) || 50 })} /></label>}
         <label>Entonces
           <select value={r.accion} onChange={(e) => { const a = e.target.value as Regla["accion"]; if (a === "flujo") return onFlujo(); set(a === "privado" ? { accion: a, via: "cola", espera_min: 2, por_hora: 20, por_dia: 100, horario: true } : { accion: a }); }}>

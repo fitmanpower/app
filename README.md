@@ -139,6 +139,10 @@ También es el webhook de Meta: recibe mensajes y estados. No llames a Graph `/m
   y `mkt-wa-oficial` lo pone solo si el envío no trae otro en `contenido.media`. Sin archivo, no se envía.
   «Traer el de Meta» guarda la muestra con la que se creó la plantilla, sin tener que subirla.
 
+## Comunidades: horas
+- Todo se ve y se escribe en hora de España, esté donde esté el ordenador: usa `src/comunidades/horas.ts` y `<CampoFecha>`, no `toLocaleString` ni `datetime-local` a pelo.
+- `pasoAt` calcula la hora de cada paso en pantalla y tiene que dar lo mismo que `mkt_com_paso_at` en SQL, que es la que manda al enviar.
+
 ## Comunidades: carpetas y orden de las campañas
 - `mkt_com_carpetas` (`20270215`), una por campaña y sin anidar, como en Lead magnets. Borrar una deja las suyas sin carpeta. Las copias heredan la de la original (disparador `mkt_com_carpeta_heredar`).
 - Orden a mano: `mkt_com_campanas.orden`, lo guarda entero `mkt_com_ordenar`. Vacío = sin colocar, sale primera. La lógica está en `src/comunidades/orden.ts`.

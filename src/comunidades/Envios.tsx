@@ -8,6 +8,8 @@ import {
   cancelarEnvio, fechaHora, guardarEnvio, leerCola, leerEmbudo, leerEnvios, marcarEnviado, reintentar, subirArchivo, subirNotaDeVoz, verMedia,
   type Campana, type Embudo, type Envio, type FilaCola, type TipoEnvio,
 } from "./datos";
+import { CampoFecha } from "./CampoFecha";
+import { diaCorto, diaLargo, horaDe, minutosCola } from "./horas";
 import { Modal, type Datos } from "./VistaComunidades";
 
 export const TIPOS_ENVIO: { k: TipoEnvio; t: string }[] = [
@@ -50,7 +52,7 @@ export function Compositor({ d, c, onHecho, editar }: { d: Datos; c: Campana; on
   const [archivo, setArchivo] = useState<Blob | null>(null);
   const [nombreArch, setNombreArch] = useState("");
   const [cuando, setCuando] = useState<"ahora" | "programar">(editar ? "programar" : "ahora");
-  const [fecha, setFecha] = useState(editar?.programado_at ? (() => { const x = new Date(editar.programado_at); return new Date(x.getTime() - x.getTimezoneOffset() * 60000).toISOString().slice(0, 16); })() : "");
+  const [fecha, setFecha] = useState<string | null>(editar?.programado_at ?? null);
   const [ocupado, setOcupado] = useState(false);
   const [conv, setConv] = useState<number | null>(null);
   const todos = d.grupos.filter((g) => g.campana_id === c.id && !g.fuera).sort((x, y) => x.orden - y.orden);
@@ -59,8 +61,7 @@ export function Compositor({ d, c, onHecho, editar }: { d: Datos; c: Campana; on
   const marcados = todos.filter((g) => !sel || sel.includes(g.id));
   const grupos = marcados.length;
   const marcar = (ids: string[]) => setSel(todos.every((g) => ids.includes(g.id)) ? null : ids);
-  const a = d.ajustes;
-  const minutos = Math.ceil((grupos * (((a?.pausa_min ?? 5) + (a?.pausa_max ?? 15)) / 2)) / 60);
+  const minutos = minutosCola(grupos, d.ajustes);
 
   const enviar = async () => {
     if (!todos.length) return aviso("La campaña aún no tiene grupos");
@@ -68,7 +69,7 @@ export function Compositor({ d, c, onHecho, editar }: { d: Datos; c: Campana; on
     if (tipo === "texto" && !texto.trim()) return aviso("Escribe el mensaje");
     if (tipo !== "texto" && !archivo && !(editar?.media_ruta && editar.tipo === tipo)) return aviso(tipo === "audio" ? "Graba o sube la nota de voz" : "Sube el archivo");
     if (cuando === "programar" && !fecha) return aviso("Pon la fecha y hora");
-    const at = cuando === "ahora" ? hoy() : new Date(fecha);
+    const at = cuando === "ahora" ? hoy() : new Date(fecha!);
     if (cuando === "programar" && at < hoy()) return aviso("La fecha ya ha pasado");
     if (cuando === "ahora" && !confirm(`Se enviará a ${grupos} grupo${grupos === 1 ? "" : "s"} (unos ${minutos} min con las pausas anti-bloqueo). ¿Enviar?`)) return;
     setOcupado(true);
@@ -115,10 +116,11 @@ export function Compositor({ d, c, onHecho, editar }: { d: Datos; c: Campana; on
       <div className="com-fila">
         <label className="com-check"><input type="radio" checked={cuando === "ahora"} onChange={() => setCuando("ahora")} /> Enviar ahora</label>
         <label className="com-check"><input type="radio" checked={cuando === "programar"} onChange={() => setCuando("programar")} /> Programar</label>
-        {cuando === "programar" && <input type="datetime-local" value={fecha} onChange={(e) => setFecha(e.target.value)} />}
+        {cuando === "programar" && <CampoFecha at={fecha} onAt={setFecha} aria-label="Fecha y hora de España" />}
         <span className="sp" />
         <button type="button" className="btn primary" disabled={ocupado} onClick={enviar}>{conv !== null && ocupado ? `Preparando el audio… ${Math.round(conv * 100)} %` : ocupado ? "Guardando…" : cuando === "ahora" ? "Enviar" : "Programar"}</button>
       </div>
+      {cuando === "programar" && <small className="sis-mut">{fecha ? <>Se manda el <b>{diaLargo(new Date(fecha)).toLowerCase()} a las {horaDe(new Date(fecha))}</b>, hora de España.</> : "La hora es la de España."}</small>}
     </div></VarsCampana>
   );
 }
@@ -144,7 +146,7 @@ export function MensajesCampana({ d, c }: { d: Datos; c: Campana }) {
   return (
     <section>
       <div className="com-fila">
-        <p className="sis-mut" style={{ flex: 1, margin: 0 }}>Los mensajes van a los grupos de la campaña (todos, o los que elijas), uno detrás de otro con pausas para no bloquear el número. Los enlaces se cambian solos por enlaces cortos que cuentan los clics.</p>
+        <p className="sis-mut" style={{ flex: 1, margin: 0 }}>Los mensajes van a los grupos de la campaña (todos, o los que elijas), uno detrás de otro con pausas para no bloquear el número. Los enlaces se cambian solos por enlaces cortos que cuentan los clics. Las horas son de España.</p>
         {d.editor && <button type="button" className="btn primary" onClick={() => setNuevo(true)}>+ Nuevo mensaje</button>}
       </div>
       {envios === null ? <p className="sis-mut">Cargando…</p> : !lista.length ? <div className="sis-vacio">Aún no hay mensajes. Programa la secuencia de la campaña (bienvenida, recordatorios, enlaces de cada clase…).</div> : (
@@ -153,7 +155,7 @@ export function MensajesCampana({ d, c }: { d: Datos; c: Campana }) {
             const st = stats.find((x) => x.id === e.id);
             return (
               <li key={e.id} className={e.estado}>
-                <span className="cuando">{e.programado_at ? fechaHora(e.programado_at) : "Sin fecha"}</span>
+                <span className="cuando">{e.programado_at ? diaCorto(new Date(e.programado_at)) : "Sin fecha"}</span>
                 <div className="que"><b>{ICO[e.tipo]} {estadoEnvio(e.estado)}</b>{e.motivo === "transicion" ? " · transición" : ""}{e.grupos?.length ? ` · ${e.grupos.length === 1 ? "1 grupo elegido" : `${e.grupos.length} grupos elegidos`}` : ""}
                   <p>{e.texto || (e.tipo === "audio" ? "Nota de voz" : e.tipo === "imagen" ? "Imagen" : e.tipo === "video" ? "Vídeo" : "")}</p></div>
                 <div className="nums">
