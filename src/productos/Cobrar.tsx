@@ -13,6 +13,20 @@ export function Copiar({ texto, t, grande }: { texto: string; t: string; grande?
   );
 }
 
+/** Aún no ha pagado: qué mandarle para que pague, un botón grande por vía. */
+export function PedirPago({ forma: f, cobro, importe }: { forma: Forma; cobro: CobroCfg; importe: number | null }) {
+  const dos = f.transferencia && !!f.enlace, paga = f.precio != null && f.precio !== importe ? f.precio : null;
+  return (
+    <div className="pr-pedir">
+      {f.transferencia && <div><i aria-hidden="true">🏦</i><span><b>Transferencia</b><small>{!cobro.cuenta ? "Falta poner la cuenta en Productos." : dos ? "Ofrécele esta primero" : "Importe, cuenta y concepto"}</small></span>{cobro.cuenta && <Copiar texto={textoTransferencia(cobro, importe)} t="Copiar datos" />}</div>}
+      {f.enlace && <div><i aria-hidden="true">🔗</i><span><b>Enlace de pago</b><small>{paga != null ? `Con el enlace paga ${euros(paga)}` : dos ? "Si prefiere tarjeta" : "Para pagar desde el móvil"}</small></span><Copiar texto={f.enlace} t="Copiar enlace" /></div>}
+      {!f.transferencia && !f.enlace && <p className="pr-nota">Esta forma de pago no tiene enlace ni cuenta. Se ponen en Productos.</p>}
+      {f.tipo === "financiera" && f.cuotas.length > 0 && <details className="pr-det"><summary>Cuotas de la financiera</summary><TablaFinanciera cuotas={f.cuotas} /></details>}
+      {f.nota && <p className="pr-nota">{f.nota}</p>}
+    </div>
+  );
+}
+
 /** Lo que paga el cliente en cada financiera y número de cuotas. */
 export function TablaFinanciera({ cuotas }: { cuotas: Cuota[] }) {
   if (!cuotas.length) return null;
