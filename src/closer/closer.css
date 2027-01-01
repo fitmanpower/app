@@ -355,3 +355,4 @@ tr.cl-con-falta>td:first-child{box-shadow:inset 3px 0 0 light-dark(#d92d20,#f970
   .cl-modal .pr-medida>div:not(:last-child)>label{grid-column:3/5;grid-row:2;justify-self:end}
   .cl-modal .pr-medida>div:not(:last-child)>button{grid-column:4;grid-row:1}
 }
+.cl-senal{margin-bottom:12px}.cl-senal button{font-size:16px;padding:10px 20px;min-height:44px}.cl-senal .cl-pagos-otra{min-height:44px}

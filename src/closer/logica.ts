@@ -75,9 +75,9 @@ export const faltaAlta = (l: LlamadaCloser) => esCierre(l) && Object.values(chec
 export const inicioDia = (d = new Date()) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
 export const finDia = (d = new Date()) => { const x = new Date(d); x.setHours(23, 59, 59, 999); return x; };
 export const esHoy = (s: string | null | undefined) => !!s && new Date(s).toDateString() === new Date().toDateString();
-/** Pasos para apuntar una venta o una reserva. */
-export type PasoCierre = "resultado" | "producto" | "pago" | "alta";
-export const PASOS_CIERRE: { k: PasoCierre; t: string }[] = [{ k: "resultado", t: "Resultado" }, { k: "producto", t: "Producto" }, { k: "pago", t: "Pago" }, { k: "alta", t: "Alta" }];
+/** Pasos para apuntar una venta o una reserva. El cliente recibe los datos de pago en «Pago» y paga mientras se hace el alta: por eso se confirma al final. */
+export type PasoCierre = "resultado" | "producto" | "pago" | "alta" | "cobro";
+export const PASOS_CIERRE: { k: PasoCierre; t: string }[] = [{ k: "resultado", t: "Resultado" }, { k: "producto", t: "Producto" }, { k: "pago", t: "Pago" }, { k: "alta", t: "Alta" }, { k: "cobro", t: "Cobro" }];
 /** Por dónde se empieza: lo que ya se sabe no se vuelve a preguntar. */
 export function pasoInicial(l: Pick<LlamadaCloser, "estado" | "oferta_id">, inicial: string | null | undefined, exigir?: boolean): PasoCierre {
   if (inicial !== "cerrada" && inicial !== "reserva") return "resultado";
