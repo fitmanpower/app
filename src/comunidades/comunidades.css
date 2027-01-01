@@ -204,3 +204,12 @@
 .com-flujo .sis-pie{position:static}
 .com-flujo textarea{min-height:0;height:84px;font-weight:400}
 .com-flujo input,.com-flujo select{font-weight:400}
+
+/* varios mensajes seguidos en uno */
+.com-solo{display:flex;flex-direction:column;gap:12px}
+.com-otro{align-self:flex-start}
+.com-timeline .com-sub{display:flex;flex-wrap:wrap;align-items:flex-start;gap:4px 14px;padding:8px 0;border-top:1px solid var(--line)}
+.com-timeline .com-sub:first-of-type{margin-top:8px}
+.com-timeline .com-sub p{flex:1;min-width:200px;margin:0}
+.com-timeline .nums{align-items:flex-start}
+.com-accion textarea{min-height:0;height:110px}

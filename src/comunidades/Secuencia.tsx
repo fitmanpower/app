@@ -10,7 +10,8 @@ import {
   claveDe, crearSerie, enlaceCampana, fechaHora, guardarCampana, leerPasosHechos, leerSeries, pasoAt, subirArchivo, subirNotaDeVoz, varsCampana,
   type AccionPaso, type Campana, type Hito, type Paso, type PasoHecho, type Serie, type TipoEnvio,
 } from "./datos";
-import { Grabadora, TIPOS_ENVIO } from "./Envios";
+import { CamposMensaje } from "./CamposMensaje";
+import { juntable, juntar, MAX_TANDA, mover } from "./tandas";
 import { CampoFecha } from "./CampoFecha";
 import { DetallePaso } from "./DetallePaso";
 import { faltan } from "./mensaje";
@@ -94,6 +95,7 @@ export function SecuenciaCampana({ d, c }: { d: Datos; c: Campana }) {
             <ul className="com-pasos">
               {g.filas.map(({ p, n, at }) => {
                 const e = estado(p, n);
+                const previo = ahora ? juntable(linea, linea.findIndex((x) => x.p === p && x.n === n), (x) => !estado(x, 0) && (pasoAt(c.hitos, x)?.getTime() ?? 0) > ahora) : null;
                 const pasado = !!ahora && !!at && at.getTime() < ahora;
                 const clave = `${p.id}:${n}`, abierto = abiertos.has(clave);
                 const vacias = faltan(p.acciones.flatMap((a) => [a.envio?.texto, a.valor]), vars);
@@ -114,6 +116,10 @@ export function SecuenciaCampana({ d, c }: { d: Datos; c: Campana }) {
                         : !e && pasado && <small className="sis-mut">Ya pasó sin hacerse (se creó o cambió la fecha después)</small>}
                     </div>
                     {d.editor && n === 0 && <div className="bts">
+                      {previo && <button type="button" className="btn mini" title={`Pasar sus mensajes al paso anterior (${horaDe(pasoAt(c.hitos, previo)!)}) para que salgan seguidos`} onClick={() => {
+                        const h = horaDe(pasoAt(c.hitos, previo)!);
+                        if (confirm(`Este paso se junta con el de las ${h}: sus mensajes saldrán a las ${h}, justo después de los de ese paso. ¿Juntarlos?`)) void guardar({ secuencia: juntar(pasos, previo.id, p.id) });
+                      }}>Juntar con el anterior</button>}
                       <button type="button" className="btn mini" onClick={() => setEd(p)}>Editar</button>
                       <button type="button" className="btn mini ghost" title="Duplicar paso" onClick={() => void guardar({ secuencia: [...pasos, { ...structuredClone(p), id: nid(), acciones: p.acciones.map((a) => ({ ...a, id: nid() })) }] })}>⧉</button>
                       <button type="button" className="btn mini ghost" aria-label="Quitar paso" onClick={() => { if (confirm("¿Quitar este paso?")) void guardar({ secuencia: pasos.filter((x) => x.id !== p.id) }); }}>✕</button>
@@ -187,6 +193,7 @@ function EditorPaso({ d, c, p: inicial, onCerrar, onGuardar }: { d: Datos; c: Ca
   const set = (x: Partial<Paso>) => setP((v) => ({ ...v, ...x }));
   const setA = (id: string, x: Partial<AccionPaso>) => setP((v) => ({ ...v, acciones: v.acciones.map((a) => a.id === id ? { ...a, ...x } : a) }));
   const at = pasoAt(c.hitos, p);
+  const nMens = p.acciones.filter((a) => a.tipo === "mensaje").length;
   const anadir = (tipo: AccionPaso["tipo"]) => set({ acciones: [...p.acciones, {
     id: nid(), tipo, ...(tipo === "mensaje" ? { envio: { tipo: "texto" as TipoEnvio, texto: "" } } : {}),
     ...(tipo === "siguiente" ? { dias: 7, crear_grupos: true } : {}), ...(tipo === "mover" ? { destino: "siguiente" } : {}),
@@ -241,17 +248,15 @@ function EditorPaso({ d, c, p: inicial, onCerrar, onGuardar }: { d: Datos; c: Ca
         <h4>Qué se hace</h4>
         {p.acciones.map((a, i) => (
           <div key={a.id} className="com-accion">
-            <div className="com-fila"><b>{ACCIONES.find((x) => x.k === a.tipo)?.ico} {ACCIONES.find((x) => x.k === a.tipo)?.t}</b><span className="sp" />
-              <button type="button" className="btn mini ghost" disabled={i === 0} aria-label="Subir" onClick={() => { const xs = [...p.acciones]; [xs[i - 1], xs[i]] = [xs[i], xs[i - 1]]; set({ acciones: xs }); }}>↑</button>
+            <div className="com-fila"><b>{ACCIONES.find((x) => x.k === a.tipo)?.ico} {ACCIONES.find((x) => x.k === a.tipo)?.t}{a.tipo === "mensaje" && nMens > 1 ? ` ${p.acciones.slice(0, i + 1).filter((x) => x.tipo === "mensaje").length}` : ""}</b><span className="sp" />
+              <button type="button" className="btn mini ghost" disabled={i === 0} aria-label="Subir" onClick={() => set({ acciones: mover(p.acciones, i, i - 1) })}>↑</button>
+              <button type="button" className="btn mini ghost" disabled={i === p.acciones.length - 1} aria-label="Bajar" onClick={() => set({ acciones: mover(p.acciones, i, i + 1) })}>↓</button>
               <button type="button" className="btn mini ghost" aria-label="Quitar" onClick={() => set({ acciones: p.acciones.filter((x) => x.id !== a.id) })}>✕</button></div>
             {a.tipo === "mensaje" && <>
-              <div className="com-chips">{TIPOS_ENVIO.map((t) => <button key={t.k} type="button" className={"com-chip" + (a.envio?.tipo === t.k ? " on" : "")}
-                onClick={() => { setA(a.id, { envio: { ...a.envio!, tipo: t.k, media_ruta: null, mime: null } }); setArchivos(({ [a.id]: _x, ...r }) => r); }}>{t.t}</button>)}</div>
-              {a.envio?.tipo === "audio" && <Grabadora onListo={(b) => setArchivos((r) => { const n = { ...r }; if (b) n[a.id] = b; else delete n[a.id]; return n; })} />}
-              {a.envio?.tipo && a.envio.tipo !== "texto" && <label>{a.envio.tipo === "audio" ? "o sube un audio" : "Archivo"}{a.envio.media_ruta && !archivos[a.id] ? <small className="sis-mut"> (ya hay uno; elige otro para cambiarlo)</small> : null}
-                <input type="file" accept={a.envio.tipo === "audio" ? "audio/*" : a.envio.tipo === "imagen" ? "image/*" : "video/*"} onChange={(e) => { const f = e.target.files?.[0]; if (f) setArchivos((r) => ({ ...r, [a.id]: f })); }} /></label>}
-              <textarea rows={4} value={a.envio?.texto ?? ""} onChange={(e) => setA(a.id, { envio: { ...a.envio!, texto: e.target.value } })}
-                placeholder={a.envio?.tipo === "texto" ? "Mañana a las 19:00 empieza la clase 1 👉 https://…" : "Texto (opcional)"} />
+              <CamposMensaje tipo={a.envio?.tipo ?? "texto"} texto={a.envio?.texto ?? ""} yaHay={!!a.envio?.media_ruta && !archivos[a.id]}
+                onTipo={(tipo) => { setA(a.id, { envio: { ...a.envio!, tipo, media_ruta: null, mime: null } }); setArchivos(({ [a.id]: _x, ...r }) => r); }}
+                onTexto={(texto) => setA(a.id, { envio: { ...a.envio!, texto } })}
+                onArchivo={(b) => setArchivos((r) => { const n = { ...r }; if (b) n[a.id] = b; else delete n[a.id]; return n; })} />
             </>}
             {a.tipo === "nombre" && <input value={a.valor ?? ""} onChange={(e) => setA(a.id, { valor: e.target.value })} placeholder="Webinar · Clase 1 HOY {n}" />}
             {a.tipo === "descripcion" && <textarea rows={3} value={a.valor ?? ""} onChange={(e) => setA(a.id, { valor: e.target.value })} />}
@@ -269,7 +274,9 @@ function EditorPaso({ d, c, p: inicial, onCerrar, onGuardar }: { d: Datos; c: Ca
             </select>}
           </div>
         ))}
-        <div className="com-chips">{ACCIONES.map((x) => <button key={x.k} type="button" className="com-chip" onClick={() => anadir(x.k)}>+ {x.ico} {x.t}</button>)}</div>
+        {nMens > 0 && nMens < MAX_TANDA && <button type="button" className="btn com-otro" onClick={() => anadir("mensaje")}>+ Añadir otro mensaje</button>}
+        {nMens > 1 && <small className="sis-mut">En cada grupo los mensajes salen seguidos y en este orden, con unos segundos entre uno y otro.</small>}
+        <div className="com-chips">{ACCIONES.filter((x) => x.k !== "mensaje" || !nMens).map((x) => <button key={x.k} type="button" className="com-chip" onClick={() => anadir(x.k)}>+ {x.ico} {x.t}</button>)}</div>
         <label className="com-check"><input type="checkbox" checked={p.activo !== false} onChange={(e) => set({ activo: e.target.checked })} /> Activo</label>
         <div className="com-fila"><span className="sp" />
           <button type="button" className="btn ghost" onClick={onCerrar}>Cancelar</button>

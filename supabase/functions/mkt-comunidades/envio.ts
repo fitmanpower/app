@@ -12,6 +12,13 @@
 export const MAX_INTENTOS = 5;
 const MIN = 60000;
 
+/** Orden de la cola de una tanda: el primer grupo con todos sus mensajes, luego el segundo… (porMensaje = las filas de cada mensaje, en orden). */
+export function grupoAGrupo<T extends { jid: string }>(porMensaje: T[][]): T[] {
+  const grupos = new Map<string, T[]>();
+  for (const filas of porMensaje) for (const f of filas) grupos.set(f.jid, [...(grupos.get(f.jid) ?? []), f]);
+  return [...grupos.values()].flat();
+}
+
 // ─────────────────────────────── errores
 /** claro = seguro que el mensaje no ha salido. */
 export class ErrorEnvio extends Error {

@@ -26,7 +26,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { avisoOficial, type Contenido, enviarOficial } from "./wa-oficial.ts";
 import { claveFlujo, type Fila as FilaFlujo, type Flujo, mensajeDe, nombrePila, textoFlujo, trasEnviar, trasFallo } from "./flujo.ts";
 import { cfgMeta, eventoMeta, mandarMeta } from "./meta.ts";
-import { buscarPrivado, type Cambio, ErrorEnvio, errorClaro, type Fila, leerOgg, localizar, margen, type Medio, mensajes, parteDe, procesarFila, type Puerto } from "./envio.ts";
+import { buscarPrivado, type Cambio, ErrorEnvio, errorClaro, type Fila, grupoAGrupo, leerOgg, localizar, margen, type Medio, mensajes, parteDe, procesarFila, type Puerto } from "./envio.ts";
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type, apikey, x-client-info, x-sync-key" };
@@ -383,37 +383,45 @@ async function acortar(eid: string, cid: string, envio: string, texto: string, b
   return texto;
 }
 
-/** Envíos cuya hora ha llegado → una fila de cola por grupo (clave única envío:grupo, nunca se duplica). */
+/** Envíos cuya hora ha llegado → una fila de cola por grupo (clave única envío:grupo, nunca se duplica).
+ *  Los de una tanda (varios mensajes seguidos) se toman y se encolan juntos: grupo a grupo, todos sus mensajes en orden. */
 async function expandir() {
-  const { data: envs } = await db.from("mkt_com_envios").select("*").eq("estado", "programado").lte("programado_at", new Date().toISOString()).limit(20);
-  for (const v of envs ?? []) {
+  const ahora = new Date().toISOString();
+  const { data: envs } = await db.from("mkt_com_envios").select("*").eq("estado", "programado").lte("programado_at", ahora).order("programado_at").order("created_at").limit(20);
+  for (const e of envs ?? []) {
     // Se marca primero «enviando» (si otro proceso ya lo tomó, no se repite).
-    const { data: tomado } = await db.from("mkt_com_envios").update({ estado: "enviando" }).eq("id", v.id).eq("estado", "programado").select("id");
-    if (!tomado?.length) continue;
-    const a = await ajustes(v.empresa_id);
-    let total = 0;
-    for (const cid of v.campanas ?? []) {
-      const { data: c } = await db.from("mkt_com_campanas").select("id,nombre,hitos,variables,numero,estado").eq("id", cid).maybeSingle();
-      if (!c || c.estado === "archivada") continue;
-      let q = db.from("mkt_com_grupos").select("id,jid,numero").eq("campana_id", cid);
-      if (v.grupos?.length) q = q.in("id", v.grupos);
-      const { data: gs } = await q;
-      let texto = v.texto ? rellenar(String(v.texto), varsDe(c)) : null;
-      if (texto) texto = await acortar(v.empresa_id, cid, v.id, texto, a.base_url);
-      const filas = (gs ?? []).map((g: any) => ({
-        empresa_id: v.empresa_id, envio_id: v.id, campana_id: cid, grupo_id: g.id, jid: g.jid, numero: g.numero ?? c.numero, clave: `${v.id}:${g.id}`, texto,
-      }));
-      if (filas.length) {
-        const { error } = await db.from("mkt_com_cola").upsert(filas, { onConflict: "clave", ignoreDuplicates: true });
-        if (error) await log(v.empresa_id, "error", "fallo", `No se pudo preparar el envío: ${error.message}`, { envio: v.id });
+    const q = db.from("mkt_com_envios").update({ estado: "enviando" }).eq("estado", "programado");
+    const { data: tomados } = await (e.tanda ? q.eq("tanda", e.tanda).lte("programado_at", ahora) : q.eq("id", e.id)).select("*");
+    if (!tomados?.length) continue;
+    const vs = [...tomados].sort((x: any, y: any) => (x.tanda_orden ?? 0) - (y.tanda_orden ?? 0));
+    const a = await ajustes(e.empresa_id);
+    const porMensaje: any[][] = [];
+    for (const v of vs) {
+      const filas: any[] = [];
+      for (const cid of v.campanas ?? []) {
+        const { data: c } = await db.from("mkt_com_campanas").select("id,nombre,hitos,variables,numero,estado").eq("id", cid).maybeSingle();
+        if (!c || c.estado === "archivada") continue;
+        let g = db.from("mkt_com_grupos").select("id,jid,numero").eq("campana_id", cid);
+        if (v.grupos?.length) g = g.in("id", v.grupos);
+        const { data: gs } = await g.order("orden");
+        let texto = v.texto ? rellenar(String(v.texto), varsDe(c)) : null;
+        if (texto) texto = await acortar(v.empresa_id, cid, v.id, texto, a.base_url);
+        filas.push(...(gs ?? []).map((g: any) => ({
+          empresa_id: v.empresa_id, envio_id: v.id, campana_id: cid, grupo_id: g.id, jid: g.jid, numero: g.numero ?? c.numero, clave: `${v.id}:${g.id}`, texto,
+        })));
       }
-      total += filas.length;
+      porMensaje.push(filas);
     }
-    await db.from("mkt_com_envios").update({ total }).eq("id", v.id);
-    if (!total) {
-      await db.from("mkt_com_envios").update({ estado: "con_fallos", terminado_at: new Date().toISOString() }).eq("id", v.id);
-      await log(v.empresa_id, "error", "fallo", "Un envío programado no tenía grupos a los que mandarse.", { envio: v.id });
-    } else await log(v.empresa_id, "info", "envio", `Envío en marcha a ${total} grupos.`, { envio: v.id });
+    const cola = grupoAGrupo(porMensaje);
+    if (cola.length) {
+      const { error } = await db.from("mkt_com_cola").upsert(cola, { onConflict: "clave", ignoreDuplicates: true });
+      if (error) await log(e.empresa_id, "error", "fallo", `No se pudo preparar el envío: ${error.message}`, { envio: e.id });
+    }
+    for (const [i, v] of vs.entries()) await db.from("mkt_com_envios").update({ total: porMensaje[i].length }).eq("id", v.id);
+    if (!cola.length) {
+      await db.from("mkt_com_envios").update({ estado: "con_fallos", terminado_at: new Date().toISOString() }).in("id", vs.map((v: any) => v.id));
+      await log(e.empresa_id, "error", "fallo", "Un envío programado no tenía grupos a los que mandarse.", { envio: e.id });
+    } else await log(e.empresa_id, "info", "envio", `Envío en marcha a ${porMensaje[0].length} grupos${vs.length > 1 ? ` (${vs.length} mensajes seguidos)` : ""}.`, { envio: e.id });
   }
 }
 
@@ -493,8 +501,10 @@ async function procesarCola(t0: number) {
     if (r === "sigue") return { mandados, fallos, sigue: true };
     if (r === "enviado") mandados++; else fallos++;
     if (q.comprobar) continue; // solo se ha mirado: no hace falta pausa
-    // Pausa aleatoria antes del siguiente grupo (anti-bloqueo).
-    const min = Math.max(1, Number(a.pausa_min) || 5), max = Math.max(min, Number(a.pausa_max) || 15);
+    // Pausa aleatoria antes del siguiente grupo (anti-bloqueo). Entre mensajes de una tanda en el mismo grupo, solo unos segundos.
+    const seguida = r === "enviado" && v.tanda && (await db.from("mkt_com_envios").select("id", { count: "exact", head: true })
+      .eq("tanda", v.tanda).gt("tanda_orden", v.tanda_orden).eq("estado", "enviando")).count;
+    const min = seguida ? 2 : Math.max(1, Number(a.pausa_min) || 5), max = seguida ? 4 : Math.max(min, Number(a.pausa_max) || 15);
     const pausa = (min + Math.random() * (max - min)) * 1000;
     if (Date.now() - t0 + pausa > 95000) break;
     await dormir(pausa);
@@ -589,16 +599,19 @@ async function ejecutarPasos(t0: number) {
     const { data: c } = await db.from("mkt_com_campanas").select("*").eq("id", t.campana_id).single();
     const nombrePaso = t.paso.nombre || "Paso de la secuencia";
     const errores: string[] = [];
+    // Los mensajes del paso salen seguidos y en su orden: se programan todos de una vez, al llegar al primero.
+    const mensajesPaso = ((t.paso.acciones ?? []) as Accion[]).filter((a) => a.tipo === "mensaje" && (a.envio?.texto?.trim() || a.envio?.media_ruta));
+    const tanda = mensajesPaso.length > 1 ? crypto.randomUUID() : null;
     let destinoSiguiente: string | null = (c?.auto?.siguiente_id as string) ?? null;
     for (const a of ((t.paso.acciones ?? []) as Accion[])) {
       try {
         const { data: gs } = await db.from("mkt_com_grupos").select("id").eq("campana_id", t.campana_id).eq("fuera", false);
         const ids = (gs ?? []).map((g: any) => g.id);
         if (a.tipo === "mensaje") {
-          const v = a.envio ?? {};
-          if (!v.texto?.trim() && !v.media_ruta) continue;
-          await db.from("mkt_com_envios").insert({ empresa_id: t.empresa_id, campanas: [t.campana_id], tipo: v.tipo || "texto", texto: v.texto?.trim() || null,
-            media_ruta: v.media_ruta ?? null, mime: v.mime ?? null, programado_at: new Date().toISOString(), motivo: "secuencia", estado: "programado" });
+          if (a !== mensajesPaso[0]) continue;
+          const { error } = await db.from("mkt_com_envios").insert(mensajesPaso.map(({ envio: v }, i) => ({ empresa_id: t.empresa_id, campanas: [t.campana_id], tipo: v!.tipo || "texto", texto: v!.texto?.trim() || null,
+            media_ruta: v!.media_ruta ?? null, mime: v!.mime ?? null, programado_at: new Date().toISOString(), motivo: "secuencia", estado: "programado", ...(tanda ? { tanda, tanda_orden: i } : {}) })));
+          if (error) throw new Error(error.message);
         } else if (["descripcion", "foto", "nombre", "cerrar", "abrir"].includes(a.tipo)) {
           if (!ids.length) continue;
           const cambios: Record<string, any> = a.tipo === "cerrar" ? { cerrar: true } : a.tipo === "abrir" ? { cerrar: false }

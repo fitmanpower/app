@@ -131,6 +131,10 @@ También es el webhook de Meta: recibe mensajes y estados. No llames a Graph `/m
 - `findMessages` ignora `fromMe: false` (hay que filtrarlo después) y guarda los mensajes borrados con `deleted`.
 - Las notas de voz se convierten a OGG/Opus en el navegador al subirlas (`src/comunidades/audio.ts`, ffmpeg en `public/audio`, copiado al compilar).
 
+- Varios mensajes seguidos («tanda»): cada mensaje es un envío con la misma `mkt_com_envios.tanda` y su `tanda_orden`. Se programan con `mkt_com_guardar_tanda`
+  o desde un paso de la secuencia con varios mensajes. La cola va grupo a grupo y `mkt_com_tomar_envio()` no da un mensaje mientras el anterior de su tanda
+  siga pendiente en ese grupo. Si el anterior falla o queda por revisar, los demás siguen.
+
 ### Plantillas de WhatsApp (Configuración › Plantillas)
 - Lista y alta de las plantillas de la cuenta que paga, solo para administradores (`src/configuracion/VistaPlantillasWa.tsx`, servidor en `mkt-wa-oficial/plantillas.ts`).
   La lista se lee de Meta cada vez; crear una la manda a revisión. No se editan ni se borran desde la app: «Duplicar y cambiar» hace otra.
