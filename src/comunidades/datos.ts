@@ -115,6 +115,7 @@ export type Envio = {
   id: string; empresa_id: string; campanas: string[]; grupos: string[] | null; tipo: TipoEnvio; texto: string | null; media_ruta: string | null; mime: string | null;
   programado_at: string | null; hito: string | null; offset_min: number | null; motivo: string | null;
   estado: "borrador" | "programado" | "enviando" | "enviado" | "con_fallos" | "cancelado"; total: number; enviados: number; fallidos: number; created_at: string;
+  /** Varios mensajes seguidos: los de una misma tanda salen en orden en cada grupo. */ tanda?: string | null; tanda_orden?: number;
 };
 export type NumeroWA = { numero: string; nombre: string | null; telefono: string | null; principal: boolean; estado: string; error: string | null; comprobado_at: string | null };
 export type Auto = {
@@ -295,8 +296,14 @@ export async function guardarEnvio(e: Partial<Envio> & { empresa_id: string }): 
   fallo(error);
   return data as Envio;
 }
-export async function cancelarEnvio(id: string) {
-  const { error } = await supabase().from("mkt_com_envios").update({ estado: "cancelado" }).eq("id", id).in("estado", ["programado", "borrador", "enviando"]);
+export type MensajeTanda = Pick<Envio, "campanas" | "grupos" | "tipo" | "texto" | "media_ruta" | "mime" | "programado_at">;
+/** Programa varios mensajes seguidos de una vez. `sustituye` = los que se están editando: se cambian solo si ninguno ha empezado a salir. */
+export async function guardarTanda(eid: string, mensajes: MensajeTanda[], sustituye: string[] = []) {
+  const { error } = await supabase().rpc("mkt_com_guardar_tanda", { eid, mensajes, sustituye });
+  fallo(error);
+}
+export async function cancelarEnvio(ids: string[]) {
+  const { error } = await supabase().from("mkt_com_envios").update({ estado: "cancelado" }).in("id", ids).in("estado", ["programado", "borrador", "enviando"]);
   fallo(error);
 }
 export async function guardarAjustes(a: Partial<Ajustes> & { empresa_id: string }) {
