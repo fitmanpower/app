@@ -22,7 +22,7 @@ export function leerFilas(fs: FilaMedida[], hoy: string): { pagos: PagoMedida[];
   return { pagos: pagos.filter((p) => p.importe > 0).sort((a, b) => a.fecha.localeCompare(b.fecha)), falta };
 }
 
-export function PagosMedida({ filas, onCambio, precio, reservado }: { filas: FilaMedida[]; onCambio: (f: FilaMedida[]) => void; precio: number | null; reservado: number }) {
+export function PagosMedida({ filas, onCambio, precio, reservado, sinCobrado }: { /** Si está cobrado se pregunta después. */ sinCobrado?: boolean; filas: FilaMedida[]; onCambio: (f: FilaMedida[]) => void; precio: number | null; reservado: number }) {
   const [tocado, setTocado] = useState(false);
   const poner = (k: string, c: Partial<FilaMedida>) => { setTocado(true); onCambio(filas.map((f) => (f.k === k ? { ...f, ...c } : f))); };
   const total = filas.reduce((t, f) => t + (num(f.importe) || 0), 0) + reservado, dif = precio == null ? 0 : Math.round((precio - total) * 100) / 100;
@@ -36,7 +36,7 @@ export function PagosMedida({ filas, onCambio, precio, reservado }: { filas: Fil
         <input type="date" value={f.fecha} aria-label={`Fecha del pago ${i + 1}`} onChange={(e) => poner(f.k, { fecha: e.target.value })} />
         <select value={f.metodo} aria-label={`Método del pago ${i + 1}`} onChange={(e) => poner(f.k, { metodo: e.target.value })}>
           <option value="">Método</option>{[...METODOS, ...(f.metodo && !METODOS.includes(f.metodo) ? [f.metodo] : [])].map((m) => <option key={m}>{m}</option>)}</select>
-        <label className="cl-check"><input type="checkbox" checked={f.cobrado} onChange={(e) => poner(f.k, { cobrado: e.target.checked })} />Cobrado</label>
+        {!sinCobrado && <label className="cl-check"><input type="checkbox" checked={f.cobrado} onChange={(e) => poner(f.k, { cobrado: e.target.checked })} />Cobrado</label>}
         {filas.length > 1 && <button type="button" className="btn mini ghost" aria-label={`Quitar el pago ${i + 1}`} onClick={() => onCambio(filas.filter((x) => x.k !== f.k))}>✕</button>}
       </div>)}
       <div>

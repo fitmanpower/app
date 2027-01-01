@@ -16,9 +16,9 @@ export type Alta = { contrato: ContratoElegido | null; onb: OnbElegido | null; /
 const alEmpezar = (p: Plantilla) => p.contenido.flujo.filter((r) => r.cuando.t === "empieza").flatMap((r) => r.haz).filter((a) => a.tipo !== "esperar").map((a) => resumenAccion(a));
 const firma = (p: Plantilla | undefined) => !!p?.contenido.pasos.some((x) => x.tipo === "contrato" && !x.oculto);
 
-export function AltaAlCerrar({ onOnb, pagado = true, ...c }: React.ComponentProps<typeof ContratoAlCerrar> & { onOnb: (o: OnbElegido | null) => void; /** Aún no ha pagado nada: no empieza si no se pide. */ pagado?: boolean }) {
+export function AltaAlCerrar({ onOnb, pagado = true, empezar: pedido, ...c }: React.ComponentProps<typeof ContratoAlCerrar> & { onOnb: (o: OnbElegido | null) => void; /** Aún no ha pagado nada: no empieza si no se pide. */ pagado?: boolean; /** Se ha pedido que empiece aunque no haya pagado. */ empezar?: boolean }) {
   const { eid, producto, cita, yaCerrada } = c;
-  const [ps, setPs] = useState<Plantilla[] | null>(null), [ya, setYa] = useState(false), [conGrupo, setConGrupo] = useState(false), [siE, setSi] = useState<boolean | null>(null), [pl, setPl] = useState<string | null>(null), si = siE ?? (!yaCerrada && pagado);
+  const [ps, setPs] = useState<Plantilla[] | null>(null), [ya, setYa] = useState(false), [conGrupo, setConGrupo] = useState(false), [siE, setSi] = useState<boolean | null>(null), [pl, setPl] = useState<string | null>(null), si = siE ?? (!yaCerrada && (pagado || !!pedido));
   useEffect(() => { Promise.all([leerPlantillas(eid), cita ? leerVentas(eid, { cita }).then((v) => (v[0] ? leerOnboardings(eid, { compras: [v[0].compra_id] }) : [])).catch(() => []) : []]).then(([p, o]) => { setPs(p); setYa(o.some((x) => !x.contenido.soloGrupo)); setConGrupo(o.some((x) => x.contenido.soloGrupo && x.grupo.jid)); }, () => setPs([])); }, [eid, cita]);
   const ops = useMemo(() => activasDe(ps ?? [], producto), [ps, producto]);
   const p = ops.length === 1 ? ops[0] : ops.find((x) => x.id === pl), hay = !!ops.length && !ya, dentro = hay && si && firma(p);
