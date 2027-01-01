@@ -5,6 +5,8 @@ import { fallo } from "@/marketing/datos/sesion";
 import { aNotaDeVoz } from "./audio";
 import { ordenar } from "./orden";
 
+export { pasoAt } from "./horas";
+
 export type TipoCampana = "webinar" | "meteorico" | "evergreen";
 export const TIPOS: { k: TipoCampana; t: string; ico: string }[] = [
   { k: "webinar", t: "Webinar", ico: "🎥" },
@@ -39,28 +41,6 @@ export type Paso = {
 export type Serie = { id: string; empresa_id: string; nombre: string; slug: string };
 export type PasoHecho = { paso_id: string; n: number; at: string; estado: "enmarcha" | "hecho" | "error" | "omitido"; hecho_at: string; error: string | null };
 
-/** Instante UTC de una fecha (YYYY-MM-DD) y hora (HH:MM) de Madrid. */
-function madrid(fecha: string, hora: string) {
-  const [y, m, d] = fecha.split("-").map(Number), [h, mi] = hora.split(":").map(Number);
-  const guess = Date.UTC(y, m - 1, d, h, mi);
-  const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Madrid", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
-    .formatToParts(new Date(guess)).map((x) => [x.type, x.value]));
-  const pared = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute);
-  return guess - (pared - guess);
-}
-/** Hora de un paso (repetición n), igual que mkt_com_paso_at en SQL. */
-export function pasoAt(hitos: Hito[], p: Paso, n = 0): Date | null {
-  const h = hitos.find((x) => x.k === p.ancla);
-  if (!h?.at) return null;
-  const u = { min: 60000, h: 3600000, d: 86400000 }[p.unidad ?? "d"];
-  let t = Date.parse(h.at) + (p.antes ? -1 : 1) * (p.cuanto || 0) * u;
-  if (p.unidad === "d" && /^\d{1,2}:\d{2}$/.test(p.hora ?? "")) {
-    const f = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Madrid", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(t));
-    t = madrid(f, p.hora!);
-  }
-  if (n > 0 && p.repetir) t += n * Math.max(1, p.repetir.cada || 1) * { h: 3600000, d: 86400000, sem: 604800000 }[p.repetir.unidad ?? "d"];
-  return new Date(t);
-}
 export async function leerPasosHechos(cid: string): Promise<PasoHecho[]> {
   const { data, error } = await supabase().from("mkt_com_pasos").select("paso_id,n,at,estado,hecho_at,error").eq("campana_id", cid).order("at");
   fallo(error);
@@ -412,7 +392,8 @@ export async function subirNotaDeVoz(eid: string, archivo: Blob, nombre: string,
 // ─────────────────────────────── utilidades de vista
 export const pct = (x: number | null | undefined) => (x == null || !isFinite(x) ? "—" : `${(Math.round(x * 1000) / 10).toLocaleString("es-ES")} %`);
 export const num = (x: number | null | undefined) => (x == null ? "—" : x.toLocaleString("es-ES"));
-export const fechaHora = (s: string | null | undefined) => (s ? new Date(s).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—");
+/** En hora de España. */
+export const fechaHora = (s: string | null | undefined) => (s ? new Date(s).toLocaleString("es-ES", { timeZone: "Europe/Madrid", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—");
 /** «-2 h de Clase 1», «+15 min de Apertura». */
 export function desfase(min: number, hito: string) {
   const s = min < 0 ? "−" : "+", a = Math.abs(min);
