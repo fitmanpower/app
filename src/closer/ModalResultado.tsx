@@ -57,6 +57,8 @@ export function ModalResultado({ llamada: l, coaches, inicial, titulo, otros, cf
   const [pideCoach] = useState(!coach);
   const [mas, setMas] = useState(false);
   const [paso, setPaso] = useState<PasoCierre>(() => pasoInicial(l, inicial, exigir));
+  /** El pago va en dos pantallas: cómo lo paga y si ya ha pagado. */
+  const [parte, setParte] = useState<"forma" | "cobro">("forma");
   const [grupo, setGrupo] = useState<GrupoReserva>({ plantilla: null, falta: null });
   const [resto, setResto] = useState(inicial === "reserva" || l.estado === "reserva" ? aDia(l.fup_at) : "");
   const [notasCoach, setNotasCoach] = useState(l.notas_coach ?? "");
@@ -91,10 +93,17 @@ export function ModalResultado({ llamada: l, coaches, inicial, titulo, otros, cf
     : p === "pago" ? (!sinCatalogo ? eleccion?.falta ?? null : null) : null;
   const irA = (p: PasoCierre) => {
     setError(null);
-    for (const x of PASOS_CIERRE) { if (x.k === p) break; const f = faltaEn(x.k); if (f) { setPaso(x.k); return setError(f); } }
+    for (const x of PASOS_CIERRE) { if (x.k === p) break; const f = faltaEn(x.k); if (f) { if (x.k === "pago") setParte(eleccion?.faltaForma ? "forma" : "cobro"); setPaso(x.k); return setError(f); } }
     setPaso(p);
   };
   const siguiente = PASOS_CIERRE[PASOS_CIERRE.findIndex((x) => x.k === enPaso) + 1]?.k ?? null, anterior = PASOS_CIERRE[PASOS_CIERRE.findIndex((x) => x.k === enPaso) - 1]?.k ?? null;
+
+  // Dentro del pago, con una venta: primero la forma y luego el cobro. A medida ya dice qué está cobrado.
+  const dosPartes = enPaso === "pago" && res === "cerrada" && !sinCatalogo && eleccion?.pagado !== "medida", enCobro = dosPartes && parte === "cobro";
+  /** Basta con tocar una opción: «Siguiente» sobra hasta que haya algo elegido. */
+  const porTocar = !sinCatalogo && ((enPaso === "producto" && !eleccion?.oferta_id) || (dosPartes && (enCobro ? !eleccion?.pagado : !!eleccion?.faltaForma)));
+  const avanzar = () => { if (dosPartes && !enCobro) { if (eleccion?.faltaForma) return setError(eleccion.faltaForma); setError(null); return setParte("cobro"); } irA(siguiente!); };
+  const volver = () => { setError(null); if (enCobro) return setParte("forma"); setPaso(anterior!); };
 
   /** Ha pagado algo más que la reserva. */
   const pagaAhora = eleccion?.recolectado == null || eleccion.recolectado > (l.estado === "reserva" ? Number(l.recolectado) || 0 : 0);
@@ -109,7 +118,7 @@ export function ModalResultado({ llamada: l, coaches, inicial, titulo, otros, cf
     if (nuevo && res === "en_fup" && !nota.trim()) return setError("Escribe qué queda pendiente para el follow-up.");
     if (nuevo && conMotivo && !nota.trim()) return setError("Escribe el motivo: queda en las notas.");
     if (sinCierre && tipos && !tipo) return setError("Elige el tipo de lead: dice en qué lanzamiento repescarle.");
-    if (cierre) for (const p of ["producto", "pago"] as const) { const f = faltaEn(p); if (f) { setPaso(p); return setError(f); } }
+    if (cierre) for (const p of ["producto", "pago"] as const) { const f = faltaEn(p); if (f) { if (p === "pago") setParte(eleccion?.faltaForma ? "forma" : "cobro"); setPaso(p); return setError(f); } }
     if (cierre && exigir && !inicio) { setMas(true); return setError("Pon el lunes en que empieza."); }
     if (cierre && exigir && !coach.trim()) { if (!pideCoach) setMas(true); return setError("Pon el coach."); }
     const conContrato = res === "cerrada" && contrato && contrato.via !== "no" ? contrato : null;
@@ -157,7 +166,8 @@ export function ModalResultado({ llamada: l, coaches, inicial, titulo, otros, cf
     <div className="cl-modal" role="presentation" onClick={(e) => { if (e.target === e.currentTarget && !guardando && enPaso === "resultado") onCerrar(); }}>
       <div className="cl-modal-c" role="dialog" aria-label={titulo ?? "Resultado de la llamada"}>
         <div className="cl-modal-cab">
-          <div><h2>{titulo ?? (soloUno && inicial ? TITULOS[inicial] : "¿Cómo ha ido la llamada?")}</h2><small>{l.nombre || l.email || "Sin nombre"}</small></div>
+          {cierre && !verOpciones ? <div><h2>{l.nombre || l.email || "Sin nombre"}</h2><small>{(enPaso !== "producto" && catalogo?.ofertas.find((o) => o.id === eleccion?.oferta_id)?.nombre) || (res === "reserva" ? "Reserva" : "Venta cerrada")}</small></div>
+            : <div><h2>{titulo ?? (soloUno && inicial ? TITULOS[inicial] : "¿Cómo ha ido la llamada?")}</h2><small>{l.nombre || l.email || "Sin nombre"}</small></div>}
           <button type="button" className="btn ghost mini" onClick={onCerrar} aria-label="Cerrar">✕</button>
         </div>
         {cierre && <ol className="cl-pasos" aria-label="Pasos">{PASOS_CIERRE.map((p, i) => { const va = PASOS_CIERRE.findIndex((x) => x.k === enPaso); return <li key={p.k} className={i < va ? "si" : ""}><button type="button" aria-current={p.k === enPaso ? "step" : undefined} onClick={() => irA(p.k)}><i aria-hidden="true">{i < va ? "✓" : i + 1}</i>{p.t}</button></li>; })}</ol>}
@@ -183,20 +193,20 @@ export function ModalResultado({ llamada: l, coaches, inicial, titulo, otros, cf
 
         {cierre && <>
           {enPaso === "producto" && <p className="cl-pregunta">{res === "reserva" ? "¿Qué producto ha reservado?" : "¿Qué producto ha comprado?"}</p>}
-          {enPaso === "pago" && <p className="cl-pregunta">{res === "reserva" ? "¿Cuánto ha pagado de reserva?" : "¿Cómo lo paga?"}<small>{catalogo?.ofertas.find((o) => o.id === eleccion?.oferta_id)?.nombre}</small></p>}
+          {enPaso === "pago" && <p className="cl-pregunta">{res === "reserva" ? "¿Cuánto ha pagado de reserva?" : enCobro ? (eleccion?.pagado === "mano" ? "¿Cuánto ha pagado?" : "¿Ha pagado ya?") : eleccion?.pagado === "medida" ? "Pagos a medida" : "¿Cómo lo paga?"}</p>}
           {/* Todo sigue montado aunque no toque: al volver atrás no se pierde nada de lo elegido. */}
           <div className="cl-campos" hidden={enPaso !== "producto" && enPaso !== "pago"}>
             {!catalogo ? <p className="cl-ancho cl-auto">{errorCat ? "No se pudieron cargar los productos: " + errorCat : "Cargando productos…"}</p>
               : sinCatalogo ? <p className="cl-ancho cl-aviso">Aún no hay productos: se crean en el apartado Productos. Puedes guardar el cierre y poner el producto después.</p>
-              : <ElegirOferta key={res + (sugerida?.id ?? "")} catalogo={catalogo} modo={res === "reserva" ? "reserva" : "cierre"} primero="nueva" ver={enPaso === "producto" || enPaso === "pago" ? enPaso : "nada"}
-                onProducto={() => { setError(null); setPaso("pago"); }} onCambio={(e) => { if (e.oferta_id) elegido.current = true; setEleccion(e); }} inicial={sugerida ? {
-                oferta_id: sugerida.oferta_id, forma_id: sugerida.id, cuotas: opcionesCuotas(sugerida).length === 1 ? opcionesCuotas(sugerida)[0] : null, reservado: sugerida.reserva } : {
+              : <ElegirOferta key={res + (sugerida?.id ?? "")} catalogo={catalogo} modo={res === "reserva" ? "reserva" : "cierre"} primero="nueva" ver={enPaso === "producto" ? "producto" : enPaso !== "pago" ? "nada" : enCobro ? "cobro" : "forma"}
+                onProducto={() => { setError(null); setParte("forma"); setPaso("pago"); }} onForma={() => { setError(null); setParte("cobro"); }} onCambio={(e) => { if (e.oferta_id) elegido.current = true; setEleccion(e); setError(null); }} inicial={sugerida ? {
+                oferta_id: sugerida.oferta_id, forma_id: sugerida.id, cuotas: opcionesCuotas(sugerida).length === 1 ? opcionesCuotas(sugerida)[0] : null, reservado: sugerida.reserva, pagado: true } : {
                 oferta_id: l.oferta_id, forma_id: l.forma_id, cuotas: l.cuotas, forma: l.pago_metodo, pagos_medida: l.pagos_medida,
                 // Lo guardado manda si la venta ya estaba cerrada; al pasar de reserva a cierre se calcula y se descuenta la reserva.
                 contratado: l.estado === "cerrada" ? l.contratado : null, recolectado: l.estado === res ? l.recolectado : null,
                 reservado: l.estado === "reserva" ? Number(l.recolectado) || 0 : l.pagos_medida?.length ? Math.max(0, Math.round(((Number(l.contratado) || 0) - l.pagos_medida.reduce((t, x) => t + Number(x.importe), 0)) * 100) / 100) : catalogo.formas.find((f) => f.id === l.forma_id)?.reserva ?? 0 }} />}
           </div>
-          <div className="cl-campos" hidden={enPaso !== "pago"}>
+          <div className="cl-campos" hidden={enPaso !== "pago" || (dosPartes && (!enCobro || !eleccion?.pagado || eleccion.pagado === "no"))}>
             {l.persona_id && <PagosRecibidos eid={l.empresa_id} personaId={l.persona_id} alCerrar onPagos={(ps) => { pagos.current = ps; sugerir(catalogo); }} />}
             {res === "reserva" && <label className="cl-ancho">¿Qué día paga el resto? (opcional)<input type="date" value={resto} onChange={(e) => setResto(e.target.value)} /><small>Ese día te sale en Follow-ups.</small></label>}
             <SoltarComprobante archivos={archivos} onCambio={setArchivos} guardados={comps} />
@@ -227,8 +237,8 @@ export function ModalResultado({ llamada: l, coaches, inicial, titulo, otros, cf
 
         {error && <p className="cl-error">{error}</p>}
         <div className="cl-modal-pie">
-          {cierre && anterior ? <button type="button" className="btn ghost pr-izq" onClick={() => { setError(null); setPaso(anterior); }} disabled={guardando}>← Atrás</button> : <button type="button" className="btn ghost" onClick={onCerrar} disabled={guardando}>Cancelar</button>}
-          {cierre && siguiente ? <button type="button" className="btn primary" onClick={() => irA(siguiente)}>Siguiente</button>
+          {cierre && anterior ? <button type="button" className="btn ghost pr-izq" onClick={volver} disabled={guardando}>← Atrás</button> : <button type="button" className="btn ghost" onClick={onCerrar} disabled={guardando}>Cancelar</button>}
+          {cierre && siguiente ? !porTocar && <button type="button" className="btn primary" onClick={avanzar}>Siguiente</button>
             : <button type="button" className="btn primary" onClick={guardar} disabled={guardando || !res}>{guardando ? "Guardando…" : !cierre || l.estado === res ? "Guardar" : res === "reserva" ? "Guardar reserva" : onb ? "Guardar y empezar onboarding" : "Guardar venta"}</button>}
         </div>
         <datalist id="cl-coaches">{coaches.map((f) => <option key={f} value={f} />)}</datalist>
