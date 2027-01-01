@@ -7,11 +7,13 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { VarsCampana } from "./VarsCampana";
 import { useMarketing } from "@/marketing/Contexto";
 import {
-  claveDe, crearSerie, enlaceCampana, fechaHora, guardarCampana, leerPasosHechos, leerSeries, pasoAt, subirArchivo, subirNotaDeVoz,
+  claveDe, crearSerie, enlaceCampana, fechaHora, guardarCampana, leerPasosHechos, leerSeries, pasoAt, subirArchivo, subirNotaDeVoz, varsCampana,
   type AccionPaso, type Campana, type Hito, type Paso, type PasoHecho, type Serie, type TipoEnvio,
 } from "./datos";
 import { Grabadora, TIPOS_ENVIO } from "./Envios";
 import { CampoFecha } from "./CampoFecha";
+import { DetallePaso } from "./DetallePaso";
+import { faltan } from "./mensaje";
 import { aCampo, cerca, deCampo, diaCorto, diaLargo, horaDe, minutosCola, porDias } from "./horas";
 import { Modal, type Datos } from "./VistaComunidades";
 import { VariablesCampana } from "./AjustesCampana";
@@ -53,10 +55,14 @@ export function SecuenciaCampana({ d, c }: { d: Datos; c: Campana }) {
     catch (e) { aviso((e as Error).message); return false; }
   };
   const pasos = c.secuencia;
+  // Pasos desplegados para leerlos sin abrir el editor.
+  const [abiertos, setAbiertos] = useState<Set<string>>(new Set());
+  const vars = useMemo(() => Object.fromEntries(varsCampana(c).map((v) => [v.k, v.v])), [c]);
   const grupos = d.grupos.filter((g) => g.campana_id === c.id && !g.fuera).length;
   // Línea de tiempo: cada paso (y cada repetición) con su fecha calculada.
   const linea = useMemo(() => pasos.flatMap((p) => Array.from({ length: p.repetir ? Math.min(60, Math.max(1, p.repetir.veces || 1)) : 1 }, (_, n) => ({ p, n, at: pasoAt(c.hitos, p, n) })))
     .sort((a, b) => (a.at?.getTime() ?? Infinity) - (b.at?.getTime() ?? Infinity)), [pasos, c.hitos]);
+  const todos = linea.length > 0 && linea.every(({ p, n }) => abiertos.has(`${p.id}:${n}`));
   const estado = (p: Paso, n: number) => hechos.find((h) => h.paso_id === p.id && h.n === n);
   const fechasOrden = [...c.hitos].filter((h) => h.at).sort((a, b) => Date.parse(a.at!) - Date.parse(b.at!));
 
@@ -76,6 +82,7 @@ export function SecuenciaCampana({ d, c }: { d: Datos; c: Campana }) {
 
       <div className="sis-sec">
         <div className="com-fila"><h3>Pasos</h3><span className="sp" />
+          {!!pasos.length && <button type="button" className="btn" onClick={() => setAbiertos(todos ? new Set() : new Set(linea.map(({ p, n }) => `${p.id}:${n}`)))}>{todos ? "Recoger todos" : "Leer todos"}</button>}
           {d.editor && <button type="button" className="btn primary" disabled={!c.hitos.length} title={c.hitos.length ? "" : "Pon antes las fechas clave"}
             onClick={() => setEd({ id: nid(), ancla: c.hitos[0]?.k ?? "", cuanto: 1, unidad: "d", antes: true, hora: "10:00", acciones: [] })}>+ Añadir paso</button>}
         </div>
@@ -83,19 +90,25 @@ export function SecuenciaCampana({ d, c }: { d: Datos; c: Campana }) {
         {!!pasos.length && <p className="sis-mut">Todas las horas son de España. Cada mensaje empieza a salir en ese minuto{grupos > 1 ? ` y va grupo a grupo: con ${grupos} grupos tarda alrededor de ${minutosCola(grupos, d.ajustes)} min en llegar a todos` : ""}.</p>}
         {porDias(linea).map((g) => (
           <div key={g.dia} className="com-dia">
-            <h4>{g.at ? diaLargo(g.at, ahora || undefined) : "Sin fecha todavía"}{g.at && !!ahora && cerca(g.at, ahora) && <span>{cerca(g.at, ahora)}</span>}</h4>
+            <h4>{g.at ? diaLargo(g.at, ahora || undefined) : "Sin fecha todavía"}{g.at && !!ahora && cerca(g.at, ahora) && <span>{cerca(g.at, ahora)}</span>}<small>{g.filas.length} {g.filas.length === 1 ? "paso" : "pasos"}</small></h4>
             <ul className="com-pasos">
               {g.filas.map(({ p, n, at }) => {
                 const e = estado(p, n);
                 const pasado = !!ahora && !!at && at.getTime() < ahora;
+                const clave = `${p.id}:${n}`, abierto = abiertos.has(clave);
+                const vacias = faltan(p.acciones.flatMap((a) => [a.envio?.texto, a.valor]), vars);
                 return (
-                  <li key={`${p.id}:${n}`} className={(p.activo === false ? "off " : "") + (e?.estado ?? (pasado ? "saltado" : ""))}>
+                  <li key={clave} className={(p.activo === false ? "off " : "") + (e?.estado ?? (pasado ? "saltado" : ""))}>
                     <span className="cuando">{at ? horaDe(at) : "—"}</span>
                     <div className="t">
-                      <b>{p.nombre || descPaso(p, c.hitos)}{n ? ` · repetición ${n + 1}` : ""}</b>
-                      {p.nombre && <small>{descPaso(p, c.hitos)}</small>}
-                      <div className="acc">{p.acciones.map((a) => <span key={a.id} title={ACCIONES.find((x) => x.k === a.tipo)?.t}>{ACCIONES.find((x) => x.k === a.tipo)?.ico} {resumenAccion(a, d)}</span>)}
-                        {!p.acciones.length && <span className="sis-mut">Sin acciones</span>}</div>
+                      <button type="button" className="ver" aria-expanded={abierto} title={abierto ? "Recoger" : "Leer el mensaje entero"}
+                        onClick={() => setAbiertos((v) => { const x = new Set(v); if (!x.delete(clave)) x.add(clave); return x; })}>
+                        <b><i aria-hidden>{abierto ? "▾" : "▸"}</i>{p.nombre || descPaso(p, c.hitos)}{n ? ` · repetición ${n + 1}` : ""}</b>
+                        {p.nombre && <small>{descPaso(p, c.hitos)}</small>}
+                        {!abierto && <span className="acc">{p.acciones.map((a) => <span key={a.id} title={ACCIONES.find((x) => x.k === a.tipo)?.t}>{ACCIONES.find((x) => x.k === a.tipo)?.ico} {resumenAccion(a, d)}</span>)}
+                          {!p.acciones.length && <span className="sis-mut">Sin acciones</span>}</span>}
+                      </button>
+                      {!!vacias.length && <small className="r">⚠ Sin rellenar: {vacias.join(", ")}</small>}
                       {e && <small className={e.estado === "error" ? "r" : ""}>{e.estado === "hecho" ? `✓ Hecho ${fechaHora(e.hecho_at)}` : e.estado === "error" ? `⚠ ${e.error}` : e.estado === "enmarcha" ? "En marcha…" : "Saltado"}</small>}
                       {!e && p.activo === false ? <small>Apagado: no se hará</small>
                         : !e && pasado && <small className="sis-mut">Ya pasó sin hacerse (se creó o cambió la fecha después)</small>}
@@ -105,6 +118,7 @@ export function SecuenciaCampana({ d, c }: { d: Datos; c: Campana }) {
                       <button type="button" className="btn mini ghost" title="Duplicar paso" onClick={() => void guardar({ secuencia: [...pasos, { ...structuredClone(p), id: nid(), acciones: p.acciones.map((a) => ({ ...a, id: nid() })) }] })}>⧉</button>
                       <button type="button" className="btn mini ghost" aria-label="Quitar paso" onClick={() => { if (confirm("¿Quitar este paso?")) void guardar({ secuencia: pasos.filter((x) => x.id !== p.id) }); }}>✕</button>
                     </div>}
+                    {abierto && <DetallePaso p={p} vars={vars} titulo={(a) => { const x = ACCIONES.find((y) => y.k === a.tipo); return `${x?.ico ?? ""} ${a.tipo === "mover" || a.tipo === "siguiente" ? resumenAccion(a, d) : x?.t ?? a.tipo}`; }} />}
                   </li>
                 );
               })}

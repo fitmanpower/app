@@ -142,6 +142,7 @@ También es el webhook de Meta: recibe mensajes y estados. No llames a Graph `/m
 ## Comunidades: horas
 - Todo se ve y se escribe en hora de España, esté donde esté el ordenador: usa `src/comunidades/horas.ts` y `<CampoFecha>`, no `toLocaleString` ni `datetime-local` a pelo.
 - `pasoAt` calcula la hora de cada paso en pantalla y tiene que dar lo mismo que `mkt_com_paso_at` en SQL, que es la que manda al enviar.
+- La secuencia enseña cada mensaje como se enviará (`src/comunidades/mensaje.ts`): las variables se ponen igual que en `rellenar` de `mkt-comunidades`.
 
 ## Comunidades: carpetas y orden de las campañas
 - `mkt_com_carpetas` (`20270215`), una por campaña y sin anidar, como en Lead magnets. Borrar una deja las suyas sin carpeta. Las copias heredan la de la original (disparador `mkt_com_carpeta_heredar`).

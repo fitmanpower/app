@@ -140,7 +140,9 @@
 
 /* secuencia */
 .com-pasos{list-style:none;margin:8px 0;padding:0;display:flex;flex-direction:column;gap:8px}
-.com-dia h4{display:flex;align-items:center;gap:8px;margin:18px 0 0;font-size:14px;color:var(--ink)}
+.com .com-dia{margin-top:36px}.com .com-dia:first-of-type{margin-top:18px}
+.com .com-dia h4{display:flex;align-items:center;gap:8px;margin:0;padding:10px 12px;border-radius:10px;background:var(--soft);font-size:16px;color:var(--ink)}
+.com-dia h4 small{margin-left:auto;font-size:12.5px;font-weight:500;color:var(--mut)}
 .com-dia h4 span{font-size:11.5px;font-weight:700;color:var(--a);background:var(--ab);border-radius:99px;padding:2px 8px}
 .com-pasos li{display:grid;grid-template-columns:62px 1fr auto;gap:12px;align-items:start;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
 .com-pasos li.off{opacity:.55}
@@ -154,9 +156,18 @@
 .com-pasos .t small{font-size:12px;color:var(--mut)}.com-pasos .t small.r{color:var(--r)}
 .com-pasos .acc{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12.5px}
 .com-pasos .bts{display:flex;gap:4px}
+.com-pasos .ver{display:flex;flex-direction:column;gap:3px;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.com-pasos .ver b i{display:inline-block;width:16px;font-style:normal;color:var(--mut)}
+.com-pasos .ver:hover b{text-decoration:underline;text-underline-offset:3px}
+.com-det{grid-column:2/-1;display:flex;flex-direction:column;gap:10px;min-width:0}
+.com-det>div>small{display:block;margin-bottom:4px;font-size:12px;color:var(--mut)}
+.com-det .com-burbuja{font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+.com-det .com-burbuja a{color:light-dark(#0b66c3,#7cc4ff)}
+.com-det .com-burbuja mark{background:var(--rb);color:var(--r);border-radius:4px;padding:0 4px;font-weight:700}
+.com-det .com-media{display:block;max-width:100%;margin-bottom:6px}
 .com-accion{border:1px solid var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px}
 .com-cuando select,.com-cuando input{width:auto}
-@media (max-width:700px){.com-pasos li{grid-template-columns:50px 1fr;gap:8px}.com-pasos .cuando{font-size:16px}.com-pasos .bts{grid-column:2}}
+@media (max-width:700px){.com-pasos li{grid-template-columns:50px 1fr;gap:8px}.com-pasos .cuando{font-size:16px}.com-pasos .bts{grid-column:2}.com-det{grid-column:1/-1}}
 
 /* Ajustes de la campaña y variables de texto */
 .com-ajustes .sis-ed { max-width: 640px; }
