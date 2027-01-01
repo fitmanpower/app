@@ -11,6 +11,7 @@ import {
   type Campana, type Carpeta, type Embudo, type Enlace, type Grupo, type Metricas as TMetricas, type NumeroTodo,
 } from "./datos";
 import { coincide, ORDENES, ordenar, recolocar, type Orden } from "./orden";
+import { porcentajes } from "./tarjeta";
 import { Modal, type Datos } from "./VistaComunidades";
 import { MensajesCampana } from "./Envios";
 import { ReglasCampana } from "./Automatizaciones";
@@ -132,7 +133,8 @@ function ListaCampanas({ d }: { d: Datos }) {
         : "Esta carpeta está vacía. Lo que crees ahora se guarda aquí; para mover una que ya tienes, elige la carpeta en su tarjeta."}</div>}
       <div className="com-cards">
         {visibles.map((c, i) => {
-          const m = met[c.id];
+          const m = met[c.id], p = porcentajes(m);
+          const autos = reglasDe(c).filter((r) => r.activa !== false).length;
           const gs = gruposDe(c.id);
           // Si no es por su nombre, se dice qué grupo ha hecho que salga.
           const grupo = buscando && !coincide(busca, c.nombre) ? gs.find((g) => coincide(busca, c.nombre, g.nombre)) : undefined;
@@ -145,11 +147,17 @@ function ListaCampanas({ d }: { d: Datos }) {
               <div className="t"><b>{c.nombre}</b><Estado c={c} /></div>
               {grupo && <small className="sis-mut">Grupo: {grupo.nombre}</small>}
               <div className="com-kpis">
-                <div><b>{num(m?.activos)}</b><small>miembros</small></div>
-                <div><b>{gs.length}</b><small>grupos</small></div>
-                <div><b>{num(m?.clics)}</b><small>clics</small></div>
+                <div title="Veces que se ha abierto el enlace, sin contar repetidos ni la revisión de Meta"><b>{num(m?.clics)}</b><small>clics</small></div>
+                <div title="Personas que han entrado en los grupos"><b>{num(m?.entradas)}</b><small>entradas</small></div>
+                <div title="Personas que se han ido de los grupos"><b>{num(m?.bajas)}</b><small>salidas</small></div>
+                <div title="Personas que hay ahora en los grupos"><b>{num(m?.activos)}</b><small>miembros</small></div>
+                <div title={m && m.clics > 0 && m.entradas > m.clics ? "Ha entrado más gente que clics hay: también entran sin pasar por el enlace" : "De los que pulsan el enlace, cuántos entran (entradas entre clics)"}><b>{pct(p.entran)}</b><small>entran</small></div>
+                <div title="Salidas entre todos los que han estado en los grupos (los que ya estaban y los que entraron)"><b>{pct(p.salen)}</b><small>se van</small></div>
               </div>
-              <small className="sis-mut">{num(m?.huecos)} huecos libres · {reglasDe(c).filter((r) => r.activa !== false).length} automatizaciones</small>
+              <small className="sis-mut">{[
+                gs.length === 1 ? "1 grupo" : `${gs.length} grupos`, `${num(m?.huecos)} huecos libres`, autos === 1 ? "1 automatización" : `${autos} automatizaciones`,
+                m?.agendas ? `${num(m.agendas)} agendas` : "", m?.ventas ? `${num(m.ventas)} ventas` : "",
+              ].filter(Boolean).join(" · ")}</small>
               <div className="pie" onClick={(e) => e.stopPropagation()}>
                 {colocando ? <>
                   <button type="button" className="btn" disabled={ocupado || !i} onClick={() => colocar(c.id, ids[i - 1])} aria-label={`Poner antes «${c.nombre}»`}>↑ Antes</button>
