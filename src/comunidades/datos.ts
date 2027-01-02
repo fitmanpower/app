@@ -30,7 +30,7 @@ export const heredada = (c: Campana, k: string) => !!c.vars_embudo && k in c.var
 /** Acción de un paso de la secuencia. */
 export type AccionPaso = {
   id: string; tipo: "mensaje" | "descripcion" | "foto" | "nombre" | "cerrar" | "abrir" | "mover" | "crear_grupo" | "siguiente";
-  valor?: string; ruta?: string; destino?: string; dias?: number; nombre?: string; descripcion?: string; crear_grupos?: boolean;
+  valor?: string; ruta?: string; destino?: string; numero?: string; dias?: number; nombre?: string; descripcion?: string; crear_grupos?: boolean;
   envio?: { tipo: TipoEnvio; texto?: string; media_ruta?: string | null; mime?: string | null };
 };
 /** Paso de la secuencia: «5 días antes de Clase 1 a las 10:00», con repetición opcional. */

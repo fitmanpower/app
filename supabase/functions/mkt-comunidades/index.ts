@@ -584,7 +584,7 @@ type Regla = { id: string; cuando: string; accion: string; valor?: string; at?: 
 
 // ─────────────────────────────── secuencia de cada campaña (pasos anclados a sus fechas clave)
 
-type Accion = { tipo: string; valor?: string; envio?: { tipo?: string; texto?: string; media_ruta?: string | null; mime?: string | null };
+type Accion = { tipo: string; valor?: string; numero?: string; envio?: { tipo?: string; texto?: string; media_ruta?: string | null; mime?: string | null };
   ruta?: string; destino?: string; dias?: number; nombre?: string; descripcion?: string; crear_grupos?: boolean };
 
 async function ejecutarPasos(t0: number) {
@@ -632,7 +632,9 @@ async function ejecutarPasos(t0: number) {
           const destino = a.destino === "siguiente" ? destinoSiguiente : a.destino;
           if (!destino) throw new Error("No hay campaña de destino (¿falta el paso «crear la siguiente campaña»?)");
           if (!ids.length) continue;
-          const { error } = await db.rpc("mkt_com_mover_int", { eid: t.empresa_id, grupos: ids, destino, congelar: true, trans: {}, uid: null });
+          const { error } = a.numero
+            ? await db.rpc("mkt_com_mover_emisor_int", { eid: t.empresa_id, origen: t.campana_id, grupos: ids, destino, emisor: a.numero })
+            : await db.rpc("mkt_com_mover_int", { eid: t.empresa_id, grupos: ids, destino, congelar: true, trans: {}, uid: null });
           if (error) throw new Error(error.message);
         }
       } catch (e) { errores.push(`${a.tipo}: ${(e as Error).message ?? e}`); }

@@ -7,7 +7,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { VarsCampana } from "./VarsCampana";
 import { useMarketing } from "@/marketing/Contexto";
 import {
-  claveDe, crearSerie, enlaceCampana, fechaHora, guardarCampana, leerPasosHechos, leerSeries, pasoAt, subirArchivo, subirNotaDeVoz, varsCampana,
+  claveDe, crearSerie, enlaceCampana, fechaHora, guardarCampana, leerPasosHechos, leerSeries, leerTodosNumeros, ofrecidos, pasoAt, subirArchivo, subirNotaDeVoz, varsCampana,
+  type NumeroTodo,
   type AccionPaso, type Campana, type Hito, type Paso, type PasoHecho, type Serie, type TipoEnvio,
 } from "./datos";
 import { CamposMensaje } from "./CamposMensaje";
@@ -184,6 +185,24 @@ function EditorFechas({ c, onCerrar, onGuardar }: { c: Campana; onCerrar: () => 
   );
 }
 
+function NumeroTrasMover({ valor, onCambiar }: { valor?: string; onCambiar: (v: string | undefined) => void }) {
+  const { sesion, aviso } = useMarketing();
+  const [nums, setNums] = useState<NumeroTodo[]>([]);
+  useEffect(() => {
+    let vivo = true;
+    leerTodosNumeros(sesion.empresaId).then((l) => { if (vivo) setNums(l); }).catch((e) => { if (vivo) aviso((e as Error).message); });
+    return () => { vivo = false; };
+  }, [sesion.empresaId]);
+  return <label>Número que envía después del cambio
+    <select value={valor ?? ""} onChange={(e) => onCambiar(e.target.value || undefined)}>
+      <option value="">Mantener el número de cada grupo</option>
+      {ofrecidos(nums, valor).filter((n) => n.modo === "evo").map((n) => <option key={n.numero} value={n.numero}>{n.nombre}</option>)}
+      {valor && !nums.some((n) => n.numero === valor && n.modo === "evo") && <option value={valor}>{valor}</option>}
+    </select>
+    <small className="sis-mut">Si cambias el número, tiene que estar dentro de los grupos y ser administrador.</small>
+  </label>;
+}
+
 function EditorPaso({ d, c, p: inicial, onCerrar, onGuardar }: { d: Datos; c: Campana; p: Paso; onCerrar: () => void; onGuardar: (p: Paso) => Promise<void> }) {
   const { sesion, aviso } = useMarketing();
   const [p, setP] = useState<Paso>(inicial);
@@ -272,6 +291,7 @@ function EditorPaso({ d, c, p: inicial, onCerrar, onGuardar }: { d: Datos; c: Ca
               <option value="siguiente">La siguiente campaña (la creada por un paso anterior)</option>
               {otras.map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}
             </select>}
+            {a.tipo === "mover" && <NumeroTrasMover valor={a.numero} onCambiar={(numero) => setA(a.id, { numero })} />}
           </div>
         ))}
         {nMens > 0 && nMens < MAX_TANDA && <button type="button" className="btn com-otro" onClick={() => anadir("mensaje")}>+ Añadir otro mensaje</button>}
